@@ -68,7 +68,7 @@ pub(crate) fn sync_directory(dir: &Path) -> io::Result<()> {
 pub(crate) fn ensure_directory(dir: &Path) -> io::Result<()> {
     check_dir(dir).map_err(io::Error::other)?;
     BrandedAlloc::scope(Global, |cx| {
-        let mut missing = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
+        let mut missing = BrandedVec::new();
         for path in dir.ancestors() {
             if path.as_os_str().is_empty() || path.is_dir() {
                 break;
@@ -472,7 +472,7 @@ impl<'a> BgitDiskStore<'a> {
         let obj_dir = bgit_dir.join("objects");
         check_dir(&obj_dir).map_err(io::Error::other)?;
         if obj_dir.is_dir() {
-            let mut slab_files = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+            let mut slab_files = CapVec::new();
             for entry in fs::read_dir(&obj_dir)? {
                 let entry = entry?;
                 let name = entry.file_name();
@@ -600,16 +600,10 @@ impl<'a> BgitDiskStore<'a> {
         let MappedSlabView { slabs, index } = self.mapped();
 
         let alloc = self.alloc;
-        let mut results = LinearGuard::new(
-            with alloc = alloc { CapVec::with_capacity(slices.len()) },
-            move |v| v.drop_with(alloc),
-        );
+        let mut results = alloc = alloc { CapVec::with_capacity(slices.len()) };
 
         thread::scope(|s| -> io::Result<()> {
-            let mut handles = LinearGuard::new(
-                with alloc = alloc { CapVec::with_capacity(slices.len()) },
-                move |v| v.drop_with(alloc),
-            );
+            let mut handles = alloc = alloc { CapVec::with_capacity(slices.len()) };
             for slice in slices {
                 let handle = thread::Builder::new().spawn_scoped(s, move || {
                     let erased = Erased::new(Global);
@@ -639,10 +633,7 @@ impl<'a> BgitDiskStore<'a> {
             }
         })?;
 
-        let mut borrowed = LinearGuard::new(
-            with alloc = alloc { CapVec::with_capacity(results.len()) },
-            move |v| v.drop_with(alloc),
-        );
+        let mut borrowed = alloc = alloc { CapVec::with_capacity(results.len()) };
         for (bytes, entries) in results.as_slice() {
             with alloc = alloc { borrowed.push((bytes.as_slice(), entries.as_slice())); }
         }
@@ -1398,7 +1389,7 @@ pub(crate) fn infect_repo_on_disk<'a>(
     let pack_dir = common_dir.join("objects").join("pack");
     check_dir(&pack_dir).map_err(io::Error::other)?;
     if pack_dir.try_exists()? {
-        let mut packs = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+        let mut packs = CapVec::new();
         for entry in fs::read_dir(&pack_dir)? {
             let entry = entry?;
             let p = entry.path();
@@ -1421,7 +1412,7 @@ pub(crate) fn infect_repo_on_disk<'a>(
     }
 
     // 2. Collect loose object paths and inflate + SHA-1 verify them IN PARALLEL across cores!
-    let mut loose_paths = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+    let mut loose_paths = CapVec::new();
     let objects_dir = common_dir.join("objects");
     check_dir(&objects_dir).map_err(io::Error::other)?;
     if objects_dir.try_exists()? {
@@ -1535,10 +1526,7 @@ pub(crate) fn infect_repo_on_disk<'a>(
     let count = packed_oids.len().checked_add(extra_objects.len())
         .filter(|&n| n.widen_to::<u64>() <= u64::from(MAX_ROWS))
         .ok_or_else(|| io::Error::other("combined object count exceeds index limit"))?;
-    let mut all_objects = LinearGuard::new(
-        with alloc = alloc { CapVec::with_capacity(count) },
-        move |v| v.drop_with(alloc),
-    );
+    let mut all_objects = alloc = alloc { CapVec::with_capacity(count) };
     for oid in &packed_oids {
         if let Some(kind) = (with alloc = alloc { builder.store().read_object_into(oid, &mut obj_buf) })
             .map_err(|e| io::Error::other(format!("{e}")))?
@@ -1572,15 +1560,9 @@ pub(crate) fn infect_repo_on_disk<'a>(
             stored_sum: u64,
         }
 
-        let mut chunk_results = LinearGuard::new(
-            with alloc = alloc { CapVec::with_capacity(chunks.len()) },
-            move |v| v.drop_with(alloc),
-        );
+        let mut chunk_results = alloc = alloc { CapVec::with_capacity(chunks.len()) };
         thread::scope(|s| {
-            let mut handles = LinearGuard::new(
-                with alloc = alloc { CapVec::with_capacity(chunks.len()) },
-                move |v| v.drop_with(alloc),
-            );
+            let mut handles = alloc = alloc { CapVec::with_capacity(chunks.len()) };
             for chunk in chunks {
                 let handle = thread::Builder::new().spawn_scoped(s, move || -> Result<ChunkOut, GitError> {
                     let erased = Erased::new(Global);
@@ -2252,7 +2234,7 @@ impl<'a> BgitVfsDiskStore<'a> {
         let mut slabs = Scratch::new_in(alloc);
         check_dir(&obj_dir).map_err(io::Error::other)?;
         if obj_dir.is_dir() {
-            let mut slab_files = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+            let mut slab_files = CapVec::new();
             for entry in fs::read_dir(&obj_dir)? {
                 let entry = entry?;
                 let name = entry.file_name();

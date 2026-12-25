@@ -197,8 +197,8 @@ pub(super) fn direct_name_in<'a, 'n, S: super::source::NamesSource<'n>>(
             return Ok(None);
         }
     }
-    let start = Start { at: module, abs: false, dollar: None, path: Covariant::new({ <[_]>::to_vec(&[name]) }, alloc) };
-    Ok(Some(UseAt { depth, bound: Some(name), start: Some(start), written: Covariant::new(Vec::new(), alloc), item: module, range }))
+    let start = Start { at: module, abs: false, dollar: None, path: { <[_]>::to_vec(&[name]) } };
+    Ok(Some(UseAt { depth, bound: Some(name), start: Some(start), written: Vec::new(), item: module, range }))
 }
 
 /// Whether a block `use` row resolves only in the type namespace (e.g. `use foo::bar::{self}`
@@ -475,12 +475,12 @@ impl From<blaze_zir::body::BadRow> for ScopeRefused {
 /// A body's scope table: per lowered scope (by `ScopeId`), where its names are read, and the
 /// hand block of the body's scan it is (`None` for the outermost scope and a block an
 /// expansion wrote).
-pub struct ScopeTable<'a> {
-    pub scopes: Covariant<'a, Vec<ScopeAt>>,
-    pub hand_blocks: Covariant<'a, Vec<Option<u32>>>,
+pub struct ScopeTable {
+    pub scopes: Vec<ScopeAt>,
+    pub hand_blocks: Vec<Option<u32>>,
 }
 
-impl ScopeTable<'_> {
+impl ScopeTable {
     /// Where the names of scope `s` are read; `None` for a scope the body does not have.
     pub fn at(&self, s: u32) -> Option<ScopeAt> {
         self.scopes.as_slice().get(u32_idx(s)).copied()
@@ -494,7 +494,7 @@ impl ScopeTable<'_> {
 pub(super) struct Expanded<'a> {
     pub(super) blocks: ExpansionBlocks<'a>,
     pub(super) call: Option<LibKey>,
-    pub(super) modules: Covariant<'a, Vec<Option<LibKey>>>,
+    pub(super) modules: Vec<Option<LibKey>>,
 }
 
 /// A body's expansions as [`expanded`] reads them: each one's text and where its call stands.
@@ -543,23 +543,23 @@ pub(super) struct HandBlocks<'a> {
 }
 
 /// Owned counterpart of [`HandBlocks`] returned by `Locals::body_block_modules`.
-pub enum OwnedHandBlocks<'a> {
+pub enum OwnedHandBlocks {
     /// Module keys in the names library's block order.
     Library {
         body: LibKey,
-        modules: Covariant<'a, Vec<Option<LibKey>>>,
+        modules: Vec<Option<LibKey>>,
         head_module: Option<LibKey>,
     },
     /// Synthetic constants map their blocks and direct calls to the enclosing item.
     Mapped {
-        modules: Covariant<'a, Vec<Option<LibKey>>>,
-        call_keys: Covariant<'a, Vec<(u32, LibKey)>>,
+        modules: Vec<Option<LibKey>>,
+        call_keys: Vec<(u32, LibKey)>,
     },
 }
 
-impl<'a> OwnedHandBlocks<'a> {
+impl<'a> OwnedHandBlocks {
     /// Import the names library's block keys once, before any scope lookups.
-    pub(super) fn library(krate: CrateItemKey, body: LibKey, nested: &Nested<'_>, alloc: Alloc<'a>) -> Self {
+    pub(super) fn library(krate: CrateItemKey, body: LibKey, nested: &Nested, alloc: Alloc<'a>) -> Self {
         // Only nested items and statement calls can introduce a block module.
         // Keep the block ordinals but avoid the library's scratch tables when both are absent.
         let modules = {
@@ -569,7 +569,7 @@ impl<'a> OwnedHandBlocks<'a> {
                 let keys = blaze_scope::blocks::block_modules(krate, body, nested, alloc);
                 <[_]>::to_vec(&keys)
             };
-            Covariant::new(keys, alloc)
+            keys
         };
         let head_module = (!nested.head_calls.is_empty()).then(|| blaze_scope::blocks::head_call_module(krate, body));
         Self::Library { body, modules, head_module }
@@ -598,7 +598,7 @@ impl<'a> OwnedHandBlocks<'a> {
 /// module under that key. The module doc's "The identities" states the keys.
 pub(super) fn expanded<'a, E: ExpansionTexts + ?Sized>(
     krate: CrateItemKey,
-    nested: &Nested<'_>,
+    nested: &Nested,
     hand: Option<HandBlocks<'_>>,
     texts: &E,
     j: u32,
@@ -632,9 +632,9 @@ pub(super) fn expanded<'a, E: ExpansionTexts + ?Sized>(
         },
     };
     let written = call.filter(|_| blocks.ordinals.iter().any(Option::is_some));
-    let modules: Covariant<'a, Vec<Option<LibKey>>> = if let Some(k) = written {
+    let modules: Vec<Option<LibKey>> = if let Some(k) = written {
         let block_count = blocks.nested.blocks.len();
-        let mut modules = Covariant::new({ Vec::with_capacity(block_count.min(4096)) }, alloc);
+        let mut modules = { Vec::with_capacity(block_count.min(4096)) };
         modules.resize(block_count, None);
         for (b, block) in blocks.nested.blocks.iter().enumerate() {
             let Some(ordinal) = blocks.ordinals.get(b).copied().flatten() else { continue };
@@ -650,7 +650,7 @@ pub(super) fn expanded<'a, E: ExpansionTexts + ?Sized>(
         }
         modules
     } else {
-        Covariant::new(Vec::new(), alloc)
+        Vec::new()
     };
     Ok(Expanded { blocks, call, modules })
 }
@@ -660,7 +660,7 @@ pub(super) fn expanded<'a, E: ExpansionTexts + ?Sized>(
 /// call node starts at its first outer attribute or at its path, and the scan's call at its
 /// statement's start or its path: each is one of THIS call's own anchors, which no other
 /// call shares.
-pub(super) fn statement_call(nested: &Nested<'_>, start: u32) -> Option<(u32, u32)> {
+pub(super) fn statement_call(nested: &Nested, start: u32) -> Option<(u32, u32)> {
     let i = nested.calls.iter().position(|c| c.range.start == start || c.path.start == start)?;
     let block = nested.calls.get(i)?.block;
     let prefix = nested.calls.get(..i)?;
@@ -670,7 +670,7 @@ pub(super) fn statement_call(nested: &Nested<'_>, start: u32) -> Option<(u32, u3
 
 /// The top-level unbraced call of `nested.head_calls` that starts at `start`: its ordinal in
 /// [`blaze_scope::blocks::HEAD_BLOCK_MODULE`].
-pub(super) fn head_call(nested: &Nested<'_>, start: u32) -> Option<u32> {
+pub(super) fn head_call(nested: &Nested, start: u32) -> Option<u32> {
     let i = nested.head_calls.iter().position(|c| c.range.start == start || c.path.start == start)?;
     u32::try_from(i).ok()
 }
@@ -683,17 +683,17 @@ pub fn build<'a>(
     krate: CrateItemKey,
     body_module: LibKey,
     view: &ZirBodyView<'_>,
-    nested: &Nested<'_>,
+    nested: &Nested,
     hand: Option<HandBlocks<'_>>,
     planted: Planted,
     alloc: Alloc<'a>,
-) -> Result<ScopeTable<'a>, ScopeRefused> {
+) -> Result<ScopeTable, ScopeRefused> {
     let scopes = view.scopes.len();
     let expansions = view.expansion_keys.len();
     // The expansions a scope stands in, and every expansion whose text holds such a call:
     // the call's key needs its writer's blocks. Allocated lazily only when a scope actually comes
     // from an expansion, keeping expansion-free and expression-macro bodies zero-alloc here.
-    let mut needed = Covariant::new(Vec::new(), alloc);
+    let mut needed = Vec::new();
     let mut max_needed: Option<usize> = None;
     for s in 0..scopes {
         let s_u32 = u32::try_from(s).map_err(|_| ScopeRefused::Record(TextAt::Row(blaze_zir::body::BadRow { column: "scopes", tag: u16::MAX })))?;
@@ -723,7 +723,7 @@ pub fn build<'a>(
     // Each needed expansion in order: a writer's index is below its calls' (the ZirBodyView's rule),
     // so its key and modules are made first.
     let made_len = max_needed.map_or(0, |last| last.saturating_add(1));
-    let mut made = Covariant::new({ Vec::with_capacity(made_len.min(4096)) }, alloc);
+    let mut made = { Vec::with_capacity(made_len.min(4096)) };
     for j in 0..made_len {
         if !needed.as_slice().get(j).copied().unwrap_or(false) {
             made.push(None);
@@ -734,8 +734,8 @@ pub fn build<'a>(
         made.push(Some(one));
     }
     let mut table = ScopeTable {
-        scopes: Covariant::new({ Vec::with_capacity(scopes.min(4096)) }, alloc),
-        hand_blocks: Covariant::new({ Vec::with_capacity(scopes.min(4096)) }, alloc),
+        scopes: { Vec::with_capacity(scopes.min(4096)) },
+        hand_blocks: { Vec::with_capacity(scopes.min(4096)) },
     };
     for s in 0..scopes {
         let s_u32 = u32::try_from(s).map_err(|_| ScopeRefused::Record(TextAt::Row(blaze_zir::body::BadRow { column: "scopes", tag: u16::MAX })))?;

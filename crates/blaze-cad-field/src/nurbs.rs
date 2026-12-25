@@ -139,7 +139,7 @@ fn bishop_frames<'a>(
             depth,
         }) };
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// A 3D cubic Bézier curve defined by four control points in `blaze_units::Length`.
@@ -568,6 +568,6 @@ impl<'s> NurbsCurve3<'s> {
                 tangent,
             }) };
         }
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 }

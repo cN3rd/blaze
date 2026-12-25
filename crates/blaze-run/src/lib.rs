@@ -79,7 +79,7 @@ mod serve_loop_tests;
 #[cfg(test)]
 mod test_support {
     #[track_caller]
-    pub(super) fn must_ok<#[blaze::linear] T, E: core::fmt::Debug>(res: Result<T, E>, msg: &str) -> T {
+    pub(super) fn must_ok<T, E: core::fmt::Debug>(res: Result<T, E>, msg: &str) -> T {
         match res {
             Ok(value) => value,
             Err(error) => panic!("{msg}: {error:?}"),
@@ -87,7 +87,7 @@ mod test_support {
     }
 
     #[track_caller]
-    pub(super) fn must_some<#[blaze::linear] T>(res: Option<T>, msg: &str) -> T {
+    pub(super) fn must_some<T>(res: Option<T>, msg: &str) -> T {
         match res {
             Some(value) => value,
             None => panic!("{msg}"),
@@ -251,9 +251,9 @@ pub struct RecordKey(pub [u8; 32]);
 /// What a compile task returns (bottom.md, "How a task waits: it does not"): its record, or the
 /// records it lacks. On `Need` its driver makes those (as records or by running their tasks)
 /// and enters the task again from the top; no compile waits on another.
-pub enum Made<'a, R> {
+pub enum Made<R> {
     Done(R),
-    Need(GuardedVec<'a, RecordKey>),
+    Need(GuardedVec<RecordKey>),
 }
 
 /// Why a function has no code, as every caller of it is told (rule 20: the callers fail, the

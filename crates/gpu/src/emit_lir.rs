@@ -5,7 +5,6 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -70,7 +69,6 @@ impl fmt::Display for LowerGpuError {
 /// the deterministic BLAKE3 [`AirGpuSafetyCert`] from `blaze-gpu-emit`.
 ///
 /// Release all shader buffers with the original allocator via [`Self::free`] or [`DropWith`].
-#[blaze::linear]
 pub struct CompiledGpuKernel {
     pub entry_name: &'static str,
     pub workgroup_size: [u32; 3],
@@ -123,7 +121,7 @@ impl CompiledGpuKernel {
     }
 
     /// Releases every emitted shader buffer back into `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         if let Some(s) = self.msl {
             drop(s);
@@ -137,13 +135,6 @@ impl CompiledGpuKernel {
         if let Some(p) = self.ptx {
             drop(p);
         }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for CompiledGpuKernel {
-    #[inline]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.free()
     }
 }
 
@@ -299,7 +290,7 @@ pub fn lower_bound_kernel_to_gpu_air(
     } else {
         None
     };
-    let mut m = LinearGuard::new(AirGpuModule::new(), |module: AirGpuModule| module.drop_with(alloc));
+    let mut m = AirGpuModule::new();
     let root = m.create_region(
         RegionKind::FuncRoot,
         &[
@@ -660,7 +651,7 @@ pub fn lower_bound_kernel_to_gpu_air(
             what: "missing GPU AIR function or entry name",
         }));
     }
-    Ok(LinearGuard::dismiss(m))
+    Ok(m)
 }
 
 /// Lowers `kernel` directly to structured GPU AIR, verifies GPU safety once via
@@ -674,10 +665,7 @@ pub fn compile_bound_kernel_verified(
     target_backend: GpuBackendTarget,
     alloc: Alloc<'_>,
 ) -> Result<CompiledGpuKernel, LowerGpuError> {
-    let module = LinearGuard::new(
-        lower_bound_kernel_to_gpu_air(kernel, entry_name, alloc)?,
-        |m: AirGpuModule| m.drop_with(alloc),
-    );
+    let module = lower_bound_kernel_to_gpu_air(kernel, entry_name, alloc)?;
     let verified = verify_module(&module, alloc).map_err(LowerGpuError::Safety)?;
 
     let policy = GpuSafetyPolicy {
@@ -705,19 +693,16 @@ pub fn compile_bound_kernel_verified(
         }));
     }
 
-    let mut output = LinearGuard::new(
-        CompiledGpuKernel {
-            entry_name,
-            workgroup_size: wg,
-            safety_cert,
-            msl: None,
-            wgsl: None,
-            spirv: None,
-            spirv_stats: None,
-            ptx: None,
-        },
-        |compiled: CompiledGpuKernel| compiled.drop_with(alloc),
-    );
+    let mut output = CompiledGpuKernel {
+        entry_name,
+        workgroup_size: wg,
+        safety_cert,
+        msl: None,
+        wgsl: None,
+        spirv: None,
+        spirv_stats: None,
+        ptx: None,
+    };
     if want_msl {
         output.msl = Some(
             emit_msl(&module, safe.verified(), safe.func_idx(), emit_opts, alloc)
@@ -756,5 +741,5 @@ pub fn compile_bound_kernel_verified(
         );
     }
 
-    Ok(LinearGuard::dismiss(output))
+    Ok(output)
 }

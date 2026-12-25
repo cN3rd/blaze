@@ -553,14 +553,14 @@ impl Drop for Buffers<'_> {
             self.probes.clear(); self.probes.shrink_to_fit();
             self.banned_peers.clear(); self.banned_peers.shrink_to_fit();
             self.probe_units.clear(); self.probe_units.shrink_to_fit();
-            blaze_own::replace_linear(&mut self.lookups, VecDeque::new()).free(alloc);
-            blaze_own::replace_linear(&mut self.locals, VecDeque::new()).free(alloc);
-            blaze_own::replace_linear(&mut self.ready, VecDeque::new()).free(alloc);
-            blaze_own::replace_linear(&mut self.peer_ready, VecDeque::new()).free(alloc);
-            blaze_own::replace_linear(&mut self.unprobed, VecDeque::new()).free(alloc);
-            blaze_own::replace_linear(&mut self.cancels, VecDeque::new()).free(alloc);
-            blaze_own::replace_linear(&mut self.puts, VecDeque::new()).free(alloc);
-            blaze_own::replace_linear(&mut self.reserves, VecDeque::new()).free(alloc);
+            core::mem::replace(&mut self.lookups, VecDeque::new()).free(alloc);
+            core::mem::replace(&mut self.locals, VecDeque::new()).free(alloc);
+            core::mem::replace(&mut self.ready, VecDeque::new()).free(alloc);
+            core::mem::replace(&mut self.peer_ready, VecDeque::new()).free(alloc);
+            core::mem::replace(&mut self.unprobed, VecDeque::new()).free(alloc);
+            core::mem::replace(&mut self.cancels, VecDeque::new()).free(alloc);
+            core::mem::replace(&mut self.puts, VecDeque::new()).free(alloc);
+            core::mem::replace(&mut self.reserves, VecDeque::new()).free(alloc);
         }
     }
 }

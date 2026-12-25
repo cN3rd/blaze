@@ -571,23 +571,23 @@ fn public_targets<'a, 'b>(
 ) -> (HashSet<ItemKey, Alloc<'b>>, GuardedVec<'b, ItemKey>) {
     let mut public = HashSet::new_in(alloc);
     let mut traits = GuardedVec::new_in(alloc);
-    let mut modules = guard(Vec::new(), alloc);
-    let mut sources = guard(Vec::new(), alloc);
+    let mut modules = Vec::new();
+    let mut sources = Vec::new();
     // A module enters the outer worklist once. Stamp each source with that
     // module instead of clearing the largest glob walk's entire table per leaf.
     let mut seen = HashMap::new_in(alloc);
     public.insert(names.root);
-    modules.0.push(names.root);
-    while let Some(module) = modules.0.pop() {
-        sources.0.push(module);
-        while let Some(source) = sources.0.pop() {
+    modules.push(names.root);
+    while let Some(module) = modules.pop() {
+        sources.push(module);
+        while let Some(source) = sources.pop() {
             if seen.insert(source, module) == Some(module) {
                 continue;
             }
             let Some(done) = names.done.get(&source) else { continue };
             for edge in done.scope.0.globs.iter() {
                 if edge.vis == Visibility::Public && edge.source.kind == DefKind::Module {
-                    sources.0.push(edge.source.key);
+                    sources.push(edge.source.key);
                 }
             }
             for t in done.scope.0.traits.iter() {
@@ -614,7 +614,7 @@ fn public_targets<'a, 'b>(
                 }
                 public.insert(def.key);
                 match def.kind {
-                    DefKind::Module => modules.0.push(def.key),
+                    DefKind::Module => modules.push(def.key),
                     DefKind::Trait => traits.push(def.key),
                     DefKind::Macro(_) | DefKind::Enum | DefKind::Other => {}
                 }
@@ -660,35 +660,35 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
     let write_inner = opts.write_inner;
     let own = names.key.prefix();
     let mut outside = Outside { def_site: HashSet::new_in(alloc), waiting: HashMap::new_in(alloc) };
-    let mut sites = guard(Vec::new(), alloc);
+    let mut sites = Vec::new();
     let mut variants = HashMap::new_in(alloc);
     let mut scratch = blaze_surface::ThroughScratch::new_in(alloc);
     let mut split = guard(Map::new(), alloc);
     let mut named = HashSet::new_in(alloc);
     let (public, traits) = public_targets(names, built, &mut scratch, alloc);
-    let mut targets = guard(Vec::new(), alloc);
-    let mut work = guard(Vec::new(), alloc);
-    work.0.push(names.root);
+    let mut targets = Vec::new();
+    let mut work = Vec::new();
+    work.push(names.root);
     loop {
-        let Some(m) = work.0.pop() else {
-            if sites.0.is_empty() {
+        let Some(m) = work.pop() else {
+            if sites.is_empty() {
                 break;
             }
             // Only a reachable Macro 2.0 definition can extend privacy. Close over
             // its ancestors, including any further macros visible at that site.
-            for &site in sites.0.iter() {
+            for &site in sites.iter() {
                 if outside.def_site.insert(site) {
-                    work.0.push(site);
+                    work.push(site);
                     if let Some(pending) = outside.waiting.remove(&site) {
                         for &module in pending.iter() {
                             if split.0.remove(&module).is_some() {
-                                work.0.push(module);
+                                work.push(module);
                             }
                         }
                     }
                 }
             }
-            sites.0.clear();
+            sites.clear();
             continue;
         };
         if split.0.contains_key(&m) {
@@ -699,12 +699,12 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
         let mut public_scope = guard(ScopeBuilder::new(m), alloc);
         let exports = &mut public_scope.0;
         let mut inner = write_inner.then(|| guard(ScopeBuilder::new(m), alloc));
-        targets.0.clear();
+        targets.clear();
         // Filter once, in source order. Shadow checks must ask exactly the same prefix of
         // visible dependencies for each private binding, including every negative answer.
         for &g in src.globs.iter() {
             if outside.sees(m, names.root, g.vis) {
-                targets.0.push(g.source);
+                targets.push(g.source);
                 exports.globs.push(g);
             } else if let Some(inner) = inner.as_mut() {
                 inner.0.globs.push(g);
@@ -716,7 +716,7 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
                 entry.binding.vis = Visibility::Public;
             }
             if outside.sees(m, names.root, entry.binding.vis) {
-                targets.0.push(entry.binding.def);
+                targets.push(entry.binding.def);
                 exports.bindings.push(entry);
             } else if may_shadow(names, built, &exports.globs, &mut variants, &mut scratch, entry.ns, entry.name) {
                 exports.bindings.push(entry);
@@ -726,7 +726,7 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
         }
         for &t in src.traits.iter() {
             if outside.sees(m, names.root, t.vis) {
-                targets.0.push(t.def);
+                targets.push(t.def);
                 exports.traits.push(t);
             } else if let Some(inner) = inner.as_mut() {
                 inner.0.traits.push(t);
@@ -751,7 +751,7 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
         }
         // A private shadow stops lookup. It does not make its target module,
         // enum variants, macro body or impls reachable.
-        for def in targets.0.iter() {
+        for def in targets.iter() {
             let key = def.key;
             if key.crate_prefix() != own {
                 continue;
@@ -762,15 +762,15 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
             if named.insert(key) && matches!(def.kind, DefKind::Macro(_)) {
                 if let Some(mac) = names.tables.macros.get(&key) {
                     if matches!(mac.body, MacroBody::Macro2 { .. }) && !outside.def_site.contains(&mac.module) {
-                        sites.0.push(mac.module);
+                        sites.push(mac.module);
                         if let Some(chain) = names.chains.get(&mac.module) {
-                            sites.0.extend_from_slice(chain);
+                            sites.extend_from_slice(chain);
                         }
                     }
                 }
             }
             if def.kind == DefKind::Module && !split.0.contains_key(&key) {
-                work.0.push(key);
+                work.push(key);
             }
         }
         split.0.insert(m, (public_scope, inner), alloc);
@@ -784,19 +784,19 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
         GuardedVec::from_iter_in(split.0.keys().copied(), alloc)
     };
     modules.sort_unstable();
-    let mut inputs = guard(Vec::with_capacity(modules.len()), alloc);
+    let mut inputs = Vec::with_capacity(modules.len());
     for &m in modules.iter() {
         if let Some((exports, inner)) = split.0.get(&m) {
             exported.reach.add_scope(&exports.0, own, built);
             if let Some(scope) = inner {
                 private.reach.add_scope(&scope.0, own, built);
             }
-            inputs.0.push((m, Some(&exports.0), inner.as_ref().map(|scope| &scope.0)));
+            inputs.push((m, Some(&exports.0), inner.as_ref().map(|scope| &scope.0)));
         } else {
             // Only the full walk includes unvisited modules, wholly in the inner record.
             let scope = &names.done.get(&m).ok_or(BuildError::Unknown { table: "inner modules", key: m.0 })?.scope.0;
             private.reach.add_scope(scope, own, built);
-            inputs.0.push((m, None, Some(scope)));
+            inputs.push((m, None, Some(scope)));
         }
     }
     for (&key, &mac) in names.tables.macros.iter() {
@@ -819,7 +819,7 @@ fn write_records_in<'a: 'b, 'b, P: Par>(
             private.enums.push((key, rows.as_slice()));
         }
     }
-    let encoded = crate::scope_record::encode_modules(&inputs.0, par, opts, alloc)?;
+    let encoded = crate::scope_record::encode_modules(&inputs, par, opts, alloc)?;
     let write = |tables: &PartTables<'_, '_>, rows: Option<&[u8]>| {
         // A deep private call chain can cache a conservative effect at the
         // recursion limit. Never let that cache influence the exports record.
@@ -914,12 +914,12 @@ fn write_part<'b, 's, 'e: 's>(
     declarations: Option<&[u8]>,
     alloc: Alloc<'b>,
 ) -> Result<RecordBytes<'b>, BuildError> {
-    let mut rows = guard(Vec::with_capacity(modules.len()), alloc);
-    let mut blooms = guard(Vec::with_capacity(modules.len()), alloc);
+    let mut rows = Vec::with_capacity(modules.len());
+    let mut blooms = Vec::with_capacity(modules.len());
     for (m, scope) in modules.iter().zip(scopes) {
         let Some(encoded) = scope else { continue };
-        blooms.0.push(encoded.bloom);
-        rows.0.push(Module { key: *m, scope: &encoded.bytes, chain: names.chains.get(m).map(|c| c.as_slice()) });
+        blooms.push(encoded.bloom);
+        rows.push(Module { key: *m, scope: &encoded.bytes, chain: names.chains.get(m).map(|c| c.as_slice()) });
     }
     let parts = Parts {
         key: names.key,
@@ -929,12 +929,12 @@ fn write_part<'b, 's, 'e: 's>(
         errored: false,
         name: names.name,
         reaches: &tables.reach.keys,
-        modules: &rows.0,
+        modules: &rows,
         enums: &tables.enums,
         macros: &tables.macros,
         macro_effects: Some(macro_effects),
     };
-    crate::scope_record::write_with_blooms(&parts, &blooms.0, declarations, alloc)
+    crate::scope_record::write_with_blooms(&parts, &blooms, declarations, alloc)
 }
 
 /// One crate's names against its dependencies' `CrateScope` records, and its own record.
@@ -1693,7 +1693,7 @@ impl<P: Par> Par for OfMembers<'_, P> {
         self.par.map(n, f, out);
     }
 
-    fn outline_files<'a>(&self, krate: &'a str, files: &[(&'a str, &'a str)], edition: blaze_surface::Edition, defaults: blaze_zir::Extensions, alloc: Alloc<'a>, out: &mut GuardedVec<'a, blaze_zir::file_items::Outline<'a>>) -> Result<(), NamesError<'a>> {
+    fn outline_files<'a>(&self, krate: &'a str, files: &[(&'a str, &'a str)], edition: blaze_surface::Edition, defaults: blaze_zir::Extensions, alloc: Alloc<'a>, out: &mut GuardedVec<'a, blaze_zir::file_items::Outline>) -> Result<(), NamesError<'a>> {
         self.par.outline_files(krate, files, edition, defaults, alloc, out)
     }
 
@@ -1752,7 +1752,7 @@ impl<P: Par> Par for Strategy<'_, P> {
         self.par.map(n, f, out);
     }
 
-    fn outline_files<'a>(&self, krate: &'a str, files: &[(&'a str, &'a str)], edition: blaze_surface::Edition, defaults: blaze_zir::Extensions, alloc: Alloc<'a>, out: &mut GuardedVec<'a, blaze_zir::file_items::Outline<'a>>) -> Result<(), NamesError<'a>> {
+    fn outline_files<'a>(&self, krate: &'a str, files: &[(&'a str, &'a str)], edition: blaze_surface::Edition, defaults: blaze_zir::Extensions, alloc: Alloc<'a>, out: &mut GuardedVec<'a, blaze_zir::file_items::Outline>) -> Result<(), NamesError<'a>> {
         self.par.outline_files(krate, files, edition, defaults, alloc, out)
     }
 

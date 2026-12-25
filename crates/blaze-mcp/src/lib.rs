@@ -24,7 +24,6 @@
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
 
-use blaze_own::cap::StringCompat;
 use core::str::FromStr;
 use core::alloc::Allocator;
 use core::fmt;
@@ -61,7 +60,6 @@ pub const ERR_INVALID_PARAMS: i64 = -32602;
 pub const ERR_INTERNAL: i64 = -32603;
 
 /// JSON-RPC 2.0 request identifier (`integer | string | null`, zero stored allocator).
-#[blaze::linear]
 pub enum RequestId {
     Int(Int),
     Text(CompactString),
@@ -70,19 +68,11 @@ pub enum RequestId {
 
 impl RequestId {
     /// Consume and free any owned string buffer in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         if let Self::Text(s) = self {
             drop(s);
         }
-    }
-}
-
-impl DropWith<Alloc<'_>> for RequestId {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'_>) {
-        {  self.free() }
     }
 }
 
@@ -125,7 +115,6 @@ impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for RequestI
 const _: () = assert!(core::mem::size_of::<RequestId>() == 24);
 
 /// Action returned by [`McpCore::step`] for the thin stdio driver.
-#[blaze::linear]
 pub enum Step<'a> {
     /// Notification handled silently; emit nothing on stdout.
     NoReply,
@@ -149,7 +138,7 @@ pub enum Step<'a> {
 
 impl Step<'_> {
     /// Consume and free all owned buffers in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         match self {
             Self::NoReply => {}
@@ -163,14 +152,6 @@ impl Step<'_> {
                 drop(request);
             }
         }
-    }
-}
-
-impl DropWith<Alloc<'_>> for Step<'_> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'_>) {
-        {  self.free() }
     }
 }
 
@@ -296,7 +277,7 @@ impl McpCore {
                     core::format_args!("invalid request: unexpected envelope field `{k}`"),
                 );
                 let reply = encode_error_message(id.as_ref(), ERR_INVALID_REQUEST, msg, alloc);
-                id.drop_with(alloc);
+                drop(id);
                 return Step::Reply(reply);
             }
         }
@@ -309,7 +290,7 @@ impl McpCore {
                 DataString::from_str_in("invalid request: `jsonrpc` must be \"2.0\"", alloc),
                 alloc,
             );
-            id.drop_with(alloc);
+            drop(id);
             return Step::Reply(reply);
         }
 
@@ -321,7 +302,7 @@ impl McpCore {
                 DataString::from_str_in("invalid request: missing string `method`", alloc),
                 alloc,
             );
-            id.drop_with(alloc);
+            drop(id);
             return Step::Reply(reply);
         };
 
@@ -939,7 +920,7 @@ pub fn parse_blaze_diagnostics(text: &str, alloc: Alloc<'_>) -> CompactVec<EvalD
     }
     if truncated {
         if out.len() == MAX_DIAGNOSTICS {
-            out.pop().drop_with(alloc);
+            drop(out.pop());
         }
         out.push(EvalDiagnostic {
             severity: DiagnosticSeverity::Warning,

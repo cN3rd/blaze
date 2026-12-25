@@ -1396,7 +1396,7 @@ fn find_vectorizable_loop<'a, 'id, A: Allocator + Copy>(
     inst_block: &[u32],
     users: &[u32],
     preds: &crate::cfg::AllPreds<A>,
-    #[blaze::consumes] vi: &mut Option<ValueInfo<'id>>,
+     vi: &mut Option<ValueInfo<'id>>,
     balloc: &BrandedAlloc<'id, A>,
     scratch: Alloc<'a>,
 ) -> Option<VecLoopPlan<'a>> {
@@ -2683,7 +2683,7 @@ fn find_prefix_scan_loop<'a, 'id, A: Allocator + Copy>(
     inst_block: &[u32],
     users: &[u32],
     preds: &crate::cfg::AllPreds<A>,
-    #[blaze::consumes] vi: &mut Option<ValueInfo<'id>>,
+     vi: &mut Option<ValueInfo<'id>>,
     balloc: &BrandedAlloc<'id, A>,
 ) -> Option<PrefixScanPlan<'a>> {
     for h in 1..view.blocks() {
@@ -3371,16 +3371,16 @@ pub fn auto_vectorize_loops_with_width<A: Allocator + Copy>(
         });
     }
     BrandedAlloc::scope(alloc, |balloc| {
-    let mut vi: LinearGuard<Option<ValueInfo<'_>>, _> =
-        LinearGuard::new(None, |v| v.drop_with(balloc));
+    let mut vi: Option<ValueInfo<'_>> =
+        None;
     let (vec_plan, scan_plan) = {
         let inst_block = super::dce::scratch_owners(&view, scratch);
         let preds = crate::cfg::AllPreds::build(&view, alloc);
         let users = foreign_users(&view, &inst_block, scratch);
-        if let Some(plan) = find_vectorizable_loop(&view, vec_bytes, &inst_block, &users, &preds, &mut *vi, balloc, scratch) {
+        if let Some(plan) = find_vectorizable_loop(&view, vec_bytes, &inst_block, &users, &preds, &mut vi, balloc, scratch) {
             (Some(plan), None)
         } else {
-            (None, find_prefix_scan_loop(&view, &inst_block, &users, &preds, &mut *vi, balloc))
+            (None, find_prefix_scan_loop(&view, &inst_block, &users, &preds, &mut vi, balloc))
         }
     };
     let Some(plan) = vec_plan else {
@@ -3770,7 +3770,7 @@ pub fn auto_vectorize_loops_with_width<A: Allocator + Copy>(
                         mem_to_access(b),
                         loop_extent,
                         plan.assumes.as_slice(),
-                        (*vi).as_ref(),
+                        vi.as_ref(),
                         pre_blk,
                     )
                 };
@@ -4982,8 +4982,8 @@ pub fn vectorize_iv_div_loops<A: Allocator + Copy>(
 
     const U32_FAST_MAX: u64 = 1u64 << 30;
     let found: Option<(IvDivPlan<'_>, bool)> = BrandedAlloc::scope(alloc, |balloc| {
-    let mut vi: LinearGuard<Option<ValueInfo<'_>>, _> =
-        LinearGuard::new(None, |v| v.drop_with(balloc));
+    let mut vi: Option<ValueInfo<'_>> =
+        None;
     let mut found: Option<IvDivPlan<'_>> = None;
     // Each accepted body has exactly one predecessor and is visited once.
     let mut is_red_upd = scratch_filled(len, false, scratch);
@@ -5223,7 +5223,7 @@ pub fn vectorize_iv_div_loops<A: Allocator + Copy>(
         }
 
         let iv_init = at(pre_args, iv_pos);
-        let info = ValueInfo::get_or_analyze(&mut *vi, view, balloc);
+        let info = ValueInfo::get_or_analyze(&mut vi, view, balloc);
         if trip_count_provably_below(
             &view,
             info,

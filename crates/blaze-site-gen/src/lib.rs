@@ -88,8 +88,8 @@ impl<'a> RenderBuffer<'a> {
         let result = {  Ok::<_, blaze_own::AllocFailure>(text.push_str(value)) };
         if let Err(err) = result {
             // Failed writes make the partial text unreachable. Release it now.
-            if let Ok((partial, owner)) = replace_linear(&mut self.state, Err(err)) {
-                partial.drop_with(owner);
+            if let Ok((partial, owner)) = core::mem::replace(&mut self.state, Err(err)) {
+                drop(partial);
             }
         }
     }
@@ -112,7 +112,7 @@ impl<'a> RenderBuffer<'a> {
 
     fn into_bytes(mut self) -> Result<Vec<u8>, AllocFailure> {
         match &mut self.state {
-            Ok((text, _)) => Ok(replace_linear(text, String::new()).into_bytes()),
+            Ok((text, _)) => Ok(core::mem::replace(text, String::new()).into_bytes()),
             Err(err) => Err(*err),
         }
     }
@@ -128,24 +128,16 @@ impl fmt::Write for RenderBuffer<'_> {
 impl Drop for RenderBuffer<'_> {
     fn drop(&mut self) {
         if let Ok((text, alloc)) = &mut self.state {
-            replace_linear(text, String::new()).drop_with(*alloc);
+            drop(core::mem::replace(text, String::new()));
         }
     }
 }
 
 /// One generated output artifact destined for `site/dist/` or `site/.gen/`.
-#[blaze::linear]
 pub struct GeneratedFile {
     pub rel_path: &'static str,
     pub bytes: Vec<u8>,
     pub is_gen_meta: bool,
-}
-
-impl<'a> DropWith<Alloc<'a>> for GeneratedFile {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.bytes.drop_with(alloc);
-    }
 }
 
 /// Optional external inputs read by the thin `bstd::fs` edge driver and passed into the pure core.
@@ -168,9 +160,7 @@ pub fn generate_site<'a>(
     alloc: Alloc<'a>,
 ) -> Result<Vec<GeneratedFile>, SiteGenError> {
     {
-        let site_world = LinearGuard::new(world::build_site_world(alloc)?, |site| {
-            site.world.drop_with(alloc)
-        });
+        let site_world = world::build_site_world(alloc)?;
         pages::render_all(&site_world, inputs, alloc)
     }
 }

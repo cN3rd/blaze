@@ -181,7 +181,7 @@ impl Frame {
 
 impl Drop for Frame {
     fn drop(&mut self) {
-        replace_linear(&mut self.0, cap::Vec::new()).drop_with(Alloc::global());
+        drop(core::mem::replace(&mut self.0, cap::Vec::new()));
     }
 }
 

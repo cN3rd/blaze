@@ -92,21 +92,21 @@ fn the_checked_in_file_is_the_spec_table_and_pending() {
     assert_eq!(platforms, Platform::ALL);
     for row in file.rows.iter() {
         assert_eq!((row.digest, row.size), (Pinned::Pending, Pinned::Pending), "{}", row.platform);
-        let programs = guard({ row.programs(alloc) }.expect("program storage"), alloc);
+        let programs = { row.programs(alloc) }.expect("program storage");
         assert_eq!(programs.as_slice(), spec_table(row.platform).as_slice(), "{}", row.platform);
         assert_eq!(row.answers.hostname, "localhost");
     }
     let mac = file.row(Platform::Aarch64AppleDarwin).expect("the Apple row");
-    let answers = guard({ answers_file(&mac.answers, alloc) }.expect("answers of their form"), alloc);
+    let answers = { answers_file(&mac.answers, alloc) }.expect("answers of their form");
     assert_eq!(
         answers.as_str(),
         "hostname=localhost\nuname.m=arm64\nuname.n=localhost\nuname.o=Darwin\nuname.p=arm\nuname.r=20.0.0\nuname.s=Darwin\nuname.v=Darwin Kernel Version 20.0.0\n"
     );
-    assert_eq!(guard({ mac.programs(alloc) }.expect("program storage"), alloc).len(), 62);
+    assert_eq!({ mac.programs(alloc) }.expect("program storage").len(), 62);
 
     let mut invalid = mac.answers;
     invalid.uname.v = "two\nlines";
-    let rejected = guard({ answers_file(&invalid, alloc) }, alloc);
+    let rejected = { answers_file(&invalid, alloc) };
     assert!(matches!(rejected.as_ref(), Err(crate::BadAnswer::Invalid { key: "uname.v", .. })));
 }
 
@@ -127,16 +127,16 @@ fn a_pending_set_is_the_named_refusal() {
     let pending = fake(&Fake { digest: "PENDING", size: "\"PENDING\"", ..FAKE_A });
     let file = PinsFile::parse(&pending, alloc).unwrap_or_else(|e| panic!("{e}"));
     let refused = guard({ BaseSet::from_file(&file, Platform::Aarch64AppleDarwin, alloc) }, alloc);
-    assert_eq!(*refused, Err(BaseSetError::NotBuilt { platform: Platform::Aarch64AppleDarwin }));
+    assert_eq!(refused, Err(BaseSetError::NotBuilt { platform: Platform::Aarch64AppleDarwin }));
     // The control: the same file pinned is a set.
     let pinned = fake(&FAKE_A);
     let file = PinsFile::parse(&pinned, alloc).unwrap_or_else(|e| panic!("{e}"));
     let set = apple_set(&file);
-    let folder = guard({ set.folder_name(alloc) }.expect("folder name"), alloc);
+    let folder = { set.folder_name(alloc) }.expect("folder name");
     assert_eq!(folder.as_str(), ["base-tools-", DIGEST_A].concat());
     // A platform the file has no row for.
     let missing = guard({ BaseSet::from_file(&file, Platform::X86_64UnknownLinuxGnu, alloc) }, alloc);
-    assert_eq!(*missing, Err(BaseSetError::NoRow { platform: Platform::X86_64UnknownLinuxGnu }));
+    assert_eq!(missing, Err(BaseSetError::NoRow { platform: Platform::X86_64UnknownLinuxGnu }));
 
     for half in [Fake { digest: "PENDING", ..FAKE_A }, Fake { size: "\"PENDING\"", ..FAKE_A }] {
         let text = fake(&half);
@@ -186,9 +186,9 @@ fn a_program_not_in_the_set_says_command_not_found() {
     assert!(tools.program("/bin/sh", AT).is_err(), "a path is not a program of the set");
     let sh = tools.program("sh", AT).expect("sh is in the set");
     assert_eq!(sh.name(), "sh");
-    assert_eq!(guard({ sh.guest_path(alloc) }.expect("guest path"), alloc).as_str(), "/tools/bin/sh");
+    assert_eq!({ sh.guest_path(alloc) }.expect("guest path").as_str(), "/tools/bin/sh");
     let root = HostRoot::new("/w/shelf/base-tools-aa").expect("a host folder");
-    assert_eq!(guard({ sh.host_path(&root, alloc) }.expect("host path"), alloc).as_str(), "/w/shelf/base-tools-aa/bin/sh");
+    assert_eq!({ sh.host_path(&root, alloc) }.expect("host path").as_str(), "/w/shelf/base-tools-aa/bin/sh");
     assert!(tools.finish().id().is_some());
 }
 
@@ -200,7 +200,7 @@ fn a_program_not_in_the_set_says_command_not_found() {
 fn the_profile_grants_the_set_and_no_os_tool() {
     let alloc = alloc();
     let root = HostRoot::new("/w/shelf/base-tools-aa").expect("a host folder");
-    let lines = guard({ profile_lines(&root, alloc) }.expect("profile rules"), alloc);
+    let lines = { profile_lines(&root, alloc) }.expect("profile rules");
     assert_eq!(
         lines.as_str(),
         "(allow process-exec (subpath \"/w/shelf/base-tools-aa\"))\n(allow file-read* (subpath \"/w/shelf/base-tools-aa\"))\n(allow file-read-metadata (literal \"/w\"))\n(allow file-read-metadata (literal \"/w/shelf\"))\n"
@@ -292,7 +292,7 @@ fn the_key_part_moves_with_the_digest_and_nothing_else() {
     assert_eq!(b.key_part(), [0xbb; 32]);
     assert_ne!(a.key_part(), b.key_part());
     assert_eq!(a.key_part(), c.key_part());
-    assert_ne!(*a, *c, "the sets differ in all but the digest");
+    assert_ne!(a, c, "the sets differ in all but the digest");
 
     let none = a.step(os("26A434")).expect("an Apple machine").finish();
     assert_eq!(none, ToolsPart::NOT_GIVEN);
@@ -339,7 +339,7 @@ fn ran(set: &BaseSet<'_>, build: &'static str, program: &str) -> ToolsPart {
 }
 
 /// The Apple row's set of `file`.
-fn apple_set<'t>(file: &PinsFile<'t, '_>) -> LinearGuard<BaseSet<'t>, impl FnOnce(BaseSet<'t>)> {
+fn apple_set<'t>(file: &PinsFile<'t, '_>) -> BaseSet<'t> {
     let alloc = alloc();
     let set = { BaseSet::from_file(file, Platform::Aarch64AppleDarwin, alloc) };
     guard(set.unwrap_or_else(|e| panic!("{e}")), alloc)
@@ -354,12 +354,12 @@ fn two_orders_of_one_set_are_equal() {
     let (one, two) = (PinsFile::parse(&one, alloc).unwrap_or_else(|e| panic!("{e}")), PinsFile::parse(&two, alloc).unwrap_or_else(|e| panic!("{e}")));
     let one = apple_set(&one);
     let two = apple_set(&two);
-    assert_eq!(*one, *two);
+    assert_eq!(one, two);
     assert_eq!(one.programs(), ["cat", "make", "perl", "sh", "uname"]);
     // The control: another set is not equal.
     let three = fake(&Fake { shell: r#""sh", "cat""#, ..FAKE_A });
     let three = PinsFile::parse(&three, alloc).unwrap_or_else(|e| panic!("{e}"));
-    assert_ne!(*one, *apple_set(&three));
+    assert_ne!(one, apple_set(&three));
 }
 
 /// The fixed environment, sorted by name, with `SOURCE_DATE_EPOCH` as passed in.

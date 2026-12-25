@@ -10,19 +10,9 @@ use blaze_own::{Alloc, DropWith, cap::Vec};
 use bstd::int::Int as _;
 
 /// The hit offsets and their referenced bytes share one lifetime and allocator.
-#[blaze::linear]
 pub struct ScanColumns<T> {
     pub hits: Vec<T>,
     pub data: Vec<u8>,
-}
-
-impl<'a, T: Copy> DropWith<Alloc<'a>> for ScanColumns<T> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { hits, data } = self;
-        hits.drop_with(alloc);
-        data.drop_with(alloc);
-    }
 }
 
 /// Resolve balanced groups once. A failed lookup on malformed input must not
@@ -362,7 +352,7 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
     /// Scans `text` for all `core::fmt` sites (test code included; callers filter test lines).
     pub fn scan<'a>(text: &str, alloc: Alloc<'a>) -> LintOutput<'a, Vec<CoreFmtHit>> {
         {
-            let mut out = LintOutput::keep(Vec::new(), alloc);
+            let mut out = LintOutput::keep_std(Vec::new(), alloc);
             scan_into(text, out.columns_mut(), alloc);
             out.columns_mut().sort_unstable();
             out

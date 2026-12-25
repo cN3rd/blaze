@@ -115,8 +115,8 @@ impl HeadRecords for Records {
 
 /// The home's store: committed rows, and puts a crash drops.
 struct ModelStore {
-    committed: GuardedVec<'static, (Key, &'static [u8])>,
-    pending: GuardedVec<'static, (Key, &'static [u8])>,
+    committed: GuardedVec<(Key, &'static [u8])>,
+    pending: GuardedVec<(Key, &'static [u8])>,
     g: Alloc<'static>,
 }
 

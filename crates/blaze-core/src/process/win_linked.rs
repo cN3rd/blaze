@@ -49,8 +49,8 @@ const KILL_WAIT_MS: u32 = 5_000;
 /// Bump arena capacity reserved for one spawn's UTF-16 path and `PATH` lookup buffers.
 const SPAWN_FRAME_BYTES: usize = 256 << 10;
 
-fn wide_buf<'a>(alloc: Alloc<'a>) -> LinearGuard<cap::Vec<u16>, impl FnOnce(cap::Vec<u16>) + 'a> {
-    LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc))
+fn wide_buf<'a>(alloc: Alloc<'a>) -> cap::Vec<u16> {
+    cap::Vec::new()
 }
 
 /// How a Windows linked child is started.
@@ -679,9 +679,9 @@ mod tests {
         pipe: &DeadlinePipe,
         bound: Deadline,
         clock: &Monotonic,
-    ) -> LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>)> {
+    ) -> cap::Vec<u8> {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut out = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut out = cap::Vec::<u8>::new();
         let mut buf = [0u8; 256];
         loop {
             match crate::ok(pipe.read_some(&mut buf, bound, clock)) {

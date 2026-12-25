@@ -1670,7 +1670,7 @@ impl BodySources for ProbeBodySources<'_> {
         &self,
         _krate: usize,
         _call: blaze_scope::left_reads::CallAt<'_>,
-        _reads: &blaze_expand::Reads<'_>,
+        _reads: &blaze_expand::Reads,
         _span: core::ops::Range<usize>,
         _alloc: Alloc<'_>,
     ) -> u32 {

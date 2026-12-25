@@ -49,7 +49,6 @@ pub struct Registered {
     pub cache_hit: bool,
 }
 
-#[blaze::linear]
 struct Entry {
     key: ComptimeTypeKey,
     digest: ContentId,
@@ -60,15 +59,6 @@ struct Entry {
     variants: Vec<Variant>,
     fields: Vec<Field>,
     discriminants: Vec<i128>,
-}
-
-impl DropWith<Alloc<'_>> for Entry {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.variants.drop_with(alloc);
-        self.fields.drop_with(alloc);
-        self.discriminants.drop_with(alloc);
-    }
 }
 
 impl Entry {
@@ -134,7 +124,6 @@ fn attrs(repr: SynthRepr) -> ReprAttrs {
 /// The identity table memoizes validation independently of materialization.
 /// A failed field lookup or allocation never publishes a partial ADT and
 /// retrying it still reports a miss until all rows are available.
-#[blaze::linear]
 pub struct ComptimeTypes<'w> {
     types: PTys<'w>,
     occupied: &'w dyn Fn(ItemKey) -> bool,
@@ -142,15 +131,6 @@ pub struct ComptimeTypes<'w> {
     // Variant keys reserve their names without identifying a standalone ADT.
     index: BTreeMap<ItemKey, Option<usize>>,
     entries: Vec<Entry>,
-}
-
-impl DropWith<Alloc<'_>> for ComptimeTypes<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.nominal.drop_with(alloc);
-        self.index.drop_with(alloc);
-        self.entries.drop_with_alloc_elems(alloc);
-    }
 }
 
 impl<'w> ComptimeTypes<'w> {
@@ -188,7 +168,8 @@ impl<'w> ComptimeTypes<'w> {
         {
             return Err(Error::Collision(key));
         }
-        index.try_insert(key, row).map(|_| ()).map_err(|r| Error::Alloc(r.why))
+        index.insert(key, row);
+        Ok(())
     }
 
     /// Register an evaluator descriptor. The resolver must return
@@ -234,10 +215,10 @@ impl<'w> ComptimeTypes<'w> {
             ComptimeTypeDef::Struct(s) => (AdtKind::Struct, s.repr),
             ComptimeTypeDef::Enum(e) => (AdtKind::Enum, e.repr),
         };
-        let mut entry = LinearGuard::new(Entry {
+        let mut entry = Entry {
             key, kind, digest, checked, repr: attrs(repr),
             variants: Vec::new(), fields: Vec::new(), discriminants: Vec::new(),
-        }, |e| e.drop_with(alloc));
+        };
         let mut field_type = |id| resolve(id).filter(|&t| self.types.get(t).is_some());
         match def {
             ComptimeTypeDef::Struct(s) => {
@@ -263,7 +244,7 @@ impl<'w> ComptimeTypes<'w> {
                 return Err(error);
             }
         }
-        self.entries.push(LinearGuard::dismiss(entry));
+        self.entries.push(entry);
         Ok(Registered { item, id, digest, cache_hit: false })
     }
 }

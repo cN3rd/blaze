@@ -62,7 +62,7 @@ const TRIVIA: [(&str, &str); 4] = [
 
 /// Each entry's keys: its digest, its signature digest, its ordinal among equals and its chain.
 fn keys(
-    outline: &Outline<'_>,
+    outline: &Outline,
     text: &str,
     index: ItemIndex,
 ) -> (ContentId, ContentId, u32, ContentId) {
@@ -71,7 +71,7 @@ fn keys(
 }
 
 /// The first entry whose keys differ between the two outlines, or none; the counts must match.
-fn first_moved(old: (&Outline<'_>, &str), new: (&Outline<'_>, &str)) -> Result<Option<usize>, String> {
+fn first_moved(old: (&Outline, &str), new: (&Outline, &str)) -> Result<Option<usize>, String> {
     assert_eq!(
         old.0.items().len(),
         new.0.items().len(),
@@ -95,9 +95,9 @@ fn moved(old: &str, new: &str, name: &str) -> Result<(bool, bool), String> {
 }
 
 fn moved_as(
-    old_outline: &Outline<'_>,
+    old_outline: &Outline,
     old: &str,
-    new_outline: &Outline<'_>,
+    new_outline: &Outline,
     new: &str,
     name: &str,
 ) -> Result<(bool, bool), String> {
@@ -236,7 +236,7 @@ fn an_impl_inserted_before_its_twin_moves_the_twin() -> Result<(), String> {
     let other = "struct S;\nstruct U;\nimpl S {\n    fn a() {}\n}\nimpl U {\n    fn c() {}\n}\nimpl S {\n    fn b() {}\n}\n";
     let (old_outline, twin_outline, other_outline) = (parse(old), parse(twin), parse(other));
     let impl_of =
-        |outline: &Outline<'_>, text: &str, member: &str| -> Result<(u32, ContentId, ContentId), String> {
+        |outline: &Outline, text: &str, member: &str| -> Result<(u32, ContentId, ContentId), String> {
             let (at, item) = named(outline, text, member)?;
             let parent = item.parent.ok_or_else(|| format!("missing impl for {member}"))?;
             Ok((

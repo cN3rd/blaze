@@ -1,6 +1,5 @@
 //! Binary section and symbol accounting. Only the command driver touches files or the terminal.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 mod demangle;
 mod formats;
@@ -10,7 +9,7 @@ use core::fmt::Write as _;
 
 use blaze_own::cap::{String, Vec};
 use blaze_own::fixed::FixedString;
-use blaze_own::{Alloc, DropWith, Heap};
+use blaze_own::{Alloc, Heap};
 use blaze_report::frame::{self, Background, Caps, Choice, Colour, Form};
 use blaze_report::palette::{Depth, Ground, Token};
 use blaze_report::ui::{Theme, fmt_bytes};
@@ -27,7 +26,7 @@ use bstd::path::Path;
 
 use crate::CliError;
 use blaze_tool_rt::checkout::file_location;
-use blaze_tool_rt::guarded::{Guarded, Scratch, format_scratch, guard};
+use blaze_tool_rt::guarded::{Scratch, format_scratch};
 
 // Bound owned rows independently of file size. A small on-disk symbol can
 // become two owned strings, a diff entry and a map in the rendered report.
@@ -58,19 +57,10 @@ impl Format {
     }
 }
 
-#[blaze::linear]
 struct Row {
     name: String,
     section: String,
     bytes: u64,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Row {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.section.drop_with(alloc);
-    }
 }
 
 impl Row {
@@ -79,7 +69,6 @@ impl Row {
     }
 }
 
-#[blaze::linear]
 struct SizeReport {
     total: u64,
     format: Format,
@@ -87,17 +76,9 @@ struct SizeReport {
     symbols: Vec<Row>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for SizeReport {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.sections.drop_with_alloc_elems(alloc);
-        self.symbols.drop_with_alloc_elems(alloc);
-    }
-}
-
 impl SizeReport {
-    fn new<'a>(total: u64, format: Format, alloc: Alloc<'a>) -> Guarded<'a, Self> {
-        guard(Self { total, format, sections: Vec::new(), symbols: Vec::new() }, alloc)
+    fn new(total: u64, format: Format, _alloc: Alloc<'_>) -> Self {
+        Self { total, format, sections: Vec::new(), symbols: Vec::new() }
     }
 
     fn sort(&mut self) {
@@ -133,10 +114,10 @@ impl Delta<'_> {
     }
 }
 
-struct SizeDiff<'r, 'a> {
+struct SizeDiff<'r> {
     total: Delta<'static>,
-    sections: Scratch<'a, Delta<'r>>,
-    symbols: Scratch<'a, Delta<'r>>,
+    sections: Scratch<Delta<'r>>,
+    symbols: Scratch<Delta<'r>>,
 }
 
 fn bytes_as_f64(bytes: u64) -> f64 {
@@ -146,7 +127,7 @@ fn bytes_as_f64(bytes: u64) -> f64 {
     f64::from(high) * 4_294_967_296.0 + f64::from(low)
 }
 
-impl SizeDiff<'_, '_> {
+impl SizeDiff<'_> {
     fn percent(&self) -> Option<f64> {
         let before = self.total.before?;
         let after = self.total.after.unwrap_or(0);
@@ -162,8 +143,8 @@ fn diff_rows<'r, 'a>(
     after: &'r [Row],
     include_unchanged: bool,
     alloc: Alloc<'a>,
-) -> Option<Scratch<'a, Delta<'r>>> {
-    fn by_key<'r, 'a>(rows: &'r [Row], alloc: Alloc<'a>) -> Scratch<'a, ((&'r str, &'r str), u64)> {
+) -> Option<Scratch<Delta<'r>>> {
+    fn by_key<'r, 'a>(rows: &'r [Row], alloc: Alloc<'a>) -> Scratch<((&'r str, &'r str), u64)> {
         let mut out = Scratch::with_capacity(rows.len(), alloc);
         out.extend(rows.iter().map(|row| (row.key(), row.bytes)));
         out.sort_unstable_by_key(|row| row.0);
@@ -195,7 +176,7 @@ fn diff_rows<'r, 'a>(
     Some(deltas)
 }
 
-fn diff<'r, 'a>(before: &'r SizeReport, after: &'r SizeReport, alloc: Alloc<'a>) -> Option<SizeDiff<'r, 'a>> {
+fn diff<'r, 'a>(before: &'r SizeReport, after: &'r SizeReport, alloc: Alloc<'a>) -> Option<SizeDiff<'r>> {
     Some(SizeDiff {
         total: Delta { section: "", name: "Total", before: Some(before.total), after: Some(after.total) },
         sections: diff_rows(&before.sections, &after.sections, true, alloc)?,
@@ -219,12 +200,12 @@ fn number<'a>(n: u64) -> Value<Alloc<'a>> {
     Value::Int(Int::from_u64(n))
 }
 
-fn encode_json<'a>(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, CliError> {
+fn encode_json<'a>(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<String, CliError> {
     let text = {
         bstd::json::to_string_planted(value, bstd::json::WriteOptions::COMPACT, blaze_own::planted::NoPlant, alloc)
             .map_err(|err| CliError::context("blaze size: could not encode JSON", err))?
     };
-    let mut json = guard(text, alloc);
+    let mut json = text;
     // Keep literal drawing characters out even when a user-controlled symbol contains them.
     // Escaping them leaves the JSON values unchanged on a baseline round trip.
     let drawing = |ch: char| matches!(ch, '\u{2500}'..='\u{257f}');
@@ -232,7 +213,7 @@ fn encode_json<'a>(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Guarded
         return Ok(json);
     };
     // Keep the serializer's unchanged prefix and escape only the affected suffix.
-    let mut escaped = guard(String::new(), alloc);
+    let mut escaped = String::new();
     let tail = json.as_str().get(start..).ok_or(CliError::Text { what: "blaze size: invalid JSON character boundary" })?;
     let escape_error = |err| CliError::context("blaze size: could not escape JSON", err);
     for ch in tail.chars() {
@@ -240,13 +221,13 @@ fn encode_json<'a>(value: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> Result<Guarded
             let mut code = FixedString::<6>::new();
             write!(code, "\\u{:04x}", u32::from(ch))
                 .map_err(|err| CliError::context("blaze size: could not format JSON escape", err))?;
-            Ok::<_, blaze_own::AllocFailure>(escaped.0.push_str(code.as_str())).map_err(escape_error)?;
+            Ok::<_, blaze_own::AllocFailure>(escaped.push_str(code.as_str())).map_err(escape_error)?;
         } else {
-            escaped.0.push(ch);
+            escaped.push(ch);
         }
     }
-    json.0.truncate(start);
-    Ok::<_, blaze_own::AllocFailure>(json.0.push_str(escaped.as_str())).map_err(escape_error)?;
+    json.truncate(start);
+    Ok::<_, blaze_own::AllocFailure>(json.push_str(escaped.as_str())).map_err(escape_error)?;
     Ok(json)
 }
 
@@ -262,7 +243,7 @@ fn report_rows_json<'a>(rows: &[Row], alloc: Alloc<'a>) -> Value<Alloc<'a>> {
     Value::List(list)
 }
 
-fn render_size_json<'a>(report: &SizeReport, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, CliError> {
+fn render_size_json(report: &SizeReport, alloc: Alloc<'_>) -> Result<String, CliError> {
     encode_json(&object([
         ("total_bytes", number(report.total)),
         ("format", text(report.format.label(), alloc)),
@@ -293,7 +274,7 @@ fn parse_report_rows(value: &Value<Alloc<'_>>, symbols: bool, rows: &mut Vec<Row
     Some(())
 }
 
-fn parse_baseline<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<Guarded<'a, SizeReport>, CliError> {
+fn parse_baseline(bytes: &[u8], alloc: Alloc<'_>) -> Result<SizeReport, CliError> {
     use bstd::json::Event;
 
     let invalid = |err| CliError::UsageText(blaze_tool_rt::cli_util::format_usage_text(
@@ -337,7 +318,7 @@ fn parse_baseline<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<Guarded<'a, Size
     baseline_report(&value, alloc).ok_or(CliError::Text { what: "blaze size: invalid baseline report" })
 }
 
-fn baseline_report<'a>(value: &Value<Alloc<'_>>, alloc: Alloc<'a>) -> Option<Guarded<'a, SizeReport>> {
+fn baseline_report(value: &Value<Alloc<'_>>, alloc: Alloc<'_>) -> Option<SizeReport> {
     let root = value.as_map()?;
     if root.len() != 4 {
         return None;
@@ -349,12 +330,12 @@ fn baseline_report<'a>(value: &Value<Alloc<'_>>, alloc: Alloc<'a>) -> Option<Gua
     let format = Format::parse(root.get("format")?.as_str()?)?;
     let mut report = SizeReport::new(total, format, alloc);
     {
-        parse_report_rows(root.get("sections")?, false, &mut report.0.sections)?;
-        parse_report_rows(root.get("top_symbols")?, true, &mut report.0.symbols)?;
-        let mut names = Scratch::with_capacity(report.0.sections.len(), alloc);
-        names.extend(report.0.sections.iter().map(|row| row.name.as_str()));
+        parse_report_rows(root.get("sections")?, false, &mut report.sections)?;
+        parse_report_rows(root.get("top_symbols")?, true, &mut report.symbols)?;
+        let mut names = Scratch::with_capacity(report.sections.len(), alloc);
+        names.extend(report.sections.iter().map(|row| row.name.as_str()));
         names.sort_unstable_by(|a, b| a.cmp(b));
-        for symbol in report.0.symbols.iter() {
+        for symbol in report.symbols.iter() {
             if names.as_slice().binary_search(&symbol.section.as_str()).is_err() {
                 return None;
             }
@@ -391,7 +372,7 @@ fn diff_rows_json<'a>(rows: &[Delta<'_>], alloc: Alloc<'a>) -> Value<Alloc<'a>> 
     Value::List(list)
 }
 
-fn render_diff_json<'a>(diff: &SizeDiff<'_, '_>, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, CliError> {
+fn render_diff_json(diff: &SizeDiff<'_>, alloc: Alloc<'_>) -> Result<String, CliError> {
     encode_json(&object([
         ("total", delta_json(&diff.total, alloc)),
         ("delta_percent", diff.percent().map_or(Value::Null, Value::Float)),
@@ -409,11 +390,11 @@ fn write_name(out: &mut impl core::fmt::Write, section: &str, name: &str) -> cor
     writeln!(out, "{}", name.escape_debug())
 }
 
-fn render_size_human<'a>(report: &SizeReport, caps: Caps, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, core::fmt::Error> {
-    let mut out = guard(String::new(), alloc);
+fn render_size_human<'a>(report: &SizeReport, caps: Caps, alloc: Alloc<'a>) -> Result<String, core::fmt::Error> {
+    let mut out = String::new();
     let heading = format_scratch(alloc, format_args!("{}  {}", report.format.label(), fmt_bytes(report.total)));
     if caps.form == Form::Frames {
-        frame::message(&mut out.0, blaze_report::Severity::Note, heading.as_str(), &[], caps, alloc);
+        frame::message(&mut out, blaze_report::Severity::Note, heading.as_str(), &[], caps, alloc);
     } else {
         writeln!(out, "{}", heading.as_str())?;
     }
@@ -434,19 +415,18 @@ fn render_size_human<'a>(report: &SizeReport, caps: Caps, alloc: Alloc<'a>) -> R
     Ok(out)
 }
 
-fn delta_column(row: &Delta<'_>, theme: &Theme, out: &mut Guarded<'_, String>) {
+fn delta_column(row: &Delta<'_>, theme: &Theme, out: &mut String, alloc: Alloc<'_>) {
     let delta = row.bytes();
     let token = match delta.cmp(&0) {
         Ordering::Less => Token::Success,
         Ordering::Equal => Token::Dim,
         Ordering::Greater => Token::Failure,
     };
-    let alloc = out.1;
     let field = format_scratch(alloc, format_args!("{delta:>+22}"));
-    out.0.push_str(&theme.paint(token, field.as_str()));
+    out.push_str(&theme.paint(token, field.as_str()));
 }
 
-fn render_diff_human<'a>(diff: &SizeDiff<'_, '_>, caps: Caps, alloc: Alloc<'a>) -> Result<Guarded<'a, String>, core::fmt::Error> {
+fn render_diff_human<'a>(diff: &SizeDiff<'_>, caps: Caps, alloc: Alloc<'a>) -> Result<String, core::fmt::Error> {
     let theme = Theme {
         depth: match caps.colour {
             Colour::None => Depth::None,
@@ -458,15 +438,15 @@ fn render_diff_human<'a>(diff: &SizeDiff<'_, '_>, caps: Caps, alloc: Alloc<'a>) 
         width: usize::from(caps.width),
     };
     let mut out = format_scratch(alloc, format_args!("Total delta (B) "));
-    delta_column(&diff.total, &theme, &mut out);
+    delta_column(&diff.total, &theme, &mut out, alloc);
     if let Some(percent) = diff.percent() {
         write!(out, "  ({percent:+.2}%)")?;
     }
-    { out.0.push('\n'); }
+    { out.push('\n'); }
     for (title, rows) in [("Sections", diff.sections.as_slice()), ("Changed symbols", diff.symbols.as_slice())] {
         writeln!(out, "\n{title}\n{:>22}  {:<9}  Name", "Delta (B)", "Status")?;
         for row in rows {
-            delta_column(row, &theme, &mut out);
+            delta_column(row, &theme, &mut out, alloc);
             write!(out, "  {:<9}  ", row.status())?;
             write_name(&mut out, row.section, row.name)?;
         }
@@ -531,7 +511,7 @@ pub(crate) fn run(cx: &Cx, args: &Args, fs: &Fs, env: Option<&Env>, out: &Out, h
         Some(report) => Ok(report),
         None => Err(CliError::Text { what: "blaze size: malformed or unsupported binary (expected Mach-O 64, ELF 64, or PE)" }),
     })?;
-    report.0.sort();
+    report.sort();
 
     let baseline = if let Some(path) = parsed.opt("diff") {
         let (dir, path) = file_location(cx, fs, path, alloc)?;
@@ -545,7 +525,7 @@ pub(crate) fn run(cx: &Cx, args: &Args, fs: &Fs, env: Option<&Env>, out: &Out, h
 
     let rendered = {
         let change = if let Some(baseline) = &baseline {
-            Some(diff(&baseline.0, &report.0, alloc).ok_or_else(|| CliError::Text {
+            Some(diff(&baseline, &report, alloc).ok_or_else(|| CliError::Text {
                 what: "blaze size: aggregate size overflows the byte count",
             })?)
         } else {
@@ -554,13 +534,13 @@ pub(crate) fn run(cx: &Cx, args: &Args, fs: &Fs, env: Option<&Env>, out: &Out, h
         if parsed.flag("json") {
             match &change {
                 Some(change) => render_diff_json(change, alloc)?,
-                None => render_size_json(&report.0, alloc)?,
+                None => render_size_json(&report, alloc)?,
             }
         } else {
             let caps = crate::entry::report_caps(env, out, Choice::Auto)?;
             match &change {
                 Some(change) => render_diff_human(change, caps, alloc),
-                None => render_size_human(&report.0, caps, alloc),
+                None => render_size_human(&report, caps, alloc),
             }.map_err(|err| CliError::context("blaze size: could not format report", err))?
         }
     };
@@ -570,7 +550,7 @@ pub(crate) fn run(cx: &Cx, args: &Args, fs: &Fs, env: Option<&Env>, out: &Out, h
         let json = if baseline.is_none() && parsed.flag("json") {
             rendered.as_str()
         } else {
-            baseline_json = render_size_json(&report.0, alloc)?;
+            baseline_json = render_size_json(&report, alloc)?;
             baseline_json.as_str()
         };
         if json.len() > bstd::json::Limits::SHIPPED.most_bytes {
@@ -603,8 +583,8 @@ pub(crate) fn run(cx: &Cx, args: &Args, fs: &Fs, env: Option<&Env>, out: &Out, h
 #[cfg(test)]
 mod tests {
     use super::{
-        Alloc, Args, CliError, Delta, Format, Frame, Guarded, Path, Row, SizeDiff, SizeReport,
-        Status, String, Tag, Value, delta_json, diff, file_location, guard, parse_baseline,
+        Alloc, Args, CliError, Delta, Format, Frame, Path, Row, SizeDiff, SizeReport,
+        Status, String, Tag, Value, delta_json, diff, file_location, parse_baseline,
         render_diff_json, render_size_json, run,
     };
     use blaze_own::Erased;
@@ -612,21 +592,21 @@ mod tests {
     use bstd::fs::{Content, Durable};
     use bstd::io::{Io, Limits, SimWorld};
 
-    fn fixture<'a>(total: u64, symbols: &[(&str, u64)], alloc: Alloc<'a>) -> Guarded<'a, SizeReport> {
+    fn fixture(total: u64, symbols: &[(&str, u64)], alloc: Alloc<'_>) -> SizeReport {
         let mut report = SizeReport::new(total, Format::Elf, alloc);
-        report.0.sections.push(Row {
+        report.sections.push(Row {
             name: String::from(".text"),
             section: String::new(),
             bytes: total / 2,
         });
         for &(name, bytes) in symbols {
-            report.0.symbols.push(Row { name: String::from(name), section: String::from(".text"), bytes });
+            report.symbols.push(Row { name: String::from(name), section: String::from(".text"), bytes });
         }
-        report.0.sort();
+        report.sort();
         report
     }
 
-    fn delta_oracle(diff: &SizeDiff<'_, '_>) -> bool {
+    fn delta_oracle(diff: &SizeDiff<'_>) -> bool {
         let expected = [
             ("gone", -19, "removed"),
             ("growing", 16, "grew"),
@@ -640,7 +620,7 @@ mod tests {
             && diff.symbols.iter().zip(expected).all(|(row, expected)| (row.name, row.bytes(), row.status()) == expected)
     }
 
-    fn diff_fixtures<'a>(alloc: Alloc<'a>) -> (Guarded<'a, SizeReport>, Guarded<'a, SizeReport>) {
+    fn diff_fixtures(alloc: Alloc<'_>) -> (SizeReport, SizeReport) {
         (
             fixture(200, &[("gone", 19), ("growing", 4), ("shrinking", 10), ("same", 1)], alloc),
             fixture(300, &[("growing", 20), ("shrinking", 3), ("fresh", 11), ("same", 1)], alloc),
@@ -653,11 +633,11 @@ mod tests {
         let erased = Erased::new(&frame);
         let alloc = erased.handle();
         let (before, after) = diff_fixtures(alloc);
-        let Ok(baseline) = render_size_json(&before.0, alloc) else { panic!("saved JSON") };
+        let Ok(baseline) = render_size_json(&before, alloc) else { panic!("saved JSON") };
         let Ok(reopened) = parse_baseline(baseline.as_bytes(), alloc) else { panic!("baseline") };
-        let Ok(round_trip) = render_size_json(&reopened.0, alloc) else { panic!("JSON") };
+        let Ok(round_trip) = render_size_json(&reopened, alloc) else { panic!("JSON") };
         assert_eq!(round_trip.as_str(), baseline.as_str());
-        let Some(change) = diff(&reopened.0, &after.0, alloc) else { panic!("diff") };
+        let Some(change) = diff(&reopened, &after, alloc) else { panic!("diff") };
         assert!(delta_oracle(&change));
         let Some((_, truncated)) = baseline.as_bytes().split_last() else { panic!("JSON bytes") };
         assert!(parse_baseline(truncated, alloc).is_err());
@@ -686,9 +666,9 @@ mod tests {
         let alloc = erased.handle();
         let before = fixture(100, &[("x", 4), ("x", 7)], alloc);
         let after = fixture(100, &[("x", 11)], alloc);
-        assert!(diff(&before.0, &after.0, alloc).is_some_and(|change| change.symbols.is_empty()));
+        assert!(diff(&before, &after, alloc).is_some_and(|change| change.symbols.is_empty()));
         let overflow = fixture(100, &[("x", u64::MAX), ("x", 1)], alloc);
-        assert!(diff(&overflow.0, &after.0, alloc).is_none());
+        assert!(diff(&overflow, &after, alloc).is_none());
     }
 
     #[test]
@@ -701,11 +681,11 @@ mod tests {
         let long = [b'a'; bstd::vfs::MAX_PATH_LEN + 1];
         let Ok(long_path) = core::str::from_utf8(&long) else { panic!("ASCII") };
         assert!(matches!(locate(long_path), Err(CliError::Usage(_))));
-        let mut deep = guard(String::new(), alloc);
+        let mut deep = String::new();
         for _ in 0..128 {
-            deep.0.push_str("a/");
+            deep.push_str("a/");
         }
-        deep.0.push('b');
+        deep.push('b');
         assert!(matches!(locate(deep.as_str()), Err(CliError::Usage(_))));
         let Some(shorter) = deep.as_str().strip_prefix("a/") else { panic!("first directory") };
         assert!(locate(shorter).is_ok());
@@ -768,11 +748,11 @@ mod tests {
         let erased = Erased::new(&frame);
         let alloc = erased.handle();
         let report = fixture(100, &[("name\u{1b}╭│", 2)], alloc);
-        let Ok(size) = render_size_json(&report.0, alloc) else { panic!("size JSON") };
+        let Ok(size) = render_size_json(&report, alloc) else { panic!("size JSON") };
         let Ok(parsed) = parse_baseline(size.as_bytes(), alloc) else { panic!("baseline") };
-        assert!(matches!(parsed.0.symbols.as_slice(), [row] if row.name.as_str() == "name\u{1b}╭│"));
+        assert!(matches!(parsed.symbols.as_slice(), [row] if row.name.as_str() == "name\u{1b}╭│"));
         let before = fixture(100, &[], alloc);
-        let Some(change) = diff(&before.0, &report.0, alloc) else { panic!("diff") };
+        let Some(change) = diff(&before, &report, alloc) else { panic!("diff") };
         let Ok(diff) = render_diff_json(&change, alloc) else { panic!("diff JSON") };
         for out in [size.as_str(), diff.as_str()] {
             assert!(!out.contains('\x1b') && !out.contains('╭') && !out.contains('│'));
@@ -790,7 +770,7 @@ mod tests {
         let erased = Erased::new(&frame);
         let alloc = erased.handle();
         let (before, after) = diff_fixtures(alloc);
-        let Some(mut changed) = diff(&before.0, &after.0, alloc) else { panic!("diff") };
+        let Some(mut changed) = diff(&before, &after, alloc) else { panic!("diff") };
         assert!(delta_oracle(&changed));
         for row in changed.symbols.iter_mut() {
             core::mem::swap(&mut row.before, &mut row.after);

@@ -27,16 +27,16 @@ use crate::scratch::{Guarded, guard, string, vector};
 /// source span of each value byte. rustc parses the value
 /// (rustc_builtin_macros format.rs, `rustc_parse_format::Parser`) and maps it back to the
 /// snippet only for spans. So `\u{e9}` is one char, and `\x7b` is a brace.
-pub(crate) struct TemplateValue<'a> {
-    value: Guarded<'a, cap::String>,
+pub(crate) struct TemplateValue {
+    value: cap::String,
     /// Each decoded byte maps to its character's source span, followed by an empty EOF span.
-    src: Guarded<'a, cap::Vec<(u32, u32)>>,
+    src: cap::Vec<(u32, u32)>,
     /// The first escape the literal's rules refuse, by its range in the contents (its value
     /// is left out of `value`).
     pub(crate) bad: Option<core::ops::Range<usize>>,
 }
 
-impl TemplateValue<'_> {
+impl TemplateValue {
     pub(super) fn text(&self) -> &str {
         self.value.as_str()
     }
@@ -56,7 +56,7 @@ impl TemplateValue<'_> {
 
 /// [`TemplateValue`] of a string literal's `contents` (between its quotes); `raw` for
 /// `r".."` and `r#".."#`.
-pub(crate) fn template_value<'a>(contents: &str, raw: bool, alloc: blaze_own::Alloc<'a>) -> TemplateValue<'a> {
+pub(crate) fn template_value<'a>(contents: &str, raw: bool, alloc: blaze_own::Alloc<'a>) -> TemplateValue {
     let mut value = string(alloc);
     let mut src = vector(alloc);
     if u32::try_from(contents.len()).is_err() {
@@ -211,7 +211,7 @@ impl Machine<'_, '_, '_, '_> {
     ) -> Option<(ExprId, Range)> {
         let base = self.open_container();
         crate::body::feed::feed(self, lexed, output, start);
-        let expr = self.vals.0.get(base..).and_then(|vals| vals.iter().rev().find(|v| v.v == V::Expr)).map(|v| (ExprId(v.id), v.range));
+        let expr = self.vals.get(base..).and_then(|vals| vals.iter().rev().find(|v| v.v == V::Expr)).map(|v| (ExprId(v.id), v.range));
         self.close_container(base);
         expr
     }
@@ -242,8 +242,8 @@ impl Machine<'_, '_, '_, '_> {
         let padded = slots.checked_add(parser::Tokens::PAD).ok_or(Why::TooMany)?;
         // Trivia contributes to the lexer length but never reaches the parser.
         // Bound the initial reservation and grow only for actual input tokens.
-        let mut words = guard(cap::Vec::with_capacity(padded.min(1024)), alloc);
-        let mut ranges = guard(cap::Vec::with_capacity(slots.min(1024)), alloc);
+        let mut words = cap::Vec::with_capacity(padded.min(1024));
+        let mut ranges = cap::Vec::with_capacity(slots.min(1024));
         for (kind, contextual) in [(IDENT, BUILTIN_KW), (POUND, EOF), (IDENT, FORMAT_ARGS_KW), (L_PAREN, EOF)] {
             words.push(parser::word(kind, contextual, pe));
             ranges.push(Range::new(r.start, r.start));
@@ -268,7 +268,7 @@ impl Machine<'_, '_, '_, '_> {
         let base = self.open_container();
         let item = crate::body::ItemWords { words: &words, ranges: &ranges };
         crate::body::feed::feed_words(self, &output, item, None);
-        let expr = self.vals.0.get(base..).and_then(|vals| vals.iter().rev().find(|v| v.v == V::Expr)).map(|v| ExprId(v.id));
+        let expr = self.vals.get(base..).and_then(|vals| vals.iter().rev().find(|v| v.v == V::Expr)).map(|v| ExprId(v.id));
         self.close_container(base);
         let expr = expr.ok_or(Why::NonStringTemplate)?;
         if newline {

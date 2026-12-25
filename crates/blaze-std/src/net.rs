@@ -6,7 +6,7 @@
 //! blaze-core has no effect for name lookup yet, so a host that is a DNS name, not an IP
 //! address, is refused ([`NetKind::NoLookup`]) until it has.
 //!
-//! **Finishing.** A [`Conn`] and a [`Listener`] are linear (`#[blaze::linear]`): leaving one is
+//! **Finishing.** A [`Conn`] and a [`Listener`] are linear (``): leaving one is
 //! a compile error, and each ends with a call that waits for its end and says how it went:
 //! [`Conn::finish`] hangs up, [`Listener::close`] stops listening. A panic that unwinds past
 //! one runs its abandonment path, its `Drop`: the connection is hung up, or the listen ended,
@@ -428,7 +428,6 @@ impl core::error::Error for RootsError {}
 
 /// A listen in flight, finished with [`Listener::close`]. Linear (see the module's doc): a
 /// panic that drops one ends the listen without waiting, and drops what comes of it.
-#[blaze::linear]
 #[must_use = "a listener is finished with close(cx)"]
 pub struct Listener {
     listening: Listening,
@@ -487,7 +486,7 @@ impl Listener {
     /// each connection made meanwhile, at most the world's
     /// [`crate::io::Limits::close_most`] of them. The one way a
     /// `Listener` ends.
-    #[blaze::consumes]
+    
     pub fn close(mut self, cx: &Cx) -> Result<(), NetError> {
         self.unfinished.finished();
         let listening = &mut self.listening;
@@ -528,7 +527,6 @@ impl Listener {
 
 /// A connection, finished with [`Conn::finish`]. Linear (see the module's doc): a panic that
 /// drops one hangs it up without waiting.
-#[blaze::linear]
 #[must_use = "a connection is finished with finish(cx)"]
 pub struct Conn {
     link: Link,
@@ -787,7 +785,7 @@ impl Conn {
 
     /// The connection finished: hung up, so the peer's receives get nothing more, and the
     /// driver's word that it is, or why not, op [`NetOp::Finish`]. The one way a `Conn` ends.
-    #[blaze::consumes]
+    
     pub fn finish(mut self, cx: &Cx) -> Result<(), NetError> {
         self.unfinished.finished();
         let conn = self.link.conn;

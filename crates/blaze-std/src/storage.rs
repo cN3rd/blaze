@@ -364,7 +364,6 @@ impl From<BatchFull> for StorageError {
 }
 
 /// Linear request submitting an [`IoBatch<CAP>`] to a block volume driver.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct BlockBatchReq<const CAP: usize> {
     batch: IoBatch<CAP>,
@@ -379,7 +378,7 @@ impl<const CAP: usize> BlockBatchReq<CAP> {
     }
 
     /// Linearly consumes the request, returning its [`IoBatch<CAP>`] to the driver.
-    #[blaze::consumes]
+    
     #[inline]
     #[must_use]
     pub const fn into_batch(self) -> IoBatch<CAP> {
@@ -392,7 +391,6 @@ impl<const CAP: usize> Request for BlockBatchReq<CAP> {
 }
 
 /// Linear request enforcing a hardware durability barrier (`fsync` / `F_FULLFSYNC` / NVMe Flush).
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct BlockSyncReq {
     _private: (),
@@ -400,7 +398,7 @@ pub struct BlockSyncReq {
 
 impl BlockSyncReq {
     /// Linearly consumes the durability barrier request in the driver.
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn consume(self) {}
 }
@@ -410,7 +408,6 @@ impl Request for BlockSyncReq {
 }
 
 /// Linear request reclaiming `count` blocks starting at `start` (`FALLOC_FL_PUNCH_HOLE` / NVMe DSM).
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct BlockTrimReq {
     pub start: Lba,
@@ -419,7 +416,7 @@ pub struct BlockTrimReq {
 
 impl BlockTrimReq {
     /// Linearly consumes the trim request, returning `(start, count)` to the driver.
-    #[blaze::consumes]
+    
     #[inline]
     #[must_use]
     pub const fn into_parts(self) -> (Lba, u32) {
@@ -432,7 +429,6 @@ impl Request for BlockTrimReq {
 }
 
 /// Unified linear block volume request for driving sans-IO [`blaze_machine::Machine`]s.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub enum BlockReq<const CAP: usize> {
     Batch(BlockBatchReq<CAP>),

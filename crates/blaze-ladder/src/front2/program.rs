@@ -723,19 +723,19 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
             let lib = r.keys.library_in(r.names, k).ok_or_else(|| String::from("no library key"))?;
             if let Err(e) = ensure_want(r, super::heads::Want::Head(lib)) {
                 let s = format_scratch(r.store.work_alloc(), format_args!("its head: {e}"));
-                return Err(s.0.as_str().into());
+                return Err(s.as_str().into());
             }
             if let Err(e) = ensure_want(r, super::heads::Want::Members(lib)) {
                 let s = format_scratch(r.store.work_alloc(), format_args!("its members: {e}"));
-                return Err(s.0.as_str().into());
+                return Err(s.as_str().into());
             }
             let head = r.store.maps.traits.get(&lib).ok_or_else(|| String::from("made, but no head filed under its key"))?;
             let supers_written = r.store.maps.supers.get(&lib).ok_or_else(|| String::from("made, but no supertraits filed under its key"))?;
             let view = r.store.tys.view();
             let err_super = |sk: ItemKey, detail: core::fmt::Arguments<'_>| format!("its supertrait {}: {detail}", fn_shown(r, sk));
-            let mut supers = OwnedVec::with_capacity_in(supers_written.len(), r.store.tys.alloc());
+            let mut supers = Vec::with_capacity(supers_written.len());
             let mut super_tys: Option<PortableTys<'static>> = None;
-            let mut copied: OwnedVec<'static, PTy> = OwnedVec::new_in(r.store.work_alloc());
+            let mut copied: OwnedVec<'static, PTy> = Vec::new();
             let mut waiting = false;
             for &(s, args) in supers_written.iter() {
                 let sk = checker_of(s);
@@ -751,7 +751,7 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
                     copied.clear();
                     for &a in written.iter().skip(1) {
                         let c = tys.copy_from(view, a, None).map_err(|e| err_super(sk, format_args!("argument: {e:?}")))?;
-                        copied.push_in(c);
+                        copied.push(c);
                     }
                     if tys.view().nodes().any(|n| matches!(n, tc::PNode::Infer | tc::PNode::Error | tc::PNode::Future(..))) {
                         return Err(err_super(sk, format_args!("non-portable argument type")));
@@ -767,14 +767,14 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
                     asked.push(sk);
                     waiting = true;
                 }
-                supers.push_in(blaze_build::vtable::ObjectSuper { trait_: sk, args: span });
+                supers.push(blaze_build::vtable::ObjectSuper { trait_: sk, args: span });
             }
             if waiting {
                 return Ok(None);
             }
             let allow_by_value_self = r.index.lang("fn_once").is_some_and(|l| checker_of(l) == k)
                 || r.index.lang("async_fn_once").is_some_and(|l| checker_of(l) == k);
-            let mut methods = OwnedVec::with_capacity_in(head.members.len(), r.store.tys.alloc());
+            let mut methods = Vec::with_capacity(head.members.len());
             for m in head.members.iter() {
                 let dispatch = match &m.shape {
                     tc::dyn_compat::MemberShape::Fn(f) => method_dispatch(m, f, allow_by_value_self),
@@ -782,7 +782,7 @@ fn object_tables<'n, S: super::source::NamesSource<'n>, A: core::alloc::Allocato
                     tc::dyn_compat::MemberShape::Const | tc::dyn_compat::MemberShape::Type { .. } => continue,
                 };
                 let item = head.fns.iter().find(|(n, _)| *n == m.name).map(|(_, f)| *f).ok_or_else(|| String::from("a method with no fn filed under its name"))?;
-                methods.push_in(blaze_build::vtable::ObjectMethod { item, dispatch });
+                methods.push(blaze_build::vtable::ObjectMethod { item, dispatch });
             }
             // Version 5 hashes supertrait arguments with the canonical DAG stream of
             // code entry read answer 3. This raw hasher does not inherit its domain.
@@ -925,12 +925,12 @@ impl<'a, 'n> MakeState<'a, 'n> {
                     StartOf::LangStart(lang_start) => super::start::Entry2::Rust(super::start::rust_start(names, lang_start, rust_main, store, keys)?),
                     StartOf::Direct => super::start::Entry2::Direct(rust_main),
                 };
-                self.roots.push_in(entry.root());
+                self.roots.push(entry.root());
                 self.start2 = Some(entry);
                 false
             }
             Starts::Tests(list) | Starts::Within { roots: list, .. } => {
-                self.roots.extend_from_slice_in(list);
+                self.roots.extend_from_slice(list);
                 true
             }
         };
@@ -940,8 +940,8 @@ impl<'a, 'n> MakeState<'a, 'n> {
     #[inline(never)]
     fn lower_root_bodies(&mut self, records: &mut Records<'_, 'n>, within_survey: bool) -> Result<(), Front2Refusal> {
         let alloc = self.alloc;
-        let mut mains = OwnedVec::with_capacity_in(self.roots.len(), alloc);
-        let mut kept = OwnedVec::with_capacity_in(self.roots.len(), alloc);
+        let mut mains = Vec::with_capacity(self.roots.len());
+        let mut kept = Vec::with_capacity(self.roots.len());
         for &lib in self.roots.iter() {
             // An entry declared in a block (super::nested_exports): the bodies around it are
             // lowered first, outermost first, so each keeps its local items (locals.rs
@@ -958,8 +958,8 @@ impl<'a, 'n> MakeState<'a, 'n> {
             let lowered = lowered.and_then(|()| lower_made(records, self.prepared, LowerTarget::Free(lib)));
             match (lowered, self.left_out.as_deref_mut()) {
                 (Ok(m), _) => {
-                    mains.push_in(m);
-                    kept.push_in(lib);
+                    mains.push(m);
+                    kept.push(lib);
                 }
                 // A survey limited by `Within` (its roots are every fn of some crates, no suite's
                 // rows): a root that does not lower is filed and left out, as a reached fn is.
@@ -982,7 +982,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
     fn check_root_bodies(&mut self, records: &mut Records<'_, 'n>) -> Result<(), Front2Refusal> {
         // In a survey a root that does not check is filed and left out, and the walk goes on
         // from what it calls by name: what is reachable is surveyed whatever the root is.
-        let mut checked = OwnedVec::with_capacity_in(self.mains.len(), self.alloc);
+        let mut checked = Vec::with_capacity(self.mains.len());
         for m in self.mains.iter_mut() {
             let checked_res = if m.typeck.inline_fors.is_empty() {
                 let s = Spelling::of_body(m).map_err(Front2Refusal::Spell)?;
@@ -999,7 +999,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
                     .map_err(|error| CheckFail::Check { owner: m.owner, error })?;
                 Ok(Some(c))
             });
-            checked.push_in(match done {
+            checked.push(match done {
                 Ok(c) => c,
                 Err(e) => match self.left_out.as_deref_mut() {
                     Some(out) => {
@@ -1028,7 +1028,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
             for (m, &lib) in self.mains.iter().zip(self.roots.iter()) {
                 let shape = super::test_entry::entry_shape(records, lib, m.owner);
                 if let Ok(EntryShape::Report { report, .. }) = shape {
-                    self.also.push_in(report);
+                    self.also.push(report);
                     has_report = true;
                 }
                 self.shapes.push(shape);
@@ -1053,7 +1053,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
                 class: "key clash".into(),
                 first: format!("{clash}").into_boxed_str(),
             })?;
-            self.also.push_in(k);
+            self.also.push(k);
         }
         // The program's compiler_builtins soft-float routines (builtins_shim.rs): an `f128`
         // operation is a call of one, made by the emitter's legalize, so no body names them;
@@ -1067,7 +1067,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
                 class: "key clash".into(),
                 first: format!("{clash}").into_boxed_str(),
             })?;
-            self.also.push_in(k);
+            self.also.push(k);
         }
         Ok(())
     }
@@ -1078,13 +1078,13 @@ impl<'a, 'n> MakeState<'a, 'n> {
         records: &mut Records<'_, 'n>,
         starts: Starts<'_>,
     ) -> Result<super::reach::Census<'n>, Front2Refusal> {
-        let mut spells = OwnedVec::with_capacity_in(self.mains.len(), self.alloc);
+        let mut spells = Vec::with_capacity(self.mains.len());
         for m in self.mains.iter() {
-            spells.push_in(Spelling::of_body(m).map_err(Front2Refusal::Spell)?);
+            spells.push(Spelling::of_body(m).map_err(Front2Refusal::Spell)?);
         }
-        let mut scopes = OwnedVec::with_capacity_in(self.mains.len(), self.alloc);
+        let mut scopes = Vec::with_capacity(self.mains.len());
         for (m, s) in self.mains.iter().zip(spells.iter()) {
-            scopes.push_in(m.scope(s));
+            scopes.push(m.scope(s));
         }
         let mut walk_from = Vec::with_capacity_in(self.mains.len(), Global);
         for ((m, c), scope) in self.mains.iter().zip(self.checked.iter_mut()).zip(scopes.iter()) {
@@ -1149,13 +1149,13 @@ impl<'a, 'n> MakeState<'a, 'n> {
                         first: core::mem::take(detail),
                     });
                 }
-                Reached::NoBody => self.bodiless.push_in((*k, super::row_path::row_path_of(records, *k))),
+                Reached::NoBody => self.bodiless.push((*k, super::row_path::row_path_of(records, *k))),
                 // A ctor is the language's: tabled as one, the build makes its value.
-                Reached::Ctor => self.ctors.push_in((*k, super::row_path::row_path_of(records, *k))),
+                Reached::Ctor => self.ctors.push((*k, super::row_path::row_path_of(records, *k))),
                 // A call on a parameter or `dyn` is resolved by the back half at the instance,
                 // to an impl fn the walk tabled (reach.rs `Instances`); the trait's fn itself is
                 // tabled as declared: the build reads its ABI at the call before resolving it.
-                Reached::AtInstance | Reached::AtObject => self.declared.push_in((*k, super::row_path::row_path_of(records, *k))),
+                Reached::AtInstance | Reached::AtObject => self.declared.push((*k, super::row_path::row_path_of(records, *k))),
                 Reached::Checked => {}
             }
         }
@@ -1173,7 +1173,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
             for &item in c.callees.column::<1>() {
                 let of_trait = matches!(records.keys.origin(item), Some(super::keys::Origin::Member { container, kind: MemberKind::Fn, .. }) if !records.store.impls.contains_key(container));
                 if of_trait && ({ let alloc = self.alloc; met.insert(item, alloc) }) {
-                    self.declared.push_in((item, super::row_path::row_path_of(records, item)));
+                    self.declared.push((item, super::row_path::row_path_of(records, item)));
                 }
             }
         }
@@ -1182,7 +1182,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         if let Some(report_fn) = self.termination_report_fn {
             let inserted = { let alloc = self.alloc; met.insert(report_fn, alloc) };
             if inserted {
-                self.declared.push_in((report_fn, super::row_path::row_path_of(records, report_fn)));
+                self.declared.push((report_fn, super::row_path::row_path_of(records, report_fn)));
             }
         }
         Ok(())
@@ -1201,7 +1201,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // builder then refuses each type naming it, by name.
         let mut given_up = Covariant::new(Set::new(), self.alloc);
         for round in 0.. {
-            let mut missing = Covariant::new(CapVec::new(), self.alloc);
+            let mut missing = CapVec::new();
             let views = core::iter::once(records.store.tys.view())
                 .chain(self.checked.iter().flatten().map(|c| c.types.view()))
                 .chain(census_bodies.iter().map(|(_, c)| c.types.view()))
@@ -1298,22 +1298,22 @@ impl<'a, 'n> MakeState<'a, 'n> {
         self.edges = edges;
 
         let alloc = self.alloc;
-        let checked = core::mem::replace(&mut self.checked, OwnedVec::new_in(alloc));
-        let inline_specs = core::mem::replace(&mut self.inline_specs, OwnedVec::new_in(alloc));
+        let checked = core::mem::replace(&mut self.checked, Vec::new());
+        let inline_specs = core::mem::replace(&mut self.inline_specs, Vec::new());
         let census_bodies = census.bodies;
         // Each checked root's and each reached body's row path, or why none is built, in the
         // order they are lowered again below; `None`: a root that did not check.
-        let mut main_paths = OwnedVec::with_capacity_in(self.mains.len(), alloc);
+        let mut main_paths = Vec::with_capacity(self.mains.len());
         for (m, c) in self.mains.iter().zip(checked.iter()) {
-            main_paths.push_in(c.as_ref().map(|_| super::row_path::row_path_of(records, m.owner)));
+            main_paths.push(c.as_ref().map(|_| super::row_path::row_path_of(records, m.owner)));
         }
-        let mut body_paths = OwnedVec::with_capacity_in(census_bodies.len(), alloc);
+        let mut body_paths = Vec::with_capacity(census_bodies.len());
         for (b, _) in census_bodies.iter() {
-            body_paths.push_in(super::row_path::row_path_of(records, b.owner));
+            body_paths.push(super::row_path::row_path_of(records, b.owner));
         }
-        let mut spec_paths = OwnedVec::with_capacity_in(inline_specs.len(), alloc);
+        let mut spec_paths = Vec::with_capacity(inline_specs.len());
         for s in inline_specs.iter() {
-            spec_paths.push_in(super::row_path::row_path_of(records, s.orig));
+            spec_paths.push(super::row_path::row_path_of(records, s.orig));
         }
         // One table for the back half, which reads every body and record from one: the
         // records' table, then each body lowered again into it in the order tabled. (A checked
@@ -1326,25 +1326,25 @@ impl<'a, 'n> MakeState<'a, 'n> {
         // A bodied fn is lowered again only when its row path is built; no path, or a body that
         // does not lower again, is that ONE fn's refusal (tabled.rs `lowered_row`), decided
         // where every fn's is (`left_out_or_stop`): a survey files it and goes on, a run stops.
-        let mut main = OwnedVec::with_capacity_in(self.mains.len(), alloc);
-        for ((m, c), path) in self.mains.iter().zip(checked.into_items()).zip(main_paths.into_items()) {
+        let mut main = Vec::with_capacity(self.mains.len());
+        for ((m, c), path) in self.mains.iter().zip(checked.into_iter()).zip(main_paths.into_iter()) {
             let (Some(c), Some(path)) = (c, path) else { continue };
             match tabled::lowered_row(records.names, self.prepared, records.keys, records.store, m, &mut tys, path) {
-                Ok((body, path)) => main.push_in((body, c, path)),
+                Ok((body, path)) => main.push((body, c, path)),
                 Err((shown, refusal)) => tabled::left_out_or_stop(m.owner, shown, refusal, &mut self.left, self.left_out.as_deref_mut())?,
             }
         }
-        let mut bodies = OwnedVec::with_capacity_in(census_bodies.len(), alloc);
-        for ((b, c), path) in census_bodies.into_iter().zip(body_paths.into_items()) {
+        let mut bodies = Vec::with_capacity(census_bodies.len());
+        for ((b, c), path) in census_bodies.into_iter().zip(body_paths.into_iter()) {
             match tabled::lowered_row(records.names, self.prepared, records.keys, records.store, &b, &mut tys, path) {
-                Ok((body, path)) => bodies.push_in((body, c, path)),
+                Ok((body, path)) => bodies.push((body, c, path)),
                 Err((shown, refusal)) => tabled::left_out_or_stop(b.owner, shown, refusal, &mut self.left, self.left_out.as_deref_mut())?,
             }
         }
-        let mut spec_lowered = OwnedVec::with_capacity_in(inline_specs.len(), alloc);
-        for (s, path) in inline_specs.into_items().zip(spec_paths.into_items()) {
+        let mut spec_lowered = Vec::with_capacity(inline_specs.len());
+        for (s, path) in inline_specs.into_iter().zip(spec_paths.into_iter()) {
             match tabled::lowered_row(records.names, self.prepared, records.keys, records.store, &s.body, &mut tys, path) {
-                Ok((body, path)) => spec_lowered.push_in((s.orig, s.args, body, s.checked, path)),
+                Ok((body, path)) => spec_lowered.push((s.orig, s.args, body, s.checked, path)),
                 Err((shown, refusal)) => tabled::left_out_or_stop(s.spec_key, shown, refusal, &mut self.left, self.left_out.as_deref_mut())?,
             }
         }
@@ -1361,9 +1361,9 @@ impl<'a, 'n> MakeState<'a, 'n> {
     ) -> Result<(PortableTys<'static>, TabledProgram<'n>), Front2Refusal> {
         let ReloweredBodies { tys, main, bodies, spec_lowered } = relowered;
         let alloc = self.alloc;
-        let bodiless = core::mem::replace(&mut self.bodiless, OwnedVec::new_in(alloc));
-        let ctors = core::mem::replace(&mut self.ctors, OwnedVec::new_in(alloc));
-        let declared = core::mem::replace(&mut self.declared, OwnedVec::new_in(alloc));
+        let bodiless = core::mem::replace(&mut self.bodiless, Vec::new());
+        let ctors = core::mem::replace(&mut self.ctors, Vec::new());
+        let declared = core::mem::replace(&mut self.declared, Vec::new());
         // `main`'s program enters at row 0 (none when a survey left `main` out above); a
         // suite's rows are entered by the launcher, each by its test's row (program/suite.rs),
         // so it has no one entry.
@@ -1371,12 +1371,12 @@ impl<'a, 'n> MakeState<'a, 'n> {
         let g = Global;
         let mut fns = Vec::with_capacity_in(main.len() + bodies.len() + bodiless.len(), g);
         let mut by_key = HashMap::new_in(g);
-        let all = main.into_items().chain(bodies.into_items());
-        let mut inline_for_specs = OwnedVec::with_capacity_in(spec_lowered.len(), alloc);
+        let all = main.into_iter().chain(bodies.into_iter());
+        let mut inline_for_specs = Vec::with_capacity(spec_lowered.len());
         let bodied = all.map(|(body, checked, path)| (body.owner, Some((body, checked)), Ok(path), false, None));
-        let bodiless = bodiless.into_items().map(|(k, path)| (k, None, path, false, None));
-        let declared = declared.into_items().map(|(k, path)| (k, None, path, true, None));
-        let specs = spec_lowered.into_items().map(|(orig, args, body, checked, path)| {
+        let bodiless = bodiless.into_iter().map(|(k, path)| (k, None, path, false, None));
+        let declared = declared.into_iter().map(|(k, path)| (k, None, path, true, None));
+        let specs = spec_lowered.into_iter().map(|(orig, args, body, checked, path)| {
             (body.owner, Some((body, checked)), Ok(path), false, Some((orig, args)))
         });
         let rows = bodied.chain(bodiless).chain(declared).chain(specs);
@@ -1384,7 +1384,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
             match tabled::table_one(names, &front.keys, store, front.index.scope(), key, body, path, of_trait) {
                 tabled::Verdict::Tabled(row) => {
                     if let Some((orig, args)) = spec {
-                        inline_for_specs.push_in(super::inline_for::SpecRow { orig, args, row: fns.len() });
+                        inline_for_specs.push(super::inline_for::SpecRow { orig, args, row: fns.len() });
                     }
                     by_key.insert(key, fns.len());
                     fns.push(row);
@@ -1398,7 +1398,7 @@ impl<'a, 'n> MakeState<'a, 'n> {
                 }
             }
         }
-        for (key, path) in ctors.into_items() {
+        for (key, path) in ctors.into_iter() {
             let path = match path {
                 Ok(path) => path,
                 Err(no) => {
@@ -1611,21 +1611,21 @@ impl<'n> Front2Program<'n> {
             prepared,
             left_out,
             alloc,
-            roots: OwnedVec::new_in(alloc),
+            roots: Vec::new(),
             start2: None,
             tests: false,
-            mains: OwnedVec::new_in(alloc),
-            checked: OwnedVec::new_in(alloc),
+            mains: Vec::new(),
+            checked: Vec::new(),
             recipes: Vec::new_in(g),
             shapes: Vec::new_in(g),
-            also: OwnedVec::new_in(alloc),
+            also: Vec::new(),
             termination_report_fn: None,
-            inline_specs: OwnedVec::new_in(alloc),
+            inline_specs: Vec::new(),
             reached_by_crate: Vec::new_in(g),
             edges: Vec::new_in(g),
-            bodiless: OwnedVec::new_in(alloc),
-            ctors: OwnedVec::new_in(alloc),
-            declared: OwnedVec::new_in(alloc),
+            bodiless: Vec::new(),
+            ctors: Vec::new(),
+            declared: Vec::new(),
             left: HashMap::new_in(g),
         };
         state.resolve_start_roots(names, starts, &mut store, &mut front.keys)?;
@@ -1771,10 +1771,10 @@ pub fn start_of<'n, S: super::source::NamesSource<'n>>(names: S, alloc: Alloc<'n
 /// `alloc` holds the candidate lists and each signature's lowering for the call.
 fn exported_entry<'n, S: super::source::NamesSource<'n>>(names: S, alloc: Alloc<'n>) -> Result<Option<super::start::Entry2>, Front2Refusal> {
     // Crate 0's fn rows, in key order (both sources list by key).
-    let mut fns: OwnedVec<'n, LibKey> = OwnedVec::new_in(alloc);
+    let mut fns: OwnedVec<'n, LibKey> = Vec::new();
     let listed = names.each_item(0, &mut |key, _module| {
         if names.kind_of_item(key) == Some(blaze_surface::ItemKind::Function) {
-            fns.push_in(key);
+            fns.push(key);
         }
     });
     if !listed {
@@ -2535,7 +2535,7 @@ impl FrontEnd for Front2Program<'_> {
     ) -> Result<OwnedVec<'a, super::drop_with::ImplPattern>, ResolveError> {
         let keys = self.in_world(i, |w| tc::drop_with_impls(w, drop_with_trait, shape, alloc))??;
         let tys = self.store.tys.view();
-        let mut out = OwnedVec::with_capacity_in(keys.len(), alloc);
+        let mut out = Vec::with_capacity(keys.len());
         for &imp in keys.iter() {
             if let Some(h) = self.store.impls.get(&imp) {
                 let clauses = self.store.preds.get(&imp).map_or(&[] as &[tc::PClause], |p| p.clauses.as_slice());
@@ -2547,7 +2547,7 @@ impl FrontEnd for Front2Program<'_> {
                     h.trait_args,
                     clauses,
                 )?;
-                out.push_in(pat);
+                out.push(pat);
             }
         }
         Ok(out)

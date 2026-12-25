@@ -219,16 +219,16 @@ impl<'a> ViewSpec<'a> {
         alloc: Alloc<'a>,
     ) -> Self {
         // Each exclusion clears one bit, including duplicate or unsorted exclusions.
-        let mut included = guard({
+        let mut included = {
             blaze_own::cap::BitCol::from_elem(true, blaze_int::idx(total_fields), alloc)
-        }, alloc);
+        };
         for &FieldId(idx) in excluded {
             if idx < total_fields {
-                included.0.set(blaze_int::idx(idx), false);
+                included.set(blaze_int::idx(idx), false);
             }
         }
-        let mut out = GuardedVec::with_capacity_in(included.0.count_ones(), alloc);
-        for idx in included.0.ones() {
+        let mut out = GuardedVec::with_capacity_in(included.count_ones(), alloc);
+        for idx in included.ones() {
             // Every set bit is strictly below the u32 field count.
             out.push(ViewEntry { field: FieldId(Cast::<usize, u32>::truncate(idx)), perm });
         }
@@ -652,16 +652,16 @@ pub fn infer_and_check_methods<'a>(
     }
 
     // A malformed public view can panic during union or contract checking.
-    let mut current = guard({ Vec::with_capacity(n) }, alloc);
-    let mut body_base = guard({ Vec::with_capacity(n) }, alloc);
+    let mut current = { Vec::with_capacity(n) };
+    let mut body_base = { Vec::with_capacity(n) };
     for m in methods {
         let mut base = ViewSpec::from_entries(m.direct_accesses, alloc);
         if let Some(wp) = m.whole_escape {
             base = base.union(&ViewSpec::Whole(wp), alloc);
         }
         {
-            current.0.push(base.clone_in(alloc));
-            body_base.0.push(base);
+            current.push(base.clone_in(alloc));
+            body_base.push(base);
         }
     }
 
@@ -671,17 +671,17 @@ pub fn infer_and_check_methods<'a>(
     while changed {
         changed = false;
         for i in 0..n {
-            let mut next = body_base.0[i].clone_in(alloc);
+            let mut next = body_base[i].clone_in(alloc);
             for &callee in methods[i].self_callees {
                 // An annotated private method also exposes its declared view to callers.
                 let callee_view = match &methods[callee].declared {
                     Some(decl) => decl,
-                    None => &current.0[callee],
+                    None => &current[callee],
                 };
                 next = next.union(callee_view, alloc);
             }
-            if next != current.0[i] {
-                current.0[i] = next;
+            if next != current[i] {
+                current[i] = next;
                 changed = true;
             }
         }
@@ -691,7 +691,7 @@ pub fn infer_and_check_methods<'a>(
     let mut effective: GuardedVec<'a, ViewSpec<'a>> = GuardedVec::with_capacity_in(n, alloc);
     for (i, m) in methods.iter().enumerate() {
         if let Some(ref declared) = m.declared {
-            if let Err(err) = current.0[i].subview_of(declared) {
+            if let Err(err) = current[i].subview_of(declared) {
                 let mapped = match err {
                     ViewError::FieldOutsideView { field, required } => {
                         ViewError::BodyExceedsDeclaredView { field: Some(field), required }
@@ -718,7 +718,7 @@ pub fn infer_and_check_methods<'a>(
             }
             effective.push(declared.clone_in(alloc));
         } else {
-            effective.push(current.0[i].clone_in(alloc));
+            effective.push(current[i].clone_in(alloc));
         }
     }
 

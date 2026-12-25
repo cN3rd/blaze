@@ -42,7 +42,6 @@ pub struct PanelHit {
 
 /// Complete ray-click inspection report identifying visible material, triangle underneath,
 /// separation distance, layer inversion, and jump-to CAD pattern piece name.
-#[blaze::linear]
 pub struct PanelClickReport {
     pub hits: Vec<PanelHit>,
     pub visible: Option<PanelHit>,
@@ -53,13 +52,6 @@ pub struct PanelClickReport {
     pub layer_inversion: bool,
     /// Parent CAD pattern piece name (`visible.host_panel.unwrap_or(visible.panel_name)`).
     pub source_pattern_piece: Option<&'static str>,
-}
-
-impl DropWith<Alloc<'_>> for PanelClickReport {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.hits.drop_with(alloc);
-    }
 }
 
 /// Cast a ray `(origin, dir)` through `garment` (using `posed_positions` when provided, else bind

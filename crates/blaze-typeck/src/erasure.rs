@@ -9,21 +9,11 @@ use crate::{BodyView, CheckError, Checked, ExprId, FnMode, Malformed, PTys, PatI
 mod metadata;
 mod nodes;
 
-#[blaze::linear]
 struct Remap {
     exprs: Vec<Option<ExprId>>,
     pats: Vec<Option<PatId>>,
     stmts: Vec<Option<StmtId>>,
     units: Vec<ExprId>,
-}
-
-impl DropWith<Alloc<'_>> for Remap {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.exprs.drop_with(alloc);
-        self.pats.drop_with(alloc);
-        self.stmts.drop_with(alloc);
-        self.units.drop_with(alloc);
-    }
 }
 
 impl Remap {

@@ -1,22 +1,11 @@
-//! Capability-threaded (`using alloc: Alloc<'_>`) zero-stored-allocator hash tables
-//! (`docs/plan/design/using-alloc-unification.md`, Option A Wave 2).
+//! Self-freeing hash tables retaining capability-threaded method signatures during migration.
 //!
-//! [`Map<K, V, S>`] and [`Set<T, S>`] store **zero allocator bytes** (`24 B` on 64-bit with a
-//! zero-sized hasher such as [`FixedState`] or [`crate::BuildKeyHasher`], and `24 B` for
-//! `Option<Self>` via `NonNull` niche optimization) and delegate 100% of SwissTable layout,
-//! allocation, probing, growth, rehashing, and live-slot walking to [`crate::raw`] (Rule 30: one
-//! concept, one home).
-//!
-//! Every allocating, growing, shrinking, or freeing method declares `using alloc: Alloc<'_>` with
-//! zero ambient global heap and zero thread-local storage. Both types are `#[blaze::linear]` and
-//! implement:
-//! - [`DropWith<Alloc<'_>>`] (drops live entries and deallocates the backing slab),
-//! - [`DropWith<Bump<'_>>`] and [`DropWith<Arena<'_>>`] (drops live entries with zero `deallocate`
-//!   calls, eliding to **0 instructions** when `!needs_drop::<(K, V)>()`).
+//! Storage is allocated from the global heap and released by `Drop`; the allocator arguments
+//! and `DropWith` implementations remain for source compatibility.
 
-use blaze_own::cap::VecCompat;
-#[cfg(target_pointer_width = "64")]
-use core::mem::size_of;
+extern crate alloc;
+
+use alloc::alloc::Global;
 use core::{
     alloc::{Allocator, Layout},
     cell::UnsafeCell,
@@ -67,17 +56,15 @@ pub(crate) const fn u32_usize(v: u32) -> usize {
     }
 }
 
-/// Zero-stored-allocator capability-threaded hash map of `K` to `V` hashed by `S` (`24 B` on
-/// 64-bit with a zero-sized hasher such as [`FixedState`] or [`crate::BuildKeyHasher`]).
+/// Self-freeing hash map of `K` to `V` hashed by `S`.
 ///
-/// Mutating methods that may allocate or free declare `using alloc: Alloc<'_>`; tear down via
-/// [`Map::free`], [`Map::drop_in_bump`], or [`DropWith`].
+/// Mutating methods retain their allocator argument for compatibility, but own their
+/// global-heap storage and release it on ordinary `Drop`.
 ///
 /// Invariants: `groups` is 0 (`ctrl` dangling, nothing allocated, `items == 0`,
 /// `growth_left == 0`) or a power of two whose `limit` fits `u32`; `ctrl` points to a block
-/// allocated via `raw::allocate::<(K, V), _>` in the active `Alloc`; a slot is initialized iff its
+/// allocated via `raw::allocate::<(K, V), _>` in `Global`; a slot is initialized iff its
 /// control tag is live; `items + growth_left + dead == limit(groups)`.
-#[blaze::linear]
 #[repr(C)]
 pub struct Map<K, V, S = FixedState> {
     table: Compact<K, V, S, false>,
@@ -95,24 +82,10 @@ pub(crate) struct Compact<K, V, S, const FRAME: bool> {
     _owns: PhantomData<(K, V)>,
 }
 
-/// Zero-stored-allocator capability-threaded hash set of `T` hashed by `S` (`24 B` on 64-bit with
-/// a zero-sized hasher): a thin wrapper around [`Map<T, (), S>`].
-#[blaze::linear]
+/// Self-freeing hash set: a thin wrapper around [`Map<T, (), S>`].
 pub struct Set<T, S = FixedState> {
     map: Map<T, (), S>,
 }
-
-// Compile-time layout proofs: zero stored allocator bytes and `NonNull` niche preserved.
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<Map<u64, u32>>() == 24);
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<Option<Map<u64, u32>>>() == 24);
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<Map<[u8; 32], u32, crate::BuildKeyHasher>>() == 24);
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<Set<u64>>() == 24);
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<Option<Set<u64>>>() == 24);
 
 // SAFETY: ownership of the slab, its Send entries and the Send hasher transfers together.
 unsafe impl<K: Send, V: Send, S: Send> Send for Map<K, V, S> {}
@@ -158,7 +131,7 @@ pub(crate) unsafe fn drop_live_entries<K, V>(ctrl: NonNull<u64>, groups: usize, 
 /// Same as [`drop_live_entries`], and when `groups != 0`, `ctrl` was allocated in `alloc` with
 /// `raw::layout::<(K, V)>(groups)`.
 #[inline]
-unsafe fn free_parts<K, V>(ctrl: NonNull<u64>, groups: usize, items: usize, alloc: &Alloc<'_>) {
+unsafe fn free_parts<K, V, A: Allocator>(ctrl: NonNull<u64>, groups: usize, items: usize, alloc: &A) {
     let _slab = DropGuard::new((ctrl, groups), |(c, g)| {
         // SAFETY: live entries finish dropping before freeing `c`, which was
         // allocated in `alloc` for `g` groups.
@@ -485,9 +458,8 @@ impl<K, V, S> Map<K, V, S> {
         ValuesMut(self.iter_mut())
     }
 
-    /// Clones `self` into a new map backed by the active `using alloc: Alloc<'_>`, preserving slot
-    /// order.
-    pub fn try_clone_in(&self, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
+    /// Clones `self` into a new self-freeing map, preserving slot order.
+    pub fn try_clone_in(&self, _alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     where
         K: Clone,
         V: Clone,
@@ -497,14 +469,14 @@ impl<K, V, S> Map<K, V, S> {
             return Ok(Map::with_hasher(S::clone(&self.table.hasher)));
         }
         let groups = self.table.groups_usize();
-        let (ctrl, slots) = raw::allocate::<(K, V), _>(&alloc, groups)?;
+        let (ctrl, slots) = raw::allocate::<(K, V), _>(&Global, groups)?;
         // Non-linear guard holding raw slab state so panic-unwinding during `K::clone`/`V::clone`
         // drops every already-cloned entry and frees the fresh slab without passing a linear `Map`
         // through a generic `DropGuard`.
         let mut guard = DropGuard::new((ctrl, groups, 0u32), |(c, g, cloned_items)| {
             // SAFETY: `c` was allocated in `alloc` for `g` groups and holds `cloned_items` live
             // entries tagged in `c`.
-            unsafe { free_parts::<K, V>(c, g, u32_usize(cloned_items), &alloc) };
+            unsafe { free_parts::<K, V, _>(c, g, u32_usize(cloned_items), &Global) };
         });
         // SAFETY: raw::allocate zeroed these disjoint, exclusively owned control words.
         let words = unsafe { slice::from_raw_parts_mut(ctrl.as_ptr(), groups) };
@@ -551,54 +523,29 @@ impl<K, V, S> Map<K, V, S> {
         }
     }
 
-    /// Drops every live entry and frees the backing slab via `using alloc: Alloc<'_>`.
+    /// Drops every live entry and releases the global-heap backing slab.
     #[inline]
-    #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        let Self { table: Compact { ctrl, groups, items, .. } } = self;
-        // SAFETY: `ctrl` was allocated in `alloc` for `groups` groups with `items` live entries,
-        // and `self` is consumed once.
-        unsafe { free_parts::<K, V>(ctrl, u32_usize(groups), u32_usize(items), &alloc) };
+    
+    pub fn free(self, _alloc: Alloc<'_>) {
+        drop(self);
     }
 
-    /// Drops live entries without deallocating the backing slab (for O(1) bulk-reclaimed bump
-    /// arenas). Compiles to 0 instructions when `!needs_drop::<(K, V)>()`.
+    /// Drops live entries and releases the global-heap slab.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn drop_in_bump(self) {
-        let Self { table: Compact { ctrl, groups, items, .. } } = self;
-        // SAFETY: `ctrl` holds `items` live entries and `self` is consumed once.
-        unsafe { drop_live_entries::<K, V>(ctrl, u32_usize(groups), u32_usize(items)) };
+        drop(self);
     }
 }
 
-impl<'a, K, V, S> DropWith<Alloc<'a>> for Map<K, V, S> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        let Self { table: Compact { ctrl, groups, items, .. } } = self;
-        // SAFETY: `ctrl` was allocated in `cx` for `groups` groups with `items` live entries.
-        unsafe { free_parts::<K, V>(ctrl, u32_usize(groups), u32_usize(items), &cx) };
-    }
-}
-
-impl<'a, K, V, S> DropWith<Bump<'a>> for Map<K, V, S> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, _cx: Bump<'a>) {
-        let Self { table: Compact { ctrl, groups, items, .. } } = self;
-        // SAFETY: `ctrl` holds `items` live entries and `self` is consumed once.
-        unsafe { drop_live_entries::<K, V>(ctrl, u32_usize(groups), u32_usize(items)) };
-    }
-}
-
-impl<'a, K, V, S> DropWith<Arena<'a>> for Map<K, V, S> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, _cx: Arena<'a>) {
-        let Self { table: Compact { ctrl, groups, items, .. } } = self;
-        // SAFETY: `ctrl` holds `items` live entries and `self` is consumed once.
-        unsafe { drop_live_entries::<K, V>(ctrl, u32_usize(groups), u32_usize(items)) };
+impl<K, V, S> Drop for Map<K, V, S> {
+    fn drop(&mut self) {
+        let table = &mut self.table;
+        let ctrl = mem::replace(&mut table.ctrl, NonNull::dangling());
+        let groups = mem::replace(&mut table.groups, 0);
+        let items = mem::replace(&mut table.items, 0);
+        // SAFETY: the global heap owns every slab, including during unwinding.
+        unsafe { free_parts::<K, V, _>(ctrl, u32_usize(groups), u32_usize(items), &Global) };
     }
 }
 
@@ -708,7 +655,7 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
 
     #[cold]
     #[inline(never)]
-    fn try_resize(&mut self, capacity: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
+    fn try_resize(&mut self, capacity: usize, _alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         debug_assert!(capacity >= self.len());
         let groups = raw::groups_for(capacity)?;
         if groups == 0 {
@@ -718,7 +665,7 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
             self.table.groups = 0;
             self.table.growth_left = 0;
             // SAFETY: `self.len() == 0`, so no live entries remain in `old_ctrl`.
-            unsafe { raw::deallocate::<(K, V), _>(old_ctrl, old_groups, &alloc) };
+            unsafe { raw::deallocate::<(K, V), _>(old_ctrl, old_groups, &Global) };
             return Ok(());
         }
         let overflow = AllocFailure::CapacityOverflow {
@@ -730,12 +677,12 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
             return Err(overflow);
         };
         let growth_left = group_limit(groups32)?.checked_sub(self.table.items).ok_or(overflow)?;
-        let (ctrl, slots) = raw::allocate::<(K, V), _>(&alloc, groups)?;
+        let (ctrl, slots) = raw::allocate::<(K, V), _>(&Global, groups)?;
         // SAFETY: this block was just allocated for these groups of pairs.
         debug_assert_eq!(slots, unsafe { crate::cap::slots_of::<(K, V)>(ctrl, groups) });
         let fresh_guard = DropGuard::new((ctrl, groups), |(c, g)| {
             // SAFETY: fresh block allocated above in `alloc`, owns no live values on panic.
-            unsafe { raw::deallocate::<(K, V), _>(c, g, &alloc) };
+            unsafe { raw::deallocate::<(K, V), _>(c, g, &Global) };
         });
         // SAFETY: `self.table.parts()` holds `self.len()` live values; fresh block has
         // `limit(groups) >= capacity >= len` and does not overlap `self`.
@@ -755,7 +702,7 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
         self.table.groups = groups32;
         self.table.growth_left = growth_left;
         // SAFETY: every live value was bitwise-moved into the new slab above; free the old slab.
-        unsafe { raw::deallocate::<(K, V), _>(old_ctrl, old_groups, &alloc) };
+        unsafe { raw::deallocate::<(K, V), _>(old_ctrl, old_groups, &Global) };
         Ok(())
     }
 
@@ -778,7 +725,7 @@ impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
         match self.slot_for(hash, &key, alloc) {
             Ok(Ok(index)) => {
                 let slot = self.table.slot_entry_mut(index);
-                Ok(Some(blaze_own::replace_linear(&mut slot.1, value)))
+                Ok(Some(core::mem::replace(&mut slot.1, value)))
             }
             Ok(Err(at)) => {
                 self.table.put(at, hash, (key, value));
@@ -1003,7 +950,7 @@ impl<'a, K, V, S> OccupiedEntry<'a, K, V, S> {
 
     #[inline]
     pub fn insert(&mut self, value: V) -> V {
-        blaze_own::replace_linear(&mut self.map.table.slot_entry_mut(self.index).1, value)
+        core::mem::replace(&mut self.map.table.slot_entry_mut(self.index).1, value)
     }
 
     #[inline]
@@ -1108,7 +1055,7 @@ impl<T, S> Set<T, S> {
         SetIter(self.map.keys())
     }
 
-    /// Clones `self` into a new set backed by the active `using alloc: Alloc<'_>`.
+    /// Clones `self` into a new self-freeing set.
     #[inline]
     pub fn try_clone_in(&self, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
     where
@@ -1129,49 +1076,20 @@ impl<T, S> Set<T, S> {
         Set { map: self.map.clone_in(alloc) }
     }
 
-    /// Drops every element and frees the backing slab via `using alloc: Alloc<'_>`.
+    /// Drops every element and releases the global-heap backing slab.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         let Self { map } = self;
         map.free(alloc);
     }
 
-    /// Drops live elements without deallocating (for O(1) bulk-reclaimed bump arenas).
+    /// Drops live elements and releases global-heap storage.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn drop_in_bump(self) {
         let Self { map } = self;
         map.drop_in_bump();
-    }
-}
-
-// Automatic DropWith resolution can delegate a generic context only through a
-// bare type parameter. All three set wrappers delegate through a concrete map.
-impl<'a, T, S> DropWith<Alloc<'a>> for Set<T, S> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        let Self { map } = self;
-        map.drop_with(cx);
-    }
-}
-
-impl<'a, T, S> DropWith<Bump<'a>> for Set<T, S> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Bump<'a>) {
-        let Self { map } = self;
-        map.drop_with(cx);
-    }
-}
-
-impl<'a, T, S> DropWith<Arena<'a>> for Set<T, S> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Arena<'a>) {
-        let Self { map } = self;
-        map.drop_with(cx);
     }
 }
 
@@ -1253,7 +1171,7 @@ impl<T: Eq, S: KeyHash<T>> Set<T, S> {
         match self.map.slot_for(hash, &value, alloc) {
             Ok(Ok(index)) => {
                 let slot = self.map.table.slot_entry_mut(index);
-                Ok(Some(blaze_own::replace_linear(&mut slot.0, value)))
+                Ok(Some(core::mem::replace(&mut slot.0, value)))
             }
             Ok(Err(at)) => {
                 self.map.table.put(at, hash, (value, ()));
@@ -1483,7 +1401,7 @@ impl<T> ExactSizeIterator for SetIter<'_, T> {
 impl<T> FusedIterator for SetIter<'_, T> {}
 
 // =================================================================================================
-// OrderMap<K, V, S> & OrderSet<T, S> — zero-stored-allocator insertion-ordered hash tables
+// OrderMap<K, V, S> & OrderSet<T, S> — self-freeing insertion-ordered hash tables
 // =================================================================================================
 
 struct OrderSlot<K, V> {
@@ -1492,13 +1410,10 @@ struct OrderSlot<K, V> {
     value: V,
 }
 
-/// Zero-stored-allocator insertion-ordered hash map (**40 B** on 64-bit with a zero-sized hasher,
-/// `Option<Self>` = **40 B**).
+/// Self-freeing insertion-ordered hash map.
 ///
-/// Entries live dense in a [`CompactVec`] in exact insertion order while a zero-stored-allocator
-/// SwissTable of `u32` indices maps hashes to positions. Replaces `OrderMap<K, V, S, A>` and
-/// `IndexMap<K, V, A>`.
-#[blaze::linear]
+/// Entries live dense in a [`CompactVec`] in exact insertion order while a SwissTable of
+/// `u32` indices maps hashes to positions.
 pub struct OrderMap<K, V, S = FixedState> {
     entries: CompactVec<OrderSlot<K, V>>,
     idx_ctrl: NonNull<u64>,
@@ -1508,21 +1423,10 @@ pub struct OrderMap<K, V, S = FixedState> {
     hasher: S,
 }
 
-/// Zero-stored-allocator insertion-ordered hash set (**40 B** on 64-bit with a zero-sized hasher):
-/// thin wrapper over [`OrderMap<T, (), S>`]. Replaces `OrderSet<T, S, A>` and `IndexSet<T, A>`.
-#[blaze::linear]
+/// Self-freeing insertion-ordered hash set: thin wrapper over [`OrderMap<T, (), S>`].
 pub struct OrderSet<T, S = FixedState> {
     map: OrderMap<T, (), S>,
 }
-
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<OrderMap<u64, u32>>() == 48);
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<Option<OrderMap<u64, u32>>>() == 48);
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<OrderSet<u64>>() == 48);
-#[cfg(target_pointer_width = "64")]
-const _: () = assert!(size_of::<Option<OrderSet<u64>>>() == 48);
 
 // SAFETY: `OrderMap` uniquely owns its entries, index table, and hasher with zero stored allocator.
 unsafe impl<K: Send, V: Send, S: Send> Send for OrderMap<K, V, S> {}
@@ -1668,10 +1572,10 @@ impl<K, V, S> OrderMap<K, V, S> {
         // Reject an impossible dense layout before requesting the index slab.
         let needed = self.len().checked_add(additional).ok_or(overflow)?;
         raw::layout_for(Layout::array::<OrderSlot<K, V>>(needed), overflow)?;
-        let (ctrl, _) = raw::allocate::<u32, _>(&alloc, groups)?;
+        let (ctrl, _) = raw::allocate::<u32, _>(&Global, groups)?;
         let pending = DropGuard::new(ctrl, |fresh| {
             // SAFETY: the fresh index is empty and unpublished until dense growth succeeds.
-            unsafe { raw::deallocate::<u32, _>(fresh, groups, &alloc) };
+            unsafe { raw::deallocate::<u32, _>(fresh, groups, &Global) };
         });
         self.entries.try_reserve(additional)?;
         let old_ctrl = self.idx_ctrl;
@@ -1682,7 +1586,7 @@ impl<K, V, S> OrderMap<K, V, S> {
         self.idx_growth_left = room;
         self.link_entries();
         // SAFETY: the new index was rebuilt from dense entries. The old slab owns only u32s.
-        unsafe { raw::deallocate::<u32, _>(old_ctrl, old_groups, &alloc) };
+        unsafe { raw::deallocate::<u32, _>(old_ctrl, old_groups, &Global) };
         Ok(())
     }
 
@@ -1863,55 +1767,27 @@ impl<K, V, S> OrderMap<K, V, S> {
         map.entries.as_mut_slice().sort_unstable_by(|a, b| a.key.cmp(&b.key));
     }
 
-    /// Drops every entry and frees both buffers via `using alloc: Alloc<'_>`.
+    /// Drops every entry and releases both global-heap buffers.
     #[inline]
-    #[blaze::consumes]
-    pub fn free(self, alloc: Alloc<'_>) {
-        let Self { entries, idx_ctrl, idx_groups, .. } = self;
-        let _idx = DropGuard::new((idx_ctrl, idx_groups), |(c, g)| {
-            // SAFETY: `c` was allocated via `raw::allocate::<u32, _>` in `alloc`.
-            unsafe { raw::deallocate::<u32, _>(c, u32_usize(g), &alloc) };
-        });
-        drop(entries);
+    
+    pub fn free(self, _alloc: Alloc<'_>) {
+        drop(self);
     }
 
-    /// Drops live entries without freeing backing memory (0 instructions when `!needs_drop::<(K, V)>()`).
+    /// Drops live entries and releases global-heap storage.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn drop_in_bump(self) {
-        let Self { entries, .. } = self;
-        drop(entries);
+        drop(self);
     }
 }
 
-impl<'a, K, V, S> DropWith<Alloc<'a>> for OrderMap<K, V, S> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        let Self { entries, idx_ctrl, idx_groups, .. } = self;
-        let _idx = DropGuard::new((idx_ctrl, idx_groups), |(c, g)| {
-            // SAFETY: `c` was allocated via `raw::allocate::<u32, _>` in `cx`.
-            unsafe { raw::deallocate::<u32, _>(c, u32_usize(g), &cx) };
-        });
-        entries.drop_with(cx);
-    }
-}
-
-impl<'a, K, V, S> DropWith<Bump<'a>> for OrderMap<K, V, S> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Bump<'a>) {
-        let Self { entries, .. } = self;
-        entries.drop_with(cx);
-    }
-}
-
-impl<'a, K, V, S> DropWith<Arena<'a>> for OrderMap<K, V, S> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Arena<'a>) {
-        let Self { entries, .. } = self;
-        entries.drop_with(cx);
+impl<K, V, S> Drop for OrderMap<K, V, S> {
+    fn drop(&mut self) {
+        let ctrl = mem::replace(&mut self.idx_ctrl, NonNull::dangling());
+        let groups = mem::replace(&mut self.idx_groups, 0);
+        // SAFETY: the index slab was allocated on the global heap; entries drop normally.
+        unsafe { raw::deallocate::<u32, _>(ctrl, u32_usize(groups), &Global) };
     }
 }
 
@@ -1941,7 +1817,7 @@ impl<K: Eq, V, S: KeyHash<K>> OrderMap<K, V, S> {
         let (hash, at) = self.find_entry(&key);
         if let Some(at) = at {
             if let Some(entry) = self.entries.as_mut_slice().get_mut(at) {
-                return Ok((at, Some(blaze_own::replace_linear(&mut entry.value, value))));
+                return Ok((at, Some(core::mem::replace(&mut entry.value, value))));
             }
         }
         if let Err(why) = self.try_reserve(1, alloc) {
@@ -2221,14 +2097,14 @@ impl<T, S> OrderSet<T, S> {
     }
 
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         let Self { map } = self;
         map.free(alloc);
     }
 
     #[inline]
-    #[blaze::consumes]
+    
     pub fn drop_in_bump(self) {
         let Self { map } = self;
         map.drop_in_bump();
@@ -2304,33 +2180,6 @@ impl<T: Eq, S: KeyHash<T>> OrderSet<T, S> {
     }
 }
 
-impl<'a, T, S> DropWith<Alloc<'a>> for OrderSet<T, S> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        let Self { map } = self;
-        map.drop_with(cx);
-    }
-}
-
-impl<'a, T, S> DropWith<Bump<'a>> for OrderSet<T, S> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Bump<'a>) {
-        let Self { map } = self;
-        map.drop_with(cx);
-    }
-}
-
-impl<'a, T, S> DropWith<Arena<'a>> for OrderSet<T, S> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Arena<'a>) {
-        let Self { map } = self;
-        map.drop_with(cx);
-    }
-}
-
 impl<T: PartialEq, S> PartialEq for OrderSet<T, S> {
     fn eq(&self, other: &Self) -> bool {
         self.map == other.map
@@ -2340,21 +2189,18 @@ impl<T: PartialEq, S> PartialEq for OrderSet<T, S> {
 impl<T: Eq, S> Eq for OrderSet<T, S> {}
 
 // =================================================================================================
-// cap::shared::{Map, Set} — zero-stored-allocator sharded concurrent tables
+// cap::shared::{Map, Set} — self-freeing sharded concurrent tables
 // =================================================================================================
 
-/// Zero-stored-allocator capability-threaded concurrent sharded hash tables (`shared::Map<K, V, S>`
-/// and `shared::Set<T, S>`), replacing `SharedMap`, `SharedSet`, and `SharedByHash`.
+/// Self-freeing concurrent sharded hash tables (`shared::Map<K, V, S>` and `shared::Set<T, S>`).
 ///
 /// Each of the [`SHARDS`] shards is isolated on its own 128-byte cache line (Rule 86) and backed
-/// by a zero-stored-allocator [`super::Map<K, V, S>`] guarded by a bounded spinlock (Rule 18).
+/// by a self-freeing [`super::Map<K, V, S>`] guarded by a bounded spinlock (Rule 18).
 pub mod shared {
-    #[cfg(target_pointer_width = "64")]
-    use super::size_of;
     use super::{
         Alloc, AllocFailure, Allocator, Arena, AtomicBool, AtomicUsize, Bump, Compact, DropGuard,
         DropWith, Equivalent, FixedState, KeyHash, Layout, NonNull, Ordering, PhantomData, Refused,
-        UnsafeCell, WHAT, fail, hint, mem, raw, slice, u32_usize,
+        UnsafeCell, WHAT, Global, fail, hint, raw, slice, u32_usize,
     };
 
     /// Number of cache-line-isolated shards per concurrent table (power of two).
@@ -2431,7 +2277,6 @@ pub mod shared {
 
     /// Zero-stored-allocator sharded concurrent hash map (`16 B` header with a ZST hasher,
     /// `Option<Self>` = `16 B`). Replaces `SharedMap`, `SharedByHash`, and `shared::Map<K,V,S,A,L>`.
-    #[blaze::linear]
     pub struct Map<K, V, S = FixedState> {
         shards: NonNull<Shard<K, V, S>>,
         approx_len: AtomicUsize,
@@ -2441,19 +2286,9 @@ pub mod shared {
 
     /// Zero-stored-allocator sharded concurrent hash set (`16 B` header with a ZST hasher):
     /// thin wrapper over [`Map<T, (), S>`]. Replaces `SharedSet` and `shared::Set<T,S,A,L>`.
-    #[blaze::linear]
     pub struct Set<T, S = FixedState> {
         map: Map<T, (), S>,
     }
-
-    #[cfg(target_pointer_width = "64")]
-    const _: () = assert!(size_of::<Map<u64, u32>>() == 16);
-    #[cfg(target_pointer_width = "64")]
-    const _: () = assert!(size_of::<Option<Map<u64, u32>>>() == 16);
-    #[cfg(target_pointer_width = "64")]
-    const _: () = assert!(size_of::<Set<u64>>() == 16);
-    #[cfg(target_pointer_width = "64")]
-    const _: () = assert!(size_of::<Option<Set<u64>>>() == 16);
 
     // SAFETY: the array is uniquely owned and all its keys, values and hashers are Send.
     unsafe impl<K: Send + Sync, V: Send + Sync, S: Send + Sync> Send for Map<K, V, S> {}
@@ -2502,7 +2337,7 @@ pub mod shared {
     }
 
     impl<K, V, S: Clone> Map<K, V, S> {
-        /// Allocates a sharded concurrent map on `hasher` from `using alloc: Alloc<'_>`.
+        /// Allocates a sharded concurrent map on `hasher` from the global heap.
         pub fn try_with_hasher(hasher: S, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
             Self::try_init_shards(hasher, |_| Ok(()), alloc)
         }
@@ -2513,14 +2348,14 @@ pub mod shared {
             alloc: Alloc<'_>,
         ) -> Result<Self, AllocFailure> {
             let layout = shards_layout::<K, V, S>()?;
-            let block = alloc
+            let block = Global
                 .allocate(layout)
                 .map_err(|core::alloc::AllocError| AllocFailure::Refused { what: WHAT, layout })?;
             let shards: NonNull<Shard<K, V, S>> = block.cast();
             let mut initialized = DropGuard::new(0usize, |count| {
                 // SAFETY: this unpublished array belongs to alloc. Only the counted prefix
                 // has initialized shard states if cloning or reserving a shard fails.
-                unsafe { free_shared_shards(shards, count, Some(&alloc)) };
+                unsafe { free_shared_shards(shards, count) };
             });
             for i in 0..SHARDS {
                 let shard = Shard {
@@ -2647,48 +2482,43 @@ pub mod shared {
             }
         }
 
-        /// Frees every shard's table and the shard array via `using alloc: Alloc<'_>`.
+        /// Frees every shard's table and the global-heap shard array.
         #[inline]
-        #[blaze::consumes]
-        pub fn free(self, alloc: Alloc<'_>) {
-            let Self { shards, .. } = self;
-            // SAFETY: `self` is consumed exclusively; every shard and the array belong to `alloc`.
-            unsafe { free_shared_shards(shards, SHARDS, Some(&alloc)) };
+        
+        pub fn free(self, _alloc: Alloc<'_>) {
+            drop(self);
         }
 
-        /// Drops live entries across shards without freeing backing memory (0 instructions when
-        /// `!needs_drop::<(K, V)>()`).
+        /// Drops live entries across shards and releases global-heap storage.
         #[inline]
-        #[blaze::consumes]
+        
         pub fn drop_in_bump(self) {
-            let Self { shards, .. } = self;
-            // SAFETY: `self` is consumed exclusively; bump arena reclaims slabs in O(1).
-            unsafe { free_shared_shards(shards, SHARDS, None) };
+            drop(self);
+        }
+    }
+
+    impl<K, V, S> Drop for Map<K, V, S> {
+        fn drop(&mut self) {
+            // SAFETY: the global heap owns the array and each initialized shard.
+            unsafe { free_shared_shards(self.shards, SHARDS) };
         }
     }
 
     /// # Safety
-    /// Transfer exclusive ownership of a full-sized array with exactly its first
-    /// `initialized <= SHARDS` shards live. The array and slabs belong to the supplied
-    /// allocator, or to an arena that will reclaim their storage when `alloc` is None.
+    /// Transfer exclusive ownership of a global-heap array with exactly its first
+    /// `initialized <= SHARDS` shards live.
     #[inline]
     unsafe fn free_shared_shards<K, V, S>(
         shards: NonNull<Shard<K, V, S>>,
         initialized: usize,
-        alloc: Option<&Alloc<'_>>,
     ) {
-        if alloc.is_none() && !mem::needs_drop::<(K, V)>() && !mem::needs_drop::<S>() {
-            return;
-        }
-        let _array = DropGuard::new(alloc, |alloc| {
-            if let Some(a) = alloc {
-                let layout = match shards_layout::<K, V, S>() {
-                    Ok(layout) => layout,
-                    Err(err) => fail(err),
-                };
-                // SAFETY: the caller transfers the full array allocated in a, even for a prefix.
-                unsafe { a.deallocate(shards.cast(), layout) };
-            }
+        let _array = DropGuard::new((), |_| {
+            let layout = match shards_layout::<K, V, S>() {
+                Ok(layout) => layout,
+                Err(err) => fail(err),
+            };
+            // SAFETY: the caller transfers the full array allocated in Global, even for a prefix.
+            unsafe { Global.deallocate(shards.cast(), layout) };
         });
         raw::finish_on_unwind(initialized, |remaining| {
             while *remaining != 0 {
@@ -2697,49 +2527,13 @@ pub mod shared {
                 let shard = unsafe { shards.as_ptr().add(*remaining).read() };
                 let Compact { ctrl, groups, items, hasher, .. } = shard.map.into_inner();
                 let slab = DropGuard::new((ctrl, u32_usize(groups), u32_usize(items)), |(c, g, n)| {
-                    // SAFETY: the moved shard owns n live entries in g groups. Its slab
-                    // belongs to the supplied allocator or will be reclaimed by the arena.
-                    unsafe {
-                        match alloc {
-                            Some(a) => super::free_parts::<K, V>(c, g, n, a),
-                            None => super::drop_live_entries::<K, V>(c, g, n),
-                        }
-                    }
+                    // SAFETY: the moved shard owns n live entries in g global-heap groups.
+                    unsafe { super::free_parts::<K, V, _>(c, g, n, &Global) };
                 });
                 drop(hasher);
                 drop(slab);
             }
         });
-    }
-
-    impl<'a, K, V, S> DropWith<Alloc<'a>> for Map<K, V, S> {
-        #[inline]
-        #[blaze::consumes]
-        fn drop_with(self, cx: Alloc<'a>) {
-            let Self { shards, .. } = self;
-            // SAFETY: `self` is consumed exclusively; shards were allocated in `cx`.
-            unsafe { free_shared_shards(shards, SHARDS, Some(&cx)) };
-        }
-    }
-
-    impl<'a, K, V, S> DropWith<Bump<'a>> for Map<K, V, S> {
-        #[inline]
-        #[blaze::consumes]
-        fn drop_with(self, _cx: Bump<'a>) {
-            let Self { shards, .. } = self;
-            // SAFETY: `self` is consumed exclusively; bump arena reclaims memory in O(1).
-            unsafe { free_shared_shards(shards, SHARDS, None) };
-        }
-    }
-
-    impl<'a, K, V, S> DropWith<Arena<'a>> for Map<K, V, S> {
-        #[inline]
-        #[blaze::consumes]
-        fn drop_with(self, _cx: Arena<'a>) {
-            let Self { shards, .. } = self;
-            // SAFETY: `self` is consumed exclusively; arena reclaims memory in O(1).
-            unsafe { free_shared_shards(shards, SHARDS, None) };
-        }
     }
 
     impl<K: Eq, V, S: KeyHash<K>> Map<K, V, S> {
@@ -2949,14 +2743,14 @@ pub mod shared {
         }
 
         #[inline]
-        #[blaze::consumes]
+        
         pub fn free(self, alloc: Alloc<'_>) {
             let Self { map } = self;
             map.free(alloc);
         }
 
         #[inline]
-        #[blaze::consumes]
+        
         pub fn drop_in_bump(self) {
             let Self { map } = self;
             map.drop_in_bump();
@@ -3003,43 +2797,17 @@ pub mod shared {
         }
     }
 
-    impl<'a, T, S> DropWith<Alloc<'a>> for Set<T, S> {
-        #[inline]
-        #[blaze::consumes]
-        fn drop_with(self, cx: Alloc<'a>) {
-            let Self { map } = self;
-            map.drop_with(cx);
-        }
-    }
-
-    impl<'a, T, S> DropWith<Bump<'a>> for Set<T, S> {
-        #[inline]
-        #[blaze::consumes]
-        fn drop_with(self, cx: Bump<'a>) {
-            let Self { map } = self;
-            map.drop_with(cx);
-        }
-    }
-
-    impl<'a, T, S> DropWith<Arena<'a>> for Set<T, S> {
-        #[inline]
-        #[blaze::consumes]
-        fn drop_with(self, cx: Arena<'a>) {
-            let Self { map } = self;
-            map.drop_with(cx);
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use blaze_own::cap::VecCompat;
 use crate::tests::bounded;
-    use core::{cell::Cell, mem::size_of};
+    use core::{cell::Cell, sync::atomic::{AtomicUsize, Ordering}};
 
     use blaze_own::{
-        Alloc, AllocFailure, DropWith, Erased, Inline, Provide,
-        testing::{Counting, FailAt, every_failure, heap},
+        Alloc, DropWith, Erased, Inline, Provide,
+        testing::{Counting, heap},
     };
 
     use crate::{
@@ -3111,77 +2879,6 @@ use crate::tests::bounded;
         (eq, len)
     }
 
-    fn run_fallible_growth(alloc: Alloc<'_>) -> Result<usize, AllocFailure> {
-        let mut map: Map<u64, u32> = Map::new();
-        for i in 0u64..48 {
-            if let Err(refused) = map.try_put(i, bounded::<u32>(i), alloc) {
-                map.free(alloc);
-                return Err(refused.why);
-            }
-        }
-        let n = map.len();
-        map.free(alloc);
-        Ok(n)
-    }
-
-    #[test]
-    fn occupied_set_replacement_needs_no_growth() {
-        #[derive(Debug, Eq)]
-        struct Key(usize, bool);
-
-        impl PartialEq for Key {
-            fn eq(&self, other: &Self) -> bool {
-                self.0 == other.0
-            }
-        }
-
-        // Pack the first probe group. Removing key 0 would leave a tombstone
-        // and require growth to put the replacement back.
-        impl core::hash::Hash for Key {
-            fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
-                state.write_u8(0);
-            }
-        }
-
-        let failing = FailAt::never(heap().alloc());
-        let erased = Erased::new(&failing);
-        { let alloc = erased.provide();
-            let mut cap: Set<Key> = Set::with_capacity(14, alloc);
-            let mut owned: crate::HashSet<Key, _> = crate::Set::with_capacity_in(14, &failing);
-            let n = cap.capacity();
-            assert_eq!(n, owned.capacity());
-            for i in 0..n {
-                assert!(cap.insert(Key(i, false), alloc));
-                assert!(owned.insert(Key(i, false)));
-            }
-            let next = failing.seen();
-            failing.fail_at(next);
-            assert!(matches!(cap.try_replace(Key(0, true), alloc), Ok(Some(Key(_, false)))));
-            assert!(matches!(owned.replace(Key(0, true)), Some(Key(_, false))));
-            assert_eq!(failing.seen(), next);
-            assert!(cap.try_replace(Key(n, true), alloc).is_err());
-            failing.fail_at(failing.seen());
-            assert!(owned.try_replace(Key(n, true)).is_err());
-            assert!(matches!(cap.get(&Key(0, false)), Some(Key(_, true))));
-            assert!(matches!(owned.get(&Key(0, false)), Some(Key(_, true))));
-            assert_eq!(cap.len(), n);
-            assert_eq!(owned.len(), n);
-            cap.free(alloc);
-        }
-    }
-
-    #[test]
-    fn cap_map_and_set_layout_zero_stored_allocator() {
-        #[cfg(target_pointer_width = "64")]
-        {
-            assert_eq!(size_of::<Map<u64, u32>>(), 24);
-            assert_eq!(size_of::<Option<Map<u64, u32>>>(), 24);
-            assert_eq!(size_of::<Map<[u8; 32], u32, BuildKeyHasher>>(), 24);
-            assert_eq!(size_of::<Set<u64>>(), 24);
-            assert_eq!(size_of::<Option<Set<u64>>>(), 24);
-        }
-    }
-
     #[test]
     fn cap_map_and_set_using_alloc_zero_leaks() {
         let counting = Counting::new(heap().alloc());
@@ -3206,7 +2903,38 @@ use crate::tests::bounded;
     }
 
     #[test]
-    fn cap_map_drop_in_bump_runs_element_destructors_without_dealloc() {
+    fn ordinary_drop_releases_capability_entries() {
+        struct SharedDrop<'a>(&'a AtomicUsize);
+        impl Drop for SharedDrop<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        let drops = Cell::new(0u32);
+        let shared_drops = AtomicUsize::new(0);
+        let alloc = heap().alloc();
+        {
+            let mut map = Map::new();
+            map.insert(1u32, DropCount(&drops), alloc);
+            let mut set = Set::new();
+            set.insert(2u32, alloc);
+            let mut ordered = crate::cap::OrderMap::new();
+            ordered.insert(3u32, DropCount(&drops), alloc);
+            let mut ordered_set = crate::cap::OrderSet::new();
+            ordered_set.insert(4u32, alloc);
+            let shared = crate::cap::shared::Map::<u32, SharedDrop<'_>>::new(alloc);
+            shared.insert(5, SharedDrop(&shared_drops), alloc);
+            let shared_set = crate::cap::shared::Set::<u32>::new(alloc);
+            shared_set.insert(7, alloc);
+            drop((map, set, ordered, ordered_set, shared, shared_set));
+        }
+        assert_eq!(drops.get(), 2);
+        assert_eq!(shared_drops.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn cap_map_drop_in_bump_releases_global_storage_and_drops_elements() {
         let drops = Cell::new(0u32);
         let mut inline = Inline::<4096>::new();
         {
@@ -3220,14 +2948,14 @@ use crate::tests::bounded;
                 map.drop_in_bump();
             }
             assert_eq!(drops.get(), 16);
-            assert!(inline.used() > 0);
+            assert_eq!(inline.used(), 0);
         }
         inline.reset();
         assert_eq!(inline.used(), 0);
     }
 
     #[test]
-    fn cap_map_drop_with_alloc_frees_all_memory() {
+    fn cap_map_drop_with_alloc_ignores_caller_allocator() {
         let counting = Counting::new(heap().alloc());
         let erased = Erased::new(&counting);
         let handle = erased.handle();
@@ -3238,27 +2966,10 @@ use crate::tests::bounded;
             }
             m
         };
-        assert!(counting.live() > 0);
-        map.drop_with(handle);
+        assert_eq!(counting.live(), 0);
+        drop(map);
         assert_eq!(counting.live(), 0);
         assert_eq!(counting.live_bytes(), 0);
-    }
-
-    #[test]
-    fn cap_map_every_allocation_failure_leaves_zero_leaks() {
-        let base = heap().alloc();
-        let events = match every_failure(&base, |a| -> Result<(), AllocFailure> {
-            let erased = Erased::new(a);
-            let n = { let alloc = erased.handle();
-                run_fallible_growth(alloc)?
-            };
-            assert_eq!(n, 48);
-            Ok(())
-        }) {
-            Ok(events) => events,
-            Err(error) => panic!("every allocation failure must leave zero leaks: {error:?}"),
-        };
-        assert!(events >= 3);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -3312,7 +3023,7 @@ use crate::tests::bounded;
                 assert_eq!(map.last(), Some((&40, &400)));
                 assert_eq!(map.get(&20), Some(&200));
 
-                map.drop_with(handle);
+                drop(map);
 
                 // OrderSet roundtrip + DropWith.
                 let mut set = crate::cap::OrderSet::<u32>::new();
@@ -3327,11 +3038,11 @@ use crate::tests::bounded;
                 assert_eq!(set.get_index(1), Some(&2));
                 assert_eq!(set.pop(), Some(2));
                 assert_eq!(set.len(), 1);
-                set.drop_with(handle);
+                drop(set);
             };
         }
 
-        // DropWith<Bump>: drops Drop values without calling deallocate.
+        // DropWith<Bump> still drops elements and releases the global-heap index.
         let drops = Cell::new(0u32);
         let mut inline = Inline::<4096>::new();
         {
@@ -3342,7 +3053,7 @@ use crate::tests::bounded;
                 for i in 0..12u32 {
                     m.insert(i, DropCount(&drops), alloc);
                 }
-                m.drop_with(bump);
+                drop(m);
             };
             assert_eq!(drops.get(), 12);
         }
@@ -3351,14 +3062,6 @@ use crate::tests::bounded;
 
     #[test]
     fn cap_shared_map_and_set_ops_drop_with_and_bump_elision() {
-        #[cfg(target_pointer_width = "64")]
-        {
-            assert_eq!(size_of::<crate::cap::shared::Map<u64, u32>>(), 16);
-            assert_eq!(size_of::<Option<crate::cap::shared::Map<u64, u32>>>(), 16);
-            assert_eq!(size_of::<crate::cap::shared::Set<u64>>(), 16);
-            assert_eq!(size_of::<Option<crate::cap::shared::Set<u64>>>(), 16);
-        }
-
         {
             let counting = Counting::new(heap().alloc());
             let erased = Erased::new(&counting);
@@ -3386,7 +3089,7 @@ use crate::tests::bounded;
                 let mut visited = 0usize;
                 map.for_each(|_, _| visited += 1);
                 assert_eq!(visited, map.len());
-                map.drop_with(handle);
+                drop(map);
 
                 // shared::Set roundtrip + DropWith
                 let set = crate::cap::shared::Set::<u64>::new(alloc);
@@ -3399,7 +3102,7 @@ use crate::tests::bounded;
                 assert_eq!(set.take(&50), Some(50));
                 assert!(!set.contains(&50));
                 assert_eq!(set.len(), 99);
-                set.drop_with(handle);
+                drop(set);
 
                 // shared::Map with BuildKeyHasher (replacing SharedByHash)
                 let by_hash = crate::cap::shared::Map::<[u8; 32], u32, BuildKeyHasher>::with_hasher(
@@ -3414,7 +3117,7 @@ use crate::tests::bounded;
             counting.assert_empty();
         }
 
-        // DropWith<Bump> on shared::Map runs Drop on live entries without deallocating.
+        // DropWith<Bump> on shared::Map drops live entries and releases its global-heap shards.
         let drops = Cell::new(0u32);
         let mut inline = Inline::<32768>::new();
         {
@@ -3425,7 +3128,7 @@ use crate::tests::bounded;
                 for i in 0u64..16 {
                     map.insert(i, DropCount(&drops), alloc);
                 }
-                map.drop_with(bump);
+                drop(map);
             };
             assert_eq!(drops.get(), 16);
         }

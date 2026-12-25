@@ -3,7 +3,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
@@ -39,7 +38,7 @@ mod snapshot_tests {
             diff_pointer::<Alloc<'_>>(&[], Step::Key("a/~é"), Step::Index(42), alloc)
         }.expect("diff pointer");
         assert_eq!(path.as_str(), "/a~1~0é/42");
-        path.drop_with(alloc);
+        drop(path);
     }
 
     #[test]
@@ -188,7 +187,7 @@ impl<A: Allocator> StateSnapshot<A> {
 impl<A: Allocator> Drop for StateSnapshot<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        replace_linear(&mut self.cbor, cap::Vec::new()).drop_with(erased.handle());
+        drop(core::mem::replace(&mut self.cbor, cap::Vec::new()));
     }
 }
 
@@ -642,8 +641,7 @@ impl<S: StateSchema, A: Allocator + Copy + core::alloc::AllocatorClone> StateRoo
                 let matches = pointer::query(&root_val, expr, limits, self.alloc)?;
                 let mut out = OwnVec::try_with_capacity_in(matches.len().min(256), self.alloc).map_err(blaze_own::AllocFailure::from)?;
                 for item in matches.as_slice() {
-                    out.try_push(item.copy_in(self.alloc))
-                        .map_err(|r| StateError::Alloc(r.why))?;
+                    out.push(item.copy_in(self.alloc));
                 }
                 Ok(Value::List(out))
             }
@@ -734,9 +732,9 @@ pub(crate) fn render_value_tab<A: Allocator>(
     alloc: Alloc<'_>,
 ) -> Result<cap::String, StateError> {
     let storage = alloc;
-    let mut out = LinearGuard::new(cap::String::new(), move |s| s.drop_with(storage));
+    let mut out = cap::String::new();
     blaze_tab::write_into(value, &mut out, options, alloc).map_err(|e| StateError::from_tab_write(&e))?;
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Kind of structural difference between two live state [`Value`]s.
@@ -759,19 +757,11 @@ impl ValueDiffKind {
 }
 
 /// One difference entry emitted by [`diff_state_values`].
-#[blaze::linear]
 pub struct ValueDiffEntry<A: Allocator> {
     pub path: cap::String,
     pub kind: ValueDiffKind,
     pub before: Option<Value<A>>,
     pub after: Option<Value<A>>,
-}
-
-impl<'a, A: Allocator> DropWith<Alloc<'a>> for ValueDiffEntry<A> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.path.drop_with(alloc);
-    }
 }
 
 impl<A: Allocator> PartialEq for ValueDiffEntry<A> {
@@ -845,7 +835,7 @@ fn diff_pointer<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
     }
 
     let storage = alloc;
-    let mut path = LinearGuard::new(cap::String::new(), move |s| s.drop_with(storage));
+    let mut path = cap::String::new();
     for step in parents.iter().map(|parent| parent.step).chain([current, suffix]) {
         let mut sink = Sink { path: &mut path, storage, error: None };
         let written = match step {
@@ -867,7 +857,7 @@ fn diff_pointer<'a, A: Allocator + Copy + core::alloc::AllocatorClone>(
             });
         }
     }
-    Ok(LinearGuard::dismiss(path))
+    Ok(path)
 }
 
 /// Iteratively compute the structural diff between two state snapshot [`Value`]s, bounded by
@@ -881,9 +871,7 @@ pub fn diff_state_values<A: Allocator + Copy + core::alloc::AllocatorClone>(
     alloc: Alloc<'_>,
 ) -> Result<cap::Vec<ValueDiffEntry<A>>, StateError> {
     let storage = alloc;
-    let mut out = LinearGuard::new(cap::Vec::<ValueDiffEntry<A>>::new(), move |v| {
-        v.drop_with_alloc_elems(storage)
-    });
+    let mut out = cap::Vec::<ValueDiffEntry<A>>::new();
     let mut stack = scratch(storage);
     let mut frame = DiffFrame { step: Step::Root, before, after, next: 0, next_after: 0 };
 
@@ -972,7 +960,7 @@ pub fn diff_state_values<A: Allocator + Copy + core::alloc::AllocatorClone>(
         } else if let Some(parent) = stack.pop() {
             frame = parent;
         } else {
-            return Ok(LinearGuard::dismiss(out));
+            return Ok(out);
         }
     }
 }
@@ -1000,7 +988,7 @@ pub fn diff_state_values_tab<A: Allocator + Copy + core::alloc::AllocatorClone>(
         if let Some(a) = &entry.after {
             let _ = row.insert(OwnString::try_from_str_in("after", data_alloc)?, a.copy_in(data_alloc));
         }
-        rows.try_push(Value::Map(row)).map_err(|r| StateError::Alloc(r.why))?;
+        rows.push(Value::Map(row));
     }
     let val = Value::List(rows);
     render_value_tab(&val, blaze_tab::WriteOptions::COMPACT, alloc)

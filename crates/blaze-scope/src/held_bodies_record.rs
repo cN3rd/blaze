@@ -193,11 +193,11 @@ pub fn write_rows<'b>(krate: CrateItemKey, rows: &[HeldBodyRow<'_>], alloc: Allo
     // Both the header and each row occupy whole alignment units.
     let strings_off = record_end(rows_off, rows.len(), ROW_WIDTH).ok_or(HeldBodiesError::TooLarge { what: "rows section" })?;
     let mut order = {
-        let mut order = guard(Vec::with_capacity(rows.len()), alloc);
-        order.0.extend(0..rows.len());
+        let mut order = Vec::with_capacity(rows.len());
+        order.extend(0..rows.len());
         order
     };
-    let order = order.0.as_mut_slice();
+    let order = order.as_mut_slice();
     order.sort_unstable_by_key(|&i| rows.get(i).map(|r| r.key));
     for w in order.windows(2) {
         let [a, b] = *w else { continue };

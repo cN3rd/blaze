@@ -18,7 +18,7 @@
 //! task's own outcome, [`Scope::join`] the scope's first failure, typed. [`Cx::scope_with`] is
 //! the closure form.
 //!
-//! **Linear.** [`Scope`] and [`Task`] are `#[blaze::linear]` (crates/hir-ty-linear): leaving
+//! **Linear.** [`Scope`] and [`Task`] are `` (crates/hir-ty-linear): leaving
 //! either unjoined is a compile error, since a scope's tasks must have ended and its failure
 //! been seen before the frame holding it goes on. A [`Task`] borrows its scope, so it is
 //! joined before the scope is. A panic that unwinds past a scope runs its abandonment path,
@@ -638,7 +638,6 @@ impl Drop for Live {
 /// A scope of tasks, from [`Cx::scope`]: where its tasks are spawned. It borrows the context it
 /// was made from, so nothing of it outlives that. Finished by [`Scope::join`] (see the
 /// module's doc for why it is linear and what a panic that drops it does).
-#[blaze::linear]
 #[must_use = "a scope is finished with join(cx)"]
 pub struct Scope<'p> {
     live: Live,
@@ -652,7 +651,6 @@ pub struct Scope<'p> {
 ///
 /// Parent cancellation or explicit [`SupervisorScope::cancel`] still propagates cooperatively down
 /// to all children. Finished by [`SupervisorScope::join`] (linear like [`Scope`]).
-#[blaze::linear]
 #[must_use = "a supervisor scope is finished with join(cx)"]
 pub struct SupervisorScope<'p> {
     live: Live,
@@ -663,7 +661,6 @@ pub struct SupervisorScope<'p> {
 /// One task of a scope, from [`Scope::may_overlap`] or [`Scope::must_overlap`]: finished by [`Task::join`], before its scope
 /// is. Linear for the scope's reason; dropping one in a panic drops its outcome, which its
 /// scope has seen already.
-#[blaze::linear]
 #[must_use = "a task is finished with join(cx)"]
 pub struct Task<'s, T> {
     name: &'static str,
@@ -872,7 +869,7 @@ impl<'p> Scope<'p> {
     /// The scope finished: once each of its tasks has ended (waited for until `cx`'s
     /// deadline), its first failure, or [`TaskWhy::Unended`] if tasks were still running when
     /// that wait stopped.
-    #[blaze::consumes]
+    
     pub fn join(mut self, cx: &Cx) -> Result<(), TaskError> {
         self.unfinished.finished();
         self.live.armed = false;
@@ -991,7 +988,7 @@ impl<'p> SupervisorScope<'p> {
     /// captured on their [`Task::join`] handles), or `Err(TaskError { why: TaskWhy::Unended, .. })`
     /// if tasks remained unended when the wait stopped. A failure to park the joining
     /// thread is reported after draining the children, even if every child succeeded.
-    #[blaze::consumes]
+    
     pub fn join(mut self, cx: &Cx) -> Result<(), TaskError> {
         self.unfinished.finished();
         self.live.armed = false;
@@ -1082,7 +1079,7 @@ where
         why: TaskWhy::Failed(err.to_string()),
     })?;
 
-    let mut slots = LinearGuard::new(cap::Vec::<Option<T>>::new(), move |v| v.drop_with(alloc));
+    let mut slots = cap::Vec::<Option<T>>::new();
     if let Err(error) = slots.try_reserve(count) {
         return Err(TaskError {
             scope: cx.name(),
@@ -1143,7 +1140,7 @@ where
         return Err(err);
     }
 
-    let mut out = LinearGuard::new(cap::Vec::<T>::new(), move |v| v.drop_with(alloc));
+    let mut out = cap::Vec::<T>::new();
     if let Err(error) = out.try_reserve(count) {
         return Err(TaskError {
             scope: cx.name(),
@@ -1161,7 +1158,7 @@ where
         };
         out.push(val);
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Races 2+ tasks inside a lexical [`SupervisorScope`]: the first task to finish immediately
@@ -1203,10 +1200,7 @@ where
 
     let storage = Erased::new(alloc.clone());
     let scratch_alloc = storage.handle();
-    let mut outcomes = LinearGuard::new(
-        cap::Vec::<Option<(&'static str, Result<T, TaskError>)>>::new(),
-        move |v| v.drop_with(scratch_alloc),
-    );
+    let mut outcomes = cap::Vec::<Option<(&'static str, Result<T, TaskError>)>>::new();
     let reserved = {  outcomes.try_reserve(count) };
     if let Err(error) = reserved {
         return Err(TaskError {
@@ -1377,7 +1371,7 @@ impl<T> Task<'_, T> {
     /// runs the task here if no worker has started it, else waits for it on `cx`'s thread (a
     /// worker runs its own queued tasks meanwhile), until `cx`'s deadline and the abandon wait
     /// (the module's doc).
-    #[blaze::consumes]
+    
     pub fn join(self, cx: &Cx) -> Result<T, TaskError> {
         let Task { name, held, unfinished, .. } = self;
         unfinished.finished();

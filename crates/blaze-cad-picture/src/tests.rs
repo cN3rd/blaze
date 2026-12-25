@@ -1538,7 +1538,7 @@ fn prepared_scene_tiled_bands_match_full_frame_bit_for_bit() {
     use blaze_cad_mesh::{MeshOpts, mesh};
     use blaze_cad_out::Material;
 
-    fn plane<T: Copy + 'static>(n: usize, value: T) -> LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>)> {
+    fn plane<T: Copy + 'static>(n: usize, value: T) -> cap::Vec<T> {
         let Ok(mut data) = work_vec(n, heap()) else { panic!("reserve frame plane") };
         let filled = with alloc = heap() { data.try_resize(n, value) };
         let Ok(()) = filled else { panic!("fill frame plane") };

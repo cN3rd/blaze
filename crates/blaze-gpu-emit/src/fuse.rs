@@ -638,7 +638,7 @@ pub fn fuse_module_for_target(
         return Err(FuseError::Verify(GpuAirVerifyError::ProofMismatch));
     }
     // Clone the existing module tables into a fresh mutable module (zero stored allocators).
-    let mut out = LinearGuard::new(clone_module(module, alloc), |m| m.drop_with(alloc));
+    let mut out = clone_module(module, alloc);
     let mut stats = FusionStats::default();
 
     let n_count = out.node_count();
@@ -646,12 +646,12 @@ pub fn fuse_module_for_target(
     let r_count = out.region_count();
 
     // Count value uses across the entire module so we only fuse single-consumer streams.
-    let mut use_counts = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+    let mut use_counts = CompactVec::<u32>::new();
     use_counts.resize(v_count, 0);
     count_value_uses(&out, use_counts.as_mut_slice());
 
     // Record enclosing `NodeKind::Tile` dimensions per region for Welder tile-traffic scoring.
-    let mut region_tiles = LinearGuard::new(CompactVec::<[u32; 3]>::new(), |v| v.drop_with(alloc));
+    let mut region_tiles = CompactVec::<[u32; 3]>::new();
     region_tiles.resize(r_count, [1, 1, 1]);
     for &kind in out.node_kinds() {
         if let NodeKind::Tile { tile_m, tile_n, tile_k, body_region, .. } = kind {
@@ -662,14 +662,14 @@ pub fn fuse_module_for_target(
     }
 
     // Track per-value and per-node remappings created when replacing chains.
-    let mut val_remap = LinearGuard::new(CompactVec::<ValId>::new(), |v| v.drop_with(alloc));
+    let mut val_remap = CompactVec::<ValId>::new();
     val_remap.resize(v_count, ValId(u32::MAX));
 
-    let mut node_remap = LinearGuard::new(CompactVec::<NodeId>::new(), |v| v.drop_with(alloc));
+    let mut node_remap = CompactVec::<NodeId>::new();
     node_remap.resize(n_count, NodeId(u32::MAX));
 
     // Track nodes eliminated from region node lists.
-    let mut node_dead = LinearGuard::new(CompactVec::<bool>::new(), |v| v.drop_with(alloc));
+    let mut node_dead = CompactVec::<bool>::new();
     node_dead.resize(n_count, false);
 
     // Process every region in the module.
@@ -680,13 +680,13 @@ pub fn fuse_module_for_target(
         // Read the original list so appending fused nodes cannot invalidate the walk.
         let region_nodes = module.node_pool.as_slice().get(range.as_range()).ok_or(invalid_region)?;
         let region_tile = *region_tiles.get(r_idx).ok_or(invalid_region)?;
-        let mut new_nodes = LinearGuard::new(CompactVec::<NodeId>::new(), |v| v.drop_with(alloc));
+        let mut new_nodes = CompactVec::<NodeId>::new();
         let mut region_changed = false;
 
         // First scan: detect fusible chains terminating at `Reduce` or `Scan` inside `rid`,
         // and gate each chain with Welder's `SetConnect`/`Propagate` tile-traffic cost model.
         let mut chains =
-            LinearGuard::new(CompactVec::<FusibleChain>::new(), |v| v.drop_with(alloc));
+            CompactVec::<FusibleChain>::new();
         for (pos, &nid) in region_nodes.iter().enumerate() {
             if node_dead.as_slice().get(nid.index()).copied().unwrap_or(false) {
                 continue;
@@ -834,7 +834,7 @@ pub fn fuse_module_for_target(
     }
 
     let verified = verify_module(&out, alloc).map_err(FuseError::Verify)?;
-    Ok((LinearGuard::dismiss(out), verified, stats))
+    Ok((out, verified, stats))
 }
 
 fn build_chain_traffic_plan(chain: &FusibleChain, region_tile: [u32; 3]) -> TileTrafficPlan {
@@ -1424,7 +1424,7 @@ fn apply_event_node_remaps(module: &mut AirGpuModule, remap: &[NodeId]) {
 }
 
 fn clone_module(src: &AirGpuModule, alloc: Alloc<'_>) -> AirGpuModule {
-    let mut dst = LinearGuard::new(AirGpuModule::new(), |m| m.drop_with(alloc));
+    let mut dst = AirGpuModule::new();
     for &f in src.funcs.as_slice() {
         dst.funcs.push(f);
     }
@@ -1458,5 +1458,5 @@ fn clone_module(src: &AirGpuModule, alloc: Alloc<'_>) -> AirGpuModule {
         dst.events.ops.push(ev);
     }
     dst.events.next_event = src.events.next_event;
-    LinearGuard::dismiss(dst)
+    dst
 }

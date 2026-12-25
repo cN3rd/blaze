@@ -324,7 +324,6 @@ pub enum ByzantineQuorumViolation {
 }
 
 /// Zero-stored-allocator quorum system `(ReadQuorums, WriteQuorums)` over a node universe.
-#[blaze::linear]
 pub struct QuorumSystem {
     nodes: NodeSet,
     read_quorums: CompactVec<NodeSet>,
@@ -357,7 +356,7 @@ impl QuorumSystem {
         let write_quorums = match blaze_own::cap::try_to_vec(write) {
             Ok(quorums) => quorums,
             Err(_) => {
-                read_quorums.drop_with(alloc);
+                drop(read_quorums);
                 return Err(QuorumError::AllocFailure);
             }
         };
@@ -401,11 +400,11 @@ impl QuorumSystem {
         }
         let mut system = QuorumSystem::new(nodes);
         if let Err(err) = generate_k_subsets(n, r, &mut system.read_quorums) {
-            system.drop_with(alloc);
+            drop(system);
             return Err(err);
         }
         if let Err(err) = generate_k_subsets(n, w, &mut system.write_quorums) {
-            system.drop_with(alloc);
+            drop(system);
             return Err(err);
         }
         Ok(system)
@@ -444,7 +443,7 @@ impl QuorumSystem {
         if system.read_quorums.try_reserve_exact(usize::from(cols)).is_err()
             || system.write_quorums.try_reserve_exact(usize::from(total)).is_err()
         {
-            system.drop_with(alloc);
+            drop(system);
             return Err(QuorumError::AllocFailure);
         }
 
@@ -650,15 +649,6 @@ impl QuorumSystem {
             min_ww_overlap: base.min_ww_overlap,
             min_wr_overlap: base.min_wr_overlap,
         })
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for QuorumSystem {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let QuorumSystem { nodes: _, read_quorums, write_quorums } = self;
-        read_quorums.drop_with(alloc);
-        write_quorums.drop_with(alloc);
     }
 }
 
@@ -1080,7 +1070,7 @@ fn threshold_preflights_both_tables_and_witness_uses_verified_bounds() {
         match QuorumSystem::read_write_threshold(128, 5, 64, usize::MAX, alloc) {
             Err(err) => assert!(err == QuorumError::QuorumLimitExceeded { limit: usize::MAX }),
             Ok(system) => {
-                system.drop_with(alloc);
+                drop(system);
                 panic!("oversized write quorum table accepted");
             }
         }
@@ -1089,7 +1079,7 @@ fn threshold_preflights_both_tables_and_witness_uses_verified_bounds() {
         let system = QuorumSystem::read_write_threshold(128, 128, 128, 1, alloc)
             .unwrap_or_else(|_| panic!("one full quorum fits"));
         let intersection = system.verify_intersection();
-        system.drop_with(alloc);
+        drop(system);
         let quorum = intersection.unwrap_or_else(|_| panic!("full overlap"));
         let gst = GstBound { gst_ticks: 100, max_message_delay_ticks: 10 };
         let claim = LivenessClaim {

@@ -23,18 +23,11 @@ pub struct TextureView<'a> {
 }
 
 /// Owned RGBA8 image. Release with the allocator used to fill `pixels`.
-#[blaze::linear]
 #[derive(Debug)]
 pub struct OwnedTexture {
     pub width: u32,
     pub height: u32,
     pub pixels: cap::CompactVec<u8>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for OwnedTexture {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.pixels.drop_with(alloc);
-    }
 }
 
 impl OwnedTexture {

@@ -227,7 +227,6 @@ pub struct ScoreBreakdown {
 }
 
 /// Single ranked search hit with transparent signal breakdown and matched normalized terms.
-#[blaze::linear]
 pub struct SearchHit {
     pub doc_id: DocId,
     pub uri: cap::String,
@@ -240,14 +239,12 @@ pub struct SearchHit {
 }
 
 /// Facet bucket label and match count.
-#[blaze::linear]
 pub struct FacetCount {
     pub label: cap::String,
     pub count: usize,
 }
 
 /// Aggregated facets over all documents matching a query (before `limit` truncation).
-#[blaze::linear]
 pub struct SearchFacets {
     pub top_kinds: cap::Vec<FacetCount>,
     pub top_namespaces: cap::Vec<FacetCount>,
@@ -255,7 +252,6 @@ pub struct SearchFacets {
 }
 
 /// Complete typed search response with hits, facets, match count, and LLM-first formatters.
-#[blaze::linear]
 pub struct SearchResponse {
     pub hits: cap::Vec<SearchHit>,
     pub facets: SearchFacets,
@@ -263,43 +259,10 @@ pub struct SearchResponse {
     pub elapsed_us: u64,
 }
 
-impl<'a> DropWith<Alloc<'a>> for SearchHit {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.uri.drop_with(alloc);
-        self.namespace.drop_with(alloc);
-        self.matched_terms.drop_with_alloc_elems(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for FacetCount {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.label.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for SearchFacets {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.top_kinds.drop_with_alloc_elems(alloc);
-        self.top_namespaces.drop_with_alloc_elems(alloc);
-        self.top_scripts.drop_with_alloc_elems(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for SearchResponse {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.hits.drop_with_alloc_elems(alloc);
-        self.facets.drop_with(alloc);
-    }
-}
-
 impl SearchResponse {
     /// Stamps caller-measured execution time (preserving sans-IO determinism inside [`SearchEngine`]).
     #[inline]
-    #[blaze::consumes]
+    
     pub fn with_elapsed_us(mut self, elapsed_us: u64) -> Self {
         self.elapsed_us = elapsed_us;
         self
@@ -550,19 +513,19 @@ impl<A: Allocator> Drop for InvertedIndex<A> {
         let owner = Erased::new(&self.alloc);
         let alloc = owner.handle();
         while let Some(doc) = self.docs.pop() {
-            doc.namespace.drop_with(alloc);
-            doc.indexed_terms.drop_with(alloc);
+            drop(doc.namespace);
+            drop(doc.indexed_terms);
         }
-        replace_linear(&mut self.docs, cap::Vec::new()).drop_with(alloc);
+        drop(core::mem::replace(&mut self.docs, cap::Vec::new()));
         while let Some((uri, _)) = self.doc_ids.pop() {
-            uri.drop_with(alloc);
+            drop(uri);
         }
-        replace_linear(&mut self.doc_ids, OrderMap::new()).drop_with(alloc);
+        drop(core::mem::replace(&mut self.doc_ids, OrderMap::new()));
         while let Some((term, _)) = self.terms.pop() {
-            term.drop_with(alloc);
+            drop(term);
         }
-        replace_linear(&mut self.terms, OrderMap::new()).drop_with(alloc);
-        replace_linear(&mut self.postings, cap::Vec::new()).drop_with_alloc_elems(alloc);
+        drop(core::mem::replace(&mut self.terms, OrderMap::new()));
+        drop(core::mem::replace(&mut self.postings, cap::Vec::new()));
     }
 }
 
@@ -685,8 +648,8 @@ impl<A: core::alloc::AllocatorClone> SearchEngine<A> {
                 let storage = owner.handle();
                 while self.index.terms.len() > initial_terms {
                     let (term, _) = self.index.terms.pop().ok_or(IndexError::TermIdsExhausted)?;
-                    term.drop_with(storage);
-                    self.index.postings.pop().drop_with(storage);
+                    drop(term);
+                    drop(self.index.postings.pop());
                 }
                 return Err(error);
             }
@@ -985,7 +948,7 @@ impl<A: core::alloc::AllocatorClone> SearchEngine<A> {
             lexical_raw: 0.0,
             rrf_raw: 0.0,
             external_raw: 0.0,
-            matched_term_ids: LinearGuard::new(BrandedVec::<u32>::new(), |v| v.drop_with(cx)),
+            matched_term_ids: BrandedVec::<u32>::new(),
         };
         let scratch = alloc;
         let mut candidates = Map::<DocId, CandidateAcc<_>>::new();
@@ -1000,8 +963,8 @@ impl<A: core::alloc::AllocatorClone> SearchEngine<A> {
         // Filters are shared by all branches. A term's first posting walk therefore
         // records every matching document, even if later branches score it again.
         let mut last_branch = Map::new();
-        let mut branch_terms = LinearGuard::new(BrandedVec::new(), |v| v.drop_with(cx));
-        let mut ranked = LinearGuard::new(BrandedVec::new(), |v| v.drop_with(cx));
+        let mut branch_terms = BrandedVec::new();
+        let mut ranked = BrandedVec::new();
         for (branch_idx, branch) in branches.iter().enumerate() {
             if !branch.weight.is_normal() || branch.weight <= 0.0 {
                 continue;
@@ -1134,10 +1097,7 @@ impl<A: core::alloc::AllocatorClone> SearchEngine<A> {
 
         if let Some(scorer) = query.external_scorer {
             // A callback can observe call order even through an immutable Fn.
-            let mut ordered = LinearGuard::new(
-                BrandedVec::with_capacity_in(cx, candidates.len().min(MAX_INITIAL_ROWS)),
-                |v| v.drop_with(cx),
-            );
+            let mut ordered = BrandedVec::with_capacity_in(cx, candidates.len().min(MAX_INITIAL_ROWS));
             for (&doc_id, cand) in candidates.iter_mut() {
                 ordered.push(cx, (doc_id, cand));
             }
@@ -1247,7 +1207,7 @@ impl<A: core::alloc::AllocatorClone> SearchEngine<A> {
             });
             // Truncating the backing vector alone would leak each discarded hit's strings.
             while scored.len() > query.limit {
-                scored.pop().drop_with(output);
+                drop(scored.pop());
             }
 
             let top_kinds = build_enum_facets(

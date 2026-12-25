@@ -73,7 +73,6 @@ pub struct Wanted<'a> {
 }
 
 /// One object the image holds: input `input`'s member `member` (`u32::MAX` for a plain object).
-#[blaze::linear]
 pub struct Pulled<'a> {
     pub input: u32,
     pub member: u32,
@@ -81,13 +80,6 @@ pub struct Pulled<'a> {
     /// one of its relocations names (layout.rs [`crate::layout::Far`]).
     pub name: &'a [u8],
     pub object: Object<'a>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Pulled<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.object.drop_with(alloc);
-    }
 }
 
 /// What one global name resolves to. `object` indexes [`Plan::objects`]; `symbol` that object's
@@ -109,7 +101,6 @@ pub enum Resolution {
 }
 
 /// The resolved link: what the layout (W3) and the record's builder (W7) take.
-#[blaze::linear]
 pub struct Plan<'a> {
     /// In pull order.
     pub objects: Vec<Pulled<'a>>,
@@ -123,18 +114,6 @@ pub struct Plan<'a> {
     pub dropped: Vec<(u32, u32)>,
     /// The libraries, in the order declared.
     pub libraries: Vec<Linked<'a>>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Plan<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.objects.drop_with_alloc_elems(alloc);
-        self.names.drop_with(alloc);
-        self.words.drop_with(alloc);
-        self.imports.drop_with(alloc);
-        self.dropped.drop_with(alloc);
-        self.libraries.drop_with(alloc);
-    }
 }
 
 /// Why the link was refused, naming the input, the member or the name, and the rule.
@@ -182,10 +161,10 @@ pub fn mangle<'a>(platform: Platform, name: &str, alloc: Alloc<'a>) -> Result<Ve
     {
         let len = prefix.len().checked_add(rest.len()).ok_or(ResolveError::Overflow { what: "mangled symbol length" })?;
         let out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len).map_err(blaze_own::AllocFailure::from).map_err(ResolveError::Alloc)?;
-        let mut out = LinearGuard::new(out, |v| v.drop_with(alloc));
+        let mut out = out;
         out.try_extend_from_slice(prefix).map_err(ResolveError::Alloc)?;
         out.try_extend_from_slice(rest).map_err(ResolveError::Alloc)?;
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 }
 
@@ -208,17 +187,17 @@ pub fn plan<'a>(
 
     // Only the plan escapes. Keep the worklist and the unpulled objects under
     // guards for every refusal as well as the successful handoff.
-    let mut plan = LinearGuard::new(Plan {
+    let mut plan = Plan {
         libraries,
         objects: Vec::new(),
         dropped: Vec::new(),
         names: Vec::new(),
         words: Vec::new(),
         imports: Vec::new(),
-    }, |plan| plan.drop_with(alloc));
-    let mut slots = LinearGuard::new(Vec::<Slot<'a>>::new(), |v| v.drop_with_alloc_elems(alloc));
-    let mut queue = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
-    let mut name_order = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    };
+    let mut slots = Vec::<Slot<'a>>::new();
+    let mut queue = Vec::new();
+    let mut name_order = Vec::new();
     let resolver = Resolver {
         platform,
         inputs,
@@ -232,7 +211,7 @@ pub fn plan<'a>(
         plan: &mut plan,
     };
     ({ resolver.resolve(wanted, alloc) })?;
-    Ok(LinearGuard::dismiss(plan))
+    Ok(plan)
 }
 
 /// A definition's strength, compared by `merge`.
@@ -269,22 +248,12 @@ const UNKNOWN: NameState<'static> = NameState { def: None, root_ref: false, memb
 
 /// One readable object: an archive member or a plain object, not yet pulled while `object` is
 /// `Some`.
-#[blaze::linear]
 struct Slot<'a> {
     input: u32,
     member: u32,
     /// [`Pulled::name`].
     name: &'a [u8],
     object: Option<Object<'a>>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Slot<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        if let Some(object) = self.object {
-            object.drop_with(alloc);
-        }
-    }
 }
 
 type Table<'a, V> = Map<&'a [u8], V, FixedState, Alloc<'a>>;
@@ -354,7 +323,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
         for &name in wanted.rust {
             self.rust.try_get_or_insert_with(&name, |n| (*n, ())).map_err(ResolveError::Alloc)?;
         }
-        let mut eager = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+        let mut eager = Vec::new();
         self.read_inputs(&mut eager, alloc)?;
         for &root in wanted.roots {
             let state = name_state(&mut self.names, self.name_order, root)?;
@@ -399,7 +368,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                             member: member.name,
                             why,
                         })?;
-                        let object = LinearGuard::new(object, |object| object.drop_with(alloc));
+                        let object = object;
                         let slot = u32::try_from(self.slots.len()).map_err(limit("slot index"))?;
                         if whole {
                             eager.push(slot);
@@ -414,7 +383,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
                                 }
                             }
                         }
-                        self.add_slot(Slot { input: input_index, member: member_index, name: member.name, object: Some(LinearGuard::dismiss(object)) }, input.from, alloc)?;
+                        self.add_slot(Slot { input: input_index, member: member_index, name: member.name, object: Some(object) }, input.from, alloc)?;
                     }
                 }
             }
@@ -423,9 +392,9 @@ impl<'i, 'a> Resolver<'i, 'a> {
     }
 
     fn add_slot(&mut self, slot: Slot<'a>, from: Origin<'a>, alloc: Alloc<'_>) -> Result<u32, ResolveError<'a>> {
-        let slot = LinearGuard::new(slot, |slot| slot.drop_with(alloc));
+        let slot = slot;
         let index = u32::try_from(self.slots.len()).map_err(|cause| ResolveError::InputOverflow { from, what: "slot index", cause })?;
-        self.slots.push(LinearGuard::dismiss(slot));
+        self.slots.push(slot);
         Ok(index)
     }
 
@@ -462,7 +431,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
         let index = match u32::try_from(objects.len()) {
             Ok(index) => index,
             Err(cause) => {
-                object.drop_with(alloc);
+                drop(object);
                 return Err(ResolveError::InputOverflow { from, what: "object index", cause });
             }
         };
@@ -550,7 +519,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
         if !self.platform.is_linux() {
             return Ok(());
         }
-        let mut backings = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+        let mut backings = Vec::new();
         loop {
             backings.clear();
             for &name in self.name_order.iter() {
@@ -601,7 +570,7 @@ impl<'i, 'a> Resolver<'i, 'a> {
             });
         }
 
-        let mut active_stubs = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+        let mut active_stubs = Vec::new();
         for &name in self.name_order.iter() {
             let state = self.names.get(&name).ok_or(ResolveError::Inconsistent { table: "names" })?;
             if state.def.is_none()

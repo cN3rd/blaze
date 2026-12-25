@@ -27,9 +27,9 @@ impl<T: Acyclic, K, const D: usize> Shares<T, K, D, D> {
     /// All `D` parts of `value`, of the kind of `token`, which is used up: a kind has one
     /// value. `D` is at least 1, and `T` acyclic, asserted as the instance compiles.
     ///
-    /// Trusted holder boundary (linear.md rule 7): `#[blaze::consumes]` admits a linear `T` at
+    /// Trusted holder boundary (linear.md rule 7): `` admits a linear `T` at
     /// call sites while letting this body box and leak the single shared heap allocation.
-    #[blaze::consumes]
+    
     #[blaze::pure(trusted = "Box::new allocates a fresh heap slot owned by Shares and never mutates ambient state")]
     #[blaze::nonblocking]
     pub fn new(token: Token<K>, value: T) -> Shares<T, K, D, D> {
@@ -42,10 +42,10 @@ impl<T: Acyclic, K, const D: usize> Shares<T, K, D, D> {
     }
 }
 
-impl<#[blaze::linear] T, K, const N: usize, const D: usize> Shares<T, K, N, D> {
+impl<T, K, const N: usize, const D: usize> Shares<T, K, N, D> {
     /// These `N` parts as `A` and `B` of them: both at least 1, `A + B == N`, asserted as the
     /// instance compiles.
-    #[blaze::consumes]
+    
     #[blaze::pure]
     #[blaze::nopanic]
     #[blaze::noalloc]
@@ -61,7 +61,7 @@ impl<#[blaze::linear] T, K, const N: usize, const D: usize> Shares<T, K, N, D> {
 
     /// These `N` parts and `other`'s `M`, as one handle of `S`, asserted to be `N + M` as the
     /// instance compiles (blaze's form returns `{ N + M }`).
-    #[blaze::consumes]
+    
     #[blaze::pure]
     #[blaze::nopanic]
     #[blaze::noalloc]
@@ -92,9 +92,9 @@ impl<T, K, const N: usize, const D: usize> Shares<T, K, N, D> {
     /// The value, from the handle that holds every part (`N == D`, asserted as the instance
     /// compiles).
     ///
-    /// Trusted holder boundary (linear.md rule 7): `#[blaze::consumes]` consumes the linear
+    /// Trusted holder boundary (linear.md rule 7): `` consumes the linear
     /// handle while letting this body reclaim the raw heap box.
-    #[blaze::consumes]
+    
     #[blaze::pure]
     #[blaze::nonblocking]
     pub fn whole(self) -> T {

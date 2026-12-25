@@ -102,8 +102,8 @@ impl Show for SubmoduleRefused<'_> {
 /// URL, the lock's or a parent submodule's), sorted by path.
 pub fn submodules<'v, 'a>(
     view: &PackView<'v>, parent: &str, alloc: Alloc<'a>,
-) -> Result<LinearGuard<CapVec<Submodule<'v>>, impl FnOnce(CapVec<Submodule<'v>>) + use<'v, 'a>>, SubmoduleRefused<'v>> {
-    let mut out = LinearGuard::new(CapVec::new(), move |v: CapVec<Submodule<'v>>| v.drop_with(alloc));
+) -> Result<CapVec<Submodule<'v>>, SubmoduleRefused<'v>> {
+    let mut out = CapVec::new();
     if !view.entries().any(|entry| entry.mode == Mode::Submodule) {
         return Ok(out);
     }
@@ -150,8 +150,8 @@ pub fn submodules<'v, 'a>(
 /// comments, a value in double quotes); a key of another section, or another key, is not read.
 pub fn gitmodules<'t, 'a>(
     text: &'t str, alloc: Alloc<'a>,
-) -> Result<LinearGuard<CapVec<(&'t str, &'t str)>, impl FnOnce(CapVec<(&'t str, &'t str)>) + use<'t, 'a>>, SubmoduleRefused<'static>> {
-    let mut out = LinearGuard::new(CapVec::new(), move |v: CapVec<(&'t str, &'t str)>| v.drop_with(alloc));
+) -> Result<CapVec<(&'t str, &'t str)>, SubmoduleRefused<'static>> {
+    let mut out = CapVec::new();
     read_gitmodules(text, |pair| {
         Ok(out.push(pair))
     })?;

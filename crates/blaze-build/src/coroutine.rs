@@ -378,7 +378,7 @@ pub(crate) fn build_ready<A: Allocator + Copy + core::alloc::AllocatorClone>(
         #[cfg(all(test, target_arch = "aarch64"))]
         Stage::Owned => {
             core::mem::drop(direct);
-            let (air, _) = blaze_own::LinearGuard::dismiss(air);
+            let (air, _) = air;
             let owned = guard(air.into_owned(scratch)?, scratch);
             crate::body_layout::build_owned_coroutine(
                 &owned.0, subst, adts, coroutine, slot_map, &mut slot_locals, scratch, alloc,
@@ -464,7 +464,7 @@ fn build_poll_entry<A: Allocator + Copy>(
     let context = Pass::Scalar { ty: Ty::PTR, ext: blaze_lir::func::Ext::None, agg: false };
     let (params, returns) = abi::sig_scratch(&[pin_pass, context], &[], poll_pass, cx.scratch);
     let mut builder = Builder::new_in(target.ptr_bits(), alloc);
-    let sig = builder.sig(Conv::C, Variadic::No, &params.0, &returns.0);
+    let sig = builder.sig(Conv::C, Variadic::No, &params, &returns);
     builder.set_signature(sig);
     let entry = builder.create_block(BlockKind::Normal);
     builder.begin(entry);

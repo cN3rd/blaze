@@ -257,7 +257,6 @@ impl blaze_own::planted::Plants for PortablePgoPlant {}
 /// Canonical, sorted, deduplicated join-semilattice `.blzpgo` profile in caller-branded storage.
 ///
 /// Every section is strictly sorted ascending by `(key, source)` with zero observations omitted.
-#[blaze::linear]
 pub struct PortablePgo<'id> {
     brand: PhantomData<&'id mut &'id ()>,
     bodies: Vec<BodyObservation>,
@@ -309,29 +308,17 @@ impl<'id> PortablePgo<'id> {
         let sum_instead_of_max = plant.has(PortablePgoPlant::SumInsteadOfMax);
         let skip_sort = plant.has(PortablePgoPlant::SkipCanonicalSort);
 
-        let bodies = LinearGuard::new(
-            canonicalize_bodies(raw_bodies, sum_instead_of_max, skip_sort)?,
-            move |v: Vec<BodyObservation>| { drop(v) },
-        );
-        let calls = LinearGuard::new(
-            canonicalize_calls(raw_calls, sum_instead_of_max, skip_sort)?,
-            move |v: Vec<CallSiteObservation>| { drop(v) },
-        );
-        let indirects = LinearGuard::new(
-            canonicalize_indirects(raw_indirects, sum_instead_of_max, skip_sort)?,
-            move |v: Vec<IndirectObservation>| { drop(v) },
-        );
-        let branches = LinearGuard::new(
-            canonicalize_branches(raw_branches, sum_instead_of_max, skip_sort)?,
-            move |v: Vec<BranchObservation>| { drop(v) },
-        );
+        let bodies = canonicalize_bodies(raw_bodies, sum_instead_of_max, skip_sort)?;
+        let calls = canonicalize_calls(raw_calls, sum_instead_of_max, skip_sort)?;
+        let indirects = canonicalize_indirects(raw_indirects, sum_instead_of_max, skip_sort)?;
+        let branches = canonicalize_branches(raw_branches, sum_instead_of_max, skip_sort)?;
 
         Ok(PortablePgo {
             brand: PhantomData,
-            bodies: LinearGuard::dismiss(bodies),
-            calls: LinearGuard::dismiss(calls),
-            indirects: LinearGuard::dismiss(indirects),
-            branches: LinearGuard::dismiss(branches),
+            bodies: bodies,
+            calls: calls,
+            indirects: indirects,
+            branches: branches,
         })
     }
 
@@ -352,37 +339,25 @@ impl<'id> PortablePgo<'id> {
     ) -> Result<PortablePgo<'out>, PortablePgoError> {
         let sum_instead_of_max = plant.has(PortablePgoPlant::SumInsteadOfMax);
 
-        let bodies = LinearGuard::new(
-            join_bodies(self.bodies.as_slice(), other.bodies.as_slice(), sum_instead_of_max)?,
-            move |v: Vec<BodyObservation>| { drop(v) },
-        );
-        let calls = LinearGuard::new(
-            join_calls(self.calls.as_slice(), other.calls.as_slice(), sum_instead_of_max)?,
-            move |v: Vec<CallSiteObservation>| { drop(v) },
-        );
-        let indirects = LinearGuard::new(
-            join_indirects(
-                self.indirects.as_slice(),
-                other.indirects.as_slice(),
-                sum_instead_of_max,
-            )?,
-            move |v: Vec<IndirectObservation>| { drop(v) },
-        );
-        let branches = LinearGuard::new(
-            join_branches(
-                self.branches.as_slice(),
-                other.branches.as_slice(),
-                sum_instead_of_max,
-            )?,
-            move |v: Vec<BranchObservation>| { drop(v) },
-        );
+        let bodies = join_bodies(self.bodies.as_slice(), other.bodies.as_slice(), sum_instead_of_max)?;
+        let calls = join_calls(self.calls.as_slice(), other.calls.as_slice(), sum_instead_of_max)?;
+        let indirects = join_indirects(
+            self.indirects.as_slice(),
+            other.indirects.as_slice(),
+            sum_instead_of_max,
+        )?;
+        let branches = join_branches(
+            self.branches.as_slice(),
+            other.branches.as_slice(),
+            sum_instead_of_max,
+        )?;
 
         Ok(PortablePgo {
             brand: PhantomData,
-            bodies: LinearGuard::dismiss(bodies),
-            calls: LinearGuard::dismiss(calls),
-            indirects: LinearGuard::dismiss(indirects),
-            branches: LinearGuard::dismiss(branches),
+            bodies: bodies,
+            calls: calls,
+            indirects: indirects,
+            branches: branches,
         })
     }
 
@@ -416,20 +391,12 @@ impl<'id> PortablePgo<'id> {
 
     /// Consumes this profile, freeing all four observation vectors in `alloc`.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.bodies);
         drop(self.calls);
         drop(self.indirects);
         drop(self.branches);
-    }
-}
-
-impl<'b, 'id, A: Allocator> DropWith<&'b BrandedAlloc<'id, A>> for PortablePgo<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'b BrandedAlloc<'id, A>) {
-        self.free();
     }
 }
 
@@ -534,44 +501,32 @@ impl<'a> VerifiedPortablePgo<'a> {
     pub fn to_portable<'id>(
         &self
     ) -> Result<PortablePgo<'id>, PortablePgoError> {
-        let mut bodies = LinearGuard::new(
-            alloc_vec(self.body_count)?,
-            move |v: Vec<BodyObservation>| { drop(v) },
-        );
+        let mut bodies = alloc_vec(self.body_count)?;
         for obs in self.bodies() {
             ({ push_row(&mut bodies, obs) })?;
         }
 
-        let mut calls = LinearGuard::new(
-            alloc_vec(self.call_count)?,
-            move |v: Vec<CallSiteObservation>| { drop(v) },
-        );
+        let mut calls = alloc_vec(self.call_count)?;
         for obs in self.calls() {
             ({ push_row(&mut calls, obs) })?;
         }
 
-        let mut indirects = LinearGuard::new(
-            alloc_vec(self.indirect_count)?,
-            move |v: Vec<IndirectObservation>| { drop(v) },
-        );
+        let mut indirects = alloc_vec(self.indirect_count)?;
         for obs in self.indirects() {
             ({ push_row(&mut indirects, obs) })?;
         }
 
-        let mut branches = LinearGuard::new(
-            alloc_vec(self.branch_count)?,
-            move |v: Vec<BranchObservation>| { drop(v) },
-        );
+        let mut branches = alloc_vec(self.branch_count)?;
         for obs in self.branches() {
             ({ push_row(&mut branches, obs) })?;
         }
 
         Ok(PortablePgo {
             brand: PhantomData,
-            bodies: LinearGuard::dismiss(bodies),
-            calls: LinearGuard::dismiss(calls),
-            indirects: LinearGuard::dismiss(indirects),
-            branches: LinearGuard::dismiss(branches),
+            bodies: bodies,
+            calls: calls,
+            indirects: indirects,
+            branches: branches,
         })
     }
 
@@ -580,12 +535,8 @@ impl<'a> VerifiedPortablePgo<'a> {
         &self,
         other: &VerifiedPortablePgo<'_>
     ) -> Result<PortablePgo<'id>, PortablePgoError> {
-        let lhs = LinearGuard::new(self.to_portable()?, move |p: PortablePgo<'id>| {
-            p.free();
-        });
-        let rhs = LinearGuard::new(other.to_portable()?, move |p: PortablePgo<'id>| {
-            p.free();
-        });
+        let lhs = self.to_portable()?;
+        let rhs = other.to_portable()?;
         lhs.join(&rhs)
     }
 }
@@ -735,7 +686,7 @@ pub fn encode_blzpgo(
     let Ok(out) = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_len) else {
         return Err(PortablePgoError::AllocFailure);
     };
-    let mut out = LinearGuard::new(out, move |v: Vec<u8>| v.drop_with(alloc));
+    let mut out = out;
 
     push_bytes(&mut out, &PORTABLE_PGO_MAGIC)?;
     push_bytes(&mut out, &PORTABLE_PGO_VERSION.to_le_bytes())?;
@@ -781,7 +732,7 @@ pub fn encode_blzpgo(
     let digest = ContentId::of(PORTABLE_PGO_TRAILER_DOMAIN, out.as_slice()).0;
     push_bytes(&mut out, &digest)?;
 
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Verifies `bytes` once (Rule 74) and returns a zero-copy [`VerifiedPortablePgo`] proof token.
@@ -1057,7 +1008,6 @@ pub struct ProjectedBranchWeight {
 
 /// Deterministic projected PGO weights ready for `blaze-lir` / `blaze-emit` inlining and tier-up,
 /// stored with zero embedded allocators.
-#[blaze::linear]
 pub struct ProjectedPortableWeights<'id> {
     brand: PhantomData<&'id mut &'id ()>,
     bodies: Vec<ProjectedBodyWeight>,
@@ -1340,20 +1290,12 @@ impl<'id> ProjectedPortableWeights<'id> {
 
     /// Consumes these projected weights, freeing all four vectors in `alloc`.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self) {
         {  {  drop(self.bodies) } };
         {  {  drop(self.calls) } };
         {  {  drop(self.indirects) } };
         {  {  drop(self.branches) } };
-    }
-}
-
-impl<'b, 'id, A: Allocator> DropWith<&'b BrandedAlloc<'id, A>> for ProjectedPortableWeights<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'b BrandedAlloc<'id, A>) {
-        self.free();
     }
 }
 
@@ -1393,10 +1335,7 @@ fn project_iters<'id>(
     branch_iter: impl Iterator<Item = BranchObservation>,
     weights: SourceBucketWeights
 ) -> Result<ProjectedPortableWeights<'id>, PortablePgoError> {
-    let mut bodies = LinearGuard::new(
-        Vec::new(),
-        move |v: Vec<ProjectedBodyWeight>| { drop(v) },
-    );
+    let mut bodies = Vec::<ProjectedBodyWeight>::new();
     let mut total_body_weight: u64 = 0;
     for obs in body_iter {
         let w = obs.count.saturating_mul(weights.weight_for(obs.source));
@@ -1413,10 +1352,7 @@ fn project_iters<'id>(
         }
     }
 
-    let mut calls = LinearGuard::new(
-        Vec::new(),
-        move |v: Vec<ProjectedCallWeight>| { drop(v) },
-    );
+    let mut calls = Vec::<ProjectedCallWeight>::new();
     let mut total_call_weight: u64 = 0;
     for obs in call_iter {
         let w = obs.count.saturating_mul(weights.weight_for(obs.source));
@@ -1433,10 +1369,7 @@ fn project_iters<'id>(
         }
     }
 
-    let mut indirects = LinearGuard::new(
-        Vec::new(),
-        move |v: Vec<ProjectedIndirectWeight>| { drop(v) },
-    );
+    let mut indirects = Vec::<ProjectedIndirectWeight>::new();
     for obs in indirect_iter {
         let w = obs.count.saturating_mul(weights.weight_for(obs.source));
         if w == 0 {
@@ -1451,10 +1384,7 @@ fn project_iters<'id>(
         }
     }
 
-    let mut branches = LinearGuard::new(
-        Vec::new(),
-        move |v: Vec<ProjectedBranchWeight>| { drop(v) },
-    );
+    let mut branches = Vec::<ProjectedBranchWeight>::new();
     for obs in branch_iter {
         let mult = weights.weight_for(obs.source);
         let taken = obs.taken.saturating_mul(mult);
@@ -1474,10 +1404,10 @@ fn project_iters<'id>(
 
     Ok(ProjectedPortableWeights {
             brand: PhantomData,
-        bodies: LinearGuard::dismiss(bodies),
-        calls: LinearGuard::dismiss(calls),
-        indirects: LinearGuard::dismiss(indirects),
-        branches: LinearGuard::dismiss(branches),
+        bodies: bodies,
+        calls: calls,
+        indirects: indirects,
+        branches: branches,
         total_body_weight,
         total_call_weight,
     })
@@ -1517,10 +1447,7 @@ fn canonicalize_bodies<'id>(
     sum_instead_of_max: bool,
     skip_sort: bool,
 ) -> Result<Vec<BodyObservation>, PortablePgoError> {
-    let mut out = LinearGuard::new(
-        alloc_vec(raw.len())?,
-        move |v: Vec<BodyObservation>| { drop(v) },
-    );
+    let mut out = alloc_vec(raw.len())?;
     for &obs in raw {
         if obs.count > 0 {
             ({ push_row(&mut out, obs) })?;
@@ -1535,7 +1462,7 @@ fn canonicalize_bodies<'id>(
     if out.len() > MAX_PORTABLE_BODY_OBS {
         return Err(PortablePgoError::LimitExceeded);
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 fn canonicalize_calls<'id>(
@@ -1543,10 +1470,7 @@ fn canonicalize_calls<'id>(
     sum_instead_of_max: bool,
     skip_sort: bool,
 ) -> Result<Vec<CallSiteObservation>, PortablePgoError> {
-    let mut out = LinearGuard::new(
-        alloc_vec(raw.len())?,
-        move |v: Vec<CallSiteObservation>| { drop(v) },
-    );
+    let mut out = alloc_vec(raw.len())?;
     for &obs in raw {
         if obs.count > 0 {
             ({ push_row(&mut out, obs) })?;
@@ -1561,7 +1485,7 @@ fn canonicalize_calls<'id>(
     if out.len() > MAX_PORTABLE_CALL_OBS {
         return Err(PortablePgoError::LimitExceeded);
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 fn canonicalize_indirects<'id>(
@@ -1569,10 +1493,7 @@ fn canonicalize_indirects<'id>(
     sum_instead_of_max: bool,
     skip_sort: bool,
 ) -> Result<Vec<IndirectObservation>, PortablePgoError> {
-    let mut out = LinearGuard::new(
-        alloc_vec(raw.len())?,
-        move |v: Vec<IndirectObservation>| { drop(v) },
-    );
+    let mut out = alloc_vec(raw.len())?;
     for &obs in raw {
         if obs.count > 0 {
             ({ push_row(&mut out, obs) })?;
@@ -1587,7 +1508,7 @@ fn canonicalize_indirects<'id>(
     if out.len() > MAX_PORTABLE_INDIRECT_OBS {
         return Err(PortablePgoError::LimitExceeded);
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 fn canonicalize_branches<'id>(
@@ -1595,10 +1516,7 @@ fn canonicalize_branches<'id>(
     sum_instead_of_max: bool,
     skip_sort: bool,
 ) -> Result<Vec<BranchObservation>, PortablePgoError> {
-    let mut out = LinearGuard::new(
-        alloc_vec(raw.len())?,
-        move |v: Vec<BranchObservation>| { drop(v) },
-    );
+    let mut out = alloc_vec(raw.len())?;
     for &obs in raw {
         if obs.taken > 0 || obs.not_taken > 0 {
             ({ push_row(&mut out, obs) })?;
@@ -1614,7 +1532,7 @@ fn canonicalize_branches<'id>(
     if out.len() > MAX_PORTABLE_BRANCH_OBS {
         return Err(PortablePgoError::LimitExceeded);
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 fn coalesce_sorted<T: Copy>(
@@ -1660,10 +1578,7 @@ fn join_sorted<'id, T: Copy>(
     merge: impl Fn(T, T) -> T,
 ) -> Result<Vec<T>, PortablePgoError> {
     let max_out = lhs.len().saturating_add(rhs.len()).min(cap_limit);
-    let mut out = LinearGuard::new(
-        alloc_vec(max_out)?,
-        move |v: Vec<T>| { drop(v) },
-    );
+    let mut out = alloc_vec(max_out)?;
     let mut i: usize = 0;
     let mut j: usize = 0;
     while let (Some(&a), Some(&b)) = (lhs.get(i), rhs.get(j)) {
@@ -1700,7 +1615,7 @@ fn join_sorted<'id, T: Copy>(
         ({ push_row(&mut out, b) })?;
         j += 1;
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 fn join_bodies<'id>(
@@ -1967,7 +1882,7 @@ mod tests {
     use blaze_own::{Alloc, BrandedAlloc, DropWith, Erased, LinearGuard, cap};
     use blaze_sim::{Broken, Config, Expect, Plant, Tape, controls};
 
-    fn must_ok<#[blaze::linear] T, E>(res: Result<T, E>, msg: &str) -> T {
+    fn must_ok<T, E>(res: Result<T, E>, msg: &str) -> T {
         match res {
             Ok(v) => v,
             Err(_) => panic!("{msg}"),
@@ -1989,9 +1904,9 @@ mod tests {
         pgo: &PortablePgo<'_>,
         label: &str,
         alloc: Alloc<'a>,
-    ) -> LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'a> {
+    ) -> cap::Vec<u8> {
         let bytes = { must_ok(encode_blzpgo(pgo, alloc), label) };
-        LinearGuard::new(bytes, move |v| v.drop_with(alloc))
+        bytes
     }
 
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2181,25 +2096,22 @@ mod tests {
             let erased = Erased::new(&counting);
             let bytes_alloc = erased.handle();
 
-            let a = LinearGuard::new(draw_profile(tape, plant), |p| p.free());
-            let b = LinearGuard::new(draw_profile(tape, plant), |p| p.free());
-            let c = LinearGuard::new(draw_profile(tape, plant), |p| p.free());
+            let a = draw_profile(tape, plant);
+            let b = draw_profile(tape, plant);
+            let c = draw_profile(tape, plant);
 
             // 1. Permutation determinism of construction/encoding (catches SkipCanonicalSort).
             let mut rev_bodies: alloc::vec::Vec<BodyObservation> = a.bodies().to_vec();
             rev_bodies.reverse();
-            let a_rev = LinearGuard::new(
-                must_ok(
-                    PortablePgo::from_observations_planted(
-                        &rev_bodies,
-                        a.calls(),
-                        a.indirects(),
-                        a.branches(),
-                        plant,
-                    ),
-                    "a_rev",
+            let a_rev = must_ok(
+                PortablePgo::from_observations_planted(
+                    &rev_bodies,
+                    a.calls(),
+                    a.indirects(),
+                    a.branches(),
+                    plant,
                 ),
-                |p| p.free(),
+                "a_rev",
             );
             let a_bytes = encoded(&a, "enc a", bytes_alloc);
             let a_rev_bytes = encoded(&a_rev, "enc a_rev", bytes_alloc);
@@ -2208,15 +2120,15 @@ mod tests {
             }
 
             // 2. Idempotence: a ⊔ a == a (catches SumInsteadOfMax).
-            let aa = LinearGuard::new(must_ok(a.join_planted(&a, plant), "a ⊔ a"), |p| p.free());
+            let aa = must_ok(a.join_planted(&a, plant), "a ⊔ a");
             let aa_bytes = encoded(&aa, "enc aa", bytes_alloc);
             if aa_bytes.as_slice() != a_bytes.as_slice() {
                 return Err(Broken::Oracle(LatticeBroken::NotIdempotent));
             }
 
             // 3. Commutativity: a ⊔ b == b ⊔ a.
-            let ab = LinearGuard::new(must_ok(a.join_planted(&b, plant), "a ⊔ b"), |p| p.free());
-            let ba = LinearGuard::new(must_ok(b.join_planted(&a, plant), "b ⊔ a"), |p| p.free());
+            let ab = must_ok(a.join_planted(&b, plant), "a ⊔ b");
+            let ba = must_ok(b.join_planted(&a, plant), "b ⊔ a");
             let ab_bytes = encoded(&ab, "enc ab", bytes_alloc);
             let ba_bytes = encoded(&ba, "enc ba", bytes_alloc);
             if ab_bytes.as_slice() != ba_bytes.as_slice() {
@@ -2225,10 +2137,10 @@ mod tests {
 
             // 4. Associativity: (a ⊔ b) ⊔ c == a ⊔ (b ⊔ c).
             let ab_c =
-                LinearGuard::new(must_ok(ab.join_planted(&c, plant), "(a⊔b)⊔c"), |p| p.free());
-            let bc = LinearGuard::new(must_ok(b.join_planted(&c, plant), "b⊔c"), |p| p.free());
+                must_ok(ab.join_planted(&c, plant), "(a⊔b)⊔c");
+            let bc = must_ok(b.join_planted(&c, plant), "b⊔c");
             let a_bc =
-                LinearGuard::new(must_ok(a.join_planted(&bc, plant), "a⊔(b⊔c)"), |p| p.free());
+                must_ok(a.join_planted(&bc, plant), "a⊔(b⊔c)");
             let ab_c_bytes = encoded(&ab_c, "enc ab_c", bytes_alloc);
             let a_bc_bytes = encoded(&a_bc, "enc a_bc", bytes_alloc);
             if ab_c_bytes.as_slice() != a_bc_bytes.as_slice() {
@@ -2240,23 +2152,17 @@ mod tests {
                 Ok(v) => v,
                 Err(_) => return Err(Broken::Oracle(LatticeBroken::RoundTripMismatch)),
             };
-            let rt = LinearGuard::new(must_ok(verified.to_portable(), "to_portable"), |p| p.free());
+            let rt = must_ok(verified.to_portable(), "to_portable");
             let rt_bytes = encoded(&rt, "enc rt", bytes_alloc);
             if rt_bytes.as_slice() != ab_c_bytes.as_slice() {
                 return Err(Broken::Oracle(LatticeBroken::RoundTripMismatch));
             }
 
             // 6. Projection agreement between owned PortablePgo and zero-copy VerifiedPortablePgo.
-            let proj_owned = LinearGuard::new(
-                must_ok(project_weights(&ab_c, SourceBucketWeights::DEFAULT), "proj owned"),
-                |w| w.free(),
-            );
-            let proj_ver = LinearGuard::new(
-                must_ok(
-                    project_verified_weights(&verified, SourceBucketWeights::DEFAULT),
-                    "proj ver",
-                ),
-                |w| w.free(),
+            let proj_owned = must_ok(project_weights(&ab_c, SourceBucketWeights::DEFAULT), "proj owned");
+            let proj_ver = must_ok(
+                project_verified_weights(&verified, SourceBucketWeights::DEFAULT),
+                "proj ver",
             );
             if proj_owned.bodies() != proj_ver.bodies()
                 || proj_owned.calls() != proj_ver.calls()
@@ -2334,74 +2240,65 @@ mod tests {
             let k_warm = body_key(2, 1);
             let k_callee = body_key(3, 1);
 
-            let ci_shard_0 = LinearGuard::new(
-                must_ok(
-                    PortablePgo::from_observations(
-                        &[BodyObservation { key: k_hot, source: PgoSourceBucket::CiShard(0), count: 100 }],
-                        &[CallSiteObservation {
-                            key: PortableCallSiteKey { caller: k_hot, site_ordinal: 4, callee: k_callee },
-                            source: PgoSourceBucket::CiShard(0),
-                            count: 80,
-                        }],
-                        &[IndirectObservation {
-                            key: PortableIndirectKey { caller: k_hot, site_ordinal: 9, target: k_callee },
-                            source: PgoSourceBucket::CiShard(0),
-                            count: 50,
-                        }],
-                        &[BranchObservation {
-                            key: PortableBranchKey { body: k_hot, block_ordinal: 2 },
-                            source: PgoSourceBucket::CiShard(0),
-                            taken: 90,
-                            not_taken: 10,
-                        }],
-                    ),
-                    "ci_shard_0",
+            let ci_shard_0 = must_ok(
+                PortablePgo::from_observations(
+                    &[BodyObservation { key: k_hot, source: PgoSourceBucket::CiShard(0), count: 100 }],
+                    &[CallSiteObservation {
+                        key: PortableCallSiteKey { caller: k_hot, site_ordinal: 4, callee: k_callee },
+                        source: PgoSourceBucket::CiShard(0),
+                        count: 80,
+                    }],
+                    &[IndirectObservation {
+                        key: PortableIndirectKey { caller: k_hot, site_ordinal: 9, target: k_callee },
+                        source: PgoSourceBucket::CiShard(0),
+                        count: 50,
+                    }],
+                    &[BranchObservation {
+                        key: PortableBranchKey { body: k_hot, block_ordinal: 2 },
+                        source: PgoSourceBucket::CiShard(0),
+                        taken: 90,
+                        not_taken: 10,
+                    }],
                 ),
-                |p| p.free(),
+                "ci_shard_0",
             );
 
-            let local_run = LinearGuard::new(
-                must_ok(
-                    PortablePgo::from_observations(
-                        &[
-                            BodyObservation { key: k_hot, source: PgoSourceBucket::LocalRun(1), count: 50 },
-                            BodyObservation { key: k_warm, source: PgoSourceBucket::LocalRun(1), count: 12 },
-                        ],
-                        &[],
-                        &[],
-                        &[BranchObservation {
-                            key: PortableBranchKey { body: k_hot, block_ordinal: 2 },
-                            source: PgoSourceBucket::LocalRun(1),
-                            taken: 20,
-                            not_taken: 5,
-                        }],
-                    ),
-                    "local_run",
+            let local_run = must_ok(
+                PortablePgo::from_observations(
+                    &[
+                        BodyObservation { key: k_hot, source: PgoSourceBucket::LocalRun(1), count: 50 },
+                        BodyObservation { key: k_warm, source: PgoSourceBucket::LocalRun(1), count: 12 },
+                    ],
+                    &[],
+                    &[],
+                    &[BranchObservation {
+                        key: PortableBranchKey { body: k_hot, block_ordinal: 2 },
+                        source: PgoSourceBucket::LocalRun(1),
+                        taken: 20,
+                        not_taken: 5,
+                    }],
                 ),
-                |p| p.free(),
+                "local_run",
             );
 
-            let release = LinearGuard::new(
-                must_ok(
-                    PortablePgo::from_observations(
-                        &[BodyObservation {
-                            key: k_hot,
-                            source: PgoSourceBucket::ReleaseAttested(7),
-                            count: 200,
-                        }],
-                        &[],
-                        &[],
-                        &[],
-                    ),
-                    "release",
+            let release = must_ok(
+                PortablePgo::from_observations(
+                    &[BodyObservation {
+                        key: k_hot,
+                        source: PgoSourceBucket::ReleaseAttested(7),
+                        count: 200,
+                    }],
+                    &[],
+                    &[],
+                    &[],
                 ),
-                |p| p.free(),
+                "release",
             );
 
             // Merge once in order (ci ⊔ local ⊔ release).
-            let m1 = LinearGuard::new(must_ok(ci_shard_0.join(&local_run), "m1"), |p| p.free());
+            let m1 = must_ok(ci_shard_0.join(&local_run), "m1");
             let baseline =
-                LinearGuard::new(must_ok(m1.join(&release), "baseline"), |p| p.free());
+                must_ok(m1.join(&release), "baseline");
             let base_bytes = encoded(&baseline, "encode baseline", bytes_alloc);
 
             // Re-import ci_shard_0 10 times in a row: MUST stay bit-identical (zero double-counting).
@@ -2413,7 +2310,7 @@ mod tests {
                 acc.free();
                 acc = next;
             }
-            let acc = LinearGuard::new(acc, |p| p.free());
+            let acc = acc;
             let reimport_bytes = encoded(&acc, "encode reimport", bytes_alloc);
             assert!(base_bytes.as_slice() == reimport_bytes.as_slice());
 
@@ -2421,12 +2318,9 @@ mod tests {
             // k_hot = 100*1 (CiShard) + 200*2 (ReleaseAttested) + 50*4 (LocalRun) = 700.
             // k_warm = 12*4 (LocalRun) = 48.
             let verified = must_ok(decode_blzpgo(base_bytes.as_slice()), "decode valid BLZPGO01");
-            let proj = LinearGuard::new(
-                must_ok(
-                    project_verified_weights(&verified, SourceBucketWeights::DEFAULT),
-                    "project",
-                ),
-                |w| w.free(),
+            let proj = must_ok(
+                project_verified_weights(&verified, SourceBucketWeights::DEFAULT),
+                "project",
             );
             assert!(proj.body_weight(k_hot) == 700);
             assert!(proj.body_weight(k_warm) == 48);
@@ -2568,22 +2462,16 @@ mod tests {
                 source: PgoSourceBucket::LocalRun(0),
                 count,
             };
-            let pgo = LinearGuard::new(
-                must_ok(
-                    PortablePgo::from_observations(
-                        &[],
-                        &[],
-                        &[row(7, known, 10), row(7, unknown, 90), row(8, unknown, 20)],
-                        &[],
-                    ),
-                    "site-only profile",
+            let pgo = must_ok(
+                PortablePgo::from_observations(
+                    &[],
+                    &[],
+                    &[row(7, known, 10), row(7, unknown, 90), row(8, unknown, 20)],
+                    &[],
                 ),
-                |p| p.free(),
+                "site-only profile",
             );
-            let proj = LinearGuard::new(
-                must_ok(project_weights(&pgo, SourceBucketWeights::EQUAL), "project"),
-                |w| w.free(),
-            );
+            let proj = must_ok(project_weights(&pgo, SourceBucketWeights::EQUAL), "project");
             let caller_id = BodyId([4; 32]);
             let known_id = BodyId([5; 32]);
             let targets = [
@@ -2631,64 +2519,58 @@ mod tests {
             let baz_cfg_changed = body_key(104, 99); // CFG edited: only symbol matches!
             let unknown_fn = body_key(200, 20); // shares CFG shape 20 with two entries (ambiguous)
 
-            let pgo = LinearGuard::new(
-                must_ok(
-                    PortablePgo::from_observations(
-                        &[
-                            BodyObservation {
-                                key: foo_old,
-                                source: PgoSourceBucket::CiShard(0),
-                                count: 1000,
-                            },
-                            BodyObservation {
-                                key: bar_stale_hot,
-                                source: PgoSourceBucket::CiShard(0),
-                                count: 4000,
-                            },
-                            BodyObservation {
-                                key: bar_exact,
-                                source: PgoSourceBucket::CiShard(0),
-                                count: 200,
-                            },
-                            BodyObservation {
-                                key: baz_old,
-                                source: PgoSourceBucket::CiShard(0),
-                                count: 800,
-                            },
-                        ],
-                        &[CallSiteObservation {
-                            key: PortableCallSiteKey {
-                                caller: foo_old,
-                                site_ordinal: 7,
-                                callee: bar_exact,
-                            },
+            let pgo = must_ok(
+                PortablePgo::from_observations(
+                    &[
+                        BodyObservation {
+                            key: foo_old,
                             source: PgoSourceBucket::CiShard(0),
-                            count: 600,
-                        }],
-                        &[IndirectObservation {
-                            key: PortableIndirectKey {
-                                caller: foo_old,
-                                site_ordinal: 12,
-                                target: bar_exact,
-                            },
+                            count: 1000,
+                        },
+                        BodyObservation {
+                            key: bar_stale_hot,
                             source: PgoSourceBucket::CiShard(0),
-                            count: 400,
-                        }],
-                        &[BranchObservation {
-                            key: PortableBranchKey { body: foo_old, block_ordinal: 3 },
+                            count: 4000,
+                        },
+                        BodyObservation {
+                            key: bar_exact,
                             source: PgoSourceBucket::CiShard(0),
-                            taken: 800,
-                            not_taken: 200,
-                        }],
-                    ),
-                    "build stale test profile",
+                            count: 200,
+                        },
+                        BodyObservation {
+                            key: baz_old,
+                            source: PgoSourceBucket::CiShard(0),
+                            count: 800,
+                        },
+                    ],
+                    &[CallSiteObservation {
+                        key: PortableCallSiteKey {
+                            caller: foo_old,
+                            site_ordinal: 7,
+                            callee: bar_exact,
+                        },
+                        source: PgoSourceBucket::CiShard(0),
+                        count: 600,
+                    }],
+                    &[IndirectObservation {
+                        key: PortableIndirectKey {
+                            caller: foo_old,
+                            site_ordinal: 12,
+                            target: bar_exact,
+                        },
+                        source: PgoSourceBucket::CiShard(0),
+                        count: 400,
+                    }],
+                    &[BranchObservation {
+                        key: PortableBranchKey { body: foo_old, block_ordinal: 3 },
+                        source: PgoSourceBucket::CiShard(0),
+                        taken: 800,
+                        not_taken: 200,
+                    }],
                 ),
-                |p| p.free(),
+                "build stale test profile",
             );
-            let proj = LinearGuard::new(
-                must_ok(project_weights(&pgo, SourceBucketWeights::EQUAL), "project"),
-                |w| w.free(),
-            );
+            let proj = must_ok(project_weights(&pgo, SourceBucketWeights::EQUAL), "project");
 
             let symbol_of_key = |k: PortableBodyKey| -> Option<[u8; 32]> {
                 if k == foo_old {
@@ -2826,33 +2708,27 @@ mod tests {
                 let new_key = body_key(20, shape_tag);
                 let changed_cfg_key = body_key(30, shape_tag.wrapping_add(1).max(1));
 
-                let pgo = LinearGuard::new(
-                    must_ok(
-                        PortablePgo::from_observations(
-                            &[
-                                BodyObservation {
-                                    key: old_key,
-                                    source: PgoSourceBucket::LocalRun(0),
-                                    count: stale_w,
-                                },
-                                BodyObservation {
-                                    key: new_key,
-                                    source: PgoSourceBucket::LocalRun(0),
-                                    count: exact_w,
-                                },
-                            ],
-                            &[],
-                            &[],
-                            &[],
-                        ),
-                        "prop pgo",
+                let pgo = must_ok(
+                    PortablePgo::from_observations(
+                        &[
+                            BodyObservation {
+                                key: old_key,
+                                source: PgoSourceBucket::LocalRun(0),
+                                count: stale_w,
+                            },
+                            BodyObservation {
+                                key: new_key,
+                                source: PgoSourceBucket::LocalRun(0),
+                                count: exact_w,
+                            },
+                        ],
+                        &[],
+                        &[],
+                        &[],
                     ),
-                    |p| p.free(),
+                    "prop pgo",
                 );
-                let proj = LinearGuard::new(
-                    must_ok(project_weights(&pgo, SourceBucketWeights::EQUAL), "proj"),
-                    |w| w.free(),
-                );
+                let proj = must_ok(project_weights(&pgo, SourceBucketWeights::EQUAL), "proj");
                 let sym_map = |k: PortableBodyKey| {
                     if k == old_key || k == new_key { Some(sym) } else { None }
                 };

@@ -674,7 +674,7 @@ fn fixture(frame: &'static Frame, a: Alloc<'static>, text: &str) -> Fixture {
     let [file] = c.files.as_slice() else { panic!("{} files (one wanted)", c.files.len()) };
     // Each call's made text and origins (tests/const_fn_pointers.rs `made_origins`: a text the
     // solve rewrote or could not place keeps no origins).
-    let mut made = Covariant::new(CapVec::<Made>::new(), a);
+    let mut made = CapVec::<Made>::new();
     for (call, e) in c.expansions.iter() {
         let Some(m) = e.made else { continue };
         let origins: &'static [u8] = match &m.origins {
@@ -753,7 +753,7 @@ fn casts_to_inferred_targets_check_over_records() {
     let b = builder();
     let mut failed = 0usize;
     for row in ROWS {
-        let mut text = Covariant::new(CapString::new(), a);
+        let mut text = CapString::new();
         { 
             text.push_str(row.head);
             text.push_str(row.impls);
@@ -783,7 +783,7 @@ fn casts_to_inferred_targets_check_over_records() {
                 println!("cast infer {}: FAILED: the walk ({counts}) was not refused (wanted {code})", row.name);
             }
             (Err(e), Want::Refused(code)) => {
-                let mut said = Covariant::new(CapString::new(), a);
+                let mut said = CapString::new();
                 write!(said, "{e}").must("a refusal's text writes into the frame");
                 if said.as_str().contains(code) {
                     println!("cast infer {}: refused as wanted ({code})", row.name);

@@ -637,19 +637,11 @@ pub struct SvgSegment {
 }
 
 /// Flattened 2D SVG path geometry and its bounding box in SVG user units.
-#[blaze::linear]
 #[derive(Debug)]
 pub struct SvgPath2D {
     pub segments: Vec<SvgSegment>,
     pub min: Vec2,
     pub max: Vec2,
-}
-
-impl DropWith<Alloc<'_>> for SvgPath2D {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.segments.drop_with(alloc);
-    }
 }
 
 impl SvgPath2D {
@@ -921,14 +913,14 @@ pub fn parse_svg_path<'a>(d: &str, alloc: Alloc<'a>) -> Result<SvgPath2D, ModelE
             Ok(())
         },
     ) {
-        segments.drop_with(alloc);
+        drop(segments);
         return Err(error);
     }
 
     for seg in segments.as_mut_slice().iter_mut() {
         let idx = usize::from(seg.subpath);
         let Some(&word) = closed_subpaths.get(idx / 64) else {
-            segments.drop_with(alloc);
+            drop(segments);
             return Err(invalid_subpath);
         };
         if (word & (1u64 << (idx % 64))) != 0 {
@@ -2127,19 +2119,11 @@ pub type BakedTexture<'a> = crate::Owned<'a, BakedTextureData>;
 
 /// Raw and encoded planes of one baked texture.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct BakedTextureData {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
     pub png: Vec<u8>,
-}
-
-impl DropWith<Alloc<'_>> for BakedTextureData {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        (self.rgba, self.png).drop_with(alloc);
-    }
 }
 
 impl BakedTextureData {
@@ -2420,7 +2404,7 @@ pub fn bake_surface_maps<'a>(
         .map_err(crate::allocation("baked decal SVG paths"))?;
     for dec in decals {
         let parsed = match dec.shape {
-            DecalShape::SvgPath { d, .. } => Some(LinearGuard::new(parse_svg_path(d, s)?, |path| path.drop_with(s))),
+            DecalShape::SvgPath { d, .. } => Some(parse_svg_path(d, s)?),
             DecalShape::Text { .. } | DecalShape::Stripe { .. } | DecalShape::Chevron { .. }
             | DecalShape::Ring { .. } | DecalShape::Rect { .. } | DecalShape::Circle { .. } => None,
         };

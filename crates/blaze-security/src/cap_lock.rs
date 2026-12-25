@@ -33,7 +33,6 @@ pub const MAX_CAP_LOCK_ENTRIES: u32 = 65_536;
 pub const CAP_LOCK_PROOF_DOMAIN: &[u8] = b"blaze-cap-lock-transition-v1\0";
 
 /// One capability-pinned dependency entry recorded in `Blaze.lock`.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct CapLockEntry {
     pub crate_name: String,
@@ -55,25 +54,8 @@ impl fmt::Debug for CapLockEntry {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for CapLockEntry {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self {
-            crate_name,
-            version,
-            blake3_tree_hash: _,
-            granted_caps: _,
-            unsafe_digest: _,
-        } = self;
-        crate_name.drop_with(alloc);
-        version.drop_with(alloc);
-    }
-}
-
 /// Explicit, content-pinned approval authorizing a specific crate version + source tree to gain
 /// capabilities or introduce/modify an `unsafe_digest`.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct CapEscalationApproval {
     pub crate_name: String,
@@ -95,24 +77,7 @@ impl fmt::Debug for CapEscalationApproval {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for CapEscalationApproval {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self {
-            crate_name,
-            new_version,
-            new_blake3_tree_hash: _,
-            approved_caps: _,
-            approved_unsafe_digest: _,
-        } = self;
-        crate_name.drop_with(alloc);
-        new_version.drop_with(alloc);
-    }
-}
-
 /// Newly added dependency recorded in a verified [`CapLockDiff`].
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct CapLockAdded {
     pub crate_name: String,
@@ -134,24 +99,7 @@ impl fmt::Debug for CapLockAdded {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for CapLockAdded {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self {
-            crate_name,
-            version,
-            blake3_tree_hash: _,
-            granted_caps: _,
-            unsafe_digest: _,
-        } = self;
-        crate_name.drop_with(alloc);
-        version.drop_with(alloc);
-    }
-}
-
 /// Updated dependency recorded in a verified [`CapLockDiff`].
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct CapLockUpdate {
     pub crate_name: String,
@@ -179,29 +127,7 @@ impl fmt::Debug for CapLockUpdate {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for CapLockUpdate {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self {
-            crate_name,
-            old_version,
-            new_version,
-            old_tree_hash: _,
-            new_tree_hash: _,
-            old_caps: _,
-            new_caps: _,
-            dropped_caps: _,
-            unsafe_removed: _,
-        } = self;
-        crate_name.drop_with(alloc);
-        old_version.drop_with(alloc);
-        new_version.drop_with(alloc);
-    }
-}
-
 /// Removed dependency recorded in a verified [`CapLockDiff`].
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct CapLockRemoved {
     pub crate_name: String,
@@ -219,18 +145,7 @@ impl fmt::Debug for CapLockRemoved {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for CapLockRemoved {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { crate_name, old_version, old_tree_hash: _ } = self;
-        crate_name.drop_with(alloc);
-        old_version.drop_with(alloc);
-    }
-}
-
 /// Verified non-escalating lockfile transition summary produced by [`verify_lock_transition`].
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct CapLockDiff {
     pub added: Vec<CapLockAdded>,
@@ -253,20 +168,8 @@ impl fmt::Debug for CapLockDiff {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for CapLockDiff {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { added, updated, removed, unchanged_count: _, transition_digest: _ } = self;
-        added.drop_with_alloc_elems(alloc);
-        updated.drop_with_alloc_elems(alloc);
-        removed.drop_with_alloc_elems(alloc);
-    }
-}
-
 /// Typed anti-escalation failure naming the exact crate and unauthorized capability or `unsafe`
 /// change detected during [`verify_lock_transition`].
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub enum CapEscalationError {
     /// Lockfile contained more than one entry for the same `crate_name`.
@@ -443,53 +346,6 @@ impl fmt::Display for CapEscalationError {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for CapEscalationError {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            CapEscalationError::DuplicateCrate { crate_name, in_new_lock: _ }
-            | CapEscalationError::InvalidCapMask { crate_name, raw_bits: _ } => {
-                crate_name.drop_with(alloc);
-            }
-            CapEscalationError::CapabilityEscalated {
-                crate_name,
-                old_version,
-                new_version,
-                old_caps: _,
-                new_caps: _,
-                gained_caps: _,
-            }
-            | CapEscalationError::UnsafeAdded {
-                crate_name,
-                old_version,
-                new_version,
-                new_unsafe_digest: _,
-            }
-            | CapEscalationError::UnsafeDigestChanged {
-                crate_name,
-                old_version,
-                new_version,
-                old_unsafe_digest: _,
-                new_unsafe_digest: _,
-            } => {
-                crate_name.drop_with(alloc);
-                old_version.drop_with(alloc);
-                new_version.drop_with(alloc);
-            }
-            CapEscalationError::NewCrateWithCapabilities {
-                crate_name,
-                version,
-                granted_caps: _,
-            }
-            | CapEscalationError::NewCrateWithUnsafe { crate_name, version, unsafe_digest: _ } => {
-                crate_name.drop_with(alloc);
-                version.drop_with(alloc);
-            }
-        }
-    }
-}
-
 /// Typed failure from canonical `BZCLK01` lockfile encoding or decoding.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CapLockCodecError {
@@ -638,7 +494,7 @@ fn build_sorted_index<'a>(
 ) -> Result<Vec<&'a CapLockEntry>, CapEscalationError>
 {
     let cap = alloc;
-    let order = LinearGuard::new(sorted_entries(entries), |v| v.drop_with(cap));
+    let order = sorted_entries(entries);
 
     let mut previous = None;
     for &e in order.as_slice() {
@@ -656,7 +512,7 @@ fn build_sorted_index<'a>(
         }
         previous = Some(e.crate_name.as_str());
     }
-    Ok(LinearGuard::dismiss(order))
+    Ok(order)
 }
 
 /// Verifies a lockfile transition `old_lock -> new_lock` with zero implicit escalation approvals.
@@ -696,18 +552,12 @@ pub fn verify_lock_transition_with_approvals(
 ) -> Result<CapLockDiff, CapEscalationError>
 {
     let cap = alloc;
-    let old_order = LinearGuard::new(build_sorted_index(old_lock, false, alloc)?, |v| v.drop_with(cap));
-    let new_order = LinearGuard::new(build_sorted_index(new_lock, true, alloc)?, |v| v.drop_with(cap));
+    let old_order = build_sorted_index(old_lock, false, alloc)?;
+    let new_order = build_sorted_index(new_lock, true, alloc)?;
 
-    let mut added = LinearGuard::new(Vec::<CapLockAdded>::new(), |v| {
-        v.drop_with_alloc_elems(cap);
-    });
-    let mut updated = LinearGuard::new(Vec::<CapLockUpdate>::new(), |v| {
-        v.drop_with_alloc_elems(cap);
-    });
-    let mut removed = LinearGuard::new(Vec::<CapLockRemoved>::new(), |v| {
-        v.drop_with_alloc_elems(cap);
-    });
+    let mut added = Vec::<CapLockAdded>::new();
+    let mut updated = Vec::<CapLockUpdate>::new();
+    let mut removed = Vec::<CapLockRemoved>::new();
     let mut unchanged_count = 0u32;
 
     let mut old_entries = old_order.as_slice().iter().copied();
@@ -844,9 +694,9 @@ pub fn verify_lock_transition_with_approvals(
     hash_lock_entries(&mut hash, new_order.as_slice());
 
     Ok(CapLockDiff {
-        added: LinearGuard::dismiss(added),
-        updated: LinearGuard::dismiss(updated),
-        removed: LinearGuard::dismiss(removed),
+        added: added,
+        updated: updated,
+        removed: removed,
         unchanged_count,
         transition_digest: hash.inner.finalize(),
     })
@@ -883,7 +733,7 @@ pub fn encode_cap_lock(entries: &[CapLockEntry], alloc: Alloc<'_>) -> Result<Vec
         return Err(CapLockCodecError::TooManyEntries { count });
     }
 
-    let order = LinearGuard::new(sorted_entries(entries), |v| v.drop_with(cap));
+    let order = sorted_entries(entries);
 
     // Validate every entry and compute the exact encoded payload length BEFORE allocating `out`.
     let mut total_bytes = CAP_LOCK_MAGIC.len() + 1 + 4;
@@ -925,7 +775,7 @@ pub fn encode_cap_lock(entries: &[CapLockEntry], alloc: Alloc<'_>) -> Result<Vec
         }
     }
 
-    let mut out = LinearGuard::new(Vec::<u8>::with_capacity(total_bytes), |v| v.drop_with(cap));
+    let mut out = Vec::<u8>::with_capacity(total_bytes);
     out.extend_from_slice(&CAP_LOCK_MAGIC);
     out.push(CAP_LOCK_VERSION);
     push_u32(&mut out, count_u32);
@@ -946,7 +796,7 @@ pub fn encode_cap_lock(entries: &[CapLockEntry], alloc: Alloc<'_>) -> Result<Vec
         }
     }
 
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Decodes and strictly validates a canonical `BZCLK01` capability lockfile.
@@ -981,12 +831,10 @@ pub fn decode_cap_lock(bytes: &[u8], alloc: Alloc<'_>) -> Result<Vec<CapLockEntr
         });
     }
 
-    let mut entries = LinearGuard::new(Vec::<CapLockEntry>::new(), |v| {
-        v.drop_with_alloc_elems(cap);
-    });
+    let mut entries = Vec::<CapLockEntry>::new();
     for entry_index in 0..count {
-        let crate_name = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
-        let version_str = LinearGuard::new(cur.take_str(invalid_utf8)?, |s| s.drop_with(cap));
+        let crate_name = cur.take_str(invalid_utf8)?;
+        let version_str = cur.take_str(invalid_utf8)?;
         let blake3_tree_hash = cur.take_exact::<32>()?;
         let raw_bits = cur.take_u16()?;
         let granted_caps = CapMask::from_raw(raw_bits)
@@ -1011,8 +859,8 @@ pub fn decode_cap_lock(bytes: &[u8], alloc: Alloc<'_>) -> Result<Vec<CapLockEntr
         }
 
         entries.push(CapLockEntry {
-            crate_name: LinearGuard::dismiss(crate_name),
-            version: LinearGuard::dismiss(version_str),
+            crate_name: crate_name,
+            version: version_str,
             blake3_tree_hash,
             granted_caps,
             unsafe_digest,
@@ -1023,5 +871,5 @@ pub fn decode_cap_lock(bytes: &[u8], alloc: Alloc<'_>) -> Result<Vec<CapLockEntr
         return Err(CapLockCodecError::TrailingBytes { remaining: cur.wire.remaining() });
     }
 
-    Ok(LinearGuard::dismiss(entries))
+    Ok(entries)
 }

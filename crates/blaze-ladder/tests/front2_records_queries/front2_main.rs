@@ -658,9 +658,9 @@ fn the_entry_programs_as_far_as_each_gets() {
     // Every row runs and is printed; what each missed is said at the end, all together.
     let alloc = blaze_own::testing::heap().alloc();
     let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
-    let mut missed = Covariant::new(CapVec::<String>::new(), alloc);
+    let mut missed = CapVec::<String>::new();
     thread::scope(|s| {
-        let mut handles = { Covariant::new(CapVec::with_capacity(programs.len()), alloc) };
+        let mut handles = { CapVec::with_capacity(programs.len()) };
         for (shape, text) in programs {
             let shelf = shelf.as_str();
             let tc = &tc;
@@ -706,7 +706,7 @@ fn the_entry_programs_as_far_as_each_gets() {
             });
             handles.push(handle);
         }
-        for handle in handles.into_items() {
+        for handle in handles.into_iter() {
             let (out_line, miss) = handle.join().must("worker thread");
             out.push_str(&out_line);
             if let Some(m) = miss {

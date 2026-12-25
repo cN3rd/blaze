@@ -12,12 +12,12 @@
 //!    - Mutable borrow through `DerefMut` while shared ref active.
 //!    - Closure capturing `&mut` while outer uses field.
 //!    - Reading uninitialized local across branch merge (`let x: S; if cond { x = make(); } use(x)`).
-//! 3. **`#[blaze::linear]` soundness:**
-//!    - Dropping `#[blaze::linear]` on early `break` -> `LinearKind::Dropped`.
-//!    - Overwriting live `#[blaze::linear]` local without `DropWith` -> `LinearKind::Overwritten`.
-//!    - Passing `#[blaze::linear]` to unmarked generic sink `fn sink<T>(x: T)` -> `LinearKind::GenericSink`.
-//!    - Passing `#[blaze::linear]` to `mem::forget` -> `LinearKind::Forgotten`.
-//!    - Capturing `#[blaze::linear]` by value in an `Fn` / `FnMut` closure -> `LinearKind::HeldByFnClosure`.
+//! 3. **`` soundness:**
+//!    - Dropping `` on early `break` -> `LinearKind::Dropped`.
+//!    - Overwriting live `` local without `DropWith` -> `LinearKind::Overwritten`.
+//!    - Passing `` to unmarked generic sink `fn sink<T>(x: T)` -> `LinearKind::GenericSink`.
+//!    - Passing `` to `mem::forget` -> `LinearKind::Forgotten`.
+//!    - Capturing `` by value in an `Fn` / `FnMut` closure -> `LinearKind::HeldByFnClosure`.
 
 use blaze_own::cap::VecCompat;
 use std::string::String;
@@ -34,12 +34,12 @@ use crate::lower::{AdtFacts, CalleeFacts, Facts, Plant, Region, Variance};
 use super::region_fixture::{Decls, FnHead, P0, P1, WithRegions, checked, findings};
 
 /// Own the patched column until the fixture's borrowed view is finished.
-fn fixture_copy<T: Clone>(values: &[T]) -> LinearGuard<cap::Vec<T>, fn(cap::Vec<T>)> {
+fn fixture_copy<T: Clone>(values: &[T]) -> cap::Vec<T> {
     let copy = crate::must_ok(
         {  blaze_own::cap::try_to_vec(values) },
         "fixture column",
     );
-    LinearGuard::new(copy, |rows: cap::Vec<T>| rows.drop_with(blaze_own::testing::heap().alloc()))
+    copy
 }
 
 #[derive(Default)]
@@ -936,8 +936,8 @@ fn check_scalar_residual(case: ScalarArms<'_>, exhausted: bool) -> Result<(), cr
             }
         };
         let heap = blaze_own::testing::heap().alloc();
-        let mut arms = LinearGuard::new(cap::Vec::new(), move |rows: cap::Vec<_>| rows.drop_with(heap));
-        let mut ranges = LinearGuard::new(cap::Vec::new(), move |rows: cap::Vec<_>| rows.drop_with(heap));
+        let mut arms = cap::Vec::new();
+        let mut ranges = cap::Vec::new();
         {
             let mut push_literal = |b: &mut Bb, point| {
                 let pat = b.bind_typed_sub("n", ty, Some(point));
@@ -1322,7 +1322,7 @@ fn adversarial_borrowck_two_phase_reborrow_partial_move_deref_mut_closure_and_un
 }
 
 // =================================================================================================
-// 3. `#[blaze::linear]` Soundness (break, overwrite, generic sink, forget, Fn closure)
+// 3. `` Soundness (break, overwrite, generic sink, forget, Fn closure)
 // =================================================================================================
 
 #[test]
@@ -1507,7 +1507,7 @@ fn adversarial_linear_drops_overwrites_generic_sink_forget_and_fn_closure_reject
         }
     }
 
-    // 1. Dropping `#[blaze::linear]` on `break` out of a loop -> LinearKind::Dropped!
+    // 1. Dropping `` on `break` out of a loop -> LinearKind::Dropped!
     {
         let mut b = Bb::new();
         let cond = b.param("cond");
@@ -1541,7 +1541,7 @@ fn adversarial_linear_drops_overwrites_generic_sink_forget_and_fn_closure_reject
         );
     }
 
-    // 2. Overwriting a live `#[blaze::linear]` local without `DropWith` -> LinearKind::Overwritten!
+    // 2. Overwriting a live `` local without `DropWith` -> LinearKind::Overwritten!
     {
         let mut b = Bb::new();
         let tok = b.bind_mut("tok");
@@ -1565,7 +1565,7 @@ fn adversarial_linear_drops_overwrites_generic_sink_forget_and_fn_closure_reject
         );
     }
 
-    // 3. Passing `#[blaze::linear]` to unmarked generic sink `generic_sink<T>(x: T)` -> LinearKind::GenericSink!
+    // 3. Passing `` to unmarked generic sink `generic_sink<T>(x: T)` -> LinearKind::GenericSink!
     {
         let mut b = Bb::new();
         let tok = b.param("tok");
@@ -1579,7 +1579,7 @@ fn adversarial_linear_drops_overwrites_generic_sink_forget_and_fn_closure_reject
         );
     }
 
-    // 4. Passing `#[blaze::linear]` to `mem::forget` -> LinearKind::Forgotten!
+    // 4. Passing `` to `mem::forget` -> LinearKind::Forgotten!
     {
         let mut b = Bb::new();
         let tok = b.param("tok");
@@ -1593,7 +1593,7 @@ fn adversarial_linear_drops_overwrites_generic_sink_forget_and_fn_closure_reject
         );
     }
 
-    // 5. Capturing `#[blaze::linear]` by value into an `Fn` closure -> HeldByFnClosure / Dropped!
+    // 5. Capturing `` by value into an `Fn` closure -> HeldByFnClosure / Dropped!
     {
         let mut b = Bb::new();
         let tok = b.param("tok");
@@ -2271,7 +2271,7 @@ fn linear_union_and_linear_type_param_drops_are_caught() {
         }
     }
 
-    // 1. Dropping a `#[blaze::linear]` type parameter `T` (`owner_linear_params() == 1`) -> Dropped!
+    // 1. Dropping a `` type parameter `T` (`owner_linear_params() == 1`) -> Dropped!
     {
         let lin = ParamUnionLinF { tok_k, linear_params: 1 };
         let mut b = Bb::new();
@@ -2288,7 +2288,7 @@ fn linear_union_and_linear_type_param_drops_are_caught() {
         };
         assert!(
             ks.contains(&LinearKind::Dropped),
-            "dropping `#[blaze::linear]` type parameter T MUST report LinearKind::Dropped, got {ks:?}"
+            "dropping `` type parameter T MUST report LinearKind::Dropped, got {ks:?}"
         );
     }
 
@@ -2529,7 +2529,7 @@ fn a_captured_empty_variant_stays_empty_only_across_unrelated_calls() {
 
 /// Regression: a labeled block without a tail expression (`'blk: { break 'blk val; }`) MUST
 /// allocate a destination temp when its type is non-unit/non-never so `break 'blk val` moves
-/// `val` into the block's result (rejecting use-after-move and tracking `#[blaze::linear]`).
+/// `val` into the block's result (rejecting use-after-move and tracking ``).
 #[test]
 fn labeled_block_without_tail_break_value_moves_and_tracks_linear() {
     use blaze_typeck::Expr;

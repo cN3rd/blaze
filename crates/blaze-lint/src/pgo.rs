@@ -78,7 +78,6 @@ impl HotSite {
 }
 
 /// Sorted lookup table of profiled hot sites in an explicit allocator.
-#[blaze::linear]
 pub struct PgoHints {
     sites: Vec<HotSite>,
     max_ppm: u32,
@@ -116,7 +115,7 @@ impl PgoHints {
         PgoHints { sites, max_ppm }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self) {
         let Self { sites, .. } = self;
         drop(sites);

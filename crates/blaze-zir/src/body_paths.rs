@@ -80,7 +80,7 @@ struct Tok<'t> {
     at: u32,
 }
 
-fn tokens<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Option<Guarded<'a, Vec<Tok<'t>>>> {
+fn tokens<'t, 'a>(text: &'t str, alloc: Alloc<'a>) -> Option<Vec<Tok<'t>>> {
     if u32::try_from(text.len()).is_err() {
         return None;
     }

@@ -39,7 +39,7 @@ pub(super) struct Expanded<'a, 't> {
     pub root: lf::TypeId,
     /// Origin-mark column built over `lowered.view().expanded` when any expansion token carried a
     /// mark (`$crate` / def-site hygiene); `None` (zero allocation) when unmarked.
-    marks_bytes: Option<Covariant<'a, blaze_own::cap::Vec<u8>>>,
+    marks_bytes: Option<blaze_own::cap::Vec<u8>>,
 }
 
 impl<'a, 't> Expanded<'a, 't> {
@@ -148,7 +148,7 @@ pub(super) fn expand_type_text<'n, 'a, 't, S: NamesSource<'n>>(
     let marks_bytes = {
         lowered.view().expanded_marks(alloc).ok().flatten()
             .and_then(|(exp_str, marked)| blaze_zir::body::mark_site::column_of_copy(exp_str, &marked, alloc).ok())
-            .map(|bytes| Covariant::new(bytes, alloc))
+            .map(|bytes| bytes)
     };
     Ok(Expanded { lowered, root, marks_bytes })
 }

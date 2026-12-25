@@ -530,7 +530,6 @@ struct SectionRun<'a> {
     split: Option<NoAddress<'a>>,
 }
 
-#[blaze::linear]
 struct Lay<'p, 'a> {
     plan: &'p Plan<'a>,
     inputs: &'p [Input<'a>],
@@ -554,24 +553,6 @@ struct Lay<'p, 'a> {
     veneers_at: u64,
     words_at: u64,
     tls_start: u64,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Lay<'_, '_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.first.drop_with(alloc);
-        self.secs.drop_with(alloc);
-        self.eh.drop_with(alloc);
-        self.pieces.drop_with(alloc);
-        self.fdes.drop_with(alloc);
-        self.stubs.drop_with(alloc);
-        self.nonshared.drop_with(alloc);
-        self.cells.drop_with(alloc);
-        self.cell_at.drop_with(alloc);
-        self.veneers.drop_with(alloc);
-        self.commons.drop_with(alloc);
-        self.section_runs.drop_with(alloc);
-    }
 }
 
 const NONSHARED_ORIGIN: Origin<'static> = Origin { package: "libc_nonshared", file: "libc_nonshared.a" };
@@ -1061,8 +1042,8 @@ impl<'p, 'a> Lay<'p, 'a> {
 
     /// The GOT cells and stubs the relocations need (sorted, deduplicated).
     fn collect(&mut self, alloc: Alloc<'_>) -> Result<(), LayoutError<'a>> {
-        let mut stubs = LinearGuard::new(Vec::<Target>::new(), |v| v.drop_with(alloc));
-        let mut cells = LinearGuard::new(Vec::<Cell>::new(), |v| v.drop_with(alloc));
+        let mut stubs = Vec::<Target>::new();
+        let mut cells = Vec::<Cell>::new();
         self.each_reloc(|me, o, s, _, r| {
             match r.kind {
                 RelocKind::Branch26 | RelocKind::CondBranch19 | RelocKind::TestBranch14 => {
@@ -1138,7 +1119,7 @@ impl<'p, 'a> Lay<'p, 'a> {
                 }
             }
         }
-        let mut nonshared = LinearGuard::new(Vec::<(NonsharedStub, Target)>::new(), |v| v.drop_with(alloc));
+        let mut nonshared = Vec::<(NonsharedStub, Target)>::new();
         for &(_, res) in plan.names.iter() {
             if let Resolution::Nonshared { stub } = res {
                 let backing = self.nonshared_backing(stub)?;
@@ -1154,9 +1135,9 @@ impl<'p, 'a> Lay<'p, 'a> {
         sort_unique(&mut nonshared);
         sort_unique(&mut stubs);
         sort_unique(&mut cells);
-        swap_linear(&mut self.stubs, &mut *stubs);
-        swap_linear(&mut self.nonshared, &mut *nonshared);
-        swap_linear(&mut self.cells, &mut *cells);
+        core::mem::swap(&mut self.stubs, &mut stubs);
+        core::mem::swap(&mut self.nonshared, &mut nonshared);
+        core::mem::swap(&mut self.cells, &mut cells);
         Ok(())
     }
 
@@ -1202,7 +1183,7 @@ impl<'p, 'a> Lay<'p, 'a> {
         if region == Region::Inits {
             match self.image.platform {
                 Platform::LinuxArm64 | Platform::LinuxX86_64 => {
-                    let mut order = LinearGuard::new(Vec::<(u32, u32, u32)>::new(), |v| v.drop_with(alloc));
+                    let mut order = Vec::<(u32, u32, u32)>::new();
                     for (o, pulled) in plan.objects.iter().enumerate() {
                         let o = index32(o)?;
                         for (s, sec) in pulled.object.sections.iter().enumerate() {
@@ -1244,8 +1225,8 @@ impl<'p, 'a> Lay<'p, 'a> {
 
             // Only look up indices by hash. The vector and each chain keep encounter order.
             let mut index = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
-            let mut groups = LinearGuard::new(Vec::<Group>::new(), |v| v.drop_with(alloc));
-            let mut members = LinearGuard::new(Vec::<(u32, u32, Option<usize>)>::new(), |v| v.drop_with(alloc));
+            let mut groups = Vec::<Group>::new();
+            let mut members = Vec::<(u32, u32, Option<usize>)>::new();
             for (o, pulled) in plan.objects.iter().enumerate() {
                 let o = index32(o)?;
                 for (s, sec) in pulled.object.sections.iter().enumerate() {
@@ -1403,7 +1384,7 @@ impl<'p, 'a> Lay<'p, 'a> {
         }) {
             return Ok(());
         }
-        let mut placed = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+        let mut placed = Vec::new();
         for (o, pulled) in self.plan.objects.iter().enumerate() {
             let o = index32(o)?;
             for (s, sec) in pulled.object.sections.iter().enumerate() {
@@ -1507,7 +1488,7 @@ impl<'p, 'a> Lay<'p, 'a> {
         self.veneers_at = self.nonshared.iter()
             .try_fold(self.nonshared_at, |at, &(stub, _)| at.checked_add(stub.len_for(self.image.platform)))
             .ok_or(LayoutError::Overflow)?;
-        let mut far = LinearGuard::new(Vec::<u64>::new(), |v| v.drop_with(alloc));
+        let mut far = Vec::<u64>::new();
         self.each_reloc(|me, o, s, _, r| {
             if r.kind == RelocKind::Branch26 {
                 let place = me.site(o, s, r)?;
@@ -1520,7 +1501,7 @@ impl<'p, 'a> Lay<'p, 'a> {
         })?;
         sort_unique(&mut far);
         let end = row_at(self.veneers_at, STUB_LEN, far.len())?;
-        swap_linear(&mut self.veneers, &mut *far);
+        core::mem::swap(&mut self.veneers, &mut far);
         let (start, _, log2) = self.region(Region::Text)?;
         self.set_region(Region::Text, start, end - start, log2)
     }
@@ -1532,7 +1513,7 @@ impl<'p, 'a> Lay<'p, 'a> {
     /// asked before the GOT and data are placed).
     fn rows(&self, real: bool, rows: &mut Vec<(Row, u32)>, alloc: Alloc<'_>) -> Result<(), LayoutError<'a>> {
         let plan = self.plan;
-        let mut covered = LinearGuard::new(Vec::<Target>::new(), |v| v.drop_with(alloc));
+        let mut covered = Vec::<Target>::new();
         for (o, pulled) in plan.objects.iter().enumerate() {
             let o = index32(o)?;
             let from = self.origin(o)?;
@@ -1618,12 +1599,12 @@ impl<'p, 'a> Lay<'p, 'a> {
     fn unwind_len(&self, alloc: Alloc<'_>) -> Result<u64, LayoutError<'a>> {
         match self.image.platform {
             Platform::MacosArm64 => {
-                let mut rows = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+                let mut rows = Vec::new();
                 self.rows(false, &mut rows, alloc)?;
                 if rows.is_empty() {
                     return Ok(0);
                 }
-                let mut list = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(rows.len()).map_err(blaze_own::AllocFailure::from)?, |v| v.drop_with(alloc));
+                let mut list = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(rows.len()).map_err(blaze_own::AllocFailure::from)?;
                 for (row, _) in rows.iter() {
                     push(&mut list, *row)?;
                 }
@@ -2041,7 +2022,7 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
         frames: Vec::new(),
         eh_pointers: Vec::new(),
     };
-    let mut image = LinearGuard::new(image, |image| image.drop_with(alloc));
+    let mut image = image;
     let state = Lay {
         plan,
         inputs,
@@ -2065,8 +2046,8 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
         words_at: 0,
         tls_start: 0,
     };
-    let mut guard = LinearGuard::new(state, |state| state.drop_with(alloc));
-    let me = &mut *guard;
+    let mut guard = state;
+    let me = &mut guard;
     me.classify(alloc)?;
     me.merge_eh(alloc)?;
     me.collect(alloc)?;
@@ -2317,7 +2298,7 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
     }
 
     // Every relocation, then the GOT.
-    let mut sites = LinearGuard::new(Vec::<(u32, u32, u32)>::new(), |v| v.drop_with(alloc));
+    let mut sites = Vec::<(u32, u32, u32)>::new();
     me.each_reloc(|_, o, s, index, _| push(&mut sites, (o, s, index)).map_err(LayoutError::from))?;
     for &(o, s, index) in sites.iter() {
         let obj = &plan.objects.get(slot(o)?).ok_or(LayoutError::Overflow)?.object;
@@ -2329,7 +2310,7 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
     // BNL2's pointer rows: each `FixTo::Word` cell (C data holding a Rust function's address),
     // sorted by cell; the launcher writes each with its word's slot thunk (one address per
     // function).
-    let mut rows = LinearGuard::new(Vec::<(u64, u32)>::new(), |v| v.drop_with(alloc));
+    let mut rows = Vec::<(u64, u32)>::new();
     for f in me.image.fixups.iter() {
         if let FixTo::Word { index } = f.to {
             push(&mut rows, (f.at, index))?;
@@ -2351,7 +2332,7 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
     // (Image::unwind) for an executable writer's one `__unwind_info` (W9).
     let unwind_at = me.region(Region::UnwindInfo)?.0;
     if unwind_len > 0 {
-        let mut out = LinearGuard::new(Vec::<u8>::new(), |v| v.drop_with(alloc));
+        let mut out = Vec::<u8>::new();
         let capacity = usize::try_from(unwind_len).map_err(|cause| LayoutError::Integer { what: "unwind index length", cause })?;
         if capacity > file_len {
             return Err(LayoutError::Overflow);
@@ -2359,7 +2340,7 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
         out.try_reserve_exact(capacity).map_err(blaze_own::AllocFailure::from)?;
         let written = match platform {
             Platform::MacosArm64 => {
-                let mut rows = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+                let mut rows = Vec::new();
                 me.rows(true, &mut rows, alloc)?;
                 me.image.unwind.try_reserve_exact(rows.len()).map_err(blaze_own::AllocFailure::from)?;
                 for (row, _) in rows.iter() {
@@ -2473,7 +2454,7 @@ fn lay_image<'a>(plan: &Plan<'a>, inputs: &[Input<'a>], layout: Layout, alloc: A
     me.image.inits = inits;
     me.image.descriptor_at = descriptor_at;
     drop(guard);
-    Ok(LinearGuard::dismiss(image))
+    Ok(image)
 }
 
 #[cfg(test)]
@@ -2492,10 +2473,10 @@ mod x86_64_tests {
     const R_X86_64_GOTTPOFF: u32 = 22;
     const R_X86_64_TPOFF32: u32 = 23;
 
-    type Buffer<T> = LinearGuard<Vec<T>, fn(Vec<T>)>;
+    type Buffer<T> = Vec<T>;
 
     fn buffer<T>() -> Buffer<T> {
-        Buffer::new(Vec::new(), |v| v.drop_with(blaze_own::testing::heap().alloc()))
+        Vec::new()
     }
 
     struct ElfObjBuilder {
@@ -2665,7 +2646,7 @@ mod x86_64_tests {
         let flags = shoff + 3 * 64 + 8;
         bytes[flags..flags + 8].copy_from_slice(&0x403u64.to_le_bytes());
         let obj = { object::read(Platform::LinuxX86_64, &bytes, alloc).expect("zero-sized TLS endpoint") };
-        let obj = LinearGuard::new(obj, |value| value.drop_with(alloc));
+        let obj = obj;
         assert_eq!(obj.sections[3].kind, SectionKind::ThreadData);
 
         let bad = {
@@ -2675,7 +2656,7 @@ mod x86_64_tests {
         let result = { object::read(Platform::LinuxX86_64, &bad, alloc) };
         match result {
             Ok(object) => {
-                object.drop_with(alloc);
+                drop(object);
                 panic!("accepted a symbol extending past its section");
             }
             Err(error) => assert!(matches!(error, ReadError::Malformed { what: "an elf symbol extends past its section", .. })),
@@ -2701,7 +2682,7 @@ mod x86_64_tests {
             let inputs = ["first.o", "second.o"].map(|file| Input { from: Origin { package: "test", file }, kind: InputKind::Object, bytes: &bytes });
             let wanted = crate::resolve::Wanted { roots: &[], rust: &[], libraries: &[] };
             let resolved = plan(Platform::LinuxArm64, &inputs, wanted, FixedState, alloc).expect("resolve");
-            let mut resolved = LinearGuard::new(resolved, |value| value.drop_with(alloc));
+            let mut resolved = resolved;
             for pulled in resolved.objects.iter_mut() {
                 let data = pulled.object.sections.get_mut(3).expect("data");
                 data.kind = SectionKind::ThreadVars;
@@ -2709,7 +2690,7 @@ mod x86_64_tests {
             }
             match lay(&resolved, &inputs, Layout::MACOS_ARM64, alloc) {
                 Ok(image) => {
-                    image.drop_with(alloc);
+                    drop(image);
                     panic!("accepted incomplete or misaligned TLV descriptors");
                 }
                 Err(error) => assert!(matches!(error, LayoutError::Section { name: b".data", .. })),
@@ -2736,7 +2717,7 @@ mod x86_64_tests {
             }
             Err(error) => panic!("unexpected resolution error: {error:?}"),
             Ok(resolved) => {
-                resolved.drop_with(alloc);
+                drop(resolved);
                 panic!("accepted a second descriptor export");
             }
         }
@@ -2753,11 +2734,11 @@ mod x86_64_tests {
         let inputs = [Input { from: Origin { package: "test", file: "padding.o" }, kind: InputKind::Object, bytes: &bytes }];
         let wanted = crate::resolve::Wanted { roots: &[], rust: &[], libraries: &[] };
         let resolved = plan(Platform::LinuxX86_64, &inputs, wanted, FixedState, alloc).expect("resolve");
-        let mut resolved = LinearGuard::new(resolved, |value| value.drop_with(alloc));
+        let mut resolved = resolved;
         resolved.objects.get_mut(0).expect("object").object.sections.get_mut(1).expect("text").align_log2 = 25;
         match lay(&resolved, &inputs, Layout::LINUX_X86_64, alloc) {
             Ok(image) => {
-                image.drop_with(alloc);
+                drop(image);
                 panic!("32 MiB padding for a one-byte section");
             }
             Err(error) => assert_eq!(error, LayoutError::Overflow),
@@ -2794,11 +2775,11 @@ mod x86_64_tests {
             let inputs = [Input { from: Origin { package: "test", file: "branch.o" }, kind: InputKind::Object, bytes: &bytes }];
             let wanted = crate::resolve::Wanted { roots: &[], rust: &[], libraries: &[] };
             let resolved = plan(Platform::LinuxArm64, &inputs, wanted, FixedState, alloc).expect("resolve");
-            let resolved = LinearGuard::new(resolved, |value| value.drop_with(alloc));
+            let resolved = resolved;
             let result = lay(&resolved, &inputs, Layout::LINUX_ARM64, alloc);
             match result {
                 Ok(image) => {
-                    image.drop_with(alloc);
+                    drop(image);
                     assert_eq!(target, 4, "misaligned branch must fail");
                 }
                 Err(err) => {
@@ -2866,9 +2847,9 @@ mod x86_64_tests {
         ];
         let wanted = crate::resolve::Wanted { roots: &[], rust: &[], libraries: &[] };
         let resolved = plan(Platform::LinuxX86_64, &inputs, wanted, FixedState, alloc).expect("resolve");
-        let resolved = LinearGuard::new(resolved, |value| value.drop_with(alloc));
+        let resolved = resolved;
         let img = lay(&resolved, &inputs, Layout::LINUX_X86_64, alloc).expect("lay");
-        let img = LinearGuard::new(img, |value| value.drop_with(alloc));
+        let img = img;
         let region = img.region(Region::Inits).expect("initializer region");
         let expected = ["b_early", "a_first", "a_second", "b_first", "a_last_numbered", "a_default", "b_default"];
         assert_eq!(img.inits, 7);
@@ -2939,11 +2920,11 @@ mod x86_64_tests {
 
         // Cross-arch guard: reading an EM_X86_64 object for LinuxArm64 MUST fail.
         assert!(matches!(
-            { object::read(Platform::LinuxArm64, &bytes, alloc).map(|obj| obj.drop_with(alloc)) },
+            { object::read(Platform::LinuxArm64, &bytes, alloc).map(|obj| drop(obj)) },
             Err(ReadError::Unsupported { value: 62, at: 18, .. })
         ));
         let obj = { object::read(Platform::LinuxX86_64, &bytes, alloc).expect("x86_64 ET_REL read") };
-        let obj = LinearGuard::new(obj, |value| value.drop_with(alloc));
+        let obj = obj;
         assert_eq!(obj.relocs.len(), 9);
 
         let inputs = [Input {
@@ -2954,9 +2935,9 @@ mod x86_64_tests {
         let exports: [&[u8]; 1] = [b"rust_cb"];
         let wanted = crate::resolve::Wanted { roots: &[], rust: &exports, libraries: &[] };
         let resolved = plan(Platform::LinuxX86_64, &inputs, wanted, FixedState, alloc).expect("x86_64 resolve");
-        let resolved = LinearGuard::new(resolved, |value| value.drop_with(alloc));
+        let resolved = resolved;
         let img = lay(&resolved, &inputs, Layout::LINUX_X86_64, alloc).expect("x86_64 lay");
-        let img = LinearGuard::new(img, |value| value.drop_with(alloc));
+        let img = img;
         assert_eq!(img.platform, Platform::LinuxX86_64);
         assert_eq!(img.file_start, 0x1000);
         assert_eq!(img.words.as_slice(), &[b"rust_cb".as_slice()]);
@@ -3016,16 +2997,16 @@ mod x86_64_tests {
         let le_inputs = [Input { from: Origin { package: "test", file: "le.o" }, kind: InputKind::Object, bytes: &le_bytes }];
         let le_wanted = crate::resolve::Wanted { roots: &[], rust: &[], libraries: &[] };
         let le_plan = plan(Platform::LinuxX86_64, &le_inputs, le_wanted, FixedState, alloc).expect("le resolve");
-        let le_plan = LinearGuard::new(le_plan, |value| value.drop_with(alloc));
+        let le_plan = le_plan;
         assert!(matches!(
-            lay(&le_plan, &le_inputs, Layout::LINUX_X86_64, alloc).map(|image| image.drop_with(alloc)),
+            lay(&le_plan, &le_inputs, Layout::LINUX_X86_64, alloc).map(|image| drop(image)),
             Err(LayoutError::TlsLocalExec { .. })
         ));
 
         // Cross-arch guard in the other direction: EM_AARCH64 rejected under LinuxX86_64.
         let a64_bytes = { ElfObjBuilder::new(EM_AARCH64).build() };
         assert!(matches!(
-            { object::read(Platform::LinuxX86_64, &a64_bytes, alloc).map(|obj| obj.drop_with(alloc)) },
+            { object::read(Platform::LinuxX86_64, &a64_bytes, alloc).map(|obj| drop(obj)) },
             Err(ReadError::Unsupported { value: 183, at: 18, .. })
         ));
     }

@@ -155,7 +155,6 @@ fn reads_fit(bytes: &[u8], meta: u32, limit: u32) -> bool {
 // The dictionary.
 
 /// A request's new names and cell ids, in id order from `first_task` and `first_cell`.
-#[blaze::linear]
 pub(crate) struct DictBuilder {
     pub(crate) first_task: u32,
     pub(crate) first_cell: u32,
@@ -163,15 +162,6 @@ pub(crate) struct DictBuilder {
     subjects: Vec<[u8; 32]>,
     definers: Vec<u32>,
     cells: Vec<[u8; 16]>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for DictBuilder {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { first_task: _, first_cell: _, kinds, subjects, definers, cells } = self;
-        (kinds, subjects).drop_with(alloc);
-        (definers, cells).drop_with(alloc);
-    }
 }
 
 impl DictBuilder {
@@ -539,21 +529,11 @@ impl RowRec {
 }
 
 /// A segment's rows and tombstones before they are written, in any order.
-#[blaze::linear]
 pub(crate) struct RowsBuilder {
     recs: Vec<RowRec>,
     reads: Vec<u8>,
     defines: Vec<(u32, [u8; DIGEST_BYTES])>,
     tombs: Vec<u32>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for RowsBuilder {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { recs, reads, defines, tombs } = self;
-        (recs, reads).drop_with(alloc);
-        (defines, tombs).drop_with(alloc);
-    }
 }
 
 impl RowsBuilder {

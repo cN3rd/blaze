@@ -161,7 +161,6 @@ impl ToValue<Global> for Report {
 }
 
 /// One finding.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct Finding {
     pub severity: Severity,
@@ -195,21 +194,13 @@ pub struct Finding {
     pub expired: Option<String>,
 }
 
-impl DropWith<Alloc<'_>> for Finding {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.chain.drop_with(alloc);
-        self.functions.drop_with(alloc);
-        self.aliases.drop_with(alloc);
-    }
-}
-
 impl Finding {
     /// A finding with only what every finding has.
     pub(crate) fn new<'a>(
         severity: Severity, rule: &'static str, package: &str, version: &str, said: String,
         alloc: Alloc<'a>,
-    ) -> LinearGuard<Finding, impl FnOnce(Finding) + 'a> {
-        LinearGuard::new(Finding {
+    ) -> Finding {
+        Finding {
             severity,
             rule,
             package: package.to_owned(),
@@ -228,7 +219,7 @@ impl Finding {
             date: None,
             accepted: None,
             expired: None,
-        }, move |finding: Finding| finding.drop_with(alloc))
+        }
     }
 
     /// The order findings are reported in: errors first, then by package, version, rule and
@@ -263,7 +254,6 @@ pub struct PinnedFacts {
 }
 
 /// What `blaze audit` found.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct Report {
     pub version: u32,
@@ -281,33 +271,25 @@ pub struct Report {
     pub findings: Vec<Finding>,
 }
 
-impl DropWith<Alloc<'_>> for Report {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.not_checked.drop_with(alloc);
-        self.pinned.drop_with(alloc);
-        self.findings.drop_with_alloc_elems(alloc);
-    }
-}
-
 impl Report {
     /// The report of `findings`, put in order and counted.
     pub fn new(
         today: String,
         packages: usize,
         database: Option<DatabaseFacts>,
-        #[blaze::consumes] not_checked: Vec<String>,
-        #[blaze::consumes] pinned: Vec<PinnedFacts>,
-        #[blaze::consumes] findings: Vec<Finding>,
+         not_checked: Vec<String>,
+         pinned: Vec<PinnedFacts>,
+         findings: Vec<Finding>,
         alloc: Alloc<'_>,
     ) -> Report {
-        let mut not_checked = LinearGuard::new(not_checked, |v: Vec<String>| v.drop_with(alloc));
-        let mut pinned = LinearGuard::new(pinned, |v: Vec<PinnedFacts>| v.drop_with(alloc));
-        let mut findings = LinearGuard::new(findings, |v: Vec<Finding>| v.drop_with_alloc_elems(alloc));
+        let mut not_checked = not_checked;
+        let mut pinned = pinned;
+        let mut findings = findings;
         findings.sort_by(|a, b| a.key().cmp(&b.key()));
-        findings.dedup_with(|it| it.drop_with(alloc));
+        findings.dedup();
         pinned.sort_unstable();
         not_checked.sort_unstable();
-        not_checked.dedup_with(drop);
+        not_checked.dedup();
         let count = |severity| findings.iter().filter(|it| it.severity == severity).count();
         let (errors, warnings, accepted) = (count(Severity::Error), count(Severity::Warning), count(Severity::Accepted));
         Report {
@@ -319,9 +301,9 @@ impl Report {
             accepted,
             packages,
             database,
-            not_checked: LinearGuard::dismiss(not_checked),
-            pinned: LinearGuard::dismiss(pinned),
-            findings: LinearGuard::dismiss(findings),
+            not_checked: not_checked,
+            pinned: pinned,
+            findings: findings,
         }
     }
 

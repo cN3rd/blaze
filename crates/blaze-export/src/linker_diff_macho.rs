@@ -33,9 +33,9 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> R
     image.machine = rd_u32(header, 4).ok_or(DiffError::Malformed("Mach-O machine"))?;
     let command_len = u64::from(rd_u32(header, 20).ok_or(DiffError::Malformed("Mach-O load command bytes"))?);
     let mut commands = range(file, 32, command_len, "Mach-O load commands")?;
-    let mut segments = LinearGuard::new(Vec::new(), move |v: Vec<Segment>| v.drop_with(alloc));
+    let mut segments = Vec::new();
     let mut budget = NameBudget::new(file);
-    let mut extents = LinearGuard::new(Vec::new(), move |v: Vec<(bool, u64, u64)>| v.drop_with(alloc));
+    let mut extents = Vec::new();
     let mut text = None;
     let mut signature = None;
     let mut signed_end = 32 + command_len;
@@ -329,7 +329,7 @@ fn export_node<'a>(
         let section_index = sections.get(..end).ok_or(DiffError::Malformed("Mach-O section range"))?
             .last().filter(|row| addr < row.1).map_or(0, |row| row.2);
         names.charge(name.len())?;
-        let mut decoded = LinearGuard::new(String::new(), move |s: String| s.drop_with(alloc));
+        let mut decoded = String::new();
         let mut rest = name;
         loop {
             match core::str::from_utf8(rest) {
@@ -355,7 +355,7 @@ fn export_node<'a>(
             .binary_search_by_key(&(SymbolKind::Exported, addr), |sym| (sym.kind, sym.addr)).is_err()
         {
             image.symbols.push(SymbolInfo {
-                name: LinearGuard::dismiss(decoded), addr, size: 0, kind: SymbolKind::Exported, section_index,
+                name: decoded, addr, size: 0, kind: SymbolKind::Exported, section_index,
             });
         }
     }
@@ -365,9 +365,9 @@ fn export_node<'a>(
 }
 
 fn export_trie(trie: &[u8], base: u64, symtab_len: usize, image: &mut BinaryImage, names: &mut NameBudget, alloc: Alloc<'_>) -> Result<(), DiffError> {
-    let mut stack = LinearGuard::new(Vec::new(), move |v: Vec<TrieNode<'_>>| v.drop_with(alloc));
-    let mut name = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
-    let mut sections = LinearGuard::new(Vec::new(), move |v: Vec<(u64, u64, u32)>| v.drop_with(alloc));
+    let mut stack = Vec::new();
+    let mut name = Vec::new();
+    let mut sections = Vec::new();
     for (index, section) in image.sections.iter().enumerate() {
         if section.size != 0 {
             let ordinal = u32::try_from(index + 1)
@@ -376,7 +376,7 @@ fn export_trie(trie: &[u8], base: u64, symtab_len: usize, image: &mut BinaryImag
         }
     }
     sections.as_mut_slice().sort_unstable();
-    let mut active = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(false, trie.len())), move |v| v.drop_with(alloc));
+    let mut active = Vec::from_iter(core::iter::repeat_n(false, trie.len()));
     stack.push(export_node(trie, 0, base, &[], symtab_len, image, &sections, names, alloc)?);
     *active.first_mut().ok_or(DiffError::Malformed("Mach-O export trie root"))? = true;
     // An export is a path. Limit node visits even if malformed data branches back into shared nodes.
@@ -444,8 +444,8 @@ fn chained_fixups(
     };
     let count = u64::from(rd_u32(header, 16).ok_or(DiffError::Malformed("Mach-O import count"))?);
     let rows = range(blob, imports_at, count * u64::from(import_stride), "Mach-O chained imports")?;
-    let mut imports = LinearGuard::new(Vec::new(), move |v: Vec<Import<'_>>| v.drop_with(alloc));
-    let mut seen = LinearGuard::new(blaze_hash::cap::Set::<&str>::new(), move |m| m.drop_with(alloc));
+    let mut imports = Vec::new();
+    let mut seen = blaze_hash::cap::Set::<&str>::new();
     for row in rows.chunks_exact(usize::from(import_stride)) {
         let (offset, addend, lib_ordinal, weak_import) = if import_stride == 16 {
             let bits = rd_u64(row, 0).ok_or(DiffError::Malformed("Mach-O import bits"))?;
@@ -480,7 +480,7 @@ fn chained_fixups(
         return Err(DiffError::Malformed("Mach-O chained segment count"));
     }
     let offsets = range(starts, 4, seg_count * 4, "Mach-O chained segment offsets")?;
-    let mut occupied = LinearGuard::new(blaze_hash::cap::Set::<u64>::new(), move |m| m.drop_with(alloc));
+    let mut occupied = blaze_hash::cap::Set::<u64>::new();
     for (row, segment) in offsets.chunks_exact(4).zip(segments) {
         let offset = u64::from(rd_u32(row, 0).ok_or(DiffError::Malformed("Mach-O segment offset"))?);
         if offset == 0 {

@@ -1197,10 +1197,7 @@ pub(crate) fn inits_with_sparse<A: Allocator + Copy>(
     // Single SoA slab holds `(rpo_buf, rank, seen)` for all `nb` blocks.
     let erased = Erased::new(alloc);
     let cap = erased.handle();
-    let mut block_rpo = LinearGuard::new(
-        { let alloc = cap; Soa::from_elem((0u32, u32::MAX, 0u8), nb, alloc) },
-        move |s| s.drop_with(cap),
-    );
+    let mut block_rpo = { let alloc = cap; Soa::from_elem((0u32, u32::MAX, 0u8), nb, alloc) };
     let (rpo_buf, rank, seen) = block_rpo.columns_mut();
     let mut k = 0usize;
     let mut dfs = ScratchVec::with_capacity_in(nb, alloc);
@@ -1394,10 +1391,7 @@ pub(crate) fn inits_with_sparse<A: Allocator + Copy>(
         drop(last_eff);
         drop(touched);
         let w = alt.words();
-        let mut cur = LinearGuard::new(
-            { let alloc = cap; Soa::from_elem((0u64, 0u64), w, alloc) },
-            move |s| s.drop_with(cap),
-        );
+        let mut cur = { let alloc = cap; Soa::from_elem((0u64, 0u64), w, alloc) };
         let (cur_alt, cur_killed) = cur.columns_mut();
         while let Some(r) = worklist.pop_min() {
             pops += 1;

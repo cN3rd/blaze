@@ -78,7 +78,7 @@ impl<A: Allocator> Stack<A> {
 
 impl<A: Allocator> Drop for Stack<A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.frames, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.frames, cap::Vec::new()));
     }
 }
 

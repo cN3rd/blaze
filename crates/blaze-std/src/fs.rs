@@ -51,7 +51,7 @@
 //! it cannot be dropped with bytes it never wrote.
 //!
 //! **Finishing.** A `File<ReadWrite>` is linear: it holds a [`ReadWrite`], which is
-//! `#[blaze::linear]`, so leaving one is a compile error. It ends with
+//! ``, so leaving one is a compile error. It ends with
 //! [`File::close_synced`] (a [`Flushed`]), [`File::close_unsynced`] (a [`Written`]) or
 //! [`File::close`] with a [`Durable`]: closing never syncs unasked and never skips a sync
 //! unasked. A panic that unwinds past one closes nothing and flushes nothing: there is no
@@ -303,11 +303,10 @@ impl Leaf {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ReadOnly;
 
-/// Reads and changes. Linear (`#[blaze::linear]`), so a `File<ReadWrite>`, which holds one, is
+/// Reads and changes. Linear (``), so a `File<ReadWrite>`, which holds one, is
 /// finished with one of [`File::close`]'s forms (see the module's doc): neither `Copy` nor `Clone`, and made
 /// only here. A `Dir<ReadWrite>` names it only in a `PhantomData`, which holds no value, so a
 /// directory stays an ordinary value.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct ReadWrite(Unfinished);
 
@@ -319,7 +318,7 @@ impl ReadWrite {
     }
 
     /// The file it was held by was closed: the one way a `ReadWrite` ends.
-    #[blaze::consumes]
+    
     #[blaze::nopanic]
     #[blaze::noalloc]
     #[blaze::nonblocking]
@@ -1721,7 +1720,7 @@ fn strip_absolute_home(home: &str) -> Option<&str> {
 /// A directory capability: `P` is its [`Rights`] (`ReadOnly` or `ReadWrite`) and `S` is its
 /// [`Scope`] ([`Subtree`] by default, or [`Flat`] for direct children only). Narrowing
 /// (`read_only`, `flat`, `subdir`, `quota`) is monotone and never widens.
-pub struct Dir<#[blaze::linear] P: Rights, S: Scope = Subtree> {
+pub struct Dir<P: Rights, S: Scope = Subtree> {
     io: Io,
     /// Where it is under the driver's root, or the root itself.
     base: DirName,
@@ -1731,16 +1730,16 @@ pub struct Dir<#[blaze::linear] P: Rights, S: Scope = Subtree> {
     scope: PhantomData<S>,
 }
 
-impl<#[blaze::linear] P: Rights, S: Scope> Clone for Dir<P, S> {
+impl<P: Rights, S: Scope> Clone for Dir<P, S> {
     fn clone(&self) -> Dir<P, S> {
         // clone: authority held, copied: a refcount each.
         Dir { io: self.io.clone(), base: self.base.clone(), quota: self.quota.clone(), rights: PhantomData, scope: PhantomData }
     }
 }
 
-impl<#[blaze::linear] P: Rights, S: Scope> blaze_own::Share for Dir<P, S> {}
+impl<P: Rights, S: Scope> blaze_own::Share for Dir<P, S> {}
 
-impl<#[blaze::linear] P: Rights, S: Scope> fmt::Debug for Dir<P, S> {
+impl<P: Rights, S: Scope> fmt::Debug for Dir<P, S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let rights = if P::WRITE { "ReadWrite" } else { "ReadOnly" };
         let scope = if S::RECURSIVE { "Subtree" } else { "Flat" };
@@ -1792,7 +1791,7 @@ impl<S: Scope> Dir<ReadWrite, S> {
     }
 }
 
-impl<#[blaze::linear] P: Rights, S: Scope> Dir<P, S> {
+impl<P: Rights, S: Scope> Dir<P, S> {
     /// Where it is, under the driver's root, or the root itself.
     #[blaze::nopanic]
     #[blaze::noalloc]
@@ -1815,7 +1814,7 @@ impl<#[blaze::linear] P: Rights, S: Scope> Dir<P, S> {
     }
 }
 
-impl<#[blaze::linear] P: Rights> Dir<P, Flat> {
+impl<P: Rights> Dir<P, Flat> {
     #[inline]
     fn as_subtree_for_leaf(&self) -> Dir<P, Subtree> {
         // clone: internal delegation ONLY for validated single-segment `Leaf` names.
@@ -1879,7 +1878,7 @@ impl Dir<ReadWrite, Flat> {
     }
 }
 
-impl<#[blaze::linear] P: Rights> Dir<P> {
+impl<P: Rights> Dir<P> {
     /// The directory `path` beneath this one, with the same rights or fewer.
     pub fn subdir(&self, path: &Path) -> Dir<P> {
         let base = match self.io.plant() {
@@ -2030,8 +2029,8 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
         const WINDOW: usize = 128;
         let cap = dirs.len().min(WINDOW);
         let alloc = Alloc::of(frame);
-        let mut tags = LinearGuard::new(CapVec::<Tag>::new(), move |v| v.drop_with(alloc));
-        let mut meta = LinearGuard::new(CapVec::<(usize, DirName, Option<Path>)>::new(), move |v| v.drop_with(alloc));
+        let mut tags = CapVec::<Tag>::new();
+        let mut meta = CapVec::<(usize, DirName, Option<Path>)>::new();
         let no_room = |error| FsError::new(FsOp::Entries, &self.base, FsKind::Stopped(
             scratch_oom(error, "bstd::fs::entries_many"),
         ));
@@ -2196,7 +2195,7 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
     fn check_confined_leaf(&self, cx: &Cx, op: FsOp, name: &FileName, path: &Path) -> Result<Option<EntryKind>, FsError> {
         let raw_rel = path.as_str();
         let alloc = Alloc::of(cx.frame());
-        let mut prefixes = LinearGuard::new(CapVec::<Path>::new(), move |v| v.drop_with(alloc));
+        let mut prefixes = CapVec::<Path>::new();
         for (idx, _) in raw_rel.match_indices('/') {
             let Some(prefix) = raw_rel.get(..idx) else { continue };
             let Ok(sub) = Path::new(prefix) else {
@@ -2335,7 +2334,7 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
         // 1. One batched Stamp verifies every path exists and is a regular file, and tells us its size.
         let looks = self.looks(cx, paths.iter().copied())?;
         let alloc = Alloc::of(cx.frame());
-        let mut names = LinearGuard::new(CapVec::<FileName>::new(), move |v| v.drop_with(alloc));
+        let mut names = CapVec::<FileName>::new();
         let no_room = |error| FsError::new(FsOp::Read, &self.base, FsKind::Stopped(
             scratch_oom(error, "bstd::fs::read_all_many"),
         ));
@@ -2365,8 +2364,8 @@ impl<#[blaze::linear] P: Rights> Dir<P> {
         // 2. Overlap up to WINDOW concurrent ReadAll ops and drain completions as they land.
         const WINDOW: usize = 64;
         let cap = paths.len().min(WINDOW);
-        let mut tags = LinearGuard::new(CapVec::<Tag>::new(), move |v| v.drop_with(alloc));
-        let mut indices = LinearGuard::new(CapVec::<usize>::new(), move |v| v.drop_with(alloc));
+        let mut tags = CapVec::<Tag>::new();
+        let mut indices = CapVec::<usize>::new();
         tags.try_reserve(cap).map_err(blaze_own::AllocFailure::from).map_err(no_room)?;
         indices.try_reserve(cap).map_err(blaze_own::AllocFailure::from).map_err(no_room)?;
         let mut next = 0usize;
@@ -3418,7 +3417,7 @@ fn copy_to(
 /// A file beneath a directory. A `File<ReadWrite>` is linear, finished with one of
 /// [`File::close`]'s forms;
 /// a `File<ReadOnly>` is not (see the module's doc).
-pub struct File<#[blaze::linear] P: Rights> {
+pub struct File<P: Rights> {
     io: Io,
     name: FileName,
     /// The quota of the directory it was opened from, which its writes count against; none
@@ -3438,14 +3437,14 @@ impl Clone for File<ReadOnly> {
     }
 }
 
-impl<#[blaze::linear] P: Rights> fmt::Debug for File<P> {
+impl<P: Rights> fmt::Debug for File<P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let rights = if P::WRITE { "ReadWrite" } else { "ReadOnly" };
         write!(f, "File<{rights}>({})", self.name)
     }
 }
 
-impl<#[blaze::linear] P: Rights> File<P> {
+impl<P: Rights> File<P> {
     #[blaze::nopanic]
     #[blaze::noalloc]
     #[blaze::nonblocking]
@@ -3929,7 +3928,7 @@ impl File<ReadWrite> {
 
     /// The file finished, as durably as `durable` says: [`File::close_unsynced`],
     /// [`File::close_barrier`], or [`File::close_synced`], chosen at run time.
-    #[blaze::consumes]
+    
     pub fn close(self, cx: &Cx, durable: Durable) -> Result<Placed, FsError> {
         match durable {
             Durable::No => self.close_unsynced(Unsynced::No).map(Placed::Written),
@@ -3941,7 +3940,7 @@ impl File<ReadWrite> {
 
     /// The file finished with an ordering barrier (`Effect::Barrier`: `F_BARRIERFSYNC` on
     /// macOS, `fdatasync` on Linux) and no full drive-cache flush: returns a [`Written`].
-    #[blaze::consumes]
+    
     pub fn close_barrier(self, cx: &Cx) -> Result<Written, FsError> {
         let File { io, name, quota: _, made: _, rights } = self;
         rights.finished();
@@ -3953,7 +3952,7 @@ impl File<ReadWrite> {
     /// tear. It takes no `Cx`: it cannot wait. Told [`Unsynced::Started`] it begins the
     /// file's write-back and waits for nothing. It cannot fail today; the `Result` is the
     /// shape every close has.
-    #[blaze::consumes]
+    
     pub fn close_unsynced(self, unsynced: Unsynced) -> Result<Written, FsError> {
         let File { io, name, quota: _, made: _, rights } = self;
         rights.finished();
@@ -3964,7 +3963,7 @@ impl File<ReadWrite> {
     /// The file finished and synced: its bytes flushed and, if this handle made it
     /// ([`Dir::create`]), its directory's names synced, so a crash keeps the file and every
     /// byte written to it. A [`Flushed`], or the sync's error, op [`FsOp::Close`].
-    #[blaze::consumes]
+    
     pub fn close_synced(self, cx: &Cx) -> Result<Flushed, FsError> {
         let File { io, name, quota: _, made, rights } = self;
         rights.finished();
@@ -3998,11 +3997,10 @@ pub enum Pushed {
 /// never allocates. What it writes is appended unsynced: how durable the file is stays its
 /// close's to say.
 ///
-/// Linear (`#[blaze::linear]`): bytes still held are not in the file, so leaving one
+/// Linear (``): bytes still held are not in the file, so leaving one
 /// unfinished is a compile error, and it ends with [`Buffered::finish`], which writes them
 /// out and returns that write's error. A panic that unwinds past one drops the bytes it
 /// held: its abandonment path is their loss, as a crash would lose them.
-#[blaze::linear]
 #[must_use = "a buffered writer is finished with finish(cx): the bytes it holds are not in its file"]
 pub struct Buffered<'f, 'a> {
     file: &'f File<ReadWrite>,
@@ -4084,7 +4082,7 @@ impl Buffered<'_, '_> {
     /// The writer finished: what it held appended to the file, unsynced; how many bytes. On
     /// an error they are lost with the writer, and the error says so by being returned. The
     /// one way a `Buffered` ends.
-    #[blaze::consumes]
+    
     pub fn finish(self, cx: &Cx) -> Result<usize, FsError> {
         let Buffered { file, held, capacity: _, unfinished } = self;
         unfinished.finished();

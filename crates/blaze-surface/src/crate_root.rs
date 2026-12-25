@@ -93,7 +93,7 @@ impl<N> Drop for MacroUsePrelude<'_, N> {
 
 impl<'a, N> MacroUsePrelude<'a, N> {
     // A replacement prelude can own a different grant from its builder.
-    fn clear_and_free(#[blaze::consumes] &mut self) {
+    fn clear_and_free( &mut self) {
         { 
             self.entries.clear(); self.entries.shrink_to_fit();
             self.names.clear(); self.names.shrink_to_fit();
@@ -155,7 +155,6 @@ impl<N: AsRef<str>> MacroUseCrate<'_, N> {
 /// sorted as the record sorts them.
 /// Grow and release the plain columns with one live allocator. The macro
 /// prelude retains its own grant across moves and replacement.
-#[blaze::linear]
 #[derive(PartialEq, Debug)]
 pub struct CrateRootBuilder<'alloc, N> {
     pub head: CrateRootHead,
@@ -180,19 +179,6 @@ pub struct CrateRootBuilder<'alloc, N> {
     /// The language features the root turns on (`#![feature(default_field_values)]`), sorted:
     /// what a gate of the crate's code reads (front2's `field_default_allowed`).
     pub features: Vec<N>,
-}
-
-impl<N> DropWith<Alloc<'_>> for CrateRootBuilder<'_, N> {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { head: _head, extern_prelude, deps, mut macro_use, macro_exports, tools, builtin_attrs, features } = self;
-        extern_prelude.drop_with(alloc);
-        deps.drop_with(alloc);
-        macro_use.clear_and_free();
-        macro_exports.drop_with(alloc);
-        tools.drop_with(alloc);
-        builtin_attrs.drop_with(alloc);
-        features.drop_with(alloc);
-    }
 }
 
 impl<'alloc, N> CrateRootBuilder<'alloc, N> {
@@ -421,7 +407,7 @@ impl<'alloc, 'a> CrateRootBuilder<'alloc, &'a str> {
     /// The working form of a [`CrateRoot`] record, its names borrowed from the record, in
     /// `alloc`.
     pub fn from(view: &CrateRootView<'a>, alloc: Alloc<'alloc>) -> Self {
-        let mut out = LinearGuard::new(CrateRootBuilder::new(view.head(), alloc), |builder| builder.drop_with(alloc));
+        let mut out = CrateRootBuilder::new(view.head(), alloc);
         out.extern_prelude.extend(view.externs());
         out.deps.extend(view.deps());
         for (root, only) in view.macro_use_entries() {
@@ -434,7 +420,7 @@ impl<'alloc, 'a> CrateRootBuilder<'alloc, &'a str> {
         out.tools.extend(view.tools());
         out.builtin_attrs.extend(view.builtin_attrs());
         out.features.extend(view.features());
-        LinearGuard::dismiss(out)
+        out
     }
 }
 

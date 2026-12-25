@@ -235,9 +235,9 @@ fn shorthand_exit(output: &parser::Output, mut at: usize) -> Option<usize> {
 
 /// Parser lowering's reusable temporary storage. The resulting file owns its own columns.
 pub struct OutlineScratch<'a> {
-    stack: Guarded<'a, Vec<Frame>>,
-    spans: Guarded<'a, Vec<ItemSpan>>,
-    opaque_events: Guarded<'a, Vec<u32>>,
+    stack: Vec<Frame>,
+    spans: Vec<ItemSpan>,
+    opaque_events: Vec<u32>,
     pub(crate) surface: crate::file_items::OutlineScratch<'a>,
 }
 
@@ -252,7 +252,7 @@ impl<'a> OutlineScratch<'a> {
     }
 
     /// Copy the projected declaration rows of the successful item outline made in this scratch.
-    pub fn copy_surface_outline<'out>(&self, alloc: Alloc<'out>) -> crate::file_items::Outline<'out> {
+    pub fn copy_surface_outline<'out>(&self, alloc: Alloc<'out>) -> crate::file_items::Outline {
         self.surface.out.copy_in(alloc)
     }
 
@@ -272,7 +272,7 @@ pub(crate) fn parse(text: &str, edition: Edition, ext: Extensions, verification:
 
 /// Return ownership only once every requested column has been filled.
 pub(crate) fn fill_file(
-    #[blaze::consumes] file: ZirFile, fill: impl FnOnce(&mut ZirFile) -> Result<(), ParseError>,
+     file: ZirFile, fill: impl FnOnce(&mut ZirFile) -> Result<(), ParseError>,
     alloc: Alloc<'_>,
 ) -> Result<ZirFile, ParseError> {
     let mut file = crate::scratch::guard(file, alloc);
@@ -331,7 +331,7 @@ pub(crate) fn append_lexed_tokens(
 
 /// Lower a slab holding spellings and parser words, before any parser events are consumed.
 pub(crate) fn lower_tokens(
-    #[blaze::consumes] file: ZirFile, entry: TopEntryPoint, in_comptime: bool,
+     file: ZirFile, entry: TopEntryPoint, in_comptime: bool,
     alloc: Alloc<'_>,
 ) -> Result<ZirFile, ParseError> {
     lower_tokens_in::<SideBySide, ByTokens>(
@@ -341,7 +341,7 @@ pub(crate) fn lower_tokens(
 }
 
 pub(crate) fn lower_tokens_in<C: Compress, F: Feed>(
-    #[blaze::consumes] file: ZirFile, entry: TopEntryPoint, outline: bool, recover: bool,
+     file: ZirFile, entry: TopEntryPoint, outline: bool, recover: bool,
     lexed: Option<&LexedStr<'_>>,
     in_comptime: bool,
     scratch: &mut OutlineScratch<'_>,
@@ -401,7 +401,7 @@ fn lower_columns<C: Compress, F: Feed>(
         // A direct expansion is one parser stream. A block sliced out of a source
         // or rendered item keeps the fragment boundaries of its enclosing parse.
         let fragments = file.rendered_expansion || file.token_contexts.is_empty();
-        let mut adapted = crate::scratch::vector::<u32>(scratch.spans.alloc());
+        let mut adapted = crate::scratch::vector::<u32>(alloc);
         let tokens = crate::syntax::metatype_tokens(
             Tokens::new(&file.raw_tokens, fragments), &file.raw_tokens, fragments,
             file.extensions, in_comptime, &mut adapted,
@@ -677,7 +677,7 @@ fn lower_columns<C: Compress, F: Feed>(
             file.surface_names.push(surface.names_digest(blaze_surface::ItemIndex(index)).0);
         }
         let record = blaze_surface::OwnedFileItems::copy_from(&encoded, alloc).map_err(ParseError::SurfaceRecord)?;
-        blaze_own::replace_linear(&mut file.surface_record, Some(record)).drop_with(alloc);
+        drop(core::mem::replace(&mut file.surface_record, Some(record)));
     }
     finish_spans(file, spans)?;
     crate::fingerprint::compute_file_fingerprints_with::<crate::fingerprint::CanonicalPolicy>(file, alloc);
@@ -704,7 +704,7 @@ pub(crate) fn token_text(file: &ZirFile, token: u32) -> &str {
 }
 
 #[blaze::max_complexity(O(1))]
-fn push_inst(file: &mut ZirFile, spans: &mut Guarded<'_, Vec<ItemSpan>>, tag: ZirTag, flag: u8,
+fn push_inst(file: &mut ZirFile, spans: &mut Vec<ItemSpan>, tag: ZirTag, flag: u8,
     data: u64, tokens: RangeU32, item: u32) -> Result<u32, ParseError> {
     let inst = offset(file.tags.len())?;
     if inst == NONE { return Err(ParseError::TooLarge); }

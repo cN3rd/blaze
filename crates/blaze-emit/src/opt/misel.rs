@@ -11393,18 +11393,15 @@ fn match_patterns<'id>(
     let inst_block: &[u32] = inst_block;
     let const_u64: &[Option<u64>] = const_u64;
 
-    let mut scratch = blaze_own::LinearGuard::new(
-        PatternScratchSoa::from_elem_in(
-            balloc,
-            PatternScratchRow {
-                peel_child: NONE_U32,
-                aux_count: 0,
-                ptr_use_len: 0,
-                ptr_uses: [NONE_U32; MAX_ADDR_FOLD_USES],
-            },
-            n,
-        ),
-        |v| v.free(balloc),
+    let mut scratch = PatternScratchSoa::from_elem_in(
+        balloc,
+        PatternScratchRow {
+            peel_child: NONE_U32,
+            aux_count: 0,
+            ptr_use_len: 0,
+            ptr_uses: [NONE_U32; MAX_ADDR_FOLD_USES],
+        },
+        n,
     );
     let (peel_child, aux_count, ptr_use_len, ptr_uses) = scratch.columns_mut();
 
@@ -12215,31 +12212,25 @@ fn select_mfunc_ssa<'a>(
     blaze_own::BrandedAlloc::scope(alloc, |balloc| -> Result<SelectOut<'a>, TierError> {
 
     // 3. Populate per-instruction metadata (`inst_sel`, `inst_lower`) in two single-slab SoAs.
-    let mut inst_sel = blaze_own::LinearGuard::new(
-        InstSelSoa::from_elem_in(
-            balloc,
-            InstSelRow {
-                inst_block: 0,
-                const_u64: None,
-                use_count: 0,
-                flags: SelInstFlags::NONE,
-                pattern: SelPattern::None,
-            },
-            n_insts,
-        ),
-        |v| v.free(balloc),
+    let mut inst_sel = InstSelSoa::from_elem_in(
+        balloc,
+        InstSelRow {
+            inst_block: 0,
+            const_u64: None,
+            use_count: 0,
+            flags: SelInstFlags::NONE,
+            pattern: SelPattern::None,
+        },
+        n_insts,
     );
-    let mut inst_lower = blaze_own::LinearGuard::new(
-        InstLowerSoa::from_elem_in(
-            balloc,
-            InstLowerRow {
-                val_vreg: NONE_U32,
-                result_pair: (NONE_U32, NONE_U32),
-                site_index: NONE_U32,
-            },
-            n_insts,
-        ),
-        |v| v.free(balloc),
+    let mut inst_lower = InstLowerSoa::from_elem_in(
+        balloc,
+        InstLowerRow {
+            val_vreg: NONE_U32,
+            result_pair: (NONE_U32, NONE_U32),
+            site_index: NONE_U32,
+        },
+        n_insts,
     );
     {
         let (inst_block, const_u64, _, flags, _pattern) = inst_sel.columns_mut();
@@ -12287,7 +12278,7 @@ fn select_mfunc_ssa<'a>(
     // 2. `plan_osr_loops` runs BEFORE `match_patterns` and accounts for every non-constant OSR
     //    cell store as a real consumer in `use_count`, preventing `match_patterns` from marking
     //    any OSR-live instruction `SKIP` or `CMP_ALL_FUSED` (or skipping its transitive children).
-    let mut reachable_blk = LinearGuard::new(cap::BrandedVec::from_elem_in(balloc, false, n_blocks), |v| v.free(balloc));
+    let mut reachable_blk = cap::BrandedVec::from_elem_in(balloc, false, n_blocks);
     if n_blocks > 0 {
         let mut work = { scratch_vec(cap::Vec::with_capacity(n_blocks.min(256)), alloc) };
         set(&mut reachable_blk, 0, true);
@@ -12323,10 +12314,8 @@ fn select_mfunc_ssa<'a>(
         });
     }
 
-    let mut reachable_order = LinearGuard::new(
-        cap::BrandedVec::with_capacity_in(balloc, layout.order().len()), |v| v.free(balloc),
-    );
-    let mut ord_pos = LinearGuard::new(cap::BrandedVec::from_elem_in(balloc, NONE_U32, n_blocks), |v| v.free(balloc));
+    let mut reachable_order = cap::BrandedVec::with_capacity_in(balloc, layout.order().len());
+    let mut ord_pos = cap::BrandedVec::from_elem_in(balloc, NONE_U32, n_blocks);
     for &b in layout.order().iter() {
         if at(&reachable_blk, b, false) {
             let pos = u32_of(reachable_order.len()).unwrap_or(NONE_U32);
@@ -12397,7 +12386,7 @@ fn select_mfunc_ssa<'a>(
         }
     }
 
-    match_patterns(view, &mut *inst_sel, slot_off.as_slice(), opts.machine.features & Machine::DOTPROD != 0, balloc);
+    match_patterns(view, &mut inst_sel, slot_off.as_slice(), opts.machine.features & Machine::DOTPROD != 0, balloc);
 
     // 4. Create `MFunc`, pre-allocate entry `MBlock`s and block-parameter `VReg`s.
     let fn_sig = view.sig(SigId(view.head.sig));
@@ -12439,13 +12428,10 @@ fn select_mfunc_ssa<'a>(
 
     // Identify unwind landing blocks and all blocks reachable from `Cleanup | Terminate` via
     // ordinary edges (`is_cleanup`: calls inside cleanup code get NO unwind row).
-    let mut block_sel = blaze_own::LinearGuard::new(
-        BlockSelSoa::from_elem_in(
-            balloc,
-            BlockSelRow { mblock: MBlock(0), is_cleanup: false },
-            n_blocks,
-        ),
-        |v| v.free(balloc),
+    let mut block_sel = BlockSelSoa::from_elem_in(
+        balloc,
+        BlockSelRow { mblock: MBlock(0), is_cleanup: false },
+        n_blocks,
     );
     let has_landing_blocks = mark_cleanup_blocks(
         view, block_sel.is_cleanups_mut(), |b| at(&reachable_blk, b, false), alloc,
@@ -12494,13 +12480,11 @@ fn select_mfunc_ssa<'a>(
         what: "stack frame",
     })?;
 
-    let mut data_relro_off = LinearGuard::new(
-        cap::BrandedVec::from_elem_in(balloc, None, view.datas.len()), |v| v.free(balloc),
-    );
-    let mut call_ret_vregs = LinearGuard::new(cap::BrandedVec::new(), |v| v.free(balloc));
-    let mut deferred_splits = LinearGuard::new(cap::BrandedVec::new(), |v| v.free(balloc));
-    let mut deferred_pairs = LinearGuard::new(cap::BrandedVec::new(), |v| v.free(balloc));
-    let mut deferred_osr_stores = LinearGuard::new(cap::BrandedVec::new(), |v| v.free(balloc));
+    let mut data_relro_off = cap::BrandedVec::from_elem_in(balloc, None, view.datas.len());
+    let mut call_ret_vregs = cap::BrandedVec::new();
+    let mut deferred_splits = cap::BrandedVec::new();
+    let mut deferred_pairs = cap::BrandedVec::new();
+    let mut deferred_osr_stores = cap::BrandedVec::new();
 
     let mut sel = Selector {
         view,
@@ -12523,9 +12507,9 @@ fn select_mfunc_ssa<'a>(
         sole_switch_default: crate::pass::frame::sole_switch_defaults(*view, alloc),
         block_weights: { scratch_vec(cap::Vec::with_capacity(n_blocks.saturating_mul(2)), alloc) },
         incoming_stack_params: guard_scratch(cap::Vec::new(), alloc),
-        block_sel: &mut *block_sel,
-        inst_sel: &mut *inst_sel,
-        inst_lower: &mut *inst_lower,
+        block_sel: &mut block_sel,
+        inst_sel: &mut inst_sel,
+        inst_lower: &mut inst_lower,
         call_ret_vregs: &mut call_ret_vregs,
         slot_off,
         byval_base_off,
@@ -12597,9 +12581,9 @@ fn select_mfunc_ssa<'a>(
         // Entry block: lower incoming register & stack parameters cleanly!
         if lir_b == 0 {
             let mut walk = AbiWalk::new(opts.machine.os, opts.internal_fast);
-            let mut reg_param_copies = LinearGuard::new(cap::BrandedVec::new(), |v| v.free(balloc));
-            let mut post_narrow = LinearGuard::new(cap::BrandedVec::new(), |v| v.free(balloc));
-            let mut stack_loads = LinearGuard::new(cap::BrandedVec::new(), |v| v.free(balloc));
+            let mut reg_param_copies = cap::BrandedVec::new();
+            let mut post_narrow = cap::BrandedVec::new();
+            let mut stack_loads = cap::BrandedVec::new();
 
             for (p_inst, p_rec) in view.params(Block(0)).zip(fn_sig.params.iter()) {
                 let ty = Ty(p_rec.ty);
@@ -13082,10 +13066,10 @@ fn add_unwind_cfg_edges<'a>(
 
     // The guards now own and release the previous CFG buffers.
     { 
-        blaze_own::swap_linear(&mut func.block_succs_off, &mut succ_off.0);
-        blaze_own::swap_linear(&mut func.block_succs_data, &mut succ_data.0);
-        blaze_own::swap_linear(&mut func.block_preds_off, &mut pred_off.0);
-        blaze_own::swap_linear(&mut func.block_preds_data, &mut pred_data.0);
+        core::mem::swap(&mut func.block_succs_off, &mut succ_off.0);
+        core::mem::swap(&mut func.block_succs_data, &mut succ_data.0);
+        core::mem::swap(&mut func.block_preds_off, &mut pred_off.0);
+        core::mem::swap(&mut func.block_preds_data, &mut pred_data.0);
     }
 }
 
@@ -14471,13 +14455,13 @@ pub(super) fn build_emitted<'a>(
     // The record stores bytes below FP separately from the compact unwind descriptor.
     out.frame = layout.below_fp().bytes();
     out.unwind_frame = layout.unwind_frame();
-    blaze_own::swap_linear(&mut out.targets, &mut targets.targets.0);
-    blaze_own::swap_linear(&mut out.names, &mut targets.names.0);
-    blaze_own::swap_linear(&mut out.text, &mut targets.text.0);
-    blaze_own::swap_linear(&mut out.relro, &mut relro.relro.0);
+    core::mem::swap(&mut out.targets, &mut targets.targets.0);
+    core::mem::swap(&mut out.names, &mut targets.names.0);
+    core::mem::swap(&mut out.text, &mut targets.text.0);
+    core::mem::swap(&mut out.relro, &mut relro.relro.0);
     out.relro_align = out.relro_align.max(relro.relro_align);
-    blaze_own::swap_linear(&mut out.words, &mut relro.words.0);
-    blaze_own::swap_linear(&mut out.position_slots, &mut relro.position_slots.0);
+    core::mem::swap(&mut out.words, &mut relro.words.0);
+    core::mem::swap(&mut out.position_slots, &mut relro.position_slots.0);
 
     out.code.reserve(encoded.words.len().saturating_mul(4));
     for &w in encoded.words.iter() {
@@ -21046,33 +21030,27 @@ mod tests {
         let entry_br = must_ok_msg(u32::try_from(view.terminator(entry)), "entry br fits u32");
         let sym = Symbol::of_name("misel::bpg2_diamond");
 
-        let prof_favor_a: LinearGuard<Bpg2Profile, _> = LinearGuard::new(
-            Bpg2Profile::new_in(
-                &[BranchEntropyEntry {
-                    body: sym.0,
-                    br_inst: entry_br,
-                    taken: 9_950,
-                    not_taken: 50,
-                    mispredicts: 10,
-                }],
-                &[],
-                alloc,
-            ),
-            move |profile: Bpg2Profile| profile.drop_with(alloc),
+        let prof_favor_a: Bpg2Profile = Bpg2Profile::new_in(
+            &[BranchEntropyEntry {
+                body: sym.0,
+                br_inst: entry_br,
+                taken: 9_950,
+                not_taken: 50,
+                mispredicts: 10,
+            }],
+            &[],
+            alloc,
         );
-        let prof_favor_b: LinearGuard<Bpg2Profile, _> = LinearGuard::new(
-            Bpg2Profile::new_in(
-                &[BranchEntropyEntry {
-                    body: sym.0,
-                    br_inst: entry_br,
-                    taken: 50,
-                    not_taken: 9_950,
-                    mispredicts: 10,
-                }],
-                &[],
-                alloc,
-            ),
-            move |profile: Bpg2Profile| profile.drop_with(alloc),
+        let prof_favor_b: Bpg2Profile = Bpg2Profile::new_in(
+            &[BranchEntropyEntry {
+                body: sym.0,
+                br_inst: entry_br,
+                taken: 50,
+                not_taken: 9_950,
+                mispredicts: 10,
+            }],
+            &[],
+            alloc,
         );
 
         let (em_a, _, _) = must_ok_msg(emit_mfunc_ssa_a64_with_bpg2(

@@ -921,10 +921,7 @@ pub(crate) fn try_cached_status<'a>(
         return Ok(None);
     };
     let idx = RepoMonitor::index_for_sig(cached_index, root, index_sig, alloc)?;
-    let mut updates = LinearGuard::new(
-        with alloc = alloc { CapVec::with_capacity(base.pending_paths.len()) },
-        move |v| v.drop_with(alloc),
-    );
+    let mut updates = alloc = alloc { CapVec::with_capacity(base.pending_paths.len()) };
     for p in &base.pending_paths {
         let Some(entry) = idx.get(p) else {
             // Newly created untracked file or directory -> full scan.

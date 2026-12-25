@@ -662,9 +662,9 @@ mod tests {
         let mut plain = buffer();
         let mut best = buffer();
         let choice = { let alloc = global();
-            encode_strs(&strs, StrPolicy { only: Some(StrScheme::Plain), ..StrPolicy::RECORD }, &mut *plain, alloc)
+            encode_strs(&strs, StrPolicy { only: Some(StrScheme::Plain), ..StrPolicy::RECORD }, &mut plain, alloc)
                 .expect("the plain column is written");
-            encode_strs(&strs, StrPolicy::RECORD, &mut *best, alloc).expect("the chooser's column is written")
+            encode_strs(&strs, StrPolicy::RECORD, &mut best, alloc).expect("the chooser's column is written")
         };
         println!(
             "path corpus: {} strings, plain {} bytes, front {} ({}% of plain), best strs column {} ({})",

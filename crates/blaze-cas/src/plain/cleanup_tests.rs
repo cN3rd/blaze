@@ -166,13 +166,6 @@ struct World<'f> {
     dead: Option<u64>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for World<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.errors.drop_with(alloc);
-    }
-}
-
 impl<'f> World<'f> {
     fn new(seed: u64, plant: Plant, root: &'f Frame) -> World<'f> {
         World {
@@ -460,14 +453,6 @@ struct Outcome {
     disk: (u64, u64, u64),
 }
 
-impl<'a> DropWith<Alloc<'a>> for Outcome {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.problems.drop_with(alloc);
-        self.errors.drop_with(alloc);
-    }
-}
-
 impl Outcome {
     fn caught(&self) -> bool {
         !self.problems.is_empty() || !self.errors.is_empty()
@@ -543,7 +528,7 @@ fn history(seed: u64, plant: Plant, commands: u32, per_wave: u32, root: &Frame) 
             (0, 0, 0)
         }
     };
-    Outcome { problems, waits_on_cleanup: w.waits_on_cleanup, slices: w.slices, swept_under: w.swept_under, carried: w.carried, errors: replace_linear(&mut w.errors, cap::Vec::new()), dead_lease_left, dead_kept, short_root_left, disk }
+    Outcome { problems, waits_on_cleanup: w.waits_on_cleanup, slices: w.slices, swept_under: w.swept_under, carried: w.carried, errors: core::mem::replace(&mut w.errors, cap::Vec::new()), dead_lease_left, dead_kept, short_root_left, disk }
 }
 
 /// The invariant: concurrent commands folding cleanup slices without a lock keep every record reached by an unexpired root, never wait on cleanup, expire dead holders' leases, and keep segment bytes bounded.

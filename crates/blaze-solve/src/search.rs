@@ -219,22 +219,22 @@ pub(crate) fn finish_mix(mut h: u64) -> u64 {
 impl Drop for Inputs<'_> {
     fn drop(&mut self) {
         let alloc = *self.map.allocator();
-        replace_linear(&mut self.words, CompactVec::new()).drop_with(alloc);
-        replace_linear(&mut self.success, CompactVec::new()).drop_with(alloc);
-        replace_linear(&mut self.overflow, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.on_stack, CompactVec::new()).drop_with(alloc);
-        replace_linear(&mut self.nested_pool, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.reads_pool, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.rows, CompactVec::new()).drop_with(alloc);
-        replace_linear(&mut self.next, CompactVec::new()).drop_with(alloc);
-        replace_linear(&mut self.answer_epoch, CompactVec::new()).drop_with(alloc);
-        replace_linear(&mut self.prov, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.prov_depth, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.prov_ends, CompactVec::new()).drop_with(alloc);
-        replace_linear(&mut self.prov_next, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.seed_val, CompactVec::new()).drop_with(alloc);
-        replace_linear(&mut self.seed_scope, CompactVec::new()).drop_with(alloc);
-        replace_linear(&mut self.seeded, CapVec::new()).drop_with(alloc);
+        drop(core::mem::replace(&mut self.words, CompactVec::new()));
+        drop(core::mem::replace(&mut self.success, CompactVec::new()));
+        drop(core::mem::replace(&mut self.overflow, CapVec::new()));
+        drop(core::mem::replace(&mut self.on_stack, CompactVec::new()));
+        drop(core::mem::replace(&mut self.nested_pool, CapVec::new()));
+        drop(core::mem::replace(&mut self.reads_pool, CapVec::new()));
+        drop(core::mem::replace(&mut self.rows, CompactVec::new()));
+        drop(core::mem::replace(&mut self.next, CompactVec::new()));
+        drop(core::mem::replace(&mut self.answer_epoch, CompactVec::new()));
+        drop(core::mem::replace(&mut self.prov, CapVec::new()));
+        drop(core::mem::replace(&mut self.prov_depth, CapVec::new()));
+        drop(core::mem::replace(&mut self.prov_ends, CompactVec::new()));
+        drop(core::mem::replace(&mut self.prov_next, CapVec::new()));
+        drop(core::mem::replace(&mut self.seed_val, CompactVec::new()));
+        drop(core::mem::replace(&mut self.seed_scope, CompactVec::new()));
+        drop(core::mem::replace(&mut self.seeded, CapVec::new()));
     }
 }
 

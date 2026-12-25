@@ -149,7 +149,7 @@ enum State<'io, 'a> {
 /// Intentionally abandons a linear [`File`] handle without issuing [`FsRequest::Close`] ONLY under
 /// the [`CasPublishPlant::SkipCloseOnError`] DST planted-bug seam, so `DriverHandler::finish_task`
 /// proves it catches leaked handles (rules 43 & 53).
-#[blaze::consumes]
+
 #[inline]
 fn abandon_file_for_planted_bug(_file: File<'_, Unflushed>) {}
 

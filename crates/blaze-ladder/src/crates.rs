@@ -745,18 +745,18 @@ use blaze_own::cap::Vec;
             .map_err(|_| "open view")?;
 
         let sorted_cfg = |triple: &str| -> Result<_, &'static str> {
-            let mut v = guard(Vec::new(), alloc);
-            v.0.extend(view.cfg(triple).ok_or("target cfg")?);
-            v.0.sort_unstable();
-            dedup_sorted(&mut v.0);
+            let mut v = Vec::new();
+            v.extend(view.cfg(triple).ok_or("target cfg")?);
+            v.sort_unstable();
+            dedup_sorted(&mut v);
             Ok(v)
         };
 
         let mac_atoms = sorted_cfg("aarch64-apple-darwin")?;
         let linux_atoms = sorted_cfg("aarch64-unknown-linux-gnu")?;
-        let mac = |kind, written: &str| unit_key(CORE, &pack, kind, written, feats.iter().copied(), mac_atoms.0.iter().copied());
+        let mac = |kind, written: &str| unit_key(CORE, &pack, kind, written, feats.iter().copied(), mac_atoms.iter().copied());
         let mac_key = mac(UnitKind::Lib, "2024");
-        let linux_key = unit_key(CORE, &pack, UnitKind::Lib, "2024", feats.iter().copied(), linux_atoms.0.iter().copied());
+        let linux_key = unit_key(CORE, &pack, UnitKind::Lib, "2024", feats.iter().copied(), linux_atoms.iter().copied());
 
         // Deterministic for identical inputs.
         assert_eq!(mac_key, mac(UnitKind::Lib, "2024"));

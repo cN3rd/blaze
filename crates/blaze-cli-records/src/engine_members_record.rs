@@ -132,7 +132,7 @@ pub struct Member<'r> {
     pub state: MemberState<'r>,
     /// Each file its module tree reaches that it does not hold (for [`MemberState::Held`], its
     /// `NotHeld` claims in order; for [`MemberState::Refused`], its entire reached module tree).
-    pub not_held: Scratch<'r, Name>,
+    pub not_held: Scratch<Name>,
 }
 
 /// Whether a recorded member was read whole and kept a row, had a cut check scope, or was
@@ -163,7 +163,7 @@ pub struct CutScopeMember<'r> {
     pub missing: Name,
     pub missing_failed: bool,
     /// Each file it holds: its index in the items record and the outline it matched.
-    pub held: Covariant<'r, Vec<Held<'r>>>,
+    pub held: Vec<Held<'r>>,
 }
 
 /// One member as a request read it whole and kept its row.
@@ -176,9 +176,9 @@ pub struct HeldMember<'r> {
     pub row: Key,
     /// Its row's uncovered bodies: the count and the labels the row names.
     pub uncovered: u32,
-    pub named: Covariant<'r, Vec<&'r str>>,
+    pub named: Vec<&'r str>,
     /// Each file it holds: its index in the items record and the outline it matched.
-    pub held: Covariant<'r, Vec<Held<'r>>>,
+    pub held: Vec<Held<'r>>,
 }
 
 /// Why a member was recorded as [`MemberState::Refused`].
@@ -292,9 +292,9 @@ const _: () = assert!(core::mem::size_of::<DirEntry>() == 12);
 /// the header, member directory, sorted [`MemberOffset`] index, and contiguous member payloads.
 pub struct Writer<'w> {
     header: Header,
-    payloads: Scratch<'w, u8>,
-    dir: Scratch<'w, DirEntry>,
-    offsets: Scratch<'w, MemberOffset>,
+    payloads: Scratch<u8>,
+    dir: Scratch<DirEntry>,
+    offsets: Scratch<MemberOffset>,
     last: Option<u32>,
     alloc: Alloc<'w>,
 }
@@ -416,7 +416,7 @@ impl<'w> Writer<'w> {
     }
 
     /// The record's canonical deterministic bytes (rule 25).
-    pub fn finish(mut self) -> Scratch<'w, u8> {
+    pub fn finish(mut self) -> Scratch<u8> {
         canonicalize_offsets(&mut self.offsets);
 
         let dir_bytes = self.dir.len().saturating_mul(MEMBER_DIR_ENTRY);
@@ -613,14 +613,14 @@ fn decode_one_member<'r>(c: &mut Cursor<'r>, alloc: Alloc<'r>) -> Result<Member<
             let row = Key(c.id("a member's row key")?);
             let uncovered = c.read_u32("a member's uncovered count")?;
             let labels = c.count(4, "a member's named labels")?;
-            let mut named = Covariant::new(Vec::with_capacity(labels), alloc);
+            let mut named = Vec::with_capacity(labels);
             for _ in 0..labels {
                 let starts = c.pos();
                 let b = c.bytes("a label")?;
                 named.push(core::str::from_utf8(b).map_err(|_| MembersRefused::Utf8 { at: starts })?);
             }
             let held_n = c.count(HELD_LEAST, "a member's held files")?;
-            let mut held = Covariant::new(Vec::with_capacity(held_n), alloc);
+            let mut held = Vec::with_capacity(held_n);
             for _ in 0..held_n {
                 let file = c.read_u32("a held file's index")?;
                 let slot = c.name("a held file's outline")?;
@@ -639,7 +639,7 @@ fn decode_one_member<'r>(c: &mut Cursor<'r>, alloc: Alloc<'r>) -> Result<Member<
             let missing = c.name("a cut-scope member's missing dependency")?;
             let missing_failed = c.read_u8("a cut-scope member's missing-failed flag")? != 0;
             let held_n = c.count(HELD_LEAST, "a cut-scope member's held files")?;
-            let mut held = Covariant::new(Vec::with_capacity(held_n), alloc);
+            let mut held = Vec::with_capacity(held_n);
             for _ in 0..held_n {
                 let file = c.read_u32("a held file's index")?;
                 let slot = c.name("a held file's outline")?;
@@ -755,7 +755,7 @@ impl<'r> IndexedView<'r> {
 
     /// Binary searches the sorted [`MemberOffset`] header index in `O(log I + hits)` and returns
     /// every owning member offset matching `key` (a file outline or member unit [`Name`]).
-    pub fn lookup_offsets_by_key<'a>(&self, key: Name, alloc: Alloc<'a>) -> Result<Scratch<'a, MemberOffset>, MembersRefused> {
+    pub fn lookup_offsets_by_key<'a>(&self, key: Name, alloc: Alloc<'a>) -> Result<Scratch<MemberOffset>, MembersRefused> {
         let needle = encode_name_bytes(key);
         let index_bytes = self.index_bytes();
         let start = lower_bound_index(index_bytes, self.index_count, &needle);
@@ -811,7 +811,7 @@ impl<'r> IndexedView<'r> {
 
     /// Looks up ALL members owning or reaching `key` in `O(log I + hits)` and decodes ONLY those
     /// matching member slices (handles multi-holder files cleanly).
-    pub fn lookup_members_by_key(&self, key: Name, alloc: Alloc<'r>) -> Result<Scratch<'r, Member<'r>>, MembersRefused> {
+    pub fn lookup_members_by_key(&self, key: Name, alloc: Alloc<'r>) -> Result<Scratch<Member<'r>>, MembersRefused> {
         let offsets = self.lookup_offsets_by_key(key, alloc)?;
         let mut out = { Scratch::with_capacity(offsets.len(), alloc) };
         for entry in offsets.iter() {
@@ -822,7 +822,7 @@ impl<'r> IndexedView<'r> {
 
     /// Batch `O(k log I)` lookup for `k` edited file or unit keys: locates all owning members via
     /// binary search, deduplicates by `at`, and decodes ONLY those distinct affected members.
-    pub fn lookup_members_by_keys(&self, keys: &[Name], alloc: Alloc<'r>) -> Result<Scratch<'r, Member<'r>>, MembersRefused> {
+    pub fn lookup_members_by_keys(&self, keys: &[Name], alloc: Alloc<'r>) -> Result<Scratch<Member<'r>>, MembersRefused> {
         let mut spans = { Scratch::new(alloc) };
         let index_bytes = self.index_bytes();
         for &key in keys {
@@ -884,7 +884,7 @@ impl<'r> IndexedView<'r> {
 pub struct View<'r> {
     pub header: Header,
     /// Sorted by `at`, each once.
-    members: Covariant<'r, Vec<Member<'r>>>,
+    members: Vec<Member<'r>>,
     /// Verified sorted [`MemberOffset`] index bytes borrowed from the record.
     index_bytes: &'r [u8],
     index_start: usize,
@@ -901,7 +901,7 @@ impl<'r> View<'r> {
         let index_bytes = indexed.index_bytes();
 
         let mut members = {
-            Covariant::new(Vec::with_capacity(indexed.member_count), alloc)
+            Vec::with_capacity(indexed.member_count)
         };
         let mut expected = { Scratch::new(alloc) };
 
@@ -982,7 +982,7 @@ impl<'r> View<'r> {
     }
 
     /// Looks up ALL members owning or reaching `key` in `O(log I + hits * log M)`.
-    pub fn lookup_members_by_key<'a>(&self, key: Name, alloc: Alloc<'a>) -> Scratch<'a, &Member<'r>> {
+    pub fn lookup_members_by_key<'a>(&self, key: Name, alloc: Alloc<'a>) -> Scratch<&Member<'r>> {
         let needle = encode_name_bytes(key);
         let mut idx = lower_bound_index(self.index_bytes, self.index_count, &needle);
         let mut out = { Scratch::new(alloc) };
@@ -1002,7 +1002,7 @@ impl<'r> View<'r> {
     }
 
     /// Returns all sorted [`MemberOffset`] index entries matching `key` in `O(log I + hits)`.
-    pub fn lookup_offsets_by_key<'a>(&self, key: Name, alloc: Alloc<'a>) -> Scratch<'a, MemberOffset> {
+    pub fn lookup_offsets_by_key<'a>(&self, key: Name, alloc: Alloc<'a>) -> Scratch<MemberOffset> {
         let needle = encode_name_bytes(key);
         let mut idx = lower_bound_index(self.index_bytes, self.index_count, &needle);
         let mut out = { Scratch::new(alloc) };
@@ -1133,9 +1133,9 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let kind = blaze_drive::Kind::FileItems;
         let (held_slot, reached, other) = (name(kind, 10), name(kind, 11), name(kind, 12));
-        let mut named = Covariant::new(Vec::new(), alloc);
+        let mut named = Vec::new();
         named.push("a body a macro wrote");
-        let mut held = Covariant::new(Vec::new(), alloc);
+        let mut held = Vec::new();
         held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries: ContentId([4; 32]) });
         let mut not_held = { Scratch::new(alloc) };
         not_held.push(reached);
@@ -1183,7 +1183,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let kind = blaze_drive::Kind::FileItems;
         let (held_slot, reached, other) = (name(kind, 30), name(kind, 31), name(kind, 32));
-        let mut held = Covariant::new(Vec::new(), alloc);
+        let mut held = Vec::new();
         held.push(Held { file: 0, slot: held_slot, path: b"b/src/lib.rs", entries: ContentId([7; 32]) });
         let mut not_held = { Scratch::new(alloc) };
         not_held.push(reached);
@@ -1285,7 +1285,7 @@ mod tests {
         let kind = blaze_drive::Kind::FileItems;
         let (held_slot, reached, other) = (name(kind, 10), name(kind, 11), name(kind, 12));
         let entries = ContentId([4; 32]);
-        let mut held = Covariant::new(Vec::new(), alloc);
+        let mut held = Vec::new();
         held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries });
         let mut not_held = { Scratch::new(alloc) };
         not_held.push(reached);
@@ -1298,7 +1298,7 @@ mod tests {
                 names_out: ContentId([9; 32]),
                 row: Key(ContentId([8; 32])),
                 uncovered: 0,
-                named: Covariant::new(Vec::new(), alloc),
+                named: Vec::new(),
                 held,
             }),
             not_held,
@@ -1327,7 +1327,7 @@ mod tests {
         let kind = blaze_drive::Kind::FileItems;
         let (held_slot, other) = (name(kind, 40), name(kind, 41));
         let entries = ContentId([11; 32]);
-        let mut held = Covariant::new(Vec::new(), alloc);
+        let mut held = Vec::new();
         held.push(Held { file: 0, slot: held_slot, path: b"c/src/lib.rs", entries });
         let member = Member {
             at: 0,
@@ -1337,7 +1337,7 @@ mod tests {
                 names_out: ContentId([2; 32]),
                 row: Key(ContentId([3; 32])),
                 uncovered: 0,
-                named: Covariant::new(Vec::new(), alloc),
+                named: Vec::new(),
                 held,
             }),
             not_held: { Scratch::new(alloc) },
@@ -1375,8 +1375,8 @@ mod tests {
 
         let total_members: u32 = 256;
         let mut writer = Writer::new(&header(CONTENT_STABLE_SERIAL), alloc);
-        let mut unique_files: Scratch<'_, Name> = { Scratch::with_capacity(usize::try_from(total_members).unwrap_or(0), alloc) };
-        let mut unit_names: Scratch<'_, Name> = { Scratch::with_capacity(usize::try_from(total_members).unwrap_or(0), alloc) };
+        let mut unique_files: Scratch<Name> = { Scratch::with_capacity(usize::try_from(total_members).unwrap_or(0), alloc) };
+        let mut unit_names: Scratch<Name> = { Scratch::with_capacity(usize::try_from(total_members).unwrap_or(0), alloc) };
 
         for m in 0..total_members {
             let file_name = Name::new(file_kind, ContentId::of("test member file", &m.to_le_bytes()));
@@ -1384,7 +1384,7 @@ mod tests {
             unique_files.push(file_name);
             unit_names.push(unit_name);
 
-            let mut held = Covariant::new(Vec::new(), alloc);
+            let mut held = Vec::new();
             held.push(Held {
                 file: 0,
                 slot: file_name,
@@ -1414,7 +1414,7 @@ mod tests {
                     names_out: ContentId::of("test names out", &m.to_le_bytes()),
                     row: Key(ContentId::of("test row", &m.to_le_bytes())),
                     uncovered: 0,
-                    named: Covariant::new(Vec::new(), alloc),
+                    named: Vec::new(),
                     held,
                 }),
                 not_held,
@@ -1503,7 +1503,7 @@ mod tests {
         let scope_kind = blaze_drive::Kind::CrateScope;
         let mut writer = Writer::new(&header(1), alloc);
         for m in 0..2u32 {
-            let mut held = Covariant::new(Vec::new(), alloc);
+            let mut held = Vec::new();
             held.push(Held {
                 file: 0,
                 slot: name(file_kind, u8::try_from(10 + m).unwrap_or(0)),
@@ -1518,7 +1518,7 @@ mod tests {
                     names_out: ContentId([3; 32]),
                     row: Key(ContentId([4; 32])),
                     uncovered: 0,
-                    named: Covariant::new(Vec::new(), alloc),
+                    named: Vec::new(),
                     held,
                 }),
                 not_held: { Scratch::new(alloc) },

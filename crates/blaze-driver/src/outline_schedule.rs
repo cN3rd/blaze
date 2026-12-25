@@ -596,7 +596,7 @@ use blaze_own::{String, Vec, testing::heap};
                 .enumerate()
                 .min_by_key(|&(_, &(u, _, end))| (end, u))
             else { panic!("non-empty running") };
-            let (u, start, end) = running.remove_swap(min_pos);
+            let (u, start, end) = running.swap_remove(min_pos);
             now = end;
             ends[u] = end;
             let woken = sched.complete(u);
@@ -750,7 +750,7 @@ use blaze_own::{String, Vec, testing::heap};
                 }
                 // Pick an arbitrary shuffled completion from the in-flight set.
                 let pick = usize::try_from(next_u64() % u64::try_from(running.len()).unwrap_or(1)).unwrap_or(0);
-                let done_u = running.remove_swap(pick);
+                let done_u = running.swap_remove(pick);
                 step = step.saturating_add(1);
                 exec_count[done_u] = exec_count[done_u].saturating_add(1);
                 finish_step[done_u] = step;

@@ -84,7 +84,7 @@ impl App {
 /// What refused it and why, naming the entity, component, token or script.
 pub(super) fn call(world: &World, scripts: &mut u32, call: Call, alloc: blaze_own::Alloc<'static>, a: H) -> Result<Value, String> {
     let parse = |what: &str, s: blaze_own::cap::String| {
-        let s = blaze_own::LinearGuard::new(s, |text| blaze_own::DropWith::drop_with(text, alloc));
+        let s = s;
         blaze_json::read_in(s.as_str().as_bytes(), FLECS_JSON, a)
             .map_err(|e| format!("{what}: flecs wrote JSON this app cannot read: {e}"))
     };

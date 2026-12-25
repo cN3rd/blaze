@@ -18,8 +18,8 @@ enum Derive {
     Unaligned,
 }
 
-pub(crate) struct ZerocopyPlan<'a> {
-    adt: ParsedAdt<'a>,
+pub(crate) struct ZerocopyPlan {
+    adt: ParsedAdt,
     derive: Derive,
     patch: u32,
     packed_one: bool,
@@ -56,7 +56,7 @@ pub(crate) fn plan_zerocopy<'a>(
     stream: &TokenStream<'a>,
     macro_name: &str,
     version: Option<&str>,
-) -> Result<ZerocopyPlan<'a>, Declined> {
+) -> Result<ZerocopyPlan, Declined> {
     let derive = match macro_name {
         "FromBytes" => Derive::FromBytes,
         "IntoBytes" => Derive::IntoBytes,
@@ -136,7 +136,7 @@ pub(crate) fn plan_zerocopy<'a>(
     Ok(ZerocopyPlan { adt, derive, patch, packed_one, needs_padding_check, known_layout_repr_c })
 }
 
-pub(crate) fn emit_zerocopy(plan: &ZerocopyPlan<'_>) -> String {
+pub(crate) fn emit_zerocopy(plan: &ZerocopyPlan) -> String {
     let ZerocopyPlan { adt, derive, patch, packed_one, needs_padding_check, known_layout_repr_c } = plan;
     let name = &adt.name;
     let impl_generics = adt.impl_generics(None);

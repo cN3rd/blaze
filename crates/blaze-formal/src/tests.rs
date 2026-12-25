@@ -105,17 +105,17 @@ fn octagon_extreme_bounds_transfers_and_witnesses() {
     BrandedAlloc::scope(&counting, |alloc| {
         match Octagon::top(u16::MAX, alloc) {
             Ok(oct) => {
-                oct.drop_with(alloc);
+                drop(oct);
                 panic!("oversized dense DBM accepted");
             }
             Err(err) => assert_eq!(err, crate::FormalError::LimitExceeded { limit: 1 << 20 }),
         }
         let Ok(bottom) = Octagon::bottom(u16::MAX, alloc) else { panic!("sparse bottom") };
-        bottom.drop_with(alloc);
+        drop(bottom);
         let x = VarId(0);
         let y = VarId(1);
         let Ok(oct) = Octagon::top(2, alloc) else { panic!("top") };
-        let mut oct = LinearGuard::new(oct, |o| o.drop_with(alloc));
+        let mut oct = oct;
         assert_eq!(oct.entry(usize::MAX, 1), crate::Bound::PosInf);
         assert_eq!(oct.entails(OctConstraint::Upper { var: x, bound: i64::MAX - 1 }), Ok(false));
         assert_eq!(oct.entails(OctConstraint::Lower { var: x, bound: i64::MIN + 1 }), Ok(false));
@@ -130,7 +130,7 @@ fn octagon_extreme_bounds_transfers_and_witnesses() {
             panic!("expected representable point");
         };
         assert!(offset.holds_on(point.as_slice()));
-        point.drop_with(Erased::new(alloc.alloc()).handle());
+        drop(point);
 
         assert_eq!(oct.assign(OctAssign::Const { dst: x, value: i64::MIN }), Ok(()));
         let op = OctAssign::NegAddConst { dst: y, src: x, delta: i64::MIN };
@@ -161,7 +161,7 @@ fn octagon_wrapped_length_cannot_authorize_bounds_elision() {
             (i64::MIN, OctAssign::NegAddConst { dst: len, src: len, delta: 0 }),
         ] {
             let Ok(oct) = Octagon::top(2, alloc) else { panic!("top") };
-            let mut oct = LinearGuard::new(oct, |o| o.drop_with(alloc));
+            let mut oct = oct;
             assert_eq!(oct.assign(OctAssign::Const { dst: idx, value: 0 }), Ok(()));
             assert_eq!(oct.assign(OctAssign::Const { dst: len, value }), Ok(()));
             assert_eq!(oct.assign(op), Ok(()));
@@ -175,10 +175,10 @@ fn octagon_wrapped_length_cannot_authorize_bounds_elision() {
             assert_eq!(oct.prove_bounds_check(idx, 1, len), refused);
 
             let Ok(safe) = Octagon::abstract_points(2, &[&[0, 1]], alloc) else { panic!("safe") };
-            let safe = LinearGuard::new(safe, |o| o.drop_with(alloc));
+            let safe = safe;
             assert!(safe.prove_bounds_check(idx, 1, len).is_ok());
             let Ok(joined) = oct.join(&safe, alloc) else { panic!("join") };
-            let joined = LinearGuard::new(joined, |o| o.drop_with(alloc));
+            let joined = joined;
             assert_eq!(joined.prove_bounds_check(idx, 1, len), refused);
             assert_eq!(joined.leq(&safe), Ok(false));
             assert_ne!(joined.state_digest(), safe.state_digest());
@@ -187,11 +187,11 @@ fn octagon_wrapped_length_cannot_authorize_bounds_elision() {
         // A lower bound alone cannot exclude MAX + 1. A strict relational
         // upper bound is sufficient even if neither endpoint is constant.
         let Ok(oct) = Octagon::top(3, alloc) else { panic!("top") };
-        let mut oct = LinearGuard::new(oct, |o| o.drop_with(alloc));
+        let mut oct = oct;
         assert_eq!(oct.add_constraint(OctConstraint::Lower { var: idx, bound: 0 }), Ok(()));
         let op = OctAssign::AddConst { dst: len, src: idx, delta: 1 };
         let Ok(possible) = oct.clone_in(alloc) else { panic!("clone") };
-        let mut possible = LinearGuard::new(possible, |o| o.drop_with(alloc));
+        let mut possible = possible;
         assert_eq!(possible.assign(op), Ok(()));
         assert_eq!(possible.prove_bounds_check(idx, 1, len), Err(BoundsProofError::AssignmentMayWrap));
         assert_eq!(
@@ -210,7 +210,7 @@ fn octagon_negative_odd_closure_join_and_narrowing() {
     BrandedAlloc::scope(&counting, |alloc| {
         let x = VarId(0);
         let Ok(left) = Octagon::top(1, alloc) else { panic!("top") };
-        let mut left = LinearGuard::new(left, |o| o.drop_with(alloc));
+        let mut left = left;
         assert_eq!(
             left.add_constraint(OctConstraint::SumUpper { lhs: x, rhs: x, bound: -3 }),
             Ok(())
@@ -219,11 +219,11 @@ fn octagon_negative_odd_closure_join_and_narrowing() {
         left.close();
         assert_eq!(left.interval(x), Ok((None, Some(-2))));
         let Ok(right) = left.clone_in(alloc) else { panic!("clone") };
-        let mut right = LinearGuard::new(right, |o| o.drop_with(alloc));
+        let mut right = right;
         assert_eq!(right.add_constraint(OctConstraint::Upper { var: x, bound: -4 }), Ok(()));
         right.close();
         let Ok(narrowed) = left.narrow(&right, alloc) else { panic!("narrow") };
-        let narrowed = LinearGuard::new(narrowed, |o| o.drop_with(alloc));
+        let narrowed = narrowed;
         assert!(narrowed.contains_point(&[-2]));
 
         assert_eq!(
@@ -231,7 +231,7 @@ fn octagon_negative_odd_closure_join_and_narrowing() {
             Ok(())
         );
         let Ok(joined) = left.join(&right, alloc) else { panic!("join") };
-        let joined = LinearGuard::new(joined, |o| o.drop_with(alloc));
+        let joined = joined;
         assert_eq!(joined.leq(&right), Ok(true));
         left.close();
         assert!(left.is_bottom());
@@ -255,7 +255,7 @@ fn octagon_relational_bounds_check_elision_and_strengthening() {
         // Relational invariant `0 <= i` and `i + 4 <= n` (`n` completely unbounded — impossible
         // for interval analysis to prove!).
         let Ok(oct) = Octagon::top(2, alloc) else { panic!("top") };
-        let mut oct = LinearGuard::new(oct, |o| o.drop_with(alloc));
+        let mut oct = oct;
         assert_eq!(oct.add_constraint(OctConstraint::Lower { var: idx, bound: 0 }), Ok(()));
         assert_eq!(
             oct.add_constraint(OctConstraint::Diff { lhs: idx, rhs: len, bound: -4 }),
@@ -284,7 +284,7 @@ fn octagon_relational_bounds_check_elision_and_strengthening() {
         // Strengthening test: `0 <= idx <= 3` and `len >= 4` has no direct relational edge,
         // so ONLY tight strengthening deduces `idx - len <= -1` (proving `idx + 1 <= len`)!
         let Ok(strengthened) = Octagon::top(2, alloc) else { panic!("top") };
-        let mut strengthened = LinearGuard::new(strengthened, |o| o.drop_with(alloc));
+        let mut strengthened = strengthened;
         assert_eq!(
             strengthened.add_constraint(OctConstraint::Lower { var: idx, bound: 0 }),
             Ok(())
@@ -306,7 +306,7 @@ fn octagon_relational_bounds_check_elision_and_strengthening() {
 
         // Integer parity tightening: `v0 + v1 <= 1`, `v0 - v1 <= 0` => `2*v0 <= 1` => `v0 <= 0`!
         let Ok(parity) = Octagon::top(2, alloc) else { panic!("top") };
-        let mut parity = LinearGuard::new(parity, |o| o.drop_with(alloc));
+        let mut parity = parity;
         assert_eq!(
             parity.add_constraint(OctConstraint::SumUpper { lhs: idx, rhs: len, bound: 1 }),
             Ok(())
@@ -332,7 +332,7 @@ fn octagon_transfers_widening_thresholds_and_narrowing_loop() {
         // Using threshold widening `nabla_T` with threshold 0 preserves `i - n <= 0` (`i <= n`)
         // in finitely many iterations, and narrowing recovers `0 <= i <= n`!
         let Ok(inv) = Octagon::top(2, alloc) else { panic!("top") };
-        let mut inv = LinearGuard::new(inv, |o| o.drop_with(alloc));
+        let mut inv = inv;
         assert_eq!(inv.add_constraint(OctConstraint::EqConst { var: i, value: 0 }), Ok(()));
         assert_eq!(inv.add_constraint(OctConstraint::Lower { var: n, bound: 0 }), Ok(()));
         inv.close();
@@ -341,7 +341,7 @@ fn octagon_transfers_widening_thresholds_and_narrowing_loop() {
         let mut iter = 0u32;
         while iter < 16 {
             let Ok(body) = inv.clone_in(alloc) else { panic!("clone") };
-            let mut body = LinearGuard::new(body, |o| o.drop_with(alloc));
+            let mut body = body;
             // Guard: `i < n`, i.e., `i - n <= -1`.
             assert_eq!(
                 body.add_constraint(OctConstraint::Diff { lhs: i, rhs: n, bound: -1 }),
@@ -355,7 +355,7 @@ fn octagon_transfers_widening_thresholds_and_narrowing_loop() {
             assert_eq!(body.assign(OctAssign::AddConst { dst: i, src: i, delta: 1 }), Ok(()));
 
             let Ok(joined) = inv.join(&body, alloc) else { panic!("join") };
-            let joined = LinearGuard::new(joined, |o| o.drop_with(alloc));
+            let joined = joined;
             let Ok(stable) = joined.leq(&inv) else { panic!("leq") };
             if stable {
                 break;
@@ -363,8 +363,8 @@ fn octagon_transfers_widening_thresholds_and_narrowing_loop() {
             let Ok(widened) = inv.widen_thresholds(&joined, &thresholds, alloc) else {
                 panic!("widen");
             };
-            let old = replace_linear(&mut *inv, widened);
-            old.drop_with(alloc);
+            let old = core::mem::replace(&mut inv, widened);
+            drop(old);
             iter += 1;
         }
         assert!(iter < 16, "widening must converge in finitely many steps");
@@ -372,7 +372,7 @@ fn octagon_transfers_widening_thresholds_and_narrowing_loop() {
 
         // One narrowing step to recover any tightened constraints.
         let Ok(body_after) = inv.clone_in(alloc) else { panic!("clone") };
-        let mut body_after = LinearGuard::new(body_after, |o| o.drop_with(alloc));
+        let mut body_after = body_after;
         assert_eq!(
             body_after.add_constraint(OctConstraint::Diff { lhs: i, rhs: n, bound: -1 }),
             Ok(())
@@ -380,14 +380,14 @@ fn octagon_transfers_widening_thresholds_and_narrowing_loop() {
         body_after.close();
         assert_eq!(body_after.assign(OctAssign::AddConst { dst: i, src: i, delta: 1 }), Ok(()));
         let Ok(init_copy) = Octagon::top(2, alloc) else { panic!("top") };
-        let mut init_copy = LinearGuard::new(init_copy, |o| o.drop_with(alloc));
+        let mut init_copy = init_copy;
         assert_eq!(init_copy.add_constraint(OctConstraint::EqConst { var: i, value: 0 }), Ok(()));
         assert_eq!(init_copy.add_constraint(OctConstraint::Lower { var: n, bound: 0 }), Ok(()));
         init_copy.close();
         let Ok(next_f) = init_copy.join(&body_after, alloc) else { panic!("join") };
-        let next_f = LinearGuard::new(next_f, |o| o.drop_with(alloc));
+        let next_f = next_f;
         let Ok(narrowed) = inv.narrow(&next_f, alloc) else { panic!("narrow") };
-        let narrowed = LinearGuard::new(narrowed, |o| o.drop_with(alloc));
+        let narrowed = narrowed;
 
         // Final loop invariant entails `0 <= i` and `i <= n`!
         assert_eq!(narrowed.entails(OctConstraint::Lower { var: i, bound: 0 }), Ok(true));
@@ -395,7 +395,7 @@ fn octagon_transfers_widening_thresholds_and_narrowing_loop() {
 
         // Negation transfer `v0 = -v0 + 10`: from `v0 == 3` yields `v0 == 7`.
         let Ok(neg_oct) = Octagon::top(1, alloc) else { panic!("top") };
-        let mut neg_oct = LinearGuard::new(neg_oct, |o| o.drop_with(alloc));
+        let mut neg_oct = neg_oct;
         assert_eq!(neg_oct.assign(OctAssign::Const { dst: VarId(0), value: 3 }), Ok(()));
         assert_eq!(
             neg_oct.assign(OctAssign::NegAddConst { dst: VarId(0), src: VarId(0), delta: 10 }),
@@ -912,7 +912,7 @@ fn cegar_refines_spurious_trace_to_safety_and_finds_genuine_counterexample() {
                 assert_ne!(proof.digest(), crate::ProofDigest::ZERO);
             }
             CegarOutcome::Unsafe(cex) => {
-                cex.drop_with(handle);
+                drop(cex);
                 panic!("safe system falsely reported unsafe");
             }
         }
@@ -939,7 +939,7 @@ fn cegar_refines_spurious_trace_to_safety_and_finds_genuine_counterexample() {
         match u_outcome {
             CegarOutcome::Safe(_) => panic!("unsafe system falsely proved safe"),
             CegarOutcome::Unsafe(cex) => {
-                let cex = LinearGuard::new(cex, |witness| witness.drop_with(handle));
+                let cex = cex;
                 assert_eq!(cex.transition_trace.as_slice(), &[0, 0, 0]);
                 assert_eq!(cex.final_state.as_slice(), &[3]);
             }
@@ -962,7 +962,7 @@ fn cegar_refines_spurious_trace_to_safety_and_finds_genuine_counterexample() {
             match verify_cegar(&CegarSystem { config, ..unsafe_sys }, alloc) {
                 Err(err) => assert_eq!(err, expected),
                 Ok(result) => {
-                    result.drop_with(handle);
+                    drop(result);
                     panic!("CEGAR ignored exhausted budget");
                 }
             }
@@ -1002,7 +1002,7 @@ fn cegar_binds_transitions_and_validates_unreachable_operands() {
                     }
                 }
                 CegarOutcome::Unsafe(cex) => {
-                    cex.drop_with(handle);
+                    drop(cex);
                     panic!("unexpected counterexample");
                 }
             }
@@ -1030,7 +1030,7 @@ fn cegar_binds_transitions_and_validates_unreachable_operands() {
         match verify_cegar(&capped, alloc) {
             Err(err) => assert_eq!(err, crate::CegarError::StateLimitExceeded { limit: 2 }),
             Ok(result) => {
-                result.drop_with(handle);
+                drop(result);
                 panic!("spurious witness masked a truncated frontier");
             }
         }
@@ -1050,7 +1050,7 @@ fn cegar_binds_transitions_and_validates_unreachable_operands() {
                 crate::CegarError::Domain(crate::FormalError::VarOutOfRange { var: 1, count: 1 })
             ),
             Ok(result) => {
-                result.drop_with(handle);
+                drop(result);
                 panic!("invalid dead update escaped validation");
             }
         }
@@ -1070,7 +1070,7 @@ fn cegar_binds_transitions_and_validates_unreachable_operands() {
         match verify_cegar(&wide, alloc) {
             Err(err) => assert_eq!(err, crate::CegarError::Domain(crate::FormalError::SizeOverflow)),
             Ok(result) => {
-                result.drop_with(handle);
+                drop(result);
                 panic!("unrepresentable counterexample misclassified");
             }
         }
@@ -1519,17 +1519,11 @@ fn run_octagon_soundness_oracle(
         ];
         let mut concrete = p0;
 
-        let mut oct = LinearGuard::new(
-            Octagon::abstract_points(3, &[&p0[..], &p1[..]], alloc)
-                .map_err(octagon_error)?,
-            |o| o.drop_with(alloc),
-        );
+        let mut oct = Octagon::abstract_points(3, &[&p0[..], &p1[..]], alloc)
+            .map_err(octagon_error)?;
         // Also test unary-bound strengthening directly (so `SkipOctagonStrengthening` always trips!).
-        let mut unary = LinearGuard::new(
-            Octagon::top(2, alloc)
-                .map_err(octagon_error)?,
-            |o| o.drop_with(alloc),
-        );
+        let mut unary = Octagon::top(2, alloc)
+            .map_err(octagon_error)?;
         let a_hi = tape.int_in(0i64..=10, "a_hi");
         let b_lo = a_hi + tape.int_in(1i64..=10, "b_gap");
         unary
@@ -1588,11 +1582,8 @@ fn run_octagon_soundness_oracle(
 
         // Widened fixpoint soundness over a concrete bounded loop `v0 = 0; while v0 < lim { v0 += 1 }`.
         let lim = tape.int_in(1i64..=12, "loop_lim");
-        let mut loop_oct = LinearGuard::new(
-            Octagon::top(2, alloc)
-                .map_err(octagon_error)?,
-            |o| o.drop_with(alloc),
-        );
+        let mut loop_oct = Octagon::top(2, alloc)
+            .map_err(octagon_error)?;
         loop_oct
             .add_constraint(OctConstraint::EqConst { var: v0, value: 0 })
             .map_err(octagon_error)?;
@@ -1603,31 +1594,25 @@ fn run_octagon_soundness_oracle(
 
         let mut w_iter = 0u8;
         while w_iter < 12 {
-            let mut body = LinearGuard::new(
-                loop_oct
-                    .clone_in(alloc)
-                    .map_err(octagon_error)?,
-                |o| o.drop_with(alloc),
-            );
+            let mut body = loop_oct
+                .clone_in(alloc)
+                .map_err(octagon_error)?;
             body.add_constraint(OctConstraint::Diff { lhs: v0, rhs: v1, bound: -1 })
                 .map_err(octagon_error)?;
             body.close_planted(plant);
             body.assign(OctAssign::AddConst { dst: v0, src: v0, delta: 1 })
                 .map_err(octagon_error)?;
-            let joined = LinearGuard::new(
-                loop_oct
-                    .join(&body, alloc)
-                    .map_err(octagon_error)?,
-                |o| o.drop_with(alloc),
-            );
+            let joined = loop_oct
+                .join(&body, alloc)
+                .map_err(octagon_error)?;
             if joined.leq(&loop_oct).map_err(octagon_error)? {
                 break;
             }
             let widened = loop_oct
                 .widen_thresholds(&joined, &[0, 1], alloc)
                 .map_err(octagon_error)?;
-            let old = replace_linear(&mut *loop_oct, widened);
-            old.drop_with(alloc);
+            let old = core::mem::replace(&mut loop_oct, widened);
+            drop(old);
             w_iter += 1;
         }
         loop_oct.close_planted(plant);

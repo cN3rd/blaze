@@ -538,7 +538,7 @@ pub(crate) fn guest_dir_under_rel<'a>(
     cwd_override: &str,
     base: &str,
     alloc: Alloc<'a>,
-) -> Option<crate::guarded::Guarded<'a, blaze_own::cap::String>> {
+) -> Option<blaze_own::cap::String> {
     if !cwd_override.starts_with('/')
         || !base.starts_with('/')
         || cwd_override.contains('\0')
@@ -562,36 +562,36 @@ pub(crate) fn guest_dir_under_rel<'a>(
     if !saw_base {
         return None;
     }
-    let mut rel = crate::guarded::guard(blaze_own::cap::String::new(), alloc);
+    let mut rel = blaze_own::cap::String::new();
     for cwd_seg in cwd_parts {
         if cwd_seg == ".." {
             return None;
         }
-        if !rel.0.is_empty() {
-            rel.0.push('/');
+        if !rel.is_empty() {
+            rel.push('/');
         }
-        rel.0.push_str(cwd_seg);
+        rel.push_str(cwd_seg);
     }
-    if rel.0.is_empty() {
+    if rel.is_empty() {
         return None;
     }
     Some(rel)
 }
 
 /// Classification of a compiler probe's `current_dir` override against `mount` and `out_dir`.
-pub(crate) enum ProbeCwd<'a> {
+pub(crate) enum ProbeCwd {
     /// Equal to the script's `mount` or `out_dir` itself (both always exist).
     MountOrOutDir,
     /// Clean, traversal-free subdirectory strictly under `out_dir`, normalized to its
     /// `OUT_DIR`-relative key (e.g. `"out-c11"` or `"a/b"`), which the caller must verify
     /// exists as a directory (`Some(None)`) in the in-memory `OUT_DIR`.
-    OutSubdir(crate::guarded::Guarded<'a, blaze_own::cap::String>),
+    OutSubdir(blaze_own::cap::String),
     /// Disallowed path (outside `mount`/`out_dir`, relative, NUL-containing, or traversing `..`).
     Disallowed,
 }
 
 /// Classifies `cwd_override` for a compiler probe against `mount` and `out_dir`.
-pub(crate) fn classify_probe_cwd<'a>(cwd_override: &str, mount: &str, out_dir: &str, alloc: Alloc<'a>) -> ProbeCwd<'a> {
+pub(crate) fn classify_probe_cwd<'a>(cwd_override: &str, mount: &str, out_dir: &str, alloc: Alloc<'a>) -> ProbeCwd {
     if same_guest_dir(cwd_override, mount) {
         return ProbeCwd::MountOrOutDir;
     }
@@ -715,7 +715,7 @@ impl ScriptSandbox {
             let cwd = { classify_probe_cwd(cwd_override, mount.as_str(), out_dir, alloc) };
             let bad_reason = match cwd {
                 ProbeCwd::MountOrOutDir => None,
-                ProbeCwd::OutSubdir(rel) => match self.out.get(rel.0.as_str()) {
+                ProbeCwd::OutSubdir(rel) => match self.out.get(rel.as_str()) {
                     Some(None) => None,
                     Some(Some(_)) => Some("is a regular file under OUT_DIR, not a directory"),
                     None => Some("does not exist under OUT_DIR"),
@@ -927,7 +927,7 @@ impl ScriptSandbox {
         };
         self.apply_written(program, out_dir, answer.written.as_slice())?;
         let key = blaze_hex::Hex(&key.0);
-        let subject = |prefix: &str| format_scratch(alloc, format_args!("{prefix}{key}")).0.as_str().to_owned();
+        let subject = |prefix: &str| format_scratch(alloc, format_args!("{prefix}{key}")).as_str().to_owned();
         self.record(subject(SPAWN_ANSWER), Some(answer.digest(alloc)));
         if let Some(grant) = setting.executor_id(alloc) {
             // The package pin covers a fetched tree (a registry crate's, or a git package's
@@ -955,7 +955,7 @@ impl ScriptSandbox {
         }
         // Every edge is one immediate directory entry. A well-formed tree with N edges
         // needs N + 1 observations (one per file or directory, including the root).
-        let mut entries = guard(BTreeMap::new(), alloc);
+        let mut entries = BTreeMap::new();
         for (path, _) in tree {
             if path.contains('\0') || path.split('/').any(|part| matches!(part, "" | "." | "..")) {
                 return false;
@@ -964,16 +964,16 @@ impl ScriptSandbox {
             let mut folder = false;
             loop {
                 let (parent, child) = at.rsplit_once('/').unwrap_or(("", at));
-                if let Some(previous) = entries.0.get(&(parent, child)) {
+                if let Some(previous) = entries.get(&(parent, child)) {
                     if *previous != folder {
                         return false;
                     }
                     break;
                 }
-                if entries.0.len() == room - 2 {
+                if entries.len() == room - 2 {
                     return false;
                 }
-                entries.0.insert((parent, child), folder);
+                entries.insert((parent, child), folder);
                 if parent.is_empty() {
                     break;
                 }
@@ -981,14 +981,14 @@ impl ScriptSandbox {
                 folder = true;
             }
         }
-        let tagged = |tag: &str, path: &str| format_scratch(alloc, format_args!("{tag}{path}")).0.as_str().to_owned();
+        let tagged = |tag: &str, path: &str| format_scratch(alloc, format_args!("{tag}{path}")).as_str().to_owned();
         for (path, bytes) in tree {
             self.record(tagged("file:", path), Some(file_answer(bytes)));
         }
-        if entries.0.is_empty() {
+        if entries.is_empty() {
             self.record("dir:".to_owned(), Some(listing_answer(core::iter::empty())));
         }
-        let mut entries = entries.0.iter().peekable();
+        let mut entries = entries.iter().peekable();
         while let Some((&(parent, _), _)) = entries.peek().copied() {
             let children = core::iter::from_fn(|| {
                 let (&(_, child), &is_dir) = entries.next_if(|((dir, _), _)| *dir == parent)?;

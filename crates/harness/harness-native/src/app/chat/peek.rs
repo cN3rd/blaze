@@ -58,9 +58,9 @@ pub(super) fn text_in<'grant>(
     alloc: Alloc<'grant>,
     write: impl for<'a, 'b> FnOnce(&'a mut CardWriter<'b, 'grant>) -> &'a mut CardWriter<'b, 'grant>,
 ) -> Said {
-    let mut text = LinearGuard::new(Said::new(), move |s: Said| s.drop_with(alloc));
+    let mut text = Said::new();
     write(&mut CardWriter { text: &mut text, alloc });
-    LinearGuard::dismiss(text)
+    text
 }
 
 fn said(text: &str, alloc: Alloc<'_>) -> Said {
@@ -137,8 +137,8 @@ impl Live {
 impl Drop for Peek {
     fn drop(&mut self) {
         for (path, file) in core::mem::replace(&mut self.files, ABTreeMap::new_in(self.alloc)) {
-            path.drop_with(self.alloc);
-            file.drop_with(self.alloc);
+            drop(path);
+            drop(file);
         }
     }
 }
@@ -146,10 +146,10 @@ impl Drop for Peek {
 impl Drop for Live {
     fn drop(&mut self) {
         for (_, key) in core::mem::replace(&mut self.keys, ABTreeMap::new_in(self.alloc)) {
-            key.drop_with(self.alloc);
+            drop(key);
         }
         for (url, key) in core::mem::replace(&mut self.pages, ABTreeMap::new_in(self.alloc)) {
-            (url, key).drop_with(self.alloc);
+            drop((url, key));
         }
     }
 }
@@ -207,16 +207,12 @@ fn component_of(kind: GhKind) -> &'static str {
 /// `<vocabulary>::<group>::<name>`: a state or mark entity's path (`ui.inline::PR::merged`, `ui.inline::marks::failure`).
 fn vocab_path<'a>(group: &str, name: &str, alloc: Alloc<'a>) -> impl core::ops::Deref<Target = Said> + 'a {
     let path = text_in(alloc, |out| out.str(vocab::MODULE).str("::").str(group).str("::").str(name));
-    LinearGuard::new(path, move |s: Said| s.drop_with(alloc))
+    path
 }
 
 /// The live entities under `ui.inline.live`, by their key, this pass.
 fn live_entities<'w>(root: EntityView<'w>, alloc: Alloc<'static>) -> impl core::ops::Deref<Target = ABTreeMap<'static, Said, EntityView<'w>>> {
-    let mut have = LinearGuard::new(ABTreeMap::new_in(alloc), move |map: ABTreeMap<'static, Said, EntityView<'w>>| {
-        for (key, _) in map {
-            key.drop_with(alloc);
-        }
-    });
+    let mut have = ABTreeMap::new_in(alloc);
     root.each_child(|c| {
         if let Some(l) = c.try_cloned::<&InlineLive>() {
             *have.get_or_insert_with(l.key.as_str(), |k| (said(k, alloc), c)) = c;
@@ -314,8 +310,8 @@ impl App {
             let mut seen_refs = ABTreeSet::new_in(alloc);
             let mut seen_places = ABTreeSet::new_in(alloc);
             let mut seen_urls: ABTreeSet<'static, String> = ABTreeSet::new_in(alloc);
-            let mut urls = LinearGuard::new(CapVec::new(), move |v: CapVec<Said>| v.drop_with_alloc_elems(alloc));
-            let mut places = LinearGuard::new(CapVec::new(), move |v: CapVec<(String, String, EntityView<'_>)>| v.drop_with(alloc));
+            let mut urls = CapVec::new();
+            let mut places = CapVec::new();
             let mut live = self.peek_live.borrow_mut();
             let live_alloc = live.alloc;
             for (_, r) in rows {
@@ -335,14 +331,14 @@ impl App {
                             if seen_refs.insert(gh.clone()) {
                                 refs.push(gh.clone());
                             }
-                            live.keys.insert(gh, said(&key, live_alloc)).drop_with(live_alloc);
+                            drop(live.keys.insert(gh, said(&key, live_alloc)));
                         } else if let Some((url, key)) = page_ref(w, &tag.tag)
                             .filter(|(url, _)| urls.len() < PAGES_MAX && !seen_urls.contains(url.as_str()))
                         {
                             if let Some(old) = live.pages.get_mut(url.as_str()) {
-                                blaze_own::replace_linear(old, said(&key, live_alloc)).drop_with(live_alloc);
+                                drop(core::mem::replace(old, said(&key, live_alloc)));
                             } else {
-                                live.pages.insert(said(&url, live_alloc), said(&key, live_alloc)).drop_with(live_alloc);
+                                drop(live.pages.insert(said(&url, live_alloc), said(&key, live_alloc)));
                             }
                             with alloc = alloc { urls.push(said(&url, alloc)) }
                             seen_urls.insert(url);
@@ -361,7 +357,7 @@ impl App {
             p.refs = refs;
             // Each page once (the link keeps what it was told): its chip's favicon, its card ready for a hover.
             let asks = with alloc = alloc { CapVec::with_capacity(urls.len().min(PAGES_MAX)) };
-            let mut asks = LinearGuard::new(asks, move |v: CapVec<&str>| v.drop_with(alloc));
+            let mut asks = asks;
             with alloc = alloc { asks.extend_from_iter(urls.iter().map(Said::as_str)) }
             self.link.pages(&asks);
             drop(live);
@@ -468,7 +464,7 @@ impl App {
                 None => w.entity().child_of(root.id().0),
             };
             let l = InlineLive { key: key.as_str().into(), tip: tip.as_str().into(), picture: "".into() };
-            tip.drop_with(alloc);
+            drop(tip);
             if e.try_cloned::<&InlineLive>() != Some(l.clone()) {
                 e.set(l);
             }
@@ -541,9 +537,7 @@ impl App {
         let w = self.world.world_ref();
         let dark = self.chat_dark();
         let alloc = self.alloc;
-        let mut lines = LinearGuard::new(Lines::new(), move |lines: Lines| {
-            lines.drop_with_fn(alloc, |(_, _, line)| line.drop_with(alloc));
-        });
+        let mut lines = Lines::new();
         let mut page_view = None;
         with alloc = alloc {
             if let Some((r, _)) = gh_ref(w, tag, self.wire_alloc()) {
@@ -780,23 +774,8 @@ enum CheckRow {
 /// The list's rows: each its key, its prefab and its row.
 type CheckRows = CapVec<(Said, &'static str, CheckRow)>;
 
-fn drop_check_rows(#[blaze::consumes] rows: CheckRows, alloc: Alloc<'_>) {
-    rows.drop_with_fn(alloc, |(key, _, row)| (key, row).drop_with(alloc));
-}
-
-impl<'a> DropWith<Alloc<'a>> for CheckRow {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            Self::Check { name, step, time, tip, action } => {
-                name.drop_with(alloc);
-                step.drop_with(alloc);
-                time.drop_with(alloc);
-                tip.drop_with(alloc);
-                action.drop_with(alloc);
-            }
-            Self::Folded(words) | Self::Why(words) => words.drop_with(alloc),
-        }
-    }
+fn drop_check_rows( rows: CheckRows, alloc: Alloc<'_>) {
+    rows.drop_with_fn(alloc, |(key, _, row)| drop((key, row)));
 }
 
 /// A check's row's prefab: its mark by its state.
@@ -811,10 +790,10 @@ fn check_prefab(s: GhCheckState) -> &'static str {
 /// The list's rows for `c` at `now`: a row each check not passed (in [`checks::listed`]'s order, keyed by its place in
 /// the answer so a row keeps its node while its state moves), then the folded rest; or why there are none.
 fn check_rows(c: &GhChecks, now: i64) -> CheckRows using alloc: Alloc<'_> {
-    let mut rows = LinearGuard::new(CapVec::new(), move |rows| drop_check_rows(rows, alloc));
+    let mut rows = CapVec::new();
     if !c.error.is_empty() {
         rows.push((said("why", alloc), "hn.PeekMeta", CheckRow::Why(said(&c.error, alloc))));
-        return LinearGuard::dismiss(rows);
+        return rows;
     }
     for (j, k) in checks::listed(c.checks.as_slice(), alloc).iter() {
         let step = if k.state == GhCheckState::Running { k.step.as_str() } else { "" };
@@ -840,7 +819,7 @@ fn check_rows(c: &GhChecks, now: i64) -> CheckRows using alloc: Alloc<'_> {
     if let Some(words) = checks::folded(c.checks.as_slice(), c.total, alloc) {
         rows.push((said("rest", alloc), "hn.PeekChecksFolded", CheckRow::Folded(words)));
     }
-    LinearGuard::dismiss(rows)
+    rows
 }
 
 /// Fill one row of the checks' list.
@@ -913,27 +892,6 @@ enum Line {
 type Lines = CapVec<(&'static str, &'static str, Line)>;
 
 type Entries = CapVec<(Said, &'static str, Said)>;
-
-impl<'a> DropWith<Alloc<'a>> for Line {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            Self::Words(text) | Self::Markdown(text) | Self::Title(text) | Self::Image(text)
-            | Self::Art { name: text, .. } => text.drop_with(alloc),
-            Self::Code { text, file } => (text, file).drop_with(alloc),
-            Self::Site { glyph, name, .. } => (glyph, name).drop_with(alloc),
-            Self::Entries(entries) => entries.drop_with_fn(alloc, |(key, _, name)| (key, name).drop_with(alloc)),
-            Self::Favicon { picture, name } => (picture, name).drop_with(alloc),
-            Self::State { mark, checks, rows, .. } => {
-                if let Some((glyph, _)) = mark {
-                    glyph.drop_with(alloc);
-                }
-                checks.drop_with(alloc);
-                drop_check_rows(rows, alloc);
-            }
-            Self::Page(_) => {}
-        }
-    }
-}
 
 /// A card's header row: `icon` (a glyph, in `ink` or the look's, or a file kind's drawing in its own colours) and where
 /// the thing is.
@@ -1034,7 +992,7 @@ fn gh_lines(w: WorldRef<'_>, tag: &Tag, r: &GhRef, it: Option<&GhItem>, at: &Che
     if !body.is_empty() {
         out.push(("body", "hn.PeekMarkdown", Line::Markdown(body)));
     } else {
-        body.drop_with(alloc);
+        drop(body);
     }
 }
 
@@ -1122,15 +1080,6 @@ pub(super) enum Peeked {
     Folder { entries: Entries, more: usize },
 }
 
-impl<'a> DropWith<Alloc<'a>> for Peeked {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            Self::Text(text) | Self::Note(text) => text.drop_with(alloc),
-            Self::Folder { entries, .. } => entries.drop_with_fn(alloc, |(key, _, name)| (key, name).drop_with(alloc)),
-        }
-    }
-}
-
 /// `path: why` for a place that could not be read.
 fn unread(path: &str, why: &std::io::Error, alloc: Alloc<'_>) -> Peeked {
     Peeked::Note(text_in(alloc, |out| out.str(path).str(": ").put_display(why)))
@@ -1182,7 +1131,7 @@ pub(super) fn peek_place(target: &str, n: usize, entries: usize) -> Peeked using
     }
     let text = lossy(&buf);
     let shown = joined_lines(text.lines().skip(from - 1).take(n));
-    text.drop_with(alloc);
+    drop(text);
     Peeked::Text(shown)
 }
 
@@ -1195,9 +1144,7 @@ fn folder(path: &str, n: usize) -> Peeked using alloc: Alloc<'_> {
         Err(e) => return unread(path, &e, alloc),
     };
     // Each entry: a file (not a folder), its name.
-    let mut all = LinearGuard::new(CapVec::new(), move |v: CapVec<(bool, Said)>| {
-        v.drop_with_fn(alloc, |(_, name)| name.drop_with(alloc));
-    });
+    let mut all = CapVec::new();
     for e in read.filter_map(Result::ok) {
         let name = e.file_name();
         let name = name.to_string_lossy();

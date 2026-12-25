@@ -15,7 +15,7 @@ static INSTALLED: Lock<()> = Lock::new("unwind_reg::tests", ());
 
 /// Place a leaf with a plain frame. Keep its real, zero-terminated entry alive across runs
 /// so Linux can register and deregister the same bytes through libgcc.
-fn place_leaf(area: &mut Code, offset: usize) -> (crate::guarded::Guarded<'static, cap::Vec<u8>>, Span) {
+fn place_leaf(area: &mut Code, offset: usize) -> (cap::Vec<u8>, Span) {
     #[cfg(target_arch = "aarch64")]
     let bytes = [
         0xfd, 0x7b, 0xbf, 0xa9, 0xfd, 0x03, 0x00, 0x91, // stp x29, x30, [sp, #-16]!; mov x29, sp
@@ -31,10 +31,10 @@ fn place_leaf(area: &mut Code, offset: usize) -> (crate::guarded::Guarded<'stati
         record.is_x86_64 = cfg!(target_arch = "x86_64");
         record.code.extend_from_slice(&bytes);
         record.unwind_frame = Some(blaze_code::unwind::Frame::PLAIN);
-        let mut eh = crate::guarded::guard(cap::Vec::<u8>::with_capacity(256), alloc);
+        let mut eh = cap::Vec::<u8>::with_capacity(256);
         let eh_at = crate::wide(eh.as_slice().as_ptr().expose_provenance());
         let at = blaze_code::eh::Placed { entry_at: eh_at, code_at: code_lo, personality: None };
-        let made = super::eh_bytes(&record, at, &mut eh.get_mut().0, alloc).expect("leaf entry");
+        let made = super::eh_bytes(&record, at, &mut eh, alloc).expect("leaf entry");
         assert_eq!(crate::wide(eh.as_slice().as_ptr().expose_provenance()), eh_at);
         (eh, Span { code_lo, code_hi: code_lo + crate::wide(bytes.len()), eh_at, eh_len: made.eh_len, id: 0 })
     }
@@ -155,10 +155,10 @@ fn the_dynamic_sections_finder_exists() {
 fn the_finder_finds_a_pcs_row() {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut spans = crate::guarded::guard(cap::Vec::with_capacity(3), alloc);
-        insert(&mut spans.get_mut().0, span(0x2000, 0x2040)).expect("first");
-        insert(&mut spans.get_mut().0, span(0x1000, 0x1100)).expect("second, before the first");
-        insert(&mut spans.get_mut().0, span(0x3000, 0x3004)).expect("third");
+        let mut spans = cap::Vec::with_capacity(3);
+        insert(&mut spans, span(0x2000, 0x2040)).expect("first");
+        insert(&mut spans, span(0x1000, 0x1100)).expect("second, before the first");
+        insert(&mut spans, span(0x3000, 0x3004)).expect("third");
         assert_eq!(find(spans.as_slice(), 0x1000).map(|s| s.code_lo), Some(0x1000));
         assert_eq!(find(spans.as_slice(), 0x10ff).map(|s| s.code_lo), Some(0x1000));
         assert_eq!(find(spans.as_slice(), 0x1100), None, "a record's end is not in it");
@@ -168,13 +168,13 @@ fn the_finder_finds_a_pcs_row() {
         assert_eq!(find(spans.as_slice(), 0x3003).map(|s| s.code_lo), Some(0x3000));
         assert_eq!(find(spans.as_slice(), u64::MAX), None);
         // Planted: an overlap with either neighbour, and an empty span.
-        assert_eq!(insert(&mut spans.get_mut().0, span(0x10f0, 0x1200)), Err(RegError::Overlaps { code_lo: 0x10f0, other_lo: 0x1000 }));
-        assert_eq!(insert(&mut spans.get_mut().0, span(0x1f00, 0x2001)), Err(RegError::Overlaps { code_lo: 0x1f00, other_lo: 0x2000 }));
-        assert_eq!(insert(&mut spans.get_mut().0, span(0x5000, 0x5000)), Err(RegError::Empty { code_lo: 0x5000, code_hi: 0x5000 }));
-        assert_eq!(insert(&mut spans.get_mut().0, span(0x6000, 0x6010)), Err(RegError::Full { cap: 3 }));
-        assert_eq!(remove(&mut spans.get_mut().0, 0x2000).map(|s| s.code_hi), Ok(0x2040));
+        assert_eq!(insert(&mut spans, span(0x10f0, 0x1200)), Err(RegError::Overlaps { code_lo: 0x10f0, other_lo: 0x1000 }));
+        assert_eq!(insert(&mut spans, span(0x1f00, 0x2001)), Err(RegError::Overlaps { code_lo: 0x1f00, other_lo: 0x2000 }));
+        assert_eq!(insert(&mut spans, span(0x5000, 0x5000)), Err(RegError::Empty { code_lo: 0x5000, code_hi: 0x5000 }));
+        assert_eq!(insert(&mut spans, span(0x6000, 0x6010)), Err(RegError::Full { cap: 3 }));
+        assert_eq!(remove(&mut spans, 0x2000).map(|s| s.code_hi), Ok(0x2040));
         assert_eq!(find(spans.as_slice(), 0x2020), None);
-        assert_eq!(remove(&mut spans.get_mut().0, 0x2000), Err(RegError::NotRegistered { code_lo: 0x2000 }));
+        assert_eq!(remove(&mut spans, 0x2000), Err(RegError::NotRegistered { code_lo: 0x2000 }));
     }
 
     // The registry gives the same answers through its two sides, edit after edit.
@@ -314,12 +314,12 @@ mod placed {
             record.unwind.push(Row { start: 8, len: 4, landing: LANDING, action: Action::Cleanup });
             record.unwind.push(Row { start: 36, len: 4, landing: 0, action: Action::Continue });
 
-            let mut eh = crate::guarded::guard(Vec::<u8>::with_capacity(1024), alloc);
+            let mut eh = Vec::<u8>::with_capacity(1024);
             let eh_at = crate::wide(eh.as_slice().as_ptr().expose_provenance());
             let routine: unsafe extern "C" fn(c_int, c_int, u64, *mut c_void, *mut c_void) -> c_int = personality;
             // SAFETY: the typed binding coerces the routine to a thin C function pointer.
             let at = Placed { entry_at: eh_at, code_at: base, personality: Some(unsafe { crate::fn_address(routine) }) };
-            let made = eh_bytes(&record, at, &mut eh.get_mut().0, alloc).expect("the entry");
+            let made = eh_bytes(&record, at, &mut eh, alloc).expect("the entry");
             (eh, eh_at, made)
         };
         assert_eq!(crate::wide(eh.as_slice().as_ptr().expose_provenance()), eh_at, "the entry's bytes stayed where they were made for");

@@ -337,7 +337,7 @@ fn build_capability_policy<'id, A: Allocator>(
         }
     };
 
-    let mut policy = LinearGuard::new(initial, move |p: CapabilityPolicy<'id>| p.free(alloc));
+    let mut policy = initial;
 
     for &raw_list in cli.allow_read {
         for raw_item in raw_list.split(',') {
@@ -414,9 +414,9 @@ fn build_capability_policy<'id, A: Allocator>(
         }
     }
 
-    let built = LinearGuard::dismiss(policy);
+    let built = policy;
     if let Some(ceiling) = inherited_ceiling {
-        let built_guard = LinearGuard::new(built, move |p: CapabilityPolicy<'id>| p.free(alloc));
+        let built_guard = built;
         ceiling.attenuate(&built_guard, alloc).map_err(CapSandboxError::Cap)
     } else {
         Ok(built)
@@ -464,38 +464,30 @@ pub fn with_cap_bundle<'id, A: Allocator, T>(
     let policy = match inherited_manifest_bytes {
         Some(raw) => {
             let verified = decode_blzcap(raw, alloc).map_err(CapSandboxError::Manifest)?;
-            let ceiling = LinearGuard::new(verified.into_policy(), move |p: CapabilityPolicy<'id>| {
-                p.free(alloc);
-            });
+            let ceiling = verified.into_policy();
             build_capability_policy(run_kind, cli, Some(&ceiling), alloc)?
         }
         None => build_capability_policy(run_kind, cli, None, alloc)?,
     };
-    let policy_guard = LinearGuard::new(policy, move |p: CapabilityPolicy<'id>| p.free(alloc));
+    let policy_guard = policy;
 
-    let manifest_bytes = LinearGuard::new(
-        encode_blzcap(&policy_guard, alloc).map_err(CapSandboxError::Manifest)?,
-        move |v| v.free(alloc),
-    );
+    let manifest_bytes = encode_blzcap(&policy_guard, alloc).map_err(CapSandboxError::Manifest)?;
     let manifest_digest = blaze_blake3::hash(manifest_bytes.as_slice());
 
     let erased = Erased::new(alloc.alloc());
     let profile_alloc = erased.handle();
-    let mut seatbelt_sbpl = guard(Vec::new(), profile_alloc);
-    let mut landlock_plan_text = guard(Vec::new(), profile_alloc);
+    let mut seatbelt_sbpl = Vec::new();
+    let mut landlock_plan_text = Vec::new();
 
     if has_native_ffi {
-        let mut sbpl_sink = BytePut { buf: &mut seatbelt_sbpl.0, alloc: profile_alloc, failed: false };
+        let mut sbpl_sink = BytePut { buf: &mut seatbelt_sbpl, alloc: profile_alloc, failed: false };
         synthesize_macos_seatbelt(&policy_guard, &mut sbpl_sink);
         if sbpl_sink.failed {
             return Err(CapSandboxError::AllocFailure);
         }
 
-        let plan = LinearGuard::new(
-            synthesize_linux_landlock(&policy_guard, alloc).map_err(CapSandboxError::Cap)?,
-            move |p: LandlockPlan<'id>| p.free(alloc),
-        );
-        let mut ll_sink = BytePut { buf: &mut landlock_plan_text.0, alloc: profile_alloc, failed: false };
+        let plan = synthesize_linux_landlock(&policy_guard, alloc).map_err(CapSandboxError::Cap)?;
+        let mut ll_sink = BytePut { buf: &mut landlock_plan_text, alloc: profile_alloc, failed: false };
         write_landlock_plan(&plan, &mut ll_sink);
         if ll_sink.failed {
             return Err(CapSandboxError::AllocFailure);
@@ -506,8 +498,8 @@ pub fn with_cap_bundle<'id, A: Allocator, T>(
     consume(PreparedCapBundle {
         manifest_bytes: manifest_bytes.as_slice(),
         manifest_digest,
-        seatbelt_sbpl: seatbelt_sbpl.0.as_slice(),
-        landlock_plan_text: landlock_plan_text.0.as_slice(),
+        seatbelt_sbpl: seatbelt_sbpl.as_slice(),
+        landlock_plan_text: landlock_plan_text.as_slice(),
     })
 }
 
@@ -633,7 +625,7 @@ pub fn materialize_cap_launch_paths<'f>(
 /// Injects `BLAZE_CAP_MANIFEST` (and optional Tier-2 Seatbelt/Landlock paths) into child launch
 /// environment `vars`, stripping any ambient copies first so unverified env values cannot override.
 pub fn apply_cap_env<'e>(
-    vars: &mut blaze_run::guarded::GuardedVec<'_, (&'e str, &'e str)>,
+    vars: &mut blaze_run::guarded::GuardedVec<(&'e str, &'e str)>,
     paths: MaterializedCapPaths<'e>,
 ) {
     vars.retain(|(k, _)| {
@@ -670,7 +662,7 @@ mod tests {
             else {
                 panic!("remote policy build");
             };
-            let remote = LinearGuard::new(remote_raw, |p: CapabilityPolicy<'_>| p.free(ba));
+            let remote = remote_raw;
             assert!(!remote.allow_all);
             assert!(remote.allow_stdio);
             assert!(remote.evaluate_fs(FsAccess::Read, "/tmp/data.txt", CapPlant::None).is_err());
@@ -687,7 +679,7 @@ mod tests {
             ) else {
                 panic!("local policy build");
             };
-            let local = LinearGuard::new(local_raw, |p: CapabilityPolicy<'_>| p.free(ba));
+            let local = local_raw;
             assert!(local.evaluate_fs(FsAccess::ReadWrite, "/work/my-app/src/main.rs", CapPlant::None).is_ok());
             assert!(local.evaluate_fs(FsAccess::Read, "/work/my-app/.env", CapPlant::None).is_err());
             assert!(local.evaluate_fs(FsAccess::Read, "/Users/dev/.ssh/id_ed25519", CapPlant::None).is_err());
@@ -715,7 +707,7 @@ mod tests {
             else {
                 panic!("cli policy build");
             };
-            let policy = LinearGuard::new(policy_raw, |p: CapabilityPolicy<'_>| p.free(ba));
+            let policy = policy_raw;
 
             assert!(policy.evaluate_fs(FsAccess::Read, "/tmp/in/a.txt", CapPlant::None).is_ok());
             assert!(policy.evaluate_fs(FsAccess::Read, "/var/in/b.txt", CapPlant::None).is_ok());
@@ -742,7 +734,7 @@ mod tests {
             else {
                 panic!("allow-all policy");
             };
-            let all = LinearGuard::new(all_raw, |p: CapabilityPolicy<'_>| p.free(ba));
+            let all = all_raw;
             assert!(all.allow_all);
             assert!(all.evaluate_fs(FsAccess::ReadWrite, "/tmp/anything", CapPlant::None).is_ok());
             assert!(all.evaluate_net(NetKind::Connect, "example.com", 443, CapPlant::None).is_ok());
@@ -789,9 +781,7 @@ mod tests {
             let Ok(verified) = decode_blzcap(child_bundle.manifest_bytes, ba) else {
                 panic!("decode child blzcap");
             };
-            let child_pol = LinearGuard::new(verified.into_policy(), |p: CapabilityPolicy<'_>| {
-                p.free(ba);
-            });
+            let child_pol = verified.into_policy();
             assert!(!child_pol.allow_all);
             assert!(child_pol.evaluate_fs(FsAccess::Read, "/work/app/data.txt", CapPlant::None).is_ok());
             assert!(child_pol.evaluate_fs(FsAccess::Write, "/work/app/data.txt", CapPlant::None).is_err());

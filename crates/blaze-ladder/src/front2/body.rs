@@ -99,7 +99,7 @@ impl<'a> CrateBodyScopes<'a> {
             let bump = blaze_own::Bump::of(arena);
             let alloc = bump.alloc();
             {
-                let mut records = Covariant::new(CapVec::with_capacity(count.saturating_sub(1).min(4096)), alloc);
+                let mut records = CapVec::with_capacity(count.saturating_sub(1).min(4096));
                 for index in 1..count {
                     records.push((index, blaze_scope::scope_record::DepRecord::open(proof(index)?)));
                 }
@@ -300,7 +300,7 @@ struct ModuleValues<'n, 's, S> {
     /// The body's checker key: a member is found by it (locals.rs `library_item_or_member`).
     owner: ItemKey,
     text: &'n str,
-    blocks: Option<super::glob_uses::PatternBlocks<'static>>,
+    blocks: Option<super::glob_uses::PatternBlocks>,
 }
 
 impl<'n, S: NamesSource<'n>> ModuleValues<'n, '_, S> {
@@ -575,13 +575,13 @@ impl ExpandCx for NoHost {
 /// Keep first-request order for diagnostics and dependency reads. Only wide batches
 /// need a separate membership index, which is never iterated.
 struct BodyNeeds {
-    order: Covariant<'static, CapVec<LibKey>>,
+    order: CapVec<LibKey>,
     index: Covariant<'static, Set<LibKey>>,
 }
 
 impl BodyNeeds {
     fn new(alloc: Alloc<'static>) -> Self {
-        Self { order: Covariant::new(CapVec::new(), alloc), index: Covariant::new(Set::new(), alloc) }
+        Self { order: CapVec::new(), index: Covariant::new(Set::new(), alloc) }
     }
 
     fn clear(&mut self) {
@@ -590,7 +590,7 @@ impl BodyNeeds {
     }
 
     fn insert(&mut self, key: LibKey) -> bool {
-        let alloc = self.order.get().1;
+        let alloc = self.index.get().1;
         let added = if self.index.is_empty() {
             !self.order.contains(&key)
         } else {
@@ -743,7 +743,7 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
                         TypeMiss::of(names, self.text, *e, *r, tys.alloc())
                     };
                     if let Some(miss) = miss {
-                        self.misses.push_in(miss);
+                        self.misses.push(miss);
                         return tys.intern(blaze_typeck::PNode::Error).map_err(Refused::from);
                     }
                 }
@@ -1704,7 +1704,7 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
         }
         let abs = text.starts_with("::");
         let rest = text.strip_prefix("::").unwrap_or(text);
-        let mut segments = Covariant::new(CapVec::new(), self.mark_alloc);
+        let mut segments = CapVec::new();
         for word in rest.split("::").map(str::trim) {
             let ident = word.strip_prefix("r#").unwrap_or(word);
             if word != "$crate" && (ident.is_empty() || !ident.chars().all(|c| c == '_' || c.is_alphanumeric())) {
@@ -2010,8 +2010,8 @@ pub(super) fn trim_marks(
     tail.get(..keep).unwrap_or_default()
 }
 
-fn copy_scratch<'a, T: Copy>(src: &[T], alloc: Alloc<'a>) -> Covariant<'a, CapVec<T>> {
-    Covariant::new(<[_]>::to_vec(src), alloc)
+fn copy_scratch<'a, T: Copy>(src: &[T], alloc: Alloc<'a>) -> CapVec<T> {
+    <[_]>::to_vec(src)
 }
 
 /// Lowers `owner`'s body from rewritten item text `text` (produced by `inline for` unrolling),
@@ -2039,7 +2039,7 @@ pub(crate) fn lower_body_with_text<'n, S: NamesSource<'n>>(
     body.expanded_text = Some(text);
     if let Some((orig, args)) = param_subst {
         let store_alloc = store.work_alloc();
-        let kept_args = OwnedVec::from_slice_in(args, store_alloc);
+        let kept_args = <[_]>::to_vec(args);
         body.param_subst = Some((orig, kept_args));
         body.params.clear();
         if let Some(spec_head) = store.fns.get(&owner) {
@@ -2173,7 +2173,7 @@ fn complete_member<'n, S: NamesSource<'n>>(names: S, keys: &mut Keys, store: &mu
     }
     if let Some(own) = super::own_trait::of_member(names, keys, store, container).map_err(|e| BodyError::NoHead(e.0))? {
         if let Err(at) = body.traits.binary_search(&own) {
-            body.traits.insert_shift_in(at, own);
+            body.traits.insert(at, own);
             body.blocks.add(own, store.work_alloc());
         }
     }
@@ -2205,10 +2205,10 @@ struct Site<'n> {
     container: Option<ItemKey>,
     params: OwnedVec<'static, (Name, u32)>,
     /// The const generic parameters among `params` ([`Env::consts`]).
-    consts: Covariant<'static, CapVec<(u32, PTy)>>,
-    bounds: Covariant<'static, CapVec<ParamBound>>,
+    consts: CapVec<(u32, PTy)>,
+    bounds: CapVec<ParamBound>,
     self_: SelfTy,
-    self_assoc: Covariant<'static, CapVec<(Name, PTy)>>,
+    self_assoc: CapVec<(Name, PTy)>,
 }
 
 impl<'n> Site<'n> {
@@ -2217,7 +2217,7 @@ impl<'n> Site<'n> {
             at,
             regions_owner,
             container: head.container,
-            params: OwnedVec::from_slice_in(&head.params, alloc),
+            params: <[_]>::to_vec(&head.params),
             consts: { copy_scratch(&head.consts, alloc) },
             bounds: { copy_scratch(&head.bounds, alloc) },
             self_: head.self_,
@@ -2549,11 +2549,11 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
     note_body_record_field_names(&view, &store.maps).map_err(|why| BodyError::Record { item, owner, why })?;
     let mut last = item;
     let mut typeck = None;
-    let mut given_param_bounds: OwnedVec<'static, ContainerParamBound> = OwnedVec::new_in(alloc);
+    let mut given_param_bounds: OwnedVec<'static, ContainerParamBound> = Vec::new();
     let mut seen_needs = BodyNeeds::new(alloc);
     let mut head_needs = BodyNeeds::new(alloc);
     let mut region_needs = BodyNeeds::new(alloc);
-    let mut type_misses = OwnedVec::new_in(alloc);
+    let mut type_misses = Vec::new();
     for round in 0..MOST_PROGRESS_ROUNDS {
         head_needs.clear();
         region_needs.clear();
@@ -2564,10 +2564,10 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
         if let Some(c) = container {
             if let Some(cr) = store.container_regions.get(&c) {
                 if matches!(self_, SelfTy::Ty(..)) {
-                    if let Some(sr) = cr.self_regions.as_deref().map(CapVec::as_slice) {
+                    if let Some(sr) = cr.self_regions.as_deref() {
                         given_self = Some({ copy_scratch(sr, alloc) });
                     }
-                    if let Some(tr) = cr.trait_regions.as_deref().map(CapVec::as_slice) {
+                    if let Some(tr) = cr.trait_regions.as_deref() {
                         given_impl_trait = Some({ copy_scratch(tr, alloc) });
                     }
                 }
@@ -2583,8 +2583,8 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
                     );
                 } else {
                     for pb in &cr.param_bounds {
-                        let regs = OwnedVec::from_slice_in(&pb.regions, alloc);
-                        given_param_bounds.push_in(ContainerParamBound { param: pb.param, trait_: pb.trait_, regions: regs });
+                        let regs = <[_]>::to_vec(&pb.regions);
+                        given_param_bounds.push(ContainerParamBound { param: pb.param, trait_: pb.trait_, regions: regs });
                     }
                 }
             } else if let Some(filed) = store.regions.made(c) {
@@ -2790,10 +2790,10 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares<'n>, keys: &mu
     let Some((typeck, tys)) = typeck else { return Err(BodyError::Rounds { item, last }) };
     defaults_gate(names, krate, &typeck).map_err(|why| BodyError::Record { item, owner, why })?;
     let in_scope = names.traits_in_scope(module, alloc).map_err(|error| BodyError::Traits { item, error })?;
-    let mut traits = OwnedVec::with_capacity_in(in_scope.len(), alloc);
+    let mut traits = Vec::with_capacity(in_scope.len());
     for &k in in_scope.iter() {
         let _ = keys.item(k);
-        traits.push_in(checker_of(k));
+        traits.push(checker_of(k));
     }
     traits.sort_unstable();
     traits.dedup();
@@ -3101,11 +3101,11 @@ mod legacy_const_read_tests {
             let owner = HeadOwner { item, offset, len: 4, expansion: None };
             let ty = PNode::Uint(UintTy::Usize);
             let head = crate::must_some(Ask::of(module, ty, edition, "n!()"), "length")
-                .in_head_item(owner, None, None, Covariant::new(super::CapVec::new(), a()), a());
+                .in_head_item(owner, None, None, super::CapVec::new(), a());
             let body = crate::must_some(Ask::in_body(module, ty, edition, "n!()", crate::must_ok(keys.item(item), "fn"), 0, None), "length");
             for ask in [head, body] {
                 let key = checker_of(ask.need);
-                store.maps.anon_asked.borrow_mut().push_in(ask);
+                store.maps.anon_asked.borrow_mut().push(ask);
                 crate::must_ok(file_asked(&mut store, &mut keys), "file constant");
                 let result = super::lower_member(names, &prepared, &mut keys, &mut store, key);
                 if name == "late" {
@@ -3320,15 +3320,15 @@ mod closure_param_regions_tests {
         }
     }
 
-    fn region_rows<'a>(body: &TypeckBody, alloc: blaze_own::Alloc<'a>) -> Covariant<'a, CapVec<RegionRow>> {
-        let mut out = Covariant::new(CapVec::with_capacity(body.closure_param_regions.len()), alloc);
+    fn region_rows<'a>(body: &TypeckBody, alloc: blaze_own::Alloc<'a>) -> CapVec<RegionRow> {
+        let mut out = CapVec::with_capacity(body.closure_param_regions.len());
         for r in body.closure_param_regions.iter() {
             out.push((r.param, r.path, r.own, r.kind));
         }
         out
     }
 
-    fn lower_regions<'a>(source: &str, fn_name: &str, alloc: blaze_own::Alloc<'a>) -> Covariant<'a, CapVec<RegionRow>> {
+    fn lower_regions<'a>(source: &str, fn_name: &str, alloc: blaze_own::Alloc<'a>) -> CapVec<RegionRow> {
         let frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "frame");
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();
@@ -3359,7 +3359,7 @@ mod closure_param_regions_tests {
         region_rows(&body.typeck, alloc)
     }
 
-    fn lower_member_regions<'a>(source: &str, method_name: &str, alloc: blaze_own::Alloc<'a>) -> Covariant<'a, CapVec<RegionRow>> {
+    fn lower_member_regions<'a>(source: &str, method_name: &str, alloc: blaze_own::Alloc<'a>) -> CapVec<RegionRow> {
         let frame = crate::must_ok(Frame::new(blaze_mem::tag::Tag::Infer), "frame");
         let erased = blaze_own::Erased::new(&frame);
         let bump = erased.bump();

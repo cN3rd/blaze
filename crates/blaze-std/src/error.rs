@@ -65,9 +65,9 @@ pub trait Why: Copy {
 /// caller's place. The one sink for an error: no other form drops one (the module's doc).
 ///
 /// Under the checker this is the function that consumes a `#[blaze::must_handle]` value
-/// (`#[blaze::consumes]`): its parameter is not must-handle in its body.
+/// (``): its parameter is not must-handle in its body.
 #[track_caller]
-#[blaze::consumes]
+
 pub fn ignored<E, W: Why>(err: E, why: W) {
     let at = Location::caller();
     blaze_trace::info!(target: TARGET, why = why.id(), file = at.file(), line = at.line(), "an error was ignored");
@@ -76,16 +76,16 @@ pub fn ignored<E, W: Why>(err: E, why: W) {
 
 /// `absent_if` on a `Result`: the error variants a caller means as "no answer" turned into
 /// `None`, every other error kept.
-pub trait Absent<#[blaze::linear] T, #[blaze::linear] E> {
+pub trait Absent<T, E> {
     /// `Ok(v)` is `Ok(Some(v))`; an `Err(e)` that `absent` holds for is `Ok(None)`; any other
     /// `Err(e)` stays `Err(e)`. `absent` names variants (`|e| matches!(e, E::NotFound { .. })`):
     /// a predicate that holds for every error is `.ok()` again, which the lint finds.
-    fn absent_if(#[blaze::consumes] self, absent: impl FnOnce(&E) -> bool) -> Result<Option<T>, E>;
+    fn absent_if( self, absent: impl FnOnce(&E) -> bool) -> Result<Option<T>, E>;
 }
 
-impl<#[blaze::linear] T, #[blaze::linear] E> Absent<T, E> for Result<T, E> {
+impl<T, E> Absent<T, E> for Result<T, E> {
     #[inline]
-    fn absent_if(#[blaze::consumes] self, absent: impl FnOnce(&E) -> bool) -> Result<Option<T>, E> {
+    fn absent_if( self, absent: impl FnOnce(&E) -> bool) -> Result<Option<T>, E> {
         match self {
             Ok(value) => Ok(Some(value)),
             Err(e) if absent(&e) => Ok(None),

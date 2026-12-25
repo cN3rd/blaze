@@ -2592,7 +2592,7 @@ impl PushPaths {
     // pairs into the larger to bound total moves by O(pushes log pushes).
     fn merge(&mut self, mut other: Self, join: Join, alloc: Alloc<'_>) {
         if self.declarations.len() < other.declarations.len() {
-            swap_linear(self, &mut other);
+            core::mem::swap(self, &mut other);
         }
         // Compare before merging. Distinct receivers from alternatives on
         // just one side do not prove interleaving. Two distinct keys suffice.
@@ -2686,7 +2686,7 @@ impl PushWalk {
     }
 
     fn enter(&mut self) {
-        let before = replace_linear(&mut self.seen, PushPaths::new());
+        let before = core::mem::replace(&mut self.seen, PushPaths::new());
         self.outer.push((before, self.forks.len()));
     }
 
@@ -2716,7 +2716,7 @@ impl PushWalk {
                 None
             };
             if let Some((split, end)) = split {
-                let before = replace_linear(&mut self.seen, PushPaths::new());
+                let before = core::mem::replace(&mut self.seen, PushPaths::new());
                 self.forks.push(Fork { before, arms: PushPaths::new(), split, end });
             }
         }
@@ -2729,7 +2729,7 @@ impl PushWalk {
             let arrow = toks[i].kind == TokenKind::Eq
                 && toks.get(i + 1).is_some_and(|t| t.kind == TokenKind::Gt);
             if fork.split == Some(i) || (fork.split.is_none() && arrow) {
-                let arm = replace_linear(&mut self.seen, PushPaths::new());
+                let arm = core::mem::replace(&mut self.seen, PushPaths::new());
                 fork.arms.merge(arm, Join::Alternatives, alloc);
             }
         }
@@ -2757,7 +2757,7 @@ impl PushWalk {
                 self.seen.merge(fork.before, Join::Sequence, alloc);
             }
         }
-        let mut child = replace_linear(&mut self.seen, before);
+        let mut child = core::mem::replace(&mut self.seen, before);
         while let Some(group) = child.interleaved.pop_first() {
             let mut observed = 0u32;
             loop {

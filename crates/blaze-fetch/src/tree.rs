@@ -210,10 +210,7 @@ pub fn listing(entries: &mut [Entry]) -> Result<Vec<u8>, TreeRefused> {
     entries.sort_unstable_by(|a, b| a.path.as_bytes().cmp(b.path.as_bytes()));
     let erased = Erased::new(Global);
     let alloc = erased.handle();
-    let mut borrowed = LinearGuard::new(
-        { <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()) }.map_err(blaze_own::AllocFailure::from).map_err(TreeRefused::Alloc)?,
-        move |v: CapVec<TreeEntry<'_>>| v.drop_with(alloc),
-    );
+    let mut borrowed = { <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len()) }.map_err(blaze_own::AllocFailure::from).map_err(TreeRefused::Alloc)?;
     for entry in entries.iter() {
         borrowed.push(TreeEntry {
             path: &entry.path,
@@ -231,7 +228,7 @@ pub fn listing(entries: &mut [Entry]) -> Result<Vec<u8>, TreeRefused> {
 /// Entries in listing order. Paths borrow the input and the guard releases the rows in `alloc`.
 pub fn parse<'p, 'a>(
     bytes: &'p [u8], alloc: Alloc<'a>,
-) -> Result<LinearGuard<CapVec<TreeEntry<'p>>, impl FnOnce(CapVec<TreeEntry<'p>>) + use<'p, 'a>>, TreeRefused> {
+) -> Result<CapVec<TreeEntry<'p>>, TreeRefused> {
     // At most 97 non-path bytes per row (kind, hex, length, spaces and newline).
     if bytes.len() > tree::HEADER.len() + MAX_PATH_BYTES + 97 * MAX_ENTRIES {
         return Err(TreeRefused::Line { line: 0, why: "exceeds the tree listing limit" });
@@ -247,5 +244,5 @@ pub fn parse<'p, 'a>(
     let parsed = tree::parse_in(bytes, alloc)?;
     let entries = { blaze_own::cap::try_to_vec(parsed.as_slice()) }
         .map_err(TreeRefused::Alloc)?;
-    Ok(LinearGuard::new(entries, move |values| values.drop_with(alloc)))
+    Ok(entries)
 }

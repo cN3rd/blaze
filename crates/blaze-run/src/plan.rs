@@ -417,20 +417,21 @@ static NEXT_PLAN_ID: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU
 
 /// One request's tests. See the module's documentation.
 pub struct Plan<'a, 'r> {
+    alloc: Alloc<'a>,
     plan_id: u64,
     config: Config<'r>,
     /// The tests that passed the filter, in the order asked; `by_test` indexes them by id.
-    rows: GuardedVec<'a, Row<'r>>,
+    rows: GuardedVec<Row<'r>>,
     by_test: Map<TestId, usize, FixedState, Alloc<'a>>,
     /// Rows waiting to start, longest estimated duration first.
     /// Equal-priority ties (notably cold runs where every test has `priority == u64::MAX`) break by
     /// `asked` order so tests from the same suite stay grouped instead of scattering randomly by
     /// `TestId` hash across all suites at once.
-    queue: Guard<'a, Heap4<(Reverse<u64>, usize)>>,
+    queue: Heap4<(Reverse<u64>, usize)>,
     /// Outstanding Look effects. Queued rows are counted by the heap itself.
     looking: usize,
     /// Only Running rows have a deadline. Killing rows still occupy width until reaped.
-    deadlines: Guard<'a, BTreeSet<(Nanos, usize)>>,
+    deadlines: BTreeSet<(Nanos, usize)>,
     running: u32,
     run_seq: u64,
     filtered: u32,
@@ -447,13 +448,14 @@ impl<'a, 'r> Plan<'a, 'r> {
             return Err(PlanError::NoWidth);
         }
         Ok(Plan {
+            alloc,
             plan_id: NEXT_PLAN_ID.fetch_add(1, core::sync::atomic::Ordering::Relaxed),
             config,
             rows: GuardedVec::new_in(alloc),
             by_test: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
-            queue: guard(Heap4::new(), alloc),
+            queue: Heap4::new(),
             looking: 0,
-            deadlines: guard(BTreeSet::new(), alloc),
+            deadlines: BTreeSet::new(),
             running: 0,
             run_seq: 0,
             filtered: 0,
@@ -526,7 +528,7 @@ impl<'a, 'r> Plan<'a, 'r> {
             }
         }
         // Expand each changed ask once, keeping only the least one per affected test for Missed.
-        let alloc = self.rows.alloc();
+        let alloc = self.alloc;
         let mut candidates = Map::new(MapOpts { hasher: FixedState, alloc, capacity: None });
         #[cfg(test)]
         let looked_up = if self.plant == Plant::FirstMovedOnly { moved.len().min(1) } else { moved.len() };
@@ -656,7 +658,7 @@ impl<'a, 'r> Plan<'a, 'r> {
         let row = self.rows.get_mut(at).ok_or(PlanError::NotRunning { test })?;
         row.missed = missed;
         row.state = State::Queued;
-        { let alloc = self.queue.1; self.queue.0.push((Reverse(row.priority), at), alloc); }
+        self.queue.push((Reverse(row.priority), at), self.alloc);
         Ok(())
     }
 
@@ -670,7 +672,7 @@ impl<'a, 'r> Plan<'a, 'r> {
             return;
         }
         self.fail_fast_triggered = true;
-        while let Some((_, at)) = self.queue.0.pop() {
+        while let Some((_, at)) = self.queue.pop() {
             if let Some(row) = self.rows.get_mut(at).filter(|row| row.state == State::Queued) {
                 row.state = State::Done;
                 self.fail_fast_skipped = self.fail_fast_skipped.saturating_add(1);
@@ -684,7 +686,7 @@ impl<'a, 'r> Plan<'a, 'r> {
             return;
         }
         while self.running < self.config.width {
-            let Some((_, at)) = self.queue.0.pop() else { break };
+            let Some((_, at)) = self.queue.pop() else { break };
             let deadline = now.after(self.config.deadline);
             // Only enqueue inserts indices, after get_mut succeeds. Rows never shrink.
             let row = &mut self.rows[at];
@@ -692,7 +694,7 @@ impl<'a, 'r> Plan<'a, 'r> {
             self.run_seq += 1;
             row.sim_rejection = None;
             row.state = State::Running { started: now, deadline, run_seq: self.run_seq };
-            { let alloc = self.deadlines.1; self.deadlines.0.insert((deadline, at)); }
+            self.deadlines.insert((deadline, at));
             self.running += 1;
             emit(Effect::Start { test: row.test, deadline });
         }
@@ -834,7 +836,7 @@ impl<'a, 'r> Plan<'a, 'r> {
         let row = self.rows.get_mut(at).ok_or(PlanError::NotRunning { test })?;
         match row.state {
             State::Running { deadline, .. } => {
-                { let alloc = self.deadlines.1; self.deadlines.0.remove(&(deadline, at)); }
+                self.deadlines.remove(&(deadline, at));
             }
             State::Killing { .. } => {}
             State::Looking { .. } | State::Queued | State::Done => return Err(PlanError::NotRunning { test }),
@@ -851,12 +853,12 @@ impl<'a, 'r> Plan<'a, 'r> {
             return;
         }
         // A late tick can cover several start times. Emit in asked order across all of them.
-        let mut due = GuardedVec::new_in(self.deadlines.1);
-        while let Some(&(deadline, at)) = self.deadlines.0.first() {
+        let mut due = GuardedVec::new_in(self.alloc);
+        while let Some(&(deadline, at)) = self.deadlines.first() {
             if deadline > now {
                 break;
             }
-            { let alloc = self.deadlines.1; self.deadlines.0.remove(&(deadline, at)); }
+            self.deadlines.remove(&(deadline, at));
             due.push(at);
         }
         due.sort_unstable();
@@ -872,13 +874,13 @@ impl<'a, 'r> Plan<'a, 'r> {
 
     /// The earliest deadline of a run not yet killed: when the driver must call [`Plan::tick`].
     pub fn next_deadline(&self) -> Option<Nanos> {
-        self.deadlines.0.first().map(|&(deadline, _)| deadline)
+        self.deadlines.first().map(|&(deadline, _)| deadline)
     }
 
     /// Every test let through has its outcome. Polling touches only the three counts,
     /// regardless of how many rows have already finished.
     pub fn done(&self) -> bool {
-        self.decided && self.looking == 0 && self.running == 0 && self.queue.0.is_empty()
+        self.decided && self.looking == 0 && self.running == 0 && self.queue.is_empty()
     }
 
     /// How many asked tests the filter, `--skip` or `--ignored` left out (libtest's "filtered out").

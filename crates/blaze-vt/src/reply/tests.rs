@@ -15,7 +15,7 @@ use crate::style::{Flags, Rgb, Style};
 /// The bytes one encoder call appends.
 fn bytes(f: impl FnOnce(Out<'_, '_>) -> Result<(), AllocFailure>) -> StdVec<u8> {
     let alloc = testing::heap().alloc();
-    let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut out = Vec::<u8>::new();
     f(Out::new(&mut out, alloc)).expect("the test heap grants");
     out.as_slice().to_vec()
 }
@@ -553,7 +553,7 @@ fn osc_color_query_responses() {
         b"\x1b]4;2;rgb:1212/3434/5656\x1b\\",
     );
     let alloc = testing::heap().alloc();
-    let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut out = Vec::<u8>::new();
     for (key, color) in [
         (OscColor::Foreground, c(1, 2, 3)),
         (OscColor::Background, c(4, 5, 6)),
@@ -740,7 +740,7 @@ fn a_refused_reply_leaves_the_buffer_as_it_was() {
         let inline = Inline::<256>::new();
         let erased = Erased::new(&inline);
         let alloc = erased.handle();
-        let mut out = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut out = Vec::<u8>::new();
         let style = with(|s| {
             s.flags.bold = tape.coin("bold");
             s.fg = Color::Rgb(Rgb { r: 255, g: 255, b: 255 });

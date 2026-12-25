@@ -165,7 +165,6 @@ enum Item<'n> {
 }
 
 /// The load commands in file order, and the sections of their segments.
-#[blaze::linear]
 pub(crate) struct Commands<'n> {
     items: Vec<Item<'n>>,
     sections: Vec<Section<'n>>,
@@ -286,7 +285,7 @@ impl<'n> Commands<'n> {
         Commands { items: Vec::new(), sections: Vec::new() }
     }
 
-    #[blaze::consumes]
+    
     pub(crate) fn free(self) {
         let Self { items, sections } = self;
         drop(items);
@@ -464,7 +463,6 @@ impl<'n> Commands<'n> {
 /// one byte short of the need, in every build.
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 

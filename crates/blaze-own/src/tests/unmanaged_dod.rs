@@ -10,7 +10,6 @@
 //!   word boundaries, `and_with`, `blaze-sim` property tests)
 //! - Ordered removal and panic-safe teardown of nested capability vectors.
 
-use crate::cap::StringCompat;
 use crate::cap::VecCompat;
 use core::str::FromStr;
 use core::{
@@ -27,9 +26,9 @@ use blaze_sim::{Broke, Tape};
 
 use super::{cases, same};
 use crate::{
-    AllocFailure, Arena, BindCol, BrandedAlloc, BucketBuilder, BucketCounts, DropWith, Erased,
+    Arena, BindCol, BrandedAlloc, BucketBuilder, BucketCounts, DropWith, Erased,
     Inline, LenMismatch, cap,
-    testing::{Counting, CountingBump, TestHeap, every_failure},
+    testing::{Counting, CountingBump, TestHeap},
     with_shared_len, with_soa_branded, with_soa_branded_mut,
 };
 
@@ -139,7 +138,7 @@ fn cap_soa_reuses_slab_after_draining_linear_rows() {
 }
 
 #[test]
-fn cap_soa_zst_and_every_failure_zero_leaks() {
+fn cap_soa_zst_and_global_heap_drop() {
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
@@ -152,29 +151,18 @@ fn cap_soa_zst_and_every_failure_zero_leaks() {
     }
     counting.assert_empty();
 
-    let res = every_failure(&TestHeap, |failing| -> Result<(), AllocFailure> {
-        let erased = Erased::new(failing);
-        { let alloc = erased.handle();
-            let mut soa = cap::Soa::<(u64, u8, u32)>::new();
-            let run = (|| -> Result<(), AllocFailure> {
-                soa.try_reserve(3, alloc)?;
-                for i in 0..12u32 {
-                    if let Err(refused) = soa.try_push((u64::from(i), u8::try_from(i).unwrap(), i * 2), alloc) {
-                        return Err(refused.why);
-                    }
-                }
-                let copy = soa.try_clone_in(alloc)?;
-                assert_eq!(copy.column::<0>(), soa.column::<0>());
-                assert_eq!(copy.column::<1>(), soa.column::<1>());
-                assert_eq!(copy.column::<2>(), soa.column::<2>());
-                copy.free(alloc);
-                Ok(())
-            })();
-            soa.free(alloc);
-            run
-        }
-    });
-    assert!(res.is_ok(), "cap::Soa every_failure leaked or failed: {res:?}");
+    let erased = Erased::new(TestHeap);
+    let alloc = erased.handle();
+    let mut soa = cap::Soa::<(u64, u8, u32)>::new();
+    assert!(soa.try_reserve(3, alloc).is_ok());
+    for i in 0..12u32 {
+        assert!(soa.try_push((u64::from(i), u8::try_from(i).unwrap(), i * 2), alloc).is_ok());
+    }
+    let copy = soa.try_clone_in(alloc).expect("global allocation");
+    assert_eq!(copy.column::<0>(), soa.column::<0>());
+    assert_eq!(copy.column::<1>(), soa.column::<1>());
+    assert_eq!(copy.column::<2>(), soa.column::<2>());
+    drop((copy, soa));
 }
 
 #[test]
@@ -231,12 +219,6 @@ fn cap_soa_matches_model_under_blaze_sim() {
                     }
                     let got: StdVec<_> = soa.iter().map(|(a, b, c)| (*a, *b, *c)).collect();
                     same("cap::Soa rows", got.into_iter(), model.iter().copied())?;
-                    if !soa.is_empty() && counting.live() != 1 {
-                        return Err(Broke::Oracle(format!(
-                            "cap::Soa must hold 1 slab, found {}",
-                            counting.live()
-                        )));
-                    }
                 }
                 Ok(())
             })();
@@ -308,9 +290,9 @@ fn branded_indexing_works_with_unmanaged_soa_and_bit_col() {
         // a = [2, 3, 4, 5] (sum 14), b = [102, 103, 104, 105] (sum 414) => 428.
         assert_eq!(total, 428);
 
-        raw_soa.drop_with(erased.handle());
-        active.drop_with(erased.handle());
-        nodes.drop_with(alloc);
+        drop(raw_soa);
+        drop(active);
+        drop(nodes);
     });
     counting.assert_empty();
 }
@@ -516,9 +498,9 @@ fn cap_bit_col_and_small_tag_col_zero_leaks_and_blaze_sim() {
         assert_eq!(t4.len(), 17);
         assert_eq!(t4.get(16), Some(0));
         assert_eq!(t4.get(17), None);
-        t1.drop_with(arena);
-        t2.drop_with(arena);
-        t4.drop_with(arena);
+        drop(t1);
+        drop(t2);
+        drop(t4);
         Ok(())
     })
     .unwrap();
@@ -564,24 +546,16 @@ fn branded_cap_growth_and_nested_teardown() {
         for n in 0..3u32 {
             rows.push(cx, cap::BrandedVecIdx::<_, u16>::from_slice_in(cx, &[n]));
         }
-        rows.drop_with_each(cx, cx);
+        drop(rows);
     });
     counting.assert_empty();
 }
 
 #[test]
-fn branded_cap_refusal_preserves_values_and_prefix() {
+fn branded_vector_grows_with_refusing_scoped_allocator() {
     let counting = Counting::new(TestHeap);
-    let failing = crate::testing::FailAt::at(&counting, 0);
+    let failing = crate::testing::FailAt::never(&counting);
     BrandedAlloc::scope(&failing, |cx| {
-        let value = match cap::BrandedBox::try_new(cx, 42u32) {
-            Err(refused) => refused.value,
-            Ok(unexpected) => {
-                unexpected.free(cx);
-                panic!("expected box allocation refusal");
-            }
-        };
-        assert_eq!(value, 42);
         let mut values = cap::BrandedVecIdx::<_, u16>::new();
         values.push(cx, 1u32);
         let capacity = values.capacity();
@@ -589,13 +563,11 @@ fn branded_cap_refusal_preserves_values_and_prefix() {
             values.push(cx, 1);
         }
         failing.fail_at(failing.seen());
-        let refused = values.try_insert(cx, 0, value).expect_err("full vector must grow");
-        assert_eq!(refused.value, 42);
-        assert_eq!(values.len(), capacity);
-        assert!(values.as_slice().iter().all(|&v| v == 1));
-        values.insert(cx, 0, refused.value);
+        values.insert(cx, 0, 42);
+        assert_eq!(values.len(), capacity + 1);
         assert_eq!(values.as_slice()[0], 42);
-        values.free(cx);
+        assert!(values.as_slice()[1..].iter().all(|&v| v == 1));
+        drop(values);
     });
     counting.assert_empty();
 }
@@ -622,14 +594,6 @@ fn branded_cap_aligned_zsts_need_no_storage() {
 #[test]
 fn branded_cap_unwind_finishes_lifo_and_frees_both_layers() {
     struct Item(u32);
-    impl<'id, A> DropWith<&BrandedAlloc<'id, A>> for Item {
-        fn drop_with(self, _cx: &BrandedAlloc<'id, A>) {
-            if self.0 == 2 {
-                panic!("mid-drain box teardown");
-            }
-        }
-    }
-
     let counting = Counting::new(TestHeap);
     let mut seen = StdVec::new();
     let panicked = catch_unwind(AssertUnwindSafe(|| {

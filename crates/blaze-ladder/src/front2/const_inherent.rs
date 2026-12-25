@@ -118,7 +118,7 @@ pub struct Table {
 impl Table {
     /// No leaf asked yet; the entries in `alloc` (the store's, `Maps::new_in`).
     pub fn new_in(alloc: Alloc<'static>) -> Table {
-        Table { entries: OwnedVec::new_in(alloc), refusals: None }
+        Table { entries: Vec::new(), refusals: None }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -178,7 +178,7 @@ impl Table {
         if self.entries.len() == MOST_LEAVES {
             return false;
         }
-        self.entries.push_in(entry);
+        self.entries.push(entry);
         true
     }
 
@@ -405,7 +405,7 @@ pub fn substitute_mapped<'a, H: Heads + ?Sized>(
     impl_trait: Option<LibKey>,
     text: &str,
     alloc: Alloc<'a>,
-    mut edits: Option<&mut crate::guarded::Covariant<'static, blaze_own::cap::Vec<super::anon::TextEdit>>>,
+    mut edits: Option<&mut blaze_own::cap::Vec<super::anon::TextEdit>>,
 ) -> Result<Option<String<Alloc<'a>>>, Stop> {
     let Some(table) = heads.inherent_leaves() else { return Ok(None) };
     const EMPTY: Option<Candidate<'static>> = None;
@@ -797,7 +797,7 @@ fn file<'n, S: NamesSource<'n>>(
             // Kept typed, in the allocator of the store's type table (the store's own).
             let alloc = r.store.work_alloc();
             let mut t = r.store.maps.inherents.borrow_mut();
-            t.refusals.get_or_insert_with(|| OwnedVec::new_in(alloc)).push_in((need, e));
+            t.refusals.get_or_insert_with(|| Vec::new()).push((need, e));
             State::Refused
         }
     };

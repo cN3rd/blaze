@@ -1077,10 +1077,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
                     let e_at = pat + 3 + t_argc;
                     let e_blk = at(&blk_map, to_idx(at(view.extra, e_at)));
                     let e_argc = to_idx(at(view.extra, e_at + 1));
-                    let mut e_args = blaze_own::LinearGuard::new(
-                        {  blaze_own::cap::Vec::with_capacity(e_argc) },
-                        move |v: blaze_own::cap::Vec<_>| {  drop(v) },
-                    );
+                    let mut e_args = {  blaze_own::cap::Vec::with_capacity(e_argc) };
                     for k in 0..e_argc {
                         {  e_args.push(EmitVal::resolve(&val_map, at(view.extra, e_at + 2 + k))) };
                     }
@@ -1091,10 +1088,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
                     let cond_emit = EmitVal::resolve(&val_map, at(view.extra, pat));
                     let t_blk = at(&blk_map, to_idx(at(view.extra, pat + 1)));
                     let t_argc = to_idx(at(view.extra, pat + 2));
-                    let mut t_args = blaze_own::LinearGuard::new(
-                        {  blaze_own::cap::Vec::with_capacity(t_argc) },
-                        move |v: blaze_own::cap::Vec<_>| {  drop(v) },
-                    );
+                    let mut t_args = {  blaze_own::cap::Vec::with_capacity(t_argc) };
                     for k in 0..t_argc {
                         {  t_args.push(EmitVal::resolve(&val_map, at(view.extra, pat + 3 + k))) };
                     }
@@ -1134,10 +1128,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
             func.block_starts.push(to_u32(func.ops.len()));
             func.block_kinds.push(BlockKind::Normal.to_byte());
             let mut pro_map = crate::guard_vec({  val_map.clone() }, wave_alloc);
-            let mut pro_aliases = blaze_own::LinearGuard::new(
-                { blaze_own::cap::Vec::new() },
-                move |v: blaze_own::cap::Vec<(u32, u32)>| {  drop(v) },
-            );
+            let mut pro_aliases = { blaze_own::cap::Vec::new() };
             let mut pro_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
             for pos in 0..plan.pre_args.len() {
                 let pa = at(plan.pre_args, pos);
@@ -1158,10 +1149,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
                 &mut func, Op::Add, Flags::NONE, plan.iv_ty, iv_init_emit, EmitVal::New(k1), &mut fixups,
             );
             let has_two = push_icmp_emit(&mut func, IntCond::Ult, EmitVal::New(iv_1), bound_emit, &mut fixups);
-            let mut pro_out = blaze_own::LinearGuard::new(
-                {  blaze_own::cap::Vec::with_capacity(stage_count) },
-                move |v: blaze_own::cap::Vec<_>| {  drop(v) },
-            );
+            let mut pro_out = {  blaze_own::cap::Vec::with_capacity(stage_count) };
             for &pa in plan.pre_args {
                 {  pro_out.push(EmitVal::resolve(&val_map, pa)) };
             }
@@ -1174,18 +1162,12 @@ fn pipeline_one_loop<A: Allocator + Copy>(
             //    Stops while `i + 1` is still in bounds so `ptr[n]` is NEVER loaded!
             func.block_starts.push(to_u32(func.ops.len()));
             func.block_kinds.push(BlockKind::Normal.to_byte());
-            let mut k_params = blaze_own::LinearGuard::new(
-                {  blaze_own::cap::Vec::with_capacity(plan.pre_args.len()) },
-                move |v: blaze_own::cap::Vec<_>| {  drop(v) },
-            );
+            let mut k_params = {  blaze_own::cap::Vec::with_capacity(plan.pre_args.len()) };
             for pos in 0..plan.pre_args.len() {
                 let p_ty = Ty(at(view.tys, h_params.start + pos));
                 {  k_params.push(push_raw_inst(&mut func, Op::Param, Flags::NONE, p_ty, 0)) };
             }
-            let mut k_loaded = blaze_own::LinearGuard::new(
-                {  blaze_own::cap::Vec::with_capacity(plan.stage0_loads.len()) },
-                move |v: blaze_own::cap::Vec<_>| {  drop(v) },
-            );
+            let mut k_loaded = {  blaze_own::cap::Vec::with_capacity(plan.stage0_loads.len()) };
             for &ld in plan.stage0_loads.iter() {
                 let l_ty = Ty(at(view.tys, to_idx(ld)));
                 {  k_loaded.push(push_raw_inst(&mut func, Op::Param, Flags::NONE, l_ty, 0)) };
@@ -1224,10 +1206,7 @@ fn pipeline_one_loop<A: Allocator + Copy>(
 
             let i_next2 = push_bin(&mut func, Op::Add, Flags::NONE, plan.iv_ty, i_next, k1);
             let keep_kernel = push_icmp_emit(&mut func, IntCond::Ult, EmitVal::New(i_next2), bound_emit, &mut fixups);
-            let mut k_out = blaze_own::LinearGuard::new(
-                {  blaze_own::cap::Vec::with_capacity(stage_count) },
-                move |v: blaze_own::cap::Vec<_>| {  drop(v) },
-            );
+            let mut k_out = {  blaze_own::cap::Vec::with_capacity(stage_count) };
             for pos in 0..plan.pre_args.len() {
                 if pos == plan.iv_pos {
                     {  k_out.push(EmitVal::New(i_next)) };
@@ -1244,18 +1223,12 @@ fn pipeline_one_loop<A: Allocator + Copy>(
             //    already-loaded value(s) — zero extra loads!
             func.block_starts.push(to_u32(func.ops.len()));
             func.block_kinds.push(BlockKind::Normal.to_byte());
-            let mut e_params = blaze_own::LinearGuard::new(
-                {  blaze_own::cap::Vec::with_capacity(plan.pre_args.len()) },
-                move |v: blaze_own::cap::Vec<_>| {  drop(v) },
-            );
+            let mut e_params = {  blaze_own::cap::Vec::with_capacity(plan.pre_args.len()) };
             for pos in 0..plan.pre_args.len() {
                 let p_ty = Ty(at(view.tys, h_params.start + pos));
                 {  e_params.push(push_raw_inst(&mut func, Op::Param, Flags::NONE, p_ty, 0)) };
             }
-            let mut e_loaded = blaze_own::LinearGuard::new(
-                {  blaze_own::cap::Vec::with_capacity(plan.stage0_loads.len()) },
-                move |v: blaze_own::cap::Vec<_>| {  drop(v) },
-            );
+            let mut e_loaded = {  blaze_own::cap::Vec::with_capacity(plan.stage0_loads.len()) };
             for &ld in plan.stage0_loads.iter() {
                 let l_ty = Ty(at(view.tys, to_idx(ld)));
                 {  e_loaded.push(push_raw_inst(&mut func, Op::Param, Flags::NONE, l_ty, 0)) };

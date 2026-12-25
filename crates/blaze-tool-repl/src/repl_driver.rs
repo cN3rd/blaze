@@ -5,7 +5,6 @@
 //!   an isolated `.blaze/{repl,mcp}-sessions/<id>` directory under `fs.root()`.
 //! - Executes incremental JIT turns via the sibling core `blaze` binary (`blaze run --quiet <dir>`).
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_api::DiagnosticSeverity;
 use blaze_mcp::parse_blaze_diagnostics;
@@ -43,7 +42,6 @@ impl bstd::error::Why for Ignore {
     }
 }
 
-#[blaze::linear]
 struct CommittedCell {
     turn: u64,
     bound_var: Option<String>,
@@ -51,21 +49,12 @@ struct CommittedCell {
     pure_binding: bool,
 }
 
-impl<'a> DropWith<Alloc<'a>> for CommittedCell {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.bound_var.drop_with(alloc);
-        self.used_vars.drop_with_alloc_elems(alloc);
-    }
-}
-
-struct WrittenCell<'a> {
-    path: Guarded<'a, String>,
+struct WrittenCell {
+    path: String,
     turn: u64,
 }
 
-#[blaze::linear]
-pub struct ReplDriver<'id, 'a> {
+pub struct ReplDriver<'id> {
     session: ReplSession,
     pipeline_env: PipelineEnv,
     workspace_catalog: Option<WorkspaceCatalog>,
@@ -73,22 +62,12 @@ pub struct ReplDriver<'id, 'a> {
     committed_cells: Vec<CommittedCell>,
     // Keep branded evaluation and teardown in the same allocator scope.
     _brand: core::marker::PhantomData<fn(&'id ()) -> &'id ()>,
-    session_rel: Guarded<'a, String>,
+    session_rel: String,
     dir_initialized: bool,
 }
 
-impl<'id, 'a> DropWith<Alloc<'a>> for ReplDriver<'id, 'a> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.session.drop_with(alloc);
-        self.pipeline_env.drop_with(alloc);
-        self.workspace_catalog.drop_with(alloc);
-        self.committed_cells.drop_with_alloc_elems(alloc);
-    }
-}
-
-impl<'id, 'a> ReplDriver<'id, 'a> {
-    pub fn new(session_rel: Guarded<'a, String>, _raw_alloc: Alloc<'a>) -> Self {
+impl<'id, 'a> ReplDriver<'id> {
+    pub fn new(session_rel: String, _raw_alloc: Alloc<'a>) -> Self {
         Self {
             session: ReplSession::new(ReplEdition::Rust2024),
             pipeline_env: PipelineEnv::new(),
@@ -101,9 +80,9 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'a>>) {
-        self.drop_with(*alloc.alloc());
+        drop(self);
     }
 
     pub fn edition(&self) -> ReplEdition {
@@ -139,7 +118,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         catalog: WorkspaceCatalog,
         alloc: Alloc<'a>,
     ) {
-        if let Some(old) = replace_linear(&mut self.workspace_catalog, Some(catalog)) {
+        if let Some(old) = core::mem::replace(&mut self.workspace_catalog, Some(catalog)) {
             old.free(alloc);
         }
     }
@@ -151,7 +130,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
     ) {
         self.session.set_edition(restored.edition);
         self.pipeline_turns = restored.turn;
-        let old = replace_linear(&mut self.pipeline_env, restored.env);
+        let old = core::mem::replace(&mut self.pipeline_env, restored.env);
         old.free(alloc);
     }
 
@@ -174,13 +153,13 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         }
         self.clear_generated_cells(cx, fs, raw_alloc);
         let root = fs.root();
-        let base = self.session_rel.0.as_str();
+        let base = self.session_rel.as_str();
         for tail in [".stage.lock", "Cargo.toml", "src/main.rs", "src/defs.rs", "src/state_rt.rs"] {
             let rel = join_rel(base, tail, raw_alloc);
-            remove_rel_file(cx, &root, rel.0.as_str());
+            remove_rel_file(cx, &root, rel.as_str());
         }
         let src_dir = join_rel(base, "src", raw_alloc);
-        for rel in [src_dir.0.as_str(), base] {
+        for rel in [src_dir.as_str(), base] {
             match Path::new(rel) {
                 Ok(path) => {
                     if let Err(err) = root.remove_dir_unsynced(cx, &path, Unsynced::No) {
@@ -199,14 +178,14 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                 Ok(()) => {
                     let root = fs.root();
                     for cell in self.committed_cells.iter() {
-                        remove_cell_file(cx, &root, self.session_rel.0.as_str(), cell.turn, alloc);
+                        remove_cell_file(cx, &root, self.session_rel.as_str(), cell.turn, alloc);
                     }
                 }
                 Err(err) => bstd::error::ignored(err, Ignore::CleanupCell),
             }
         }
         while let Some(cell) = self.committed_cells.pop() {
-            cell.drop_with(alloc);
+            drop(cell);
         }
     }
 
@@ -214,7 +193,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
     // following the leaf before any path-based cleanup or reuse.
     fn check_workspace(&self, cx: &Cx, fs: &Fs) -> Result<(), crate::CliError> {
         let root = fs.root();
-        let base = Path::new(self.session_rel.0.as_str())?;
+        let base = Path::new(self.session_rel.as_str())?;
         let src = base.join(&Path::new("src")?);
         let entries = root.entries_confined(cx, &src)?
             .ok_or(crate::CliError::Usage("REPL source directory missing"))?;
@@ -230,7 +209,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
     }
 
     fn reset_state(&mut self, cx: &Cx, fs: &Fs, alloc: Alloc<'a>) {
-        self.session.reset().drop_with_alloc_elems(alloc);
+        drop(self.session.reset());
         self.pipeline_env.clear(alloc);
         self.pipeline_turns = 0;
         self.clear_generated_cells(cx, fs, alloc);
@@ -241,13 +220,13 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         cx: &Cx,
         fs: &Fs,
         alloc: Alloc<'a>,
-    ) -> Result<Dir<ReadWrite>, Guarded<'a, String>> {
+    ) -> Result<Dir<ReadWrite>, String> {
         let root = fs.root();
-        let base = self.session_rel.0.as_str();
+        let base = self.session_rel.as_str();
         let session_path = Path::new(base)
             .map_err(|e| crate::guarded::format_scratch(alloc, format_args!("invalid REPL directory: {e}")))?;
         if base.starts_with('-') {
-            return Err(guard(String::from("REPL directory cannot be a command option"), alloc));
+            return Err(String::from("REPL directory cannot be a command option"));
         }
         if !self.dir_initialized {
             if let Some(parent) = session_path.parent_str() {
@@ -418,9 +397,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         alloc: Alloc<'a>,
     ) -> EvalResponse {
         let started = phases.now();
-        let units = LinearGuard::new(split_snippet_units(code), |units: CompactVec<CompactString>| {
-            units.drop_with_alloc_elems(alloc);
-        });
+        let units = split_snippet_units(code);
         // Bound file creation even for batches of read-only expressions, which
         // can otherwise bypass the stateful turn limit in ReplSession::stage.
         if units.len() > 4096 {
@@ -451,7 +428,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
             Err(msg) => {
                 return error_eval_response(
                     self.turn(),
-                    msg.0.as_str(),
+                    msg.as_str(),
                     "",
                     "",
                     elapsed_ms(phases, started),
@@ -473,12 +450,8 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                 return error_eval_response(self.turn(), msg.as_str(), "", "", elapsed_ms(phases, started));
             }
         };
-        let mut candidate = LinearGuard::new(self.session.clone_in(), |session: ReplSession| {
-            session.drop_with(alloc);
-        });
-        let mut pending = LinearGuard::new(Vec::<CommittedCell>::new(), |cells: Vec<CommittedCell>| {
-            cells.drop_with_alloc_elems(alloc);
-        });
+        let mut candidate = self.session.clone_in();
+        let mut pending = Vec::<CommittedCell>::new();
         let mut stale = Scratch::new(alloc);
         let mut active_turns = Scratch::new(alloc);
         let mut written_cells = Scratch::new(alloc);
@@ -533,7 +506,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                     None
                 };
                 let cell_write = write_file(
-                    cx, &stage, cell_rel.0.as_str(),
+                    cx, &stage, cell_rel.as_str(),
                     separated.as_ref().map_or(source, |text| text.as_str()),
                     alloc,
                 );
@@ -542,7 +515,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                     cleanup_written_cells(cx, &session_dir, &written_cells);
                     return error_eval_response(
                         self.turn(),
-                        msg.0.as_str(),
+                        msg.as_str(),
                         "",
                         "",
                         elapsed_ms(phases, started),
@@ -550,9 +523,9 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
                 }
                 written_cells.push(WrittenCell { path: cell_rel, turn });
                 active_turns.push(turn);
-                last_cargo_toml = Some(guard(String::from(rc.cargo_toml.as_str()), alloc));
-                last_defs_rs = Some(guard(String::from(rc.defs_rs.as_str()), alloc));
-                last_state_rt_rs = Some(guard(String::from(rc.state_rt_rs.as_str()), alloc));
+                last_cargo_toml = Some(String::from(rc.cargo_toml.as_str()));
+                last_defs_rs = Some(String::from(rc.defs_rs.as_str()));
+                last_state_rt_rs = Some(String::from(rc.state_rt_rs.as_str()));
             }
 
             // Cutoffs refer to the original order, before any turn is evicted.
@@ -571,7 +544,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
             let outcome = candidate.commit(staged, alloc);
             for ev in outcome.evicted_slots.iter() {
                 if ev.reason == EvictReason::StaleType {
-                    stale.push((guard(String::from(ev.name.as_str()), alloc), cutoff));
+                    stale.push((String::from(ev.name.as_str()), cutoff));
                 }
             }
             outcome.free(alloc);
@@ -586,7 +559,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         {
             let mut stale_before = BTreeMap::new();
             for (name, cutoff) in stale.iter() {
-                let _previous = stale_before.insert(name.0.as_str(), *cutoff);
+                let _previous = stale_before.insert(name.as_str(), *cutoff);
             }
             // Prune a shadowed binding only if no retained cell needs its
             // value first (including the RHS of the replacement itself).
@@ -652,10 +625,10 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
             ("src/defs.rs", last_defs_rs.as_ref()),
         ] {
             if let Some(text) = source {
-                if let Err(msg) = write_file(cx, &stage, path, text.0.as_str(), alloc) {
+                if let Err(msg) = write_file(cx, &stage, path, text.as_str(), alloc) {
                     cleanup_written_cells(cx, &session_dir, &written_cells);
                     return error_eval_response(
-                        self.turn(), msg.0.as_str(), "", "", elapsed_ms(phases, started),
+                        self.turn(), msg.as_str(), "", "", elapsed_ms(phases, started),
                     );
                 }
             }
@@ -684,7 +657,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
             );
         };
         let body_len = body.len();
-        let result = guard(String::from(result), alloc);
+        let result = String::from(result);
         main_rs.truncate(body_len);
         main_rs.push_str("    core::mem::drop(state);\n    match res {\n");
         main_rs.push_str(result.as_str());
@@ -695,7 +668,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
         drop(main_rs);
         if let Err(msg) = main_write {
             cleanup_written_cells(cx, &session_dir, &written_cells);
-            return error_eval_response(self.turn(), msg.0.as_str(), "", "", elapsed_ms(phases, started));
+            return error_eval_response(self.turn(), msg.as_str(), "", "", elapsed_ms(phases, started));
         }
 
         if let Err(err) = stage.unlock(cx) {
@@ -703,7 +676,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
             let msg = crate::guarded::format_scratch(alloc, format_args!("unlocking REPL workspace: {err}"));
             return error_eval_response(self.turn(), msg.as_str(), "", "", elapsed_ms(phases, started));
         }
-        let run_res = run(self.session_rel.0.as_str(), phases);
+        let run_res = run(self.session_rel.as_str(), phases);
         let wall_ms = elapsed_ms(phases, started);
         if let Err(err) = self.check_workspace(cx, fs) {
             let msg = crate::guarded::format_scratch(alloc, format_args!("checking REPL workspace after execution: {err}"));
@@ -730,7 +703,7 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
             let mut diags = parse_blaze_diagnostics(run_stderr.as_ref(), alloc);
             if diags.is_empty() && !clean_stdout.is_empty() {
                 let extra = parse_blaze_diagnostics(clean_stdout, alloc);
-                diags.drop_with_alloc_elems(alloc);
+                drop(diags);
                 diags = extra;
             }
             if diags.is_empty() {
@@ -779,17 +752,17 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
 
         for written in written_cells.iter() {
             if retained_turns.binary_search(&written.turn).is_err() {
-                remove_rel_file(cx, &session_dir, written.path.0.as_str());
+                remove_rel_file(cx, &session_dir, written.path.as_str());
             }
         }
         let root = fs.root();
         for old in self.committed_cells.iter() {
             if retained_turns.binary_search(&old.turn).is_err() {
-                remove_cell_file(cx, &root, self.session_rel.0.as_str(), old.turn, alloc);
+                remove_cell_file(cx, &root, self.session_rel.as_str(), old.turn, alloc);
             }
         }
 
-        let old_session = replace_linear(&mut self.session, LinearGuard::dismiss(candidate));
+        let old_session = core::mem::replace(&mut self.session, candidate);
         old_session.free(alloc);
         append_retained(&mut self.committed_cells, &mut pending, &retained, alloc);
 
@@ -914,9 +887,9 @@ impl<'id, 'a> ReplDriver<'id, 'a> {
 }
 
 /// Stable compaction preserves replay order and consumes every rejected cell once.
-fn append_retained<'a, T: DropWith<Alloc<'a>>>(
-    #[blaze::consumes] committed: &mut Vec<T>,
-    #[blaze::consumes] pending: &mut Vec<T>,
+fn append_retained<'a, T>(
+     committed: &mut Vec<T>,
+     pending: &mut Vec<T>,
     retained: &[bool],
     alloc: Alloc<'a>,
 ) {
@@ -933,7 +906,7 @@ fn append_retained<'a, T: DropWith<Alloc<'a>>>(
     }
     while committed.len() > kept {
         let Some(rejected) = committed.pop() else { break };
-        rejected.drop_with(alloc);
+        drop(rejected);
     }
 }
 
@@ -941,11 +914,11 @@ fn elapsed_ms(phases: &Phases, started: Instant) -> u64 {
     phases.since(started) / 1_000_000
 }
 
-fn join_rel<'a>(base: &str, tail: &str, alloc: Alloc<'a>) -> Guarded<'a, String> {
+fn join_rel<'a>(base: &str, tail: &str, alloc: Alloc<'a>) -> String {
     crate::guarded::format_scratch(alloc, format_args!("{base}/{tail}"))
 }
 
-fn format_cell_rel<'a>(turn: u64, alloc: Alloc<'a>) -> Guarded<'a, String> {
+fn format_cell_rel<'a>(turn: u64, alloc: Alloc<'a>) -> String {
     crate::guarded::format_scratch(alloc, format_args!("src/cell_{turn}.rs"))
 }
 
@@ -954,17 +927,17 @@ fn ensure_dirs<'a>(
     root: &Dir<ReadWrite>,
     rel: &str,
     alloc: Alloc<'a>,
-) -> Result<(), Guarded<'a, String>> {
-    let mut prefix = guard(String::new(), alloc);
+) -> Result<(), String> {
+    let mut prefix = String::new();
     for seg in rel.split('/') {
         if seg.is_empty() {
             continue;
         }
-        if !prefix.0.is_empty() {
-            prefix.0.push('/');
+        if !prefix.is_empty() {
+            prefix.push('/');
         }
-        prefix.0.push_str(seg);
-        let seg_path = Path::new(prefix.0.as_str())
+        prefix.push_str(seg);
+        let seg_path = Path::new(prefix.as_str())
             .map_err(|err| crate::guarded::format_scratch(alloc, format_args!("invalid MCP directory path: {err}")))?;
         match root.make_dir_unsynced(cx, &seg_path, Unsynced::No) {
             Ok(_) => {}
@@ -974,12 +947,12 @@ fn ensure_dirs<'a>(
                 })?;
                 if found.look.kind != bstd::fs::EntryKind::Dir {
                     return Err(crate::guarded::format_scratch(
-                        alloc, format_args!("expected real directory at `{}`", prefix.0.as_str()),
+                        alloc, format_args!("expected real directory at `{}`", prefix.as_str()),
                     ));
                 }
             }
             Err(e) => {
-                return Err(crate::guarded::format_scratch(alloc, format_args!("failed to create MCP dir `{}`: {e}", prefix.0.as_str())));
+                return Err(crate::guarded::format_scratch(alloc, format_args!("failed to create MCP dir `{}`: {e}", prefix.as_str())));
             }
         }
     }
@@ -992,7 +965,7 @@ fn write_file<'a>(
     rel: &str,
     content: &str,
     alloc: Alloc<'a>,
-) -> Result<(), Guarded<'a, String>> {
+) -> Result<(), String> {
     let path = Path::new(rel)
         .map_err(|err| crate::guarded::format_scratch(alloc, format_args!("invalid REPL session file path: {err}")))?;
     if let Err(error) = stage.publish_unsynced(cx, &path, content.as_bytes()) {
@@ -1024,17 +997,17 @@ fn remove_cell_file(
     alloc: Alloc<'_>,
 ) {
     let cell_rel = format_cell_rel(turn, alloc);
-    let full_rel = join_rel(session_rel, cell_rel.0.as_str(), alloc);
-    remove_rel_file(cx, root, full_rel.0.as_str());
+    let full_rel = join_rel(session_rel, cell_rel.as_str(), alloc);
+    remove_rel_file(cx, root, full_rel.as_str());
 }
 
 fn cleanup_written_cells(
     cx: &Cx,
     session_dir: &Dir<ReadWrite>,
-    written: &[WrittenCell<'_>],
+    written: &[WrittenCell],
 ) {
     for cell in written {
-        remove_rel_file(cx, session_dir, cell.path.0.as_str());
+        remove_rel_file(cx, session_dir, cell.path.as_str());
     }
 }
 
@@ -1085,25 +1058,19 @@ mod tests {
         let heap = blaze_own::testing::heap();
         let raw_alloc = heap.alloc();
         BrandedAlloc::scope(raw_alloc, |branded| {
-            let mut repl = LinearGuard::new(
-                ReplDriver::new(
-                    crate::guarded::format_scratch(raw_alloc, format_args!("repl")),
-                    raw_alloc,
-                ),
-                |driver| driver.free(branded),
+            let mut repl = ReplDriver::new(
+                crate::guarded::format_scratch(raw_alloc, format_args!("repl")),
+                raw_alloc,
             );
             let workspace = { let alloc = raw_alloc; repl.ensure_workspace(&cx, &fs, alloc) };
             let session_dir = match workspace {
                 Ok(dir) => dir,
-                Err(msg) => panic!("workspace creation failed: {}", msg.0.as_str()),
+                Err(msg) => panic!("workspace creation failed: {}", msg.as_str()),
             };
             assert!(repl.owns_workspace());
-            let mut collision = LinearGuard::new(
-                ReplDriver::new(
-                    crate::guarded::format_scratch(raw_alloc, format_args!("repl")),
-                    raw_alloc,
-                ),
-                |driver| driver.free(branded),
+            let mut collision = ReplDriver::new(
+                crate::guarded::format_scratch(raw_alloc, format_args!("repl")),
+                raw_alloc,
             );
             let rejected = { let alloc = raw_alloc; collision.ensure_workspace(&cx, &fs, alloc) };
             assert!(rejected.is_err());

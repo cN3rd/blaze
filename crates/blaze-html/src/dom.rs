@@ -336,7 +336,6 @@ impl Tag {
 
 /// Decoded HTML attribute stored in [`Document::attrs`].
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub struct Attr {
     pub name: String,
     pub value: String,
@@ -344,7 +343,6 @@ pub struct Attr {
 
 /// Node payload inside [`Document::nodes`].
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub enum NodeKind {
     Document,
     Element {
@@ -359,7 +357,6 @@ pub enum NodeKind {
 
 /// One node in the flat sibling-linked DOM arena.
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub struct Node {
     pub parent: Option<NodeId>,
     pub first_child: Option<NodeId>,
@@ -378,40 +375,10 @@ pub struct PictureChoice<'doc> {
 }
 
 /// Arena-allocated HTML5 DOM tree.
-#[blaze::linear]
 pub struct Document {
     pub nodes: Vec<Node>,
     pub attrs: Vec<Attr>,
     pub truncated: bool,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Attr {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.value.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for NodeKind {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            Self::Text(text) | Self::Element { tag_name: text, .. } => text.drop_with(alloc),
-            Self::Document | Self::Comment => {}
-        }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for Node {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.kind.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for Document {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.nodes.drop_with_alloc_elems(alloc);
-        self.attrs.drop_with_alloc_elems(alloc);
-    }
 }
 
 impl Document {
@@ -556,9 +523,9 @@ impl Document {
         })
     }
 
-    fn append_node(&mut self, parent: NodeId, #[blaze::consumes] kind: NodeKind, alloc: Alloc<'_>) -> Result<Option<NodeId>, AllocFailure> {
+    fn append_node(&mut self, parent: NodeId,  kind: NodeKind, alloc: Alloc<'_>) -> Result<Option<NodeId>, AllocFailure> {
         let Ok(next_idx) = u32::try_from(self.nodes.len()) else {
-            kind.drop_with(alloc);
+            drop(kind);
             self.truncated = true;
             return Ok(None);
         };
@@ -603,7 +570,7 @@ fn parse_html_scoped(
     if limits.max_nodes == 0 {
         return Ok(doc);
     }
-    let mut doc = LinearGuard::new(doc, |d| d.drop_with(alloc));
+    let mut doc = doc;
     crate::push_owned(&mut doc.nodes, Node {
         parent: None,
         first_child: None,
@@ -611,7 +578,7 @@ fn parse_html_scoped(
         next_sibling: None,
         kind: NodeKind::Document,
     })?;
-    let mut open = LinearGuard::new(BrandedVec::<(NodeId, Tag)>::new(), |v| v.free(cx));
+    let mut open = BrandedVec::<(NodeId, Tag)>::new();
     open.try_push(cx, (NodeId::ROOT, Tag::Html)).map_err(|e| e.why)?;
 
     let mut tok = Tokenizer::new(src);
@@ -658,20 +625,20 @@ fn parse_html_scoped(
                 }
                 // The root occupies one slot, so open.len() is the incoming element's depth.
                 if opens && open.len() > limits.max_depth {
-                    attrs.drop_with(alloc);
+                    drop(attrs);
                     doc.truncated = true;
                     break;
                 }
-                let attrs = LinearGuard::new(attrs, |v| v.drop_with(alloc));
+                let attrs = attrs;
                 let (Ok(attr_start), Ok(attr_count)) = (u32::try_from(doc.attrs.len()), u32::try_from(attrs.len())) else {
                     doc.truncated = true;
                     break;
                 };
                 for raw_attr in attrs.iter() {
-                    let mut lname = LinearGuard::new(blaze_own::cap::try_to_owned(raw_attr.name)?, |s| s.drop_with(alloc));
+                    let mut lname = blaze_own::cap::try_to_owned(raw_attr.name)?;
                     lname.as_mut_str().make_ascii_lowercase();
                     let val = decode_entities(raw_attr.value, alloc)?;
-                    crate::push_owned(&mut doc.attrs, Attr { name: LinearGuard::dismiss(lname), value: val })?;
+                    crate::push_owned(&mut doc.attrs, Attr { name: lname, value: val })?;
                 }
                 drop(attrs);
                 let mut tag_name = blaze_own::cap::try_to_owned(name)?;
@@ -734,7 +701,7 @@ fn parse_html_scoped(
     }
 
     drop(open);
-    Ok(LinearGuard::dismiss(doc))
+    Ok(doc)
 }
 
 fn apply_implicit_closes(open: &mut BrandedVec<'_, (NodeId, Tag)>, incoming: Tag) {

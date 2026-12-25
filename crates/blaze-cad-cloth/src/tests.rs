@@ -25,8 +25,8 @@ fn must_succeed<T, E: core::fmt::Debug>(result: Result<T, E>) -> T {
     }
 }
 
-fn guarded<'a, T: DropWith<Alloc<'a>>>(#[blaze::consumes] value: T, alloc: Alloc<'a>) -> LinearGuard<T, impl FnOnce(T) + 'a> {
-    LinearGuard::new(value, move |value| value.drop_with(alloc))
+fn guarded<'a, T>( value: T, alloc: Alloc<'a>) -> T {
+    value
 }
 
 fn v1<'a>(alloc: Alloc<'a>, e: SubEdge) -> Result<crate::PanelEdge<'a>, blaze_own::AllocFailure> {
@@ -249,7 +249,7 @@ fn simulate_weld_clearance_determinism_glb_and_preview() {
     let glb1 = guarded(must_succeed(write_skinned_glb(&garment, &patterns.get().fabrics, &[], &[], &[], alloc, alloc)), alloc);
     let glb2 = must_succeed(write_skinned_glb(&garment, &patterns.get().fabrics, &[], &[], &[], alloc, alloc));
     let identical = glb1.as_slice() == glb2.as_slice();
-    glb2.drop_with(alloc);
+    drop(glb2);
     assert!(identical, "GLB export must be byte-identical");
 
     let parsed = must_succeed(read_glb_skeleton_mesh(&glb1, Some(0), alloc, alloc));
@@ -612,7 +612,7 @@ fn cloth_readers_reject_incompatible_asset_inside_glb_v2() {
     };
     glb[start + version.len() - 4] = b'1';
     assert!(matches!(read_glb_skeleton_mesh(&glb, None, alloc, alloc), Err(crate::GltfIoError::BadHeader)));
-    let metadata = read_glb_panel_metadata(&glb, alloc, alloc).map(|map| map.drop_with(alloc));
+    let metadata = read_glb_panel_metadata(&glb, alloc, alloc).map(|map| drop(map));
     assert!(matches!(metadata, Err(crate::GltfIoError::BadHeader)));
 }
 
@@ -708,7 +708,7 @@ fn pose_sweep_flags_first_lining_breakthrough_and_pocket_pull_away_and_catches_p
             plant,
         ));
         let passed = report.passed;
-        report.drop_with(alloc);
+        drop(report);
         passed
     };
     let clean = sweep(&motions, &[]);
@@ -1041,7 +1041,7 @@ fn fabric_grain_rest_strain_independent_of_texture_uvs_and_knee_gather() {
         GrainPlant::UseTextureUvsInsteadOfRest,
     ));
     let planted_stretch = rep_planted.max_warp_stretch;
-    rep_planted.drop_with(alloc);
+    drop(rep_planted);
     assert!(
         (planted_stretch - rep1.max_warp_stretch).abs() > 0.25,
         "planted UV bug must dramatically corrupt strain: clean={}, planted={}",

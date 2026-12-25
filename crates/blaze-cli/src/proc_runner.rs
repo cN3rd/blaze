@@ -140,14 +140,14 @@ use super::{
 
     // The pool shares these owners. Keep the Sync heap grant, deriving its local
     // allocation handle only on the thread constructing or releasing the buffer.
-    type HeapOwner<T> = LinearGuard<(T, &'static Heap), fn((T, &'static Heap))>;
+    type HeapOwner<T> = (T, &'static Heap);
 
-    fn heap_owner<T: DropWith<Alloc<'static>>>(#[blaze::consumes] value: T, heap: &'static Heap) -> HeapOwner<T> {
-        fn release<T: DropWith<Alloc<'static>>>(#[blaze::consumes] (value, heap): (T, &'static Heap)) {
-            value.drop_with(heap.alloc());
+    fn heap_owner<T>( value: T, heap: &'static Heap) -> HeapOwner<T> {
+        fn release<T>( (value, _heap): (T, &'static Heap)) {
+            drop(value);
         }
         let cleanup: fn((T, &'static Heap)) = release::<T>;
-        LinearGuard::new((value, heap), cleanup)
+        (value, heap)
     }
 
     struct CallerError(HeapOwner<String>);

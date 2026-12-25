@@ -18,18 +18,12 @@ fn tool(name: &str, byte: u8, guest_path: &str) -> Tool {
 }
 
 /// The pinned tools besides `clang`, sorted by name.
-fn others() -> impl Deref<Target = [Tool; 2]> {
+fn others() -> [Tool; 2] {
     let alloc = blaze_own::testing::heap().alloc();
-    LinearGuard::new(
-        [tool("clang++", 2, "/toolchain/bin/clang++"), tool("llvm-ar", 3, "/toolchain/bin/llvm-ar")],
-        move |[cpp, ar]| {
-            cpp.drop_with(alloc);
-            ar.drop_with(alloc);
-        },
-    )
+    [tool("clang++", 2, "/toolchain/bin/clang++"), tool("llvm-ar", 3, "/toolchain/bin/llvm-ar")]
 }
 
-fn context<'c>(tools: &'c [Tool], present: &'c [(&'c str, ContentId)]) -> impl Deref<Target = CContext<'c>> {
+fn context<'c>(tools: &'c [Tool], present: &'c [(&'c str, ContentId)]) -> CContext<'c> {
     let alloc = blaze_own::testing::heap().alloc();
     let at = {
         CContext {
@@ -47,7 +41,7 @@ fn context<'c>(tools: &'c [Tool], present: &'c [(&'c str, ContentId)]) -> impl D
             userland: ContentId::of("c_request test userland", b"25B78"),
         }
     };
-    LinearGuard::new(at, move |at| at.drop_with(alloc))
+    at
 }
 
 /// One object compile of zstd-sys as cc-rs spawns it, with the guest's paths (the
@@ -75,11 +69,11 @@ fn joined(argv: &[&str]) -> std::string::String {
     argv.join("\0")
 }
 
-fn request(argv: &str, at: &CContext<'_>) -> impl Deref<Target = SpawnRequest> {
+fn request(argv: &str, at: &CContext<'_>) -> SpawnRequest {
     let alloc = blaze_own::testing::heap().alloc();
     let result = { to_spawn(argv, at, alloc) };
     match result {
-        Ok(request) => LinearGuard::new(request, move |request| request.drop_with(alloc)),
+        Ok(request) => request,
         Err(error) => panic!("{}", error.show(argv)),
     }
 }
@@ -90,7 +84,7 @@ fn refused(argv: &str, at: &CContext<'_>) -> CRequestError {
     match result {
         Err(error) => error,
         Ok(request) => {
-            request.drop_with(alloc);
+            drop(request);
             panic!("{argv:?}: a forbidden request was accepted");
         }
     }

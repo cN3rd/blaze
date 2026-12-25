@@ -308,8 +308,8 @@ pub struct ImageStorage<'a> {
 
 impl Drop for ImageStorage<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.images, BTreeMap::new()).drop_with(self.alloc);
-        replace_linear(&mut self.placements, BTreeMap::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.images, BTreeMap::new()));
+        drop(core::mem::replace(&mut self.placements, BTreeMap::new()));
     }
 }
 
@@ -655,7 +655,7 @@ impl<'a> ImageStorage<'a> {
         let mut candidates = with alloc = owner {
             let count = if retained > budget { self.images.len() } else { 0 };
             let items = Vec::<Candidate>::try_with_capacity(count)?;
-            let mut items = LinearGuard::new(items, move |v| v.drop_with(owner));
+            let mut items = items;
             if retained > budget {
                 for img in self.images.values() {
                     if Some(img.id) != id && !img.data.as_slice().is_empty() {

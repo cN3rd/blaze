@@ -86,9 +86,9 @@ impl<A> BrandedAlloc<'_, A> {
     /// });
     /// ```
     #[inline]
-    pub fn scope<#[blaze::linear] R>(
+    pub fn scope<R>(
         alloc: A,
-        #[blaze::consumes] f: impl for<'id> FnOnce(&BrandedAlloc<'id, A>) -> R,
+        f: impl for<'id> FnOnce(&BrandedAlloc<'id, A>) -> R,
     ) -> R {
         with_brand(move |brand| f(&BrandedAlloc { alloc, brand }))
     }
@@ -176,14 +176,13 @@ impl<'id, A> BrandedBump<'id, A> {
 /// Unlike [`Drop`], `DropWith` receives an external capability or context `C` (such as
 /// `&BrandedAlloc<'id, A>`, `&GpuDevice<'dev>`, or `&mut Slab<'s>`) without storing it inside the
 /// value. Under blaze's linear-type checker (`docs/plan/design/drop-with.md`), a
-/// `#[blaze::linear]` value implementing `DropWith<C>` is torn down automatically whenever exactly
+/// `` value implementing `DropWith<C>` is torn down automatically whenever exactly
 /// one live, unborrowed binding of type `C` is in scope. That elaboration is not built yet: the
 /// linearity check refuses a linear value left at its scope's end, so call `drop_with` (or the
 /// type's own `free`) explicitly.
 #[blaze::drop_with]
 pub trait DropWith<C>: Sized {
-    #[blaze::consumes]
-    fn drop_with(self, cx: C);
+        fn drop_with(self, cx: C);
 }
 
 /// Contextual teardown suitable for a `#[may_dangle]` owner.
@@ -237,14 +236,14 @@ impl<T: DropWith<C>, U: DropWith<C>, C: Copy> DropWith<C> for (T, U) {
     }
 }
 
-/// Scoped teardown guard for `#[blaze::linear]` values (counterpart to [`core::mem::DropGuard`]).
+/// Scoped teardown guard for `` values (counterpart to [`core::mem::DropGuard`]).
 ///
 /// Legacy guard. For owners such as [`crate::cap::Vec`] that store no allocator,
 /// use a lexical `region` and explicit `DropWith<Alloc<'_>>` with the original
 /// allocator. Preserve teardown on early return and unwind when migrating.
 /// This guard will be removed once external callers migrate.
 ///
-/// [`LinearGuard::new`] takes ownership of `value` (`#[blaze::consumes]`) and pairs it with a
+/// [`LinearGuard::new`] takes ownership of `value` (``) and pairs it with a
 /// teardown closure `f: FnOnce(T)`. Either [`LinearGuard::dismiss`] returns `value` by value
 /// (restoring its linear obligation in the caller) and drops `f` without calling it, or dropping
 /// the guard invokes `f(value)` so `value` is explicitly consumed on early return or unwind.
@@ -257,7 +256,7 @@ impl<T, F: FnOnce(T)> LinearGuard<T, F> {
     /// Guards `value` with teardown closure `f`, which runs if the guard drops without being
     /// dismissed.
     #[inline]
-    pub fn new(#[blaze::consumes] value: T, f: F) -> Self {
+    pub fn new(value: T, f: F) -> Self {
         Self { value: ManuallyDrop::new(value), f: ManuallyDrop::new(f) }
     }
 
@@ -267,7 +266,7 @@ impl<T, F: FnOnce(T)> LinearGuard<T, F> {
     /// ordinary drop glue only. Keep captures' destructors nonpanicking when the value needs
     /// contextual teardown.
     #[inline]
-    pub fn dismiss(#[blaze::consumes] guard: Self) -> T {
+    pub fn dismiss(guard: Self) -> T {
         let mut guard = ManuallyDrop::new(guard);
         // SAFETY: consuming the live guard gives exclusive access to its initialized value.
         // ManuallyDrop suppresses the guard's Drop even if dropping the callback unwinds.
@@ -310,21 +309,21 @@ impl<T, F: FnOnce(T)> Drop for LinearGuard<T, F> {
 /// Linear-preserving counterpart to [`core::mem::replace`]: moves `src` into `dest` and returns
 /// the previous value by value without dropping either.
 #[inline]
-pub fn replace_linear<T>(#[blaze::consumes] dest: &mut T, #[blaze::consumes] src: T) -> T {
+pub fn replace_linear<T>(dest: &mut T, src: T) -> T {
     core::mem::replace(dest, src)
 }
 
 /// Linear-preserving counterpart to [`core::mem::swap`]: exchanges `*a` and `*b` in place without
 /// dropping either value.
 #[inline]
-pub fn swap_linear<T>(#[blaze::consumes] a: &mut T, #[blaze::consumes] b: &mut T) {
+pub fn swap_linear<T>(a: &mut T, b: &mut T) {
     core::mem::swap(a, b);
 }
 
 /// Linear-preserving counterpart to [`Option::take`]: replaces `*slot` with `None` and returns the
 /// previous value by value without dropping it.
 #[inline]
-pub fn take_option<T>(#[blaze::consumes] slot: &mut Option<T>) -> Option<T> {
+pub fn take_option<T>(slot: &mut Option<T>) -> Option<T> {
     slot.take()
 }
 

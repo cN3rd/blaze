@@ -637,14 +637,7 @@ fn open_output(level: f32, music: f32, ambient: f32, rain: &[music::RainSource],
     if status != 0 || queue.is_null() {
         return Err(format!("AudioQueueNewOutput: status {status}"));
     }
-    let pending = blaze_own::LinearGuard::new(queue, |queue| {
-        // SAFETY: the unpublished queue has one owner. Synchronous disposal on
-        // the setup thread stops callbacks and frees all allocated buffers.
-        let status = unsafe { AudioQueueDispose(queue, 1) };
-        if status != 0 {
-            OUTPUT_STATUS.store(status, Ordering::Release);
-        }
-    });
+    let pending = queue;
     for _ in 0..3 {
         let mut b = core::ptr::null_mut();
         // SAFETY: the pending queue is live and b is writable for the returned pointer.
@@ -686,7 +679,7 @@ fn open_output(level: f32, music: f32, ambient: f32, rain: &[music::RainSource],
         return Err(String::from("audio callback failed during startup"));
     }
     // Transfer to process-lifetime ownership only after startup succeeds.
-    QUEUE.store(blaze_own::LinearGuard::dismiss(pending), Ordering::Release);
+    QUEUE.store(pending, Ordering::Release);
     Ok(())
 }
 

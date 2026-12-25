@@ -298,7 +298,7 @@ struct ActiveCap {
 
 /// Classification of a callee `using` parameter for unified capability + scoped behavioral trait
 /// instance resolution.
-enum ScopedParamKind<'a> {
+enum ScopedParamKind {
     /// Ordinary concrete capability (`using alloc: Alloc<'_>`, `using cx: &Cx`, etc.).
     Concrete,
     /// Attempted to scope an intrinsic soundness trait (`Copy`, `Drop`, `DropWith`, `Send`,
@@ -309,12 +309,12 @@ enum ScopedParamKind<'a> {
     Generic {
         req_ref_mutbl: Option<Mutbl>,
         req_inner: Ty,
-        bounds: crate::zir::Guarded<'a, blaze_own::cap::Vec<(ItemKey, TyList)>>,
+        bounds: blaze_own::cap::Vec<(ItemKey, TyList)>,
     },
     /// Dynamic trait-object scoped behavioral trait parameter (`using ord: &dyn OrdStrategy<T>`).
     Dynamic {
         req_ref_mutbl: Option<Mutbl>,
-        bounds: crate::zir::Guarded<'a, blaze_own::cap::Vec<(ItemKey, TyList)>>,
+        bounds: blaze_own::cap::Vec<(ItemKey, TyList)>,
     },
 }
 
@@ -328,19 +328,10 @@ struct ActiveRegion {
 
 /// Each scope records the heads it displaced, so leaving a block restores shadowed
 /// names and patterns in time proportional to the bindings introduced there.
-#[blaze::linear]
 struct ActiveRegions {
     stack: blaze_own::cap::Vec<ActiveRegionEntry>,
     names: HashMap<Name, usize>,
     patterns: HashMap<PatId, usize>,
-}
-
-impl DropWith<Alloc<'_>> for ActiveRegions {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.stack.drop_with(alloc);
-        self.names.drop_with(alloc);
-        self.patterns.drop_with(alloc);
-    }
 }
 
 struct ActiveRegionEntry {
@@ -352,15 +343,15 @@ struct ActiveRegionEntry {
 
 impl ActiveRegions {
     fn new(capacity: usize, alloc: Alloc<'_>) -> Result<Self, CheckError> {
-        let mut regions = LinearGuard::new(Self {
+        let mut regions = Self {
             stack: blaze_own::cap::Vec::new(),
             names: HashMap::new(),
             patterns: HashMap::new(),
-        }, |r| r.drop_with(alloc));
+        };
         regions.stack.try_reserve(capacity).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         regions.names.try_reserve(capacity, alloc).map_err(table_alloc)?;
         regions.patterns.try_reserve(capacity, alloc).map_err(table_alloc)?;
-        Ok(LinearGuard::dismiss(regions))
+        Ok(regions)
     }
 
     fn push(&mut self, region: ActiveRegion, alloc: Alloc<'_>) -> Result<(), CheckError> {
@@ -831,9 +822,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut ctx_frames = crate::scratch_vec::<usize>(alloc);
         ctx_frames.push(0);
 
-        let mut active_regions = LinearGuard::new(
-            { ActiveRegions::new(cap_hint, alloc) }?, |r| r.drop_with(alloc),
-        );
+        let mut active_regions = { ActiveRegions::new(cap_hint, alloc) }?;
         let mut local_region_stack = crate::scratch_vec::<LexicalRegionId>(alloc);
         // Base index in `local_region_stack` for the innermost enclosing function/closure body
         // so `return` inside a closure checks only regions declared inside that closure.
@@ -854,9 +843,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         ({ pat_closure_depth.try_resize(n_pats, 0) }).map_err(table_alloc)?;
         // Per enclosing closure/async block frame (index `k` = closure depth `k + 1`):
         // outer-declared region types and owner pats captured by that closure/async block.
-        let mut closure_captures = crate::guard_nested_vec(
-            blaze_own::cap::Vec::<blaze_own::cap::Vec<(RegionTyId, Option<PatId>)>>::new(), alloc,
-        );
+        let mut closure_captures = blaze_own::cap::Vec::<blaze_own::cap::Vec<(RegionTyId, Option<PatId>)>>::new();
         // Per enclosing closure/async block frame: Capless reach capabilities (`RcapSet`)
         // witnessing outer `using` / local-region capabilities captured by that closure.
         let mut closure_rcaps = crate::scratch_vec::<RcapSet>(alloc);
@@ -933,7 +920,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         let rty = region_env.analysis.region_ref(r.id, scalar_rty, None);
                         *pat_region_ty.get_mut(pat.ix()).ok_or(CheckError::Malformed(Malformed::Pat(pat)))? = rty;
                         *pat_owner_region.get_mut(pat.ix()).ok_or(CheckError::Malformed(Malformed::Pat(pat)))? = Some(r.pat);
-                        self.local_region_owners.try_push((pat, r.pat)).map_err(|r| table_alloc(r.why))?;
+                        self.local_region_owners.push((pat, r.pat));
                     } else if let Some(tier) =
                         resolve_builtin_region_tier(r_name, current_module, current_actor)
                     {
@@ -1310,7 +1297,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     // OxCaml modal mode crossing at lexical region exit:
                     // POD scalars/tuples/structs (`ModalKind::POD_SCALAR`) automatically cross
                     // `Local -> Global` out of `region tmp`, while opaque handles (`Fd(u32)`,
-                    // `SlotId`), `#[blaze::linear]` resources, and region-borrowed values
+                    // `SlotId`), `` resources, and region-borrowed values
                     // (`T in tmp`) are rejected with `DiagCode::RegionEscape`.
                     if let Some(t) = tail_expr {
                         let mut emitted_local_escape = false;
@@ -1370,9 +1357,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         // every outer binding (and outer local `region`) it captures, so returning
                         // or storing the closure past a captured region's scope is rejected as
                         // `RegionEscape`.
-                        let caps = crate::zir::Guarded::new(
-                            closure_captures.pop().ok_or(CheckError::Limit(Limit::Frames))?, alloc,
-                        );
+                        let caps = closure_captures.pop().ok_or(CheckError::Limit(Limit::Frames))?;
                         if !caps.is_empty() {
                             let mut kids = crate::scratch_vec::<RegionTyId>(alloc);
                             ({ kids.try_reserve_exact(caps.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
@@ -2550,7 +2535,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         param_name: Name,
         req_ty: Ty,
         alloc: Alloc<'a>,
-    ) -> Result<ScopedParamKind<'a>, Stop> {
+    ) -> Result<ScopedParamKind, Stop> {
         let req_ty = self.ty.shallow_resolve(req_ty);
         let (req_ref_mutbl, req_inner) = if let TyView::Ref(m, inner) = self.ty.view(req_ty) {
             (Some(m), self.ty.shallow_resolve(inner))
@@ -2560,7 +2545,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         // Form B: Trait-object scoped trait parameter (`using ord: &dyn OrdStrategy<T>`).
         if let TyView::Dynamic(ex_preds) = self.ty.view(req_inner) {
-            let mut bounds = crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc);
+            let mut bounds = blaze_own::cap::Vec::new();
             let n = self.ty.list_len(ex_preds);
             for i in 0..n {
                 let pred = self.ty.view(self.ty.list_get(ex_preds, i));
@@ -2578,7 +2563,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     Some(args) => args,
                     None => self.ty.mk_list(&[])?,
                 };
-                bounds.value_mut().push((tr, tail));
+                bounds.push((tr, tail));
             }
             if !bounds.is_empty() {
                 return Ok(ScopedParamKind::Dynamic { req_ref_mutbl, bounds });
@@ -2601,7 +2586,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         };
         let preds = self.reads.predicates(callee)?;
         let sized_lang = self.lang(LangItem::Sized)?;
-        let mut bounds = crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc);
+        let mut bounds = blaze_own::cap::Vec::new();
         let mut saw_sized = false;
         for &clause in preds.clauses {
             let PClause::Trait { trait_, args } = clause else { continue };
@@ -2626,7 +2611,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 tail.push(self.ty.shallow_resolve(self.ty.list_get(full, i)));
             }
             let tail_list = self.mk_list(tail.as_slice())?;
-            bounds.value_mut().push((trait_, tail_list));
+            bounds.push((trait_, tail_list));
         }
         if bounds.is_empty() && saw_sized && param_name == Name::of("sized") {
             return Ok(ScopedParamKind::ForbiddenIntrinsic);
@@ -2769,7 +2754,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         ord_u32: u32,
         param_name: Name,
         req_ty: Ty,
-        kind: ScopedParamKind<'a>,
+        kind: ScopedParamKind,
         explicit_empty_using: bool,
         ctx_frames: &[usize],
         ctx_bindings: &[ActiveCap],
@@ -2956,7 +2941,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             let _previous = { resolved_here.try_put(cap.pat, req_is_mut, alloc) }
                 .map_err(|r| table_alloc(r.why))?;
-            self.call_using_args.try_push((call, ord_u32, cap.pat, pass, final_req_ty)).map_err(|r| table_alloc(r.why))?;
+            self.call_using_args.push((call, ord_u32, cap.pat, pass, final_req_ty));
             return Ok(());
         }
 
@@ -2983,7 +2968,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     witness_adt,
                     by_ref: req_ref_mutbl.is_some(),
                 };
-                self.call_using_args.try_push((call, ord_u32, PatId(u32::MAX), pass, final_req_ty)).map_err(|r| table_alloc(r.why))?;
+                self.call_using_args.push((call, ord_u32, PatId(u32::MAX), pass, final_req_ty));
                 return Ok(());
             }
         }
@@ -3117,7 +3102,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(());
         }
 
-        let mut resolved_here = LinearGuard::new(HashMap::new(), |map| map.drop_with(alloc));
+        let mut resolved_here = HashMap::new();
         ({ resolved_here.try_reserve(region_capacity(sig.using_params.len())?, alloc) }).map_err(table_alloc)?;
         // The receiver binding is fixed for the entire call. Resolve inferred types
         // separately for each parameter, since earlier parameters can unify them.
@@ -3314,9 +3299,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let _previous = { resolved_here.try_put(cap.pat, req_is_mut, alloc) }
                 .map_err(|r| table_alloc(r.why))?;
             if let Some((provide_trait, provide_args)) = provide_sel {
-                self.projected.try_push((call, provide_trait, None, provide_args)).map_err(|r| table_alloc(r.why))?;
+                self.projected.push((call, provide_trait, None, provide_args));
             }
-            self.call_using_args.try_push((call, ord_u32, cap.pat, pass, req_ty)).map_err(|r| table_alloc(r.why))?;
+            self.call_using_args.push((call, ord_u32, cap.pat, pass, req_ty));
         }
         Ok(())
     }
@@ -3502,7 +3487,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     *pat_rcaps.get_mut(p.ix()).ok_or(CheckError::Malformed(Malformed::Pat(p)))? = rcaps;
                     *pat_region_tier.get_mut(p.ix()).ok_or(CheckError::Malformed(Malformed::Pat(p)))? = tier;
                     if let Some(owner_pat) = owner {
-                        m.local_region_owners.try_push((p, owner_pat)).map_err(|r| table_alloc(r.why))?;
+                        m.local_region_owners.push((p, owner_pat));
                     }
                 }
             }

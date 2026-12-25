@@ -5,7 +5,6 @@
 //! with usage synopses, categorized subcommand/option sections, status/default badges,
 //! runnable examples (parsed from `EXAMPLES:` or curated TLDR defaults), and footer notes.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -34,7 +33,6 @@ pub struct HelpDoc<'a> {
 
 /// One categorized section of subcommands, options, or flags in a [`HelpDoc`].
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub struct HelpSection {
     pub title: String,
     /// Optional `(see also: <cmd>)` reference extracted from the section heading.
@@ -44,7 +42,6 @@ pub struct HelpSection {
 
 /// One subcommand or flag row inside a [`HelpSection`].
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub struct HelpItem {
     /// Subcommand or flag syntax (e.g. `"switch"`, `"-C <path>"`, `"-p, --paginate"`).
     pub name: String,
@@ -56,7 +53,6 @@ pub struct HelpItem {
 
 /// One runnable example command and its description.
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub struct HelpExample {
     pub cmd: String,
     pub desc: String,
@@ -73,12 +69,12 @@ const _: () = assert!(core::mem::size_of::<HelpExample>() == 48);
 
 impl Drop for HelpDoc<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.command, String::new()).drop_with(self.alloc);
-        take_option(&mut self.summary).drop_with(self.alloc);
-        replace_linear(&mut self.usage, Vec::new()).drop_with_alloc_elems(self.alloc);
-        replace_linear(&mut self.sections, Vec::new()).drop_with_alloc_elems(self.alloc);
-        replace_linear(&mut self.examples, Vec::new()).drop_with_alloc_elems(self.alloc);
-        replace_linear(&mut self.notes, Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(core::mem::replace(&mut self.command, String::new()));
+        drop(Option::take(&mut self.summary));
+        drop(core::mem::replace(&mut self.usage, Vec::new()));
+        drop(core::mem::replace(&mut self.sections, Vec::new()));
+        drop(core::mem::replace(&mut self.examples, Vec::new()));
+        drop(core::mem::replace(&mut self.notes, Vec::new()));
     }
 }
 
@@ -141,45 +137,9 @@ impl fmt::Debug for HelpExample {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for HelpSection {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.title.drop_with(alloc);
-        self.see_also.drop_with(alloc);
-        self.items.drop_with_alloc_elems(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for HelpItem {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.desc.drop_with(alloc);
-        self.badge.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for HelpExample {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.cmd.drop_with(alloc);
-        self.desc.drop_with(alloc);
-    }
-}
-
-#[blaze::linear]
 enum CleanLine<'s> {
     Borrowed(&'s str),
     Owned(String),
-}
-
-impl<'a> DropWith<Alloc<'a>> for CleanLine<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        if let Self::Owned(line) = self {
-            line.drop_with(alloc);
-        }
-    }
 }
 
 impl CleanLine<'_> {
@@ -391,7 +351,7 @@ pub fn parse_help_doc_in<'a>(
     parse_help_doc(cmd_source, raw_lines, alloc)
 }
 
-fn last_mut<T>(#[blaze::consumes] items: &mut Vec<T>) -> Option<&mut T> {
+fn last_mut<T>( items: &mut Vec<T>) -> Option<&mut T> {
     items.last_mut()
 }
 
@@ -400,9 +360,7 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
         return None;
     }
     let explicit_help = is_help_invocation(cmd_source);
-    let mut clean_lines = LinearGuard::new(Vec::<CleanLine<'_>>::with_capacity(raw_lines.len().min(1024)), move |v| {
-        v.drop_with_alloc_elems(alloc);
-    });
+    let mut clean_lines = Vec::<CleanLine<'_>>::with_capacity(raw_lines.len().min(1024));
     for &line in raw_lines {
         clean_lines.push(strip_ansi_in(line));
     }
@@ -555,9 +513,9 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
                             item.desc.truncate(clean_len);
                         } else {
                             let clean_owned = String::from(clean_d);
-                            drop(replace_linear(&mut item.desc, clean_owned));
+                            drop(core::mem::replace(&mut item.desc, clean_owned));
                         }
-                        replace_linear(&mut item.badge, Some(badge_owned)).drop_with(alloc);
+                        drop(core::mem::replace(&mut item.badge, Some(badge_owned)));
                     }
                 }
                 continue;
@@ -603,9 +561,9 @@ fn parse_help_doc<'a>(cmd_source: &str, raw_lines: &[&str], alloc: Alloc<'a>) ->
 
     let command = extract_command_name_in(cmd_source, usage.as_slice());
     if examples.is_empty() {
-        replace_linear(examples, curated_examples_for_in(command.as_str())).drop_with_alloc_elems(alloc);
+        drop(core::mem::replace(examples, curated_examples_for_in(command.as_str())));
     }
-    drop(replace_linear(&mut doc.command, command));
+    drop(core::mem::replace(&mut doc.command, command));
     Some(doc)
 }
 
@@ -935,9 +893,9 @@ use blaze_own::DropWith;
 
         let unknown = { curated_examples_for_in("nonexistent-cli-xyz") };
         assert!(unknown.is_empty());
-        unknown.drop_with_alloc_elems(alloc);
-        sub_ex.drop_with_alloc_elems(alloc);
-        git_ex.drop_with_alloc_elems(alloc);
+        drop(unknown);
+        drop(sub_ex);
+        drop(git_ex);
     }
 
     #[test]
@@ -949,7 +907,7 @@ use blaze_own::DropWith;
             promoted.as_str(),
             "Run `git help -a` or `git` with `-v`; don't touch 'other text' or it's fine."
         );
-        promoted.drop_with(alloc);
+        drop(promoted);
     }
 
     #[test]

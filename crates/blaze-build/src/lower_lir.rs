@@ -202,15 +202,6 @@ pub struct UnionStageBLayout {
 }
 
 #[cfg(test)]
-impl DropWith<Alloc<'_>> for UnionStageBLayout {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.fields.drop_with(alloc);
-        self.variants.drop_with(alloc);
-        self.tags.drop_with(alloc);
-    }
-}
-
-#[cfg(test)]
 impl UnionStageBLayout {
     /// Computes the canonical tagged-enum Stage B layout for `ty` (must be [`PortableTy::Union`])
     /// given each member's `(size, align)` pair.
@@ -230,9 +221,9 @@ impl UnionStageBLayout {
         if count > 65_536 {
             return Err(StageBError::Layout { ty });
         }
-        let mut fields = LinearGuard::new(Vec::with_capacity(count), |v: Vec<FieldLayout>| v.drop_with(alloc));
-        let mut variants = LinearGuard::new(Vec::with_capacity(count), |v: Vec<core::ops::Range<usize>>| v.drop_with(alloc));
-        let mut tags = LinearGuard::new(Vec::with_capacity(count), |v: Vec<u128>| v.drop_with(alloc));
+        let mut fields = Vec::with_capacity(count);
+        let mut variants = Vec::with_capacity(count);
+        let mut tags = Vec::with_capacity(count);
 
         if count == 0 {
             return Ok(Self {
@@ -240,15 +231,15 @@ impl UnionStageBLayout {
                 align: 1,
                 tag_ty: None,
                 payload_offset: 0,
-                fields: LinearGuard::dismiss(fields),
-                variants: LinearGuard::dismiss(variants),
-                tags: LinearGuard::dismiss(tags),
+                fields: fields,
+                variants: variants,
+                tags: tags,
             });
         }
 
         let mut max_payload_size = 0u64;
         let mut max_payload_align = 1u64;
-        let mut member_ids = LinearGuard::new(Vec::with_capacity(count), |v: Vec<AirTy>| v.drop_with(alloc));
+        let mut member_ids = Vec::with_capacity(count);
         for member in members {
             let (m_size, m_align) = member_layout(member)?;
             align_log(m_align, ty)?;
@@ -269,9 +260,9 @@ impl UnionStageBLayout {
                 align: max_payload_align,
                 tag_ty: None,
                 payload_offset: 0,
-                fields: LinearGuard::dismiss(fields),
-                variants: LinearGuard::dismiss(variants),
-                tags: LinearGuard::dismiss(tags),
+                fields: fields,
+                variants: variants,
+                tags: tags,
             });
         }
 
@@ -301,9 +292,9 @@ impl UnionStageBLayout {
             align,
             tag_ty: Some(tag_ty),
             payload_offset,
-            fields: LinearGuard::dismiss(fields),
-            variants: LinearGuard::dismiss(variants),
-            tags: LinearGuard::dismiss(tags),
+            fields: fields,
+            variants: variants,
+            tags: tags,
         })
     }
 
@@ -345,9 +336,9 @@ impl UnionStageBLayout {
         if variant_count > 65_536 {
             return Err(StageBError::Layout { ty });
         }
-        let fields = LinearGuard::new(Vec::new(), |v: Vec<FieldLayout>| v.drop_with(alloc));
-        let mut variants = LinearGuard::new(Vec::with_capacity(variant_count), |v: Vec<core::ops::Range<usize>>| v.drop_with(alloc));
-        let mut tags = LinearGuard::new(Vec::with_capacity(variant_count), |v: Vec<u128>| v.drop_with(alloc));
+        let fields = Vec::new();
+        let mut variants = Vec::with_capacity(variant_count);
+        let mut tags = Vec::with_capacity(variant_count);
 
         if variant_count <= 1 {
             return Ok(Self {
@@ -355,9 +346,9 @@ impl UnionStageBLayout {
                 align: 1,
                 tag_ty: None,
                 payload_offset: 0,
-                fields: LinearGuard::dismiss(fields),
-                variants: LinearGuard::dismiss(variants),
-                tags: LinearGuard::dismiss(tags),
+                fields: fields,
+                variants: variants,
+                tags: tags,
             });
         }
 
@@ -378,9 +369,9 @@ impl UnionStageBLayout {
             align,
             tag_ty: Some(tag_ty),
             payload_offset: 0,
-            fields: LinearGuard::dismiss(fields),
-            variants: LinearGuard::dismiss(variants),
-            tags: LinearGuard::dismiss(tags),
+            fields: fields,
+            variants: variants,
+            tags: tags,
         })
     }
 
@@ -1318,7 +1309,7 @@ fn blocks_after_elision(
         }
         *seen.get_mut(target).ok_or_else(error)? = DropBlock::Separate;
     }
-    Ok(LinearGuard::dismiss(seen))
+    Ok(seen)
 }
 
 /// Backward bitset liveness over SSA-promoted block-param candidates (`O(B * words)` storage,
@@ -1696,7 +1687,7 @@ fn compute_block_liveness(
             }
         }
     }
-    Ok(LinearGuard::dismiss(live_in))
+    Ok(live_in)
 }
 
 #[derive(Clone, Copy)]
@@ -1730,11 +1721,11 @@ struct Blocks {
     body: Block,
 }
 
-fn scratch<'a, T>(
+fn scratch<T>(
     value: Vec<T>,
-    alloc: Alloc<'a>,
-) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + 'a> {
-    LinearGuard::new(value, move |v| v.drop_with(alloc))
+    _alloc: Alloc<'_>,
+) -> Vec<T> {
+    value
 }
 
 #[cfg(test)]
@@ -1765,7 +1756,7 @@ pub fn lower_lowering_to_b_with_allocator<A: Allocator + Copy>(
             cx,
             opts,
             Builder::with_sink(opts.ptr_bits, output, FuncSink::new_in(output)),
-            Some(&mut *slot_names),
+            Some(&mut slot_names),
             alloc,
         )
     }?;
@@ -2077,14 +2068,14 @@ fn emit_lowering<A: Allocator + Clone, S: Sink<A>>(
         panic_returned_lir: None,
         panic_panicked_lir: None,
         slot_names,
-        call_params: &mut *call_params,
-        call_args: &mut *call_args,
-        edge_args: &mut *edge_args,
-        case_ranges: &mut *case_ranges,
-        intrinsic_inputs: &mut *intrinsic_inputs,
-        asm_outputs: &mut *asm_outputs,
-        saved_flags: &mut *saved_flags,
-        stmt_temps: &mut *stmt_temps,
+        call_params: &mut call_params,
+        call_args: &mut call_args,
+        edge_args: &mut edge_args,
+        case_ranges: &mut case_ranges,
+        intrinsic_inputs: &mut intrinsic_inputs,
+        asm_outputs: &mut asm_outputs,
+        saved_flags: &mut saved_flags,
+        stmt_temps: &mut stmt_temps,
         scratch_alloc: alloc,
         statement: 0,
         address_depth: 0,
@@ -2527,7 +2518,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                     (Vec::new(), Vec::new(), 0)
                 } else {
                     self.stats.ssa_promoted_locals += candidate_count;
-                    (LinearGuard::dismiss(ssa_locals), LinearGuard::dismiss(computed), candidate_words)
+                    (ssa_locals, computed, candidate_words)
                 }
             }
         };
@@ -5001,7 +4992,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 let variants = plan.variants.get(indices.clone())
                     .ok_or_else(|| self.unsupported("drop variant range"))?;
                 let after = self.builder.create_block(BlockKind::Normal);
-                let mut cases: LinearGuard<Vec<(u128, To<'_>)>, _> = scratch(
+                let mut cases: Vec<(u128, To<'_>)> = scratch(
                     <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(variants.len()).map_err(blaze_own::AllocFailure::from)
                         .map_err(StageBError::allocation(self.statement, "drop case allocation"))?,
                     alloc,
@@ -5432,7 +5423,7 @@ impl<'b, A: Allocator + Clone, C: StageBLowerCx, S: Sink<A>> Lower<'_, 'b, '_, A
                 // common case inline, without retaining references across clears.
                 let pool = self.edge_args.as_slice();
                 let mut inline: [(u128, To<'_>); 8] = [(0, (otherwise_body, &[])); 8];
-                let mut large: LinearGuard<Vec<(u128, To<'_>)>, _> = scratch(Vec::new(), alloc);
+                let mut large: Vec<(u128, To<'_>)> = scratch(Vec::new(), alloc);
                 let choices: &[(u128, To<'_>)] = if let Some(slots) = inline.get_mut(..cases_slice.len()) {
                     for (slot, (value, body, range)) in slots.iter_mut().zip(self.case_ranges.iter()) {
                         let args = pool.get(range.clone()).ok_or_else(|| self.unsupported("switch edge range"))?;
@@ -5820,7 +5811,7 @@ mod tests {
             let start = fixture_index(body.statements.len());
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, start);
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = DropFacts {
                 flags: DropFlags::default(),
@@ -5902,7 +5893,7 @@ mod tests {
             body.blocks.push(BlockDecl {
                 stmts: Range { start: start + 2, end: start + 3 }, kind: AirBlockKind::Cleanup,
             });
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid contextual drop fixture") };
             let mut facts = DropFacts {
                 flags: DropFlags::default(),
@@ -6061,7 +6052,7 @@ mod tests {
             });
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let mut facts = DispatchFacts {
                 enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
             };
@@ -6258,7 +6249,7 @@ mod tests {
                 let next = fixture_index(body.statements.len());
                 add_statement(&mut body, StmtKind::Return);
                 end_block(&mut body, next);
-                let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+                let body = body.finish();
                 let mut facts = PairFacts {
                     c_abi, fields: [FieldLayout::byte(Some(word), 0), FieldLayout::byte(Some(word), 8)],
                 };
@@ -6326,7 +6317,7 @@ mod tests {
             body.operands.push(Operand::Copy(arg));
             add_statement(&mut body, StmtKind::TailCall { callee: CalleeId(0), args: Range { start: 0, end: 1 } });
             end_block(&mut body, 0);
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let mut facts = DispatchFacts { enum_: None, niche: false, witness, captures: &[], coroutine: None };
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
@@ -6369,7 +6360,7 @@ mod tests {
             });
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let mut facts = DispatchFacts {
                 enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
             };
@@ -6449,7 +6440,7 @@ mod tests {
             }
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let mut facts = DispatchFacts {
                 enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
             };
@@ -6494,7 +6485,7 @@ mod tests {
             add_statement(&mut body, StmtKind::Assign { dest: result, value: Value::Discriminant(place) });
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let field = [FieldLayout::byte(Some(byte), 0)];
             let variants = [&[][..], &field[..], &[][..]];
@@ -6620,7 +6611,7 @@ mod tests {
             end_block(&mut body, 0);
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 1);
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let Ok(body) = body.verify() else { panic!("invalid fixture AIR") };
             let returns = [Param::of(Ty::I32)];
             let parameters = [Param::of(Ty::PTR)];
@@ -6731,7 +6722,7 @@ mod tests {
             });
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 2);
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let Ok(body) = body.verify() else { panic!("invalid fixture AIR") };
             let captures = [FieldLayout::byte(Some(int), 8), FieldLayout::byte(Some(int), 12)];
             let mut facts = DispatchFacts {
@@ -6795,7 +6786,7 @@ mod tests {
             end_block(&mut body, 5);
             add_statement(&mut body, StmtKind::Cancelled);
             end_block(&mut body, 6);
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let Ok(body) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = DispatchFacts {
                 enum_: None, niche: false, captures: &[], witness: WitnessPlan::Unavailable,
@@ -6916,7 +6907,7 @@ mod tests {
             }
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let mut facts = WideFacts { wide, word, layout_of_calls: 0, field_at_calls: 0 };
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
@@ -7119,7 +7110,7 @@ mod tests {
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
 
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let header_fields = [
                 FieldLayout::bitfield(Some(u4), 0, 4, false),
@@ -7132,7 +7123,7 @@ mod tests {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
-            let mut mem = LinearGuard::new(EvalMem::new(), |m| m.drop_with(alloc));
+            let mut mem = EvalMem::new();
             let report = eval(lowered.view(), &[], &mut mem, &NoCallees, alloc);
             let expected = (4u128 << 12) | (5u128 << 8) | (46u128 << 2) | 3u128;
             assert!(
@@ -7161,7 +7152,7 @@ mod tests {
             });
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = BitfieldFacts { header_fields: &[], pair_fields: &[] };
             let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
@@ -7169,7 +7160,7 @@ mod tests {
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
             for (input, i5, u5) in [(-17.0f32, 0xf0u128, 0u128), (10.75, 10, 10), (32.0, 15, 31)] {
-                let mut mem = LinearGuard::new(EvalMem::new(), |m| m.drop_with(alloc));
+                let mut mem = EvalMem::new();
                 let args = [SimVal::Scalar(u128::from(input.to_bits()))];
                 let report = eval(lowered.view(), &args, &mut mem, &NoCallees, alloc);
                 let expected = if signed { i5 } else { u5 };
@@ -7211,7 +7202,7 @@ mod tests {
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
 
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = BitfieldFacts { header_fields: &[], pair_fields: &[] };
             let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
@@ -7219,7 +7210,7 @@ mod tests {
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
             for (input, expected_i32) in [(0u32, 1i32), (14, 15), (15, -16), (16, -15), (31, 0)] {
-                let mut mem = LinearGuard::new(EvalMem::new(), |m| m.drop_with(alloc));
+                let mut mem = EvalMem::new();
                 let report = eval(lowered.view(), &[SimVal::Scalar(u128::from(input))], &mut mem, &NoCallees, alloc);
                 let expected_bits = u128::from(u32::from_ne_bytes(expected_i32.to_ne_bytes()));
                 assert!(
@@ -7255,14 +7246,14 @@ mod tests {
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
 
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
             for (input, expected_u32) in [(0u32, 1u32), (30, 31), (31, 0), (0xFF, 0)] {
-                let mut mem = LinearGuard::new(EvalMem::new(), |m| m.drop_with(alloc));
+                let mut mem = EvalMem::new();
                 let report = eval(lowered.view(), &[SimVal::Scalar(u128::from(input))], &mut mem, &NoCallees, alloc);
                 assert!(
                     matches!(report.outcome, EvalOutcome::Returned([val, _], 1) if val == u128::from(expected_u32)),
@@ -7303,7 +7294,7 @@ mod tests {
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
 
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let header_fields = [
                 FieldLayout::bitfield(Some(u4), 0, 4, false),
@@ -7406,20 +7397,14 @@ mod tests {
                     Err(StageBError::Layout { ty: member })
                 }
             };
-            let lay_ab = LinearGuard::new(
-                match UnionStageBLayout::compute(u_ab, &types, size_align_of, alloc) {
-                    Ok(layout) => layout,
-                    Err(err) => panic!("union layout failed: {err:?}"),
-                },
-                |l| l.drop_with(alloc),
-            );
-            let lay_ba = LinearGuard::new(
-                match UnionStageBLayout::compute(u_ba, &types, size_align_of, alloc) {
-                    Ok(layout) => layout,
-                    Err(err) => panic!("union layout failed: {err:?}"),
-                },
-                |l| l.drop_with(alloc),
-            );
+            let lay_ab = match UnionStageBLayout::compute(u_ab, &types, size_align_of, alloc) {
+                Ok(layout) => layout,
+                Err(err) => panic!("union layout failed: {err:?}"),
+            };
+            let lay_ba = match UnionStageBLayout::compute(u_ba, &types, size_align_of, alloc) {
+                Ok(layout) => layout,
+                Err(err) => panic!("union layout failed: {err:?}"),
+            };
 
             // Deterministic order-independent canonical layout: `u64 | u8` == `u8 | u64`.
             assert_eq!(lay_ab.size, 16);
@@ -7432,22 +7417,19 @@ mod tests {
             assert_eq!(lay_ba.payload_offset, lay_ab.payload_offset);
 
             // 257-member union upgrades compact discriminant tag from `u8` (`Ty::I8`) to `u16` (`Ty::I16`).
-            let mut wide_members = LinearGuard::new(Vec::with_capacity(257), |v: Vec<AirTy>| v.drop_with(alloc));
+            let mut wide_members = Vec::with_capacity(257);
             for _ in 0..257 {
                 wide_members.push(u8_ty);
             }
             let wide_list = types.push_list(wide_members.as_slice());
             let u_wide = types.push(PortableTy::Union(wide_list));
-            let lay_wide = LinearGuard::new(
-                match UnionStageBLayout::compute(u_wide, &types, |m| {
-                    Ok(if m == u8_ty { (1, 1) } else { (8, 8) })
-                },
-                alloc) {
-                    Ok(layout) => layout,
-                    Err(err) => panic!("union layout failed: {err:?}"),
-                },
-                |l| l.drop_with(alloc),
-            );
+            let lay_wide = match UnionStageBLayout::compute(u_wide, &types, |m| {
+                Ok(if m == u8_ty { (1, 1) } else { (8, 8) })
+            },
+            alloc) {
+                Ok(layout) => layout,
+                Err(err) => panic!("union layout failed: {err:?}"),
+            };
             assert_eq!(lay_wide.tag_ty, Some(Ty::I16));
             assert_eq!(lay_wide.align, 2);
             assert_eq!(lay_wide.payload_offset, 2);
@@ -7515,14 +7497,14 @@ mod tests {
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
 
-            let body = LinearGuard::new(body.finish(), |b| b.drop_with(alloc));
+            let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = UnionFacts { union_ab: (u_ab, &lay_ab), union_ba: (u_ba, &lay_ba) };
             let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
-            let mut mem = LinearGuard::new(EvalMem::new(), |m| m.drop_with(alloc));
+            let mut mem = EvalMem::new();
             let report = eval(lowered.view(), &[], &mut mem, &NoCallees, alloc);
             assert!(
                 matches!(report.outcome, EvalOutcome::Returned([val, _], 1) if val == 0x015A),
@@ -7537,13 +7519,10 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         {
             // `"GET" | "POST" | "DELETE"` -> exact 1-byte `u8` tag + 253 niche states -> `Option` is 1 byte.
-            let methods = LinearGuard::new(
-                match UnionStageBLayout::for_literal_union(AirTy(0), 3, alloc) {
-                    Ok(layout) => layout,
-                    Err(err) => panic!("union layout failed: {err:?}"),
-                },
-                |l| l.drop_with(alloc),
-            );
+            let methods = match UnionStageBLayout::for_literal_union(AirTy(0), 3, alloc) {
+                Ok(layout) => layout,
+                Err(err) => panic!("union layout failed: {err:?}"),
+            };
             assert_eq!(methods.size, 1);
             assert_eq!(methods.align, 1);
             assert_eq!(methods.tag_ty, Some(Ty::I8));
@@ -7554,13 +7533,10 @@ mod tests {
             assert_eq!(UnionStageBLayout::literal_union_option_size(256), Some(2));
 
             // 257-variant literal union upgrades cleanly to 2-byte `u16` tag with `Option` still 2 bytes.
-            let wide = LinearGuard::new(
-                match UnionStageBLayout::for_literal_union(AirTy(1), 257, alloc) {
-                    Ok(layout) => layout,
-                    Err(err) => panic!("union layout failed: {err:?}"),
-                },
-                |l| l.drop_with(alloc),
-            );
+            let wide = match UnionStageBLayout::for_literal_union(AirTy(1), 257, alloc) {
+                Ok(layout) => layout,
+                Err(err) => panic!("union layout failed: {err:?}"),
+            };
             assert_eq!(wide.size, 2);
             assert_eq!(wide.align, 2);
             assert_eq!(wide.tag_ty, Some(Ty::I16));
@@ -7649,7 +7625,7 @@ mod tests {
             });
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
-            let body = LinearGuard::new(body.finish(), |body| body.drop_with(alloc));
+            let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let lowered = match lower_stage_a_to_b(&checked, &mut StaticAddrFacts, OPTS, alloc) {
                 Ok(lowered) => lowered,
@@ -7725,7 +7701,7 @@ mod tests {
             });
             end_block(&mut body, dispatch);
 
-            let body = LinearGuard::new(body.finish(), |b| b.drop_with(alloc));
+            let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = DispatchFacts {
                 enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
@@ -7835,7 +7811,7 @@ mod tests {
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, b3_start);
 
-            let body = LinearGuard::new(body.finish(), |b| b.drop_with(alloc));
+            let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = DispatchFacts {
                 enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
@@ -8023,7 +7999,7 @@ mod tests {
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, b2_start);
 
-            let body = LinearGuard::new(body.finish(), |b| b.drop_with(alloc));
+            let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = ArrayPtrFacts;
             let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS, alloc) {
@@ -8109,7 +8085,7 @@ mod tests {
                 kind: AirBlockKind::Cleanup,
             });
 
-            let body = LinearGuard::new(body.finish(), |b| b.drop_with(alloc));
+            let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let ssa_locals = [1u32]; // local 1 == `x`
             let live_in = match compute_block_liveness(

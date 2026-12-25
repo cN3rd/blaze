@@ -118,9 +118,9 @@ pub struct NamedDesc {
 
 impl NamedDesc {
     fn new(name: &str, desc: &str, alloc: Alloc<'_>) -> Result<Self, AllocFailure> {
-        let name = LinearGuard::new(blaze_own::cap::try_to_owned(name)?, |s| s.drop_with(alloc));
+        let name = blaze_own::cap::try_to_owned(name)?;
         let desc = blaze_own::cap::try_to_owned(desc)?;
-        Ok(Self { name: LinearGuard::dismiss(name), desc })
+        Ok(Self { name: name, desc })
     }
 }
 
@@ -158,7 +158,7 @@ impl Abbreviations<'_> {
 
 impl Drop for Abbreviations<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.entries, Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(core::mem::replace(&mut self.entries, Vec::new()));
     }
 }
 
@@ -180,7 +180,7 @@ impl<'a> RejectedValue<'a> {
 
 impl Drop for RejectedValue<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.text, String::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.text, String::new()));
     }
 }
 
@@ -285,34 +285,12 @@ impl fmt::Debug for UserConfig<'_> {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for SymbolRule {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.symbol.drop_with(alloc);
-        self.label.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for NamedDesc {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.desc.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for CompletionSpecOverride {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.command.drop_with(alloc);
-        self.flags.drop_with_alloc_elems(alloc);
-        self.subcommands.drop_with_alloc_elems(alloc);
-    }
-}
-
 impl Drop for UserConfig<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.host, SymbolRule::empty()).drop_with(self.alloc);
-        replace_linear(&mut self.hosts, Vec::new()).drop_with_alloc_elems(self.alloc);
-        replace_linear(&mut self.projects, Vec::new()).drop_with_alloc_elems(self.alloc);
-        replace_linear(&mut self.completions, Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(core::mem::replace(&mut self.host, SymbolRule::empty()));
+        drop(core::mem::replace(&mut self.hosts, Vec::new()));
+        drop(core::mem::replace(&mut self.projects, Vec::new()));
+        drop(core::mem::replace(&mut self.completions, Vec::new()));
     }
 }
 
@@ -379,7 +357,7 @@ impl<'a> UserConfig<'a> {
             match v.key() {
                 "host" => {
                     if let Some(rule) = parse_symbol_rule(v, alloc)? {
-                        replace_linear(&mut cfg.host, rule).drop_with(alloc);
+                        drop(core::mem::replace(&mut cfg.host, rule));
                     }
                 }
                 "hosts" | "projects" if v.is_table() => {
@@ -390,13 +368,13 @@ impl<'a> UserConfig<'a> {
                             continue;
                         }
                         if let Some(rule) = parse_symbol_rule(entry, alloc)? {
-                            let rule = LinearGuard::new(rule, |r| r.drop_with(alloc));
+                            let rule = rule;
                             rules.try_reserve(1)?;
                             let mut key = blaze_own::cap::try_to_owned(entry.key())?;
                             if hosts {
                                 key.as_mut_str().make_ascii_lowercase();
                             }
-                            rules.push((key, LinearGuard::dismiss(rule)));
+                            rules.push((key, rule));
                         }
                     }
                 }
@@ -461,9 +439,9 @@ impl<'a> UserConfig<'a> {
                 "completions" if v.is_table() => {
                     for entry in v.children() {
                         if let Some(spec) = parse_completion_override(entry, alloc)? {
-                            let spec = LinearGuard::new(spec, |s| s.drop_with(alloc));
+                            let spec = spec;
                             cfg.completions.try_reserve(1)?;
-                            cfg.completions.push(LinearGuard::dismiss(spec));
+                            cfg.completions.push(spec);
                         }
                     }
                 }
@@ -562,28 +540,25 @@ fn parse_symbol_rule(v: Item<'_, '_, '_>, alloc: Alloc<'_>) -> Result<Option<Sym
     if symbol.is_none() && label.is_none() {
         return Ok(None);
     }
-    let mut rule = LinearGuard::new(SymbolRule::empty(), |r| r.drop_with(alloc));
+    let mut rule = SymbolRule::empty();
     if let Some(s) = symbol {
-        replace_linear(&mut rule.symbol, Some(blaze_own::cap::try_to_owned(s)?)).drop_with(alloc);
+        drop(core::mem::replace(&mut rule.symbol, Some(blaze_own::cap::try_to_owned(s)?)));
     }
     if let Some(s) = label {
-        replace_linear(&mut rule.label, Some(blaze_own::cap::try_to_owned(s)?)).drop_with(alloc);
+        drop(core::mem::replace(&mut rule.label, Some(blaze_own::cap::try_to_owned(s)?)));
     }
-    Ok(Some(LinearGuard::dismiss(rule)))
+    Ok(Some(rule))
 }
 
 fn parse_completion_override(v: Item<'_, '_, '_>, alloc: Alloc<'_>) -> Result<Option<CompletionSpecOverride>, AllocFailure> {
     if !v.is_table() || !rule_key(v.key()) {
         return Ok(None);
     }
-    let mut spec = LinearGuard::new(
-        CompletionSpecOverride {
-            command: String::new(),
-            flags: Vec::new(),
-            subcommands: Vec::new(),
-        },
-        |s| s.drop_with(alloc),
-    );
+    let mut spec = CompletionSpecOverride {
+        command: String::new(),
+        flags: Vec::new(),
+        subcommands: Vec::new(),
+    };
     for entries in v.children() {
         if !entries.is_table() {
             continue;
@@ -613,7 +588,7 @@ fn parse_completion_override(v: Item<'_, '_, '_>, alloc: Alloc<'_>) -> Result<Op
         return Ok(None);
     }
     Ok::<_, blaze_own::AllocFailure>(spec.command.push_str(v.key().trim()))?;
-    Ok(Some(LinearGuard::dismiss(spec)))
+    Ok(Some(spec))
 }
 
 fn trim_trailing_slash(p: &str) -> &str {
@@ -774,7 +749,7 @@ mod tests {
             assert!(rule_key(key.as_str()));
             key.push_str("a");
             assert!(!rule_key(key.as_str()));
-            key.drop_with(alloc);
+            drop(key);
         }
     }
 
@@ -851,9 +826,9 @@ mod tests {
             a.handle(),
         )?;
         let mut dst = UserConfig::empty_in(b.handle());
-        blaze_own::swap_linear(&mut src.abbreviations, &mut dst.abbreviations);
-        blaze_own::swap_linear(&mut src.alt_screen_rejected, &mut dst.alt_screen_rejected);
-        blaze_own::swap_linear(&mut src.external_capture_deadline_rejected, &mut dst.external_capture_deadline_rejected);
+        core::mem::swap(&mut src.abbreviations, &mut dst.abbreviations);
+        core::mem::swap(&mut src.alt_screen_rejected, &mut dst.alt_screen_rejected);
+        core::mem::swap(&mut src.external_capture_deadline_rejected, &mut dst.external_capture_deadline_rejected);
         assert_eq!(src, UserConfig::empty_in(b.handle()));
         drop(src);
         assert_eq!(dst.abbreviations.iter().count(), 1);

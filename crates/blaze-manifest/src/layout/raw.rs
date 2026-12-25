@@ -16,8 +16,8 @@ type It<'d, 't, 'id> = Item<'d, 't, 'id>;
 type Release<'a> = (Text<'a>, Version<Alloc<'a>>);
 
 /// Keep partially parsed rows owned across every validation exit.
-fn pending_rows<'a, T>(alloc: Alloc<'a>) -> LinearGuard<CapVec<T>, impl FnOnce(CapVec<T>) + 'a> {
-    LinearGuard::new(CapVec::new(), move |rows: CapVec<T>| rows.drop_with(alloc))
+fn pending_rows<'a, T>(alloc: Alloc<'a>) -> CapVec<T> {
+    CapVec::new()
 }
 
 /// A single Cargo feature name, without dependency activation or forwarding syntax.
@@ -60,11 +60,11 @@ pub(super) struct RawWorkspace<'a> {
 impl Drop for RawWorkspace<'_> {
     fn drop(&mut self) {
         let alloc = *self.globs.allocator();
-        take_option(&mut self.members).drop_with(alloc);
+        drop(Option::take(&mut self.members));
         for patterns in self.globs.values_mut() {
-            replace_linear(patterns, CapVec::new()).drop_with(alloc);
+            drop(core::mem::replace(patterns, CapVec::new()));
         }
-        replace_linear(&mut self.dependencies, CapVec::new()).drop_with(alloc);
+        drop(core::mem::replace(&mut self.dependencies, CapVec::new()));
     }
 }
 
@@ -221,10 +221,10 @@ pub(super) struct RawPackage<'a> {
 
 impl Drop for RawPackage<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.bins, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.extras, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.dependencies, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.features, CapVec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.bins, CapVec::new()));
+        drop(core::mem::replace(&mut self.extras, CapVec::new()));
+        drop(core::mem::replace(&mut self.dependencies, CapVec::new()));
+        drop(core::mem::replace(&mut self.features, CapVec::new()));
     }
 }
 
@@ -391,7 +391,7 @@ pub(super) fn read<'a>(text: &str, id: ManifestId, path: &str, alloc: Alloc<'a>)
     Document::with_parsed(text, Limits::CARGO, alloc, |doc| BrandedAlloc::scope(alloc, |cx| {
         // A single inline table may contain every dependency. Bound the backward
         // scan for each span without allocating an offset for every blank line.
-        let mut starts = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
+        let mut starts = BrandedVec::new();
         let mut start = 0;
         // A block's base and the byte after its last newline are bounded by text.len().
         for (index, block) in text.as_bytes().chunks(LINE_BLOCK).enumerate() {
@@ -547,7 +547,7 @@ impl<'s, 'a> Reader<'s, 'a> {
         };
         let mut workspace = RawWorkspace {
             members: if ws.get("members").is_some() {
-                Some(LinearGuard::dismiss(entries("members", "workspace.members")?))
+                Some(entries("members", "workspace.members")?)
             } else {
                 None
             },
@@ -831,14 +831,14 @@ impl<'s, 'a> Reader<'s, 'a> {
             autolib,
             autobins,
             lib,
-            bins: LinearGuard::dismiss(bins),
+            bins: bins,
             autotests,
             autoexamples,
             autobenches,
-            extras: LinearGuard::dismiss(extras),
-            dependencies: LinearGuard::dismiss(dependencies),
+            extras: extras,
+            dependencies: dependencies,
             underscored_table,
-            features: LinearGuard::dismiss(features),
+            features: features,
             build,
             links,
             version,

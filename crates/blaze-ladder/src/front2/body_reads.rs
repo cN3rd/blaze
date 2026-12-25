@@ -71,12 +71,12 @@ impl ReadsDigest {
 
 /// The digest of `list` ([`ReadsDigest::of`]); with `keep`, also each row's [`KeptRow`]
 /// pushed there, in the list's (sorted) order.
-fn digest_rows(list: &ReadList<'_>, scratch: Alloc<'_>, mut keep: Option<&mut Covariant<'_, CapVec<KeptRow>>>) -> ReadsDigest {
+fn digest_rows(list: &ReadList<'_>, scratch: Alloc<'_>, mut keep: Option<&mut CapVec<KeptRow>>) -> ReadsDigest {
     let mut h = Hasher::new(READS_DOMAIN);
     let questions = list.questions();
     let answers = list.rows.column::<1>();
     h.update(&u64::try_from(questions.len()).unwrap_or(u64::MAX).to_le_bytes());
-    let mut bytes = Covariant::new(CapVec::new(), scratch);
+    let mut bytes = CapVec::new();
     for (q, answer) in questions.iter().zip(answers) {
         bytes.clear();
         q.hash(&mut crate::code_records::Fixed(&mut bytes));
@@ -206,12 +206,12 @@ impl core::fmt::Display for ReadsDiff {
 /// row for a list of at most [`MOST_KEPT_ROWS`] rows (the refusal's evidence).
 pub struct Digests {
     by_owner: Covariant<'static, Map<ItemKey, FiledReads>>,
-    rows: Covariant<'static, CapVec<KeptRow>>,
+    rows: CapVec<KeptRow>,
 }
 
 impl Digests {
     pub fn new_in(alloc: Alloc<'static>) -> Digests {
-        Digests { by_owner: Covariant::new(Map::new(), alloc), rows: Covariant::new(CapVec::new(), alloc) }
+        Digests { by_owner: Covariant::new(Map::new(), alloc), rows: CapVec::new() }
     }
 
     pub fn clear(&mut self) {
@@ -249,7 +249,7 @@ impl Digests {
         let mut diff = ReadsDiff { first_rows: had.count, second_rows: u32::try_from(questions.len()).unwrap_or(u32::MAX), first_kept: false, second_only: SharedVec::new_in(Global), second_differ: 0, first_only: 0, shown: SharedVec::new_in(Global) };
         let Some(first) = had.kept.and_then(|(start, end)| self.rows.as_slice().get(start..end)) else { return diff };
         diff.first_kept = true;
-        let mut now = OwnedVec::with_capacity_in(questions.len(), scratch);
+        let mut now = Vec::with_capacity(questions.len());
         let _ = digest_rows(list, scratch, Some(&mut now));
         for (&question, row) in questions.iter().zip(now.iter()) {
             let then = first.iter().find(|r| r.question == row.question);
@@ -292,7 +292,7 @@ pub fn check_body_asked<'n, S: NamesSource<'n>>(
     body: &Body<'_>,
     scope: &BodyScope<'_>,
     count: Option<(&mut tc::Tally, &dyn tc::Clock)>,
-    asked: Option<&mut super::reads::Asked<'_>>,
+    asked: Option<&mut super::reads::Asked>,
 ) -> Result<tc::Checked<'static>, CheckFail> {
     check_body_keyed(r, body, scope, count, asked, None).map(|(done, _)| done)
 }
@@ -331,7 +331,7 @@ fn provisional_pending_assoc_cycle(
         }
     }
     let Ok(tys) = body.tys.view(&store.tys) else { return None };
-    let mut work = Covariant::new(CapVec::new(), alloc);
+    let mut work = CapVec::new();
     work.extend_from_slice(&body.typeck.type_lists);
     for &opt in body.typeck.opt_types.iter() {
         if let Some(t) = opt {
@@ -459,7 +459,7 @@ pub(crate) fn check_body_keyed<'n, S: NamesSource<'n>>(
     body: &Body<'_>,
     scope: &BodyScope<'_>,
     count: Option<(&mut tc::Tally, &dyn tc::Clock)>,
-    asked: Option<&mut super::reads::Asked<'_>>,
+    asked: Option<&mut super::reads::Asked>,
     root_keys: Option<&mut std::vec::Vec<u64, Global>>,
 ) -> Result<(tc::Checked<'static>, super::check::CallReport), CheckFail> {
     r.store.provisional_used.borrow_mut().clear();
@@ -487,15 +487,14 @@ pub(crate) fn check_body_keyed<'n, S: NamesSource<'n>>(
     // Runtime closures and opaque types use the same projected ordinals.
     super::opaque_auto::file(r, body, &done)?;
     if !done.stalled.is_empty() {
-        let mut decision_reads = guard(CapVec::new(), scratch);
+        let mut decision_reads = CapVec::new();
         let at = body.typeck.expr_ranges.get(body.typeck.root.ix()).copied().unwrap_or(tc::Range { start: 0, end: 0 });
-        match super::borrows::witness_and_decide(r, body, &done, &mut ExtendScratch(&mut decision_reads.0, scratch), scratch) {
+        match super::borrows::witness_and_decide(r, body, &done, &mut ExtendScratch(&mut decision_reads, scratch), scratch) {
             super::stalled_goals::Decision::Nothing | super::stalled_goals::Decision::Proved => {
                 done.stalled.clear();
             }
             super::stalled_goals::Decision::Findings(found) => {
-                let diags = found
-                    .into_items()
+                let diags = found.into_iter()
                     .map(|d| (tc::DiagCode::Unsatisfied, tc::Range { start: d.start, end: d.end }, d.text.as_str().into()))
                     .collect();
                 return Err(super::check::said(r, owner, diags, scratch));
@@ -553,7 +552,7 @@ pub fn check_body_filed<'n, S: NamesSource<'n>>(
     body: &Body<'_>,
     scope: &BodyScope<'_>,
     count: Option<(&mut tc::Tally, &dyn tc::Clock)>,
-    asked: Option<&mut super::reads::Asked<'_>>,
+    asked: Option<&mut super::reads::Asked>,
 ) -> Result<(tc::Checked<'static>, Filed), CheckFail> {
     check_body_filed_as(r, body, scope, count, asked, super::stalled_goals::Stalls::Gap)
 }
@@ -565,7 +564,7 @@ pub fn check_body_filed_as<'n, S: NamesSource<'n>>(
     body: &Body<'_>,
     scope: &BodyScope<'_>,
     count: Option<(&mut tc::Tally, &dyn tc::Clock)>,
-    asked: Option<&mut super::reads::Asked<'_>>,
+    asked: Option<&mut super::reads::Asked>,
     stalls: super::stalled_goals::Stalls,
 ) -> Result<(tc::Checked<'static>, Filed), CheckFail> {
     check_body_filed_with_report(r, body, scope, count, asked, stalls)
@@ -577,7 +576,7 @@ pub(super) fn check_body_filed_with_report<'n, S: NamesSource<'n>>(
     body: &Body<'_>,
     scope: &BodyScope<'_>,
     count: Option<(&mut tc::Tally, &dyn tc::Clock)>,
-    asked: Option<&mut super::reads::Asked<'_>>,
+    asked: Option<&mut super::reads::Asked>,
     stalls: super::stalled_goals::Stalls,
 ) -> Result<(tc::Checked<'static>, Filed, super::check::CallReport), CheckFail> {
     let (mut done, report) = super::check::check_rounds_as(r, body, scope, count, asked, stalls, None)?;

@@ -432,8 +432,7 @@ fn push_prefixed_candidate<A: Allocator + Copy>(
         Some(g) => Some(String::try_from_str_in(g, alloc)?),
         None => None,
     };
-    out.try_push(Candidate { value: full_val, description: desc, group: grp })
-        .map_err(|r| r.why)
+    Ok(out.push(Candidate { value: full_val, description: desc, group: grp }))
 }
 
 fn fill_value_plan<'a, A: Allocator + Copy>(
@@ -450,16 +449,12 @@ fn fill_value_plan<'a, A: Allocator + Copy>(
     for &comp in completers {
         match comp {
             ValueCompleter::Dynamic { kind } => {
-                plan.dynamic
-                    .try_push(DynamicNeed { kind, query: prefix, trigger_prefix: None })
-                    .map_err(|r| r.why)?;
+                plan.dynamic.push(DynamicNeed { kind, query: prefix, trigger_prefix: None });
             }
             ValueCompleter::Prefixed { prefix: trig, kind } => {
                 if let Some(query) = prefix.strip_prefix(trig) {
                     matched_prefixed = true;
-                    plan.dynamic
-                        .try_push(DynamicNeed { kind, query, trigger_prefix: Some(trig) })
-                        .map_err(|r| r.why)?;
+                    plan.dynamic.push(DynamicNeed { kind, query, trigger_prefix: Some(trig) });
                 } else if !prefix.is_empty() && trig.starts_with(prefix) {
                     push_prefixed_candidate(
                         &mut plan.static_candidates,
@@ -513,8 +508,7 @@ fn push_flag_candidates<A: Allocator + Copy>(
             scratch.try_push_str("--")?;
             scratch.try_push_str(f.long)?;
             if scratch.as_str().starts_with(prefix) {
-                out.try_push(Candidate::with_group_in(scratch.as_str(), f.help, "flags", alloc)?)
-                    .map_err(|r| r.why)?;
+                out.push(Candidate::with_group_in(scratch.as_str(), f.help, "flags", alloc)?);
             }
         }
         for o in cmd.opts {
@@ -525,20 +519,17 @@ fn push_flag_candidates<A: Allocator + Copy>(
             scratch.try_push_str("--")?;
             scratch.try_push_str(o.long)?;
             if scratch.as_str().starts_with(prefix) {
-                out.try_push(Candidate::with_group_in(scratch.as_str(), o.help, "options", alloc)?)
-                    .map_err(|r| r.why)?;
+                out.push(Candidate::with_group_in(scratch.as_str(), o.help, "options", alloc)?);
             }
         }
         if !has_long(cmd, "help") && "--help".starts_with(prefix) {
-            out.try_push(Candidate::with_group_in("--help", "Print help", "flags", alloc)?)
-                .map_err(|r| r.why)?;
+            out.push(Candidate::with_group_in("--help", "Print help", "flags", alloc)?);
         }
         if cmd.version.is_some()
             && !has_long(cmd, "version")
             && "--version".starts_with(prefix)
         {
-            out.try_push(Candidate::with_group_in("--version", "Print version", "flags", alloc)?)
-                .map_err(|r| r.why)?;
+            out.push(Candidate::with_group_in("--version", "Print version", "flags", alloc)?);
         }
     }
 
@@ -552,13 +543,12 @@ fn push_flag_candidates<A: Allocator + Copy>(
                 scratch.try_push('-')?;
                 scratch.try_push(ch)?;
                 if scratch.as_str().starts_with(prefix) {
-                    out.try_push(Candidate::with_group_in(
+                    out.push(Candidate::with_group_in(
                         scratch.as_str(),
                         f.help,
                         "flags",
                         alloc,
-                    )?)
-                    .map_err(|r| r.why)?;
+                    )?);
                 }
             }
         }
@@ -571,27 +561,24 @@ fn push_flag_candidates<A: Allocator + Copy>(
                 scratch.try_push('-')?;
                 scratch.try_push(ch)?;
                 if scratch.as_str().starts_with(prefix) {
-                    out.try_push(Candidate::with_group_in(
+                    out.push(Candidate::with_group_in(
                         scratch.as_str(),
                         o.help,
                         "options",
                         alloc,
-                    )?)
-                    .map_err(|r| r.why)?;
+                    )?);
                 }
             }
         }
         if !has_long(cmd, "help") && !has_short(cmd, 'h') && "-h".starts_with(prefix) {
-            out.try_push(Candidate::with_group_in("-h", "Print help", "flags", alloc)?)
-                .map_err(|r| r.why)?;
+            out.push(Candidate::with_group_in("-h", "Print help", "flags", alloc)?);
         }
         if cmd.version.is_some()
             && !has_long(cmd, "version")
             && !has_short(cmd, 'V')
             && "-V".starts_with(prefix)
         {
-            out.try_push(Candidate::with_group_in("-V", "Print version", "flags", alloc)?)
-                .map_err(|r| r.why)?;
+            out.push(Candidate::with_group_in("-V", "Print version", "flags", alloc)?);
         }
     }
 
@@ -622,26 +609,22 @@ pub fn plan_completions_in<'a, A: Allocator + Copy>(
                     continue;
                 }
                 if sub.name.starts_with(prefix) {
-                    plan.static_candidates
-                        .try_push(Candidate::with_group_in(
+                    plan.static_candidates.push(Candidate::with_group_in(
                             sub.name,
                             sub.about,
                             "commands",
                             alloc,
-                        )?)
-                        .map_err(|r| r.why)?;
+                        )?);
                 }
                 if !prefix.is_empty() {
                     for &alias in sub.aliases {
                         if alias.starts_with(prefix) {
-                            plan.static_candidates
-                                .try_push(Candidate::with_group_in(
+                            plan.static_candidates.push(Candidate::with_group_in(
                                     alias,
                                     sub.about,
                                     "commands",
                                     alloc,
-                                )?)
-                                .map_err(|r| r.why)?;
+                                )?);
                         }
                     }
                 }
@@ -754,7 +737,7 @@ pub fn split_command_line_in<A: Allocator + Copy>(
             c if c.is_ascii_whitespace() => {
                 if in_token {
                     let finished = core::mem::replace(&mut cur, String::new_in(alloc));
-                    out.try_push(finished).map_err(|r| r.why)?;
+                    out.push(finished);
                     in_token = false;
                 }
                 trailing_ws = true;
@@ -768,9 +751,9 @@ pub fn split_command_line_in<A: Allocator + Copy>(
     }
 
     if in_token {
-        out.try_push(cur).map_err(|r| r.why)?;
+        out.push(cur);
     } else if trailing_ws && !out.is_empty() {
-        out.try_push(String::new_in(alloc)).map_err(|r| r.why)?;
+        out.push(String::new_in(alloc));
     }
 
     Ok(out)

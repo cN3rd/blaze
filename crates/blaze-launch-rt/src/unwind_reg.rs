@@ -261,13 +261,13 @@ impl Drop for Registry {
             // SAFETY: `Drop::drop` runs at most once; each side's `cap::Vec<Span>` is taken once
             // and torn down via `DropWith<Alloc>`.
             let spans = unsafe { core::mem::ManuallyDrop::take(side.get_mut()) };
-            spans.drop_with(self.alloc.local());
+            drop(spans);
         }
     }
 }
 
 #[inline]
-fn wrap_side<T>(#[blaze::consumes] value: T) -> core::mem::ManuallyDrop<T> {
+fn wrap_side<T>( value: T) -> core::mem::ManuallyDrop<T> {
     core::mem::ManuallyDrop::new(value)
 }
 
@@ -283,10 +283,10 @@ impl Registry {
         let shared = alloc;
         let local = alloc.local();
         {
-        let first = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RegError::Alloc { cap })?, local);
-        let second = guard(<cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RegError::Alloc { cap })?, local);
-        let (first, _) = first.dismiss();
-        let (second, _) = second.dismiss();
+        let first = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RegError::Alloc { cap })?;
+        let second = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(cap).map_err(|_| RegError::Alloc { cap })?;
+        let first = first;
+        let second = second;
         Ok(Registry {
             #[cfg(any(target_os = "macos", test))]
             next: core::sync::atomic::AtomicPtr::new(core::ptr::null_mut()),
@@ -344,21 +344,21 @@ impl Registry {
 /// A run keeps its entries until both control and the guest (including TLS destructors)
 /// have finished. Only the finder itself survives the last run.
 pub(crate) struct RunRegistry {
-    registry: LinearGuard<cap::Box<Registry>, fn(cap::Box<Registry>)>,
+    registry: cap::Box<Registry>,
 }
 
 impl RunRegistry {
     pub(crate) fn install(cap: usize, alloc: SharedAlloc<'static>) -> Result<Arc<Self>, RegError> {
-        fn release(#[blaze::consumes] registry: cap::Box<Registry>) {
+        fn release( registry: cap::Box<Registry>) {
             let local = registry.alloc.local();
-            registry.drop_with(local);
+            drop(registry);
         }
         #[cfg(target_os = "macos")]
         macos::install()?;
         let made = Registry::new_in(cap, alloc)?;
         let registry = { let alloc = alloc.local(); cap::Box::try_new(made, alloc) }
             .map_err(|_| RegError::Alloc { cap })?;
-        let run = Arc::new(Self { registry: LinearGuard::new(registry, release) });
+        let run = Arc::new(Self { registry: registry });
         #[cfg(any(target_os = "macos", test))]
         // SAFETY: the box stays at a stable address until Drop detaches it and drains readers.
         unsafe { active::attach(&run.registry) };

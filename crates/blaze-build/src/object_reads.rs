@@ -67,7 +67,7 @@ pub(crate) fn read(
             }
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 struct Reads<'b, 'v, 'c, 'g, 's, 't, 'a> {

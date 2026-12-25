@@ -469,7 +469,7 @@ impl<'a> A64MemOperands<'a> {
 }
 
 impl<A: Allocator> Pass<'_, '_, A> {
-    #[blaze::consumes]
+    
     fn free(self) {
         { 
             drop(self.words);
@@ -557,7 +557,7 @@ pub(crate) fn run<A: Allocator>(
     let most_align = slots.most_align;
     let sole_switch_default = frame::sole_switch_defaults(view, scratch);
 
-    let mut guarded_pass = LinearGuard::new(Pass {
+    let mut guarded_pass = Pass {
         view,
         deferred: core::cell::Cell::new(None),
         scratch,
@@ -590,8 +590,8 @@ pub(crate) fn run<A: Allocator>(
         far: reach::Far::new(reach, view, scratch),
         va_start: None,
         incoming_stack_bytes: 0,
-    }, Pass::free);
-    let pass = &mut *guarded_pass;
+    };
+    let pass = &mut guarded_pass;
     { 
         pass.block_at.resize(view.blocks(), NONE);
         pass.data_index.resize(view.datas.len(), NONE);
@@ -2515,7 +2515,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         self.code_end(0)?;
         let scratch = self.scratch;
         let patches = { let alloc = scratch;
-            scratch_vec(blaze_own::replace_linear(&mut self.patches, cap::Vec::new()), alloc)
+            scratch_vec(core::mem::replace(&mut self.patches, cap::Vec::new()), alloc)
         };
         for patch in patches.as_slice().iter() {
             let to = match patch.to {

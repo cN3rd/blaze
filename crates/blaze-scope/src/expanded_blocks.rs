@@ -119,7 +119,7 @@ pub fn expansion_block_name<'a>(call: ItemKey, ordinal: u32, alloc: Alloc<'a>) -
 /// `const` or `static` whose own body writes a block, so that item is the block module's and
 /// its body's blocks are modules under it) or a macro call in statement position, and every
 /// block around it.
-pub(crate) fn written<'a>(nested: &Nested<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, bool> {
+pub(crate) fn written<'a>(nested: &Nested, alloc: Alloc<'a>) -> GuardedVec<'a, bool> {
     let blocks = &nested.blocks;
     let mut written: GuardedVec<'a, bool> = GuardedVec::new_in(alloc);
     written.resize(blocks.len(), false);
@@ -176,7 +176,7 @@ pub(crate) fn emit_cfg_attrs(
 
 pub(crate) fn render<'a>(
     text: &str,
-    nested: &Nested<'_>,
+    nested: &Nested,
     written: &[bool],
     outer: Outer,
     copied: &mut dyn FnMut(crate::crate_roots::Copied),
@@ -193,8 +193,8 @@ pub(crate) fn render<'a>(
         return out;
     }
     let is_written = |b: u32| written.get(idx(b)).copied().unwrap_or(false);
-    let mut event_storage = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-    let events = &mut event_storage.0;
+    let mut event_storage = blaze_own::cap::Vec::new();
+    let events = &mut event_storage;
     for (b, block) in (0u32..u32::MAX).zip(nested.blocks.iter()) {
         let inlined = matches!(outer, Outer::Inline { .. }) && b == 0;
         if is_written(b) && !inlined {
@@ -318,7 +318,7 @@ fn ordinals<'a>(written: &[bool], alloc: Alloc<'a>) -> GuardedVec<'a, Option<u32
 /// ([`expansion_block_name`] takes it). A reader that keys a block of the expansion it lowered
 /// (blaze-ladder front2 scope_table.rs) numbers it here, so both layers agree by construction.
 pub struct ExpansionBlocks<'a> {
-    pub nested: Nested<'a>,
+    pub nested: Nested,
     pub ordinals: GuardedVec<'a, Option<u32>>,
 }
 

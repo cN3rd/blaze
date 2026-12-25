@@ -12,13 +12,13 @@ enum Derive {
     From { default: Option<String> },
 }
 
-pub(crate) struct NumEnumPlan<'a> {
-    adt: ParsedAdt<'a>,
+pub(crate) struct NumEnumPlan {
+    adt: ParsedAdt,
     repr: &'static str,
     derive: Derive,
 }
 
-pub(crate) fn plan_num_enum<'a>(stream: &TokenStream<'a>, macro_name: &str) -> Result<NumEnumPlan<'a>, Declined> {
+pub(crate) fn plan_num_enum<'a>(stream: &TokenStream<'a>, macro_name: &str) -> Result<NumEnumPlan, Declined> {
     let adt = parse_adt(stream).ok_or(Declined::Unparsed)?;
     adt.check_attributes()?;
     if adt.kind != AdtKind::Enum || adt.variants.is_empty() {
@@ -81,7 +81,7 @@ fn exhaustive(repr: &str, variants: usize) -> bool {
     }
 }
 
-pub(crate) fn emit_num_enum(plan: &NumEnumPlan<'_>) -> String {
+pub(crate) fn emit_num_enum(plan: &NumEnumPlan) -> String {
     let NumEnumPlan { adt, repr, derive } = plan;
     let name = &adt.name;
     let primitive = format!("::core::primitive::{repr}");

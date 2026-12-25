@@ -3020,29 +3020,23 @@ pub(super) fn allocate_mfunc_with<'a, const PLANT_SKIP_CONFLICT_EDGE: bool>(
     // -------------------------------------------------------------------------
     // Phase 1: Linearize in dominance order without changing emitted layout.
     // -------------------------------------------------------------------------
-    let mut block_ra = LinearGuard::new(
-        BlockRaSoa::from_elem_in(
-            balloc,
-            BlockRaRow { lin_range: (0, 0), ord_pos: NONE_U32, flags: BlockRaFlags::NONE, is_hot: false },
-            n_blocks,
-        ),
-        |v| v.free(balloc),
+    let mut block_ra = BlockRaSoa::from_elem_in(
+        balloc,
+        BlockRaRow { lin_range: (0, 0), ord_pos: NONE_U32, flags: BlockRaFlags::NONE, is_hot: false },
+        n_blocks,
     );
     let (block_lin_range, block_ord_pos, block_flags, block_is_hot) = block_ra.columns_mut();
-    let mut block_phys = LinearGuard::new(
-        BlockPhysSoa::from_elem_in(
-            balloc,
-            BlockPhysRow { col0: 0, col1: 0, col2: 0 },
-            n_blocks,
-        ),
-        |v| v.free(balloc),
+    let mut block_phys = BlockPhysSoa::from_elem_in(
+        balloc,
+        BlockPhysRow { col0: 0, col1: 0, col2: 0 },
+        n_blocks,
     );
     let (phys_reach_in, phys_reach_out, block_phys_kill) = block_phys.columns_mut();
 
-    let mut lin_to_orig = LinearGuard::new(BrandedVec::<u32>::with_capacity_in(balloc, func.ops.len()), |v| v.free(balloc));
-    let mut call_sites = LinearGuard::new(BrandedVec::<CallSite>::with_capacity_in(balloc, opts.call_clobbers.len()), |v| v.free(balloc));
+    let mut lin_to_orig = BrandedVec::<u32>::with_capacity_in(balloc, func.ops.len());
+    let mut call_sites = BrandedVec::<CallSite>::with_capacity_in(balloc, opts.call_clobbers.len());
     let mut all_call_clobbers: u64 = 0;
-    let mut sp_epoch = LinearGuard::new(BrandedVec::new(), |v| v.free(balloc));
+    let mut sp_epoch = BrandedVec::new();
     let mut last_sp_write = NONE_U32;
     let mut n_returns = 0usize;
     let mut explicitly_uses_fp = false;
@@ -3052,9 +3046,9 @@ pub(super) fn allocate_mfunc_with<'a, const PLANT_SKIP_CONFLICT_EDGE: bool>(
     // Thus first discovery orders all such definitions before their uses,
     // even with a hot/cold layout that places uses before their definitions.
     // Keep detached blocks out and visit disconnected components separately.
-    let mut preorder = LinearGuard::new(BrandedVec::with_capacity_in(balloc, func.block_order.len()), |v| v.free(balloc));
+    let mut preorder = BrandedVec::with_capacity_in(balloc, func.block_order.len());
     {
-        let mut stack = LinearGuard::new(BrandedVec::new(), |v| v.free(balloc));
+        let mut stack = BrandedVec::new();
         for &block in func.block_order.iter() {
             let rank = block_ord_pos.get_mut(to_idx(block.0))
                 .ok_or(MRaError::InputMalformed(MVerifyError::BlockOutOfBounds { block }))?;
@@ -3188,7 +3182,7 @@ pub(super) fn allocate_mfunc_with<'a, const PLANT_SKIP_CONFLICT_EDGE: bool>(
 
     // Only calls and returns carry implicit uses. Phase 3 traverses these same
     // instructions in reverse DFS order, so one compact stack suffices.
-    let mut implicit_uses = LinearGuard::new(BrandedVec::<u64>::with_capacity_in(balloc, call_sites.len() + n_returns), |v| v.free(balloc));
+    let mut implicit_uses = BrandedVec::<u64>::with_capacity_in(balloc, call_sites.len() + n_returns);
     // Declared results can pass through from entry. Also retain reaching FP
     // definitions for producers that omit the FP result mask.
     let ret_live = func.ret_live_phys();
@@ -3196,10 +3190,7 @@ pub(super) fn allocate_mfunc_with<'a, const PLANT_SKIP_CONFLICT_EDGE: bool>(
     // Prune liveness to upward-exposed (cross-block) `VReg`s and compute per-block `PReg` use/def
     // masks in one pass. A `VReg` never upward-exposed in any block is strictly block-local and
     // can never appear in `live_in` or `live_out` of any block.
-    let mut vreg_ra = LinearGuard::new(
-        VRegRaSoa::with_capacity_in(balloc, n_vregs),
-        |v| v.free(balloc),
-    );
+    let mut vreg_ra = VRegRaSoa::with_capacity_in(balloc, n_vregs);
     for &cls in func.vreg_class().iter() {
         vreg_ra.push(
             balloc,
@@ -3222,10 +3213,10 @@ pub(super) fn allocate_mfunc_with<'a, const PLANT_SKIP_CONFLICT_EDGE: bool>(
         alloc_loc,
     ) = vreg_ra.columns_mut();
 
-    let mut uses = LinearGuard::new(BrandedVec::with_capacity_in(balloc, lin_to_orig.len()), |v| v.free(balloc));
-    let mut global_to_vreg = LinearGuard::new(BrandedVec::<u32>::with_capacity_in(balloc, n_vregs / 4), |v| v.free(balloc));
+    let mut uses = BrandedVec::with_capacity_in(balloc, lin_to_orig.len());
+    let mut global_to_vreg = BrandedVec::<u32>::with_capacity_in(balloc, n_vregs / 4);
     // Deduplicated `(g, b_u32)` pairs for upward-exposed uses of global `VReg`s.
-    let mut upward_uses = LinearGuard::new(BrandedVec::<(u32, u32)>::with_capacity_in(balloc, n_vregs / 2), |v| v.free(balloc));
+    let mut upward_uses = BrandedVec::<(u32, u32)>::with_capacity_in(balloc, n_vregs / 2);
 
     // Read the forward entry mask once per block, then reuse all three columns.
     let (p_live_out, p_live_in, p_def) = (phys_reach_in, phys_reach_out, block_phys_kill);
@@ -3310,7 +3301,7 @@ pub(super) fn allocate_mfunc_with<'a, const PLANT_SKIP_CONFLICT_EDGE: bool>(
     }
 
     // Collect deduplicated `(g, b_u32)` pairs for every block defining a global `VReg`.
-    let mut global_defs = LinearGuard::new(BrandedVec::<(u32, u32)>::with_capacity_in(balloc, global_to_vreg.len()), |v| v.free(balloc));
+    let mut global_defs = BrandedVec::<(u32, u32)>::with_capacity_in(balloc, global_to_vreg.len());
     if !global_to_vreg.is_empty() {
         def_stamp.fill(0);
         for (ord_idx, &blk) in preorder.iter().enumerate() {
@@ -3385,8 +3376,8 @@ pub(super) fn allocate_mfunc_with<'a, const PLANT_SKIP_CONFLICT_EDGE: bool>(
     // Phase 3: Build Exact Physical Busy Spans + Wimmer–Franz `VReg` Live Ranges
     // -------------------------------------------------------------------------
     // Indexed by original instruction because rewriting follows machine layout.
-    let mut live_through = LinearGuard::new(BrandedVec::from_elem_in(balloc, 0u64, func.ops.len()), |v| v.free(balloc));
-    let mut busy = LinearGuard::new(BrandedVec::from_elem_in(balloc, 0u64, max_half_pt), |v| v.free(balloc));
+    let mut live_through = BrandedVec::from_elem_in(balloc, 0u64, func.ops.len());
+    let mut busy = BrandedVec::from_elem_in(balloc, 0u64, max_half_pt);
 
     let mut vreg_range_nodes = {
         scratch_vec(cap::Vec::with_capacity(n_vregs.saturating_mul(2)), alloc)
@@ -3546,10 +3537,7 @@ pub(super) fn allocate_mfunc_with<'a, const PLANT_SKIP_CONFLICT_EDGE: bool>(
     // Compact `vreg_range_heads` merged with pass-through `live_out` spans into contiguous CSR
     // `vreg_ranges`, and populate endpoints, spill penalties, interference and allocation flags.
     let range_capacity = vreg_range_nodes.len().saturating_add(sparse_liveness.pass_through_ranges.len());
-    let mut vreg_ranges = LinearGuard::new(
-        BrandedVec::<(u32, u32)>::with_capacity_in(balloc, range_capacity),
-        |v| v.free(balloc),
-    );
+    let mut vreg_ranges = BrandedVec::<(u32, u32)>::with_capacity_in(balloc, range_capacity);
     for vi in 0..n_vregs {
         let start_idx = u32_of(vreg_ranges.len()).ok_or(MRaError::FunctionTooLarge)?;
         let pt_slice = match slice_at(vreg_to_global, vi, NONE_U32) {
@@ -3756,8 +3744,8 @@ pub(super) fn allocate_mfunc_with<'a, const PLANT_SKIP_CONFLICT_EDGE: bool>(
     // Split at the clobber itself. The same register is valid on every incoming
     // edge and restored before every outgoing edge, including joins and latches.
     // Query only colored ranges: at most 16 such X registers cross any call.
-    let mut cold_saves = LinearGuard::new(BrandedVec::new(), |v| v.free(balloc));
-    let mut save_slots = LinearGuard::new(BrandedVec::new(), |v| v.free(balloc));
+    let mut cold_saves = BrandedVec::new();
+    let mut save_slots = BrandedVec::new();
     if call_sites.iter().any(|site| site.cold) {
         cold_saves.resize(balloc, func.ops.len(), 0u16);
         for (&meta, &loc) in vreg_meta.iter().zip(alloc_loc.iter()) {
@@ -3904,12 +3892,12 @@ pub(super) fn allocate_mfunc_with<'a, const PLANT_SKIP_CONFLICT_EDGE: bool>(
     out.writes.check_sp_base(func, opts, &spills, alloc)?;
     // Both owners use the function allocator. The rewrite buffers now free the old columns.
     { 
-        blaze_own::swap_linear(&mut func.ops, &mut out.ops);
-        blaze_own::swap_linear(&mut func.flags, &mut out.flags);
-        blaze_own::swap_linear(&mut func.vflag_def, &mut out.vflag_def);
-        blaze_own::swap_linear(&mut func.vflag_use, &mut out.vflag_use);
-        blaze_own::swap_linear(&mut func.note_idx, &mut out.note_idx);
-        blaze_own::swap_linear(&mut func.block_insts, &mut new_block_insts.0);
+        core::mem::swap(&mut func.ops, &mut out.ops);
+        core::mem::swap(&mut func.flags, &mut out.flags);
+        core::mem::swap(&mut func.vflag_def, &mut out.vflag_def);
+        core::mem::swap(&mut func.vflag_use, &mut out.vflag_use);
+        core::mem::swap(&mut func.note_idx, &mut out.note_idx);
+        core::mem::swap(&mut func.block_insts, &mut new_block_insts.0);
         func.copy_pairs.clear();
     }
     func.is_ssa = false;

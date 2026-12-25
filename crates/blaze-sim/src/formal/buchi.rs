@@ -155,7 +155,6 @@ pub enum BuchiError {
 }
 
 /// Explicit zero-stored-allocator Generalized/Standard Büchi Automaton (TGBA/GBA/NBA).
-#[blaze::linear]
 pub struct BuchiAutomaton {
     state_count: u16,
     acceptance_sets: u8,
@@ -259,10 +258,7 @@ impl BuchiAutomaton {
             });
         }
 
-        let mut aut = LinearGuard::new(
-            BuchiAutomaton::new(total_sets)?,
-            move |a: BuchiAutomaton| a.drop_with(alloc),
-        );
+        let mut aut = BuchiAutomaton::new(total_sets)?;
         let q_wait = aut.add_state(0, true)?;
         // `q_starved` satisfies acceptance set `0` (`F_0`: permanently unanswered request).
         let q_starved = aut.add_state(1u64 << 0, false)?;
@@ -292,7 +288,7 @@ impl BuchiAutomaton {
             )?;
         }
 
-        Ok(LinearGuard::dismiss(aut))
+        Ok(aut)
     }
 
     /// Builds the 2-state negation Büchi automaton for `GF prop` (accepts iff `FG !prop`).
@@ -301,16 +297,13 @@ impl BuchiAutomaton {
         alloc: Alloc<'_>,
     ) -> Result<BuchiAutomaton, BuchiError> {
         let prop = PropMask::bit(prop_bit)?;
-        let mut aut = LinearGuard::new(
-            BuchiAutomaton::new(1)?,
-            move |a: BuchiAutomaton| a.drop_with(alloc),
-        );
+        let mut aut = BuchiAutomaton::new(1)?;
         let q0 = aut.add_state(0, true)?;
         let q1 = aut.add_state(1u64 << 0, false)?;
         aut.add_transition(q0, PropGuard::TRUE, q0, 0)?;
         aut.add_transition(q0, PropGuard::new(PropMask::EMPTY, prop), q1, 0)?;
         aut.add_transition(q1, PropGuard::new(PropMask::EMPTY, prop), q1, 1u64 << 0)?;
-        Ok(LinearGuard::dismiss(aut))
+        Ok(aut)
     }
 
     /// Number of states in this automaton.
@@ -348,22 +341,6 @@ impl BuchiAutomaton {
         } else {
             base
         }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for BuchiAutomaton {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let BuchiAutomaton {
-            state_count: _,
-            acceptance_sets: _,
-            initial_states,
-            state_accept_masks,
-            transitions,
-        } = self;
-        initial_states.drop_with(alloc);
-        state_accept_masks.drop_with(alloc);
-        transitions.drop_with(alloc);
     }
 }
 
@@ -417,7 +394,6 @@ impl Default for BuchiConfig {
 }
 
 /// Concrete lasso counterexample (`prefix + repeating_cycle`) violating a liveness property.
-#[blaze::linear]
 pub struct LassoCounterexample<S> {
     /// Finite stem from the initial state to the entry of `cycle`.
     pub prefix: CompactVec<S>,
@@ -428,17 +404,7 @@ pub struct LassoCounterexample<S> {
     pub states_explored: usize,
 }
 
-impl<'a, S> DropWith<Alloc<'a>> for LassoCounterexample<S> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let LassoCounterexample { prefix, cycle, states_explored: _ } = self;
-        let _g = LinearGuard::new(cycle, move |v| v.drop_with(alloc));
-        prefix.drop_with(alloc);
-    }
-}
-
 /// Outcome of [`check_liveness`].
-#[blaze::linear]
 pub enum LivenessOutcome<S> {
     /// No accepting lasso exists in the product automaton: the liveness property holds!
     Holds { product_states: usize, transitions: usize },
@@ -446,16 +412,6 @@ pub enum LivenessOutcome<S> {
     Violated(LassoCounterexample<S>),
     /// Exploration halted cleanly at [`BuchiConfig`] limits without finding a lasso.
     BoundExceeded { product_states: usize, transitions: usize },
-}
-
-impl<'a, S> DropWith<Alloc<'a>> for LivenessOutcome<S> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            LivenessOutcome::Holds { .. } | LivenessOutcome::BoundExceeded { .. } => {}
-            LivenessOutcome::Violated(lasso) => lasso.drop_with(alloc),
-        }
-    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -478,7 +434,6 @@ struct DfsEntry {
     edge_cursor: usize,
 }
 
-#[blaze::linear]
 struct ProductGraph<S> {
     states: CompactVec<ProdState<S>>,
     edge_ranges: CompactVec<EdgeRange>,
@@ -504,33 +459,6 @@ impl<S> ProductGraph<S> {
             red_stack: CompactVec::new(),
             sys_succ_scratch: CompactVec::new(),
         }
-    }
-}
-
-impl<'a, S> DropWith<Alloc<'a>> for ProductGraph<S> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let ProductGraph {
-            states,
-            edge_ranges,
-            edges,
-            blue_visited,
-            on_blue_stack,
-            red_visited,
-            blue_stack,
-            red_stack,
-            sys_succ_scratch,
-        } = self;
-        edge_ranges.drop_with(alloc);
-        edges.drop_with(alloc);
-        blue_visited.drop_with(alloc);
-        on_blue_stack.drop_with(alloc);
-        red_visited.drop_with(alloc);
-        blue_stack.drop_with(alloc);
-        red_stack.drop_with(alloc);
-        // User-defined state destructors may unwind while dropping states.
-        let _scratch = LinearGuard::new(sys_succ_scratch, move |v| v.drop_with(alloc));
-        states.drop_with(alloc);
     }
 }
 
@@ -638,14 +566,11 @@ impl<S> ProductGraph<S> {
         let blue = self.blue_stack.as_slice();
         let bounds = self.bound_error();
         let entry_pos = blue.iter().position(|entry| entry.node == cycle_entry).ok_or(bounds)?;
-        let mut lasso = LinearGuard::new(
-            LassoCounterexample {
-                prefix: CompactVec::new(),
-                cycle: CompactVec::new(),
-                states_explored: self.states.len(),
-            },
-            move |l: LassoCounterexample<S>| l.drop_with(alloc),
-        );
+        let mut lasso = LassoCounterexample {
+            prefix: CompactVec::new(),
+            cycle: CompactVec::new(),
+            states_explored: self.states.len(),
+        };
         for entry in blue.iter().take(entry_pos) {
             let state = self.states.as_slice().get(entry.node).ok_or(bounds)?;
             lasso.prefix.push(state.sys.clone());
@@ -658,7 +583,7 @@ impl<S> ProductGraph<S> {
             lasso.cycle.push(state.sys.clone());
         }
 
-        Ok(LinearGuard::dismiss(lasso))
+        Ok(lasso)
     }
 }
 
@@ -673,10 +598,7 @@ pub fn check_liveness<T: TransitionSystem>(
     config: BuchiConfig,
     alloc: Alloc<'_>,
 ) -> Result<LivenessOutcome<T::State>, BuchiError> {
-    let mut graph = LinearGuard::new(
-        ProductGraph::<T::State>::new(),
-        move |g: ProductGraph<T::State>| g.drop_with(alloc),
-    );
+    let mut graph = ProductGraph::<T::State>::new();
 
     let init_sys = system.initial_state();
     for &buchi in neg_property.initial_states.as_slice() {
@@ -756,14 +678,11 @@ pub fn check_liveness<T: TransitionSystem>(
                         // Schwoon-Esparza optimization: any edge from Red DFS back to ANY node
                         // currently on the Blue stack closes an accepting cycle passing through `u`!
                         if *graph.on_blue_stack.as_slice().get(rv).ok_or(bounds)? != 0 {
-                            let lasso = LinearGuard::new(
-                                graph.build_lasso(rv, alloc)?,
-                                move |l: LassoCounterexample<T::State>| l.drop_with(alloc),
-                            );
+                            let lasso = graph.build_lasso(rv, alloc)?;
                             // Dropping user-defined states may unwind before ownership transfers.
                             drop(init_sys);
                             drop(graph);
-                            return Ok(LivenessOutcome::Violated(LinearGuard::dismiss(lasso)));
+                            return Ok(LivenessOutcome::Violated(lasso));
                         }
                         if *graph.red_visited.as_slice().get(rv).ok_or(bounds)? == 0 {
                             if !graph.ensure_expanded(rv, system, neg_property, config)? {
@@ -859,6 +778,6 @@ pub fn check_trace_lasso(
             })
         }
     };
-    outcome.drop_with(alloc);
+    drop(outcome);
     result
 }

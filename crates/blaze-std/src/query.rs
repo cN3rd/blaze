@@ -329,7 +329,7 @@ fn percent_decode_impl<A: Allocator>(
                 return Err(QueryError::InvalidPercentHex { offset: base_offset + i });
             };
             let decoded = (hi << 4) | lo;
-            out.try_push(decoded).map_err(|r| QueryError::Alloc(r.why))?;
+            out.push(decoded);
             i += 3;
             seg_start = i;
             continue;
@@ -340,7 +340,7 @@ fn percent_decode_impl<A: Allocator>(
                     out.try_extend_from_slice(chunk).map_err(QueryError::Alloc)?;
                 }
             }
-            out.try_push(b' ').map_err(|r| QueryError::Alloc(r.why))?;
+            out.push(b' ');
             i += 1;
             seg_start = i;
             continue;
@@ -445,9 +445,7 @@ fn parse_query_in_planted<A: Allocator + Copy>(
 
         let key = decode_form_component_in(raw_key, seg_offset, plus_as_space, alloc)?;
         let value = decode_form_component_in(raw_val, val_offset, plus_as_space, alloc)?;
-        params
-            .try_push(QueryParam { key, value })
-            .map_err(|r| QueryError::Alloc(r.why))?;
+        params.push(QueryParam { key, value });
     }
 
     Ok(params)
@@ -843,14 +841,12 @@ pub fn parse_multipart_in<'a, A: Allocator + Copy>(
         let body_end = pos + rel_delim;
         let part_body = body.get(pos..body_end).unwrap_or(&[]);
 
-        parts
-            .try_push(Part {
+        parts.push(Part {
                 name,
                 filename: part_filename,
                 content_type: part_content_type,
                 body: part_body,
-            })
-            .map_err(|r| QueryError::Alloc(r.why))?;
+            });
 
         // Point `pos` at `--<boundary>` of the next delimiter.
         pos = body_end + 2;

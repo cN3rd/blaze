@@ -8,7 +8,6 @@
 
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
-use blaze_own::cap::StringCompat;
 use core::mem::size_of;
 
 use blaze_api::{CompileMode, DiagnosticSeverity, Request, Response, ResponseError, Target};
@@ -462,15 +461,12 @@ fn encode_tool_result_and_error_are_deterministic_compact_json() {
     let erased = Erased::new(&counting);
     { let alloc = erased.handle();
         let id = RequestId::Int(Int::from_u64(7));
-        let eval_resp = LinearGuard::new(
-            EvalResponse::ok(
-                1,
-                Some(CompactString::from("42")),
-                CompactString::new(),
-                CompactString::new(),
-                2,
-            ),
-            |r| r.drop_with(erased.handle()),
+        let eval_resp = EvalResponse::ok(
+            1,
+            Some(CompactString::from("42")),
+            CompactString::new(),
+            CompactString::new(),
+            2,
         );
         let structured = eval_resp.to_value(&counting);
         let encoded = encode_tool_result_in(&id, "42", &structured, false, alloc);
@@ -499,9 +495,9 @@ fn assert_error_code(
     expected_fragment: Option<&str>,
     alloc: Alloc<'_>,
 ) {
-    let step = LinearGuard::new(step, |s| s.drop_with(alloc));
-    let Step::Reply(reply) = &*step else {
-        panic!("expected Reply with error {expected_code}, got {:?}", &*step);
+    let step = step;
+    let Step::Reply(reply) = &step else {
+        panic!("expected Reply with error {expected_code}, got {:?}", &step);
     };
     let Ok(parsed) = read_in(reply.as_bytes(), JsonLimits::SHIPPED, alloc) else {
         panic!("invalid JSON error reply: {}", reply.as_str());
@@ -585,7 +581,7 @@ fn driver_helpers_resolve_home_parse_diagnostics_and_format_summaries() {
         drop(result);
         id.free();
         drop(eval_text);
-        err_eval.drop_with(erased.handle());
+        drop(err_eval);
 
         let ok_eval = EvalResponse::ok(
             3,
@@ -597,7 +593,7 @@ fn driver_helpers_resolve_home_parse_diagnostics_and_format_summaries() {
         let ok_text = format_eval_summary_in(&ok_eval, alloc);
         assert_eq!(ok_text.as_str(), "hi\n84");
         drop(ok_text);
-        ok_eval.drop_with(erased.handle());
+        drop(ok_eval);
 
         let rpc_err = Response::Err {
             error: ResponseError {
@@ -645,7 +641,7 @@ fn warning_only_eval_failure_keeps_the_driver_error() {
             let summary = format_eval_summary_in(&failed, alloc);
             assert_eq!(summary.as_str(), "partial\nworker exited\nwarning: unused variable");
             drop(summary);
-            failed.drop_with(erased.handle());
+            drop(failed);
         }
     }
     counting.assert_empty();
@@ -709,7 +705,7 @@ fn diagnostics_distinguish_severity_filenames_from_quoted_locations() {
     assert!(bare.file.is_none());
     assert_eq!(bare.severity, DiagnosticSeverity::Warning);
     assert_eq!(bare.message.as_str(), "src/lib.rs:12:4: error[E1]: bad");
-    diagnostics.drop_with_alloc_elems(erased.handle());
+    drop(diagnostics);
     counting.assert_empty();
 }
 
@@ -737,7 +733,7 @@ fn diagnostic_paths_can_contain_coordinates_and_native_field_separators() {
     assert_eq!(combined.file.as_ref().map(|s| s.as_str()), Some("warning:1:2:b.rs"));
     assert_eq!((combined.line, combined.column), (Some(3), Some(4)));
     assert_eq!(combined.severity, DiagnosticSeverity::Error);
-    diagnostics.drop_with_alloc_elems(erased.handle());
+    drop(diagnostics);
     counting.assert_empty();
 }
 
@@ -758,7 +754,7 @@ fn diagnostic_locations_preserve_drive_prefix_spaces_and_utf8() {
         assert_eq!((d.line, d.column), (Some(12), Some(4)));
         assert_eq!(d.message.as_str(), "type: mismatch");
     }
-    diagnostics.drop_with_alloc_elems(erased.handle());
+    drop(diagnostics);
     counting.assert_empty();
 }
 
@@ -770,7 +766,7 @@ fn diagnostics_skip_malformed_lines_and_release_owned_fields() {
         parse_blaze_diagnostics("error[broken\nsrc/lib.rs:2:7: error[E0001]: bad type\nnoise\n", alloc)
     };
     assert_eq!(diagnostics.len(), 1);
-    diagnostics.drop_with_alloc_elems(erased.handle());
+    drop(diagnostics);
     counting.assert_empty();
 }
 

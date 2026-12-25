@@ -106,18 +106,18 @@ pub(crate) struct FrozenCrate {
 /// zero heap/scratch allocation. Larger crate graphs spill into a guarded vector.
 const INLINE_FROZEN_WORDS: usize = 8;
 
-enum FrozenWords<'a> {
+enum FrozenWords {
     Inline([core::cell::Cell<u64>; INLINE_FROZEN_WORDS]),
-    Spilled(crate::guarded::Scratch<'a, core::cell::Cell<u64>>),
+    Spilled(crate::guarded::Scratch<core::cell::Cell<u64>>),
 }
 
 /// Compact per-body bitset tracking which immutable frozen crates have already been touched during
 /// the current body check. Indexed by dense slot `0..count`.
-pub(crate) struct FrozenCrateBitset<'a> {
-    words: FrozenWords<'a>,
+pub(crate) struct FrozenCrateBitset {
+    words: FrozenWords,
 }
 
-impl<'a> FrozenCrateBitset<'a> {
+impl<'a> FrozenCrateBitset {
     /// Allocates a zeroed bitset covering `count` dense frozen-crate slots. Graphs with at most
     /// 512 frozen crates store all bits inline with zero allocation; larger graphs allocate in
     /// `alloc`.
@@ -180,7 +180,7 @@ impl<'a> FrozenCrateBitset<'a> {
 
     /// Copies the set bits of `other` into `self` (used to pre-seed a body's bitset from the
     /// stretch's pre-placed `StretchFront` frozen crates).
-    pub(crate) fn copy_from(&self, other: &FrozenCrateBitset<'_>) {
+    pub(crate) fn copy_from(&self, other: &FrozenCrateBitset) {
         for (dst, src) in self.words().iter().zip(other.words().iter()) {
             dst.set(src.get());
         }
@@ -305,7 +305,7 @@ impl WholeWhy {
 /// how it came to be, for the profile's `read grains` line.
 pub(crate) struct MadeGrains<'a> {
     pub(crate) grains: ReadGrains<'a>,
-    pub(crate) record: crate::guarded::Scratch<'a, u8>,
+    pub(crate) record: crate::guarded::Scratch<u8>,
     pub(crate) line: GrainsLine,
 }
 
@@ -1002,7 +1002,7 @@ mod tests {
         trees: &[TreeSpec],
         sysroot: [u32; 5],
         alloc: blaze_own::Alloc<'a>,
-    ) -> crate::guarded::Scratch<'a, u8> {
+    ) -> crate::guarded::Scratch<u8> {
         let mut str_heap = crate::guarded::Scratch::new(alloc);
         let mut put_str = |s: &str| -> [u8; 8] {
             let off = u32::try_from(str_heap.len()).unwrap_or(u32::MAX);
@@ -1096,12 +1096,12 @@ mod tests {
         out
     }
 
-    struct MapDigests<'a> {
-        cells: crate::guarded::Scratch<'a, (CellId, ContentId)>,
-        failed: crate::guarded::Scratch<'a, (Name, bool)>,
+    struct MapDigests {
+        cells: crate::guarded::Scratch<(CellId, ContentId)>,
+        failed: crate::guarded::Scratch<(Name, bool)>,
     }
 
-    impl CellDigests for MapDigests<'_> {
+    impl CellDigests for MapDigests {
         fn cell(&self, id: &CellId) -> ContentId {
             for &(cell, digest) in self.cells.iter() {
                 if cell == *id {

@@ -24,7 +24,6 @@ pub enum TokenKind {
 }
 
 /// One highlighted slice on a single line of code.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct CodeSpan {
     pub text: String,
@@ -32,27 +31,10 @@ pub struct CodeSpan {
 }
 
 /// One syntax-highlighted source line.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct CodeLine {
     pub line_no: u32,
     pub spans: Vec<CodeSpan>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for CodeSpan {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { text, .. } = self;
-        text.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for CodeLine {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { spans, .. } = self;
-        spans.drop_with_alloc_elems(alloc);
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -136,18 +118,18 @@ pub fn highlight_code(
     alloc: Alloc<'_>,
 ) -> Result<Vec<CodeLine>, Refused<Vec<CodeLine>>> {
     let style = lang_style(lang);
-    let mut out = LinearGuard::new(Vec::<CodeLine>::new(), |v| v.drop_with_alloc_elems(alloc));
+    let mut out = Vec::<CodeLine>::new();
     for (line_no, raw_line) in (1..=u32::MAX).zip(src.lines().take(max_lines)) {
-        let mut spans = LinearGuard::new(Vec::<CodeSpan>::new(), |v| v.drop_with_alloc_elems(alloc));
+        let mut spans = Vec::<CodeSpan>::new();
         if let Err(why) = tokenize_line(raw_line, lang, style, &mut spans) {
-            return Err(Refused { value: LinearGuard::dismiss(out), why });
+            return Err(Refused { value: out, why });
         }
-        let line = CodeLine { line_no, spans: LinearGuard::dismiss(spans) };
+        let line = CodeLine { line_no, spans: spans };
         if let Err(why) = append_owned(&mut out, line) {
-            return Err(Refused { value: LinearGuard::dismiss(out), why });
+            return Err(Refused { value: out, why });
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 fn push_span(spans: &mut Vec<CodeSpan>, text: &str, kind: TokenKind) -> Result<(), AllocFailure>

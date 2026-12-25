@@ -14,7 +14,6 @@
 //! The ladder's rungs are not here: blaze-ladder exposes no rung's LIR, and it depends on this
 //! crate (a dev-dependency on it would be a cycle).
 
-use blaze_own::cap::StringCompat;
 use crate::test_support::{must_ok, must_ok_msg, must_some_msg};
 use core::cell::RefCell;
 
@@ -154,12 +153,12 @@ fn placed(e: Emitted<'static>, tier: TierName) -> Result<Executable, Broke> {
     Ok(exec)
 }
 
-fn free_reason(#[blaze::consumes] why: String) {
+fn free_reason( why: String) {
     drop(why);
 }
 
 /// A cap string with its teardown attached, suitable for generic ordered-map keys.
-struct Reason(LinearGuard<String, fn(String)>);
+struct Reason(String);
 
 impl Reason {
     fn as_str(&self) -> &str {
@@ -187,7 +186,7 @@ impl Ord for Reason {
     }
 }
 
-type GuardedTally = LinearGuard<Tally, fn(Tally)>;
+type GuardedTally = Tally;
 
 /// What a run could not compare, and what it did: per tier, and per (who, reason).
 struct Tally {
@@ -203,14 +202,11 @@ const EVALUATOR: &str = "the evaluator";
 
 impl Tally {
     fn new() -> GuardedTally {
-        LinearGuard::new(
-            Tally { cases: 0, compared: BTreeMap::new(), not: BTreeMap::new() },
-            Tally::free as fn(Tally),
-        )
+        Tally { cases: 0, compared: BTreeMap::new(), not: BTreeMap::new() }
     }
 
     fn not_compared(&mut self, who: &'static str, why: String) {
-        let key = (who, Reason(LinearGuard::new(why, free_reason as fn(String))));
+        let key = (who, Reason(why));
         { let alloc = Alloc::global();
             if let Some(count) = self.not.get_mut(&key) {
                 *count += 1;
@@ -250,7 +246,7 @@ impl Tally {
 }
 
 impl Tally {
-    #[blaze::consumes]
+    
     fn free(self) {
         let Tally { compared, not, .. } = self;
         { let alloc = Alloc::global();
@@ -273,11 +269,9 @@ impl core::fmt::Write for ReasonWriter<'_> {
 }
 
 fn reason_text(args: core::fmt::Arguments<'_>) -> String {
-    let mut text = blaze_own::LinearGuard::new(String::new(), |text| {
-        drop(text);
-    });
+    let mut text = String::new();
     must_ok_msg(core::fmt::write(&mut ReasonWriter { text: &mut text, alloc: Alloc::global() }, args), "format reason");
-    blaze_own::LinearGuard::dismiss(text)
+    text
 }
 
 /// A tier's refusal as its count's reason: the reason without the instruction's number, so one
@@ -410,9 +404,7 @@ fn sum_agrees_in_every_tier() {
             let want = match evaluated(view, &[Val::Int(u128::from(n))]) {
                 Ok(want) => want,
                 Err(why) => {
-                    let why = blaze_own::LinearGuard::new(why, |why| {
-                        drop(why);
-                    });
+                    let why = why;
                     panic!("the evaluator did not answer sum({n}): {}", why.as_str());
                 }
             };

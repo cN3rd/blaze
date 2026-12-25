@@ -234,11 +234,11 @@ pub struct Connection<'a> {
 impl Drop for Connection<'_> {
     fn drop(&mut self) {
         // Pair teardown guards the remaining queues while dropping unread events.
-        let events = replace_linear(&mut self.events, VecDeque::new());
-        let cancelled = replace_linear(&mut self.cancelled, VecDeque::new());
-        let acks = replace_linear(&mut self.acks_pending, VecDeque::new());
-        let resets = replace_linear(&mut self.resets_pending, VecDeque::new());
-        ((events, cancelled), (acks, resets)).drop_with(self.alloc);
+        let events = core::mem::replace(&mut self.events, VecDeque::new());
+        let cancelled = core::mem::replace(&mut self.cancelled, VecDeque::new());
+        let acks = core::mem::replace(&mut self.acks_pending, VecDeque::new());
+        let resets = core::mem::replace(&mut self.resets_pending, VecDeque::new());
+        drop(((events, cancelled), (acks, resets)));
     }
 }
 

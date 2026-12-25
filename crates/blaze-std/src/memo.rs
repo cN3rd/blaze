@@ -81,7 +81,6 @@ pub enum GrainHint {
 
 /// Direct reads of one caller, in evaluation order, including repeated hits.
 /// Use the same allocator for growth and teardown.
-#[blaze::linear]
 pub struct ReadRecorder {
     keys: Vec<QueryKey>,
     recomputations: u64,
@@ -122,13 +121,6 @@ impl ReadRecorder {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for ReadRecorder {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.keys.drop_with(alloc);
-    }
-}
-
 /// Sans-IO access to resident results. A successful put replaces both the
 /// value and its direct reads. Allocation failure preserves the old entry.
 pub trait QueryStore<V> {
@@ -153,7 +145,6 @@ struct QueryEntry<V> {
 /// In-memory store for one arena lifetime. Each key reuses its read buffer
 /// up to the longest list seen for that key. Use ordinary drop values for V
 /// and the same allocation capability for every put and for drop_with.
-#[blaze::linear]
 pub struct ArenaQueryStore<V> {
     entries: Map<QueryKey, QueryEntry<V>>,
 }
@@ -191,16 +182,6 @@ impl<V> QueryStore<V> for ArenaQueryStore<V> {
             }
         }
         Ok(())
-    }
-}
-
-impl<'a, V> DropWith<Alloc<'a>> for ArenaQueryStore<V> {
-    #[blaze::consumes]
-    fn drop_with(mut self, alloc: Alloc<'a>) {
-        for entry in self.entries.values_mut() {
-            replace_linear(&mut entry.reads, Vec::new()).drop_with(alloc);
-        }
-        self.entries.drop_with(alloc);
     }
 }
 
@@ -342,7 +323,6 @@ impl<In, Out> Memo<In, Out> {
 /// backing `Alloc<'_>` to every growing operation and to `drop_with` or `free`.
 /// The cell must not outlive that allocator. Both `K` and `V` must be ordinary
 /// drop values, with no linear obligations.
-#[blaze::linear]
 pub struct MemoCell<K, V> {
     compute: PureCompute<K, V>,
     entries: Map<K, MemoEntry<V>>,
@@ -375,9 +355,9 @@ impl<K, V> MemoCell<K, V> {
         self.recomputations
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
+        drop(self);
     }
 }
 
@@ -410,13 +390,6 @@ impl<K: Eq + Hash, V> MemoCell<K, V> {
 
     pub fn invalidate(&mut self, key: &K) -> bool {
         self.entries.remove(key).is_some()
-    }
-}
-
-impl<'a, K, V> DropWith<Alloc<'a>> for MemoCell<K, V> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.entries.drop_with(alloc);
     }
 }
 
@@ -463,23 +436,11 @@ enum EvalState {
     Active,
 }
 
-#[blaze::linear]
 enum NodeKind<K, V> {
     Input,
     Derived { deps: Vec<K>, compute: PureNodeCompute<V> },
 }
 
-impl<'a, K, V> DropWith<Alloc<'a>> for NodeKind<K, V> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            Self::Input => {}
-            Self::Derived { deps, .. } => deps.drop_with(alloc),
-        }
-    }
-}
-
-#[blaze::linear]
 struct GraphNode<K, V> {
     kind: NodeKind<K, V>,
     value: Option<V>,
@@ -488,13 +449,6 @@ struct GraphNode<K, V> {
     changed_at: Revision,
     recomputations: u64,
     state: EvalState,
-}
-
-impl<'a, K, V> DropWith<Alloc<'a>> for GraphNode<K, V> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.kind.drop_with(alloc);
-    }
 }
 
 struct Frame {
@@ -511,7 +465,6 @@ struct Frame {
 /// including evaluation, and to `drop_with` or `free`. The graph must not
 /// outlive that allocator. Both `K` and `V` must be ordinary drop values,
 /// with no linear obligations.
-#[blaze::linear]
 pub struct MemoGraph<K, V> {
     revision: Revision,
     index: Map<K, usize>,
@@ -535,17 +488,9 @@ impl<K, V> MemoGraph<K, V> {
         self.nodes.is_empty()
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
-    }
-}
-
-impl<'a, K, V> DropWith<Alloc<'a>> for MemoGraph<K, V> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.nodes.drop_with_alloc_elems(alloc);
-        self.index.drop_with(alloc);
+        drop(self);
     }
 }
 
@@ -574,7 +519,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
     fn install(
         &mut self,
         key: K,
-        #[blaze::consumes] kind: NodeKind<K, V>,
+         kind: NodeKind<K, V>,
         input: Option<(V, Fingerprint)>,
         revision: Revision,
         alloc: Alloc<'_>,
@@ -586,15 +531,15 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         };
         match self.index.try_entry(key, alloc) {
             Err(refused) => {
-                kind.drop_with(alloc);
+                drop(kind);
                 return Err(refused.why.into());
             }
             Ok(Entry::Occupied(entry)) => {
                 let Some(node) = self.nodes.get_mut(*entry.get()) else {
-                    kind.drop_with(alloc);
+                    drop(kind);
                     return Err(MemoError::MissingNode);
                 };
-                replace_linear(&mut node.kind, kind).drop_with(alloc);
+                drop(core::mem::replace(&mut node.kind, kind));
                 node.verified_at = stamp;
                 if value.is_some() {
                     node.value = value;
@@ -674,13 +619,13 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
         let mut args = Vec::new();
         for dep in deps {
             let Some(value) = self.node(dep).and_then(|n| n.value.as_ref()) else {
-                args.drop_with(alloc);
+                drop(args);
                 return Err(MemoError::MissingNode);
             };
             args.push(value);
         }
         let next = compute(args.as_slice());
-        args.drop_with(alloc);
+        drop(args);
         Ok(next)
     }
 
@@ -744,7 +689,7 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
                     active.state = EvalState::Idle;
                 }
             }
-            stack.drop_with(alloc);
+            drop(stack);
             result?;
         }
         self.nodes.as_slice().get(root).and_then(|n| n.value.as_ref()).ok_or(MemoError::MissingNode)
@@ -824,8 +769,8 @@ mod tests {
             assert_eq!(reads.as_slice(), &[old, old, old, new]);
             assert_eq!(store.reads_of(old), Some([].as_slice()));
             assert_eq!(store.get(new), Some(&QueryRecord { input, output: 1 }));
-            reads.drop_with(handle);
-            store.drop_with(handle);
+            drop(reads);
+            drop(store);
         }
     }
 
@@ -882,10 +827,10 @@ mod tests {
             assert!(children.is_empty());
             assert_eq!(caller.as_slice(), &[parent]);
             assert_eq!(store.reads_of(parent), Some([child_key].as_slice()));
-            child_store.drop_with(handle);
-            caller.drop_with(handle);
-            children.drop_with(handle);
-            store.drop_with(handle);
+            drop(child_store);
+            drop(caller);
+            drop(children);
+            drop(store);
         }
     }
 
@@ -917,7 +862,7 @@ mod tests {
                 assert_eq!(store.reads_of(parent), Some([child, changed].as_slice()));
             }
             assert_eq!(scratch.used(), used);
-            store.drop_with(handle);
+            drop(store);
         }
     }
 
@@ -997,8 +942,8 @@ mod tests {
             }
             assert_eq!(reads.recomputations(), 3);
             assert_eq!(reads.as_slice(), &[key; 4]);
-            reads.drop_with(handle);
-            store.drop_with(handle);
+            drop(reads);
+            drop(store);
         }
     }
 
@@ -1038,7 +983,7 @@ mod tests {
             assert_eq!(cell.recomputations(), 3);
             cell.clear();
             assert!(cell.is_empty());
-            cell.drop_with(handle);
+            drop(cell);
         }
     }
 
@@ -1065,7 +1010,7 @@ mod tests {
             assert_eq!(graph.recomputations(&"B"), Some(3));
             assert_eq!(graph.recomputations(&"C"), Some(2));
             assert_eq!(graph.changed_at(&"C"), Some(graph.revision()));
-            graph.drop_with(handle);
+            drop(graph);
         }
     }
 
@@ -1085,7 +1030,7 @@ mod tests {
             assert_eq!(graph.eval(&"D", handle), Ok(&301));
             assert_eq!(graph.recomputations(&"A"), Some(1));
             assert_eq!(graph.recomputations(&"D"), Some(1));
-            graph.drop_with(handle);
+            drop(graph);
         }
     }
 
@@ -1106,7 +1051,7 @@ mod tests {
             assert_eq!(graph.eval(&"D", handle), Ok(&0));
             assert_eq!(graph.set_input("C", 7, handle), Ok(true));
             assert_eq!(graph.eval(&"A", handle), Ok(&7));
-            graph.drop_with(handle);
+            drop(graph);
         }
     }
 
@@ -1123,7 +1068,7 @@ mod tests {
             assert_eq!(graph.eval(&"A", handle), Err(MemoError::MissingNode));
             assert_eq!(graph.set_input("C", 5, handle), Ok(true));
             assert_eq!(graph.eval(&"A", handle), Ok(&5));
-            graph.drop_with(handle);
+            drop(graph);
         }
     }
 
@@ -1141,7 +1086,7 @@ mod tests {
             assert_eq!(graph.revision(), first);
             assert_eq!(graph.len(), 1);
             assert_eq!(graph.changed_at(&"A"), Some(first));
-            graph.drop_with(handle);
+            drop(graph);
         }
     }
 
@@ -1157,7 +1102,7 @@ mod tests {
             assert_eq!(graph.set_input("A", 2, handle), Err(MemoError::RevisionOverflow));
             assert_eq!(graph.revision(), Revision(u64::MAX));
             assert_eq!(graph.eval(&"A", handle), Ok(&1));
-            graph.drop_with(handle);
+            drop(graph);
         }
     }
 
@@ -1181,10 +1126,10 @@ mod tests {
             assert!(graph.nodes.as_slice().iter().all(|node| node.state == EvalState::Idle));
             assert_eq!(graph.eval(&0, handle), Ok(&0));
 
-            pressure.drop_with(handle);
+            drop(pressure);
             assert_eq!(graph.eval(&2, handle), Ok(&0));
             assert_eq!(graph.recomputations(&0), Some(1));
-            graph.drop_with(handle);
+            drop(graph);
         }
     }
 
@@ -1210,9 +1155,9 @@ mod tests {
             let mut pressure = crate::cap::Vec::<u8>::new();
             assert_eq!(pressure.try_reserve_exact(scratch.remaining()), Ok(()));
             assert!(matches!(graph.eval(&"B", handle), Err(MemoError::Alloc(_))));
-            pressure.drop_with(handle);
+            drop(pressure);
             assert_eq!(graph.eval(&"B", handle), Ok(&400));
-            graph.drop_with(handle);
+            drop(graph);
         }
     }
 
@@ -1236,7 +1181,7 @@ mod tests {
             assert_eq!(graph.define_derived("B", &["A"], sum, handle), Ok(()));
             assert_eq!(graph.eval(&"C", handle), Ok(&1000));
             assert_eq!(graph.recomputations(&"C"), Some(2));
-            graph.drop_with(handle);
+            drop(graph);
         }
     }
 }

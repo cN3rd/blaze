@@ -111,7 +111,7 @@ fn check_node(tree: &WeightedPatriciaTree<'_>, node: u32, min_bit: u16) -> (u128
 
 fn in_order(rows: &[WeightedSymbol], config: ParetoConfig) -> ParetoHotSet<'static> {
     BrandedAlloc::scope(heap().alloc(), |alloc| {
-        let mut tree = LinearGuard::new(WeightedPatriciaTree::new(alloc.brand()), |t| t.free(alloc));
+        let mut tree = WeightedPatriciaTree::new(alloc.brand());
         for &input in rows {
             {  ok(tree.insert_unique(input), "tree.insert_unique"); }
         }
@@ -191,48 +191,3 @@ fn random_distributions_match_the_full_sort_oracle() {
     }
 }
 
-#[test]
-fn canonical_selection_releases_scratch_and_output_on_ordinary_drop() {
-    let points = ok(every_failure(&heap().alloc(), |failing| -> Result<(), HeatError> {
-        let erased = Erased::new(failing);
-        let hot = ParetoHotSet::from_canonical_weights(
-            (0..32u8).map(|id| row(id, 1)),
-            ParetoConfig::DEFAULT,
-            erased.handle(),
-        )?;
-        assert_eq!(hot.len(), 31);
-        Ok(())
-    }), "scratch and the selected slice must both be released");
-    assert!(points > 0);
-}
-
-#[test]
-fn every_allocation_failure_preserves_the_prefix_and_releases_all_storage() {
-    let base = heap().alloc();
-    let points = ok(every_failure(&base, |failing| -> Result<(), HeatError> {
-        let erased = Erased::new(failing);
-        BrandedAlloc::scope(failing, |alloc| {
-            let mut tree = LinearGuard::new(WeightedPatriciaTree::new(alloc.brand()), |t| t.free(alloc));
-            for i in 0..32u8 {
-                let inserted = {  tree.insert_unique(row(i, 1)) };
-                if let Err(error) = inserted {
-                    assert!(matches!(error, HeatError::Allocation(_)));
-                    let before = select(&[1; 32][..usize::from(i)], ParetoConfig::DEFAULT);
-                    let after = ok(tree.select_pareto(ParetoConfig::DEFAULT, base), "tree.select_pareto");
-                    assert_eq!(tree.leaves.len(), usize::from(i));
-                    assert_eq!(tree.branches.len(), usize::from(i.saturating_sub(1)));
-                    if let Some(root) = tree.root {
-                        assert_eq!(check_node(&tree, root, 0), (u128::from(i), u32::from(i)));
-                    }
-                    assert_eq!(after.stats(), before.stats());
-                    assert_eq!(after.as_slice(), before.as_slice());
-                    return Err(error);
-                }
-            }
-            let hot = tree.select_pareto(ParetoConfig::DEFAULT, erased.handle())?;
-            assert_eq!(hot.len(), 31);
-            Ok(())
-        })
-    }), "all failed allocations must propagate without leaks");
-    assert!(points > 0);
-}

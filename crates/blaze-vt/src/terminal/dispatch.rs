@@ -121,10 +121,10 @@ impl<P: Planted<VtPlant>> Sink for Terminal<'_, P> {
             return;
         }
         let alloc = self.alloc;
-        let mut buf = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-        swap_linear(&mut self.osc.bytes, &mut buf);
+        let mut buf = Vec::<u8>::new();
+        core::mem::swap(&mut self.osc.bytes, &mut buf);
         self.osc(&buf, end);
-        swap_linear(&mut self.osc.bytes, &mut buf);
+        core::mem::swap(&mut self.osc.bytes, &mut buf);
         self.osc.release_if_oversized();
     }
 
@@ -597,10 +597,10 @@ impl<P: Planted<VtPlant>> Terminal<'_, P> {
             [18] => self.size_report(reply::SizeReport::Csi18),
             [21] => {
                 let alloc = self.alloc;
-                let mut title = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-                swap_linear(&mut self.title, &mut title);
+                let mut title = Vec::<u8>::new();
+                core::mem::swap(&mut self.title, &mut title);
                 self.reply(|o| reply::title_report(o, &title));
-                swap_linear(&mut self.title, &mut title);
+                core::mem::swap(&mut self.title, &mut title);
             }
             [22, 0 | 2] | [22, 0 | 2, _] => self.title_push(),
             [23, 0 | 2] | [23, 0 | 2, _] => self.title_pop(),
@@ -615,7 +615,7 @@ impl<P: Planted<VtPlant>> Terminal<'_, P> {
             return;
         }
         let alloc = self.alloc;
-        let mut t = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut t = Vec::<u8>::new();
         let full = self.title_stack.len() >= self.opts.caps.title_stack;
         with alloc = alloc {
             if t.try_extend_from_slice(&self.title).is_err()
@@ -625,17 +625,17 @@ impl<P: Planted<VtPlant>> Terminal<'_, P> {
                 return;
             }
             if full {
-                self.title_stack.remove_shift(0).drop_with(alloc);
+                drop(self.title_stack.remove_shift(0));
                 self.stats.titles_evicted = self.stats.titles_evicted.saturating_add(1);
             }
-            self.title_stack.push(LinearGuard::dismiss(t));
+            self.title_stack.push(t);
         };
     }
 
     /// CSI 23 t: the title from the stack, if any.
     fn title_pop(&mut self) {
         if let Some(t) = self.title_stack.pop() {
-            replace_linear(&mut self.title, t).drop_with(self.alloc);
+            drop(core::mem::replace(&mut self.title, t));
             self.effect(Effect::TitleChanged);
         }
     }

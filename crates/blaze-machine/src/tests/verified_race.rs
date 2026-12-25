@@ -36,7 +36,7 @@ impl crate::RaceBranch for ReplicaTransferBranch {
     type Error = u8;
     type CancelReceipt = Option<crate::CancelledTransfer<u64>>;
 
-    #[blaze::consumes]
+    
     fn poll_step(mut self, now_us: u64) -> crate::BranchStep<Self, Self::Output, Self::Error> {
         self.steps = self.steps.saturating_add(1);
         if self.steps < self.ready_at_step {
@@ -51,7 +51,7 @@ impl crate::RaceBranch for ReplicaTransferBranch {
         crate::BranchStep::Candidate((payload, valid_checksum))
     }
 
-    #[blaze::consumes]
+    
     fn cancel_linear(self, stopped: Stopped, now_us: u64) -> Self::CancelReceipt {
         Some(self.handle.cancel(stopped.reason, now_us))
     }

@@ -67,7 +67,7 @@ fn with_closure() {
 
 /// One body's verdict as the line the test prints: each finding's code and the text its range
 /// covers in the body's item text.
-fn shown(item: &str, v: &BorrowVerdict<'_>) -> String {
+fn shown(item: &str, v: &BorrowVerdict) -> String {
     let found: Vec<String> = v.findings.iter().map(|d| format!("{} at {:?}", d.code, item.get(crate::must_ok(usize::try_from(d.start), "source offset")..crate::must_ok(usize::try_from(d.end), "source offset")).unwrap_or("<out of range>"))).collect();
     format!("{found:?} refused {:?}", v.refused)
 }

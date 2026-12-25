@@ -138,7 +138,7 @@ struct SideSpan {
 
 /// Extract non-equal change spans mapping base ranges to side ranges.
 fn extract_spans(ops_list: &[Op], alloc: Alloc<'_>) -> Result<cap::Vec<SideSpan>, DiffError> {
-    let mut out = LinearGuard::new(cap::Vec::<SideSpan>::new(), move |v| v.drop_with(alloc));
+    let mut out = cap::Vec::<SideSpan>::new();
     let mut base_pos = 0usize;
     let mut side_pos = 0usize;
 
@@ -175,7 +175,7 @@ fn extract_spans(ops_list: &[Op], alloc: Alloc<'_>) -> Result<cap::Vec<SideSpan>
             }
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 fn push_clean<'a, A: Allocator + Copy>(
@@ -188,15 +188,15 @@ fn push_clean<'a, A: Allocator + Copy>(
     }
     if let Some(MergeRegion::Clean(prev)) = regions.last_mut() {
         for &l in lines {
-            prev.try_push(l).map_err(|r| DiffError::Alloc(r.why))?;
+            prev.push(l);
         }
         return Ok(());
     }
     let mut buf = Vec::new_in(alloc);
     for &l in lines {
-        buf.try_push(l).map_err(|r| DiffError::Alloc(r.why))?;
+        buf.push(l);
     }
-    regions.try_push(MergeRegion::Clean(buf)).map_err(|r| DiffError::Alloc(r.why))
+    Ok(regions.push(MergeRegion::Clean(buf)))
 }
 
 fn collect_slice<'a, A: Allocator>(
@@ -208,7 +208,7 @@ fn collect_slice<'a, A: Allocator>(
     let mut out = Vec::new_in(alloc);
     if let Some(slice) = lines.get(start..end) {
         for &l in slice {
-            out.try_push(l).map_err(|r| DiffError::Alloc(r.why))?;
+            out.push(l);
         }
     }
     Ok(out)
@@ -229,19 +229,19 @@ fn materialize_window<'a, A: Allocator>(
     for sp in spans {
         if let Some(unchanged) = base_lines.get(bpos..sp.base_start) {
             for &l in unchanged {
-                out.try_push(l).map_err(|r| DiffError::Alloc(r.why))?;
+                out.push(l);
             }
         }
         if let Some(changed) = side_lines.get(sp.side_start..sp.side_end) {
             for &l in changed {
-                out.try_push(l).map_err(|r| DiffError::Alloc(r.why))?;
+                out.push(l);
             }
         }
         bpos = sp.base_end;
     }
     if let Some(tail) = base_lines.get(bpos..win_end) {
         for &l in tail {
-            out.try_push(l).map_err(|r| DiffError::Alloc(r.why))?;
+            out.push(l);
         }
     }
     Ok(out)
@@ -261,31 +261,16 @@ pub fn merge3<'a, A: Allocator + Copy>(
     let alloc = opts.alloc;
     let scratch = Erased::new(alloc);
     let grant = scratch.handle();
-    let base_lines = LinearGuard::new(
-        { split_lines(base, grant) }.map_err(DiffError::Alloc)?,
-        move |v| v.drop_with(grant),
-    );
-    let ours_lines = LinearGuard::new(
-        { split_lines(ours, grant) }.map_err(DiffError::Alloc)?,
-        move |v| v.drop_with(grant),
-    );
-    let theirs_lines = LinearGuard::new(
-        { split_lines(theirs, grant) }.map_err(DiffError::Alloc)?,
-        move |v| v.drop_with(grant),
-    );
+    let base_lines = { split_lines(base, grant) }.map_err(DiffError::Alloc)?;
+    let ours_lines = { split_lines(ours, grant) }.map_err(DiffError::Alloc)?;
+    let theirs_lines = { split_lines(theirs, grant) }.map_err(DiffError::Alloc)?;
 
     let diff_opts = DiffOpts { algorithm: opts.algorithm, budget: opts.budget, alloc };
     let ours_ops = ops(base_lines.as_slice(), ours_lines.as_slice(), diff_opts)?;
     let theirs_ops = ops(base_lines.as_slice(), theirs_lines.as_slice(), diff_opts)?;
 
-    let ours_spans = LinearGuard::new(
-        { extract_spans(ours_ops.as_slice(), grant) }?,
-        move |v| v.drop_with(grant),
-    );
-    let theirs_spans = LinearGuard::new(
-        { extract_spans(theirs_ops.as_slice(), grant) }?,
-        move |v| v.drop_with(grant),
-    );
+    let ours_spans = { extract_spans(ours_ops.as_slice(), grant) }?;
+    let theirs_spans = { extract_spans(theirs_ops.as_slice(), grant) }?;
 
     let mut regions: Vec<MergeRegion<'a, A>, A> = Vec::new_in(alloc);
     let mut conflict_count = 0usize;
@@ -387,13 +372,11 @@ pub fn merge3<'a, A: Allocator + Copy>(
                 push_clean(&mut regions, ours_mat.as_slice(), alloc)?;
             } else {
                 let base_mat = collect_slice(base_lines.as_slice(), win_start, win_end, alloc)?;
-                regions
-                    .try_push(MergeRegion::Conflict {
+                regions.push(MergeRegion::Conflict {
                         base: base_mat,
                         ours: ours_mat,
                         theirs: theirs_mat,
-                    })
-                    .map_err(|r| DiffError::Alloc(r.why))?;
+                    });
                 conflict_count += 1;
             }
         }

@@ -457,7 +457,7 @@ fn git_package<'a>(c: &mut Commit<'a>, view: &PackView<'_>, name: &str, version:
     }
     if c.scan.is_none() {
         let mut entries = Some({ scan(view, name, version, alloc) }?);
-        blaze_own::swap_linear(&mut c.scan, &mut entries);
+        core::mem::swap(&mut c.scan, &mut entries);
     }
     let invalid_scan = || SourceError::Plan {
         why: blaze_own::text::format(

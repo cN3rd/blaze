@@ -224,11 +224,11 @@ fn rebuild<'a>(
 impl<A: Allocator> Drop for ShrinkerIn<A> {
     fn drop(&mut self) {
         let alloc = handle(&self.alloc);
-        replace_linear(&mut self.best, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.spans, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.candidate, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.values, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.seen, Vec::new()).drop_with(alloc);
+        drop(core::mem::replace(&mut self.best, Vec::new()));
+        drop(core::mem::replace(&mut self.spans, Vec::new()));
+        drop(core::mem::replace(&mut self.candidate, Vec::new()));
+        drop(core::mem::replace(&mut self.values, Vec::new()));
+        drop(core::mem::replace(&mut self.seen, Vec::new()));
     }
 }
 
@@ -329,7 +329,7 @@ impl<A: Allocator> ShrinkerIn<A> {
         }
         let fate = self.keeps(fails);
         if fate == Fate::Kept {
-            swap_linear(&mut self.best, &mut self.values);
+            core::mem::swap(&mut self.best, &mut self.values);
             self.take_spans(record);
             self.kept_in_round = true;
             let best = fingerprint(self.best());

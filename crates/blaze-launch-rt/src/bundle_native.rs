@@ -797,8 +797,8 @@ use super::*;
             words: &[[0x44; 32]],
             payload,
         }];
-        let mut wire = guard(cap::Vec::new(), alloc);
-        encode_into(boot, &input, &mut (&mut wire.get_mut().0, alloc)).expect("encode archive");
+        let mut wire = cap::Vec::new();
+        encode_into(boot, &input, &mut (&mut wire, alloc)).expect("encode archive");
 
         let view = BundleArchiveView::decode(wire.as_slice()).expect("decode archive");
         let entry = view.native(0).expect("native entry");
@@ -874,7 +874,7 @@ use super::*;
 
         // Tamper test + planted-bug control (Rule 23):
         // Flip 1 bit in the embedded native payload inside the archive.
-        let mut tampered = { guard(wire.get().0.clone(), alloc) };
+        let mut tampered = { wire.clone() };
         let pos = tampered.as_slice()
             .windows(payload.len())
             .position(|w| w == payload)
@@ -1114,8 +1114,8 @@ use super::*;
                 eh_pointers: cap::Vec::new(),
             }, alloc)
         };
-        let mut bnl2_file = guard(cap::Vec::new(), alloc);
-        ({ write_bnl2(&image.get().0, IDENT, &mut bnl2_file.get_mut().0, alloc) }).expect("write synthetic BNL2");
+        let mut bnl2_file = cap::Vec::new();
+        ({ write_bnl2(&image.get().0, IDENT, &mut bnl2_file, alloc) }).expect("write synthetic BNL2");
 
         let target = host_target_triple();
         let archive_name = if cfg!(target_os = "macos") {
@@ -1132,8 +1132,8 @@ use super::*;
             words: &[RUST_WORD_SYM],
             payload: bnl2_file.as_slice(),
         }];
-        let mut archive_bytes = guard(cap::Vec::new(), alloc);
-        encode_into(b"BZEX01\0\0placeholder", &inputs, &mut (&mut archive_bytes.get_mut().0, alloc)).expect("encode BZBA01");
+        let mut archive_bytes = cap::Vec::new();
+        encode_into(b"BZEX01\0\0placeholder", &inputs, &mut (&mut archive_bytes, alloc)).expect("encode BZBA01");
 
         let view = BundleArchiveView::decode(archive_bytes.as_slice()).expect("decode BZBA01");
         let entry = view.native(0).expect("bnl2 entry");

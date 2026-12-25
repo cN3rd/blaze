@@ -113,7 +113,6 @@ pub struct Columns<'a> {
     pub(crate) head: Head,
 }
 
-#[blaze::linear]
 pub(crate) struct ColumnBuffers {
     pub(crate) exprs: cap::Vec<Node>,
     pub(crate) expr_ranges: cap::Vec<Range>,
@@ -148,74 +147,6 @@ pub(crate) struct ColumnBuffers {
     pub(crate) expansion_starts: cap::Vec<u32>,
     pub(crate) mark_starts: cap::Vec<u32>,
     pub(crate) mark_bytes: cap::Vec<u8>,
-}
-
-impl DropWith<Alloc<'_>> for ColumnBuffers {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self {
-            exprs,
-            expr_ranges,
-            pats,
-            pat_ranges,
-            stmts,
-            types,
-            type_ranges,
-            type_scopes,
-            paths,
-            path_ranges,
-            rows,
-            row_ranges,
-            ids,
-            call_arg_labels,
-            names,
-            name_ranges,
-            synthetic_names,
-            synthetic_text,
-            scopes,
-            consts,
-            unhandled,
-            diags,
-            value_reads,
-            cfg,
-            expanded,
-            expansion_calls,
-            expansion_keys,
-            expansion_starts,
-            mark_starts,
-            mark_bytes,
-        } = self;
-        exprs.drop_with(alloc);
-        expr_ranges.drop_with(alloc);
-        pats.drop_with(alloc);
-        pat_ranges.drop_with(alloc);
-        stmts.drop_with(alloc);
-        types.drop_with(alloc);
-        type_ranges.drop_with(alloc);
-        type_scopes.drop_with(alloc);
-        paths.drop_with(alloc);
-        path_ranges.drop_with(alloc);
-        rows.drop_with(alloc);
-        row_ranges.drop_with(alloc);
-        ids.drop_with(alloc);
-        call_arg_labels.drop_with(alloc);
-        names.drop_with(alloc);
-        name_ranges.drop_with(alloc);
-        synthetic_names.drop_with(alloc);
-        synthetic_text.drop_with(alloc);
-        scopes.drop_with(alloc);
-        consts.drop_with(alloc);
-        unhandled.drop_with(alloc);
-        diags.drop_with(alloc);
-        value_reads.drop_with(alloc);
-        cfg.drop_with(alloc);
-        expanded.drop_with(alloc);
-        expansion_calls.drop_with(alloc);
-        expansion_keys.drop_with(alloc);
-        expansion_starts.drop_with(alloc);
-        mark_starts.drop_with(alloc);
-        mark_bytes.drop_with(alloc);
-    }
 }
 
 impl<'a> Columns<'a> {
@@ -712,7 +643,7 @@ impl<'b> ZirBodyView<'b> {
         &self,
         r: BodyRange,
         alloc: Alloc<'x>,
-    ) -> Result<Guarded<'x, cap::Vec<(u32, crate::body::mark_site::TextMark)>>, TextAt> {
+    ) -> Result<cap::Vec<(u32, crate::body::mark_site::TextMark)>, TextAt> {
         use blaze_expand::origin_column::MARK;
         if r.lens != self.lens {
             return Err(TextAt::OtherView(r));
@@ -725,14 +656,14 @@ impl<'b> ZirBodyView<'b> {
             return Err(bad);
         }
         let count = past.checked_sub(first).ok_or(bad)?;
-        let mut out = guard(cap::Vec::with_capacity(count.min(1024)), alloc);
+        let mut out = cap::Vec::with_capacity(count.min(1024));
         for i in first..past {
             let bytes = self.mark_bytes.chunks_exact(MARK).nth(i).ok_or(bad)?;
             let mark = crate::body::mark_site::TextMark::from_bytes(bytes).ok_or(bad)?;
             let start = self.mark_starts.get(i).ok_or(bad)?.checked_sub(raw.start).ok_or(bad)?;
             out.push((start, mark));
         }
-        Ok(out.freeze())
+        Ok(out)
     }
 
     /// The concatenated UTF-8 text of all expansions appended to this view (`expansion_text(0..)`),
@@ -741,7 +672,7 @@ impl<'b> ZirBodyView<'b> {
     pub fn expanded_marks<'x>(
         &self,
         alloc: Alloc<'x>,
-    ) -> Result<Option<(&'b str, Guarded<'x, cap::Vec<(u32, crate::body::mark_site::TextMark)>>)>, TextAt> {
+    ) -> Result<Option<(&'b str, cap::Vec<(u32, crate::body::mark_site::TextMark)>)>, TextAt> {
         use blaze_expand::origin_column::{MARK, TextMark};
         if self.mark_starts.is_empty() {
             return Ok(None);
@@ -753,7 +684,7 @@ impl<'b> ZirBodyView<'b> {
         if first == self.mark_starts.len() { return Ok(None); }
         if self.mark_starts.len() > self.mark_bytes.len() / MARK { return Err(bad); }
         let count = self.mark_starts.len() - first;
-        let mut out = guard(cap::Vec::<(u32, TextMark)>::with_capacity(count.min(1024)), alloc);
+        let mut out = cap::Vec::<(u32, TextMark)>::with_capacity(count.min(1024));
         for (i, &start) in self.mark_starts.iter().enumerate().skip(first) {
             let rel = start.checked_sub(item_len).ok_or(bad)?;
             if rel >= self.lens.expanded_len { return Err(bad); }
@@ -761,7 +692,7 @@ impl<'b> ZirBodyView<'b> {
             let mark = TextMark::from_bytes(bytes).ok_or(bad)?;
             out.push((rel, mark));
         }
-        if out.is_empty() { Ok(None) } else { Ok(Some((exp_str, out.freeze()))) }
+        if out.is_empty() { Ok(None) } else { Ok(Some((exp_str, out))) }
     }
 
     /// The concatenated UTF-8 text of all expansions appended to this view.

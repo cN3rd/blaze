@@ -196,7 +196,7 @@ fn insert_bounded(
     if list.len() == TOP_FN_LIMIT {
         list.pop();
     }
-    list.insert_shift(pos, entry);
+    list.insert(pos, entry);
 }
 
 /// Lock-free per-worker (and post-join merged coordinator) bounded top-10 slowest and largest

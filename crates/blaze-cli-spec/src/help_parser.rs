@@ -1,7 +1,6 @@
 //! Sans-IO parser for `--help` / `-h` output across clap, commander (`claude`), cobra (`gh`,
 //! `docker`, `kubectl`), GNU (`git`, `tar`, `curl`), argparse (`python3`), and POSIX CLI tools.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeSet, String, Vec};
 use blaze_own::{Alloc, DropWith};
@@ -149,8 +148,8 @@ pub(crate) fn deduplicate(spec: &mut CliSpec<'_>, alloc: Alloc<'_>) {
     drop(keep);
 }
 
-pub(crate) fn compact<'a, T: DropWith<Alloc<'a>>>(
-    #[blaze::consumes] items: &mut Vec<T>,
+pub(crate) fn compact<'a, T>(
+     items: &mut Vec<T>,
     keep: impl Fn(usize, &T) -> bool,
     alloc: Alloc<'a>,
 ) {
@@ -168,7 +167,7 @@ pub(crate) fn compact<'a, T: DropWith<Alloc<'a>>>(
     }
     while items.len() > end {
         let Some(discarded) = items.pop() else { break };
-        discarded.drop_with(alloc);
+        drop(discarded);
     }
 }
 
@@ -428,7 +427,6 @@ fn collapse_spaces(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use super::{parse_help_output_in, strip_ansi_and_overstrike_in};
 
     #[test]

@@ -550,7 +550,7 @@ pub(crate) fn triangulate_polygon_with_holes(
                 next.try_extend_from_slice(hole.get(start..).ok_or(PolyError::DegenerateFace)?)?;
                 next.try_extend_from_slice(hole.get(..=start).ok_or(PolyError::DegenerateFace)?)?;
                 next.try_extend_from_slice(ring.get(bridge..).ok_or(PolyError::DegenerateFace)?)?;
-                blaze_own::swap_linear(&mut combined, &mut next);
+                core::mem::swap(&mut combined, &mut next);
             }
             ring_pts2.try_reserve_exact(ring_len).map_err(blaze_own::AllocFailure::from)?;
             ring_global.try_reserve_exact(ring_len).map_err(blaze_own::AllocFailure::from)?;

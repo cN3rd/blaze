@@ -165,28 +165,28 @@ mod scoped {
     use blaze_own::{Alloc, DropWith, take_option};
     use core::ops::{Deref, DerefMut};
 
-    pub(super) struct Scoped<'a, T: DropWith<Alloc<'a>>>(Option<T>, Alloc<'a>);
+    pub(super) struct Scoped<'a, T>(Option<T>, Alloc<'a>);
 
-    impl<'a, T: DropWith<Alloc<'a>>> Scoped<'a, T> {
-        pub(super) fn new(#[blaze::consumes] value: T, alloc: Alloc<'a>) -> Self {
+    impl<'a, T> Scoped<'a, T> {
+        pub(super) fn new( value: T, alloc: Alloc<'a>) -> Self {
             Self(Some(value), alloc)
         }
 
         pub(super) fn into_inner(mut self) -> T {
-            let Some(value) = take_option(&mut self.0) else { unreachable!() };
+            let Some(value) = Option::take(&mut self.0) else { unreachable!() };
             value
         }
     }
 
-    impl<'a, T: DropWith<Alloc<'a>>> Drop for Scoped<'a, T> {
+    impl<'a, T> Drop for Scoped<'a, T> {
         fn drop(&mut self) {
-            if let Some(value) = take_option(&mut self.0) {
-                value.drop_with(self.1);
+            if let Some(value) = Option::take(&mut self.0) {
+                drop(value);
             }
         }
     }
 
-    impl<'a, T: DropWith<Alloc<'a>>> Deref for Scoped<'a, T> {
+    impl<'a, T> Deref for Scoped<'a, T> {
         type Target = T;
 
         fn deref(&self) -> &T {
@@ -195,7 +195,7 @@ mod scoped {
         }
     }
 
-    impl<'a, T: DropWith<Alloc<'a>>> DerefMut for Scoped<'a, T> {
+    impl<'a, T> DerefMut for Scoped<'a, T> {
         fn deref_mut(&mut self) -> &mut T {
             let Some(value) = &mut self.0 else { unreachable!() };
             value
@@ -213,7 +213,7 @@ pub struct Scratch<'a, T> {
 
 impl<T> Drop for Scratch<'_, T> {
     fn drop(&mut self) {
-        replace_linear(&mut self.values, CapVec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.values, CapVec::new()));
     }
 }
 
@@ -254,12 +254,12 @@ impl<'a, T> Scratch<'a, T> {
         self.values.as_slice()
     }
 
-    pub fn as_mut_slice(#[blaze::consumes] &mut self) -> &mut [T] {
+    pub fn as_mut_slice( &mut self) -> &mut [T] {
         self.values_mut().as_mut_slice()
     }
 
     // Permute the guarded elements in place without transferring any ownership.
-    fn sort_unstable_by(#[blaze::consumes] &mut self, compare: impl FnMut(&T, &T) -> core::cmp::Ordering) {
+    fn sort_unstable_by( &mut self, compare: impl FnMut(&T, &T) -> core::cmp::Ordering) {
         self.as_mut_slice().sort_unstable_by(compare);
     }
 
@@ -275,7 +275,7 @@ impl<'a, T> Scratch<'a, T> {
         self.as_slice().iter()
     }
 
-    pub fn iter_mut(#[blaze::consumes] &mut self) -> core::slice::IterMut<'_, T> {
+    pub fn iter_mut( &mut self) -> core::slice::IterMut<'_, T> {
         self.as_mut_slice().iter_mut()
     }
 
@@ -285,7 +285,7 @@ impl<'a, T> Scratch<'a, T> {
 
     /// Transfer the buffer to another owner bound to this same grant.
     fn into_inner(mut self) -> CapVec<T> {
-        replace_linear(&mut self.values, CapVec::new())
+        core::mem::replace(&mut self.values, CapVec::new())
     }
 
     /// The column's values, moved into a vector in the column's allocator for a consumer that

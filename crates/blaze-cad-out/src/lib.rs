@@ -45,18 +45,18 @@
 
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap};
 
-fn guard<'a, T: DropWith<Alloc<'a>> + 'a>(
-    #[blaze::consumes] value: T,
+fn guard<'a, T: 'a>(
+     value: T,
     alloc: Alloc<'a>,
-) -> LinearGuard<T, impl FnOnce(T) + 'a> {
-    LinearGuard::new(value, move |owned: T| owned.drop_with(alloc))
+) -> T {
+    value
 }
 
 /// Release scratch or unfinished output storage through its original allocator on every exit path.
 fn work_vec<'a, T: 'a>(
     capacity: usize,
     alloc: Alloc<'a>,
-) -> Result<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a>, AllocFailure> {
+) -> Result<cap::Vec<T>, AllocFailure> {
     let buf = with alloc = alloc { cap::Vec::try_with_capacity(capacity)? };
     Ok(guard(buf, alloc))
 }

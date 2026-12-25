@@ -12,11 +12,11 @@ use crate::{item, slot};
 use crate::geom::{P3, plus_zeros, point_order};
 
 /// Tie an owned result to the capability that supplied its backing storage.
-pub(crate) fn guard<'a, T: DropWith<Alloc<'a>> + 'a>(
-    #[blaze::consumes] value: T,
-    alloc: Alloc<'a>,
-) -> LinearGuard<T, impl FnOnce(T) + 'a> {
-    LinearGuard::new(value, move |v: T| v.drop_with(alloc))
+pub(crate) fn guard<T>(
+     value: T,
+    _alloc: Alloc<'_>,
+) -> T {
+    value
 }
 
 /// Scope guard for scratch storage. Keep the capability paired with its buffer
@@ -30,7 +30,7 @@ pub(crate) struct V<'a, T> {
 
 impl<T> Drop for V<'_, T> {
     fn drop(&mut self) {
-        replace_linear(&mut self.data, cap::Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.data, cap::Vec::new()));
     }
 }
 
@@ -48,7 +48,7 @@ impl<'a, T> V<'a, T> {
     }
 
     pub(crate) fn into_vec(mut self) -> cap::Vec<T> {
-        replace_linear(&mut self.data, cap::Vec::new())
+        core::mem::replace(&mut self.data, cap::Vec::new())
     }
 
     pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
@@ -191,18 +191,9 @@ pub(crate) fn rows3<T: Copy>(column: &[T], [a, b, c]: [u32; 3]) -> Result<[T; 3]
 /// The vertices grouped by position: `of_vertex[v]` is `v`'s spot, the spots numbered in the
 /// order of their positions (`geom::point_order`, negative zero as positive), so the numbering is
 /// a function of the positions alone. `first[s]` is the least vertex at spot `s`.
-#[blaze::linear]
 pub struct Spots {
     pub of_vertex: cap::Vec<u32>,
     pub first: cap::Vec<u32>,
-}
-
-impl DropWith<Alloc<'_>> for Spots {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.of_vertex.drop_with(alloc);
-        self.first.drop_with(alloc);
-    }
 }
 
 impl Spots {

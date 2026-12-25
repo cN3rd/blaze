@@ -189,7 +189,6 @@ struct NarrowEntry {
 /// Tracks `Soa<T>` shared-length equalities (`col_a.len == col_b.len == soa.len`), narrows
 /// control-flow guards into [`LenRefinedIdx`], and accumulates [`BoundsCheckElided`] witnesses
 /// for LIR. Growth and teardown use the caller’s allocation grant.
-#[blaze::linear]
 pub(crate) struct SoaLenEnv {
     /// Iterative union-find parent table indexed by `SymLen.0`.
     parents: blaze_own::cap::Vec<u32>,
@@ -206,18 +205,6 @@ pub(crate) struct SoaLenEnv {
     witnesses: blaze_own::cap::Vec<BoundsCheckElided>,
     /// LIR `Op::Assume` hints consumed from discharged Flux [`IndexBoundProof`] tokens.
     assume_hints: blaze_own::cap::Vec<(ExprId, AssumeBoundsHint)>,
-}
-
-impl DropWith<Alloc<'_>> for SoaLenEnv {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.parents.drop_with(alloc);
-        self.min_lens.drop_with(alloc);
-        self.exact_lens.drop_with(alloc);
-        self.containers.drop_with(alloc);
-        self.narrowings.drop_with(alloc);
-        self.witnesses.drop_with(alloc);
-        self.assume_hints.drop_with(alloc);
-    }
 }
 
 impl SoaLenEnv {
@@ -921,7 +908,7 @@ impl SoaSplitBorrowCheck {
         }
         env.witnesses.try_extend_from_slice(&staged)
             .map_err(|cause| SoaSplitBorrowError::Allocation(cause.into()))?;
-        Ok(blaze_own::LinearGuard::dismiss(staged))
+        Ok(staged)
     }
 }
 
@@ -1527,7 +1514,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         &mut self,
         k: ItemKey,
         args: TyList,
-    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, crate::zir::Guarded<'a, blaze_own::cap::Vec<(Name, Ty)>>)>, Stop> {
+    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, blaze_own::cap::Vec<(Name, Ty)>)>, Stop> {
         let Some(adt) = self.reads.adt(k)? else {
             return Ok(None);
         };
@@ -1557,7 +1544,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let Some(plan) = soa_plan(descs.as_slice(), self.alloc)? else {
             return Ok(None);
         };
-        Ok(Some((plan, crate::zir::Guarded::new(blaze_own::LinearGuard::dismiss(info), self.alloc))))
+        Ok(Some((plan, info)))
     }
 
     /// Reads structural record fields `(schema, field_tys)` and computes a single-slab
@@ -1567,7 +1554,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         &mut self,
         schema: RecordSchema,
         field_tys: TyList,
-    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, crate::zir::Guarded<'a, blaze_own::cap::Vec<(Name, Ty)>>)>, Stop> {
+    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, blaze_own::cap::Vec<(Name, Ty)>)>, Stop> {
         let n = self.ty.list_len(field_tys);
         if n == 0 || n > u32::from(u16::MAX) + 1 {
             return Ok(None);
@@ -1604,7 +1591,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let Some(plan) = soa_plan(descs.as_slice(), self.alloc)? else {
             return Ok(None);
         };
-        Ok(Some((plan, crate::zir::Guarded::new(blaze_own::LinearGuard::dismiss(info), self.alloc))))
+        Ok(Some((plan, info)))
     }
 
     /// Computes a [`SoaLayoutPlan`] for either a named struct (`#[blaze::soa]` or `Soa<Struct>`)
@@ -1612,7 +1599,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn soa_layout_for_row(
         &mut self,
         row: SoaRowKind,
-    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, crate::zir::Guarded<'a, blaze_own::cap::Vec<(Name, Ty)>>)>, Stop> {
+    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, blaze_own::cap::Vec<(Name, Ty)>)>, Stop> {
         match row {
             SoaRowKind::Adt(k, args) => self.soa_layout_for_adt(k, args),
             SoaRowKind::Record(schema, fields) => self.soa_layout_for_record(schema, fields),
@@ -1806,7 +1793,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         row: SoaRowKind,
     ) -> Result<(), Stop> {
         if !self.soa_locals.iter().any(|&(p, _)| p == soa_pat) {
-            self.soa_locals.try_push((soa_pat, row)).map_err(|r| table_alloc(r.why))?;
+            self.soa_locals.push((soa_pat, row));
         }
         if self.soa_len_env.len_of(ContainerRef::Local(soa_pat)).is_none() {
             if let Some((plan, fields)) = self.soa_layout_for_row(row)? {
@@ -1892,7 +1879,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     pat,
                     ContainerRef::SoaField { soa: soa_pat, field: field_name },
                 ) }?;
-                self.soa_slice_locals.try_push((pat, soa_pat, field_name, field_id, is_mut)).map_err(|r| table_alloc(r.why))?;
+                self.soa_slice_locals.push((pat, soa_pat, field_name, field_id, is_mut));
                 let acc = SoaColumnAccess {
                     expr: init_e,
                     field_id,
@@ -1901,7 +1888,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     is_mut,
                 };
                 if self.check_soa_split_borrow(soa_pat, acc, Some(pat), src_call)? {
-                    self.soa_let_borrows.try_push((soa_pat, Some(pat), acc)).map_err(|r| table_alloc(r.why))?;
+                    self.soa_let_borrows.push((soa_pat, Some(pat), acc));
                 }
                 return Ok(());
             }
@@ -1929,7 +1916,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             is_mut: col_is_mut || mutbl == Mutbl::Mut,
                         };
                         if self.check_soa_split_borrow(soa_pat, acc, owner.or(Some(pat)), src_call)? {
-                            self.soa_let_borrows.try_push((soa_pat, Some(pat), acc)).map_err(|r| table_alloc(r.why))?;
+                            self.soa_let_borrows.push((soa_pat, Some(pat), acc));
                         }
                     }
                 }
@@ -1940,10 +1927,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 if self.soa_len_env.len_of(ContainerRef::Local(src_pat)).is_some() {
                     let _ = {  self.soa_len_env.value_mut().bind_column_slice(pat, ContainerRef::Local(src_pat)) }?;
                     if let Some(&(_, row)) = self.soa_locals.iter().rev().find(|&&(p, _)| p == src_pat) {
-                        self.soa_locals.try_push((pat, row)).map_err(|r| table_alloc(r.why))?;
+                        self.soa_locals.push((pat, row));
                     }
                     if let Some(&(_, soa, f, fid, m)) = self.soa_slice_locals.iter().rev().find(|&&(p, ..)| p == src_pat) {
-                        self.soa_slice_locals.try_push((pat, soa, f, fid, m)).map_err(|r| table_alloc(r.why))?;
+                        self.soa_slice_locals.push((pat, soa, f, fid, m));
                     }
                     return Ok(());
                 }
@@ -2066,7 +2053,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let ret_ty = self.mk(TyView::Ref(mutbl, slice_ty))?;
 
         if let Some(soa_pat) = soa_local {
-            self.soa_col_exprs.try_push((e, soa_pat, field_name, field_id, is_mut)).map_err(|r| table_alloc(r.why))?;
+            self.soa_col_exprs.push((e, soa_pat, field_name, field_id, is_mut));
             let acc = SoaColumnAccess {
                 expr: e,
                 field_id,
@@ -2075,7 +2062,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 is_mut,
             };
             if self.mode == blaze_zir::FnMode::Exec && self.check_soa_split_borrow(soa_pat, acc, None, None)? {
-                self.soa_stmt_borrows.try_push((soa_pat, acc)).map_err(|r| table_alloc(r.why))?;
+                self.soa_stmt_borrows.push((soa_pat, acc));
             }
         }
         Ok(Some(ret_ty))
@@ -2236,7 +2223,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 self.soa_len_env.value_mut().record_guard(fi.pat, base, len, RefinementOrigin::ForIndices)
             }).map_err(table_alloc)?;
         }
-        self.soa_loop_scopes.try_push(scope).map_err(|r| table_alloc(r.why))?;
+        self.soa_loop_scopes.push(scope);
         Ok(())
     }
 
@@ -2472,7 +2459,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let Some(slot) = previous {
                 slot.1 = acc;
             } else {
-                self.soa_stmt_borrows.try_push((soa_pat, acc)).map_err(|r| table_alloc(r.why))?;
+                self.soa_stmt_borrows.push((soa_pat, acc));
             }
         }
         let soa_col = soa_col_full.map(|(soa_pat, field_name, field_id, is_mut, _, _)| {
@@ -3036,7 +3023,7 @@ mod tests {
             let Ok(many) = result else {
                 panic!("4-way disjoint split borrow with Idx<nodes> must succeed");
             };
-            let many = crate::zir::Guarded::new(many, a);
+            let many = many;
             assert_eq!(many.len(), 4);
 
             // 6. Same-field mutable conflict is detected.

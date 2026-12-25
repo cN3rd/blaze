@@ -61,7 +61,6 @@ pub fn lookup_cargo_package(name: &str) -> Option<&'static BatteryReplacement> {
 }
 
 /// One replaceable crates.io dependency matched against [`BATTERY_REPLACEMENTS`].
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct BatteryFinding {
     /// Cargo package name as written in `Cargo.lock` (e.g. `"ed25519-dalek"`, `"serde_json"`).
@@ -86,14 +85,7 @@ pub struct BatteryFinding {
     pub required_by: CapVec<String>,
 }
 
-impl DropWith<Alloc<'_>> for BatteryFinding {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.required_by.drop_with(alloc);
-    }
-}
-
 /// Typed, deterministic supply-chain battery audit report over a `Cargo.lock` dependency graph.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct BatteryAuditReport {
     /// Total reachable third-party (non-path) packages in the audited dependency graph.
@@ -108,12 +100,6 @@ pub struct BatteryAuditReport {
     pub eliminable_total_crates: usize,
     /// Findings sorted by `(is_direct desc, exclusive_transitive_count desc, package_name asc, version asc)`.
     pub findings: CapVec<BatteryFinding>,
-}
-
-impl DropWith<Alloc<'_>> for BatteryAuditReport {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.findings.drop_with_alloc_elems(alloc);
-    }
 }
 
 fn named(package: &LockPackage<'_>) -> String {
@@ -202,7 +188,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
 
     // Every traversal drains its queue. Reuse its backing block and one exclusion mask
     // across every candidate, including when the caller supplies a bump allocator.
-    let mut queue = LinearGuard::new(VecDeque::new(), |q: VecDeque<usize>| q.drop_with(alloc));
+    let mut queue = VecDeque::new();
     let mut reachable_all = crate::scratch(alloc);
     reachable_all.resize(pkg_count, false);
     reachable_from(lock, &roots, &is_root_mask, None, None, &mut reachable_all, &mut queue, alloc);
@@ -212,9 +198,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
     // Direct dependency mask (edges out of any workspace root) and reverse-dependent adjacency.
     let mut is_direct_mask = crate::scratch(alloc);
     is_direct_mask.resize(pkg_count, false);
-    let mut reverse_deps = LinearGuard::new(CapVec::with_capacity(pkg_count), |rows: CapVec<CapVec<usize>>| {
-        rows.drop_with_alloc_elems(alloc);
-    });
+    let mut reverse_deps = CapVec::with_capacity(pkg_count);
     for _ in 0..pkg_count {
         reverse_deps.push(CapVec::new());
     }
@@ -247,9 +231,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
 
     let mut matched_direct_mask = crate::scratch(alloc);
     matched_direct_mask.resize(pkg_count, false);
-    let mut findings = LinearGuard::new(CapVec::new(), |v: CapVec<BatteryFinding>| {
-        v.drop_with_alloc_elems(alloc);
-    });
+    let mut findings = CapVec::new();
     let mut replaceable_direct = 0usize;
     let mut replaceable_transitive = 0usize;
 
@@ -297,7 +279,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
                     .map(named),
             );
             required_by.sort_unstable();
-            required_by.dedup_with(drop);
+            required_by.dedup();
         }
 
         // Grow before transferring ownership of the dependent names.
@@ -312,7 +294,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
             std_drop_in: replacement.std_drop_in,
             note: replacement.note,
             exclusive_transitive_count,
-            required_by: LinearGuard::dismiss(required_by),
+            required_by: required_by,
         });
     }
 
@@ -344,7 +326,7 @@ pub fn audit_batteries(lock: &Lock<'_>, members: &[&str], alloc: Alloc<'_>) -> B
         replaceable_transitive,
         eliminable_transitive_crates,
         eliminable_total_crates,
-        findings: LinearGuard::dismiss(findings),
+        findings: findings,
     }
 }
 
@@ -502,9 +484,9 @@ mod tests {
 
     use super::*;
 
-    fn report_for(lock: &Lock<'_>, members: &[&str]) -> LinearGuard<BatteryAuditReport, fn(BatteryAuditReport)> {
+    fn report_for(lock: &Lock<'_>, members: &[&str]) -> BatteryAuditReport {
         let report = { let alloc = blaze_own::testing::heap().alloc(); audit_batteries(lock, members, alloc) };
-        LinearGuard::new(report, |it: BatteryAuditReport| it.drop_with(blaze_own::testing::heap().alloc()))
+        report
     }
 
     const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
@@ -704,7 +686,7 @@ mod tests {
 
         let report_a = report_for(&assemble_lock(&blocks, &forward), &[]);
         let report_b = report_for(&assemble_lock(&blocks, &reverse), &[]);
-        assert_eq!(*report_a, *report_b);
+        assert_eq!(report_a, report_b);
 
         let tab_a = report_a.format_tab();
         let tab_b = report_b.format_tab();

@@ -125,5 +125,5 @@ pub fn summary_planted<'a>(
         out.str("\tlods=").int(part.lods.len()).str("\n");
     }
     out.finish().map_err(SummaryError::Alloc)?;
-    Ok(LinearGuard::dismiss(bytes))
+    Ok(bytes)
 }

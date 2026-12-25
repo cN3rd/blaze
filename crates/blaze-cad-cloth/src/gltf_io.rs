@@ -78,7 +78,6 @@ impl<'a> LoadedGlb<'a> {
 }
 
 /// Immutable geometry and joint columns in a loaded mesh.
-#[blaze::linear]
 pub struct GlbColumns<'a> {
     pub positions: cap::Vec<Vec3>,
     pub triangles: cap::Vec<[u32; 3]>,
@@ -90,19 +89,7 @@ pub struct GlbColumns<'a> {
     pub joints: cap::Vec<JointDef<'a>>,
 }
 
-impl DropWith<Alloc<'_>> for GlbColumns<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.positions.drop_with(alloc);
-        self.triangles.drop_with(alloc);
-        self.joints_0.drop_with(alloc);
-        self.weights_0.drop_with(alloc);
-        self.joints.drop_with(alloc);
-    }
-}
-
 /// One named garment panel metadata entry decoded from a `.glb` file's `extras.blaze_panels`.
-#[blaze::linear]
 pub struct LoadedPanelEntry {
     pub id: u16,
     pub name: cap::Vec<u8>,
@@ -110,14 +97,6 @@ pub struct LoadedPanelEntry {
     pub layer: u8,
     pub fabric_idx: u16,
     pub host_panel: Option<cap::Vec<u8>>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for LoadedPanelEntry {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.host_panel.drop_with(alloc);
-    }
 }
 
 impl LoadedPanelEntry {
@@ -133,19 +112,10 @@ impl LoadedPanelEntry {
 }
 
 /// Named panel table + per-triangle panel IDs decoded from an exported `.glb` file.
-#[blaze::linear]
 pub struct LoadedPanelMap {
     pub panels: cap::Vec<LoadedPanelEntry>,
     /// Per-triangle panel ID in primitive-emitted triangle order.
     pub tri_panel: cap::Vec<u16>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for LoadedPanelMap {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.panels.drop_with_alloc_elems(alloc);
-        self.tri_panel.drop_with(alloc);
-    }
 }
 
 impl LoadedPanelMap {
@@ -700,18 +670,15 @@ pub fn read_glb_panel_metadata(
 ) -> Result<LoadedPanelMap, GltfIoError> {
     let (root, bin) = parse_glb(glb_bytes, scratch)?;
 
-    let mut table = LinearGuard::new(
-        LoadedPanelMap { panels: cap::Vec::new(), tri_panel: cap::Vec::new() },
-        |table| table.drop_with(alloc),
-    );
+    let mut table = LoadedPanelMap { panels: cap::Vec::new(), tri_panel: cap::Vec::new() };
 
     let meshes = root.get("meshes").and_then(Value::as_list).ok_or(GltfIoError::MissingMesh { index: 0 })?;
     let mesh0 = meshes.first().ok_or(GltfIoError::MissingMesh { index: 0 })?;
     let Some(extras) = mesh0.get("extras") else {
-        return Ok(LinearGuard::dismiss(table));
+        return Ok(table);
     };
     let Some(bp) = extras.get("blaze_panels") else {
-        return Ok(LinearGuard::dismiss(table));
+        return Ok(table);
     };
 
     {
@@ -740,14 +707,14 @@ pub fn read_glb_panel_metadata(
             let host_panel = match host_panel.transpose() {
                 Ok(host) => host,
                 Err(error) => {
-                    name.drop_with(alloc);
+                    drop(name);
                     return Err(GltfIoError::Alloc(error));
                 }
             };
             let panel = LoadedPanelEntry { id, name, kind, layer, fabric_idx, host_panel };
             let inserted = with alloc = alloc { table.panels.try_push(panel) };
             if let Err(refused) = inserted {
-                refused.value.drop_with(alloc);
+                drop(refused.value);
                 return Err(GltfIoError::Alloc(refused.why));
             }
         }
@@ -786,7 +753,7 @@ pub fn read_glb_panel_metadata(
         }
     }
 
-    Ok(LinearGuard::dismiss(table))
+    Ok(table)
 }
 
 // ================================================================================================
@@ -887,7 +854,7 @@ pub fn write_skinned_glb_with_morphs<'a>(
     morph_targets: &[MorphTarget<'_>],
     alloc: Alloc<'a>,
     scratch: Alloc<'_>,
-) -> Result<LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + use<'a>>, GltfIoError> {
+) -> Result<cap::Vec<u8>, GltfIoError> {
     let mut out = Scratch::new(alloc);
     emit_skinned_glb(mesh, fabrics, joints, skin_joints, skin_weights, morph_targets, scratch, |chunk| {
         out.try_extend_from_slice(chunk)
@@ -1447,5 +1414,5 @@ pub fn write_skinned_glb(
     scratch: Alloc<'_>,
 ) -> Result<cap::Vec<u8>, GltfIoError> {
     let out = write_skinned_glb_with_morphs(mesh, fabrics, joints, skin_joints, skin_weights, &[], alloc, scratch)?;
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }

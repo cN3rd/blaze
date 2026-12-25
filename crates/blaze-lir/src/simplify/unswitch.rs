@@ -167,10 +167,7 @@ fn find_inner_loop_guard_candidate<'a, A: Allocator + Copy>(
         let ih_idx = to_idx(ih);
         let mut outside_preds = 0u32;
         let mut outer_entry_blk = NONE;
-        let mut inner_latches = blaze_own::LinearGuard::new(
-            { blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-        );
+        let mut inner_latches = { blaze_own::cap::Vec::new() };
         let mut self_loop = false;
         for &p in preds.get(ih_idx).unwrap_or(&[]) {
             if p == ih {
@@ -214,10 +211,7 @@ fn find_inner_loop_guard_candidate<'a, A: Allocator + Copy>(
 
         // Collect all blocks in the inner natural sub-loop rooted at `ih`.
         let mut inner_blocks: GuardedVec<'_, u32> = scratch_vec(0, wave_alloc);
-        let mut work = blaze_own::LinearGuard::new(
-            { blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-        );
+        let mut work = { blaze_own::cap::Vec::new() };
         set_at(in_inner, ih_idx, true);
         { inner_blocks.push(ih) };
         for &l in inner_latches.iter() {
@@ -909,10 +903,7 @@ fn find_unswitch_candidate<'a, A: Allocator + Copy>(
     let mut pos_true = scratch_filled(blocks, NONE, wave_alloc);
     for h in 1..blocks {
         let header = to_u32(h);
-        let mut latches = blaze_own::LinearGuard::new(
-            { blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-        );
+        let mut latches = { blaze_own::cap::Vec::new() };
         let mut outside_preds = 0u32;
         let mut preheader = NONE;
         for &p in preds.get(h).unwrap_or(&[]) {
@@ -1433,10 +1424,7 @@ pub fn unswitch_loops<A: Allocator + Copy>(
                         for (dst, &src) in pre_map.iter_mut().zip(val_map_out.iter()) {
                             *dst = src;
                         }
-                        let mut pre_aliases = blaze_own::LinearGuard::new(
-                            { blaze_own::cap::Vec::new() },
-                            move |v: blaze_own::cap::Vec<(u32, u32)>| {  drop(v) },
-                        );
+                        let mut pre_aliases = { blaze_own::cap::Vec::new() };
                         let mut pre_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
                         let ih_params = v.params(Block(*inner_header));
                         let h_body_start = ih_params.end;
@@ -1693,10 +1681,7 @@ pub fn unswitch_loops<A: Allocator + Copy>(
                     } else if lb == *inner_header {
                         // Rotated bottom latch check: emit fresh params, guard body, and `Br`
                         // passing those params back to `inner_body_true` (or exiting to `inner_exit_true`).
-                        let mut ih_true_params = blaze_own::LinearGuard::new(
-                            {  blaze_own::cap::Vec::with_capacity(ih_params.len()) },
-                            move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-                        );
+                        let mut ih_true_params = {  blaze_own::cap::Vec::with_capacity(ih_params.len()) };
                         for k in 0..ih_params.len() {
                             let hp = ih_params.start + k;
                             let p_idx = to_u32(func.ops.len());
@@ -1826,10 +1811,7 @@ pub fn unswitch_loops<A: Allocator + Copy>(
                             set_at(&mut val_map_false, inst, nv);
                         }
                         // Substitute `ih_params` with mapped `init_args`, then jump straight to `inner_exit_false`!
-                        let mut false_aliases = blaze_own::LinearGuard::new(
-                            { blaze_own::cap::Vec::new() },
-                            move |v: blaze_own::cap::Vec<(u32, u32)>| {  drop(v) },
-                        );
+                        let mut false_aliases = { blaze_own::cap::Vec::new() };
                         let mut local_false_fixups: crate::GuardedVec<'_, ValFixup> = crate::scratch_vec(0, wave_alloc);
                         for (k, &arg) in init_args.iter().enumerate() {
                             let mapped_arg = at(&val_map_false, to_idx(arg));

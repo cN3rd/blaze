@@ -155,7 +155,7 @@ impl<'a> EngineState<'a> {
         while let Some((k, v)) = pairs.pop() {
             rec.insert(k, v);
         }
-        pairs.drop_with(alloc);
+        drop(pairs);
         rec
     }
 

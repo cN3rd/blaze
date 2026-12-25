@@ -1,6 +1,6 @@
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::String, testing::heap};
+use blaze_own::{Alloc, LinearGuard, cap::String, testing::heap};
 use blaze_sim::{Broke, Config, Tape, check, control};
 
 use super::{Match, Regex, RegexError, RegexErrorKind, RegexLimits, RegexPlant};
@@ -34,18 +34,18 @@ fn must_some<T>(value: Option<T>, context: &str) -> T {
 
 fn assert_is_core_error<E: core::error::Error>(_: &E) {}
 
-fn scan_output<'a, T: DropWith<Alloc<'a>>>(
-    #[blaze::consumes] result: Result<T, RegexError>,
-    alloc: Alloc<'a>,
-) -> Result<LinearGuard<T, impl FnOnce(T) + 'a>, RegexError> {
-    Ok(LinearGuard::new(result?, move |v: T| v.drop_with(alloc)))
+fn scan_output<T>(
+     result: Result<T, RegexError>,
+    _alloc: Alloc<'_>,
+) -> Result<T, RegexError> {
+    result
 }
 
-fn test_text<'a>(a: Alloc<'a>) -> LinearGuard<String, impl FnOnce(String) + 'a> {
-    LinearGuard::new(String::new(), move |v| v.drop_with(a))
+fn test_text<'a>(a: Alloc<'a>) -> String {
+    String::new()
 }
 
-fn repeat_char<'a>(ch: char, count: usize, a: Alloc<'a>) -> LinearGuard<String, impl FnOnce(String) + 'a> {
+fn repeat_char<'a>(ch: char, count: usize, a: Alloc<'a>) -> String {
     let mut s = test_text(a);
     { 
         s.reserve(count * ch.len_utf8());
@@ -427,7 +427,7 @@ fn draw_from_pool<'a>(
     pool: &[&str],
     max_items: u64,
     a: Alloc<'a>,
-) -> LinearGuard<String, impl FnOnce(String) + 'a> {
+) -> String {
     let count = usize::try_from(tape.int_in(0..=max_items, "count")).unwrap_or(0);
     let pool_len = u64::try_from(pool.len()).unwrap_or(1);
     let mut out = test_text(a);

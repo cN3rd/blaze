@@ -259,7 +259,7 @@ impl<T: SoaRow> Soa<T> {
 
     pub fn clear(&mut self) { self.truncate(0); }
 
-    #[blaze::consumes]
+    
     fn free_empty_slab(self, alloc: &Alloc<'_>) {
         let Self { slab, .. } = self;
         // SAFETY: all live rows have already been dropped and alloc owns this slab layout.
@@ -267,14 +267,14 @@ impl<T: SoaRow> Soa<T> {
     }
 
     /// Return storage to the original allocator even on destructor unwind.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        let mut rows = blaze_own::LinearGuard::new(self, |owner| owner.free_empty_slab(&alloc));
+        let mut rows = self;
         rows.clear();
     }
 
     /// Drop the rows and let the enclosing region reclaim the slab.
-    #[blaze::consumes]
+    
     pub fn drop_in_bump(mut self) {
         self.clear();
         let Self { slab, _row } = self;
@@ -340,19 +340,3 @@ impl<T: SoaRow> Soa<T> {
     }
 }
 
-impl<'a, T: SoaRow> DropWith<Alloc<'a>> for Soa<T> {
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
-    }
-}
-
-impl<'a, T: SoaRow> DropWith<Bump<'a>> for Soa<T> {
-    #[blaze::consumes]
-    fn drop_with(self, _cx: Bump<'a>) { self.drop_in_bump(); }
-}
-
-impl<'a, T: SoaRow> DropWith<Arena<'a>> for Soa<T> {
-    #[blaze::consumes]
-    fn drop_with(self, _cx: Arena<'a>) { self.drop_in_bump(); }
-}

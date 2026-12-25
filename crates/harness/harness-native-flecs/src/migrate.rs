@@ -122,12 +122,12 @@ inventory::collect!(Migration);
 /// The registered steps of `component`, lowest `from` first (registration order among equal ones), in `alloc`.
 #[must_use]
 pub fn steps_of(component: &str) -> Result<cap::Vec<&'static Migration>, AllocFailure> using alloc: Alloc<'_> {
-    let mut steps = LinearGuard::new(cap::Vec::<&'static Migration>::new(), |v| v.drop_with(alloc));
+    let mut steps = cap::Vec::<&'static Migration>::new();
     for m in inventory::iter::<Migration>.into_iter().filter(|m| m.component == component) {
         let end = steps.as_slice().partition_point(|prior| prior.from <= m.from);
         steps.try_insert_shift(end, m).map_err(|refused| refused.why)?;
     }
-    Ok(LinearGuard::dismiss(steps))
+    Ok(steps)
 }
 
 /// What made a value not convertible.
@@ -170,7 +170,7 @@ impl Problem<'_> {
 
 impl Drop for Problem<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.at, cap::String::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.at, cap::String::new()));
     }
 }
 
@@ -288,10 +288,10 @@ impl<'a> Report<'a> {
 impl Drop for Report<'_> {
     fn drop(&mut self) {
         let alloc = self.alloc;
-        replace_linear(&mut self.renamed, cap::Vec::new()).drop_with_alloc_elems(alloc);
-        replace_linear(&mut self.defaulted, cap::Vec::new()).drop_with_alloc_elems(alloc);
-        replace_linear(&mut self.dropped, cap::Vec::new()).drop_with_alloc_elems(alloc);
-        replace_linear(&mut self.widened, cap::Vec::new()).drop_with_alloc_elems(alloc);
+        drop(core::mem::replace(&mut self.renamed, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.defaulted, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.dropped, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.widened, cap::Vec::new()));
     }
 }
 
@@ -345,14 +345,14 @@ fn problem<'a>(at: &str, why: Why, alloc: Alloc<'a>) -> Problem<'a> {
     }
 }
 
-fn record<'a, T: DropWith<Alloc<'a>>>(
-    #[blaze::consumes] rows: &mut cap::Vec<T>,
-    #[blaze::consumes] value: T,
+fn record<'a, T>(
+     rows: &mut cap::Vec<T>,
+     value: T,
     alloc: Alloc<'a>,
 ) -> Result<(), Problem<'a>> {
     let pushed = with alloc = alloc { rows.try_push(value) };
     if let Err(refused) = pushed {
-        refused.value.drop_with(alloc);
+        drop(refused.value);
         return Err(allocation(refused.why, alloc));
     }
     Ok(())
@@ -361,9 +361,9 @@ fn record<'a, T: DropWith<Alloc<'a>>>(
 impl<'a> Report<'a> {
     fn rename(&mut self, path: &str, old: &str, new: &str) -> Result<(), Problem<'a>> {
         let alloc = self.alloc;
-        let before = LinearGuard::new(join(path, old, alloc)?, |s| s.drop_with(alloc));
+        let before = join(path, old, alloc)?;
         let after = join(path, new, alloc)?;
-        record(&mut self.renamed, (LinearGuard::dismiss(before), after), alloc)
+        record(&mut self.renamed, (before, after), alloc)
     }
 }
 
@@ -522,7 +522,7 @@ fn convert_value<'a>(
     }
     if let (Some(of), Some(nf)) = (struct_fields(old), struct_fields(new)) {
         for n in nf {
-            let here = LinearGuard::new(join(path, n.name, alloc)?, |s| s.drop_with(alloc));
+            let here = join(path, n.name, alloc)?;
             let renamed = renames.iter().find(|(new_name, _)| *new_name == n.name).map(|(_, o)| *o);
             let found = of
                 .iter()
@@ -540,7 +540,7 @@ fn convert_value<'a>(
                         .ok_or_else(|| problem(here.as_str(), Why::Unreadable, alloc))?;
                     convert_value(here.as_str(), (o.ty, n.ty), ob, nb, &[], report, alloc)?;
                 }
-                None => record(&mut report.defaulted, LinearGuard::dismiss(here), alloc)?,
+                None => record(&mut report.defaulted, here, alloc)?,
             }
         }
         for o in of {
@@ -702,27 +702,20 @@ pub fn convert<'a>(
     };
     let bytes_out = with alloc = alloc { cap::Vec::try_from_slice(initial) }
         .map_err(|cause| allocation(cause, alloc))?;
-    let mut out = LinearGuard::new(bytes_out, |v| v.drop_with(alloc));
+    let mut out = bytes_out;
     let mut report = Report::new_in(alloc);
     convert_value("", (old, new), source, &mut out, renames, &mut report, alloc)?;
     for s in steps {
         (s.step)(&OldValue { recipe: old, bytes }, &mut NewValue { recipe: new, bytes: &mut out })
             .map_err(|error| problem("", Why::Step { component: s.component, from: s.from, to: s.to, error }, alloc))?;
     }
-    Ok((LinearGuard::dismiss(out), report))
+    Ok((out, report))
 }
 
 /// One converted instance of [`convert_all`]: its entity and its new bytes.
-#[blaze::linear]
 pub struct Converted<E> {
     pub entity: E,
     pub bytes: cap::Vec<u8>,
-}
-
-impl<'a, E> DropWith<Alloc<'a>> for Converted<E> {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.bytes.drop_with(alloc);
-    }
 }
 
 /// Convert every instance, returning all of them or the first problem: nothing is half done. The report is the first
@@ -739,9 +732,7 @@ pub fn convert_all<'a, E: Copy>(
     instances: &[(E, &[u8])],
     alloc: Alloc<'a>,
 ) -> Result<(cap::Vec<Converted<E>>, Report<'a>), InstanceProblem<'a>> {
-    let mut out = LinearGuard::new(cap::Vec::<Converted<E>>::new(), |rows| {
-        rows.drop_with_alloc_elems(alloc);
-    });
+    let mut out = cap::Vec::<Converted<E>>::new();
     let mut report = Report::new_in(alloc);
     for (i, (e, bytes)) in instances.iter().enumerate() {
         let (b, r) = convert(old, new, renames, steps, default, bytes, alloc).map_err(|problem| InstanceProblem { instance: i, problem })?;
@@ -751,7 +742,7 @@ pub fn convert_all<'a, E: Copy>(
         record(&mut out, Converted { entity: *e, bytes: b }, alloc)
             .map_err(|problem| InstanceProblem { instance: i, problem })?;
     }
-    Ok((LinearGuard::dismiss(out), report))
+    Ok((out, report))
 }
 
 fn json_kind(v: &Value<Alloc<'_>>, r: &Recipe) -> bool {
@@ -784,7 +775,7 @@ fn check_obj<'a>(
             }
         }
     }
-    let mut unknown = LinearGuard::new(cap::Vec::<cap::String>::new(), |keys| keys.drop_with_alloc_elems(alloc));
+    let mut unknown = cap::Vec::<cap::String>::new();
     for (k, _) in obj.iter() {
         if !fields.iter().any(|f| f.name == k) {
             record(&mut unknown, join("", k, alloc)?, alloc)?;
@@ -796,12 +787,12 @@ fn check_obj<'a>(
     }
     drop(unknown);
     for f in fields {
-        let here = LinearGuard::new(join(path, f.name, alloc)?, |s| s.drop_with(alloc));
+        let here = join(path, f.name, alloc)?;
         match obj.get_mut(f.name) {
-            None => record(&mut report.defaulted, LinearGuard::dismiss(here), alloc)?,
+            None => record(&mut report.defaulted, here, alloc)?,
             Some(v) => {
                 if !json_kind(v, f.ty) {
-                    return Err(Problem { at: LinearGuard::dismiss(here), alloc, why: Why::Expected { wanted: f.ty, found: json_word(v) } });
+                    return Err(Problem { at: here, alloc, why: Why::Expected { wanted: f.ty, found: json_word(v) } });
                 }
                 if let (Some(inner), Some(fs)) = (v.as_map_mut(), struct_fields(f.ty)) {
                     check_obj(here.as_str(), inner, fs, &[], report, alloc)?;
@@ -863,13 +854,13 @@ impl Show for LockError {
 /// # Errors
 /// A duplicate layout key or a refused allocation.
 pub fn lock_lines() -> Result<cap::Vec<cap::String>, LockError> using alloc: Alloc<'_> {
-    let mut layouts = LinearGuard::new(cap::Vec::new(), |items| items.drop_with(alloc));
+    let mut layouts = cap::Vec::new();
     for g in goldens() {
         layouts.try_push(g).map_err(|r| LockError::Allocation(r.why))?;
     }
     layouts.as_mut_slice().sort_unstable_by_key(|g| g.key);
     let lines = cap::Vec::<cap::String>::try_with_capacity(layouts.len()).map_err(LockError::Allocation)?;
-    let mut out = LinearGuard::new(lines, |v| v.drop_with_alloc_elems(alloc));
+    let mut out = lines;
     let mut previous = None;
     for &g in layouts.as_slice() {
         if previous == Some(g.key) {
@@ -899,7 +890,7 @@ pub fn lock_lines() -> Result<cap::Vec<cap::String>, LockError> using alloc: All
     }
     let (_, steps) = out.as_mut_slice().split_at_mut(start);
     steps.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -982,7 +973,7 @@ mod tests {
         let short = match convert_all(&FLEX, &FLEX2, &[], &[], &bytes, &instances, alloc) {
             Err(failure) => failure.instance == 1 && matches!(failure.problem.why, Why::Short { bytes: 0, .. }),
             Ok((rows, _report)) => {
-                rows.drop_with_alloc_elems(alloc);
+                drop(rows);
                 false
             }
         };
@@ -995,7 +986,7 @@ mod tests {
         let mut old = [0u8; 8];
         old[..4].copy_from_slice(&1.5f32.to_ne_bytes());
         let (bytes, report) = convert(&FLEX, &FLEX2, &[], &[], &[0; 8], &old, alloc)?;
-        let bytes = LinearGuard::new(bytes, |v| v.drop_with(alloc));
+        let bytes = bytes;
         assert_eq!(bytes.as_slice(), &1.5f64.to_ne_bytes());
         assert!(matches!(report.widened.as_slice(), [name] if name.as_str() == "gap: f32 -> f64"));
         assert!(matches!(report.dropped.as_slice(), [name] if name.as_str() == "grow"));

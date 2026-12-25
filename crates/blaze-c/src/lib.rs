@@ -134,11 +134,11 @@ pub(crate) fn narrow(value: usize) -> Option<u32> {
 }
 
 /// Keep scratch live across fallible steps and release it on every exit.
-fn scoped<'a, T: DropWith<Alloc<'a>>>(
-    #[blaze::consumes] value: T,
-    alloc: Alloc<'a>,
-) -> LinearGuard<T, impl FnOnce(T)> {
-    LinearGuard::new(value, move |value| value.drop_with(alloc))
+fn scoped<T>(
+     value: T,
+    _alloc: Alloc<'_>,
+) -> T {
+    value
 }
 
 /// Compact adjacent equal keys in a sorted column of copyable rows.

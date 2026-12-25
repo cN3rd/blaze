@@ -19,7 +19,7 @@
 //! 3. **Dangling loans & references escaping their lexical `region` / stack frame**
 //!    ([`CertViolation::DanglingLoan`], [`CertViolation::ReferenceEscapesRegion`],
 //!    [`CertViolation::DanglingLoanAtRegionExit`]),
-//! 4. **Use-after-move / double-move / unconsumed `#[blaze::linear]` locals**
+//! 4. **Use-after-move / double-move / unconsumed `` locals**
 //!    ([`CertViolation::UseAfterMove`], [`CertViolation::DoubleMove`],
 //!    [`CertViolation::UnconsumedLinearLocal`]),
 //! 5. **Type mismatches & tampered certificates** ([`CertViolation::TypeMismatch`],
@@ -33,7 +33,7 @@ use core::fmt;
 
 use blaze_int::Int;
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 
 /// Canonical 6-byte magic header for Blaze Type & Borrow Certificates.
 pub const TYPE_BORROW_CERT_MAGIC: [u8; 6] = *b"BZTC01";
@@ -128,7 +128,7 @@ pub enum OwnershipKind {
     Copy,
     /// Affine owned non-`Copy` type: move invalidates; double-free & drop-after-move forbidden.
     Owned,
-    /// `#[blaze::linear]` type: like `Owned`, and MUST be explicitly consumed (moved or dropped)
+    /// `` type: like `Owned`, and MUST be explicitly consumed (moved or dropped)
     /// before its declaring lexical region exits.
     Linear,
 }
@@ -224,7 +224,7 @@ pub struct LocalDecl {
     pub id: LocalId,
     /// Static type ID of this local.
     pub ty: TypeId,
-    /// `Copy`, affine `Owned`, or `#[blaze::linear]`.
+    /// `Copy`, affine `Owned`, or ``.
     pub ownership: OwnershipKind,
     /// Lexical region / stack frame owning this local's storage.
     pub region: RegionId,
@@ -303,14 +303,13 @@ pub enum CertStep {
         expected_ty: TypeId,
     },
     /// Exit lexical `region`: rejects any still-active loan targeting a local in `region`, rejects
-    /// any unconsumed `#[blaze::linear]` local in `region`, and marks locals in `region` dead.
+    /// any unconsumed `` local in `region`, and marks locals in `region` dead.
     EndRegion {
         region: RegionId,
     },
 }
 
 /// Compact, content-addressed Proof-Carrying Type & Borrow Certificate (`BZTC01`).
-#[blaze::linear]
 pub struct TypeBorrowCert {
     pub magic: [u8; 6],
     pub version: u16,
@@ -340,18 +339,6 @@ impl fmt::Debug for TypeBorrowCert {
     }
 }
 
-impl DropWith<Alloc<'_>> for TypeBorrowCert {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        // Pair teardown guards the remaining fields if a release unwinds.
-        (
-            self.function_name,
-            ((self.regions, self.locals), (self.steps, self.alias_edges)),
-        )
-            .drop_with(alloc);
-    }
-}
-
 impl TypeBorrowCert {
     /// Construct and seal a canonical `BZTC01` certificate with its exact BLAKE3 digest.
     pub fn seal(
@@ -375,10 +362,9 @@ impl TypeBorrowCert {
         locals: &[LocalDecl],
         steps: &[CertStep],
         alias_edges: &[AliasEdge],
-        alloc: Alloc<'_>,
+        _alloc: Alloc<'_>,
     ) -> Self {
-        let mut cert = LinearGuard::new(
-            Self {
+        let mut cert = Self {
                 magic: TYPE_BORROW_CERT_MAGIC,
                 version: TYPE_BORROW_CERT_VERSION,
                 function_name: String::from(function_name),
@@ -388,15 +374,13 @@ impl TypeBorrowCert {
                 steps: Vec::new(),
                 alias_edges: Vec::new(),
                 blake3_digest: [0u8; 32],
-            },
-            |cert| cert.drop_with(alloc),
-        );
+        };
         cert.regions.extend_from_slice(regions);
         cert.locals.extend_from_slice(locals);
         cert.steps.extend_from_slice(steps);
         cert.alias_edges.extend_from_slice(alias_edges);
         cert.blake3_digest = compute_type_borrow_cert_digest(&cert);
-        LinearGuard::dismiss(cert)
+        cert
     }
 }
 
@@ -484,7 +468,7 @@ pub enum CertViolation {
     TypeMismatch { step: u32, local: LocalId, expected: TypeId, actual: TypeId },
     /// Read, borrow, or typing check on a local after it was moved.
     UseAfterMove { step: u32, local: LocalId },
-    /// Second move out of an already-moved non-`Copy` / `#[blaze::linear]` local.
+    /// Second move out of an already-moved non-`Copy` / `` local.
     DoubleMove { step: u32, local: LocalId },
     /// Use or move of a local after it was dropped.
     UseAfterDrop { step: u32, local: LocalId },
@@ -528,7 +512,7 @@ pub enum CertViolation {
     },
     /// Lexical region exited while a loan targeting a local inside that region was still active.
     DanglingLoanAtRegionExit { step: u32, region: RegionId, active_loan: LoanId },
-    /// A `#[blaze::linear]` local was overwritten or reached region/function exit without being
+    /// A `` local was overwritten or reached region/function exit without being
     /// consumed (moved or dropped).
     UnconsumedLinearLocal { step: u32, local: LocalId },
 }
@@ -632,7 +616,7 @@ impl fmt::Display for CertViolation {
                 region.0, active_loan.0
             ),
             Self::UnconsumedLinearLocal { step, local } => {
-                write!(f, "BZTC01 unconsumed #[blaze::linear] local {} at step {step}", local.0)
+                write!(f, "BZTC01 unconsumed local {} at step {step}", local.0)
             }
         }
     }
@@ -1343,7 +1327,7 @@ pub fn verify_type_borrow_cert(cert: &TypeBorrowCert) -> Result<CertProofToken, 
     }
 
     // 5. End-of-function audit: no active loan scoped to a local stack frame and no unconsumed local
-    //    `#[blaze::linear]` binding may survive function exit.
+    //    `` binding may survive function exit.
     let end_step = cert.steps.len().narrow_or_stop::<u32>();
     let bad_region = CertViolation::OutOfBoundsId { step: end_step };
     for (loan_idx, loan) in loans.iter().enumerate() {
@@ -1445,12 +1429,12 @@ mod tests {
         locals: &[LocalDecl],
         steps: &[CertStep],
         alias_edges: &[AliasEdge],
-    ) -> impl core::ops::DerefMut<Target = TypeBorrowCert> {
+    ) -> TypeBorrowCert {
         let alloc = blaze_own::testing::heap().alloc();
         let cert = {
             TypeBorrowCert::seal(function_name, regions, locals, steps, alias_edges, alloc)
         };
-        LinearGuard::new(cert, move |cert| cert.drop_with(alloc))
+        cert
     }
 
     /// Standard two-level region fixture:

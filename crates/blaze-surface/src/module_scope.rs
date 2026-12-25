@@ -355,7 +355,6 @@ impl<'a> ScopeError<&'a str, PathView<'a>> {
 /// is in the order the module's text and expansions are written in.
 /// Grow and release the outer columns with one allocator. Error paths retain
 /// their own grants.
-#[blaze::linear]
 #[derive(PartialEq, Debug)]
 pub struct ScopeBuilder<'alloc, N> {
     pub module: ItemKey,
@@ -378,19 +377,6 @@ pub struct ScopeBuilder<'alloc, N> {
     /// records adds them to the root's answers once every module of the crate is done. In
     /// their own crate they are not reachable by path (rustc refuses that too).
     pub macro_exports: Vec<TextualDef<N>>,
-}
-
-impl<N> DropWith<Alloc<'_>> for ScopeBuilder<'_, N> {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { module: _module, bindings, globs, errors, textual, marks, traits, macro_exports } = self;
-        bindings.drop_with(alloc);
-        globs.drop_with(alloc);
-        errors.drop_with(alloc);
-        textual.drop_with(alloc);
-        marks.drop_with(alloc);
-        traits.drop_with(alloc);
-        macro_exports.drop_with(alloc);
-    }
 }
 
 impl<N> ScopeBuilder<'_, N> {
@@ -1213,7 +1199,7 @@ impl<'alloc, 'a> ScopeBuilder<'alloc, &'a str> {
     /// The working form of a [`ModuleScope`] record, its names borrowed from the record, in
     /// `alloc`: equal to the scope that wrote it.
     pub fn from(view: &ScopeView<'a>, alloc: Alloc<'alloc>) -> Self {
-        let mut out = LinearGuard::new(ScopeBuilder::new(view.module()), |builder| builder.drop_with(alloc));
+        let mut out = ScopeBuilder::new(view.module());
         out.bindings.extend(view.bindings());
         out.globs.extend(view.globs());
         let errors = view.errors();
@@ -1225,7 +1211,7 @@ impl<'alloc, 'a> ScopeBuilder<'alloc, &'a str> {
         out.marks.extend(view.marks());
         out.traits.extend(view.traits());
         out.macro_exports.extend(view.macro_exports());
-        LinearGuard::dismiss(out)
+        out
     }
 }
 
@@ -1471,7 +1457,7 @@ mod prefix_probe {
         blaze_sim::check(Config::cases(400), |tape| { 
             let names: Vec<String> = tape.vec(0..=40, "names", drawn_name);
             let spaces = [Namespace::Types, Namespace::Values, Namespace::Macros];
-            let mut builder = LinearGuard::new(ScopeBuilder::<&str>::new(ItemKey(ContentId([9; 32]))), |scope| scope.drop_with(heap));
+            let mut builder = ScopeBuilder::<&str>::new(ItemKey(ContentId([9; 32])));
             let mut bound = crate::scratch::ScratchVec::new_in(heap);
             for (n, name) in names.iter().enumerate() {
                 let ns = spaces[tape.index(3, "ns")];
@@ -1512,7 +1498,7 @@ mod prefix_probe {
         };
         let heap = blaze_own::testing::heap().alloc();
         { let alloc = heap;
-            let mut builder = LinearGuard::new(ScopeBuilder::<&str>::new(ItemKey(ContentId([3; 32]))), |scope| scope.drop_with(heap));
+            let mut builder = ScopeBuilder::<&str>::new(ItemKey(ContentId([3; 32])));
             let vis_mod = ItemKey(ContentId([7; 32]));
             builder.bindings.push(ScopeEntry {
                 ns: Namespace::Types,

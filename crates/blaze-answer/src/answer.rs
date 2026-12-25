@@ -256,7 +256,7 @@ pub struct AnswerView<'a> {
     tree: TreeDigest,
     lines: LinesKey,
     summary: &'a [u8],
-    tables: LinearGuard<ViewTables<'a>, for<'b> fn(ViewTables<'b>)>,
+    tables: ViewTables<'a>,
     row_totals: RowsBytes,
     /// The one owed tasks segment and the one owed cells segment, when the root lists one.
     owed: Option<(u32, OwedView<'a>)>,
@@ -267,7 +267,6 @@ pub struct AnswerView<'a> {
 }
 
 // One shared allocator keeps the view Sync and releases partially opened tables.
-#[blaze::linear]
 struct ViewTables<'a> {
     alloc: SharedAlloc<'a>,
     segments: CapVec<SegmentRef>,
@@ -285,12 +284,12 @@ struct ViewTables<'a> {
 impl<'a> AnswerView<'a> {
     /// The answer before any request: serial 0, no task, no cell, no segment.
     pub fn empty(plant: Plant, alloc: SharedAlloc<'a>) -> AnswerView<'a> {
-        fn release(#[blaze::consumes] tables: ViewTables<'_>) {
+        fn release( tables: ViewTables<'_>) {
             let ViewTables { alloc, segments, dicts, rows, cells, runs, plans, findings } = tables;
             let alloc = alloc.local();
-            (segments, dicts).drop_with(alloc);
-            (rows, cells).drop_with(alloc);
-            (runs, (plans, findings)).drop_with(alloc);
+            drop((segments, dicts));
+            drop((rows, cells));
+            drop((runs, (plans, findings)));
         }
         let tables = ViewTables {
             alloc,
@@ -308,7 +307,7 @@ impl<'a> AnswerView<'a> {
             tree: TreeDigest::default(),
             lines: LinesKey::default(),
             summary: &[],
-            tables: LinearGuard::new(tables, release),
+            tables: tables,
             row_totals: RowsBytes::default(),
             owed: None,
             owed_cells: None,

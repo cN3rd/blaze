@@ -305,7 +305,7 @@ impl<'a> WorldRef<'a> {
         };
         drop(retired);
         let copied = cap::Vec::try_from_slice(cap.as_slice());
-        cap.drop_with(w_alloc);
+        drop(cap);
         copied
     }
 }
@@ -1010,7 +1010,7 @@ mod tests {
         match response {
             Ok(bytes) => {
                 let text = String::from_utf8_lossy(bytes.as_slice()).into_owned();
-                bytes.drop_with(alloc);
+                drop(bytes);
                 text
             }
             Err(_) => String::new(),

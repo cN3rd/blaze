@@ -140,14 +140,14 @@ impl TestConeEntry {
 }
 
 /// Compact Compressed Sparse Row (CSR) reverse adjacency graph: `callee_node -> sorted callers`.
-pub struct ReverseEdgeCsr<'a> {
+pub struct ReverseEdgeCsr {
     /// Length `node_count + 1`; callers of node `u` live at `callers[offsets[u]..offsets[u + 1]]`.
-    pub offsets: Scratch<'a, u32>,
+    pub offsets: Scratch<u32>,
     /// Sorted, deduplicated caller dense node indices for each callee node.
-    pub callers: Scratch<'a, u32>,
+    pub callers: Scratch<u32>,
 }
 
-impl ReverseEdgeCsr<'_> {
+impl ReverseEdgeCsr {
     #[inline]
     pub fn callers_of(&self, callee_node: u32) -> &[u32] {
         let Ok(idx) = usize::try_from(callee_node) else { return &[] };
@@ -160,20 +160,20 @@ impl ReverseEdgeCsr<'_> {
 }
 
 /// Content-addressed test-to-item reachability map for a suite or workspace snapshot.
-pub struct TestReachabilityMap<'a> {
+pub struct TestReachabilityMap {
     pub config_digest: ConfigDigest,
     /// Strictly sorted, deduplicated item keys; dense node index `i` identifies `node_items[i]`.
-    pub node_items: Scratch<'a, ItemKey>,
+    pub node_items: Scratch<ItemKey>,
     /// Parallel to `node_items`: last verified digest of each node.
-    pub node_digests: Scratch<'a, ItemDigest>,
+    pub node_digests: Scratch<ItemDigest>,
     /// Reverse CSR (`callee_node -> caller_nodes`) for $O(|Affected|)$ reverse transitive closure.
-    pub reverse_csr: ReverseEdgeCsr<'a>,
+    pub reverse_csr: ReverseEdgeCsr,
     /// Strictly sorted by `(suite_idx, row_idx)`.
-    pub tests: Scratch<'a, TestConeEntry>,
+    pub tests: Scratch<TestConeEntry>,
 }
 
 #[cfg(test)]
-impl<'a> TestReachabilityMap<'a> {
+impl<'a> TestReachabilityMap {
     pub fn empty(config_digest: ConfigDigest, alloc: Alloc<'a>) -> Self {
         let mut offsets = { Scratch::with_capacity(1, alloc) };
         offsets.push(0);
@@ -187,7 +187,7 @@ impl<'a> TestReachabilityMap<'a> {
     }
 }
 
-impl<'a> TestReachabilityMap<'a> {
+impl<'a> TestReachabilityMap {
     #[inline]
     pub fn node_of(&self, item: ItemKey) -> Option<u32> {
         let idx = self.node_items.binary_search_by_key(&item.0, |k| k.0).ok()?;
@@ -201,7 +201,7 @@ impl<'a> TestReachabilityMap<'a> {
     }
 
     /// Encodes this map into canonical deterministic `BZAC` v1 bytes.
-    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Scratch<'b, u8> {
+    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Scratch<u8> {
         let node_count = u32::try_from(self.node_items.len()).unwrap_or(u32::MAX);
         let edge_count = u32::try_from(self.reverse_csr.callers.len()).unwrap_or(u32::MAX);
         let test_count = u32::try_from(self.tests.len()).unwrap_or(u32::MAX);
@@ -447,9 +447,9 @@ impl<'a> ByteCursor<'a> {
 /// Deterministic builder for [`TestReachabilityMap`].
 pub struct TestConeBuilder<'a> {
     alloc: Alloc<'a>,
-    items: Scratch<'a, (ItemKey, ItemDigest)>,
-    edges: Scratch<'a, (ItemKey, ItemKey)>,
-    tests: Scratch<'a, TestConeEntry>,
+    items: Scratch<(ItemKey, ItemDigest)>,
+    edges: Scratch<(ItemKey, ItemKey)>,
+    tests: Scratch<TestConeEntry>,
 }
 
 impl<'a> TestConeBuilder<'a> {
@@ -478,10 +478,10 @@ impl<'a> TestConeBuilder<'a> {
     }
 
     /// Builds a canonically sorted, deduplicated [`TestReachabilityMap`] with dense reverse CSR.
-    pub fn build(mut self, config_digest: ConfigDigest, alloc: Alloc<'a>) -> TestReachabilityMap<'a> {
+    pub fn build(mut self, config_digest: ConfigDigest, alloc: Alloc<'a>) -> TestReachabilityMap {
         // Ensure every item referenced in edges or tests has a node slot even if not explicitly added.
         let extra_len = self.edges.len().saturating_mul(2).saturating_add(self.tests.len());
-        let mut all_items: Scratch<'a, (ItemKey, ItemDigest, bool)> =
+        let mut all_items: Scratch<(ItemKey, ItemDigest, bool)> =
             { Scratch::with_capacity(self.items.len().saturating_add(extra_len), alloc) };
         for &(item, digest) in self.items.iter() {
             all_items.push((item, digest, true));
@@ -514,7 +514,7 @@ impl<'a> TestConeBuilder<'a> {
 
         let node_count = node_items.len();
         // Reverse pairs: (callee_node, caller_node).
-        let mut rev_pairs: Scratch<'a, (u32, u32)> = { Scratch::with_capacity(self.edges.len(), alloc) };
+        let mut rev_pairs: Scratch<(u32, u32)> = { Scratch::with_capacity(self.edges.len(), alloc) };
         for &(caller, callee) in self.edges.iter() {
             if let (Ok(c_idx), Ok(t_idx)) = (
                 node_items.binary_search_by_key(&caller.0, |k| k.0),
@@ -593,15 +593,15 @@ pub struct AffectedDecision {
 
 /// Complete affected-test execution plan returned by [`compute_affected_tests`].
 #[must_use]
-pub struct AffectedPlan<'a> {
-    pub decisions: Scratch<'a, AffectedDecision>,
+pub struct AffectedPlan {
+    pub decisions: Scratch<AffectedDecision>,
     pub tests_executed_planned: u64,
     pub tests_skipped_unaffected: u64,
     pub visited_nodes: u64,
     pub reverse_edges_traversed: u64,
 }
 
-impl AffectedPlan<'_> {
+impl AffectedPlan {
     pub fn is_affected(&self, suite_idx: u32, row_idx: u32) -> bool {
         match self.decisions.binary_search_by_key(&(suite_idx, row_idx), |d| (d.suite_idx, d.row_idx)) {
             Ok(at) => self.decisions.get(at).is_none_or(|d| d.run),
@@ -654,16 +654,16 @@ fn bit_set(bits: &mut [u64], idx: usize) -> bool {
 }
 
 /// Transpose once for all pass checks. Each row end becomes its start as callees are inserted.
-struct ForwardCone<'a> {
-    offsets: Scratch<'a, usize>,
-    callees: Scratch<'a, usize>,
-    seen: Scratch<'a, usize>,
-    queue: Scratch<'a, usize>,
-    items: Scratch<'a, (ItemKey, ItemDigest)>,
+struct ForwardCone {
+    offsets: Scratch<usize>,
+    callees: Scratch<usize>,
+    seen: Scratch<usize>,
+    queue: Scratch<usize>,
+    items: Scratch<(ItemKey, ItemDigest)>,
 }
 
-impl<'a> ForwardCone<'a> {
-    fn new(map: &TestReachabilityMap<'_>, alloc: Alloc<'a>) -> Option<Self> {
+impl<'a> ForwardCone {
+    fn new(map: &TestReachabilityMap, alloc: Alloc<'a>) -> Option<Self> {
         let count = map.node_items.len();
         let reverse = &map.reverse_csr;
         if reverse.offsets.len() != count.checked_add(1)? || reverse.offsets.first() != Some(&0) {
@@ -704,7 +704,7 @@ impl<'a> ForwardCone<'a> {
 
     fn digest(
         &mut self,
-        map: &TestReachabilityMap<'_>,
+        map: &TestReachabilityMap,
         root: usize,
         generation: usize
     ) -> Option<PassDigest> {
@@ -737,13 +737,13 @@ impl<'a> ForwardCone<'a> {
 
 /// Mark changed cones by reverse BFS, then verify candidate passes against their dependencies.
 pub fn compute_affected_tests<'a>(
-    map: &TestReachabilityMap<'_>,
+    map: &TestReachabilityMap,
     current_config: ConfigDigest,
     changed_items: &[ItemKey],
     current_item_digests: &[(ItemKey, ItemDigest)],
     mode: TestSelectionMode,
     alloc: Alloc<'a>,
-) -> AffectedPlan<'a> {
+) -> AffectedPlan {
     compute_affected_tests_inner(
         map,
         current_config,
@@ -760,26 +760,26 @@ pub fn compute_affected_tests<'a>(
 #[cfg(any(test, feature = "test-support"))]
 #[inline]
 pub fn compute_affected_tests_with_plant<'a>(
-    map: &TestReachabilityMap<'_>,
+    map: &TestReachabilityMap,
     current_config: ConfigDigest,
     changed_items: &[ItemKey],
     current_item_digests: &[(ItemKey, ItemDigest)],
     mode: TestSelectionMode,
     plant: AffectedPlant,
     alloc: Alloc<'a>,
-) -> AffectedPlan<'a> {
+) -> AffectedPlan {
     compute_affected_tests_inner(map, current_config, changed_items, current_item_digests, mode, plant, alloc)
 }
 
 fn compute_affected_tests_inner<'a>(
-    map: &TestReachabilityMap<'_>,
+    map: &TestReachabilityMap,
     current_config: ConfigDigest,
     changed_items: &[ItemKey],
     current_item_digests: &[(ItemKey, ItemDigest)],
     mode: TestSelectionMode,
     #[cfg(any(test, feature = "test-support"))] plant: AffectedPlant,
     alloc: Alloc<'a>,
-) -> AffectedPlan<'a> {
+) -> AffectedPlan {
     let mut decisions = { Scratch::with_capacity(map.tests.len(), alloc) };
 
     if mode == TestSelectionMode::ForceAll {
@@ -832,13 +832,13 @@ fn compute_affected_tests_inner<'a>(
 
     let node_count = map.node_items.len();
     let word_count = (node_count / 64 + usize::from(node_count % 64 != 0)).max(1);
-    let mut direct_bits: Scratch<'a, u64> = { Scratch::with_capacity(word_count, alloc) };
+    let mut direct_bits: Scratch<u64> = { Scratch::with_capacity(word_count, alloc) };
     direct_bits.resize(word_count, 0);
-    let mut visited_bits: Scratch<'a, u64> = { Scratch::with_capacity(word_count, alloc) };
+    let mut visited_bits: Scratch<u64> = { Scratch::with_capacity(word_count, alloc) };
     visited_bits.resize(word_count, 0);
 
     // Queue entries: (dense_node_idx, hop_depth).
-    let mut queue: Scratch<'a, (u32, u32)> = { Scratch::new(alloc) };
+    let mut queue: Scratch<(u32, u32)> = { Scratch::new(alloc) };
     let mut unknown_changed = false;
 
     for &item in changed_items {
@@ -977,7 +977,7 @@ pub fn load_suite_cone<'a, D: Driver, A: Allocator + Clone + core::alloc::Alloca
     suite_id: ContentId,
     checkout: ContentId,
     alloc: Alloc<'a>,
-) -> Result<Option<TestReachabilityMap<'a>>, LentError> {
+) -> Result<Option<TestReachabilityMap>, LentError> {
     match load_suite_cone_checked(lent, suite_id, checkout, alloc)? {
         LoadedCone::Hit(map) => Ok(Some(map)),
         LoadedCone::Missing => Ok(None),
@@ -987,8 +987,8 @@ pub fn load_suite_cone<'a, D: Driver, A: Allocator + Clone + core::alloc::Alloca
 }
 
 /// The cone available for selection, or why it needs rebuilding.
-pub enum LoadedCone<'a> {
-    Hit(TestReachabilityMap<'a>),
+pub enum LoadedCone {
+    Hit(TestReachabilityMap),
     Missing,
     Corrupt(ConeCodecError),
 }
@@ -999,7 +999,7 @@ pub fn load_suite_cone_checked<'a, D: Driver, A: Allocator + Clone + core::alloc
     suite_id: ContentId,
     checkout: ContentId,
     alloc: Alloc<'a>,
-) -> Result<LoadedCone<'a>, LentError> {
+) -> Result<LoadedCone, LentError> {
     let ptr_key = cone_ptr_key(suite_id, checkout);
     let record_key = match lent.pointed(TestIndex::TAG, &ptr_key) {
         Ok(Some(key)) => key,
@@ -1025,7 +1025,7 @@ pub fn save_suite_cone_unrooted<D: Driver, A: Allocator + Clone + core::alloc::A
     lent: &Lent<D, A>,
     suite_id: ContentId,
     checkout: ContentId,
-    map: &TestReachabilityMap<'_>,
+    map: &TestReachabilityMap,
     alloc: Alloc<'_>,
 ) -> Result<[CasKey; 2], LentError> {
     let encoded = { map.encode(alloc) };
@@ -1054,7 +1054,7 @@ pub fn moved_postings<'a>(
         [_, _, ..] => {}
     }
     let alloc = bump.alloc();
-    let mut pairs: Scratch<'a, (Ask, TestId)> = { Scratch::new(alloc) };
+    let mut pairs: Scratch<(Ask, TestId)> = { Scratch::new(alloc) };
     // Postings::tests_of writes to its allocator-parameterized output buffer.
     let mut named = blaze_own::Vec::new_in(alloc);
     for &ask in moved {
@@ -1106,7 +1106,7 @@ mod tests {
     /// Reference brute-force oracle: computes full forward reachability from every test across all
     /// edges and checks every soundness rule independently of the CSR reverse-BFS implementation.
     fn brute_force_oracle_should_run(
-        map: &TestReachabilityMap<'_>,
+        map: &TestReachabilityMap,
         test_item: ItemKey,
         last_state: TestPassState,
         edges: &[(ItemKey, ItemKey)],
@@ -1238,7 +1238,7 @@ mod tests {
             *byte = 1;
         }
         assert_eq!(decode_error(padded.as_slice()), Some(ConeCodecError::NonzeroPadding));
-        let encoded_error = |map: &TestReachabilityMap<'_>| {
+        let encoded_error = |map: &TestReachabilityMap| {
             decode_error(map.encode(alloc).as_slice())
         };
         if let Some(row) = map.tests.last_mut() {

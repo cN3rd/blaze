@@ -515,14 +515,14 @@ fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Resu
         // The targets by value through an index list; equal targets become one; every index renumbered.
         // finish_emission bounded the target count before these scratch allocations.
         let too_many = FormError::TooLarge { what: section_name(TARGETS) };
-        let mut order = LinearGuard::new(cap::Vec::<u32>::with_capacity(e.targets.len()), move |v| v.drop_with(alloc));
+        let mut order = cap::Vec::<u32>::with_capacity(e.targets.len());
         for i in 0..e.targets.len() {
             order.push(u32::try_from(i).map_err(|_| too_many)?);
         }
         let target = |index: u32| e.targets.get(idx(index));
         order.sort_unstable_by(|&a, &b| target(a).cmp(&target(b)));
-        let mut renumber = LinearGuard::new(cap::Vec::from_iter(core::iter::repeat_n(0u32, e.targets.len())), move |v| v.drop_with(alloc));
-        let mut sorted = LinearGuard::new(cap::Vec::with_capacity(e.targets.len()), move |v| v.drop_with(alloc));
+        let mut renumber = cap::Vec::from_iter(core::iter::repeat_n(0u32, e.targets.len()));
+        let mut sorted = cap::Vec::with_capacity(e.targets.len());
         for &old in order.iter() {
             let old = idx(old);
             let &t = e.targets.get(old).ok_or(too_many)?;
@@ -550,7 +550,7 @@ fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Resu
             word.target = *renumber.get(index).ok_or(missing)?;
         }
         drop(renumber);
-        replace_linear(&mut e.targets, LinearGuard::dismiss(sorted)).drop_with(alloc);
+        drop(core::mem::replace(&mut e.targets, sorted));
     }
     e.words.sort_unstable_by_key(|w| (w.at, w.target, w.addend));
     e.pads.sort_unstable_by_key(|p| (p.start, p.len, p.landing, p.action));
@@ -570,8 +570,8 @@ fn seal_for_arch<'a>(mut e: Emitted<'a>, is_x64: bool, alloc: Alloc<'a>) -> Resu
     e.position_slots.sort_unstable_by_key(|s| (s.part, s.at));
     // Names by symbol, each once, the text rebuilt in that order; a name no outside target uses
     // is dropped (the check below refuses an outside target with none).
-    let mut names = LinearGuard::new(replace_linear(&mut e.names, cap::Vec::new()), move |v| v.drop_with(alloc));
-    let text = LinearGuard::new(replace_linear(&mut e.text, cap::Vec::new()), move |v| v.drop_with(alloc));
+    let mut names = core::mem::replace(&mut e.names, cap::Vec::new());
+    let text = core::mem::replace(&mut e.text, cap::Vec::new());
     names.sort_unstable_by_key(|n| n.0);
     for group in names.chunk_by(|a, b| a.0 == b.0) {
         let Some((&(symbol, start, len), others)) = group.split_first() else { continue };
@@ -614,7 +614,7 @@ pub struct RecordBytes<'a>(cap::Vec<u8>, Alloc<'a>);
 impl RecordBytes<'_> {
     /// Transfer the buffer to an owner that will release it with the original allocator.
     pub fn into_vec(mut self) -> cap::Vec<u8> {
-        replace_linear(&mut self.0, cap::Vec::new())
+        core::mem::replace(&mut self.0, cap::Vec::new())
     }
 
     /// Borrow the complete encoded record, including its digest.

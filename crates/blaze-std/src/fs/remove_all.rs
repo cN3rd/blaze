@@ -86,7 +86,7 @@ impl Dir<ReadWrite> {
             .walk(cx, Some(path), limits, frame, |listed, enter| {
                 if let Some(folder) = listed.folder() {
                     // clone: the folder's path, a refcount.
-                    if folder.as_str() != path.as_str() && folders.try_push(folder.clone()).is_err() {
+                    if folder.as_str() != path.as_str() && ({ folders.push(folder.clone()); false }) {
                         let stopped = Stopped::OutOfMemory { arena: "bstd::fs remove_dir_all", asked: size_of::<Path>() };
                         return Err(Stop::Fs(FsError::new(FsOp::RemoveDir, &self.beneath(folder), FsKind::Stopped(stopped))));
                     }

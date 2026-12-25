@@ -148,7 +148,7 @@ fn assert_with_const_path(x: u64) {
 }
 ";
 
-fn shown(item: &str, v: &BorrowVerdict<'_>) -> String {
+fn shown(item: &str, v: &BorrowVerdict) -> String {
     let found: Vec<String> = v.findings.iter().map(|d| format!("{} at {:?}", d.code, item.get(usize::try_from(d.start).must("source offset")..usize::try_from(d.end).must("source offset")).unwrap_or("<out of range>"))).collect();
     format!("{found:?} refused {:?}", v.refused)
 }

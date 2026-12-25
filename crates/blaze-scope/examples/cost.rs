@@ -43,7 +43,7 @@ impl Drop for Loaded {
     fn drop(&mut self) {
         let files = self.files.get_mut();
         while let Some((path, _)) = files.pop() {
-            path.drop_with(self.alloc);
+            drop(path);
         }
         { files.clear(); files.shrink_to_fit(); }
     }

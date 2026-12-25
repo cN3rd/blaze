@@ -1962,10 +1962,7 @@ fn forward_loads_memssa<A: Allocator + Copy>(
 
     // Map each non-escaping slot to a compact index `0..ne_count` for SoA per-block version matrix.
     let mut slot_to_ne = scratch_filled(nslots, NONE, wave_alloc);
-    let mut ne_to_slot = blaze_own::LinearGuard::new(
-        {  blaze_own::cap::Vec::with_capacity(alias.non_escaping_count) },
-        move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-    );
+    let mut ne_to_slot = {  blaze_own::cap::Vec::with_capacity(alias.non_escaping_count) };
     // Bound both exit versions and phi operands. Above budget keep local
     // forwarding, but never build a per-slot version graph at joins.
     let track_cross_block_slots = alias.non_escaping_count > 0
@@ -1993,43 +1990,22 @@ fn forward_loads_memssa<A: Allocator + Copy>(
     } else {
         scratch_vec(0, wave_alloc)
     };
-    let mut exit_write_pool = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<ActiveWrite>| {  drop(v) },
-    );
+    let mut exit_write_pool = { blaze_own::cap::Vec::<ActiveWrite>::new() };
     let mut exit_write_start = scratch_filled(blocks, 0u32, wave_alloc);
     let mut exit_write_len = scratch_filled(blocks, 0u32, wave_alloc);
     let mut block_done = scratch_filled(blocks, false, wave_alloc);
 
     // Scratch buffers reused across blocks (zero per-block heap churn).
-    let mut cur_writes = blaze_own::LinearGuard::new(
-        {  blaze_own::cap::Vec::with_capacity(32) },
-        move |v: blaze_own::cap::Vec<ActiveWrite>| {  drop(v) },
-    );
+    let mut cur_writes = {  blaze_own::cap::Vec::with_capacity(32) };
     let mut cur_slot_ver = scratch_filled(ne_count, MemVersion::LIVE_ON_ENTRY, wave_alloc);
-    let mut phi_scratch = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<MemVersion>| {  drop(v) },
-    );
+    let mut phi_scratch = { blaze_own::cap::Vec::new() };
     let mut loop_in_scratch = scratch_filled(blocks, false, wave_alloc);
-    let mut loop_body_scratch = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-    );
+    let mut loop_body_scratch = { blaze_own::cap::Vec::new() };
     let mut visits_left = scratch_filled(blocks, MAX_LOOP_VISITS, wave_alloc);
     let mut loop_mod_slot = scratch_filled(nslots, NONE, wave_alloc);
-    let mut loop_heap_stores = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<MemLoc>| {  drop(v) },
-    );
-    let mut loop_heap_bulk_bases = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<BaseObj>| {  drop(v) },
-    );
-    let mut loop_clobbered_escaped = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-    );
+    let mut loop_heap_stores = { blaze_own::cap::Vec::new() };
+    let mut loop_heap_bulk_bases = { blaze_own::cap::Vec::new() };
+    let mut loop_clobbered_escaped = { blaze_own::cap::Vec::new() };
 
     // Walk reachable blocks in RPO order!
     for &b in &cfg.graph.rpo {
@@ -3128,10 +3104,7 @@ fn eliminate_dead_stores_memssa<A: Allocator + Copy>(
 
     let mut kill = scratch_filled(len, false, wave_alloc);
     let mut killed_count = 0u32;
-    let mut killed_ivs = blaze_own::LinearGuard::new(
-        {  blaze_own::cap::Vec::with_capacity(16) },
-        move |v: blaze_own::cap::Vec<KilledInterval>| {  drop(v) },
-    );
+    let mut killed_ivs = {  blaze_own::cap::Vec::with_capacity(16) };
     // Tag overrides by block so untouched slots cost nothing at block entry.
     let mut slot_live_after = scratch_filled(nslots, (NONE, false), wave_alloc);
 
@@ -3547,19 +3520,10 @@ fn hoist_invariant_loads_ssa<A: Allocator + Copy>(
     let mut total_hoisted = 0u32;
 
     let mut in_loop = scratch_filled(blocks, false, wave_alloc);
-    let mut body = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-    );
+    let mut body = { blaze_own::cap::Vec::new() };
     let mut visits_left = scratch_filled(blocks, MAX_LOOP_VISITS, wave_alloc);
-    let mut store_locs = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<MemLoc>| {  drop(v) },
-    );
-    let mut bulk_dst_bases = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<BaseObj>| {  drop(v) },
-    );
+    let mut store_locs = { blaze_own::cap::Vec::new() };
+    let mut bulk_dst_bases = { blaze_own::cap::Vec::new() };
     let mut clobbered_slots = scratch_filled(view.slots.len(), NONE, wave_alloc);
     let mut reached = scratch_filled(len, NONE, wave_alloc);
     // Bound pairwise disjointness proofs across the function. Reserve the

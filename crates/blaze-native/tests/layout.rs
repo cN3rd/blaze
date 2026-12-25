@@ -61,24 +61,24 @@ fn object<const S: usize, const Y: usize, const R: usize>(sections: [Section<'st
     }
 }
 
-fn plan<const N: usize, const W: usize, const I: usize>(object: Object<'static>, names: [(&'static [u8], Resolution); N], words: [&'static [u8]; W], imports: [&'static [u8]; I]) -> LinearGuard<Plan<'static>, impl FnOnce(Plan<'static>)> {
-    LinearGuard::new(Plan {
+fn plan<const N: usize, const W: usize, const I: usize>(object: Object<'static>, names: [(&'static [u8], Resolution); N], words: [&'static [u8]; W], imports: [&'static [u8]; I]) -> Plan<'static> {
+    Plan {
         objects: rows([Pulled { input: 0, member: 0, name: b"one.o", object }]),
         names: rows(names),
         words: rows(words),
         imports: rows(imports),
         dropped: Vec::new(),
         libraries: Vec::new(),
-    }, |plan| plan.drop_with(a()))
+    }
 }
 
 fn inputs() -> [Input<'static>; 1] {
     [Input { from: ORIGIN, bytes: &[], kind: InputKind::Archive { whole: false } }]
 }
 
-fn laid(plan: &Plan<'static>) -> LinearGuard<Image<'static>, impl FnOnce(Image<'static>)> {
+fn laid(plan: &Plan<'static>) -> Image<'static> {
     match lay(plan, &inputs(), Layout::MACOS_ARM64, a()) {
-        Ok(image) => LinearGuard::new(image, |image| image.drop_with(a())),
+        Ok(image) => image,
         Err(e) => panic!("lay refused: {e:?}"),
     }
 }
@@ -137,7 +137,7 @@ fn relocation_must_be_in_its_run_and_fit_its_own_section() {
         let result = lay(&p, &inputs(), Layout::MACOS_ARM64, a());
         match result {
             Ok(image) => {
-                image.drop_with(a());
+                drop(image);
                 assert_eq!((run, offset), (0..1, 0));
             }
             Err(error) if run.is_empty() => assert_eq!(error, LayoutError::Overflow),
@@ -450,7 +450,7 @@ fn unwind_info_round_trips() {
         Row { start: 0x4000, length: 0x20, encoding: 0x0400_0000, personality: Some(0x8000), lsda: Some(0x5000) },
         Row { start: 0x4020, length: 0x10, encoding: 0x0300_0040, personality: None, lsda: None },
     ];
-    let mut out = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(a()));
+    let mut out = Vec::new();
     { 
         write_unwind_info(&rows, |word| out.extend_from_slice(&word.to_le_bytes())).expect("two sorted rows");
     }
@@ -501,7 +501,7 @@ fn nonshared_atfork_exports_all_non_overridden_aliases() {
     use blaze_native::synthetic::NonsharedStub;
 
     // 1. Only `pthread_atfork` is present in `Plan::names` -> both aliases exported at the stub.
-    let only_one = LinearGuard::new(Plan {
+    let only_one = Plan {
         objects: Vec::new(),
         names: rows([
             (b"__register_atfork".as_slice(), Resolution::Import { index: 0, weak: false }),
@@ -511,9 +511,9 @@ fn nonshared_atfork_exports_all_non_overridden_aliases() {
         imports: rows([b"__register_atfork".as_slice()]),
         dropped: Vec::new(),
         libraries: Vec::new(),
-    }, |plan| plan.drop_with(a()));
+    };
     let img = lay(&only_one, &[], Layout::LINUX_ARM64, a()).expect("lay single-alias plan");
-    let img = LinearGuard::new(img, |value| value.drop_with(a()));
+    let img = img;
     let atfork: std::vec::Vec<u64> = img.exports.iter().filter(|&&(n, _)| n == b"pthread_atfork").map(|&(_, at)| at).collect();
     let dunder: std::vec::Vec<u64> = img.exports.iter().filter(|&&(n, _)| n == b"__pthread_atfork").map(|&(_, at)| at).collect();
     assert_eq!(atfork.len(), 1, "pthread_atfork must be exported once");
@@ -536,7 +536,7 @@ fn nonshared_atfork_exports_all_non_overridden_aliases() {
         [&b"__register_atfork"[..]],
     );
     let override_img = lay(&override_plan, &inputs(), Layout::LINUX_ARM64, a()).expect("lay overridden-alias plan");
-    let override_img = LinearGuard::new(override_img, |value| value.drop_with(a()));
+    let override_img = override_img;
     let (text_at, _) = at(&override_img, Region::Text);
     let ov_atfork: std::vec::Vec<u64> = override_img.exports.iter().filter(|&&(n, _)| n == b"pthread_atfork").map(|&(_, at)| at).collect();
     let ov_dunder: std::vec::Vec<u64> = override_img.exports.iter().filter(|&&(n, _)| n == b"__pthread_atfork").map(|&(_, at)| at).collect();
@@ -641,7 +641,7 @@ fn elf_start_stop_merges_multi_object_custom_sections_and_handles_empty() {
         [sym(b"two", Def::In { section: 0, offset: 0 }, Bind::Global)],
         [reloc(2, 0, RelocKind::Abs64, 0)],
     );
-    let p = LinearGuard::new(Plan {
+    let p = Plan {
         objects: rows([
             Pulled { input: 0, member: 0, name: b"slice.o", object: obj0 },
             Pulled { input: 0, member: 1, name: b"elem1.o", object: obj1 },
@@ -659,9 +659,9 @@ fn elf_start_stop_merges_multi_object_custom_sections_and_handles_empty() {
         imports: Vec::new(),
         dropped: Vec::new(),
         libraries: Vec::new(),
-    }, |plan| plan.drop_with(a()));
+    };
     let image = lay(&p, &inputs(), Layout::LINUX_ARM64, a()).expect("ELF custom sections lay out");
-    let image = LinearGuard::new(image, |value| value.drop_with(a()));
+    let image = image;
     let (data_at, _) = at(&image, Region::Data);
     let table = data_at + 48; // obj0's .data starts right after BNL2 descriptor
     let items_start = dword(&image, table);
@@ -724,7 +724,7 @@ fn macho_section_start_end_merges_multi_object_custom_sections_and_handles_empty
         [],
         [],
     );
-    let p = LinearGuard::new(Plan {
+    let p = Plan {
         objects: rows([
             Pulled { input: 0, member: 0, name: b"a.o", object: obj0 },
             Pulled { input: 0, member: 1, name: b"b.o", object: obj1 },
@@ -741,9 +741,9 @@ fn macho_section_start_end_merges_multi_object_custom_sections_and_handles_empty
         imports: Vec::new(),
         dropped: Vec::new(),
         libraries: Vec::new(),
-    }, |plan| plan.drop_with(a()));
+    };
     let image = lay(&p, &inputs(), Layout::MACOS_ARM64, a()).expect("Mach-O custom sections lay out");
-    let image = LinearGuard::new(image, |value| value.drop_with(a()));
+    let image = image;
     let (data_at, _) = at(&image, Region::Data);
     let table = data_at + 48;
     let start_v = dword(&image, table);

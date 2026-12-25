@@ -228,7 +228,7 @@ pub(super) fn materialize_positionless<'a, E: core::fmt::Display>(
 /// deduplication, fixing the quadratic `binary_search` + `insert_shift` bottleneck).
 #[expect(clippy::too_many_arguments, reason = "datum deduplication helper over caller-owned vectors, hash set, and allocators")]
 pub(super) fn push_datum<'a>(
-    data: &mut crate::guarded::Scratch<'_, Data<'a>>,
+    data: &mut crate::guarded::Scratch<Data<'a>>,
     seen_data: &mut blaze_hash::cap::Set<Target>,
     tls_count: &mut usize,
     target: Target,
@@ -310,7 +310,7 @@ impl AssemblePayload<'_> {
 pub(super) fn lpt_assemble_dispatch_order<'a>(
     inputs: &[AssembleRowInput<'_>],
     alloc: Alloc<'a>,
-) -> crate::guarded::Scratch<'a, usize> {
+) -> crate::guarded::Scratch<usize> {
     let mut order = crate::guarded::Scratch::with_capacity(inputs.len(), alloc);
     for idx in 0..inputs.len() {
         order.push(idx);
@@ -707,15 +707,15 @@ pub(super) fn code_touches_tls(view: &RecordView<'_>, getter: CodeSymbol, descri
 
 /// Assembled `RecordsProgramIn` slices produced by [`assemble_export_rows`].
 pub(super) struct AssembledProgram<'p> {
-    pub(super) functions: crate::guarded::Scratch<'static, RecordFunction<'p>>,
-    pub(super) symbol_names: crate::guarded::Scratch<'static, (CodeSymbol, &'p str)>,
-    pub(super) data: crate::guarded::Scratch<'static, Data<'p>>,
+    pub(super) functions: crate::guarded::Scratch<RecordFunction<'p>>,
+    pub(super) symbol_names: crate::guarded::Scratch<(CodeSymbol, &'p str)>,
+    pub(super) data: crate::guarded::Scratch<Data<'p>>,
     pub(super) tls_count: usize,
     pub(super) tls_runtime: Option<TlsRuntime>,
     /// Any late-emitted TLS special CAS keys (`program_reached`, `toolchain_made`) discovered
     /// during fused parallel assembly when no `RowKind::ThreadLocal` row existed in `walk`.
-    pub(super) late_tls_program_roots: crate::guarded::Scratch<'static, blaze_cas::Key>,
-    pub(super) late_tls_toolchain_roots: crate::guarded::Scratch<'static, blaze_cas::Key>,
+    pub(super) late_tls_program_roots: crate::guarded::Scratch<blaze_cas::Key>,
+    pub(super) late_tls_toolchain_roots: crate::guarded::Scratch<blaze_cas::Key>,
 }
 
 /// Emits the `Special::Getter` and `Special::Ender` TLS runtime records into `codes`.
@@ -780,9 +780,9 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
     assemble_began: bstd::clock::Instant,
     watch: &(dyn blaze_screen::Watch + Sync),
     bin_label: &str,
-    functions: &mut crate::guarded::Scratch<'static, RecordFunction<'p>>,
-    symbol_names: &mut crate::guarded::Scratch<'static, (CodeSymbol, &'p str)>,
-    data: &mut crate::guarded::Scratch<'static, Data<'p>>,
+    functions: &mut crate::guarded::Scratch<RecordFunction<'p>>,
+    symbol_names: &mut crate::guarded::Scratch<(CodeSymbol, &'p str)>,
+    data: &mut crate::guarded::Scratch<Data<'p>>,
     seen_data: &mut blaze_hash::cap::Set<Target>,
     tls_count: &mut usize,
     detected_tls: &mut bool,
@@ -1063,9 +1063,9 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
     phases: &Phases,
     watch: &dyn blaze_screen::Watch,
     bin_label: &str,
-    functions: &mut crate::guarded::Scratch<'static, RecordFunction<'p>>,
-    symbol_names: &mut crate::guarded::Scratch<'static, (CodeSymbol, &'p str)>,
-    data: &mut crate::guarded::Scratch<'static, Data<'p>>,
+    functions: &mut crate::guarded::Scratch<RecordFunction<'p>>,
+    symbol_names: &mut crate::guarded::Scratch<(CodeSymbol, &'p str)>,
+    data: &mut crate::guarded::Scratch<Data<'p>>,
     seen_data: &mut blaze_hash::cap::Set<Target>,
     tls_count: &mut usize,
     detected_tls: &mut bool,

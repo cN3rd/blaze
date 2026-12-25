@@ -73,7 +73,7 @@ mod frontier_tests;
 
 #[cfg(test)]
 #[track_caller]
-pub(crate) fn must_ok<#[blaze::linear] T, #[blaze::linear] E: core::fmt::Debug>(
+pub(crate) fn must_ok<T, E: core::fmt::Debug>(
     result: Result<T, E>,
     msg: &str,
 ) -> T {
@@ -85,7 +85,7 @@ pub(crate) fn must_ok<#[blaze::linear] T, #[blaze::linear] E: core::fmt::Debug>(
 
 #[cfg(test)]
 #[track_caller]
-pub(crate) fn must_err<#[blaze::linear] T: core::fmt::Debug, #[blaze::linear] E>(
+pub(crate) fn must_err<T: core::fmt::Debug, E>(
     result: Result<T, E>,
     msg: &str,
 ) -> E {
@@ -97,7 +97,7 @@ pub(crate) fn must_err<#[blaze::linear] T: core::fmt::Debug, #[blaze::linear] E>
 
 #[cfg(test)]
 #[track_caller]
-pub(crate) fn must_some<#[blaze::linear] T>(value: Option<T>, msg: &str) -> T {
+pub(crate) fn must_some<T>(value: Option<T>, msg: &str) -> T {
     match value {
         Some(value) => value,
         None => panic!("{msg}"),

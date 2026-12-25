@@ -51,10 +51,8 @@ fn run_leak_checked<R>(f: impl for<'id, 'a> FnOnce(&BrandedAlloc<'id, Alloc<'a>>
 #[test]
 fn proof_key_independent_of_callee_body_edits_and_sensitive_to_spec_and_order() {
     let checked = run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
-        let mut env = LinearGuard::new(crate::SpecEnv::new(), |e: crate::SpecEnv<'_>| e.free(alloc));
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
+        let mut env = crate::SpecEnv::new();
         let x = ir.add_var("x", IntSort::Nat)?;
         let arg = ir.var(x)?;
         let offset = ir.add_func("offset", FuncArity::UNARY)?;
@@ -80,9 +78,7 @@ fn proof_key_independent_of_callee_body_edits_and_sensitive_to_spec_and_order() 
 
         // Use fresh arenas so the same expression handles denote different contents after edits.
         let revision = |lemma_value, spec_value| {
-            let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-                v.free(alloc);
-            });
+            let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
             let x = ir.add_var("x", IntSort::Nat)?;
             let xe = ir.var(x)?;
             let truth = ir.pred_true()?;
@@ -154,9 +150,7 @@ fn proof_key_independent_of_callee_body_edits_and_sensitive_to_spec_and_order() 
         assert_eq!(cert.witness_kind_tag(), witness_tags::CONTRACT);
         assert_eq!(cert.proof_key(), key_v1);
 
-        let mut db = LinearGuard::new(ProofDb::new(ProofDbLimits::SHIPPED), |d: ProofDb<'_>| {
-            d.free(alloc);
-        });
+        let mut db = ProofDb::new(ProofDbLimits::SHIPPED);
         assert!(db.insert(cert) == Ok(InsertOutcome::Inserted));
         assert!(db.get(key_v2) == Some(cert));
         assert!(db.get(key_v3).is_none(), "unfolded body edit must invalidate the caller");
@@ -169,9 +163,7 @@ fn proof_key_independent_of_callee_body_edits_and_sensitive_to_spec_and_order() 
 #[test]
 fn proof_kernel_accepts_all_five_witness_kinds_and_rejects_planted_bad_witnesses() {
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-            x.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let x = success(ir.add_var("x", IntSort::Nat));
         let n = success(ir.add_var("n", IntSort::Nat));
         let zero = success(ir.const_int(0));
@@ -508,9 +500,7 @@ fn proof_kernel_accepts_all_five_witness_kinds_and_rejects_planted_bad_witnesses
 #[test]
 fn proof_db_bounded_capacity_conflict_refusal_and_round_trip_serialization() {
     run_leak_checked(|alloc| {
-        let mut db = LinearGuard::new(ProofDb::new(ProofDbLimits::SMALLEST), |d: ProofDb<'_>| {
-            d.free(alloc);
-        });
+        let mut db = ProofDb::new(ProofDbLimits::SMALLEST);
 
         // Build 5 distinct valid certificates; SMALLEST allows 4.
         let [c0, c1, c2, c3, c4] = [0_u8, 1, 2, 3, 4].map(|i| {
@@ -582,20 +572,15 @@ fn proof_db_bounded_capacity_conflict_refusal_and_round_trip_serialization() {
         );
 
         // Round-trip encode -> decode (Rule 26).
-        let mut encoded = LinearGuard::new(CompactVec::new(), |v: CompactVec<u8>| {
-            v.drop_with(*alloc.alloc());
-        });
+        let mut encoded = CompactVec::new();
         let written = {  db.encode(&mut encoded) }
             .unwrap_or_else(|_| panic!("proof database encoding failed"));
         assert_eq!(written, encoded.len());
 
-        let mut decoded = LinearGuard::new(
-            match ProofDb::decode(encoded.as_slice(), ProofDbLimits::SMALLEST, alloc) {
-                Ok(d) => d,
-                Err(_) => panic!("decode must succeed"),
-            },
-            |d: ProofDb<'_>| d.free(alloc),
-        );
+        let mut decoded = match ProofDb::decode(encoded.as_slice(), ProofDbLimits::SMALLEST, alloc) {
+            Ok(d) => d,
+            Err(_) => panic!("decode must succeed"),
+        };
         assert_eq!(decoded.len(), 4);
         assert!(decoded.entries().is_empty());
         for cert in [c0, c1, c2, c3] {
@@ -609,17 +594,13 @@ fn proof_db_bounded_capacity_conflict_refusal_and_round_trip_serialization() {
         assert!(decoded.get(c3.proof_key()) == Some(c3));
 
         // Re-encoding decoded DB produces byte-for-byte identical output (Rule 25).
-        let mut re_encoded = LinearGuard::new(CompactVec::new(), |v: CompactVec<u8>| {
-            v.drop_with(*alloc.alloc());
-        });
+        let mut re_encoded = CompactVec::new();
         ({  decoded.encode(&mut re_encoded) })
             .unwrap_or_else(|_| panic!("proof database encoding failed"));
         assert_eq!(encoded.as_slice(), re_encoded.as_slice());
 
         // Flipping a payload byte triggers ChecksumMismatch loudly!
-        let mut corrupted = LinearGuard::new(CompactVec::new(), |v: CompactVec<u8>| {
-            v.drop_with(*alloc.alloc());
-        });
+        let mut corrupted = CompactVec::new();
         {  corrupted.extend_from_slice(encoded.as_slice()); }
         *some(corrupted.as_mut_slice().get_mut(20)) ^= 0x01;
         match ProofDb::decode(corrupted.as_slice(), ProofDbLimits::SMALLEST, alloc) {
@@ -651,9 +632,7 @@ fn refinement_checker_proves_equivalent_kernel_and_catches_buggy_divergence_with
         // Imperative fast kernel: `t = x + 17; out = t + t;` -> PROVED!
         {
             let mut ir =
-                LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-                    v.free(alloc);
-                });
+                VerifyIr::new(VerifyLimits::SHIPPED);
             let x = success(ir.add_var("x", IntSort::I64));
             let t = success(ir.add_var("t", IntSort::I64));
             let out = success(ir.add_var("out", IntSort::I64));
@@ -689,13 +668,10 @@ fn refinement_checker_proves_equivalent_kernel_and_catches_buggy_divergence_with
                 impl_body: body,
             };
 
-            let outcome = LinearGuard::new(
-                match check_refinement(&mut ir, &rspec, alloc) {
-                    Ok(o) => o,
-                    Err(_) => panic!("refinement check must not error"),
-                },
-                |o: RefinementOutcome<'_>| o.free(alloc),
-            );
+            let outcome = match check_refinement(&mut ir, &rspec, alloc) {
+                Ok(o) => o,
+                Err(_) => panic!("refinement check must not error"),
+            };
             assert!(outcome.is_refined(), "equivalent imperative kernel must refine spec");
             let cert = outcome.cert().unwrap_or_else(|| panic!("Refined outcome must carry ProofCert"));
             assert!(cert.proof_key() == pk);
@@ -709,9 +685,7 @@ fn refinement_checker_proves_equivalent_kernel_and_catches_buggy_divergence_with
         // counterexample `x in 128..=255`!
         {
             let mut ir =
-                LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-                    v.free(alloc);
-                });
+                VerifyIr::new(VerifyLimits::SHIPPED);
             let x = success(ir.add_var("x", IntSort::I64));
             let t = success(ir.add_var("t", IntSort::I64));
             let out = success(ir.add_var("out", IntSort::I64));
@@ -753,15 +727,12 @@ fn refinement_checker_proves_equivalent_kernel_and_catches_buggy_divergence_with
                 impl_body: body,
             };
 
-            let outcome = LinearGuard::new(
-                match check_refinement(&mut ir, &rspec, alloc) {
-                    Ok(o) => o,
-                    Err(_) => panic!("refinement check must not error"),
-                },
-                |o: RefinementOutcome<'_>| o.free(alloc),
-            );
+            let outcome = match check_refinement(&mut ir, &rspec, alloc) {
+                Ok(o) => o,
+                Err(_) => panic!("refinement check must not error"),
+            };
             assert!(outcome.is_mismatch(), "buggy fast_hash must produce concrete counterexample");
-            if let RefinementOutcome::Mismatch { counterexample } = &*outcome {
+            if let RefinementOutcome::Mismatch { counterexample } = &outcome {
                 let x_val = counterexample
                     .model
                     .var_value(x)
@@ -778,13 +749,11 @@ fn refinement_checker_proves_equivalent_kernel_and_catches_buggy_divergence_with
 #[test]
 fn dogfood_blaze_subsystem_codedb_queries_proof_cache_and_unsafe_discharge() {
     let checked = run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-            x.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let mut proof_db =
-            LinearGuard::new(ProofDb::new(ProofDbLimits::SHIPPED), |d: ProofDb<'_>| d.free(alloc));
+            ProofDb::new(ProofDbLimits::SHIPPED);
         let mut code_db =
-            LinearGuard::new(CodeDb::new(CodeDbLimits::SHIPPED), |d: CodeDb<'_>| d.free(alloc));
+            CodeDb::new(CodeDbLimits::SHIPPED);
 
         // 1. Pure functional `spec_hash`: `ensures(ret == (x + 3) + (x + 3))`.
         let x = success(ir.add_var("x", IntSort::I64));
@@ -1047,19 +1016,14 @@ fn dogfood_blaze_subsystem_codedb_queries_proof_cache_and_unsafe_discharge() {
         );
 
         // Query unproven unsafe: ONLY `ffi_mmap_raw` remains!
-        let unproven = LinearGuard::new(
-            code_db.query_unproven_unsafe(alloc)?,
-            |r: UnprovenUnsafeResult<'_>| r.free(alloc),
-        );
+        let unproven = code_db.query_unproven_unsafe(alloc)?;
         assert_eq!(unproven.len(), 1);
         let hit = some(unproven.hits().first());
         assert!(hit.item_id == id_ffi);
         assert!(hit.obligation.kind == UnsafeObligationKind::PtrNonNull);
 
         // Check the exact guidance for the outstanding obligation.
-        let mut diag = LinearGuard::new(CompactVec::new(), |v: CompactVec<u8>| {
-            v.drop_with(*alloc.alloc());
-        });
+        let mut diag = CompactVec::new();
         let ffi_rec = code_db.item(id_ffi)?;
         let emitted = { 
             write_unproven_diagnostic(
@@ -1156,10 +1120,7 @@ fn dogfood_blaze_subsystem_codedb_queries_proof_cache_and_unsafe_discharge() {
         //   - `fast_hash`    (850_000 ns — invalidated by update_item_spec above!)
         //   - `cli_entry`    (200_000 ns)
         // Proved items (`spec_hash`, `slice_get`) and trusted axiom (`arch_barrier`) are excluded!
-        let hottest = LinearGuard::new(
-            code_db.query_hottest_unverified(3, alloc)?,
-            |r: HotUnverifiedResult<'_>| r.free(alloc),
-        );
+        let hottest = code_db.query_hottest_unverified(3, alloc)?;
         let [ffi, pipeline, fast_hash] = hottest.entries() else {
             panic!("expected three hot entries");
         };
@@ -1203,9 +1164,7 @@ fn codedb_orders_callee_contracts_by_symbol_independently_of_registration() {
             caller.body_digest, caller.spec_digest, &[a.spec_digest, b.spec_digest, c.spec_digest], &[],
         );
         for order in [[a, b, c], [c, b, a]] {
-            let mut db = LinearGuard::new(CodeDb::new(CodeDbLimits::SMALLEST), |d: CodeDb<'_>| {
-                d.free(alloc);
-            });
+            let mut db = CodeDb::new(CodeDbLimits::SMALLEST);
             let root = db.add_item(caller)?;
             for opts in order {
                 let callee = db.add_item(opts)?;
@@ -1221,9 +1180,7 @@ fn codedb_orders_callee_contracts_by_symbol_independently_of_registration() {
 #[test]
 fn codedb_enforces_explicit_capacity_bounds() {
     run_leak_checked(|alloc| {
-        let mut db = LinearGuard::new(CodeDb::new(CodeDbLimits::SMALLEST), |d: CodeDb<'_>| {
-            d.free(alloc);
-        });
+        let mut db = CodeDb::new(CodeDbLimits::SMALLEST);
         let b = BodyDigest::from_bytes(b"b");
         let s = SpecDigest::from_bytes(b"s");
 
@@ -1266,9 +1223,7 @@ fn zero_offset_deref_requires_an_element_even_when_the_slice_is_live() {
     use crate::{DerefAccess, EntryParamFacts, EntryParamKind, synthesize_valid_entry_assumptions};
 
     let checked = run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let live = ir.add_var("s_live", IntSort::Range { min: 0, max: 1 })?;
         let len = ir.add_var("s_len", IntSort::Nat)?;
         let slice = EntryParamFacts {
@@ -1329,12 +1284,8 @@ fn valid_entry_args_discharges_safe_refs_and_refuses_raw_ptr_and_unsafe_cell_ali
     };
 
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), move |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
-        let mut db = LinearGuard::new(ProofDb::new(ProofDbLimits::SHIPPED), move |d: ProofDb<'_>| {
-            d.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
+        let mut db = ProofDb::new(ProofDbLimits::SHIPPED);
 
         let bool_sort = IntSort::Range { min: 0, max: 1 };
         let ref_nn = success(ir.add_var("r_non_null", bool_sort));
@@ -1458,9 +1409,7 @@ fn valid_entry_args_discharges_safe_refs_and_refuses_raw_ptr_and_unsafe_cell_ali
 fn bounds_hazard_uses_requires_and_pattern_domains() -> Result<(), VerifyError> {
     assert_eq!(core::mem::size_of::<BoundsDischarge<'_>>(), 0);
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let n = ir.add_var("len", IntSort::Nat)?;
         let len = ir.var(n)?;
         let i = ir.add_var("i", IntSort::Nat)?;
@@ -1492,9 +1441,7 @@ fn bounds_hazard_uses_requires_and_pattern_domains() -> Result<(), VerifyError> 
 #[test]
 fn bounds_hazard_counterexamples_satisfy_the_supplied_facts() -> Result<(), VerifyError> {
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let n = ir.add_var("len", IntSort::Nat)?;
         let len = ir.var(n)?;
         let i = ir.add_var("i", IntSort::Nat)?;
@@ -1524,9 +1471,7 @@ fn bounds_hazard_counterexamples_satisfy_the_supplied_facts() -> Result<(), Veri
 fn bounds_scope_requires_every_access_to_be_proved() -> Result<(), VerifyError> {
     assert_eq!(core::mem::size_of::<BoundsScopeDischarge<'_>>(), 0);
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let i = ir.add_var("i", IntSort::Nat)?;
         let idx = ir.var(i)?;
         let zero = ir.const_int(0)?;
@@ -1570,9 +1515,7 @@ fn bounds_scope_inputs<'id>(
 fn bounds_scope_access_cost<'id>(
     alloc: &BrandedAlloc<'id, Alloc<'_>>,
 ) -> Result<u32, VerifyError> {
-    let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-        v.free(alloc);
-    });
+    let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
     let (access, facts) = bounds_scope_inputs(&mut ir)?;
     let bounds = access.predicate(&mut ir)?;
     let goal = ir.implies(facts, bounds)?;
@@ -1593,7 +1536,7 @@ fn bounds_scope_node_limit_preserves_previous_proof_cost() -> Result<(), VerifyE
         // access at its zero constant, then at its final implication.
         for max_nodes in [8, 12] {
             let limits = VerifyLimits { max_nodes, ..VerifyLimits::SHIPPED };
-            let mut ir = LinearGuard::new(VerifyIr::new(limits), |v: VerifyIr<'_>| v.free(alloc));
+            let mut ir = VerifyIr::new(limits);
             let (access, facts) = bounds_scope_inputs(&mut ir)?;
             let two = verify_bounds_scope(&mut ir, &[access, access], facts, alloc, |_, _| ());
             let limited = matches!(&two, Err(BoundsFailure::Unknown {
@@ -1621,7 +1564,7 @@ fn bounds_scope_charges_pruning_against_shared_step_fuel() -> Result<(), VerifyE
         let twice = cost.saturating_mul(2);
         for max_steps in [cost, cost.saturating_add(1), twice] {
             let limits = VerifyLimits { max_steps, ..VerifyLimits::SHIPPED };
-            let mut ir = LinearGuard::new(VerifyIr::new(limits), |v: VerifyIr<'_>| v.free(alloc));
+            let mut ir = VerifyIr::new(limits);
             let (access, mut facts) = bounds_scope_inputs(&mut ir)?;
             if max_steps == twice {
                 let pair = verify_bounds_scope(&mut ir, &[access, access], facts, alloc, |_, _| ());
@@ -1661,9 +1604,7 @@ fn contract_discharge_reports_scope_fuel_one_step_short() -> Result<(), VerifyEr
     use crate::{ProofHint, ProveBudget, UnknownReason, verify_contract_with_budget};
 
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let truth = ir.pred_true()?;
         let body = ir.nop()?;
         let contract = ir.make_contract("noop", truth, truth, body)?;
@@ -1694,7 +1635,7 @@ fn bounds_scope_checks_vc_limit_before_building_goals() -> Result<(), VerifyErro
 
     run_leak_checked(|alloc| {
         let limits = VerifyLimits { max_vcs: 1, ..VerifyLimits::SHIPPED };
-        let mut ir = LinearGuard::new(VerifyIr::new(limits), |v: VerifyIr<'_>| v.free(alloc));
+        let mut ir = VerifyIr::new(limits);
         let idx = ir.const_int(0)?;
         let len = ir.const_int(1)?;
         let access = BoundsObligation { idx, len };
@@ -1725,7 +1666,7 @@ fn bounds_hazard_rejects_invalid_handles_and_exhausted_fuel() -> Result<(), Veri
 
     run_leak_checked(|alloc| {
         let limits = VerifyLimits::SHIPPED.with_budget(ProveBudget::from_fuel(1, 37));
-        let mut ir = LinearGuard::new(VerifyIr::new(limits), |v: VerifyIr<'_>| v.free(alloc));
+        let mut ir = VerifyIr::new(limits);
         let idx = ir.const_int(0)?;
         let facts = ir.pred_true()?;
         let len = ir.const_int(1)?;
@@ -1775,10 +1716,8 @@ fn unsafe_digest_fuel_exhaustion_keeps_the_goal_open() {
 
     run_leak_checked(|alloc| {
         let limits = VerifyLimits::SHIPPED.with_budget(ProveBudget::from_fuel(1, 37));
-        let mut ir = LinearGuard::new(VerifyIr::new(limits), |v: VerifyIr<'_>| v.free(alloc));
-        let mut db = LinearGuard::new(ProofDb::new(ProofDbLimits::SHIPPED), |d: ProofDb<'_>| {
-            d.free(alloc);
-        });
+        let mut ir = VerifyIr::new(limits);
+        let mut db = ProofDb::new(ProofDbLimits::SHIPPED);
         let x = success(ir.add_var("x", IntSort::Nat));
         let x = success(ir.var(x));
         let goal = success(ir.eq(x, x));
@@ -1807,12 +1746,8 @@ fn unsafe_discharge_preserves_unknown_hint_without_caching_a_proof() {
     use crate::unsafe_prove::{UnsafeCachedDischarge, prove_or_reuse_unsafe_obligation};
 
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
-        let mut db = LinearGuard::new(ProofDb::new(ProofDbLimits::SHIPPED), |d: ProofDb<'_>| {
-            d.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
+        let mut db = ProofDb::new(ProofDbLimits::SHIPPED);
         let x = success(ir.add_var("x", IntSort::Nat));
         let x = success(ir.var(x));
         let square = success(ir.mul(x, x));
@@ -1824,8 +1759,8 @@ fn unsafe_discharge_preserves_unknown_hint_without_caching_a_proof() {
             &[],
         );
         let mut ob = UnsafeObligation::new(ItemId(1), 3, UnsafeObligationKind::CustomInvariant, goal);
-        let verdict = LinearGuard::new(prove_pred(&ir, goal, alloc), |v: Verdict<'_>| v.free(alloc));
-        let Verdict::Unknown { reason, hint, steps_used, .. } = &*verdict else {
+        let verdict = prove_pred(&ir, goal, alloc);
+        let Verdict::Unknown { reason, hint, steps_used, .. } = &verdict else {
             panic!("expected nonlinear goal to remain open");
         };
         assert!(matches!(hint, ProofHint::OpaqueOperation { .. }));

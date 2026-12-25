@@ -73,25 +73,25 @@ pub enum CallBoundsRefusal {
 }
 
 /// One callee's bounds, owned.
-pub struct CallBoundsBuf<'a> {
-    outlives: Covariant<'a, Vec<(OutlivesType, Region)>>,
+pub struct CallBoundsBuf {
+    outlives: Vec<(OutlivesType, Region)>,
     unread_below: u32,
     /// The parameters with a trait bound (the head's `bounds`, the container's and its own),
     /// sorted, once each: what such a bound implies on their lifetimes is not read.
-    trait_bounded: Covariant<'a, Vec<u32>>,
+    trait_bounded: Vec<u32>,
 }
 
 /// Every callee's, sorted by checker key, and the rows read for them.
-pub struct CallBoundsTable<'a> {
-    rows: Covariant<'a, Vec<(u128, CallBoundsBuf<'a>)>>,
-    reads: Covariant<'a, Vec<Read>>,
+pub struct CallBoundsTable {
+    rows: Vec<(u128, CallBoundsBuf)>,
+    reads: Vec<Read>,
 }
 
-impl<'a> CallBoundsTable<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> CallBoundsTable<'a> {
+impl<'a> CallBoundsTable {
+    pub fn new_in(alloc: Alloc<'a>) -> CallBoundsTable {
         CallBoundsTable {
-            rows: Covariant::new(Vec::new(), alloc),
-            reads: Covariant::new(Vec::new(), alloc),
+            rows: Vec::new(),
+            reads: Vec::new(),
         }
     }
 
@@ -168,7 +168,7 @@ fn make<'a>(
     future: Option<blaze_id::ItemKey>,
     extra_outlives: &[(u32, Region)],
     alloc: Alloc<'a>,
-) -> Result<CallBoundsBuf<'a>, CallBoundsRefusal> {
+) -> Result<CallBoundsBuf, CallBoundsRefusal> {
     let future = future.map(super::keys::checker_of);
     let declared = regions.outlives(item).map_err(|u| CallBoundsRefusal::Regions(u.why))?;
     // Every row the region facts give names a `T: 'r` clause of the list with its region.
@@ -180,7 +180,7 @@ fn make<'a>(
         }
     }
     let mut unread_below = 0u32;
-    let mut outlives = Covariant::new(Vec::new(), alloc);
+    let mut outlives = Vec::new();
     // Every `T: 'r` of the list, the inherited too: none is dropped.
     for (n, c) in clauses.iter().enumerate() {
         let tc::PClause::TypeOutlives { ty, region } = *c else { continue };
@@ -198,7 +198,7 @@ fn make<'a>(
     }
     outlives.sort_unstable();
     dedup_sorted(&mut outlives);
-    let mut trait_bounded = Covariant::new(Vec::new(), alloc);
+    let mut trait_bounded = Vec::new();
     for b in bounds.iter() {
         trait_bounded.push(b.param);
     }
@@ -223,7 +223,7 @@ fn region(h: &mut StableHasher, r: Region) {
 }
 
 /// The row of what the borrow check took about the callee `item`'s type-outlives bounds.
-pub fn call_bounds_read(item: u128, made: Result<&CallBoundsBuf<'_>, CallBoundsRefusal>) -> Read {
+pub fn call_bounds_read(item: u128, made: Result<&CallBoundsBuf, CallBoundsRefusal>) -> Read {
     let mut h = StableHasher::new(DOMAIN);
     match made {
         Ok(b) => {
@@ -339,7 +339,7 @@ mod tests {
 
     /// `fn g<T: 'static>(t: T)`'s bounds, read through `make` as `gather` reads them, with the
     /// region facts `facts`.
-    fn g(facts: &Facts<'_>) -> Result<CallBoundsBuf<'static>, CallBoundsRefusal> {
+    fn g(facts: &Facts<'_>) -> Result<CallBoundsBuf, CallBoundsRefusal> {
         let mut tys = tc::PortableTys::new_in(a());
         let t = crate::must_ok(tys.intern(tc::PNode::Param(0)), "intern fixture type");
         let clauses = [tc::PClause::TypeOutlives { ty: t, region: Region::Static }];

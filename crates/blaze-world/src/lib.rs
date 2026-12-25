@@ -93,13 +93,13 @@ pub use toolchain::{Needs, Toolchain, ToolchainCrate};
 pub(crate) struct Scoped<'a, T>(Vec<T>, Alloc<'a>);
 
 impl<'a, T> Scoped<'a, T> {
-    fn new(#[blaze::consumes] values: Vec<T>, alloc: Alloc<'a>) -> Self {
+    fn new( values: Vec<T>, alloc: Alloc<'a>) -> Self {
         Self(values, alloc)
     }
 
     // Arm every sibling before the first deallocation. Locals drop in reverse order.
-    fn take(#[blaze::consumes] values: &mut Vec<T>, alloc: Alloc<'a>) -> Self {
-        Self::new(blaze_own::replace_linear(values, Vec::new()), alloc)
+    fn take( values: &mut Vec<T>, alloc: Alloc<'a>) -> Self {
+        Self::new(core::mem::replace(values, Vec::new()), alloc)
     }
 }
 
@@ -497,7 +497,7 @@ impl<'w> Texts<'w> {
             packs: bump.alloc_slice_copy(packs),
             origins: bump.alloc_slice_copy(origins),
             corrected: bump.alloc_slice_copy(corrected),
-            envs: blaze_own::replace_linear(envs, Vec::new()),
+            envs: core::mem::replace(envs, Vec::new()),
             bump,
         }
     }

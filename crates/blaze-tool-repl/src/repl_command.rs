@@ -18,7 +18,6 @@
 //!     directly (zero ANSI, zero verbose repeated-key JSON).
 //!   - Interactive TTY `blaze repl` renders a clean aligned human table over the exact same rows.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::time::Duration;
 
@@ -114,17 +113,14 @@ pub fn load_workspace_catalog(
         return Ok(WorkspaceCatalog::empty());
     };
 
-    let ws_edition = parse_workspace_edition(root_toml.0.as_str());
-    let member_dirs = LinearGuard::new(
-        discover_workspace_member_dirs(cx, root, root_toml.0.as_str(), alloc)?,
-        |dirs| dirs.drop_with_alloc_elems(alloc),
-    );
-    let mut records = LinearGuard::new(CompactVec::<CrateRecord>::new(), |v| v.drop_with_alloc_elems(alloc));
+    let ws_edition = parse_workspace_edition(root_toml.as_str());
+    let member_dirs = discover_workspace_member_dirs(cx, root, root_toml.as_str(), alloc)?;
+    let mut records = CompactVec::<CrateRecord>::new();
 
     let (root_has_lib, root_has_bin) = probe_crate_targets(cx, root, "", alloc)?;
     if let Some(rec) = parse_cargo_toml_crate_record(
         "",
-        root_toml.0.as_str(),
+        root_toml.as_str(),
         ws_edition,
         root_has_lib,
         root_has_bin,
@@ -146,7 +142,7 @@ pub fn load_workspace_catalog(
             let (has_lib, has_bin) = probe_crate_targets(cx, root, dir_name.as_str(), alloc)?;
             if let Some(rec) = parse_cargo_toml_crate_record(
                 dir_name.as_str(),
-                toml.0.as_str(),
+                toml.as_str(),
                 ws_edition,
                 has_lib,
                 has_bin,
@@ -170,7 +166,7 @@ pub fn load_workspace_catalog(
         records.swap_remove(i).free(alloc);
     }
     drop(duplicates);
-    Ok(WorkspaceCatalog::from_crates(LinearGuard::dismiss(records), alloc))
+    Ok(WorkspaceCatalog::from_crates(records, alloc))
 }
 
 fn probe_crate_targets(cx: &Cx, root: &Dir<ReadWrite>, dir: &str, alloc: Alloc<'_>) -> Result<(bool, bool), CliError> {
@@ -217,27 +213,27 @@ impl PipelineHost for CliPipelineHost<'_> {
         }) {
             return Err(CompactString::from("invalid git ref for `.changed(ref)` (expected 1–4096 bytes, no NUL or leading dash)"));
         }
-        let ws_dir = guard(resolve_workspace_root(self.cx, self.env).map_err(|err| pipeline_error(err))?, alloc);
+        let ws_dir = resolve_workspace_root(self.cx, self.env).map_err(|err| pipeline_error(err))?;
         let path = blaze_tool_rt::cli_util::env_var(self.env, "PATH")
             .map_err(|err| pipeline_error(err))?
             .filter(|path| !path.is_empty())
             .ok_or_else(|| CompactString::from("PATH is required to locate git"))?;
         let status_out = run_git_bounded(
             self.cx,
-            ws_dir.0.as_str(),
+            ws_dir.as_str(),
             path,
             self.clock,
             self.host,
             &["status", "--porcelain=v1", "-uall", "--no-renames", "-z"],
         )?;
-        let status = guard(status_out, alloc);
+        let status = status_out;
         let base = git_ref.filter(|name| *name != "HEAD");
         let diff = if let Some(name) = base {
-            guard(run_git_diff_names(self.cx, ws_dir.0.as_str(), path, self.clock, self.host, name, alloc)?, alloc)
+            run_git_diff_names(self.cx, ws_dir.as_str(), path, self.clock, self.host, name, alloc)?
         } else {
-            guard(CompactString::new(), alloc)
+            CompactString::new()
         };
-        changed_paths(status.0.as_str(), diff.0.as_str(), alloc)
+        changed_paths(status.as_str(), diff.as_str(), alloc)
     }
 
     fn execute_check(&mut self, spec: &CheckSpec<Alloc<'_>>, alloc: Alloc<'_>) -> ActionExecution {
@@ -280,8 +276,8 @@ impl PipelineHost for CliPipelineHost<'_> {
         ).map_err(|err| pipeline_error(err))?;
         let logical_cores = u32::try_from(self.host.cores().get()).map_err(|err| pipeline_error(err))?;
         Ok(RunTelemetry {
-            profile_txt: profile.map(|s| s.dismiss().0),
-            start_txt: start.map(|s| s.dismiss().0),
+            profile_txt: profile.map(|s| s),
+            start_txt: start.map(|s| s),
             logical_cores,
         })
     }
@@ -305,8 +301,8 @@ impl PipelineHost for CliPipelineHost<'_> {
             None
         };
         Ok(KpiLedger {
-            repo_tab: repo.map(|s| s.dismiss().0),
-            local_tab: local.map(|s| s.dismiss().0),
+            repo_tab: repo.map(|s| s),
+            local_tab: local.map(|s| s),
         })
     }
 
@@ -321,7 +317,7 @@ impl PipelineHost for CliPipelineHost<'_> {
         if req.rev_a.as_str().starts_with('-') || req.rev_b.as_str().starts_with('-') {
             return Err(CompactString::from("`runs.ab(...)` revision names must not start with `-`"));
         }
-        let ws_dir = guard(resolve_workspace_root(self.cx, self.env).map_err(|err| pipeline_error(err))?, alloc);
+        let ws_dir = resolve_workspace_root(self.cx, self.env).map_err(|err| pipeline_error(err))?;
         let schedule = interleaved_schedule_in(req.pairs, req.seed);
         let mut obs = CompactVec::new();
 
@@ -333,7 +329,7 @@ impl PipelineHost for CliPipelineHost<'_> {
             };
             let first_ms = match run_ab_single_command(
                 self.cx,
-                ws_dir.0.as_str(),
+                ws_dir.as_str(),
                 self.env,
                 self.clock,
                 self.host,
@@ -352,7 +348,7 @@ impl PipelineHost for CliPipelineHost<'_> {
             };
             let second_ms = match run_ab_single_command(
                 self.cx,
-                ws_dir.0.as_str(),
+                ws_dir.as_str(),
                 self.env,
                 self.clock,
                 self.host,
@@ -389,7 +385,7 @@ impl CliPipelineHost<'_> {
         alloc: Alloc<'_>,
     ) -> ActionExecution {
         // Keep machine output clean and preserve arguments after the passthrough marker.
-        let mut final_argv: Scratch<'_, &str> = Scratch::new(alloc);
+        let mut final_argv: Scratch<&str> = Scratch::new(alloc);
         let insert_at = argv_owned.iter().position(|w| w.as_ref() == "--").unwrap_or(argv_owned.len());
         final_argv.extend(argv_owned.iter().take(insert_at).map(|w| w.as_ref()));
         final_argv.push("--color");
@@ -456,22 +452,22 @@ fn changed_paths_preserve_git_framing() {
         match changed_paths("?? z\nfile\0 M  x \0", " x \0", alloc) {
             Ok(paths) => {
                 let framed = paths.iter().map(|s| s.as_str()).eq([" x ", "z\nfile"]);
-                paths.drop_with_alloc_elems(alloc);
+                drop(paths);
                 assert!(framed);
             }
-            Err(err) => panic!("{}", guard(err, alloc).0.as_str()),
+            Err(err) => panic!("{}", err.as_str()),
         }
-        let mut repeated = guard(String::new(), alloc);
+        let mut repeated = String::new();
         for _ in 0..=MAX_GIT_PATHS {
-            repeated.0.push_str("x\0");
+            repeated.push_str("x\0");
         }
         for (status, diff) in [(" M truncated", ""), ("", repeated.as_str())] {
             match changed_paths(status, diff, alloc) {
                 Ok(paths) => {
-                    paths.drop_with_alloc_elems(alloc);
+                    drop(paths);
                     panic!("accepted invalid git path records");
                 }
-                Err(err) => err.drop_with(alloc),
+                Err(err) => drop(err),
             }
         }
     }
@@ -698,7 +694,7 @@ pub fn eval_pipeline_in_process(
     match res {
         Ok(outcome) => {
             let blaze_repl::PipelineOutcome { ok, rendered, bound_name, actions_dispatched: _ } = outcome;
-            bound_name.drop_with(alloc);
+            drop(bound_name);
             let value = if rendered.is_empty() {
                 drop(rendered);
                 None
@@ -743,12 +739,12 @@ pub fn eval_pipeline_in_process(
 // File-backed `.blzrepl` snapshot IO + optional private 0600 Unix socket accelerator
 // ---------------------------------------------------------------------------
 
-fn session_home<'a>(
+fn session_home(
     env: Option<&Env>,
-    alloc: Alloc<'a>,
-) -> Result<Option<crate::guarded::Guarded<'a, String>>, CliError> {
+    alloc: Alloc<'_>,
+) -> Result<Option<String>, CliError> {
     if let Some(path) = crate::host::blaze_home(env)? {
-        return Ok(Some({ guard(String::from(path.trim_end_matches('/')), alloc) }));
+        return Ok(Some(String::from(path.trim_end_matches('/'))));
     }
     Ok(crate::user_home(env)?.map(|home| {
         crate::guarded::format_scratch(alloc, format_args!("{}/{}", home.trim_end_matches('/'), crate::store::HOME_FOLDER))
@@ -802,7 +798,7 @@ fn load_snapshot_into_driver(
     cx: &Cx,
     home_dir: &Dir<ReadWrite>,
     snap_rel: &str,
-    driver: &mut ReplDriver<'_, 'static>,
+    driver: &mut ReplDriver<'_>,
     alloc: Alloc<'static>,
 ) -> Result<(), CliError> {
     let path = Path::new(snap_rel)?;
@@ -835,7 +831,7 @@ fn save_snapshot_from_driver(
     cx: &Cx,
     owner: &FileLock,
     snap_rel: &str,
-    driver: &ReplDriver<'_, 'static>,
+    driver: &ReplDriver<'_>,
     alloc: Alloc<'_>,
 ) -> Result<(), CliError> {
     let catalog = driver.workspace_catalog().ok_or(CliError::Text { what: "missing REPL snapshot catalog" })?;
@@ -871,7 +867,7 @@ fn corrupt_snapshot_does_not_replace_live_state() {
     let Ok(path) = Path::new(rel) else { panic!("snapshot path") };
     {
         let scratch = crate::guarded::format_scratch(alloc, format_args!("scratch"));
-        let mut driver = LinearGuard::new(ReplDriver::new(scratch, alloc), |d| d.drop_with(alloc));
+        let mut driver = ReplDriver::new(scratch, alloc);
         driver.set_workspace_catalog(WorkspaceCatalog::empty(), alloc);
         driver.set_edition(ReplEdition::Rust2024);
         let Ok(lock) = Path::new("session.lock") else { panic!("lock path") };
@@ -1082,7 +1078,7 @@ pub fn run(
     };
 
     let resolved_ws_root = { 
-        guard(resolve_workspace_root(cx, env)?, raw_alloc)
+        resolve_workspace_root(cx, env)?
     };
 
     // Hidden internal daemon mode: `blaze repl --serve-session <name> --workspace <dir>`.
@@ -1091,7 +1087,7 @@ pub fn run(
         let Some(ws_root) = parsed.opt("workspace") else {
             return Err(CliError::Usage("`--serve-session` requires `--workspace <dir>`"));
         };
-        if !cx.is_simulated() && ws_root != resolved_ws_root.0.as_str() {
+        if !cx.is_simulated() && ws_root != resolved_ws_root.as_str() {
             return Err(CliError::Usage("`--workspace` must match the worker's canonical workspace root"));
         }
         return serve_session_worker(
@@ -1133,7 +1129,7 @@ pub fn run(
         OutputFormat::Tab
     };
 
-    let ws_root_name = resolved_ws_root.0.as_str();
+    let ws_root_name = resolved_ws_root.as_str();
     let ws_hex = workspace_hash_hex(ws_root_name);
 
     // `--sessions`: list active & file-backed sessions for this workspace.
@@ -1281,18 +1277,12 @@ fn eval_ephemeral_once(
         crate::guarded::format_scratch(raw_alloc, format_args!(".blaze/repl-sessions/e-{session_id}"));
 
     { let alloc = raw_alloc;
-        let mut repl = LinearGuard::new(
-            ReplDriver::new(session_rel, raw_alloc),
-            |mut r| {
-                r.cleanup_scratch(cx, fs, raw_alloc);
-                r.drop_with(raw_alloc);
-            },
-        );
+        let mut repl = ReplDriver::new(session_rel, raw_alloc);
         let resp = repl.eval_formatted(
             cx, code, false, edition, format, fs, env, net, host, clock, rng, phases, heap,
             alloc,
         );
-        let resp = LinearGuard::new(resp, |r| r.drop_with(raw_alloc));
+        let resp = resp;
         emit_eval_output(cx, out, &resp, json_mode, alloc)?;
         Ok::<Status, CliError>(if resp.ok { Status::OK } else { Status::FAILED })
     }
@@ -1327,25 +1317,16 @@ fn eval_in_named_session(
     ensure_private_repl_dir(cx, home_dir)?;
 
     { let alloc = raw_alloc;
-        let snap_rel = LinearGuard::new(
-            session_snapshot_rel(ws_hex, session_name).map_err(CliError::Usage)?,
-            |s| s.drop_with(raw_alloc),
-        );
-        let sock_rel = LinearGuard::new(
-            session_socket_rel(ws_hex, session_name).map_err(CliError::Usage)?,
-            |s| s.drop_with(raw_alloc),
-        );
+        let snap_rel = session_snapshot_rel(ws_hex, session_name).map_err(CliError::Usage)?;
+        let sock_rel = session_socket_rel(ws_hex, session_name).map_err(CliError::Usage)?;
 
         // 1. Fast warm path: try connecting to an already-running private 0600 Unix socket daemon.
-        let req = LinearGuard::new(
-            SessionRequest::Eval {
-                code: CompactString::from(code),
-                reset,
-                edition,
-                format,
-            },
-            |r| r.drop_with(raw_alloc),
-        );
+        let req = SessionRequest::Eval {
+            code: CompactString::from(code),
+            reset,
+            edition,
+            format,
+        };
         let mut connect_error = None;
         if !cx.is_simulated() && socket_fits_home(home_text, sock_rel.as_str()) {
             match send_session_rpc(cx, home_dir, clock, sock_rel.as_str(), &req, RPC_TIMEOUT, alloc) {
@@ -1383,13 +1364,7 @@ fn eval_in_named_session(
             raw_alloc,
             format_args!(".blaze/repl-sessions/s-{session_id}"),
         );
-        let mut repl = LinearGuard::new(
-            ReplDriver::new(session_rel, raw_alloc),
-            |mut r| {
-                r.cleanup_scratch(cx, fs, raw_alloc);
-                r.drop_with(raw_alloc);
-            },
-        );
+        let mut repl = ReplDriver::new(session_rel, raw_alloc);
         let catalog = load_workspace_catalog(cx, &fs.root(), alloc)?;
         repl.set_workspace_catalog(catalog, alloc);
         if !reset {
@@ -1403,7 +1378,7 @@ fn eval_in_named_session(
 
         let ok = resp.ok;
         let write_res = emit_eval_output(cx, out, &resp, json_mode, alloc);
-        resp.drop_with(raw_alloc);
+        drop(resp);
         match (save_res, write_res) {
             (Ok(()), Ok(())) => {}
             (Err(save_err), Ok(())) => return Err(save_err),
@@ -1429,7 +1404,7 @@ fn finish_session_reply(
         SessionReply::Eval(resp) => {
             let ok = resp.ok;
             let res = emit_eval_output(cx, out, &resp, json_mode, alloc);
-            resp.drop_with(alloc);
+            drop(resp);
             res?;
             Ok(if ok { Status::OK } else { Status::FAILED })
         }
@@ -1470,14 +1445,8 @@ fn serve_session_worker(
 
     let ws_hex = workspace_hash_hex(ws_root_name);
     { let alloc = raw_alloc;
-        let snap_rel = LinearGuard::new(
-            session_snapshot_rel(&ws_hex, session_name).map_err(CliError::Usage)?,
-            |s| s.drop_with(raw_alloc),
-        );
-        let sock_rel = LinearGuard::new(
-            session_socket_rel(&ws_hex, session_name).map_err(CliError::Usage)?,
-            |s| s.drop_with(raw_alloc),
-        );
+        let snap_rel = session_snapshot_rel(&ws_hex, session_name).map_err(CliError::Usage)?;
+        let sock_rel = session_socket_rel(&ws_hex, session_name).map_err(CliError::Usage)?;
 
         if !socket_fits_home(home_text, sock_rel.as_str()) {
             return Err(CliError::Text { what: "REPL session socket path exceeds sun_path limit" });
@@ -1498,19 +1467,9 @@ fn serve_session_worker(
         }
 
         let local = Local::beneath(home_dir);
-        let mut listener = LinearGuard::new(
-            local
-                .listen(cx, &sock_path)
-                .map_err(|err| CliError::context("failed binding REPL session socket", err))?,
-            |l| {
-                if let Err(err) = l.close(&cx.until(clock.after(CONNECT_TIMEOUT))) {
-                    bstd::error::ignored(err, Ignore::FinishConn);
-                }
-                if let Err(e) = home_dir.remove_unsynced(cx, &sock_path, Unsynced::No) {
-                    bstd::error::ignored(e, Ignore::CleanupSocket);
-                }
-            },
-        );
+        let mut listener = local
+            .listen(cx, &sock_path)
+            .map_err(|err| CliError::context("failed binding REPL session socket", err))?;
         #[cfg(unix)]
         home_dir.set_mode_unsynced(cx, &sock_path, private_mode()?, Unsynced::No)?;
 
@@ -1519,13 +1478,7 @@ fn serve_session_worker(
             raw_alloc,
             format_args!(".blaze/repl-sessions/w-{session_id}"),
         );
-        let mut repl = LinearGuard::new(
-            ReplDriver::new(session_rel, raw_alloc),
-            |mut r| {
-                r.cleanup_scratch(cx, fs, raw_alloc);
-                r.drop_with(raw_alloc);
-            },
-        );
+        let mut repl = ReplDriver::new(session_rel, raw_alloc);
         let catalog = load_workspace_catalog(cx, &fs.root(), alloc)?;
         repl.set_workspace_catalog(catalog, alloc);
         load_snapshot_into_driver(cx, home_dir, snap_rel.as_str(), &mut repl, alloc)?;
@@ -1587,7 +1540,7 @@ fn serve_session_worker(
                                     alloc,
                                 ) {
                                     shutdown = Some(Status::FAILED);
-                                    resp.drop_with(raw_alloc);
+                                    drop(resp);
                                     let msg = crate::guarded::format_scratch(raw_alloc, format_args!("failed saving session snapshot: {err}"));
                                     bstd::error::ignored(err, Ignore::SaidInSessionReply);
                                     SessionReply::Error(CompactString::from(msg.as_str()))
@@ -1683,14 +1636,14 @@ fn serve_session_worker(
 }
 
 // Keep lexical state across physical lines so a long cell is scanned only once.
-struct CellBalance<'a> {
-    closers: Scratch<'a, char>,
+struct CellBalance {
+    closers: Scratch<char>,
     comments: usize,
     quoted: bool,
     raw_hashes: Option<usize>,
 }
 
-impl<'a> CellBalance<'a> {
+impl<'a> CellBalance {
     const MAX_DEPTH: usize = 256;
 
     fn new(alloc: Alloc<'a>) -> Self {
@@ -1831,8 +1784,8 @@ fn run_interactive_repl(
 
     { let alloc = raw_alloc;
         let owner = if let (Some(h), Some(name)) = (&home, session_name) {
-            let socket = guard(session_socket_rel(ws_hex, name).map_err(CliError::Usage)?, raw_alloc);
-            Some(lock_session(cx, clock, h.dir(), socket.0.as_str(), None)?)
+            let socket = session_socket_rel(ws_hex, name).map_err(CliError::Usage)?;
+            Some(lock_session(cx, clock, h.dir(), socket.as_str(), None)?)
         } else {
             None
         };
@@ -1840,15 +1793,9 @@ fn run_interactive_repl(
             Some(n) => Some(session_snapshot_rel(ws_hex, n).map_err(CliError::Usage)?),
             None => None,
         };
-        let snap_rel = LinearGuard::new(snap_rel_val, |opt| opt.drop_with(raw_alloc));
+        let snap_rel = snap_rel_val;
 
-        let mut repl = LinearGuard::new(
-            ReplDriver::new(session_rel, raw_alloc),
-            |mut r| {
-                r.cleanup_scratch(cx, fs, raw_alloc);
-                r.drop_with(raw_alloc);
-            },
-        );
+        let mut repl = ReplDriver::new(session_rel, raw_alloc);
         let catalog = load_workspace_catalog(cx, &fs.root(), alloc)?;
         repl.set_workspace_catalog(catalog, alloc);
         if !reset {
@@ -1924,7 +1871,7 @@ fn run_interactive_repl(
                 Ok(())
             };
             let write_res = emit_eval_output(cx, out, &resp, json_mode, alloc);
-            resp.drop_with(raw_alloc);
+            drop(resp);
             match (save_res, write_res) {
                 (Ok(()), Ok(())) => {}
                 (Err(save_err), Ok(())) => return Err(save_err),
@@ -1964,7 +1911,7 @@ fn list_sessions(
     let entries = home_dir.entries_confined(cx, &repl_folder)?;
     // Both file kinds come from the same directory snapshot. Avoid a separate
     // (potentially racing) stat for each session.
-    let mut names = guard(blaze_own::cap::BTreeMap::<&str, bool>::new(), raw_alloc);
+    let mut names = blaze_own::cap::BTreeMap::<&str, bool>::new();
     if let Some(entries) = &entries {
         for i in 0..entries.len() {
             if !matches!(entries.kind(i), EntryKind::File | EntryKind::Other) {
@@ -1977,14 +1924,14 @@ fn list_sessions(
             let snapshot = rest.strip_suffix(".blzrepl");
             if let Some(name) = snapshot.or_else(|| rest.strip_suffix(".sock")) {
                 if validate_session_name(name).is_ok() {
-                    if let Some(has_snap) = names.0.get_mut(name) {
+                    if let Some(has_snap) = names.get_mut(name) {
                         *has_snap |= snapshot.is_some();
                     } else {
-                        if names.0.len() >= 512 {
+                        if names.len() >= 512 {
                             return Err(CliError::Usage("REPL session listing exceeds 512 sessions"));
                         }
                         { let alloc = raw_alloc;
-                            let _previous = names.0.insert(name, snapshot.is_some());
+                            let _previous = names.insert(name, snapshot.is_some());
                         }
                     }
                 }
@@ -1999,7 +1946,7 @@ fn list_sessions(
             columns.push(CompactString::from(c));
         }
         let mut rows = CompactVec::new();
-        for (&name, &has_snap) in names.0.iter() {
+        for (&name, &has_snap) in names.iter() {
             let ping_res = match session_socket_rel(ws_hex, name) {
                 Ok(sock_rel) => {
                     let ping = SessionRequest::Ping;
@@ -2093,17 +2040,14 @@ fn close_session(
     let home_dir = home.dir();
     ensure_private_repl_dir(cx, home_dir)?;
     { let alloc = raw_alloc;
-        let sock_rel = LinearGuard::new(
-            session_socket_rel(ws_hex, name).map_err(CliError::Usage)?,
-            |s| s.drop_with(raw_alloc),
-        );
+        let sock_rel = session_socket_rel(ws_hex, name).map_err(CliError::Usage)?;
         let req = SessionRequest::Close;
         let close_res = send_session_rpc(cx, home_dir, clock, sock_rel.as_str(), &req, RPC_TIMEOUT, alloc);
         req.free();
         match close_res {
             Ok(reply) => {
-                let reply = LinearGuard::new(reply, |r| r.drop_with(raw_alloc));
-                match &*reply {
+                let reply = reply;
+                match &reply {
                     SessionReply::Closed => Ok(()),
                     SessionReply::Error(msg) => {
                         Err(CliError::UsageText(crate::format_usage_text(&msg.as_str())))
@@ -2123,10 +2067,10 @@ fn close_session(
             let reply = SessionReply::Closed;
             let encoded = encode_session_reply(&reply, alloc);
             reply.free(alloc);
-            let text = guard(encoded.map_err(|msg| {
-                CliError::UsageText(crate::format_usage_text(&guard(msg, raw_alloc).0.as_str()))
-            })?, raw_alloc);
-            out.line(cx, text.0.as_str())?;
+            let text = encoded.map_err(|msg| {
+                CliError::UsageText(crate::format_usage_text(&msg.as_str()))
+            })?;
+            out.line(cx, text.as_str())?;
         } else {
             out.line(cx, format_args!("closed session `{name}` (persisted `.blzrepl` retained)"))?;
         }
@@ -2157,17 +2101,14 @@ fn reset_named_session(
     let home_dir = home.dir();
     ensure_private_repl_dir(cx, home_dir)?;
     { let alloc = raw_alloc;
-        let sock_rel = LinearGuard::new(
-            session_socket_rel(ws_hex, name).map_err(CliError::Usage)?,
-            |s| s.drop_with(raw_alloc),
-        );
+        let sock_rel = session_socket_rel(ws_hex, name).map_err(CliError::Usage)?;
         let req = SessionRequest::Reset;
         let reset_res = send_session_rpc(cx, home_dir, clock, sock_rel.as_str(), &req, RPC_TIMEOUT, alloc);
         req.free();
         match reset_res {
             Ok(reply) => {
-                let reply = LinearGuard::new(reply, |r| r.drop_with(raw_alloc));
-                match &*reply {
+                let reply = reply;
+                match &reply {
                     SessionReply::Eval(resp) => {
                         if resp.ok {
                             Ok(())
@@ -2186,10 +2127,7 @@ fn reset_named_session(
             // A live worker already published its reset. Deleting that snapshot
             // here can race with the next successful evaluation.
             Err(SessionRpcError::ConnectFailed(connect_error)) => {
-                let snap_rel = LinearGuard::new(
-                    session_snapshot_rel(ws_hex, name).map_err(CliError::Usage)?,
-                    |s| s.drop_with(raw_alloc),
-                );
+                let snap_rel = session_snapshot_rel(ws_hex, name).map_err(CliError::Usage)?;
                 let sp = Path::new(snap_rel.as_str())?;
                 let owner = lock_session(cx, clock, home_dir, sock_rel.as_str(), connect_error)?;
                 let removed = home_dir.remove_synced(cx, &sp);

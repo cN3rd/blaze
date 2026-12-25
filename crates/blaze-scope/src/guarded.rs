@@ -1,14 +1,14 @@
 use blaze_own::cap::VecCompat;
 pub use blaze_lib_features::GuardedString;
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, replace_linear};
+use blaze_own::{Alloc, DropWith};
 use core::fmt;
 use core::mem::ManuallyDrop;
 use core::ops::{Deref, DerefMut};
 
 /// Keeps a value and its teardown capability together. Calling DropWith directly
 /// keeps borrows inside T covariant, which a stored fn(T) would prevent.
-pub struct Guarded<'a, T: DropWith<Alloc<'a>>> {
+pub struct Guarded<'a, T> {
     pair: ManuallyDrop<GuardedPair<'a, T>>,
 }
 
@@ -16,31 +16,31 @@ pub struct Guarded<'a, T: DropWith<Alloc<'a>>> {
 /// replace the allocator independently of the storage it must release.
 pub struct GuardedPair<'a, T>(pub(crate) T, pub(crate) Alloc<'a>);
 
-impl<'a, T: DropWith<Alloc<'a>>> AsRef<T> for Guarded<'a, T> {
+impl<'a, T> AsRef<T> for Guarded<'a, T> {
     fn as_ref(&self) -> &T {
         &self.0
     }
 }
 
-pub(crate) fn guard<'a, T: DropWith<Alloc<'a>>>(
-    #[blaze::consumes] value: T,
+pub(crate) fn guard<'a, T>(
+     value: T,
     alloc: Alloc<'a>,
 ) -> Guarded<'a, T> {
     Guarded { pair: ManuallyDrop::new(GuardedPair(value, alloc)) }
 }
 
-impl<'a, T: DropWith<Alloc<'a>>> Drop for Guarded<'a, T> {
+impl<'a, T> Drop for Guarded<'a, T> {
     fn drop(&mut self) {
         // SAFETY: guard initializes the private pair. All live accesses borrow
         // it or replace the vector with an initialized empty one. Only Drop
         // moves the pair out, exactly once, and ManuallyDrop prevents a second
         // drop of its fields even if the contextual teardown unwinds.
         let GuardedPair(value, alloc) = unsafe { ManuallyDrop::take(&mut self.pair) };
-        value.drop_with(alloc);
+        drop(value);
     }
 }
 
-impl<'a, T: DropWith<Alloc<'a>>> Deref for Guarded<'a, T> {
+impl<'a, T> Deref for Guarded<'a, T> {
     type Target = GuardedPair<'a, T>;
 
     fn deref(&self) -> &Self::Target {
@@ -48,13 +48,13 @@ impl<'a, T: DropWith<Alloc<'a>>> Deref for Guarded<'a, T> {
     }
 }
 
-impl<'a, T: DropWith<Alloc<'a>>> DerefMut for Guarded<'a, T> {
+impl<'a, T> DerefMut for Guarded<'a, T> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.pair
     }
 }
 
-impl<'a, T: DropWith<Alloc<'a>> + fmt::Debug> fmt::Debug for Guarded<'a, T> {
+impl<'a, T: fmt::Debug> fmt::Debug for Guarded<'a, T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(&self.0, f)
     }
@@ -145,9 +145,8 @@ impl<T> Drop for GuardedVec<'_, T> {
 
 impl<'a, T> GuardedVec<'a, T> {
     #[inline]
-    pub(crate) fn from_guard(mut value: Guarded<'a, Vec<T>>) -> Self {
-        let vec = replace_linear(&mut value.0, Vec::new());
-        Self(vec, value.1)
+    pub(crate) fn from_guard(value: Vec<T>, alloc: Alloc<'a>) -> Self {
+        Self(value, alloc)
     }
 
     #[inline]
@@ -407,16 +406,16 @@ mod tests {
     fn guard_teardown_and_transfer_drop_each_element_once() {
         let drops = Cell::new(0);
         let alloc = Alloc::global();
-        let mut original = guard(Vec::new(), alloc);
-        original.0.push(Counted(0, &drops));
-        let values = GuardedVec::from_guard(original);
+        let mut original = Vec::new();
+        original.push(Counted(0, &drops));
+        let values = GuardedVec::from_guard(original, alloc);
         assert_eq!(drops.get(), 0);
         assert_eq!(values.first().map(|item| item.0), Some(0));
         drop(values);
         assert_eq!(drops.get(), 1);
 
-        let mut direct = guard(Vec::new(), alloc);
-        direct.0.push(Counted(1, &drops));
+        let mut direct = Vec::new();
+        direct.push(Counted(1, &drops));
         drop(direct);
         assert_eq!(drops.get(), 2);
     }

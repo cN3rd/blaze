@@ -30,7 +30,6 @@
 #![deny(blaze::sans_io_core)]
 
 use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::VacantEntryCompat;
 use core::{
     cell::{Cell, RefCell},
     fmt,
@@ -497,7 +496,7 @@ impl<'a> KeyList<'a> {
         for i in 0..count {
             let at = KEYS_HEADER + i * KEY_ENTRY;
             let key = PublicKey(key_at(bytes, at).ok_or_else(truncated)?);
-            if !unique.try_insert(key).map_err(|failure| refuse(Why::Allocation(failure.why)))? {
+            if !unique.insert(key) {
                 return Err(Refusal::new(object, Some(About::Signer(key)), Why::Malformed("duplicate builder key")));
             }
             let revoked = match u32_at(bytes, at + 36).ok_or_else(truncated)? {
@@ -647,7 +646,7 @@ impl Anchors<'_> {
     fn set(&mut self, namespace: u64, keys: &[PublicKey]) {
         let slot = self.keys.entry(namespace).or_insert_with(cap::Vec::new);
         let replacement = {  <[_]>::to_vec(keys) };
-        replace_linear(slot, replacement).drop_with(self.alloc);
+        drop(core::mem::replace(slot, replacement));
     }
 }
 
@@ -664,7 +663,7 @@ impl Clone for Anchors<'_> {
 impl Drop for Anchors<'_> {
     fn drop(&mut self) {
         while let Some((_, keys)) = self.keys.pop_first() {
-            keys.drop_with(self.alloc);
+            drop(keys);
         }
     }
 }
@@ -700,7 +699,7 @@ impl<'a> Trusted<'a> {
     /// Records a serial already seen (persisted by the caller between processes).
     pub fn saw(&mut self, namespace: Namespace, serial: u64) -> Result<(), blaze_own::AllocFailure> {
         let seen = match self.seen.entry(namespace.0) {
-            Entry::Vacant(slot) => slot.try_insert(serial).map_err(|failure| failure.why)?,
+            Entry::Vacant(slot) => slot.insert(serial),
             Entry::Occupied(slot) => slot.into_mut(),
         };
         *seen = (*seen).max(serial);
@@ -746,7 +745,7 @@ impl<'a> Trusted<'a> {
         let allocation = |error| Refusal::new(object, None, Why::Allocation(error));
         self.saw(namespace, list.serial).map_err(allocation)?;
         match self.lists.entry(namespace.0) {
-            Entry::Vacant(slot) => Ok(slot.try_insert(list).map_err(|failure| allocation(failure.why))?),
+            Entry::Vacant(slot) => Ok(slot.insert(list)),
             Entry::Occupied(slot) => {
                 let current = slot.into_mut();
                 *current = list;

@@ -11,7 +11,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
 use core::alloc::Allocator;
@@ -41,7 +40,6 @@ pub const DEFAULT_AB_SEED: u64 = 0x517c_c1b7_2722_0a95;
 // ---------------------------------------------------------------------------
 
 /// Raw telemetry files read by [`crate::PipelineHost::load_run_telemetry`].
-#[blaze::linear]
 pub struct RunTelemetry {
     pub profile_txt: Option<CompactString>,
     pub start_txt: Option<CompactString>,
@@ -61,24 +59,15 @@ impl RunTelemetry {
         }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.profile_txt.drop_with(alloc);
-        self.start_txt.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for RunTelemetry {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc); }
+        drop(self.profile_txt);
+        drop(self.start_txt);
     }
 }
 
 /// Layered KPI ledger text read by [`crate::PipelineHost::load_kpi_ledger`]:
 /// committed `tools/orc/kpis.tab` underneath local `orc/kpis.tab`.
-#[blaze::linear]
 pub struct KpiLedger {
     pub repo_tab: Option<CompactString>,
     pub local_tab: Option<CompactString>,
@@ -96,23 +85,14 @@ impl KpiLedger {
         }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.repo_tab.drop_with(alloc);
-        self.local_tab.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for KpiLedger {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc); }
+        drop(self.repo_tab);
+        drop(self.local_tab);
     }
 }
 
 /// Validated request for `runs.ab(.{ a: "main", b: "HEAD", cmd: "...", pairs: 6 })`.
-#[blaze::linear]
 pub struct AbRequest {
     pub rev_a: CompactString,
     pub rev_b: CompactString,
@@ -132,19 +112,11 @@ impl AbRequest {
         }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.rev_a);
         drop(self.rev_b);
         drop(self.cmd);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for AbRequest {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        {  self.free(); }
     }
 }
 
@@ -206,7 +178,6 @@ impl SpanGroup {
     }
 }
 
-#[blaze::linear]
 struct ParsedSpan {
     phase: CompactString,
     wall_ms: f64,
@@ -220,17 +191,9 @@ struct ParsedSpan {
 const _: () = assert!(core::mem::size_of::<ParsedSpan>() == 48);
 
 impl ParsedSpan {
-    #[blaze::consumes]
+    
     fn free(self) {
         drop(self.phase);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for ParsedSpan {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        {  self.free(); }
     }
 }
 
@@ -246,7 +209,7 @@ pub fn parse_run_last_table(
     let cores = f64::from(telemetry.logical_cores.max(1));
     let spans = parse_all_spans(telemetry, false, alloc);
     let mut tbl = build_bottleneck_table_from_spans(&spans, cores, false);
-    spans.drop_with_alloc_elems(alloc);
+    drop(spans);
     tbl.push_plan_step("Scan(runs.last, cols=10)");
     tbl
 }
@@ -260,7 +223,7 @@ pub fn parse_run_spans_table(
     let cores = f64::from(telemetry.logical_cores.max(1));
     let spans = parse_all_spans(telemetry, true, alloc);
     let mut tbl = build_bottleneck_table_from_spans(&spans, cores, true);
-    spans.drop_with_alloc_elems(alloc);
+    drop(spans);
     tbl.push_plan_step("Scan(runs.spans, cols=11)");
     tbl
 }
@@ -1047,7 +1010,7 @@ fn duplicate_phases_keep_cpu_and_leak_from_the_longest_span() {
         assert_eq!(spans[1].phase.as_str(), "emit");
         assert_eq!(spans[1].wall_ms, 20.0);
         assert!(spans[1].cold_fast_leak);
-        spans.drop_with_alloc_elems(alloc);
+        drop(spans);
         telemetry.free(alloc);
     }
     counting.assert_empty();
@@ -1449,9 +1412,9 @@ fn changepoints_weight_only_shared_strata() {
             row.push(CellValue::Text(CompactString::from(key)));
             rows.push(row);
         }
-        let input = LinearGuard::new(TableValue::new(columns, rows), |t| t.drop_with(alloc));
+        let input = TableValue::new(columns, rows);
         let result = match detect_changepoints_table(&input, None, alloc) {
-            Ok(t) => LinearGuard::new(t, |t| t.drop_with(alloc)),
+            Ok(t) => t,
             Err(msg) => {
                 drop(msg);
                 panic!("expected changepoint table");

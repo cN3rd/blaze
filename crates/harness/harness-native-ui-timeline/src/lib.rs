@@ -64,13 +64,6 @@ pub struct CueError {
     pub refused: Refused,
 }
 
-impl<'a> DropWith<Alloc<'a>> for CueError {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.cue.drop_with(alloc);
-        self.member.drop_with(alloc);
-    }
-}
-
 impl Show for CueError {
     fn show<P: Put + ?Sized>(&self, out: &mut P) {
         out.str("cue ").str(self.cue.as_str()).str(": ");
@@ -112,7 +105,7 @@ impl CueErrors<'_> {
         }
 
         let alloc = self.alloc;
-        let mut cue = LinearGuard::new(cap::String::new(), |s: cap::String| s.drop_with(alloc));
+        let mut cue = cap::String::new();
         let mut path = Path { text: &mut *cue, alloc, failure: None };
         entity.path_into(&mut path);
         if let Some(error) = path.failure {
@@ -127,9 +120,9 @@ impl CueErrors<'_> {
                     return;
                 }
             };
-            let item = CueError { cue: LinearGuard::dismiss(cue), member, refused };
+            let item = CueError { cue: cue, member, refused };
             if let Err(rejected) = self.items.try_push(item) {
-                rejected.value.drop_with(alloc);
+                drop(rejected.value);
                 self.failure = Some(rejected.why);
             }
         }
@@ -138,7 +131,7 @@ impl CueErrors<'_> {
 
 impl Drop for CueErrors<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.items, cap::Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(core::mem::replace(&mut self.items, cap::Vec::new()));
     }
 }
 
@@ -170,7 +163,7 @@ impl core::fmt::Display for CueErrors<'_> {
 /// component or member that does not exist or is not a number) and the rule that refused it; nothing is skipped quietly.
 /// What it gathers, and the errors, are made in `alloc`.
 pub fn apply<'a>(world: WorldRef<'_>, time: f32, alloc: Alloc<'a>) -> Result<(), CueErrors<'a>> {
-    let mut found = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<Found>| v.drop_with(alloc));
+    let mut found = cap::Vec::new();
     let mut errors = CueErrors { items: cap::Vec::new(), alloc, failure: None };
     world.new_query::<&Cue>().each_entity(|e, c| {
         if errors.failure.is_some() {

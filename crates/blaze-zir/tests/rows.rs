@@ -19,7 +19,7 @@ fn byte_offset(text: &str, needle: &str) -> Result<u32, String> {
 }
 
 /// The outline, bodies left unparsed.
-fn unparsed(text: &str) -> Outline<'static> {
+fn unparsed(text: &str) -> Outline {
     OutlineScratch::new_in(blaze_own::testing::heap().alloc()).outline(
         text,
         Edition::E2024,
@@ -28,7 +28,7 @@ fn unparsed(text: &str) -> Outline<'static> {
 }
 
 /// The outline with every body parsed with the rest.
-fn parsed(text: &str) -> Outline<'static> {
+fn parsed(text: &str) -> Outline {
     OutlineScratch::new_in(blaze_own::testing::heap().alloc()).outline_with(
         text,
         Edition::E2024,
@@ -38,7 +38,7 @@ fn parsed(text: &str) -> Outline<'static> {
 }
 
 /// The first entry named `name`.
-fn named<'o>(outline: &'o Outline<'_>, text: &str, name: &str) -> &'o Item {
+fn named<'o>(outline: &'o Outline, text: &str, name: &str) -> &'o Item {
     outline
         .items()
         .iter()
@@ -47,7 +47,7 @@ fn named<'o>(outline: &'o Outline<'_>, text: &str, name: &str) -> &'o Item {
 }
 
 /// Every finding by where it is, whose it is and what it says, in order.
-fn said(outline: &Outline<'_>) -> Vec<(Range, ErrorOrigin, String)> {
+fn said(outline: &Outline) -> Vec<(Range, ErrorOrigin, String)> {
     outline
         .errors()
         .iter()
@@ -56,7 +56,7 @@ fn said(outline: &Outline<'_>) -> Vec<(Range, ErrorOrigin, String)> {
 }
 
 /// Every row with its keys and digests, every attribute and the flags are equal.
-fn assert_rows_equal(a: &Outline<'_>, b: &Outline<'_>) {
+fn assert_rows_equal(a: &Outline, b: &Outline) {
     assert_eq!(a.items(), b.items(), "the entries");
     assert_eq!(a.file_attrs(), b.file_attrs(), "the file's attributes");
     for (ours, theirs) in a.items().iter().zip(b.items()) {
@@ -146,7 +146,7 @@ fn braces_the_grammar_reads_as_no_fn_body_are_read_whole() -> Result<(), String>
 }
 
 /// The parser's findings of an outline, in order: the lexer's are the text path's alone.
-fn parser_said(outline: &Outline<'_>) -> Vec<(Range, String)> {
+fn parser_said(outline: &Outline) -> Vec<(Range, String)> {
     said(outline)
         .into_iter()
         .filter(|(_, origin, _)| *origin == ErrorOrigin::Parser)
@@ -156,7 +156,7 @@ fn parser_said(outline: &Outline<'_>) -> Vec<(Range, String)> {
 
 /// `text` written again from its tokens (tests/render), then outlined from the tokens handed
 /// over and from the text written: the two outlines and the text they are of.
-fn both_ways(text: &str) -> Result<(Outline<'static>, Outline<'static>, String), String> {
+fn both_ways(text: &str) -> Result<(Outline, Outline, String), String> {
     let (mut again, mut written) = (String::new(), Vec::new());
     let mut columns = { let alloc = blaze_own::testing::heap().alloc(); TokenColumns::new(alloc) };
     render::rerender(text, Edition::E2024, &mut again, &mut columns, &mut written)

@@ -332,11 +332,11 @@ use blaze_comptime::{ComptimeType, TypeExprKind as Kind};
         host: &impl ConstEvalHost, arena: &ComptimeTypeArena, root: Root<'_>,
         alloc: Alloc<'_>,
     ) -> Result<Option<[u8; 32]>, Error> {
-        let mut seen = LinearGuard::new(BTreeSet::new(), move |s: BTreeSet<TypeKey>| s.drop_with(alloc));
-        let mut types = LinearGuard::new(BTreeSet::new(), move |s: BTreeSet<ComptimeType>| s.drop_with(alloc));
+        let mut seen = BTreeSet::new();
+        let mut types = BTreeSet::new();
         let hash = match &root {
             Root::Body(function, ..) => {
-                let _first = seen.try_insert(*function).map_err(|_| Error::Alloc)?;
+                let _first = seen.insert(*function);
                 let mut hash = Hasher::new("blaze-air transitive comptime type body and schemas 2");
                 hash.update(&function.0);
                 hash
@@ -409,7 +409,7 @@ use blaze_comptime::{ComptimeType, TypeExprKind as Kind};
             self.charge(1)?;
             let arena = self.arena;
             let key = arena.key_of(ty).ok_or(Stop::Incomplete)?;
-            let first = self.types.try_insert(ty).map_err(|_| Stop::Alloc)?;
+            let first = self.types.insert(ty);
             self.hash.update(&key.0).update(&[u8::from(first)]);
             if !first {
                 return Ok(());
@@ -572,7 +572,7 @@ use blaze_comptime::{ComptimeType, TypeExprKind as Kind};
                     for &arg in args {
                         self.expr(arg, next, alloc)?;
                     }
-                    let first = self.seen.try_insert(function).map_err(|_| Stop::Alloc)?;
+                    let first = self.seen.insert(function);
                     self.hash.update(&[u8::from(first)]);
                     if first {
                         let host = self.host;
@@ -694,7 +694,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                     invocation: key, ty, result_key, result_schema_digest, synth_deps, body_digest,
                     fuel_cost: initial_fuel - self.limits.fuel, depth_cost,
                 };
-                let _previous = self.completed.try_insert(key, entry).map_err(|_| Error::Alloc)?;
+                let _previous = self.completed.insert(key, entry);
             }
         }
         Ok((value, body.arg_index()))
@@ -751,7 +751,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                 Ok(Value::Int(result.ok_or(Error::IntOverflow)?))
             }
             Expr::Call { function, args: inputs } => {
-                let mut values = LinearGuard::new(Vec::new(), move |v: Vec<Value<'h>>| v.drop_with(alloc));
+                let mut values = Vec::new();
                 for &input in inputs {
                     let value = self.expr(instance, args, input, next, alloc)?;
                     values.push(value);
@@ -765,7 +765,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                         count: fields.len(), max: MAX_SYNTHESIZED_FIELDS,
                     }.into());
                 }
-                let mut rows = LinearGuard::new(Vec::new(), move |v: Vec<FieldDesc<'h>>| v.drop_with(alloc));
+                let mut rows = Vec::new();
                 for &(name, field, vis) in fields {
                     let ty = self.expr(instance, args, field, next, alloc)?.ty(field.arg_index())?;
                     rows.push(FieldDesc::new(name, ty, vis));
@@ -781,7 +781,7 @@ impl<'h, H: ConstEvalHost> Eval<'_, 'h, H> {
                     return Err(TypeSynthesisError::TooManyVariants { count: variants.len(), max }.into());
                 }
                 self.spend(variants.len())?;
-                let mut rows = LinearGuard::new(Vec::new(), move |v: Vec<EnumVariantDesc<'h>>| v.drop_with(alloc));
+                let mut rows = Vec::new();
                 let mut implicit = 0i128;
                 for &(name, explicit, payload) in variants {
                     // EnumVariantDesc currently represents unit variants only.
@@ -874,10 +874,8 @@ fn evaluate<R>(
     finish: impl for<'v> FnOnce(Value<'v>, Option<usize>) -> Result<R, Error>,
     alloc: Alloc<'_>,
 ) -> Result<R, Error> {
-    let mut active = LinearGuard::new(Vec::new(), move |v: Vec<ComptimeTypeKey>| v.drop_with(alloc));
-    let mut completed = LinearGuard::new(BTreeMap::new(), move |m: BTreeMap<ComptimeTypeKey, CachedComptimeType>| {
-        m.drop_with(alloc);
-    });
+    let mut active = Vec::new();
+    let mut completed = BTreeMap::new();
     let limits = ComptimeEvalLimits { max_depth: limits.max_depth.min(MAX_CYCLE_DEPTH), ..limits };
     let mut eval = Eval {
         host: &*host, arena, active: &mut active, completed: &mut completed, limits, peak_depth: 0,
@@ -945,7 +943,7 @@ mod tests {
     fn pair_and_nested_call_publish_reusable_records() -> Result<(), Error> {
         let alloc = heap().alloc();
         {
-            let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut arena = ComptimeTypeArena::new();
             let byte = arena.prim(PrimType::U8, alloc)?;
             let word = arena.prim(PrimType::U32, alloc)?;
             let args = [Value::Type(byte), Value::Type(word)];
@@ -1025,7 +1023,7 @@ mod tests {
     fn late_reflection_invalidates_archived_arguments_and_constants() -> Result<(), Error> {
         let alloc = heap().alloc();
         {
-            let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut arena = ComptimeTypeArena::new();
             let inner_key = TypeKey::of_named("app::Inner");
             let outer_key = TypeKey::of_named("app::Outer");
             let inner = arena.named(inner_key, "Inner", alloc)?;
@@ -1073,7 +1071,7 @@ mod tests {
     fn edits_invalidate_both_callee_and_parent_records() -> Result<(), Error> {
         let alloc = heap().alloc();
         {
-            let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut arena = ComptimeTypeArena::new();
             let byte = arena.prim(PrimType::U8, alloc)?;
             let word = arena.prim(PrimType::U32, alloc)?;
             let args = [Value::Type(byte), Value::Type(word)];
@@ -1103,7 +1101,7 @@ mod tests {
     fn recursive_digest_terminates_and_missing_lazy_callee_disables_reuse() -> Result<(), Error> {
         let alloc = heap().alloc();
         {
-            let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut arena = ComptimeTypeArena::new();
             let byte = arena.prim(PrimType::U8, alloc)?;
             let args = [Value::Type(byte)];
             let call = Expr::Call { function: B, args: &[Expr::Arg(0)] };
@@ -1129,8 +1127,8 @@ mod tests {
     fn cache_rejects_same_result_key_with_conflicting_field_docs() -> Result<(), Error> {
         let alloc = heap().alloc();
         {
-            let mut first = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
-            let mut second = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut first = ComptimeTypeArena::new();
+            let mut second = ComptimeTypeArena::new();
             let args = [Value::Type(first.prim(PrimType::U8, alloc)?)];
             let fields = [("value", Expr::Arg(0), FieldVis::Pub)];
             let bodies = [(A, Expr::BuildStruct { repr: StructRepr::C, fields: &fields })];
@@ -1158,8 +1156,8 @@ mod tests {
     fn unrelated_growth_preserves_hits_but_conflicting_intermediate_structs_miss() -> Result<(), Error> {
         let alloc = heap().alloc();
         {
-            let mut first = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
-            let mut second = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut first = ComptimeTypeArena::new();
+            let mut second = ComptimeTypeArena::new();
             let byte = first.prim(PrimType::U8, alloc)?;
             let args = [Value::Type(byte)];
             let fields = [("value", Expr::Arg(0), FieldVis::Pub)];
@@ -1200,7 +1198,7 @@ mod tests {
     fn synthesis_overflow_skips_publication_even_when_types_already_exist() -> Result<(), Error> {
         let alloc = heap().alloc();
         {
-            let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut arena = ComptimeTypeArena::new();
             let names = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"];
             assert_eq!(names.len(), MAX_CACHED_SYNTH_DEPS);
             let payload: &[Expr<'_>] = &[];
@@ -1224,7 +1222,7 @@ mod tests {
     fn cache_record_cannot_be_relabelled_for_other_arguments() -> Result<(), Error> {
         let alloc = heap().alloc();
         {
-            let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut arena = ComptimeTypeArena::new();
             let byte = arena.prim(PrimType::U8, alloc)?;
             let word = arena.prim(PrimType::U32, alloc)?;
             let bodies = [(A, Expr::Arg(0))];
@@ -1243,8 +1241,8 @@ mod tests {
     fn type_constants_resolve_by_key_in_the_active_arena() -> Result<(), Error> {
         let alloc = heap().alloc();
         {
-            let mut first = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
-            let mut second = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut first = ComptimeTypeArena::new();
+            let mut second = ComptimeTypeArena::new();
             let byte = first.prim(PrimType::U8, alloc)?;
             let word = second.prim(PrimType::U32, alloc)?;
             assert_eq!(byte, word);
@@ -1276,7 +1274,7 @@ mod tests {
     fn type_only_rejects_strings_before_checking_caller_storage() {
         let alloc = heap().alloc();
         {
-            let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut arena = ComptimeTypeArena::new();
             let bodies = [(A, Expr::Const(Value::Str("literal"))), (B, Expr::Arg(1))];
             let mut host = Host { bodies: &bodies, ..Host::default() };
             let args = [Value::Bool(true), Value::Str("literal")];
@@ -1298,8 +1296,8 @@ mod tests {
     fn mismatched_arena_slot_is_recomputed() -> Result<(), Error> {
         let alloc = heap().alloc();
         {
-            let mut first = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
-            let mut second = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut first = ComptimeTypeArena::new();
+            let mut second = ComptimeTypeArena::new();
             let byte = first.prim(PrimType::U8, alloc)?;
             let word = second.prim(PrimType::U32, alloc)?;
             let other_byte = second.prim(PrimType::U8, alloc)?;
@@ -1308,7 +1306,7 @@ mod tests {
             assert_ne!(other_byte, word);
             let bodies = [(A, Expr::Arg(0))];
             let mut host = Host { bodies: &bodies, ..Host::default() };
-            for (arena, expected) in [(&mut *first, byte), (&mut *second, other_byte)] {
+            for (arena, expected) in [(&mut first, byte), (&mut second, other_byte)] {
                 let args = [Value::Type(expected)];
                 assert_eq!(eval_comptime_type_fn(&mut host, arena, A, &args, DEFAULT, alloc)?, Value::Type(expected));
             }
@@ -1322,7 +1320,7 @@ mod tests {
     fn mismatches_identify_only_direct_arguments() {
         let alloc = heap().alloc();
         {
-            let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut arena = ComptimeTypeArena::new();
             let args = [Value::Int(0), Value::Bool(false), Value::Int(2)];
             let one = Expr::Const(Value::Int(1));
             let flag = Expr::Const(Value::Bool(true));
@@ -1351,7 +1349,7 @@ mod tests {
     fn enum_payload_and_out_of_range_tags_have_distinct_errors() {
         let alloc = heap().alloc();
         {
-            let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut arena = ComptimeTypeArena::new();
             let invalid = |value| Error::InvalidDiscriminant { arg_index: None, value };
             for (body, expected) in [
                 (Expr::BuildEnum { repr: EnumRepr::U8, variants: &[("A", Some(-1), &[])] }, invalid(-1)),
@@ -1375,7 +1373,7 @@ mod tests {
     fn enum_implicit_discriminant_follows_explicit_tag() -> Result<(), Error> {
         let alloc = heap().alloc();
         {
-            let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut arena = ComptimeTypeArena::new();
             let body = Expr::BuildEnum {
                 repr: EnumRepr::U8,
                 variants: &[("Start", Some(7), &[]), ("Stop", None, &[])],
@@ -1394,7 +1392,7 @@ mod tests {
     fn conditional_is_lazy_and_arithmetic_is_checked() {
         let alloc = heap().alloc();
         {
-            let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut arena = ComptimeTypeArena::new();
             let one = Expr::Const(Value::Int(1));
             let add = Expr::Add(&Expr::Arg(0), &one);
             let cond = Expr::Eq(&add, &Expr::Const(Value::Int(42)));
@@ -1416,7 +1414,7 @@ mod tests {
     fn direct_and_mutual_cycles_report_the_repeated_invocation() -> Result<(), Error> {
         let alloc = heap().alloc();
         {
-            let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut arena = ComptimeTypeArena::new();
             let args = [Value::Type(arena.prim(PrimType::U32, alloc)?)];
             let key = comptime_invocation_key(A, &arena, &args);
             for target in [A, B] {
@@ -1440,7 +1438,7 @@ mod tests {
     fn independent_fuel_and_depth_limits() {
         let alloc = heap().alloc();
         {
-            let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut arena = ComptimeTypeArena::new();
             let bodies = [(A, Expr::Call { function: B, args: &[] }), (B, Expr::Const(Value::Bool(true)))];
             let mut host = Host { bodies: &bodies, ..Host::default() };
             for (fuel, max_depth, expected) in [
@@ -1458,8 +1456,8 @@ mod tests {
     fn canonical_digest_uses_type_keys_and_utf8_byte_lengths() -> Result<(), Error> {
         let alloc = heap().alloc();
         {
-            let mut arena = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
-            let mut other = LinearGuard::new(ComptimeTypeArena::new(), |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut arena = ComptimeTypeArena::new();
+            let mut other = ComptimeTypeArena::new();
             let byte = arena.prim(PrimType::U8, alloc)?;
             let _word = other.prim(PrimType::U32, alloc)?;
             let second = other.prim(PrimType::U8, alloc)?;

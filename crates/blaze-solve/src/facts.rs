@@ -343,7 +343,7 @@ fn optional_columns_must_cover_every_padded_row() {
         let goal = [1u8; WIDTH];
         filter(&goal, columns, &mut out);
         filter_scalar(&goal, columns, &mut out);
-        assert_eq!(filter_n::<32, _>(&goal, columns, |i| out.try_push(i).map_err(|e| e.why)), Ok(()));
+        assert_eq!(filter_n::<32, _>(&goal, columns, |i| { out.push(i); Ok::<(), blaze_own::AllocFailure>(()) }), Ok(()));
         assert_eq!(out.as_slice(), &[0, 1, 0, 1, 0, 1]);
     }
 }
@@ -370,7 +370,7 @@ impl AdtFlags {
     /// `#[blaze::immovable]`: address-stable immovable ADT (never `Copy`, never moved after init).
     pub const IMMOVABLE: u32 = 1 << 11;
     /// Blaze edition: all-`pub` struct eligible for automatic structural `Debug`, `PartialEq`,
-    /// `Eq`, and `Hash` (including `#[blaze::linear]`, `#[blaze::immovable]`, and `Drop` structs).
+    /// `Eq`, and `Hash` (including ``, `#[blaze::immovable]`, and `Drop` structs).
     pub const AUTO_STRUCTURAL_PUB: u32 = 1 << 12;
     /// `#[blaze::no_auto(Debug)]` / `#[no_auto(Debug)]`.
     pub const NO_AUTO_DEBUG: u32 = 1 << 13;
@@ -575,7 +575,7 @@ pub trait Log {
 
 impl Log for blaze_own::Vec<Read, blaze_own::Alloc<'_>> {
     fn note(&mut self, r: Read) -> Result<(), crate::error::SolveError> {
-        self.try_push(r).map_err(|e| crate::error::SolveError::Allocation(e.why))
+        Ok(self.push(r))
     }
 }
 

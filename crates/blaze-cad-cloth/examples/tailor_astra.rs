@@ -1510,7 +1510,7 @@ fn main() -> Result<(), String> {
     }
 
     // Combine A-pose unified body+head (hiding occluded lower crotch tris just like ASTRA's importer)!
-    let mut preview_body_tris = LinearGuard::new(cap::Vec::<[u32; 3]>::new(), move |tris| tris.drop_with(alloc));
+    let mut preview_body_tris = cap::Vec::<[u32; 3]>::new();
     let body_tri_count = body_glb.get().triangles.len();
     for (ti, &t) in full_body_tris.iter().enumerate() {
         if ti < body_tri_count {

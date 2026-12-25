@@ -304,7 +304,7 @@ impl<'s> LastAnswer for &'s ScaleLast {
                 out.extend((0..self.shape.rows).filter(|r| self.row_sorted(*r).binary_search(&cell).is_ok()));
             }
         }
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     fn file_tasks(&self, _file: u32, _alloc: Alloc<'_>) -> Result<cap::Vec<u32>, LastError> {

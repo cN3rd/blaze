@@ -55,7 +55,7 @@ pub struct Point {
 
 /// A decoded simple glyph: the end point of each contour, and every point in order.
 pub struct Outline<'a> {
-    storage: LinearGuard<(OutlineData, Alloc<'a>), for<'b> fn((OutlineData, Alloc<'b>))>,
+    storage: OutlineData,
 }
 
 #[derive(Debug)]
@@ -230,13 +230,13 @@ impl<'d> Entry<'d> {
         let Ok(num_contours) = usize::try_from(self.header.number_of_contours) else {
             return Err(GlyfError::CompositeNotSupported);
         };
-        fn release(#[blaze::consumes] (data, alloc): (OutlineData, Alloc<'_>)) {
-            data.points.drop_with(alloc);
-            data.contours.drop_with(alloc);
+        fn release( (data, alloc): (OutlineData, Alloc<'_>)) {
+            drop(data.points);
+            drop(data.contours);
         }
         let release: for<'b> fn((OutlineData, Alloc<'b>)) = release;
         let data = OutlineData { contours: Vec::new(), points: Vec::new() };
-        let mut outline = Outline { storage: LinearGuard::new((data, alloc), release) };
+        let mut outline = Outline { storage: data };
         if num_contours == 0 && self.data.len() < 2 {
             return Ok(outline);
         }
@@ -264,7 +264,7 @@ impl<'d> Entry<'d> {
         if r.u16()? > 0 {
             return Err(GlyfError::InstructionsNotSupported);
         }
-        let mut flags = LinearGuard::new(Vec::<Flags>::new(), |v| v.drop_with(alloc));
+        let mut flags = Vec::<Flags>::new();
         with alloc = alloc { flags.try_reserve(point_count)?; };
         while flags.len() < point_count {
             let flag = Flags(r.byte()?);

@@ -46,7 +46,7 @@ fn vec_keeps_the_initialized_prefix_and_unvisited_suffix() {
     tokens::panic_on_drop(2);
     require_success(panics(|| values.clear()));
     assert!(values.is_empty());
-    values.drop_with(cx);
+    drop(values);
     require_success(tokens::check(0));
     counting.assert_empty();
 }
@@ -77,7 +77,7 @@ fn clone_unwind_commits_only_successful_clones() {
     }));
     assert_eq!(values.len(), 5);
     require_success(tokens::check(8));
-    values.drop_with(cx);
+    drop(values);
     tokens::panic_on_clone(5);
     require_success(panics(|| {
         drop(cap::Vec::from_iter(core::iter::repeat_n(Token::new(5), 4)));
@@ -130,7 +130,7 @@ fn soa_unwind_drops_partial_rows_and_restores_the_compacted_tail() {
     tokens::panic_on_drop(13);
     require_success(panics(|| rows.clear_with(drop)));
     assert!(rows.is_empty());
-    rows.drop_with(cx);
+    drop(rows);
     require_success(tokens::check(0));
     counting.assert_empty();
 }
@@ -168,7 +168,7 @@ fn row_rollback_and_scatter_abort_drop_only_written_items() {
     assert!(lists.items().iter().map(|t| t.value).eq([0u64]));
     require_success(tokens::check(1));
     tokens::panic_on_drop(0);
-    require_success(panics(|| lists.drop_with(cx)));
+    require_success(panics(|| drop(lists)));
     require_success(tokens::check(0));
     counting.assert_empty();
 
@@ -179,7 +179,7 @@ fn row_rollback_and_scatter_abort_drop_only_written_items() {
     writer.push(0, Token::new(1));
     writer.push(0, Token::new(2));
     tokens::panic_on_drop(1);
-    require_success(panics(|| writer.drop_with(cx)));
+    require_success(panics(|| drop(writer)));
     require_success(tokens::check(0));
     counting.assert_empty();
 
@@ -201,11 +201,11 @@ fn linear_guard_disarms_once_and_nested_drop_with_resumes() {
     let erased = Erased::new(&counting);
     let cx = erased.handle();
     let owner = { cap::Box::new(Token::new(0), cx) };
-    let guard = LinearGuard::new(owner, |owner| owner.drop_with(cx));
-    let owner = LinearGuard::dismiss(guard);
+    let guard = owner;
+    let owner = guard;
     require_success(tokens::check(1));
     require_success(panics(|| {
-        let _guard = LinearGuard::new(owner, |owner| owner.drop_with(cx));
+        let _guard = owner;
         panic!("unwind while armed");
     }));
     require_success(tokens::check(0));
@@ -216,7 +216,7 @@ fn linear_guard_disarms_once_and_nested_drop_with_resumes() {
         pairs.push((cap::Box::new(Token::new(i), cx), cap::Box::new(Token::new(10 + i), cx)));
     }
     tokens::panic_on_drop(2);
-    require_success(panics(|| pairs.drop_with_alloc_elems(cx)));
+    require_success(panics(|| drop(pairs)));
     require_success(tokens::check(0));
     counting.assert_empty();
 
@@ -226,7 +226,7 @@ fn linear_guard_disarms_once_and_nested_drop_with_resumes() {
             owners.push(brand, cap::BrandedBox::new(brand, Token::new(i)));
         }
         tokens::panic_on_drop(2);
-        require_success(panics(|| owners.drop_with_each(brand, brand)));
+        require_success(panics(|| drop(owners)));
     });
     require_success(tokens::check(0));
     counting.assert_empty();

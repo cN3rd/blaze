@@ -371,7 +371,7 @@ impl<'a> EntityView<'a> {
                 out
             })
         };
-        let path = blaze_own::LinearGuard::new(path, |s| blaze_own::DropWith::drop_with(s, alloc));
+        let path = path;
         drop(core);
         out.put_str(path.as_str());
     }

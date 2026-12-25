@@ -3,7 +3,7 @@
 //! Pure `#![no_std]`, zero dependencies, zero global heap, `#![forbid(unsafe_code)]`:
 //!
 //! - [`Brand<'id>`] + [`with_brand`]: zero-sized invariant lifetime brand tying leases to one ring.
-//! - [`LeasedBuf<'io>`]: compact (`<= 12` bytes), `#[blaze::handle]`, `#[blaze::linear]`, NO `Drop`,
+//! - [`LeasedBuf<'io>`]: compact (`<= 12` bytes), `#[blaze::handle]`, ``, NO `Drop`,
 //!   branded by invariant [`Brand<'io>`] to prevent returns across fresh brand scopes.
 //! - [`ReturnBuf<'io>`]: linear [`Request`] returning a [`LeasedBuf`] to the ring.
 //! - [`BufferRing<'io, WORDS>`]: fixed-capacity inline bitset ring (`WORDS * 64` max slots,
@@ -51,10 +51,9 @@ pub struct RingBufId(pub u16);
 
 /// Zero-copy Rx buffer lease acquired from a [`BufferRing`].
 ///
-/// Compact (`12` bytes), `#[blaze::handle]`, `#[blaze::linear]`, with NO `Drop`: must be returned
+/// Compact (`12` bytes), `#[blaze::handle]`, ``, with NO `Drop`: must be returned
 /// to its originating ring via [`ReturnBuf`].
 #[blaze::handle]
-#[blaze::linear]
 #[derive(Debug, PartialEq, Eq)]
 pub struct LeasedBuf<'io> {
     ring_id: u32,
@@ -92,14 +91,14 @@ impl<'io> LeasedBuf<'io> {
     }
 
     /// Wraps this lease in a linear [`ReturnBuf`] request to hand it back to its ring.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_return(self) -> ReturnBuf<'io> {
         ReturnBuf { lease: self }
     }
 
     /// Discharge a completed return or a terminal rejection.
-    #[blaze::consumes]
+    
     #[inline]
     fn finish_return(self) {}
 
@@ -117,7 +116,6 @@ impl<'io> LeasedBuf<'io> {
 }
 
 /// Linear [`Request`] that returns a [`LeasedBuf`] back to its kernel provided-buffer ring.
-#[blaze::linear]
 #[derive(Debug, PartialEq, Eq)]
 pub struct ReturnBuf<'io> {
     pub lease: LeasedBuf<'io>,
@@ -129,7 +127,7 @@ impl<'io> ReturnBuf<'io> {
         Self { lease }
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_lease(self) -> LeasedBuf<'io> {
         self.lease
@@ -337,7 +335,7 @@ impl<'io, const WORDS: usize> BufferRing<'io, WORDS> {
 
     /// Return to a known owner. Errors consume the request too. Use
     /// [`Self::try_release`] when dispatching between rings sharing a brand.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn release(&mut self, req: ReturnBuf<'io>) -> Result<(), LeaseError> {
         self.release_with(req, NoPlant)
@@ -345,7 +343,7 @@ impl<'io, const WORDS: usize> BufferRing<'io, WORDS> {
 
     /// Preserve a rejected return so the caller can still drain its owner.
     /// Neither the slot nor the outstanding count changes on error.
-    #[blaze::consumes]
+    
     pub fn try_release(&mut self, req: ReturnBuf<'io>) -> Result<(), (ReturnBuf<'io>, LeaseError)> {
         if let Err(error) = self.release_slot(&req.lease, NoPlant) {
             return Err((req, error));
@@ -355,7 +353,7 @@ impl<'io, const WORDS: usize> BufferRing<'io, WORDS> {
     }
 
     /// Returns a leased Rx buffer through the [`Planted`] seam for planted-bug controls.
-    #[blaze::consumes]
+    
     pub fn release_with<P: Planted<LeasePlant>>(
         &mut self,
         req: ReturnBuf<'io>,
@@ -414,7 +412,7 @@ impl<'io, const WORDS: usize> BufferRing<'io, WORDS> {
 impl<'io, const WORDS: usize> Handler<ReturnBuf<'io>> for BufferRing<'io, WORDS> {
     type Error = LeaseError;
 
-    fn discard(&mut self, #[blaze::consumes] request: ReturnBuf<'io>) -> Result<(), Self::Error> {
+    fn discard(&mut self,  request: ReturnBuf<'io>) -> Result<(), Self::Error> {
         // Unlike perform, discard has no answer channel for a rejected return.
         self.release(request)
     }

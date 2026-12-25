@@ -15,10 +15,10 @@ use super::plant::{self, Plant};
 use super::strs::{StrPolicy, StrScheme, encode_strs};
 use super::{IdView, IntView, StrView, encode_ids};
 
-pub(super) type Bytes = LinearGuard<cap::Vec<u8>, fn(cap::Vec<u8>)>;
+pub(super) type Bytes = cap::Vec<u8>;
 
 pub(super) fn buffer() -> Bytes {
-    LinearGuard::new(cap::Vec::new(), |v| v.drop_with(global()))
+    cap::Vec::new()
 }
 
 pub(super) fn global() -> Alloc<'static> {
@@ -99,7 +99,7 @@ fn policies() -> Vec<IntPolicy> {
 
 fn encode(values: &[u64], policy: IntPolicy) -> Result<Bytes, Broke> {
     let mut out = buffer();
-    ({ let alloc = global(); encode_ints(values, policy, &mut *out, alloc) })
+    ({ let alloc = global(); encode_ints(values, policy, &mut out, alloc) })
         .map_err(|e| oracle(format!("encode under {policy:?} was refused: {e}")))?;
     Ok(out)
 }

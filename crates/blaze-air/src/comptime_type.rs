@@ -229,7 +229,6 @@ impl ComptimeTypeDef<'_> {
 }
 
 /// All growth and teardown must use the same allocation grant.
-#[blaze::linear]
 pub struct ComptimeTypeTable {
     index: BTreeMap<ComptimeTypeKey, SynthTypeId>,
     digests: Vec<ContentId>,
@@ -272,18 +271,8 @@ impl ComptimeTypeTable {
         };
         let id = SynthTypeId(row);
         self.digests.push(incoming);
-        if let Err(e) = self.index.try_insert(key, id) {
-            self.digests.truncate(count);
-            return Err(e.why.into());
-        }
+        self.index.insert(key, id);
         Ok((id, false))
-    }
-}
-
-impl DropWith<Alloc<'_>> for ComptimeTypeTable {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        (self.index, self.digests).drop_with(alloc);
     }
 }
 
@@ -382,9 +371,7 @@ mod tests {
     fn table_keys_include_both_nominal_inputs_and_reject_redefinition() {
         let alloc = heap().alloc();
         {
-            let mut table = LinearGuard::new(ComptimeTypeTable::new(), |t: ComptimeTypeTable| {
-                t.drop_with(alloc);
-            });
+            let mut table = ComptimeTypeTable::new();
             let rows = [X, Y];
             let def = structure(&rows);
             let other_args = ComptimeTypeKey { comptime_args_digest: [4; 32], ..KEY };

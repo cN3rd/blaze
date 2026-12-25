@@ -55,13 +55,13 @@ struct World {
 
 impl Drop for Conn {
     fn drop(&mut self) {
-        replace_linear(&mut self.inbox, cap::VecDeque::new()).drop_with(heap().alloc());
+        drop(core::mem::replace(&mut self.inbox, cap::VecDeque::new()));
     }
 }
 
 impl Drop for World {
     fn drop(&mut self) {
-        replace_linear(&mut self.ui, cap::VecDeque::new()).drop_with(heap().alloc());
+        drop(core::mem::replace(&mut self.ui, cap::VecDeque::new()));
     }
 }
 

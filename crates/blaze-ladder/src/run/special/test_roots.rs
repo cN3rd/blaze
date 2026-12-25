@@ -91,7 +91,7 @@ pub fn test_roots<'n, 'a, S: NamesSource<'n>>(
     frame: &'n blaze_mem::Frame,
     tables: Alloc<'static>,
     alloc: Alloc<'a>,
-) -> Result<Roots<'a>, RootsError> {
+) -> Result<Roots, RootsError> {
     // On the refusal path only: the test's path as the one printer shows it.
     let shown = || -> Box<str> { ItemShown::of_lib(names, test).to_string().into_boxed_str() };
     let refused = |refusal: TestRefusal| RootsError::Test(refusal);

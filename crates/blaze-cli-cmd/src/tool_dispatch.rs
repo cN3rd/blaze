@@ -62,7 +62,7 @@ impl<'a> ToolSearch<'a> {
         self.exe.to_str().ok_or_else(|| ToolDispatchError::Text { what: "blaze executable path is not UTF-8 during sibling lookup" })
     }
 
-    fn known<'b>(&self, tool: SiblingTool, alloc: Alloc<'b>) -> Result<Result<Command, MissingTool<'b>>, ToolDispatchError> {
+    fn known(&self, tool: SiblingTool, alloc: Alloc<'_>) -> Result<Result<Command, MissingTool>, ToolDispatchError> {
         Ok(resolve_tool_with(
             tool,
             Some(self.exe_path()?),
@@ -140,7 +140,7 @@ pub fn dispatch_external(
 pub fn emit_missing_tool(
     cx: &Cx,
     err: &Out,
-    missing: &MissingTool<'_>,
+    missing: &MissingTool,
     alloc: Alloc<'_>,
 ) -> Result<(), ToolDispatchError> {
     err.line(cx, format_args!("error: {missing}"))?;
@@ -320,7 +320,7 @@ mod tests {
     use blaze_tool_rt::guarded;
 
     #[test]
-    fn resolves_sibling_binary_path_and_prefers_current_exe_dir() -> Result<(), MissingTool<'static>> {
+    fn resolves_sibling_binary_path_and_prefers_current_exe_dir() -> Result<(), MissingTool> {
         let alloc = blaze_own::testing::heap().alloc();
         let resolved = resolve_tool_with(
             SiblingTool::Prove,

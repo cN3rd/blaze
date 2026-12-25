@@ -1329,18 +1329,9 @@ pub struct Output<'o> {
 }
 
 /// The output root's files, in byte order of their paths.
-#[blaze::linear]
 pub struct Outputs {
     text: Vec<u8>,
     rows: Vec<(usize, usize, Digest, u64)>,
-}
-
-impl DropWith<Alloc<'_>> for Outputs {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.text.drop_with(alloc);
-        self.rows.drop_with(alloc);
-    }
 }
 
 impl Outputs {
@@ -1403,7 +1394,6 @@ impl Outputs {
 }
 
 /// What came back of a run that ended.
-#[blaze::linear]
 pub struct HermeticRun<'a> {
     pub exit: Exit,
     /// The output root's files (empty when the child was ended by a signal: what it left is
@@ -1412,15 +1402,6 @@ pub struct HermeticRun<'a> {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     pub reads: Reads<'a>,
-}
-
-impl DropWith<Alloc<'_>> for HermeticRun<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.outputs.drop_with(alloc);
-        self.stdout.drop_with(alloc);
-        self.stderr.drop_with(alloc);
-    }
 }
 
 /// The rule a refusal is by.
@@ -1684,7 +1665,7 @@ pub fn drive<'a, Pt: Port, P: blaze_own::planted::Planted<HermeticPlant>>(
         match machine.next_effect() {
             Some(Effect::Start) => {
                 {
-                    let mut env = LinearGuard::new(Vec::new(), move |v: Vec<(&str, &str)>| v.drop_with(alloc));
+                    let mut env = Vec::new();
                     for pair in machine.env() {
                         env.push(pair);
                     }
@@ -1803,7 +1784,7 @@ pub fn run_through<'a, Pt: Port, P: blaze_own::planted::Planted<HermeticPlant>>(
 ) -> Result<HermeticRun<'a>, HermeticError<'a>> {
     let name = spec.program().name();
     let plan = Plan::new(PlanOpts { spec, system, files, alloc }, plant).map_err(|fault| HermeticError::new(name, fault))?;
-    let plan = LinearGuard::new(plan, move |p| p.drop_with(alloc));
+    let plan = plan;
     let mut machine = HermeticMachine::new(MachineOpts { spec, alloc, plant });
     let driven = drive(&mut machine, port, &plan, files, alloc);
     if let Err(fault) = driven {
@@ -1823,7 +1804,7 @@ pub fn confinement<'a, 's>(spec: &'s HermeticSpec<'s>, files: &'s dyn RootFiles,
     #[cfg(target_os = "macos")]
     {
         let plan = Plan::new(PlanOpts { spec, system: &seatbelt::SYSTEM, files, alloc }, blaze_own::planted::NoPlant)?;
-        let plan = LinearGuard::new(plan, move |p| p.drop_with(alloc));
+        let plan = plan;
         let text = seatbelt::profile(&plan, alloc)?;
         // The NUL that ends the C string (always the last byte); the text is what is before it.
         ({ blaze_own::cap::try_to_vec(&text[..text.len() - 1]) }).map_err(|_| Fault::OutOfMemory)
@@ -1831,8 +1812,8 @@ pub fn confinement<'a, 's>(spec: &'s HermeticSpec<'s>, files: &'s dyn RootFiles,
     #[cfg(target_os = "linux")]
     {
         let plan = Plan::new(PlanOpts { spec, system: &landlock::SYSTEM, files, alloc }, blaze_own::planted::NoPlant)?;
-        let plan = LinearGuard::new(plan, move |p| p.drop_with(alloc));
-        let mut text = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
+        let plan = plan;
+        let mut text = Vec::new();
         let mut put = |bytes: &[u8]| {
             ({ text.try_extend_from_slice(bytes) }).map_err(|_| Fault::OutOfMemory)
         };
@@ -1859,7 +1840,7 @@ pub fn confinement<'a, 's>(spec: &'s HermeticSpec<'s>, files: &'s dyn RootFiles,
         put(b" bytes each process; RLIMIT_CORE 0\n")?;
         let processes: &[u8] = if spec.starts_programs() { b"processes: may start the helpers\n" } else { b"processes: none (fork and clone refused)\n" };
         put(processes)?;
-        Ok(LinearGuard::dismiss(text))
+        Ok(text)
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {

@@ -176,8 +176,8 @@ fn token_redaction_and_store_key_invariance() {
         let output = ScriptedProcess::ok(SECRET_TOKEN.as_bytes())
             .run("helper", &[], &[], &[], 1000, SECRET_TOKEN.len(), alloc)
             .expect("scripted token");
-        let po = LinearGuard::new(output, |o| o.drop_with(alloc));
-        let po_dbg = debugged(&*po);
+        let po = output;
+        let po_dbg = debugged(&po);
         assert!(
             po_dbg.as_str().contains("<redacted>"),
             "ProcessOutput debug must redact stdout: {}",
@@ -535,7 +535,7 @@ fn plan_with_registries_includes_configured_sparse_registry_and_skips_others() {
         assert_eq!(planned.unit_registries[0], Some("https://registry.corp.example/index/"));
         assert_eq!(planned.plan.skipped.len(), 1);
         assert!(matches!(planned.plan.skipped[0], Skip::OtherRegistry { name: "unconfigured-crate", .. }));
-        planned.drop_with(ba);
+        drop(planned);
     });
 }
 
@@ -695,7 +695,7 @@ struct PrivateCrateIo<'d> {
 
 impl Drop for PrivateCrateIo<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.wire, VecDeque::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.wire, VecDeque::new()));
     }
 }
 

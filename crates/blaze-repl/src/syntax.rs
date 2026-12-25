@@ -4,7 +4,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
 use core::fmt;
@@ -59,7 +58,6 @@ impl ItemKind {
 ///
 /// Named [`ReplDefKey`] (never shadowing `blaze_id::ItemKey`). Stores zero allocators (`24 B`
 /// total on 64-bit targets: 1-byte `ItemKind` + 16-byte `CompactString`).
-#[blaze::linear]
 pub struct ReplDefKey {
     pub kind: ItemKind,
     pub name: CompactString,
@@ -72,19 +70,9 @@ impl ReplDefKey {
     }
 
     /// Consume and free the key's name buffer in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.name);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for ReplDefKey {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { 
-            self.free();
-        }
     }
 }
 
@@ -111,7 +99,6 @@ const _: () = {
 };
 
 /// Interactive REPL meta-command (`:help`, `:reset`, `:items`, `:bindings`, `:edition`, `:quit`).
-#[blaze::linear]
 pub enum MetaCommand {
     Help,
     Reset,
@@ -125,21 +112,11 @@ pub enum MetaCommand {
 
 impl MetaCommand {
     /// Consume and free any owned payload string in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         match self {
             Self::Unknown(s) => drop(s),
             Self::Help | Self::Reset | Self::Items | Self::Bindings | Self::Edition(_) | Self::Quit => {}
-        }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for MetaCommand {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { 
-            self.free();
         }
     }
 }
@@ -181,7 +158,6 @@ impl fmt::Debug for MetaCommand {
 }
 
 /// Classified REPL input snippet (zero stored allocator).
-#[blaze::linear]
 pub enum Snippet {
     /// Blank or comment-only input.
     Empty,
@@ -205,7 +181,7 @@ pub enum Snippet {
 
 impl Snippet {
     /// Consume and free all owned buffers in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         match self {
             Self::Empty => {}
@@ -216,21 +192,11 @@ impl Snippet {
             }
             Self::Binding { name, ty_text, rhs, src, .. } => {
                 drop(name);
-                ty_text.drop_with(alloc);
+                drop(ty_text);
                 drop(rhs);
                 drop(src);
             }
             Self::Expr { src } | Self::Stmts { src } => drop(src),
-        }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for Snippet {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx;
-            self.free(alloc);
         }
     }
 }

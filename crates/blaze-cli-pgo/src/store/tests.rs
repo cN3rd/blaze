@@ -53,12 +53,12 @@ pub(super) fn open_store(seed: u64, alloc: StoreAlloc) -> Lent<Sim, StoreAlloc> 
     })
 }
 
-fn must_load<T, E>(#[blaze::consumes] result: Result<Option<T>, E>, message: &str) -> T {
+fn must_load<T, E>( result: Result<Option<T>, E>, message: &str) -> T {
     let Some(value) = must_ok(result, message) else { panic!("{message} returned no record") };
     value
 }
 
-fn must_ok<T, E>(#[blaze::consumes] result: Result<T, E>, message: &str) -> T {
+fn must_ok<T, E>( result: Result<T, E>, message: &str) -> T {
     match result {
         Ok(value) => value,
         Err(_) => panic!("{message}"),
@@ -349,11 +349,11 @@ fn blzpgo_portable_lattice_round_trips_merges_idempotently_and_projects_into_bpg
         let Ok(ci_pgo_raw) = PortablePgo::from_observations(&ci_obs, &[], &[], &[]) else {
             panic!("ci portable pgo");
         };
-        let ci_pgo = LinearGuard::new(ci_pgo_raw, |p: PortablePgo<'_>| p.free());
+        let ci_pgo = ci_pgo_raw;
         let Ok(ci_bytes_raw) = ({ encode_blzpgo(&ci_pgo, alloc) }) else {
             panic!("encode ci blzpgo");
         };
-        let ci_bytes = blaze_ladder::Covariant::new(ci_bytes_raw, alloc);
+        let ci_bytes = ci_bytes_raw;
 
         // Build local JIT observation lattice.
         let Ok(local_raw) = build_local_portable_pgo(
@@ -365,7 +365,7 @@ fn blzpgo_portable_lattice_round_trips_merges_idempotently_and_projects_into_bpg
         ) else {
             panic!("build local portable pgo");
         };
-        let local_pgo = LinearGuard::new(local_raw, |p: PortablePgo<'_>| p.free());
+        let local_pgo = local_raw;
 
         // Lattice merge local + CI shard -> canonical `BLZPGO01` bytes.
         let Ok(merged1_raw) =
@@ -544,11 +544,11 @@ fn stale_profile_resolution_in_pgo_store_preserves_edited_function_weights() {
         let Ok(pgo_raw) = PortablePgo::from_observations(&obs, &[], &[], &[]) else {
             panic!("pgo");
         };
-        let pgo = LinearGuard::new(pgo_raw, |p: PortablePgo<'_>| p.free());
+        let pgo = pgo_raw;
         let Ok(bytes_raw) = ({ encode_blzpgo(&pgo, alloc) }) else {
             panic!("encode");
         };
-        let blzpgo_bytes = blaze_ladder::Covariant::new(bytes_raw, alloc);
+        let blzpgo_bytes = bytes_raw;
 
         // Stale `.blzpgo` projection:
         // - body_foo_edited has unique CFG shape `shape_foo` -> StaleShapeExact (75% = 750).

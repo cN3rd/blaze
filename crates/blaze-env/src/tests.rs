@@ -1098,7 +1098,7 @@ fn atomic_generation_switch_and_o1_rollback_with_unverified_abort() {
 
     let raw = encoded.as_str();
     let idx = raw.find("current=1").expect("current=1");
-    let mut bad_ledger = LinearGuard::new(String::new(), drop);
+    let mut bad_ledger = String::new();
     { 
         bad_ledger.push_str(&raw[..idx]);
         bad_ledger.push_str("current=2");

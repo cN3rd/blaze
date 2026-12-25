@@ -173,11 +173,11 @@ where
 /// solve stored refused, whatever refused it. A function of the solve's values alone, sorted by
 /// call key at this boundary (rule 25).
 fn failed_section<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>) -> Result<RecordBytes<'b>, NamesRecordError> {
-    let mut keys = guard(Vec::new(), alloc);
-    keys.0.extend(names.expansions.iter().filter(|(_, e)| e.refused().is_some()).map(|(call, _)| *call));
-    keys.0.sort_unstable();
-    let mut calls = guard(Vec::with_capacity(keys.0.len()), alloc);
-    for call in keys.0.iter() {
+    let mut keys = Vec::new();
+    keys.extend(names.expansions.iter().filter(|(_, e)| e.refused().is_some()).map(|(call, _)| *call));
+    keys.sort_unstable();
+    let mut calls = Vec::with_capacity(keys.len());
+    for call in keys.iter() {
         let Some(expansion) = names.expansions.get(call) else { continue };
         if expansion.refused().is_none() {
             continue;
@@ -196,9 +196,9 @@ fn failed_section<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>
             }
             None => (RefusalKind::Unnoted, RecordBytes::new_in(arena.alloc())),
         };
-        calls.0.push((*call, path, shape, file, on, kind, reason));
+        calls.push((*call, path, shape, file, on, kind, reason));
     }
-    let calls = calls.0.as_slice();
+    let calls = calls.as_slice();
     // The section's bytes stay a `RecordBytes` (blaze-surface's record buffer, on the arena's
     // `Alloc`): `pad` and the record writers take that type (unmanaged-conversion.md step 9).
     let too_big = || NamesRecordError::TooBig { what: "failed calls" };
@@ -341,29 +341,29 @@ pub fn encode<'b>(arena: Arena<'b>, names: &CrateNames<'_>) -> Result<RecordByte
 fn encode_in<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>) -> Result<RecordBytes<'b>, NamesRecordError> {
     let too_big = || NamesRecordError::TooBig { what: "names offsets" };
     let capacity = names.chains.len().checked_add(names.done.len()).ok_or_else(too_big)?;
-    let mut modules = guard(Vec::with_capacity(capacity), alloc);
-    modules.0.extend(names.chains.keys().copied());
-    modules.0.extend(names.done.keys().copied());
-    modules.0.sort_unstable();
-    dedup_sorted(&mut modules.0);
-    let modules = modules.0.as_slice();
+    let mut modules = Vec::with_capacity(capacity);
+    modules.extend(names.chains.keys().copied());
+    modules.extend(names.done.keys().copied());
+    modules.sort_unstable();
+    dedup_sorted(&mut modules);
+    let modules = modules.as_slice();
     let chains_at = record_end(HEADER, modules.len(), ROW).ok_or_else(too_big)?;
 
     // Longest first, tie-broken by module key. Chains run from self to root, so an
     // ancestor's chain is a suffix, uniquely identified by its first module. A proper
     // prefix still starts at self and cannot be another module's chain.
-    let mut chain_order = guard(Vec::with_capacity(modules.len()), alloc);
+    let mut chain_order = Vec::with_capacity(modules.len());
     for (idx, m) in modules.iter().enumerate() {
         if let Some(chain) = names.chains.get(m) {
-            chain_order.0.push((idx, chain.as_slice()));
+            chain_order.push((idx, chain.as_slice()));
         }
     }
-    chain_order.0.sort_unstable_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
+    chain_order.sort_unstable_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
     // ModuleChains assigns a single parent to every key. Once a suffix is
     // placed, all its ancestors are placed too, even in a partial solve.
-    let chain_order = chain_order.0.as_slice();
-    let mut emitted = guard(Vec::with_capacity(chain_order.len()), alloc);
-    let mut module_chain_at = guard(Vec::from_iter(core::iter::repeat_n(NONE, modules.len())), alloc);
+    let chain_order = chain_order.as_slice();
+    let mut emitted = Vec::with_capacity(chain_order.len());
+    let mut module_chain_at = Vec::from_iter(core::iter::repeat_n(NONE, modules.len()));
     // Only looked up, never iterated: its hash order reaches no byte of the record.
     let mut chain_places = guard(Map::with_capacity(chain_order.len(), alloc), alloc);
     for &(idx, _) in chain_order.iter() {
@@ -371,17 +371,17 @@ fn encode_in<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>) -> 
     }
     let mut chain_keys = 0usize;
     for &(idx, slice) in chain_order.iter() {
-        if module_chain_at.0[idx] == NONE {
+        if module_chain_at[idx] == NONE {
             let next = chain_keys.checked_add(slice.len()).ok_or_else(too_big)?;
             record_end(chains_at, next, KEY).ok_or_else(too_big)?;
-            module_chain_at.0[idx] = u32_of(chain_keys, "names chains")?;
-            emitted.0.push(slice);
+            module_chain_at[idx] = u32_of(chain_keys, "names chains")?;
+            emitted.push(slice);
             for (off, ancestor) in slice.iter().enumerate().skip(1) {
                 if let Some(&parent) = chain_places.0.get(ancestor) {
-                    if module_chain_at.0[parent] != NONE {
+                    if module_chain_at[parent] != NONE {
                         break;
                     }
-                    module_chain_at.0[parent] = u32_of(chain_keys + off, "names chains")?;
+                    module_chain_at[parent] = u32_of(chain_keys + off, "names chains")?;
                 }
             }
             chain_keys = next;
@@ -391,16 +391,16 @@ fn encode_in<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>) -> 
     // the crate root's writer take that type: unmanaged-conversion.md step 9).
     let enums_at = record_end(chains_at, chain_keys, KEY).ok_or_else(too_big)?;
     let mut chains = RecordBytes::with_capacity_in(enums_at - chains_at, arena.alloc());
-    for slice in emitted.0.iter() {
+    for slice in emitted.iter() {
         for k in slice.iter() {
             chains.extend_from_slice(&k.0.0);
         }
     }
 
-    let mut owners = guard(Vec::with_capacity(names.tables.enums.len()), alloc);
-    owners.0.extend(names.tables.enums.keys().copied());
-    owners.0.sort_unstable();
-    let owners = owners.0.as_slice();
+    let mut owners = Vec::with_capacity(names.tables.enums.len());
+    owners.extend(names.tables.enums.keys().copied());
+    owners.sort_unstable();
+    let owners = owners.as_slice();
     let mut total_variants = 0usize;
     let mut total_variant_name_bytes = 0usize;
     for list in names.tables.enums.values() {
@@ -488,7 +488,7 @@ fn encode_in<'b>(arena: Arena<'b>, names: &CrateNames<'_>, alloc: Alloc<'_>) -> 
         };
         let (chain_first, chain_len) = match names.chains.get(m) {
             Some(chain) => {
-                let first = module_chain_at.0[idx];
+                let first = module_chain_at[idx];
                 let len = u16::try_from(chain.len()).map_err(|_| NamesRecordError::TooBig { what: "a module chain" })?;
                 (first, len)
             }
@@ -1319,7 +1319,7 @@ pub struct Decoded {
 /// Names and items both route item keys by eight bytes. A prefix shared by
 /// distinct crates cannot identify either, even if a key is listed again later.
 pub(crate) struct RecordCrates<'a> {
-    keys: Guarded<'a, Vec<CrateItemKey>>,
+    keys: Vec<CrateItemKey>,
     by_prefix: Guarded<'a, Map<[u8; 8], Option<usize>>>,
 }
 
@@ -1332,7 +1332,7 @@ impl<'a> RecordCrates<'a> {
                 *slot = (keys[prev] == *k).then_some(i);
             }
         }
-        Self { keys: guard(<[_]>::to_vec(keys), alloc), by_prefix }
+        Self { keys: <[_]>::to_vec(keys), by_prefix }
     }
 
     pub(crate) fn crate_of(&self, key: ItemKey) -> Option<usize> {
@@ -1340,7 +1340,7 @@ impl<'a> RecordCrates<'a> {
     }
 
     pub(crate) fn key(&self, index: usize) -> CrateItemKey {
-        self.keys.0[index]
+        self.keys[index]
     }
 }
 
@@ -1351,7 +1351,7 @@ impl<'a> RecordCrates<'a> {
 /// [`crate::resolve::Names`], for any name type.
 pub struct RecordNames<'a, L> {
     crates: RecordCrates<'a>,
-    records: Guarded<'a, Vec<OnceCell<Option<NamesRecord<'a>>>>>,
+    records: Vec<OnceCell<Option<NamesRecord<'a>>>>,
     load: L,
 }
 
@@ -1364,8 +1364,8 @@ impl<'a, L: LoadNames<'a>> RecordNames<'a, L> {
 
     fn build(keys: &[CrateItemKey], load: L, alloc: Alloc<'a>) -> Self {
         let crates = RecordCrates::new(keys, alloc);
-        let mut records = guard(Vec::with_capacity(keys.len()), alloc);
-        records.0.extend((0..keys.len()).map(|_| OnceCell::new()));
+        let mut records = Vec::with_capacity(keys.len());
+        records.extend((0..keys.len()).map(|_| OnceCell::new()));
         RecordNames { crates, records, load }
     }
 
@@ -1393,7 +1393,7 @@ impl<'a, L: LoadNames<'a>> RecordNames<'a, L> {
     }
 
     fn try_cached(&self, krate: usize) -> Result<Option<&NamesRecord<'a>>, NamesRecordError> {
-        let Some(slot) = self.records.0.get(krate) else { return Ok(None) };
+        let Some(slot) = self.records.get(krate) else { return Ok(None) };
         if let Some(record) = slot.get() {
             return Ok(record.as_ref());
         }
@@ -1413,7 +1413,7 @@ impl<'a, L: LoadNames<'a>> RecordNames<'a, L> {
     /// What was opened so far, summed over the crates.
     pub fn decoded(&self) -> Decoded {
         let mut sum = Decoded::default();
-        for record in self.records.0.iter().filter_map(|c| c.get()).flatten() {
+        for record in self.records.iter().filter_map(|c| c.get()).flatten() {
             sum.crates += 1;
             sum.bytes = sum.bytes.saturating_add(record.bytes.len());
         }

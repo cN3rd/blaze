@@ -89,18 +89,9 @@ impl SkinnedWeights<'_> {
     }
 }
 
-#[blaze::linear]
 pub struct SkinColumns {
     pub joints_0: Vec<[u16; 4]>,
     pub weights_0: Vec<[f32; 4]>,
-}
-
-impl DropWith<Alloc<'_>> for SkinColumns {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.joints_0.drop_with(alloc);
-        self.weights_0.drop_with(alloc);
-    }
 }
 
 /// Finding emitted by [`body_clearance_check`] or [`pose_fit_check`].
@@ -604,22 +595,12 @@ impl PosedMannequin<'_> {
     }
 }
 
-#[blaze::linear]
 pub struct PoseColumns {
     pub positions: Vec<Vec3>,
     /// Per-joint column-major 4×4 skinning matrix `W_j(pose) * IBM_j`.
     pub skin_mats: Vec<[f64; 16]>,
     /// Per-joint world origin in the posed state (for automatic sleeve LimbTube axes!).
     pub joint_world_pos: Vec<Vec3>,
-}
-
-impl DropWith<Alloc<'_>> for PoseColumns {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.positions.drop_with(alloc);
-        self.skin_mats.drop_with(alloc);
-        self.joint_world_pos.drop_with(alloc);
-    }
 }
 
 /// Pose `body_glb` into a relaxed standing A-pose using exact **world-space pivot rotations**

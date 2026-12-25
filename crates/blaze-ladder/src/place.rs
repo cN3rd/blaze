@@ -178,7 +178,7 @@ pub struct VtableImage {
 /// slot once the slots are declared, on the first code that takes a table's address.
 struct Vtables<'b> {
     images: &'b [VtableImage],
-    at: Covariant<'static, CapVec<u64>>,
+    at: CapVec<u64>,
     slots_filled: bool,
 }
 
@@ -187,7 +187,7 @@ impl Vtables<'_> {
         u32::try_from(images.len()).map_err(|_| PlaceError::LayoutOverflow)?;
         let alloc = Alloc::global();
         let mut at = {
-            Covariant::new(CapVec::with_capacity(images.len()), alloc)
+            CapVec::with_capacity(images.len())
         };
         for image in images {
             let bytes = image.bytes.len().max(size_of::<u64>());
@@ -712,11 +712,11 @@ pub unsafe fn place(
     }
     let alloc = Alloc::global();
     let binds = {
-        let mut binds = guard(CapVec::with_capacity(bodies.len()), alloc);
+        let mut binds = CapVec::with_capacity(bodies.len());
         // The slots conversion and alignment pass above bound both fields.
         for (n, body) in (0..slots).zip(bodies) {
             let RecordId(id) = record_id(&body.code);
-            binds.0.push(wire::Bind {
+            binds.push(wire::Bind {
                 slot: Slot(n),
                 record: RecordId(id),
                 code: CodeId(id),
@@ -730,7 +730,7 @@ pub unsafe fn place(
     };
     let mut table = Table { bodies, image, tls, vtables, missing: None, missing_routine: None, stops: &stops, stub_owner: None };
     // Not `together`: nothing runs before the commit, so no gate is needed.
-    if let Err(error) = driver.edit(Txn(1), binds.0.as_slice(), false, &mut table) {
+    if let Err(error) = driver.edit(Txn(1), binds.as_slice(), false, &mut table) {
         return Err(match (table.missing_routine, table.missing) {
             (Some(routine), _) => PlaceError::NoRoutine { routine, library: routine_library(routine) },
             (None, Some(name)) => PlaceError::NoSymbol { name },

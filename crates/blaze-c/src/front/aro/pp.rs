@@ -88,7 +88,6 @@ impl HideSetId {
 }
 
 /// Zero-stored-allocator string interner (`48 B`: 3 `CompactVec`s, open-addressed FNV-1a table).
-#[blaze::linear]
 pub struct Interner {
     bytes: CompactVec<u8>,
     /// `(start, len)` in `bytes` for each [`Sym`].
@@ -231,34 +230,23 @@ impl Interner {
 
     fn rehash(&mut self, new_cap: usize, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
         let symbols = compact_len(self.spans.len(), "Interner symbols")?;
-        let mut next = LinearGuard::new(
-            CompactVec::try_from_elem(0u32, new_cap, alloc)?,
-            move |v: CompactVec<u32>| v.drop_with(alloc),
-        );
+        let mut next = CompactVec::try_from_elem(0u32, new_cap, alloc)?;
         for sym_idx in 0..symbols {
             // CompactVec lengths are u32, so every index is below NONE.
             let sym = Sym(sym_idx);
             Self::insert_bucket(next.as_mut_slice(), self.get_bytes(sym), sym.0)?;
         }
-        let old = blaze_own::replace_linear(&mut self.buckets, LinearGuard::dismiss(next));
+        let old = core::mem::replace(&mut self.buckets, next);
         old.free();
         Ok(())
     }
 
     /// Releases all backing buffers back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         self.bytes.free();
         self.spans.free();
         self.buckets.free();
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for Interner {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
     }
 }
 
@@ -288,7 +276,6 @@ struct ExpToken {
 const _: () = assert!(core::mem::size_of::<ExpToken>() == 24);
 
 /// Pool of sorted Prosser hide sets with **zero stored allocators** (`32 B`).
-#[blaze::linear]
 struct HideSetPool {
     elems: CompactVec<Sym>,
     /// Index 0 is reserved for [`HideSetId::EMPTY`]; entry `k` (1-based) is `(start, len)` in `elems`.
@@ -455,7 +442,7 @@ impl HideSetPool {
         Ok(HideSetId(compact_len(self.ranges.len(), "hide set ranges")?))
     }
 
-    #[blaze::consumes]
+    
     fn free(self, alloc: Alloc<'_>) {
         self.elems.free();
         self.ranges.free();
@@ -498,7 +485,6 @@ pub struct MacroDef {
 }
 
 /// Flat CSR macro table indexed directly by [`Sym`] (`64 B`, zero stored allocators).
-#[blaze::linear]
 pub struct MacroTable {
     defs: CompactVec<MacroDef>,
     params: CompactVec<Sym>,
@@ -647,20 +633,12 @@ impl MacroTable {
         Ok(())
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         self.defs.free();
         self.params.free();
         self.body.free();
         self.by_sym.free();
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for MacroTable {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
     }
 }
 
@@ -868,7 +846,6 @@ enum PendingKind {
 }
 
 /// Pending read buffer stored inside [`Preprocessor`] with zero stored allocators.
-#[blaze::linear]
 struct PendingInclude {
     /// Counts successful replies across searches, including probes and skipped files.
     next_file: FileNo,
@@ -924,7 +901,7 @@ impl PendingInclude {
         Ok((0..read.len()).find(|&i| read.dir(i).is_some_and(|dir| dir.contains(read.name(), place))))
     }
 
-    #[blaze::consumes]
+    
     fn free(self, alloc: Alloc<'_>) {
         self.name.free();
         self.dirs_text.free();
@@ -1038,7 +1015,6 @@ struct HasIncludeEntry {
 }
 
 /// Flat list of strings with zero stored allocators (`32 B`).
-#[blaze::linear]
 struct StringList {
     bytes: CompactString,
     ranges: CompactVec<(u32, u32)>,
@@ -1071,7 +1047,7 @@ impl StringList {
         self.ranges.try_push((start, len)).map_err(|r| r.why)
     }
 
-    #[blaze::consumes]
+    
     fn free(self, alloc: Alloc<'_>) {
         self.bytes.free();
         self.ranges.free();
@@ -1105,7 +1081,6 @@ impl PpValue {
 ///
 /// Drive via [`Preprocessor::step`] + [`Preprocessor::pending_read`] / [`PendingRead::to_front_effect`],
 /// and release all memory with [`Preprocessor::free`] or [`DropWith::drop_with`].
-#[blaze::linear]
 pub struct Preprocessor {
     state: FrontState,
     pub(super) dialect: CDialect,
@@ -1719,10 +1694,7 @@ impl Preprocessor {
         request: &Request<'_>,
         alloc: Alloc<'_>,
     ) -> Result<(), PpError> {
-        let mut buf = LinearGuard::new(
-            CompactString::new(),
-            move |s: CompactString| s.drop_with(alloc),
-        );
+        let mut buf = CompactString::new();
         for def in request.defines.iter() {
             self.input_bytes_left = self.input_bytes_left.checked_sub(def.name.len())
                 .and_then(|n| n.checked_sub(def.value.map_or(1, |v| v.text.len())))
@@ -1763,10 +1735,7 @@ impl Preprocessor {
         alloc: Alloc<'_>,
     ) -> Result<(), PpError> {
         let name_sym = self.interner.intern(name.as_bytes())?;
-        let mut body = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<PpToken>| v.drop_with(alloc),
-        );
+        let mut body = CompactVec::new();
         let mut lex = Lexer::new(body_text.as_bytes(), self.dialect, self.lang);
         loop {
             let rt = lex.next_token();
@@ -1924,10 +1893,7 @@ impl Preprocessor {
             // Directive line: `#` at start of logical line.
             if rt.kind == TokenKind::Hash && rt.flags.contains(TokenFlags::START_OF_LINE) {
                 let line_start_offset = start_pos;
-                let mut line = LinearGuard::new(
-                    CompactVec::new(),
-                    move |v: CompactVec<PpToken>| v.drop_with(alloc),
-                );
+                let mut line = CompactVec::new();
                 let action = self.handle_directive(header, rt, line_start_offset, &mut line, alloc)?;
                 match action {
                     FrameStep::Continue => continue,
@@ -1964,10 +1930,7 @@ impl Preprocessor {
                 && !pp_tok.flags.contains(TokenFlags::DISABLE_EXPAND)
                 && self.macros.is_defined(pp_tok.sym)
             {
-                let mut stream = LinearGuard::new(
-                    CompactVec::try_from_slice(&[ExpToken { tok: pp_tok, hide: HideSetId::EMPTY }])?,
-                    move |v: CompactVec<ExpToken>| v.drop_with(alloc),
-                );
+                let mut stream = CompactVec::try_from_slice(&[ExpToken { tok: pp_tok, hide: HideSetId::EMPTY }])?;
                 self.expand_top_level(header, pp_tok.span, &mut stream, alloc)?;
             } else {
                 if self.output.len() >= MAX_EXPANDED_TOKENS {
@@ -2273,10 +2236,7 @@ impl Preprocessor {
             }
             DirKind::Line => {
                 self.read_directive_line(header, rest, alloc)?;
-                let mut expanded = LinearGuard::new(
-                    CompactVec::new(),
-                    move |v: CompactVec<ExpToken>| v.drop_with(alloc),
-                );
+                let mut expanded = CompactVec::new();
                 for &tok in rest.as_slice() {
                     expanded.try_push(ExpToken { tok, hide: HideSetId::EMPTY })?;
                 }
@@ -2372,10 +2332,7 @@ impl Preprocessor {
         // Function-like macro iff `(` immediately follows the macro name with NO leading whitespace!
         let mut idx = 1usize;
         let mut is_fn = false;
-        let mut params = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<Sym>| v.drop_with(alloc),
-        );
+        let mut params = CompactVec::new();
         let mut variadic: Option<Sym> = None;
 
         if line.get(idx).is_some_and(|t| {
@@ -2512,10 +2469,7 @@ impl Preprocessor {
         let first_tok = self.materialize_raw_token(header, first_rt, alloc)?;
         self.read_directive_line(header, rest, alloc)?;
 
-        let mut header_name_buf = LinearGuard::new(
-            CompactString::new(),
-            move |s: CompactString| s.drop_with(alloc),
-        );
+        let mut header_name_buf = CompactString::new();
         let angled: bool;
         if first_tok.kind == TokenKind::HeaderNameAngle || first_tok.kind == TokenKind::HeaderNameQuote
         {
@@ -2529,10 +2483,7 @@ impl Preprocessor {
             header_name_buf.try_push_str(inner)?;
         } else {
             // Computed include: macro-expand the line!
-            let mut exp = LinearGuard::new(
-                CompactVec::new(),
-                move |v: CompactVec<ExpToken>| v.drop_with(alloc),
-            );
+            let mut exp = CompactVec::new();
             exp.try_push(ExpToken { tok: first_tok, hide: HideSetId::EMPTY })?;
             for &t in rest.as_slice() {
                 exp.try_push(ExpToken { tok: t, hide: HideSetId::EMPTY })?;
@@ -2543,10 +2494,7 @@ impl Preprocessor {
         }
 
         // Normalize `./` segments while rejecting escapes above root.
-        let mut norm_name = LinearGuard::new(
-            CompactString::new(),
-            move |s: CompactString| s.drop_with(alloc),
-        );
+        let mut norm_name = CompactString::new();
         let path = normalize_include_name(header_name_buf.as_str(), &mut norm_name, alloc)?;
         let lookup_key = self.include_lookup_key(path, angled, is_next)?;
 
@@ -2797,10 +2745,7 @@ impl Preprocessor {
 
         // Macro-expand inner tokens (common in MSVC/GCC headers: `#pragma pack(MY_PACK)`).
         let header = self.frames.last().map_or(HeaderId(NONE), |f| f.header);
-        let mut exp = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<ExpToken>| v.drop_with(alloc),
-        );
+        let mut exp = CompactVec::new();
         for &t in inner {
             exp.try_push(ExpToken { tok: t, hide: HideSetId::EMPTY })?;
         }
@@ -2953,10 +2898,7 @@ impl Preprocessor {
         }
         // Reuse the input allocation as the work stack. The caller owns the
         // output even on error and discards any partial expansion.
-        let mut pending = LinearGuard::new(
-            blaze_own::replace_linear(stream, CompactVec::new()),
-            move |v: CompactVec<ExpToken>| v.drop_with(alloc),
-        );
+        let mut pending = core::mem::replace(stream, CompactVec::new());
         pending.as_mut_slice().reverse();
         let out = stream;
 
@@ -2982,10 +2924,7 @@ impl Preprocessor {
                 continue;
             }
 
-            let mut rep = LinearGuard::new(
-                CompactVec::new(),
-                move |v: CompactVec<ExpToken>| v.drop_with(alloc),
-            );
+            let mut rep = CompactVec::new();
             match def.kind {
                 MacroKind::Builtin(b) => {
                     let expanded = self.expand_builtin_macro(b, cur.tok.span, cur.tok.flags, alloc)?;
@@ -3012,14 +2951,8 @@ impl Preprocessor {
                     let _lparen = pending.pop();
 
                     // Collect arguments up to balanced `)`.
-                    let mut arg_tokens = LinearGuard::new(
-                        CompactVec::new(),
-                        move |v: CompactVec<ExpToken>| v.drop_with(alloc),
-                    );
-                    let mut arg_ranges = LinearGuard::new(
-                        CompactVec::new(),
-                        move |v: CompactVec<(u32, u32)>| v.drop_with(alloc),
-                    );
+                    let mut arg_tokens = CompactVec::new();
+                    let mut arg_ranges = CompactVec::new();
                     let rparen_hide = self.collect_macro_args(
                         header,
                         cur.tok.span,
@@ -3120,10 +3053,7 @@ impl Preprocessor {
                     Self::charge(&mut self.spelling_left, bytes, span)?;
                     return Ok(PpToken::new(TokenKind::StrLit, span, sym, flags));
                 }
-                let mut quoted = LinearGuard::new(
-                    CompactString::new(),
-                    move |s: CompactString| s.drop_with(alloc),
-                );
+                let mut quoted = CompactString::new();
                 quoted.try_push('"')?;
                 if let Some(sf) = self.frames.last().and_then(|f| self.sources.get(f.header)) {
                     let bytes = sf.path().len().saturating_mul(2);
@@ -3378,28 +3308,16 @@ impl Preprocessor {
         };
         // Cache each argument's prescan once, including empty expansions. Raw-only
         // uses (#, ##) and discarded arguments must never advance __COUNTER__.
-        let mut ranges = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<Option<(u32, u32)>>| v.drop_with(alloc),
-        );
+        let mut ranges = CompactVec::new();
         for _ in 0..formal_count {
             ranges.try_push(None)?;
         }
-        let mut cache = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<ExpToken>| v.drop_with(alloc),
-        );
-        let mut va_expanded = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<ExpToken>| v.drop_with(alloc),
-        );
+        let mut cache = CompactVec::new();
+        let mut va_expanded = CompactVec::new();
         let mut va_ready = false;
 
         // Flatten body (expanding `__VA_OPT__(...)` before substitution/pasting).
-        let mut body_flat = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<PpToken>| v.drop_with(alloc),
-        );
+        let mut body_flat = CompactVec::new();
         let body_len = at(def.body_len);
         let body_start = at(def.body_start);
         let replacement = |table: &MacroTable, i: usize| {
@@ -3468,10 +3386,7 @@ impl Preprocessor {
         };
 
         // Track whether each emitted slot was a placemaker (empty argument next to `##`).
-        let mut items = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<SubItem>| v.drop_with(alloc),
-        );
+        let mut items = CompactVec::new();
 
         let flat_len = body_flat.len();
         let flat = |index: usize| body_flat.as_slice().get(index).copied().ok_or_else(invalid);
@@ -3599,10 +3514,7 @@ impl Preprocessor {
                                 Some(range) => range,
                                 None => {
                                     let start = compact_len(cache.len(), "argument start")?;
-                                    let mut expanded_arg = LinearGuard::new(
-                                        CompactVec::try_from_slice(positional(idx)?)?,
-                                        move |v: CompactVec<ExpToken>| v.drop_with(alloc),
-                                    );
+                                    let mut expanded_arg = CompactVec::try_from_slice(positional(idx)?)?;
                                     self.expand_loop(header, &mut expanded_arg, false, prescan_depth, alloc)?;
                                     cache.try_extend_from_slice(expanded_arg.as_slice())?;
                                     let range = (start, compact_len(cache.len(), "argument end")?);
@@ -3688,10 +3600,7 @@ impl Preprocessor {
     ) -> Result<ExpToken, PpError> {
         let size = self.token_text(lhs.tok).len().saturating_add(self.token_text(rhs.tok).len());
         Self::charge(&mut self.spelling_left, size, span)?;
-        let mut joined = LinearGuard::new(
-            CompactString::new(),
-            move |s: CompactString| s.drop_with(alloc),
-        );
+        let mut joined = CompactString::new();
         joined.try_push_str(self.token_text(lhs.tok))?;
         joined.try_push_str(self.token_text(rhs.tok))?;
         let bytes = joined.as_str().as_bytes();
@@ -3720,10 +3629,7 @@ impl Preprocessor {
         alloc: Alloc<'_>,
     ) -> Result<Sym, PpError> {
         Self::charge(&mut self.spelling_left, 2, span)?;
-        let mut s = LinearGuard::new(
-            CompactString::new(),
-            move |buf: CompactString| buf.drop_with(alloc),
-        );
+        let mut s = CompactString::new();
         s.try_push('"')?;
         for (k, et) in slice.iter().enumerate() {
             // At most one escape per byte and one separating space per token.
@@ -3751,10 +3657,7 @@ impl Preprocessor {
         slice: &[PpToken],
         alloc: Alloc<'_>,
     ) -> Result<Sym, AllocFailure> {
-        let mut s = LinearGuard::new(
-            CompactString::new(),
-            move |buf: CompactString| buf.drop_with(alloc),
-        );
+        let mut s = CompactString::new();
         for (k, tok) in slice.iter().enumerate() {
             if k > 0 && tok.flags.contains(TokenFlags::LEADING_SPACE) {
                 s.try_push(' ')?;
@@ -3822,10 +3725,7 @@ impl Preprocessor {
         // Step 1: resolve `defined`, `__has_include`, `__has_include_next`, `__has_builtin`,
         // `__has_attribute`, `__has_feature`, `__has_extension` BEFORE general macro expansion
         // of their operands!
-        let mut pre = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<ExpToken>| v.drop_with(alloc),
-        );
+        let mut pre = CompactVec::new();
         let mut i = 0usize;
         while let Some(&t) = raw_tokens.get(i) {
             let invalid = || PpError::InvalidExpr { span: t.span };
@@ -3879,10 +3779,7 @@ impl Preprocessor {
                     return Err(invalid());
                 }
                 let inner = args.get(..end).ok_or_else(invalid)?;
-                let mut arg_exp = LinearGuard::new(
-                    CompactVec::new(),
-                    move |v: CompactVec<ExpToken>| v.drop_with(alloc),
-                );
+                let mut arg_exp = CompactVec::new();
                 for &at in inner {
                     arg_exp.try_push(ExpToken { tok: at, hide: HideSetId::EMPTY })?;
                 }
@@ -3891,17 +3788,11 @@ impl Preprocessor {
                 if inner.first().map(|tok| tok.kind) != Some(TokenKind::Lt) {
                     self.expand_token_list(header, &mut arg_exp, alloc)?;
                 }
-                let mut name_buf = LinearGuard::new(
-                    CompactString::new(),
-                    move |s: CompactString| s.drop_with(alloc),
-                );
+                let mut name_buf = CompactString::new();
                 let angled = self
                     .extract_header_from_expanded(arg_exp.as_slice(), &mut name_buf, alloc)?
                     .ok_or(PpError::InvalidExpr { span: t.span })?;
-                let mut norm = LinearGuard::new(
-                    CompactString::new(),
-                    move |s: CompactString| s.drop_with(alloc),
-                );
+                let mut norm = CompactString::new();
                 let path = normalize_include_name(name_buf.as_str(), &mut norm, alloc)?;
                 let key = self.include_lookup_key(path, angled, is_next)?;
                 if let Some(present) = self
@@ -3974,10 +3865,7 @@ impl Preprocessor {
         }
 
         // Step 3: resolve any `defined` produced by macro expansion (GCC/Clang compatibility).
-        let mut final_toks = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<PpToken>| v.drop_with(alloc),
-        );
+        let mut final_toks = CompactVec::new();
         let mut k = 0usize;
         while let Some(et) = pre.as_slice().get(k) {
             let t = et.tok;
@@ -4047,7 +3935,7 @@ impl Preprocessor {
     }
 
     /// Releases every buffer owned by this preprocessor back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         self.frames.free();
         self.cond_stack.free();
@@ -4066,14 +3954,6 @@ impl Preprocessor {
         self.macros.free();
         self.interner.free();
         self.sources.free();
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for Preprocessor {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
     }
 }
 
@@ -4433,10 +4313,7 @@ fn normalize_include_name<'a>(
         Err(e) => return Err(PpError::Path(e)),
     }
 
-    let mut segs = LinearGuard::new(
-        CompactVec::new(),
-        move |v: CompactVec<&str>| v.drop_with(alloc),
-    );
+    let mut segs = CompactVec::new();
     // RelPath already bounded raw to MOST bytes. Keep the borrowed UTF-8 components.
     let mut offset = 0usize;
     for part in raw.split('/') {

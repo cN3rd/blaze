@@ -92,7 +92,6 @@ pub struct ResourceQuery {
 }
 
 /// Untrusted non-monotonic linear resource & `P * Q` frame solver with zero stored allocators.
-#[blaze::linear]
 pub struct ResourceSolver {
     resources: FixedVec<TrackedResource, MAX_TRACKED_RESOURCES>,
     loans: FixedVec<TrackedLoan, MAX_TRACKED_LOANS>,
@@ -537,17 +536,9 @@ impl ResourceSolver {
     }
 
     /// Frees the trace buffer back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.trace);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for ResourceSolver {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        {  self.free() }
     }
 }
 

@@ -240,7 +240,7 @@ impl<'n> Front2<'n> {
     /// The old form of [`Front2::for_program_in`], its key map over the ambient process heap:
     /// kept only for its callers outside this crate's lane (blaze-real examples/tempo_front.rs,
     /// front2/program.rs `Front2Program`); they move to [`Front2::for_program_in`], then this goes.
-    pub fn for_program(names: &'n Names<'n>, frame: &'n blaze_mem::Frame, user: &[SourceFile<'_>], linked: &linked::Linked<'_>) -> Result<Front2<'n>, FrontError> {
+    pub fn for_program(names: &'n Names<'n>, frame: &'n blaze_mem::Frame, user: &[SourceFile<'_>], linked: &linked::Linked) -> Result<Front2<'n>, FrontError> {
         Self::for_program_in(names, frame, user, linked, blaze_own::Alloc::global())
     }
 
@@ -255,7 +255,7 @@ impl<'n> Front2<'n> {
         names: &'n Names<'n>,
         frame: &'n blaze_mem::Frame,
         user: &[SourceFile<'_>],
-        linked: &linked::Linked<'_>,
+        linked: &linked::Linked,
         keys_alloc: blaze_own::Alloc<'static>,
     ) -> Result<Front2<'n>, FrontError> {
         let texts = texts::Texts::new(names, user, frame).map_err(FrontError::Texts)?;
@@ -1240,7 +1240,7 @@ pub extern "C" fn main() -> i32 {
             StateNode { id: StateId(3), name: "CancelInnerDefer", loop_state: false, initial_handles: 0 },
             StateNode { id: StateId(4), name: "CancelOuterDefer", loop_state: false, initial_handles: 0 },
         ];
-        let mut graph_edges = crate::guarded::OwnedVec::new_in(alloc);
+        let mut graph_edges = Vec::new();
         for edge in split.graph().edges.iter() {
             let from = match edge.from_point {
                 None => StateId(0),
@@ -1260,15 +1260,15 @@ pub extern "C" fn main() -> i32 {
                 }
                 other => panic!("unexpected lowered machine edge: {other:?}"),
             };
-            graph_edges.push_in(GraphEdge { from, kind, handle_op: HandleOp::None, label });
+            graph_edges.push(GraphEdge { from, kind, handle_op: HandleOp::None, label });
         }
-        graph_edges.push_in(GraphEdge {
+        graph_edges.push(GraphEdge {
             from: StateId(3),
             kind: EdgeKind::CancelCleanup { to: StateId(4) },
             handle_op: HandleOp::None,
             label: "lifo_inner_to_outer_defer",
         });
-        graph_edges.push_in(GraphEdge {
+        graph_edges.push(GraphEdge {
             from: StateId(4),
             kind: EdgeKind::Abandon,
             handle_op: HandleOp::None,

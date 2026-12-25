@@ -1255,7 +1255,7 @@ const _: () = assert!(core::mem::size_of::<DirectEncodeSink<'static>>() <= 992);
 impl<'a> DirectEncodeSink<'a> {
     /// Creates a new zero-MIR [`DirectEncodeSink`], emitting the standard ARM64 prologue up
     /// front when `opts.emit_frame` is `true`.
-    pub fn new(#[blaze::consumes] opts: DirectEncodeOpts<'a>) -> Result<Self, TierError> {
+    pub fn new( opts: DirectEncodeOpts<'a>) -> Result<Self, TierError> {
         let alloc = opts.alloc;
         if opts.machine.arch != Arch::Arm64 || opts.machine.os == Os::Device {
             return Err(TierError::Machine { tier: TierName::Fast, machine: opts.machine });
@@ -1274,8 +1274,8 @@ impl<'a> DirectEncodeSink<'a> {
             });
         }
         let pinned_loop_phis = plan.pinned_loop_phis;
-        let rem_uses = guard_scratch(blaze_own::replace_linear(&mut plan.use_count, cap::Vec::new()), plan_alloc);
-        let pinned_reg = guard_scratch(blaze_own::replace_linear(&mut plan.pinned_reg, cap::Vec::new()), plan_alloc);
+        let rem_uses = guard_scratch(core::mem::replace(&mut plan.use_count, cap::Vec::new()), plan_alloc);
+        let pinned_reg = guard_scratch(core::mem::replace(&mut plan.pinned_reg, cap::Vec::new()), plan_alloc);
         drop(plan);
         let vreg_count = pinned_reg.len();
         let mut sink = { Self {

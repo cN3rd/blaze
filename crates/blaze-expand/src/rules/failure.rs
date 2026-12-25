@@ -79,7 +79,7 @@ impl Tracker {
         self.position += tokens;
     }
 
-    pub(crate) fn fail(&mut self, view: &View<'_, '_>, src: Option<Level>) {
+    pub(crate) fn fail(&mut self, view: &View<'_>, src: Option<Level>) {
         if self.best.as_ref().map_or(false, |best| self.position <= best.position) {
             return;
         }
@@ -93,7 +93,7 @@ impl Tracker {
         self.best = Some(Best { position: self.position, found, at, remaining, arm: self.arm });
     }
 
-    fn token_at(view: &View<'_, '_>, src: Level) -> Option<(Found, At)> {
+    fn token_at(view: &View<'_>, src: Level) -> Option<(Found, At)> {
         if src.is_empty() {
             // Top-level EOF is passed as None. An inner level ends at its checked close.
             let TokenKind::Close(delim) = view.kind(src.end) else {
@@ -119,7 +119,7 @@ impl Tracker {
 }
 
 /// The tokens rustc's parser would count in `from..to`: a group two, glued punctuation one.
-pub(crate) fn tokens(view: &View<'_, '_>, from: u32, to: u32) -> u32 {
+pub(crate) fn tokens(view: &View<'_>, from: u32, to: u32) -> u32 {
     let mut count = 0;
     let mut joined = false;
     for at in from..to {
@@ -144,7 +144,7 @@ pub(crate) fn tokens(view: &View<'_, '_>, from: u32, to: u32) -> u32 {
 pub(crate) fn match_failure(
     engine: &mut Engine<'_, '_, '_>,
     track: &Tracker,
-    view: &View<'_, '_>,
+    view: &View<'_>,
     out: &mut Out<'_, '_>,
 ) -> Result<Result<Option<Diagnostic>, ExpandError>, Bound> {
     // Charge only on this diagnostic path, even when the tracker found no candidate.
@@ -261,12 +261,12 @@ fn write_lifetime(f: &mut fmt::Formatter<'_>, text: &str, kind: TokenKind) -> fm
     write!(f, "`'{prefix}{text}`")
 }
 
-struct FoundText<'v, 'c, 'f> {
+struct FoundText<'v, 'c> {
     found: Found,
-    view: &'v View<'c, 'f>,
+    view: &'v View<'c>,
 }
 
-impl fmt::Display for FoundText<'_, '_, '_> {
+impl fmt::Display for FoundText<'_, '_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let view = self.view;
         match self.found {

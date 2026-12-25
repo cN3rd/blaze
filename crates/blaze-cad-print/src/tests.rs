@@ -47,10 +47,10 @@ fn heap() -> Alloc<'static> {
     blaze_own::testing::heap().alloc()
 }
 
-type HeapGuard<T> = LinearGuard<T, fn(T)>;
+type HeapGuard<T> = T;
 
-fn on_heap<T: DropWith<Alloc<'static>>>(#[blaze::consumes] value: T) -> HeapGuard<T> {
-    LinearGuard::new(value, |item: T| item.drop_with(heap()))
+fn on_heap<T>( value: T) -> HeapGuard<T> {
+    value
 }
 
 struct TestMesh {
@@ -633,10 +633,10 @@ fn heatmap_releases_buffers_on_allocation_failure() {
         let erased = Erased::new(allocator);
         let alloc = erased.handle();
         let faces = classify_faces(mesh.view(), x1c_pla(), alloc, heap())?;
-        let faces = LinearGuard::new(faces, |v| v.drop_with(alloc));
-        face_colors_rgb(&faces, alloc)?.drop_with(alloc);
-        face_colors_rgba(&faces, alloc)?.drop_with(alloc);
-        render_heatmap_png(mesh.view(), &faces, opts, alloc, alloc)?.drop_with(alloc);
+        let faces = faces;
+        drop(face_colors_rgb(&faces, alloc)?);
+        drop(face_colors_rgba(&faces, alloc)?);
+        drop(render_heatmap_png(mesh.view(), &faces, opts, alloc, alloc)?);
         Ok(())
     })
     .expect("all refusals propagate without leaking a heatmap buffer");

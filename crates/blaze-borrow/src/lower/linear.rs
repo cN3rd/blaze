@@ -1,4 +1,4 @@
-//! The linearity check: a value of a `#[blaze::linear]` type, or an error of a
+//! The linearity check: a value of a `` type, or an error of a
 //! `#[blaze::must_handle]` type, is never dropped implicitly (docs/plan/design/linear.md,
 //! errors-must-be-handled.md phase 2). It runs once per checked body, after the borrow check
 //! lowered it, from front2's borrow_linear.rs, and its findings refuse the item as a borrow
@@ -102,7 +102,7 @@ const REST_SHIFT: u8 = 2;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
     None,
-    /// `#[blaze::linear]`.
+    /// ``.
     Linear,
     /// `#[blaze::must_handle]`.
     MustHandle,
@@ -174,9 +174,9 @@ pub enum Callee {
     /// on purpose (linear.md "What it is").
     Forgets,
     /// A generic function whose type parameters in owned or `&mut`/`*mut` input positions lack
-    /// `#[blaze::linear]` (linear.md rule 4 / M5): `unmarked_input_params` has bit `i` set for
-    /// each generic parameter index `i < 64` appearing in a non-`#[blaze::consumes]` input
-    /// without `#[blaze::linear]`. An unresolved obligation at the call is [`LinearKind::GenericSink`].
+    /// `` (linear.md rule 4 / M5): `unmarked_input_params` has bit `i` set for
+    /// each generic parameter index `i < 64` appearing in a non-`` input
+    /// without ``. An unresolved obligation at the call is [`LinearKind::GenericSink`].
     Generic { unmarked_input_params: u64 },
     /// A test of its `&` receiver's variant (Option and Result predicates): given nothing
     /// by value; when its `bool` is switched on right after, the receiver is variant `on_true`
@@ -226,18 +226,18 @@ pub trait LinearFacts {
     fn field(&self, adt: ItemKey, variant: u32, field: u32) -> Option<Holds>;
     fn field_count(&self, adt: ItemKey, variant: u32) -> Option<u32>;
     fn callee(&self, callee: ItemKey) -> Callee;
-    /// The body's owner is `#[blaze::consumes]`: its by-value parameters are not linear in it.
+    /// The body's owner is ``: its by-value parameters are not linear in it.
     fn owner_consumes(&self) -> bool;
     fn owner_using_params(&self) -> &[blaze_typeck::UsingParam] {
         &[]
     }
     /// Bitmask of the body's owner's generic type parameter indices (`0..64`) carrying
-    /// `#[blaze::linear]`.
+    /// ``.
     fn owner_linear_params(&self) -> u64 {
         0
     }
     /// Bitmask of the body's owner's input parameter indices (`0..64`, 0 = first param / `self`)
-    /// carrying `#[blaze::consumes]`.
+    /// carrying ``.
     fn owner_consumes_params(&self) -> u64 {
         0
     }
@@ -298,7 +298,7 @@ pub enum LinearKind {
     Forgotten,
     /// A must-handle error given to a `Result` method that drops it.
     Discarded,
-    /// Passed to a generic function whose type parameter lacks `#[blaze::linear]` (linear.md
+    /// Passed to a generic function whose type parameter lacks `` (linear.md
     /// rule 4 / M5): the callee may drop it without returning it.
     GenericSink,
     /// Captured by value into an `Fn` or `FnMut` closure (rule 8): its body reaches the value
@@ -316,13 +316,13 @@ pub enum LinearKind {
     /// A marked type that is `Copy` (linear.md "Copy"): every read of it makes a second value
     /// that must be ended, where no move is, so "ended once" means nothing for it.
     CopyMarked,
-    /// A `#[blaze::linear]` `DropWith<C>` value dropped with 0 matching live context bindings in scope.
+    /// A `` `DropWith<C>` value dropped with 0 matching live context bindings in scope.
     DropWithMissing,
-    /// A `#[blaze::linear]` `DropWith<C>` value dropped with 2+ matching live context bindings in scope.
+    /// A `` `DropWith<C>` value dropped with 2+ matching live context bindings in scope.
     DropWithAmbiguous,
-    /// A `#[blaze::linear]` `DropWith<C>` value dropped while its sole matching context binding is blocked by an active borrow.
+    /// A `` `DropWith<C>` value dropped while its sole matching context binding is blocked by an active borrow.
     DropWithBlockedByBorrow,
-    /// A `#[blaze::linear]` `DropWith<C>` value dropped while its sole matching context binding is uninitialized or moved out.
+    /// A `` `DropWith<C>` value dropped while its sole matching context binding is uninitialized or moved out.
     DropWithUninitialized,
 }
 
@@ -1700,7 +1700,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
             p.at_stmt(s);
             p.agg_row(s, e, fmt);
         }
-        p.aggs.sort_stable_by(|a, b| a.0.cmp(&b.0), alloc);
+        p.aggs.sort_by(|a, b| a.0.cmp(&b.0));
         for &(s, e) in hooks.arms.iter() {
             p.at_stmt(s);
             p.arm_facts(s, e);
@@ -1932,7 +1932,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
             }
         }
         self.fresh_mut.sort_unstable_by_key(|&(l, _)| l);
-        self.field_refs.sort_stable_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)), self.alloc);
+        self.field_refs.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
         if seeds.is_empty() {
             return Ok(());
         }
@@ -2481,7 +2481,7 @@ impl<'p, 'b, 'c, 't, 'l, A: Allocator + Copy + core::alloc::AllocatorClone, F: F
                 // An unnamed field makes the whole pattern unusable for narrowing.
                 list.push((self.lower.facts.field(adt, v, fp.name)?, fp.pat));
             }
-            list.sort_stable_by(|a, b| a.0.cmp(&b.0), self.alloc);
+            list.sort_by(|a, b| a.0.cmp(&b.0));
             list
         } else if matches!(shape, Pat::Path(_)) {
             Vec::new_in(self.alloc)

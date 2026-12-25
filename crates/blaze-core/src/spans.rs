@@ -736,7 +736,7 @@ mod tests {
             crate::ok(written_from(&memory.span(6, 2), &name("pool/file"), 0, Cache::Kept))
         };
         let actual = <[u8; 2]>::try_from(copied.as_slice());
-        copied.drop_with(alloc);
+        drop(copied);
         assert_eq!(crate::ok(actual), [3, 4]);
     }
 

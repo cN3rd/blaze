@@ -15,18 +15,18 @@ fn heap() -> Alloc<'static> {
 }
 
 /// Shelf reads own their bytes, including when a verification error discards them.
-pub(super) struct Bytes(LinearGuard<Vec<u8>, fn(Vec<u8>)>);
+pub(super) struct Bytes(Vec<u8>);
 
 impl Bytes {
     pub(super) fn copy(bytes: &[u8]) -> Self {
         {  Self::own(<[_]>::to_vec(bytes)) }
     }
 
-    pub(super) fn own(#[blaze::consumes] bytes: Vec<u8>) -> Self {
-        fn release(#[blaze::consumes] v: Vec<u8>) {
-            v.drop_with(heap());
+    pub(super) fn own( bytes: Vec<u8>) -> Self {
+        fn release( v: Vec<u8>) {
+            drop(v);
         }
-        Self(LinearGuard::new(bytes, release))
+        Self(bytes)
     }
 }
 
@@ -173,7 +173,7 @@ fn hex_parses_what_it_prints() {
 
 /// A shelf in memory.
 type Files = BTreeMap<[u8; 32], Bytes>;
-struct Memory(LinearGuard<Files, fn(Files)>);
+struct Memory(Files);
 
 impl Shelf for Memory {
     type Error = &'static str;
@@ -197,12 +197,12 @@ impl Shelf for Memory {
 }
 
 fn filled() -> (Memory, ToolchainId) {
-    fn release(#[blaze::consumes] files: Files) {
-        files.drop_with(heap());
+    fn release( files: Files) {
+        drop(files);
     }
     let (bytes, packs) = sample();
     let id = ToolchainView::id_of_bytes(bytes.as_ref());
-    let mut files: LinearGuard<Files, fn(Files)> = LinearGuard::new(Files::new(), release);
+    let mut files: Files = Files::new();
     { let alloc = heap();
         files.insert(id.0, bytes);
         for p in packs {

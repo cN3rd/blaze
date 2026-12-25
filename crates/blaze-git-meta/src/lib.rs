@@ -3,7 +3,7 @@
 //!
 //! Release record vectors with `drop_with_alloc_elems(alloc)` so each row's strings are
 //! released before the outer buffer. For numstat tuples, use
-//! `rows.drop_with_fn(alloc, |(path, _, _)| path.drop_with(alloc))`.
+//! `rows.drop_with_fn(alloc, |(path, _, _)| drop(path))`.
 //!
 //! Covers:
 //! - Parsing batched `git log --format=... --name-only` streams into per-entry last-commit
@@ -32,23 +32,13 @@ use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith, FixedString, LinearGuard};
 
 /// Parsed GitHub repository coordinates (`owner/repo`).
-#[blaze::linear]
 #[derive(Debug, PartialEq, Eq)]
 pub struct GitHubRepo {
     pub owner: String,
     pub repo: String,
 }
 
-impl<'a> DropWith<Alloc<'a>> for GitHubRepo {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.owner.drop_with(alloc);
-        self.repo.drop_with(alloc);
-    }
-}
-
 /// How an author's GitHub avatar can be resolved without guessing.
-#[blaze::linear]
 #[derive(Debug, PartialEq, Eq)]
 pub enum AvatarSource {
     /// GitHub numeric noreply email (`123456+login@users.noreply.github.com`):
@@ -62,18 +52,7 @@ pub enum AvatarSource {
     NeedsCommitLookup,
 }
 
-impl<'a> DropWith<Alloc<'a>> for AvatarSource {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            Self::GitHubUserId { login, .. } | Self::GitHubLogin(login) => login.drop_with(alloc),
-            Self::NeedsCommitLookup => {}
-        }
-    }
-}
-
 /// Last-commit metadata for a single immediate entry (file or folder) in a directory.
-#[blaze::linear]
 #[derive(Debug, PartialEq, Eq)]
 pub struct DirCommit {
     pub entry_name: String,
@@ -85,20 +64,7 @@ pub struct DirCommit {
     pub subject: String,
 }
 
-impl<'a> DropWith<Alloc<'a>> for DirCommit {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.entry_name.drop_with(alloc);
-        self.full_sha.drop_with(alloc);
-        self.short_sha.drop_with(alloc);
-        self.author_name.drop_with(alloc);
-        self.author_email.drop_with(alloc);
-        self.subject.drop_with(alloc);
-    }
-}
-
 /// Single parsed line from `git blame --porcelain`.
-#[blaze::linear]
 #[derive(Debug, PartialEq, Eq)]
 pub struct BlameLine {
     pub line_no: u32,
@@ -111,18 +77,6 @@ pub struct BlameLine {
     pub code: String,
 }
 
-impl<'a> DropWith<Alloc<'a>> for BlameLine {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.full_sha.drop_with(alloc);
-        self.short_sha.drop_with(alloc);
-        self.author_name.drop_with(alloc);
-        self.author_email.drop_with(alloc);
-        self.summary.drop_with(alloc);
-        self.code.drop_with(alloc);
-    }
-}
-
 /// Persisted avatar disk cache index status.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AvatarCacheStatus {
@@ -133,21 +87,12 @@ pub enum AvatarCacheStatus {
 }
 
 /// Single row in the avatar disk cache `index.tsv`.
-#[blaze::linear]
 #[derive(Debug, PartialEq, Eq)]
 pub struct AvatarIndexRow {
     pub email_key: String,
     pub fetched_secs: i64,
     pub github_login: String,
     pub status: AvatarCacheStatus,
-}
-
-impl<'a> DropWith<Alloc<'a>> for AvatarIndexRow {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.email_key.drop_with(alloc);
-        self.github_login.drop_with(alloc);
-    }
 }
 
 /// Parsed summary counts from `git diff --shortstat` or `git log --shortstat`.
@@ -160,21 +105,12 @@ pub struct ShortStat {
 
 /// Compact commit entry with diff churn (`+added` / `-deleted`) parsed from
 /// `git log --shortstat --format=%x1e%h%x1f%ct%x1f%s`.
-#[blaze::linear]
 #[derive(Debug, PartialEq, Eq)]
 pub struct BranchCommit {
     pub short_sha: String,
     pub time_secs: i64,
     pub subject: String,
     pub stat: ShortStat,
-}
-
-impl<'a> DropWith<Alloc<'a>> for BranchCommit {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.short_sha.drop_with(alloc);
-        self.subject.drop_with(alloc);
-    }
 }
 
 /// Parse a GitHub remote URL (`git@github.com:owner/repo.git`, `https://github.com/owner/repo`,
@@ -314,7 +250,7 @@ pub fn parse_dir_commits_in(
     if rel_dir.starts_with('/') || (!prefix.is_empty() && !repo_relative(prefix)) {
         return out;
     }
-    let mut seen = LinearGuard::new(Set::<&str>::new(), |set| set.drop_with(alloc));
+    let mut seen = Set::<&str>::new();
 
     for record in raw.split('\x1e') {
         let rec = record.trim_start_matches(['\n', '\r']);
@@ -457,9 +393,7 @@ fn parse_blame(
     mut emit: impl FnMut(u32, &str, &BlameCommitCache<'_>, &str),
 ) using alloc: Alloc<'_> {
     let cap = alloc;
-    let mut commits = LinearGuard::new(Map::<&str, BlameCommitCache<'_>>::new(), |map| {
-        map.drop_with(cap);
-    });
+    let mut commits = Map::<&str, BlameCommitCache<'_>>::new();
     let mut lines = raw.lines();
     let mut emitted = 0;
 
@@ -717,13 +651,13 @@ mod tests {
             for url in ["https://github.com/../repo", "git@github.com:org/a/b", "git://github.com/org/.."] {
                 let parsed = parse_github_remote(url);
                 let rejected = parsed.is_none();
-                parsed.drop_with(alloc);
+                drop(parsed);
                 assert!(rejected);
             }
             let rows = parse_git_diff_numstat_in("1\t2\ta/../b\n1\t2\t.git/x\n1\t2\tsrc/lib.rs\n");
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].0.as_str(), "src/lib.rs");
-            rows.drop_with_fn(alloc, |(path, _, _)| path.drop_with(alloc));
+            rows.drop_with_fn(alloc, |(path, _, _)| drop(path));
         }
     }
 
@@ -733,19 +667,19 @@ mod tests {
         with alloc = alloc {
             let commits = parse_git_log_commits_in("\x1eabcdef1\x1f9223372036854775808\x1fsubject", 1);
             assert!(commits.is_empty());
-            commits.drop_with_alloc_elems(alloc);
+            drop(commits);
             let raw = "\x1eaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\x1faaaaaaa\x1fAlice\x1fa@b\x1f1\x1fok\x1f\nsafe/../x\nsrc/lib.rs\n";
             let entries = parse_dir_commits_in(raw, "", 2);
             assert_eq!(entries.len(), 1);
             assert_eq!(entries[0].entry_name.as_str(), "src");
-            entries.drop_with_alloc_elems(alloc);
+            drop(entries);
             let lines = parse_blame_porcelain_in("abc1234 1 4294967296\n\tbad\nabc1234 1 1\nsummary incomplete", 3);
             assert!(lines.is_empty());
-            lines.drop_with_alloc_elems(alloc);
+            drop(lines);
             let rows = parse_avatar_index_in("../a\t123\tbob\tok\n0123456789abcdef\t1\tbob\n0123456789abcdef\t1\t\tmiss\n");
             assert_eq!(rows.len(), 1);
             assert_eq!(rows[0].status, AvatarCacheStatus::Miss);
-            rows.drop_with_alloc_elems(alloc);
+            drop(rows);
         }
     }
 
@@ -763,9 +697,9 @@ mod tests {
 
             let gitlab = parse_github_remote("https://gitlab.com/foo/bar.git");
             let rejected = gitlab.is_none();
-            gitlab.drop_with(alloc);
-            ssh.drop_with(alloc);
-            https.drop_with(alloc);
+            drop(gitlab);
+            drop(ssh);
+            drop(https);
             assert!(rejected);
         }
     }
@@ -782,16 +716,16 @@ mod tests {
                 }
                 AvatarSource::GitHubLogin(_) | AvatarSource::NeedsCommitLookup => panic!("expected GitHubUserId"),
             }
-            user.drop_with(alloc);
+            drop(user);
             let source = resolve_avatar_source("octocat@users.noreply.github.com");
             match &source {
                 AvatarSource::GitHubLogin(login) => assert_eq!(login.as_str(), "octocat"),
                 AvatarSource::GitHubUserId { .. } | AvatarSource::NeedsCommitLookup => panic!("expected GitHubLogin"),
             }
-            source.drop_with(alloc);
+            drop(source);
             let lookup = resolve_avatar_source("andrew@indexable.com");
             assert!(matches!(&lookup, AvatarSource::NeedsCommitLookup));
-            lookup.drop_with(alloc);
+            drop(lookup);
         }
     }
 
@@ -810,8 +744,8 @@ mod tests {
             assert_eq!(got[2].short_sha.as_str(), "bbbbbbb");
             let capped = parse_dir_commits_in(raw, "", 1);
             assert_eq!(capped.as_slice(), &got[..1]);
-            capped.drop_with_alloc_elems(alloc);
-            got.drop_with_alloc_elems(alloc);
+            drop(capped);
+            drop(got);
         }
     }
 
@@ -841,7 +775,7 @@ filename src/main.rs
             assert_eq!(lines[1].author_name.as_str(), "Andrew Gazelka");
             assert_eq!(lines[1].summary.as_str(), "initial commit");
             assert_eq!(lines[1].code.as_str(), "    println!(\"hi\");");
-            lines.drop_with_alloc_elems(alloc);
+            drop(lines);
         }
     }
 
@@ -859,7 +793,7 @@ filename src/main.rs
             assert_eq!(lines[1].author_name.as_str(), "Bob");
             assert_eq!(lines[2].author_name.as_str(), "Alice");
             assert_eq!(lines[2].summary.as_str(), "updated");
-            lines.drop_with_alloc_elems(alloc);
+            drop(lines);
         }
     }
 
@@ -878,9 +812,9 @@ filename src/main.rs
             assert_eq!(decoded.len(), 1);
             assert_eq!(decoded[0].github_login.as_str(), "andrewgazelka");
             assert_eq!(decoded[0].status, AvatarCacheStatus::Ok);
-            decoded.drop_with_alloc_elems(alloc);
+            drop(decoded);
             encoded.free();
-            row.drop_with(alloc);
+            drop(row);
         }
     }
 
@@ -941,8 +875,8 @@ filename src/main.rs
             let capped = parse_git_log_commits_in(raw, 2);
             assert_eq!(capped.len(), 2);
             assert_eq!(capped[1].short_sha.as_str(), "e4f5a6b");
-            capped.drop_with_alloc_elems(alloc);
-            all.drop_with_alloc_elems(alloc);
+            drop(capped);
+            drop(all);
         }
     }
 
@@ -973,7 +907,7 @@ filename src/main.rs
             assert_eq!((got[0].1, got[0].2), (12, 3));
             assert_eq!(got[1].0.as_str(), "old.md");
             assert_eq!((got[1].1, got[1].2), (0, 5));
-            got.drop_with_fn(alloc, |(path, _, _)| path.drop_with(alloc));
+            got.drop_with_fn(alloc, |(path, _, _)| drop(path));
         }
     }
 }

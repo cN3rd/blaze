@@ -10,7 +10,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use core::str::FromStr;
 use core::alloc::Allocator;
 use core::fmt;
@@ -192,7 +191,6 @@ fn session_line<'a>(frame: &'a [u8]) -> Result<&'a [u8], CompactString> {
 }
 
 /// Client-to-worker request over the private `0600` Unix domain socket.
-#[blaze::linear]
 pub enum SessionRequest {
     Eval {
         code: CompactString,
@@ -206,19 +204,11 @@ pub enum SessionRequest {
 }
 
 impl SessionRequest {
-    #[blaze::consumes]
+    
     pub fn free(self) {
         if let Self::Eval { code, .. } = self {
             drop(code);
         }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for SessionRequest {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        {  self.free() }
     }
 }
 
@@ -240,7 +230,6 @@ impl fmt::Debug for SessionRequest {
 }
 
 /// Worker-to-client reply over the private `0600` Unix domain socket.
-#[blaze::linear]
 pub enum SessionReply {
     Eval(EvalResponse),
     Pong {
@@ -254,21 +243,13 @@ pub enum SessionReply {
 }
 
 impl SessionReply {
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         match self {
-            Self::Eval(resp) => resp.drop_with(alloc),
+            Self::Eval(resp) => drop(resp),
             Self::Pong { .. } | Self::Closed => {}
             Self::Error(msg) => drop(msg),
         }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for SessionReply {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
     }
 }
 
@@ -354,7 +335,7 @@ pub fn decode_session_request(
             3 => SessionRequest::Ping,
             _ => return Err(cursor.invalid("op", &"unknown session operation")),
         };
-        if let Some(old) = replace_linear(&mut built, Some(req)) {
+        if let Some(old) = core::mem::replace(&mut built, Some(req)) {
             old.free();
         }
         Ok(())
@@ -472,7 +453,7 @@ pub fn decode_session_reply(
             }
             _ => return Err(cursor.invalid("kind", &"unknown session reply kind")),
         };
-        if let Some(old) = replace_linear(&mut built, Some(reply)) {
+        if let Some(old) = core::mem::replace(&mut built, Some(reply)) {
             old.free(alloc);
         }
         Ok(())

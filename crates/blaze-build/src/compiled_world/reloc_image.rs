@@ -526,7 +526,7 @@ impl RelocWorldWriter<'_> {
     pub fn encode(&self, alloc: Alloc<'_>) -> Result<CapVec<u8>, RelocError> {
         let mut out = scratch(CapVec::new(), alloc);
         self.write_to(&mut out, alloc)?;
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     /// Replace the destination using its original allocator. A failed write leaves no verified image.
@@ -543,7 +543,7 @@ impl RelocWorldWriter<'_> {
     ) -> Result<CapVec<u8>, RelocError> {
         let mut out = scratch(CapVec::new(), alloc);
         ({ self.pack(&mut out, Some(&mut sign), alloc) })?;
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     fn pack(

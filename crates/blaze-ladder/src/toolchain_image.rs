@@ -191,7 +191,6 @@ struct StagedEntry {
 /// Owns buffers tied to `'id`. Pass `&BrandedAlloc<'id, A>` for mutations and teardown.
 /// Encoding borrows the staged data and can use an independent allocator. Release the builder via
 /// [`DropWith::drop_with`] or [`Self::free`].
-#[blaze::linear]
 pub struct ToolchainImageBuilder<'id> {
     entries: CompactVec<StagedEntry>,
     payloads: CompactVec<u8>,
@@ -253,7 +252,7 @@ impl<'id> ToolchainImageBuilder<'id> {
     /// a whole-image BLAKE3 checksum trailer.
     ///
     /// Rejects duplicate `(EntryKind, ItemKey)` keys with [`ToolchainImageError::DuplicateEntry`].
-    pub fn try_encode<'a>(&self, alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<u8>>, ToolchainImageError>
+    pub fn try_encode<'a>(&self, alloc: Alloc<'a>) -> Result<Vec<u8>, ToolchainImageError>
 {
         let entry_count = u32::try_from(self.entries.len())
             .map_err(|_| ToolchainImageError::SizeOverflow { what: "entry count" })?;
@@ -263,12 +262,12 @@ impl<'id> ToolchainImageBuilder<'id> {
         let count_usize = self.entries.len();
 
         // Build deterministic sorted permutation of staged entries without mutating `self`.
-        let mut order = guard(<CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count_usize).map_err(blaze_own::AllocFailure::from).map_err(ToolchainImageError::Alloc)?, alloc);
+        let mut order = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count_usize).map_err(blaze_own::AllocFailure::from).map_err(ToolchainImageError::Alloc)?;
         for idx in 0..entry_count {
-            order.0.push(idx);
+            order.push(idx);
         }
         let staged = self.entries.as_slice();
-        order.0.as_mut_slice().sort_unstable_by(|&a, &b| {
+        order.as_mut_slice().sort_unstable_by(|&a, &b| {
             let ea = usize::try_from(a).ok().and_then(|i| staged.get(i));
             let eb = usize::try_from(b).ok().and_then(|i| staged.get(i));
             match (ea, eb) {
@@ -280,7 +279,7 @@ impl<'id> ToolchainImageBuilder<'id> {
         // Reject duplicates and compute exact payload slab length.
         let mut prev_key: Option<(EntryKind, ItemKey)> = None;
         let mut payload_len_u32: u32 = 0;
-        for &idx in order.0.as_slice() {
+        for &idx in order.as_slice() {
             let idx_usize = usize::try_from(idx)
                 .map_err(|_| ToolchainImageError::SizeOverflow { what: "entry index" })?;
             let entry = staged
@@ -312,7 +311,7 @@ impl<'id> ToolchainImageBuilder<'id> {
             .and_then(|n| n.checked_add(CHECKSUM_LEN))
             .ok_or(ToolchainImageError::SizeOverflow { what: "image total length" })?;
 
-        let mut out = Covariant::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_len).map_err(blaze_own::AllocFailure::from).map_err(ToolchainImageError::Alloc)?, alloc);
+        let mut out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_len).map_err(blaze_own::AllocFailure::from).map_err(ToolchainImageError::Alloc)?;
 
         // 1. Header (32 bytes, 8-byte aligned).
         out.try_extend_from_slice(&TOOLCHAIN_IMAGE_MAGIC)
@@ -333,7 +332,7 @@ impl<'id> ToolchainImageBuilder<'id> {
         // 2. Sorted 64-byte directory rows.
         let mut running_offset: u32 = 0;
         let zero_pad_7 = [0u8; 7];
-        for &idx in order.0.as_slice() {
+        for &idx in order.as_slice() {
             let idx_usize = usize::try_from(idx)
                 .map_err(|_| ToolchainImageError::SizeOverflow { what: "entry index" })?;
             let entry = staged
@@ -357,7 +356,7 @@ impl<'id> ToolchainImageBuilder<'id> {
 
         // 3. Flat payload slab in sorted directory order.
         let staged_payloads = self.payloads.as_slice();
-        for &idx in order.0.as_slice() {
+        for &idx in order.as_slice() {
             let idx_usize = usize::try_from(idx)
                 .map_err(|_| ToolchainImageError::SizeOverflow { what: "entry index" })?;
             let entry = staged
@@ -396,13 +395,13 @@ impl<'id> ToolchainImageBuilder<'id> {
 
     /// Releases all backing buffers using `alloc`.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let Self { entries, payloads, brand: _ } = self;
         let erased = Erased::new(alloc.alloc());
         let alloc = erased.handle();
-        let _payloads = guard(payloads, alloc);
-        entries.drop_with(alloc);
+        let _payloads = payloads;
+        drop(entries);
     }
 }
 
@@ -410,14 +409,6 @@ impl Default for ToolchainImageBuilder<'_> {
     #[inline]
     fn default() -> Self {
         Self::new()
-    }
-}
-
-impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for ToolchainImageBuilder<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a BrandedAlloc<'id, A>) {
-        self.free(cx);
     }
 }
 
@@ -709,7 +700,7 @@ mod tests {
     fn round_trip_encode_open_and_lookup_all_kinds() {
         let heap = blaze_own::testing::heap().alloc();
         BrandedAlloc::scope(heap, |alloc| {
-            let mut builder = LinearGuard::new(ToolchainImageBuilder::new(), |b| b.drop_with(alloc));
+            let mut builder = ToolchainImageBuilder::new();
             assert!(builder.is_empty());
 
             let head_key = ItemKey(0x0001_0000_0000_0042);
@@ -774,15 +765,15 @@ mod tests {
                 (EntryKind::PolyCode, ItemKey(77), sample_id(60), b"zeta-code-long"),
             ];
 
-            let mut fwd = LinearGuard::new(ToolchainImageBuilder::new(), |b| b.drop_with(alloc));
+            let mut fwd = ToolchainImageBuilder::new();
             for &(k, key, id, payload) in items.iter() {
                 assert_eq!(fwd.try_push(k, key, id, payload), Ok(()));
             }
-            let mut rev = LinearGuard::new(ToolchainImageBuilder::new(), |b| b.drop_with(alloc));
+            let mut rev = ToolchainImageBuilder::new();
             for &(k, key, id, payload) in items.iter().rev() {
                 assert_eq!(rev.try_push(k, key, id, payload), Ok(()));
             }
-            let mut perm = LinearGuard::new(ToolchainImageBuilder::new(), |b| b.drop_with(alloc));
+            let mut perm = ToolchainImageBuilder::new();
             for &idx in &[3usize, 0, 5, 2, 4, 1] {
                 let (k, key, id, payload) = items[idx];
                 assert_eq!(perm.try_push(k, key, id, payload), Ok(()));
@@ -804,7 +795,7 @@ mod tests {
     fn rejects_duplicate_entries_on_encode() {
         let heap = blaze_own::testing::heap().alloc();
         BrandedAlloc::scope(heap, |alloc| {
-            let mut builder = LinearGuard::new(ToolchainImageBuilder::new(), |b| b.drop_with(alloc));
+            let mut builder = ToolchainImageBuilder::new();
             let k = ItemKey(0xCAFE);
             assert_eq!(builder.try_push(EntryKind::Air, k, sample_id(1), b"a"), Ok(()));
             assert_eq!(builder.try_push(EntryKind::Air, k, sample_id(2), b"b"), Ok(()));
@@ -817,7 +808,7 @@ mod tests {
     fn rejects_corruption_truncation_bad_magic_and_unsorted_directory() {
         let heap = blaze_own::testing::heap().alloc();
         BrandedAlloc::scope(heap, |alloc| {
-            let mut builder = LinearGuard::new(ToolchainImageBuilder::new(), |b| b.drop_with(alloc));
+            let mut builder = ToolchainImageBuilder::new();
             assert_eq!(builder.try_push(EntryKind::Head, ItemKey(1), sample_id(1), b"one"), Ok(()));
             assert_eq!(builder.try_push(EntryKind::PolyCode, ItemKey(2), sample_id(2), b"two-bytes"), Ok(()));
             let mut base = crate::must_ok({ let alloc = heap; builder.try_encode(alloc) }, "encode image");
@@ -873,7 +864,7 @@ mod tests {
     fn empty_image_round_trips() {
         let heap = blaze_own::testing::heap().alloc();
         BrandedAlloc::scope(heap, |alloc| {
-            let builder = LinearGuard::new(ToolchainImageBuilder::new(), |b| b.drop_with(alloc));
+            let builder = ToolchainImageBuilder::new();
             let encoded = crate::must_ok({ let alloc = heap; builder.try_encode(alloc) }, "encode empty image");
             drop(builder);
             let view = crate::must_ok(VerifiedToolchainImage::open(encoded.as_slice()), "open empty image");

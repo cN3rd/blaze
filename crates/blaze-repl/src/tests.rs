@@ -8,7 +8,6 @@
 //! - `EvalResponse` strict JSON round-trip,
 //! - deterministic randomized multi-turn state-machine property test.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
 
@@ -49,8 +48,8 @@ fn require_err<E>(result: Result<(), E>, context: &str) -> E {
     }
 }
 
-fn unexpected(#[blaze::consumes] message: CompactString, context: &str, alloc: Alloc<'_>) -> ! {
-    let message = LinearGuard::new(message, |s| s.drop_with(alloc));
+fn unexpected( message: CompactString, context: &str, alloc: Alloc<'_>) -> ! {
+    let message = message;
     panic!("{context}: {}", message.as_str());
 }
 
@@ -88,23 +87,18 @@ fn multi_turn_variable_survival_and_zero_reexecution() {
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Rust2024), |s| {
-            s.drop_with(alloc)
-        });
+        let mut session = ReplSession::new(ReplEdition::Rust2024);
 
         // Turn 1: define a non-Serialize handle type `CodeDb`.
         let st1 = stage_ok(&session, "pub struct CodeDb { pub epochs: u64 }", alloc);
         assert!(
             matches!(st1.snippet, Snippet::Item { ref key, .. } if key.kind == ItemKind::Struct)
         );
-        let defs_after_t1 = LinearGuard::new(
-            CompactString::from(some(st1.rendered.as_ref(), "rendered cell").defs_rs.as_str()),
-            |s| s.drop_with(alloc),
-        );
+        let defs_after_t1 = CompactString::from(some(st1.rendered.as_ref(), "rendered cell").defs_rs.as_str());
         let out1 = session.commit(st1, alloc);
         assert_eq!(out1.turn, 1);
         assert!(out1.evicted_slots.is_empty());
-        out1.drop_with(alloc);
+        drop(out1);
 
         // Turn 2: bind a live `CodeDb` handle in RAM (simulated runtime ptr/drop_fn).
         let st2 = stage_ok(&session, "let mut db: CodeDb = CodeDb { epochs: 1 };", alloc);
@@ -119,7 +113,7 @@ fn multi_turn_variable_survival_and_zero_reexecution() {
         assert_eq!(out2.bound_var.as_ref().map(|s| s.as_str()), Some("db"));
         assert_eq!(session.vars().len(), 1);
         assert_eq!(session.state_table().len(), 1);
-        out2.drop_with(alloc);
+        drop(out2);
 
         // Turn 3: read `db` in a side-effecting expression (must borrow `&CodeDb`).
         let st3 = stage_ok(&session, "db.epochs + 10", alloc);
@@ -135,7 +129,7 @@ fn multi_turn_variable_survival_and_zero_reexecution() {
         let out3 = session.commit(st3, alloc);
         assert_eq!(out3.turn, 3);
         assert!(out3.evicted_slots.is_empty());
-        out3.drop_with(alloc);
+        drop(out3);
 
         // Turn 4: mutate `db` in place (`&mut CodeDb`) — turn 3's expression is NOT re-emitted!
         let st4 = stage_ok(&session, "db.epochs += 1;", alloc);
@@ -154,7 +148,7 @@ fn multi_turn_variable_survival_and_zero_reexecution() {
         );
         let out4 = session.commit(st4, alloc);
         assert_eq!(out4.turn, 4);
-        out4.drop_with(alloc);
+        drop(out4);
 
         let slot = some(session.state_table().get("db"), "db still live");
         assert_eq!(slot.ptr, SlotAddr(0x1000));
@@ -169,18 +163,16 @@ fn infer_borrow_borrow_mut_and_move_precisely() {
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Rust2024), |s| {
-            s.drop_with(alloc)
-        });
+        let mut session = ReplSession::new(ReplEdition::Rust2024);
 
         let s1 = stage_ok(&session, "let cfg: Config = Config::new();", alloc);
-        session.commit_with_slot(s1, SlotAddr(0x10), DropFnAddr(0xA1), None, alloc).drop_with(alloc);
+        drop(session.commit_with_slot(s1, SlotAddr(0x10), DropFnAddr(0xA1), None, alloc));
 
         let s2 = stage_ok(&session, "let mut buf: GpuBuf = GpuBuf::alloc(64);", alloc);
-        session.commit_with_slot(s2, SlotAddr(0x20), DropFnAddr(0xA2), None, alloc).drop_with(alloc);
+        drop(session.commit_with_slot(s2, SlotAddr(0x20), DropFnAddr(0xA2), None, alloc));
 
         let s3 = stage_ok(&session, "let mut count: i64 = 0;", alloc);
-        session.commit_with_slot(s3, SlotAddr(0x30), DropFnAddr(0x0), None, alloc).drop_with(alloc);
+        drop(session.commit_with_slot(s3, SlotAddr(0x30), DropFnAddr(0x0), None, alloc));
 
         // 1. Macro formatting + comment + string literal + field name must NOT trigger move.
         let st_read = stage_ok(
@@ -243,7 +235,7 @@ fn infer_borrow_borrow_mut_and_move_precisely() {
         assert_eq!(out.evicted_slots.len(), 1);
         assert_eq!(out.evicted_slots[0].reason, EvictReason::Moved);
         assert_eq!(out.evicted_slots[0].ptr, SlotAddr(0x20));
-        out.drop_with(alloc);
+        drop(out);
 
         assert!(session.var("buf").is_none());
         assert!(session.state_table().get("buf").is_none());
@@ -291,30 +283,28 @@ fn struct_redefinition_evicts_direct_and_transitive_stale_vars() {
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Rust2024), |s| {
-            s.drop_with(alloc)
-        });
+        let mut session = ReplSession::new(ReplEdition::Rust2024);
 
         let st = stage_ok(&session, "struct Point { x: i32, y: i32 }", alloc);
-        session.commit(st, alloc).drop_with(alloc);
+        drop(session.commit(st, alloc));
         let st = stage_ok(&session, "struct Wrapper { inner: Point }", alloc);
-        session.commit(st, alloc).drop_with(alloc);
+        drop(session.commit(st, alloc));
         let st = stage_ok(&session, "struct Tag(u32);", alloc);
-        session.commit(st, alloc).drop_with(alloc);
+        drop(session.commit(st, alloc));
 
         let st = stage_ok(&session, "let p = Point { x: 1, y: 2 };", alloc);
-        session.commit_with_slot(st, SlotAddr(0xA001), DropFnAddr(0xF001), None, alloc).drop_with(alloc);
+        drop(session.commit_with_slot(st, SlotAddr(0xA001), DropFnAddr(0xF001), None, alloc));
         let st = stage_ok(&session, "let w: Wrapper = Wrapper { inner: Point { x: 3, y: 4 } };", alloc);
-        session.commit_with_slot(st, SlotAddr(0xA002), DropFnAddr(0xF002), None, alloc).drop_with(alloc);
+        drop(session.commit_with_slot(st, SlotAddr(0xA002), DropFnAddr(0xF002), None, alloc));
         let st = stage_ok(&session, "let t: Tag = Tag(7);", alloc);
-        session.commit_with_slot(st, SlotAddr(0xA003), DropFnAddr(0xF003), None, alloc).drop_with(alloc);
+        drop(session.commit_with_slot(st, SlotAddr(0xA003), DropFnAddr(0xF003), None, alloc));
 
         let old_point_hash = some(session.var("p"), "p").layout_hash;
         let old_tag_hash = some(session.var("t"), "t").layout_hash;
 
         // Redefine `Point` with a different layout!
         let redef = stage_ok(&session, "struct Point { x: f64, y: f64, z: f64 }", alloc);
-        let redef = LinearGuard::new(redef, |cell| cell.drop_with(alloc));
+        let redef = redef;
         assert_eq!(redef.stale_var_names.len(), 2);
         assert!(redef.stale_var_names.iter().any(|n| n.as_str() == "p"));
         assert!(redef.stale_var_names.iter().any(|n| n.as_str() == "w"));
@@ -329,8 +319,8 @@ fn struct_redefinition_evicts_direct_and_transitive_stale_vars() {
             }
         }
 
-        let out = session.commit(LinearGuard::dismiss(redef), alloc);
-        let out = LinearGuard::new(out, |out| out.drop_with(alloc));
+        let out = session.commit(redef, alloc);
+        let out = out;
         assert_eq!(out.evicted_slots.len(), 2);
         assert!(
             out.evicted_slots.iter().any(|e| e.name.as_str() == "p"
@@ -356,7 +346,7 @@ fn struct_redefinition_evicts_direct_and_transitive_stale_vars() {
             Err(err) => err,
         };
         let layout_mismatch = matches!(err, StateError::LayoutMismatch { .. });
-        err.drop_with(alloc);
+        drop(err);
         assert!(layout_mismatch);
     }
     counting.assert_empty();
@@ -368,14 +358,12 @@ fn compile_error_and_panic_rollback_leaves_session_untouched() {
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Rust2024), |s| {
-            s.drop_with(alloc)
-        });
+        let mut session = ReplSession::new(ReplEdition::Rust2024);
 
         let s1 = stage_ok(&session, "struct S { a: u64 }", alloc);
-        session.commit(s1, alloc).drop_with(alloc);
+        drop(session.commit(s1, alloc));
         let s2 = stage_ok(&session, "let x: S = S { a: 42 };", alloc);
-        session.commit_with_slot(s2, SlotAddr(0x5555), DropFnAddr(0x6666), None, alloc).drop_with(alloc);
+        drop(session.commit_with_slot(s2, SlotAddr(0x5555), DropFnAddr(0x6666), None, alloc));
 
         let turn_before = session.turn();
         let items_before = session.items().len();
@@ -413,21 +401,19 @@ fn item_redefinition_replaces_same_key_and_preserves_distinct_impls() {
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Rust2024), |s| {
-            s.drop_with(alloc)
-        });
+        let mut session = ReplSession::new(ReplEdition::Rust2024);
 
         let st = stage_ok(&session, "fn double(x: i64) -> i64 { x * 2 }", alloc);
-        session.commit(st, alloc).drop_with(alloc);
+        drop(session.commit(st, alloc));
         let st = stage_ok(&session, "fn double(x: i64) -> i64 { x + x }", alloc);
-        session.commit(st, alloc).drop_with(alloc);
+        drop(session.commit(st, alloc));
         assert_eq!(session.items().len(), 1);
         assert!(session.items()[0].src.as_str().contains("x + x"));
 
         let st = stage_ok(&session, "impl Foo { fn a(&self) {} }", alloc);
-        session.commit(st, alloc).drop_with(alloc);
+        drop(session.commit(st, alloc));
         let st = stage_ok(&session, "impl Clone for Foo { fn clone(&self) -> Self { *self } }", alloc);
-        session.commit(st, alloc).drop_with(alloc);
+        drop(session.commit(st, alloc));
         assert_eq!(session.items().len(), 3);
     }
     counting.assert_empty();
@@ -439,44 +425,42 @@ fn meta_commands_and_unknown_refusal() {
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Rust2024), |s| {
-            s.drop_with(alloc)
-        });
+        let mut session = ReplSession::new(ReplEdition::Rust2024);
 
         let s_help = classify_snippet(":help");
         let expected_help = Snippet::Meta(MetaCommand::Help);
         assert_eq!(s_help, expected_help);
         expected_help.free(alloc);
-        s_help.drop_with(alloc);
+        drop(s_help);
 
         let s_ed = classify_snippet(":edition 2024");
         let expected_ed = Snippet::Meta(MetaCommand::Edition(ReplEdition::Rust2024));
         assert_eq!(s_ed, expected_ed);
         expected_ed.free(alloc);
-        s_ed.drop_with(alloc);
+        drop(s_ed);
 
         let err1 = stage_err(&session, ":edition rust1999", alloc);
         assert!(matches!(err1, ReplError::UnknownMetaCommand(_)));
-        err1.drop_with(alloc);
+        drop(err1);
 
         let err2 = stage_err(&session, ":bogus", alloc);
         assert!(matches!(err2, ReplError::UnknownMetaCommand(_)));
-        err2.drop_with(alloc);
+        drop(err2);
 
         let ed = stage_ok(&session, ":edition 2024", alloc);
-        session.commit(ed, alloc).drop_with(alloc);
+        drop(session.commit(ed, alloc));
         assert_eq!(session.edition(), ReplEdition::Rust2024);
 
         let bind = stage_ok(&session, "let a: i64 = 1;", alloc);
         let cell = some(bind.rendered.as_ref(), "binding cell");
         assert!(cell.cargo_toml.as_str().contains("edition = \"2024\""));
-        session.commit_with_slot(bind, SlotAddr(0x11), DropFnAddr(0x22), None, alloc).drop_with(alloc);
+        drop(session.commit_with_slot(bind, SlotAddr(0x11), DropFnAddr(0x22), None, alloc));
         let reset = stage_ok(&session, ":reset", alloc);
         let out = session.commit(reset, alloc);
         assert_eq!(out.turn, 0);
         assert_eq!(out.evicted_slots.len(), 1);
         assert_eq!(out.evicted_slots[0].reason, EvictReason::SessionReset);
-        out.drop_with(alloc);
+        drop(out);
         assert!(session.vars().is_empty());
         assert!(session.state_table().is_empty());
     }
@@ -499,55 +483,39 @@ fn eval_response_json_round_trip_and_strict_refusal() {
             column: Some(9),
         });
 
-        let err_resp = LinearGuard::new(
-            EvalResponse {
-                ok: false,
-                turn: 4,
-                value: None,
-                stdout: CompactString::new(),
-                stderr: CompactString::from("error[E0425]\n"),
-                diagnostics: diags,
-                wall_ms: 17,
-            },
-            |r| r.drop_with(alloc),
-        );
-        let json = LinearGuard::new(encode_eval_response_json(&err_resp, alloc), |s| {
-            s.drop_with(alloc)
-        });
-        let back = LinearGuard::new(
-            match decode_eval_response_json(json.as_str(), alloc) {
-                Ok(v) => v,
-                Err(err) => panic!("round-trip err EvalResponse: {err}"),
-            },
-            |r| r.drop_with(alloc),
-        );
-        assert_eq!(*back, *err_resp);
+        let err_resp = EvalResponse {
+            ok: false,
+            turn: 4,
+            value: None,
+            stdout: CompactString::new(),
+            stderr: CompactString::from("error[E0425]\n"),
+            diagnostics: diags,
+            wall_ms: 17,
+        };
+        let json = encode_eval_response_json(&err_resp, alloc);
+        let back = match decode_eval_response_json(json.as_str(), alloc) {
+            Ok(v) => v,
+            Err(err) => panic!("round-trip err EvalResponse: {err}"),
+        };
+        assert_eq!(back, err_resp);
 
-        let ok_resp = LinearGuard::new(
-            EvalResponse::ok(
-                5,
-                Some(CompactString::from("42")),
-                CompactString::from("hello\n"),
-                CompactString::new(),
-                3,
-            ),
-            |r| r.drop_with(alloc),
+        let ok_resp = EvalResponse::ok(
+            5,
+            Some(CompactString::from("42")),
+            CompactString::from("hello\n"),
+            CompactString::new(),
+            3,
         );
-        let ok_json = LinearGuard::new(encode_eval_response_json(&ok_resp, alloc), |s| {
-            s.drop_with(alloc)
-        });
+        let ok_json = encode_eval_response_json(&ok_resp, alloc);
         assert_eq!(
             ok_json.as_str(),
             r#"{"diagnostics":[],"ok":true,"stderr":"","stdout":"hello\n","turn":5,"value":"42","wall_ms":3}"#
         );
-        let ok_back = LinearGuard::new(
-            match decode_eval_response_json(ok_json.as_str(), alloc) {
-                Ok(v) => v,
-                Err(err) => panic!("round-trip ok: {err}"),
-            },
-            |r| r.drop_with(alloc),
-        );
-        assert_eq!(*ok_back, *ok_resp);
+        let ok_back = match decode_eval_response_json(ok_json.as_str(), alloc) {
+            Ok(v) => v,
+            Err(err) => panic!("round-trip ok: {err}"),
+        };
+        assert_eq!(ok_back, ok_resp);
 
         // Reject extra fields both inside the response and after building the nested reply.
         let mut bad = CompactString::from(json.as_str());
@@ -555,7 +523,7 @@ fn eval_response_json_round_trip_and_strict_refusal() {
         bad.push_str(r#","extra":1}"#);
         require_err(
             decode_eval_response_json(bad.as_str(), alloc)
-                .map(|response| response.drop_with(alloc)),
+                .map(|response| drop(response)),
             "unknown response field must be refused",
         );
         drop(bad);
@@ -607,9 +575,7 @@ fn property_multi_turn_session_invariants_across_500_random_ops() {
     let alloc = erased.handle();
     {
         let mut rng = Rng64(0xB1A2_E5E5_5104_2026);
-        let mut session = LinearGuard::new(ReplSession::new(ReplEdition::Rust2024), |s| {
-            s.drop_with(alloc)
-        });
+        let mut session = ReplSession::new(ReplEdition::Rust2024);
 
         let struct_defs = [
             "struct A { x: i32 }",
@@ -687,7 +653,7 @@ fn property_multi_turn_session_invariants_across_500_random_ops() {
                     None,
                     alloc,
                 );
-                out.drop_with(alloc);
+                drop(out);
             }
 
             assert_eq!(
@@ -742,7 +708,7 @@ fn comptime_functions_wait_for_bodies_and_invalidate_dependent_slots_on_commit()
         assert!(matches!(&item.snippet, Snippet::Item { key, .. }
             if key.kind == ItemKind::Fn && key.name.as_str() == "Id"));
         session.commit(item, alloc).free(alloc);
-        units.drop_with_alloc_elems(alloc);
+        drop(units);
         let binding = stage_ok(&session, "let x: Id(u8) = 1;", alloc);
         session.commit(binding, alloc).free(alloc);
         let revised = "comptime fn Id(T: type) -> type { u32 }";
@@ -792,7 +758,7 @@ fn split_snippet_units_and_session_main_helpers() {
         assert_eq!(u1.len(), 2);
         assert_eq!(u1[0].as_str(), "let x: i64 = 40 + 2;");
         assert_eq!(u1[1].as_str(), "x");
-        u1.drop_with_alloc_elems(alloc);
+        drop(u1);
 
         let u2 = split_snippet_units(
             "pub struct Pair { pub a: i64 }\nlet p = Pair { a: 7 };\nif p.a > 0 { p.a } else { 0 }",
@@ -801,12 +767,12 @@ fn split_snippet_units_and_session_main_helpers() {
         assert_eq!(u2[0].as_str(), "pub struct Pair { pub a: i64 }");
         assert_eq!(u2[1].as_str(), "let p = Pair { a: 7 };");
         assert_eq!(u2[2].as_str(), "if p.a > 0 { p.a } else { 0 }");
-        u2.drop_with_alloc_elems(alloc);
+        drop(u2);
 
         let u_meta = split_snippet_units("  :reset  ");
         assert_eq!(u_meta.len(), 1);
         assert_eq!(u_meta[0].as_str(), ":reset");
-        u_meta.drop_with_alloc_elems(alloc);
+        drop(u_meta);
 
         let session = ReplSession::default();
         for raw in ["x |>", "x.match", "let y = x.match {"] {
@@ -822,7 +788,7 @@ fn split_snippet_units_and_session_main_helpers() {
         ] {
             let units = split_snippet_units(raw);
             assert_eq!(units.len(), 1, "{raw}");
-            units.drop_with_alloc_elems(alloc);
+            drop(units);
             let staged = stage_ok(&session, raw, alloc);
             assert!(matches!(&staged.snippet, Snippet::Expr { src } if src.as_str() == raw));
             let cell = some(staged.rendered.as_ref(), "expression cell");
@@ -879,7 +845,7 @@ fn split_snippet_units_and_session_main_helpers() {
         assert_eq!(units.len(), 3);
         assert_eq!(units[1].as_str(), "let x=π;");
         assert_eq!(units[2].as_str(), "x==東京");
-        units.drop_with_alloc_elems(alloc);
+        drop(units);
 
         let main_rs = render_session_main_rs(&[1], &[2, 3], "<<TURN>>", "<<VAL>>", alloc);
         assert!(main_rs.as_str().contains("mod cell_1;"));
@@ -919,7 +885,7 @@ fn user_prelude_names_do_not_shadow_generated_cell_results() {
             let item = stage_ok(&session, src, alloc);
             let rendered = some(item.rendered.as_ref(), "rendered cell");
             assert!(rendered.cell_rs.as_str().contains("    ::core::option::Option::None\n"));
-            session.commit(item, alloc).drop_with(alloc);
+            drop(session.commit(item, alloc));
         }
         let expr = stage_ok(&session, "42", alloc);
         let rendered = some(expr.rendered.as_ref(), "rendered cell");
@@ -947,7 +913,7 @@ fn staged_definitions_reserve_cell_module_names_for_both_harnesses() {
     {
         let mut session = ReplSession::new(ReplEdition::Rust2024);
         let first = stage_ok(&session, "struct cell;", alloc);
-        session.commit(first, alloc).drop_with(alloc);
+        drop(session.commit(first, alloc));
         let second = stage_ok(&session, "struct cell_1;", alloc);
         let rendered = some(second.rendered.as_ref(), "rendered cell");
         let defs = rendered.defs_rs.as_str();
@@ -973,7 +939,7 @@ fn private_definitions_are_ancestors_of_isolated_replayed_and_active_cells() {
     {
         let mut session = ReplSession::new(ReplEdition::Rust2024);
         let definition = stage_ok(&session, "struct Point { x: u32 }", alloc);
-        session.commit(definition, alloc).drop_with(alloc);
+        drop(session.commit(definition, alloc));
         let binding = stage_ok(&session, "let p: Point = Point { x: 1 };", alloc);
         let rendered = some(binding.rendered.as_ref(), "rendered cell");
         assert!(rendered.defs_rs.as_str().contains("struct Point { x: u32 }"));
@@ -981,7 +947,7 @@ fn private_definitions_are_ancestors_of_isolated_replayed_and_active_cells() {
         let mount = "#[path = \"\"]\nmod defs {\n    ::core::include!(\"defs.rs\");\n    const _: () = {";
         assert!(rendered.main_rs.as_str().contains(mount));
         assert!(rendered.main_rs.as_str().contains("#[path = \"cell.rs\"] mod cell;"));
-        session.commit(binding, alloc).drop_with(alloc);
+        drop(session.commit(binding, alloc));
         let read = stage_ok(&session, "p.x", alloc);
         assert!(some(read.rendered.as_ref(), "read cell").cell_rs.as_str().contains("p.x"));
         let main = render_session_main_rs(&[2], &[3], "TURN", "VALUE", alloc);
@@ -999,7 +965,6 @@ fn private_definitions_are_ancestors_of_isolated_replayed_and_active_cells() {
 // Relational pipeline, Datalog fixpoint/SCCs, batched BuildSpec, and .blzrepl persistence tests
 // ---------------------------------------------------------------------------
 
-#[blaze::linear]
 struct RecordingHost {
     changed: CompactVec<CompactString>,
     check_calls: u32,
@@ -1051,15 +1016,15 @@ impl RecordingHost {
         }
     }
 
-    #[blaze::consumes]
+    
     fn free(self, alloc: Alloc<'_>) {
-        self.changed.drop_with_alloc_elems(alloc);
-        self.last_build_packages.drop_with_alloc_elems(alloc);
-        self.last_test_packages.drop_with_alloc_elems(alloc);
-        self.last_test_filter.drop_with(alloc);
-        self.profile_txt.drop_with(alloc);
-        self.start_txt.drop_with(alloc);
-        self.kpis_tab.drop_with(alloc);
+        drop(self.changed);
+        drop(self.last_build_packages);
+        drop(self.last_test_packages);
+        drop(self.last_test_filter);
+        drop(self.profile_txt);
+        drop(self.start_txt);
+        drop(self.kpis_tab);
         drop(self.ab_obs);
     }
 }
@@ -1125,7 +1090,7 @@ impl crate::PipelineHost for RecordingHost {
             .filter
             .as_ref()
             .map(|f| CompactString::from(f.as_str()));
-        replace_linear(&mut self.last_test_filter, filter).drop_with(alloc);
+        drop(core::mem::replace(&mut self.last_test_filter, filter));
         crate::ActionExecution::ok_in("all dst tests passed", 9)
     }
 
@@ -1431,7 +1396,7 @@ fn pipeline_rdeps_where_build_test_dispatches_single_parallel_batch() {
                 crate::OutputFormat::Tab,
                 alloc,
             )
-            .map(|value| value.drop_with(alloc)),
+            .map(|value| drop(value)),
             "invalid lto string must be refused",
         );
         assert!(bad_lto.message.as_str().contains("invalid `lto` mode"), "{}", bad_lto.message.as_str());
@@ -1446,7 +1411,7 @@ fn pipeline_rdeps_where_build_test_dispatches_single_parallel_batch() {
                 crate::OutputFormat::Tab,
                 alloc,
             )
-            .map(|value| value.drop_with(alloc)),
+            .map(|value| drop(value)),
             "LtoMode::Incremental must be refused",
         );
         assert!(
@@ -1570,7 +1535,7 @@ fn datalog_fixpoint_reachable_from_sccs_and_dual_tab_vs_tty_rendering() {
                 crate::OutputFormat::Tab,
                 alloc,
             )
-            .map(|value| value.drop_with(alloc)),
+            .map(|value| drop(value)),
             "unknown BuildSpec field must be refused",
         );
         assert!(bad.message.as_str().contains("bogus"), "{}", bad.message.as_str());
@@ -1789,7 +1754,7 @@ fn session_wire_validates_names_paths_and_round_trips_frames() {
                 br#"{"op":"eval","code":"crates.count()","bogus":1}"#,
                 alloc,
             )
-            .map(|value| value.drop_with(alloc)),
+            .map(|value| drop(value)),
             "unknown field in session request must be refused",
         );
         drop(bad_req);
@@ -1915,7 +1880,7 @@ fn pipeline_store_usage_options_filter_sort_and_dual_rendering() {
                 crate::OutputFormat::Tab,
                 alloc,
             )
-            .map(|value| value.drop_with(alloc)),
+            .map(|value| drop(value)),
             "unknown option key must fail",
         );
         assert!(bad_key.message.as_str().contains("bogus"));
@@ -1930,7 +1895,7 @@ fn pipeline_store_usage_options_filter_sort_and_dual_rendering() {
                 crate::OutputFormat::Tab,
                 alloc,
             )
-            .map(|value| value.drop_with(alloc)),
+            .map(|value| drop(value)),
             "invalid by mode must fail",
         );
         assert!(bad_by.message.as_str().contains("by"));
@@ -2024,7 +1989,7 @@ fn pipeline_check_certify_and_cfg_matrix_options_default_zero_overhead() {
                 crate::OutputFormat::Tab,
                 alloc,
             )
-            .map(|value| value.drop_with(alloc)),
+            .map(|value| drop(value)),
             "invalid matrix variant must fail",
         );
         assert!(bad_matrix.message.as_str().contains("matrix"));
@@ -2039,7 +2004,7 @@ fn pipeline_check_certify_and_cfg_matrix_options_default_zero_overhead() {
                 crate::OutputFormat::Tab,
                 alloc,
             )
-            .map(|value| value.drop_with(alloc)),
+            .map(|value| drop(value)),
             "non-bool certify must fail",
         );
         assert!(bad_certify.message.as_str().contains("certify"));
@@ -2067,7 +2032,7 @@ fn pipeline_runs_last_bottlenecks_filter_sort_and_explain() {
              build phases mode=aot front=120ms walk=90ms (verify=35ms) lto=600ms assemble=45ms link=80ms io=25ms (compiled=120 cached=40 edge_hits=30 unkeyed=0 stubs=0)\n\
              lto phases   bfs=15ms pgo=5ms inline=180ms prep=20ms emit=380ms (lir_hit=90/100 emit_hit=80/100 lto_thin_cache_hits=80 lto_thin_recompiled=20 hot_opt=0 mid_opt=10 cold_fast=240 direct_isel=50/100 lir_dedup=12)\n\
              link phases  assemble=45ms eh_room=2ms order=5ms fold=8ms reloc=15ms fixups=3ms eh=2ms write=25ms uuid=1ms sign=14ms io=5ms\n");
-        replace_linear(&mut host.profile_txt, Some(profile)).drop_with(alloc);
+        drop(core::mem::replace(&mut host.profile_txt, Some(profile)));
 
         assert!(crate::is_pipeline_snippet("runs.last().bottlenecks()", &env, alloc));
         assert!(crate::is_pipeline_snippet(
@@ -2190,7 +2155,7 @@ fn pipeline_runs_kpis_bocpd_changepoints_and_ab_bayes_factor() {
               [r08 blaze_cli 3320.0 182.0 43.0 1855.0 48200000 96 595100 10.4 0.08 16 145 cold nominal 1796790008]\n\
               [r09 blaze_cli 3290.0 180.0 41.0 1848.0 48200000 96 595200 10.6 0.08 16 141 cold nominal 1796790009]\n\
               [r01 hello_world 21000.0 140.0 135.0 110.0 3479552 17 1432 5.6 0.03 16 120 warm nominal 1796790001]]\n");
-        replace_linear(&mut host.kpis_tab, Some(kpis)).drop_with(alloc);
+        drop(core::mem::replace(&mut host.kpis_tab, Some(kpis)));
 
         // 1. `runs.kpis("blaze-cli").changepoints()` normalizes `-` to `_`, filters out hello_world,
         //    and detects the BOCPD changepoint at r07 with non-confounded Pearl stratification!
@@ -2261,7 +2226,7 @@ fn pipeline_runs_kpis_bocpd_changepoints_and_ab_bayes_factor() {
                 crate::OutputFormat::Tab,
                 alloc,
             )
-            .map(|value| value.drop_with(alloc)),
+            .map(|value| drop(value)),
             "unknown ab option must fail",
         );
         assert!(bad_ab.message.as_str().contains("bogus"));
@@ -2502,7 +2467,7 @@ fn session_json_entry_points_refuse_oversized_valid_input() {
         }
         require_err(
             decode_eval_response_json(json.as_str(), alloc)
-                .map(|response| response.drop_with(alloc)),
+                .map(|response| drop(response)),
             "oversized response",
         );
         let req = crate::SessionRequest::Eval {
@@ -2723,7 +2688,7 @@ fn rejected_stage_preserves_bindings_and_reset_drops_newest_first() {
         assert_eq!(slots.len(), 2);
         assert_eq!(slots[0].name.as_str(), "a");
         assert_eq!(slots[1].name.as_str(), "b");
-        slots.drop_with_alloc_elems(alloc);
+        drop(slots);
         assert!(session.vars().is_empty());
         let mut staged = stage_ok(&session, "let a = 1;", alloc);
         staged.next_turn = 4096;
@@ -2927,7 +2892,7 @@ fn session_frames_reject_prefixes_and_excess_diagnostics() {
         reply.push_str("]}");
         let bare_err = require_err(
             decode_eval_response_json(&reply.as_str()[start..], alloc)
-                .map(|response| response.drop_with(alloc)),
+                .map(|response| drop(response)),
             "too many bare diagnostics",
         );
         let reason = blaze_own::text::format(alloc, core::format_args!("{bare_err}"));

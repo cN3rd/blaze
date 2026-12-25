@@ -117,7 +117,7 @@ impl<A: Allocator> Target<A> {
     {
         let mut out = Vec::try_with_capacity_in(names.len().min(MAX_INITIAL_ITEMS), alloc.clone())?;
         for name in names {
-            out.try_push(String::try_from_str_in(name, alloc.clone())?).map_err(|err| err.why)?;
+            out.push(String::try_from_str_in(name, alloc.clone())?);
         }
         Ok(Self::Packages(out))
     }
@@ -944,7 +944,7 @@ fn validate_distinct_packages<A: Allocator>(names: &Vec<String<A>, A>) -> Result
     // Sort borrowed names so validation leaves the requested package order intact.
     BrandedAlloc::scope(names.allocator(), |cx| {
         let scratch = cap::BrandedVec::with_capacity_in(cx, names.len().min(MAX_INITIAL_ITEMS));
-        let mut sorted = LinearGuard::new(scratch, |v| v.free(cx));
+        let mut sorted = scratch;
         for name in names.iter() {
             sorted.push(cx, name.as_str());
         }

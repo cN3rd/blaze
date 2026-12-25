@@ -84,10 +84,10 @@ fn patterns_match_as_glob_s_do() {
 fn long_star_runs_and_recursive_components_miss_without_backtracking() {
     let storage = Erased::new(Root::default());
     let a = storage.handle();
-    let mut stars = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    let mut recursive = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    let mut text = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    let mut path = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
+    let mut stars = cap::String::new();
+    let mut recursive = cap::String::new();
+    let mut text = cap::String::new();
+    let mut path = cap::String::new();
     { 
         for _ in 0..8_192 {
             stars.push_str("a*");
@@ -99,8 +99,8 @@ fn long_star_runs_and_recursive_components_miss_without_backtracking() {
         recursive.push('x');
     };
     for (pattern, input, last) in [
-        (stars.as_str(), &mut *text, 'b'),
-        (recursive.as_str(), &mut *path, 'x'),
+        (stars.as_str(), &mut text, 'b'),
+        (recursive.as_str(), &mut path, 'x'),
     ] {
         let parsed = Pattern::new_in(pattern, Root::default()).unwrap();
         let segments = PathPattern::new(pattern).unwrap();
@@ -261,7 +261,7 @@ impl Tree for Mem {
         if !self.is_dir(path) {
             return Err(MemError::NotFound);
         }
-        let mut out = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with_alloc_elems(alloc));
+        let mut out = cap::Vec::new();
         for entry in self.entries {
             let child = entry.trim_end_matches('/');
             let Some((parent, name)) = child.rsplit_once('/') else { continue };
@@ -273,7 +273,7 @@ impl Tree for Mem {
                 });
             }
         }
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 }
 
@@ -281,7 +281,7 @@ fn assert_walk(tree: &Mem, pattern: &str, want: &[&str]) {
     let erased = Erased::new(Root::default());
     let a = erased.handle();
     let entries = { let alloc = a; glob_in(tree, pattern, alloc).unwrap() };
-    let entries = LinearGuard::new(entries, move |v| v.drop_with_alloc_elems(a));
+    let entries = entries;
     let paths = entries.iter().map(|entry| {
         entry.status.as_ref().unwrap();
         entry.path.as_str()
@@ -296,7 +296,7 @@ fn directory_errors_keep_the_path_and_do_not_stop_siblings() {
     let erased = Erased::new(Root::default());
     let a = erased.handle();
     let entries = { let alloc = a; glob_in(&tree, "/w/*/*", alloc).unwrap() };
-    let entries = LinearGuard::new(entries, move |v| v.drop_with_alloc_elems(a));
+    let entries = entries;
     let [denied, found] = entries.as_slice() else { panic!("expected one error and one match") };
     assert_eq!(denied.path.as_str(), "/w/a");
     assert_eq!(denied.status, Err(MemError::PermissionDenied));
@@ -332,7 +332,7 @@ fn drive_relative_walk_keeps_the_drive_working_directory() {
         }
         Err(WalkError::Alloc(reason)) => panic!("{reason}"),
         Ok(entries) => {
-            entries.drop_with_alloc_elems(a);
+            drop(entries);
             panic!("expected invalid range");
         }
     }
@@ -353,7 +353,7 @@ fn deep_literal_walk_uses_the_worklist() {
     let tree = Mem::of(&["./"]);
     let storage = Erased::new(Root::default());
     let a = storage.handle();
-    let mut pattern = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
+    let mut pattern = cap::String::new();
     { 
         for _ in 0..16_384 {
             pattern.push_str("./");
@@ -403,8 +403,8 @@ fn separated_globstars_expand_each_directory_once_per_position() {
 fn fixed_ends_and_single_stars_scale_with_characters() {
     let storage = Erased::new(Root::default());
     let a = storage.handle();
-    let mut suffix = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
-    let mut text = LinearGuard::new(cap::String::new(), move |s| s.drop_with(a));
+    let mut suffix = cap::String::new();
+    let mut text = cap::String::new();
     { 
         suffix.push('*');
         for _ in 0..16_384 {

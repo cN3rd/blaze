@@ -280,7 +280,7 @@ fn the_wide_path_off_refuses_by_name() {
         ),
     ];
     let previous = WIDE_OFF.with(|off| off.replace(true));
-    let _restore = blaze_own::LinearGuard::new(previous, |saved| WIDE_OFF.with(|off| off.set(saved)));
+    let _restore = previous;
     for (op, func) in funcs.iter() {
         for lse in [true, false] {
             let got = emitted_for(func.view(), &[], isa(lse)).map(|_| ());

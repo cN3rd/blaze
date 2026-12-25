@@ -212,7 +212,7 @@ impl Strings {
 /// emitted in key order, independent of the order in which the cut requested them.
 pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>) -> Result<Vec<u8>, RecordRefused> {
     let mut sorted = {
-        LinearGuard::new(blaze_own::cap::try_to_vec(targets).map_err(RecordRefused::Alloc)?, move |v: Vec<TargetIn<'_>>| v.drop_with(alloc))
+        blaze_own::cap::try_to_vec(targets).map_err(RecordRefused::Alloc)?
     };
     sorted.sort_unstable_by(|a, b| a.triple.cmp(b.triple));
     let targets = sorted.as_slice();
@@ -229,9 +229,9 @@ pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>)
         fixed = fixed.checked_add(count.checked_mul(size).ok_or(RecordRefused::TooLarge)?).ok_or(RecordRefused::TooLarge)?;
     }
     {
-        let mut strings = LinearGuard::new(Strings(Vec::new()), move |s: Strings| s.0.drop_with(alloc));
+        let mut strings = Strings(Vec::new());
         let mut text = |s: &str| strings.text(s);
-        let mut body = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
+        let mut body = Vec::new();
         body.try_reserve(fixed).map_err(blaze_own::AllocFailure::from).map_err(RecordRefused::Alloc)?;
         body.extend_from_slice(MAGIC);
         for count in counts {
@@ -299,7 +299,7 @@ pub fn write(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>)
         ToolchainView::validate_body(&body)?;
         let digest = Blake3::of(&body).0;
         body.extend_from_slice(&digest);
-        Ok(LinearGuard::dismiss(body))
+        Ok(body)
     }
 }
 

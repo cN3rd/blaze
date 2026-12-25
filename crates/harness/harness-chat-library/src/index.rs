@@ -69,7 +69,7 @@ pub struct Index<A: Allocator> {
 impl<A: Allocator> Drop for Index<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        replace_linear(&mut self.diagnostics, cap::Vec::new()).drop_with(erased.handle());
+        drop(core::mem::replace(&mut self.diagnostics, cap::Vec::new()));
     }
 }
 

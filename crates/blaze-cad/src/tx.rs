@@ -43,7 +43,6 @@ impl CheckpointSpan {
 /// - [`ModelTx::rollback`] restores a specific [`CheckpointId`] and discards newer checkpoints.
 /// - [`ModelTx::undo`] pops the latest checkpoint and restores the model to it.
 /// - [`ModelTx::free`] (or [`DropWith`]) releases the backing buffers through the active allocator.
-#[blaze::linear]
 pub struct ModelTx {
     parts_pool: CompactVec<Part>,
     features_pool: CompactVec<PartFeature>,
@@ -187,7 +186,7 @@ impl ModelTx {
     }
 
     /// Releases all transaction snapshot buffers through `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) using alloc: Alloc<'_> {
         self.checkpoints.free();
         self.features_pool.free();
@@ -195,8 +194,4 @@ impl ModelTx {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for ModelTx {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        with alloc = alloc { self.free() }
-    }
 }

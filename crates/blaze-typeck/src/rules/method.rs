@@ -199,7 +199,7 @@ fn picking_a_method_only_evaluates_each_matched_candidate_once() -> Result<(), S
     let mut machine = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, crate::machine::Plant::None, alloc)?;
     let recv = machine.common.u8_;
     let (mut steps, limit) = machine.autoderef(recv, false)?;
-    let pick = machine.probe_method(steps.value_mut(), limit, Name::of("pick"), ScopeId(0))?;
+    let pick = machine.probe_method(&mut steps, limit, Name::of("pick"), ScopeId(0))?;
     assert!(matches!(pick, Ok(pick) if pick.cand.item == good_item && pick.cand.item != bad_item));
     let mut solve = crate::asks::Solve::default();
     machine.ty.add_solver_counts(&mut solve);
@@ -251,7 +251,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 let seg = Segment { name, generic_args, has_args: generic_args.len > 0 };
                 let (mut steps, limit) = self.autoderef(recv, false)?;
-                match self.probe_method(steps.value_mut(), limit, name, scope)? {
+                match self.probe_method(&mut steps, limit, name, scope)? {
                     Ok(pick) => {
                         let Some((inputs, output)) = self.confirm(e, receiver, &pick, seg)? else {
                             self.diag(DiagCode::NoMethod, At::Expr(e), About::found_named(recv, name));
@@ -291,8 +291,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             Some((goal, leaf)) => {
                                 let at = self.body.method_name_range(e).map_or(At::Expr(e), At::Written);
                                 self.errors = self.errors.saturating_add(1);
-                                self.diags.try_push(PendingDiag::unmet(DiagCode::NoMethod, at, Some(recv), goal, leaf).with_name(Some(name)))
-                                    .map_err(|r| table_alloc(r.why))?;
+                                self.diags.push(PendingDiag::unmet(DiagCode::NoMethod, at, Some(recv), goal, leaf).with_name(Some(name)));
                             }
                             None => self.diag(code, At::Expr(e), About::found_named(recv, name)),
                         }

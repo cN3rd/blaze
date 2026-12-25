@@ -251,7 +251,7 @@ impl<P: Planted<StoragePlant>> RingWal<P> {
 
         let erased = Erased::new(alloc);
         let handle = erased.handle();
-        let mut scratch = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(handle));
+        let mut scratch = Vec::<u8>::new();
         let mut cursor = watermark.head_offset;
         let mut expected_seq = watermark.head_seq;
         let mut page_cache = PageBuf::zeroed();
@@ -479,8 +479,8 @@ impl<P: Planted<StoragePlant>> RingWal<P> {
         slab: &mut AppendSlab<SP>,
         alloc: Alloc<'_>,
     ) -> Result<(Vec<CompactedEntry>, WalWatermark), BlockError> {
-        let mut entries = LinearGuard::new(Vec::<CompactedEntry>::new(), move |v| v.drop_with(alloc));
-        let mut scratch = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut entries = Vec::<CompactedEntry>::new();
+        let mut scratch = Vec::<u8>::new();
         let mut page_cache = PageBuf::zeroed();
         let mut cached_ring_page: Option<u64> = None;
 
@@ -539,7 +539,7 @@ impl<P: Planted<StoragePlant>> RingWal<P> {
             head_offset: self.write_offset,
             valid_bytes: 0,
         };
-        Ok((LinearGuard::dismiss(entries), next_watermark))
+        Ok((entries, next_watermark))
     }
 
     /// Advances the in-memory WAL head watermark AFTER a durable superblock flip has committed

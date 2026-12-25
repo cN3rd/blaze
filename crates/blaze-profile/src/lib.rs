@@ -78,7 +78,6 @@ pub use wire::{
 /// Unified Post-Nix profile store binding [`SharedCodeRegistry`] and [`GenerationLog`] under
 /// referential integrity invariants (no generation binding or directory pin may ever reference an
 /// uninstalled [`AppHash`]).
-#[blaze::linear]
 pub struct ProfileStore<'id> {
     registry: SharedCodeRegistry<'id>,
     generations: GenerationLog<'id>,
@@ -279,17 +278,10 @@ impl<'id> ProfileStore<'id> {
     }
 
     /// Frees both the code registry and generation log back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         self.generations.free(alloc);
         self.registry.free(alloc);
     }
 }
 
-impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for ProfileStore<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.free(alloc);
-    }
-}

@@ -1000,7 +1000,6 @@ pub fn top_level_battery_bound(text: &str) -> u128 {
 #[cfg(test)]
 mod tests {
     use blaze_own::cap::VecCompat;
-use blaze_own::cap::StringCompat;
 use crate::rules::tests::{FILE, Rows, found, message, none};
     use crate::{
         Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,

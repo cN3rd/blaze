@@ -24,10 +24,10 @@
 #![deny(blaze::implicit_allocator)]
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
+#![feature(str_as_str)]
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 #[cfg(test)]
 mod tests;
@@ -179,8 +179,8 @@ pub struct Pattern<'a, A: Allocator> {
 
 impl<A: Allocator> Drop for Pattern<'_, A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.tokens, cap::Vec::new()));
-        drop(replace_linear(&mut self.classes, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.tokens, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.classes, cap::Vec::new()));
     }
 }
 
@@ -233,7 +233,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
         classes: &mut cap::Vec<Class>,
         alloc: Alloc<'_>,
     ) -> Result<bool, E> {
-        let mut chars = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+        let mut chars = cap::Vec::new();
         for ch in pattern.chars() {
             E::push(&mut chars, ch)?;
         }
@@ -369,7 +369,7 @@ impl<'a, A: Allocator + Clone> Pattern<'a, A> {
         // Scan backwards, keeping the previous value of the next cell.
         let erased = Erased::new(&self.storage);
         let row = make_row(erased.handle(), middle.chars().count() + 1, free_end)?;
-        let mut row = LinearGuard::new(row, |v| drop(v));
+        let mut row = row;
         let Some(end) = row.last_mut() else { return Ok(false) };
         *end = true;
         for token in rest.iter().rev() {
@@ -431,16 +431,9 @@ pub trait Tree {
 }
 
 /// A directory entry, with directory status determined without following links.
-#[blaze::linear]
 pub struct DirEntry {
     pub name: cap::String,
     pub dir: bool,
-}
-
-impl<'a> DropWith<Alloc<'a>> for DirEntry {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-    }
 }
 
 /// Failures of the walk itself. Directory-specific failures stay on their entries.
@@ -483,17 +476,10 @@ impl From<AllocFailure> for WalkError {
 /// The path belongs to the entry on both success and failure. Keeping it
 /// outside Result lets a single teardown cover both outcomes.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct GlobEntry<E> {
     pub path: cap::String,
     /// Ok for a matched path, Err for a directory that could not be listed.
     pub status: Result<(), E>,
-}
-
-impl<'a, E> DropWith<Alloc<'a>> for GlobEntry<E> {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.path.drop_with(alloc);
-    }
 }
 
 /// Keep both matched prefixes and untested directory entries on the worklist.
@@ -503,18 +489,11 @@ enum Visit {
     Match,
 }
 
-#[blaze::linear]
 struct Todo {
     parent: Prefix,
     entry: DirEntry,
     at: usize,
     visit: Visit,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Todo {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.entry.drop_with(alloc);
-    }
 }
 
 /// Splits `pattern` into `(scope, rest)`:
@@ -543,26 +522,11 @@ struct Prefix {
 /// DFS keeps the parent prefix live until its last child has been popped.
 /// With multiple globstars, intern edges so recording all visited prefixes
 /// of a long chain costs linear space instead of storing each path in full.
-#[blaze::linear]
 struct WalkPath {
     text: cap::String,
     drive_len: usize,
     id: usize,
     edges: Option<cap::BTreeMap<(usize, cap::String), usize>>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for WalkPath {
-    fn drop_with(self, cx: Alloc<'a>) {
-        self.text.drop_with(cx);
-        if let Some(mut edges) = self.edges {
-            { let alloc = cx;
-                while let Some(((_, name), _)) = edges.pop_last() {
-                    drop(name);
-                }
-                drop(edges);
-            };
-        }
-    }
 }
 
 impl WalkPath {
@@ -586,11 +550,7 @@ impl WalkPath {
                 drop(key.1);
             } else {
                 self.id = edges.len() + 1;
-                if let Err(refused) = edges.try_insert(key, self.id) {
-                    let ((_, name), _) = refused.value;
-                    drop(name);
-                    return Err(refused.why);
-                }
+                edges.insert(key, self.id);
             }
         }
         Ok(())
@@ -622,7 +582,7 @@ pub fn glob_in<T: Tree>(
         WalkError::Alloc(reason) => WalkError::Alloc(reason),
     })?;
 
-    let mut parts = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+    let mut parts = cap::Vec::new();
     let mut first_recursive = usize::MAX;
     let mut overlapping = false;
     for component in rest.split_terminator(is_separator) {
@@ -651,10 +611,10 @@ pub fn glob_in<T: Tree>(
         id: 0,
         edges: overlapping.then(cap::BTreeMap::new),
     };
-    let mut path = LinearGuard::new(path, move |p| p.drop_with(alloc));
-    let mut out = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with_alloc_elems(alloc));
-    let mut todo = LinearGuard::new(cap::Vec::<Todo>::new(), move |v| v.drop_with_alloc_elems(alloc));
-    let mut expanded = LinearGuard::new(cap::BTreeSet::new(), move |s| s.drop_with(alloc));
+    let mut path = path;
+    let mut out = cap::Vec::new();
+    let mut todo = cap::Vec::<Todo>::new();
+    let mut expanded = cap::BTreeSet::new();
     let mut step = (!parts.is_empty()).then(|| (0, tree.is_dir(scope_str)));
     loop {
         if let Some((at, dir)) = step.take() {
@@ -677,16 +637,16 @@ pub fn glob_in<T: Tree>(
                     // Only a second ** can reach the same directory at the same
                     // pattern position through different partitions of a path.
                     let overlap = at > first_recursive && part.recursive();
-                    if !overlap || expanded.try_insert((at, path.id)).map_err(|refused| refused.why)? {
+                    if !overlap || expanded.insert((at, path.id)) {
                         match tree.list(path.text.as_str(), alloc) {
                             Ok(names) => {
-                                let mut names = LinearGuard::new(names, move |v| v.drop_with_alloc_elems(alloc));
+                                let mut names = names;
                                 todo.try_reserve(names.len()).map_err(blaze_own::AllocFailure::from)?;
                                 while let Some(entry) = names.pop() {
                                     // A listing may include self and parent. Never let
                                     // an active globstar follow either back up the tree.
                                     if let "" | "." | ".." = entry.name.as_str() {
-                                        entry.drop_with(alloc);
+                                        drop(entry);
                                     } else {
                                         todo.push(Todo { parent, entry, at, visit: Visit::Match });
                                     }
@@ -721,7 +681,7 @@ pub fn glob_in<T: Tree>(
             }
         }
         let Some(Todo { parent, entry, at, visit }) = todo.pop() else { break };
-        let entry = LinearGuard::new(entry, move |e| e.drop_with(alloc));
+        let entry = entry;
         path.descend(parent, &entry.name, alloc)?;
         let dir = entry.dir || tree.is_dir(path.text.as_str());
         match visit {
@@ -735,7 +695,7 @@ pub fn glob_in<T: Tree>(
                         None => false,
                     };
                     if entry.dir {
-                        todo.push(Todo { parent, entry: LinearGuard::dismiss(entry), at, visit: Visit::Expand });
+                        todo.push(Todo { parent, entry: entry, at, visit: Visit::Expand });
                     }
                     if at + 1 == parts.len() {
                         if dir {
@@ -753,5 +713,5 @@ pub fn glob_in<T: Tree>(
             }
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }

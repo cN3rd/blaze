@@ -67,7 +67,6 @@ pub struct WavEncodeOpts {
 
 /// Zero-stored-allocator encoded RIFF/WAVE byte buffer.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct WavBuffer {
     // The RIFF length excludes the first eight bytes, so a whole file may exceed u32::MAX.
     pub bytes: Vec<u8>,
@@ -87,16 +86,9 @@ impl WavBuffer {
     }
 
     /// Releases the byte buffer back into `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.bytes);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for WavBuffer {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.free()
     }
 }
 
@@ -262,7 +254,7 @@ pub fn encode_wav(
         .checked_add(data_bytes_usize)
         .ok_or(TtsError::InvalidAudioFormat { rate, channels })?;
     let out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_bytes).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
-    let mut out = LinearGuard::new(out, |v| v.drop_with(alloc));
+    let mut out = out;
     let mut append = |bytes: &[u8]| out.try_extend_from_slice(bytes).map_err(TtsError::Allocation);
 
     // RIFF header (12 bytes)
@@ -300,5 +292,5 @@ pub fn encode_wav(
         }
     }
 
-    Ok(WavBuffer { bytes: LinearGuard::dismiss(out) })
+    Ok(WavBuffer { bytes: out })
 }

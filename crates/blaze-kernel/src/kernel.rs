@@ -284,7 +284,6 @@ pub struct ProofStep {
 ///
 /// Every premise step index strictly precedes the step that references it, enabling single-pass
 /// replay with one trusted table lookup per step.
-#[blaze::linear]
 pub struct ProofTree {
     pub goal: Fact,
     pub steps: CompactVec<ProofStep>,
@@ -293,17 +292,9 @@ pub struct ProofTree {
 
 impl ProofTree {
     /// Frees the step buffer back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.steps);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for ProofTree {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        {  self.free() }
     }
 }
 
@@ -427,7 +418,6 @@ pub enum EqStep {
 }
 
 /// Self-contained congruence & rewrite equality certificate.
-#[blaze::linear]
 pub struct EqualityProof {
     pub lhs_term: u32,
     pub rhs_term: u32,
@@ -438,18 +428,10 @@ pub struct EqualityProof {
 
 impl EqualityProof {
     /// Frees the term and step buffers back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.steps);
         drop(self.terms);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for EqualityProof {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        {  self.free() }
     }
 }
 
@@ -676,7 +658,7 @@ pub enum AccessMode {
     SharedRead = 0,
     /// Unique mutable access (`&mut T`).
     ExclusiveWrite = 1,
-    /// Owned linear consumption (by-value move / `#[blaze::linear]`).
+    /// Owned linear consumption (by-value move / ``).
     OwnedConsume = 2,
 }
 
@@ -810,7 +792,6 @@ pub enum ResourceOp {
 }
 
 /// Linear resource & frame transition trace checked in `O(|ops|)` by [`ProofKernel::verify_resource`].
-#[blaze::linear]
 pub struct ResourceProof {
     pub ops: CompactVec<ResourceOp>,
     pub digest: DefHash,
@@ -818,17 +799,9 @@ pub struct ResourceProof {
 
 impl ResourceProof {
     /// Frees the operation buffer back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.ops);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for ResourceProof {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        {  self.free() }
     }
 }
 
@@ -1003,7 +976,6 @@ pub struct CompositionProof {
 
 /// Unified certificate enum emitted by any untrusted [`ProofProducer`] and checked by
 /// [`ProofKernel`].
-#[blaze::linear]
 pub enum KernelProof {
     Derivation(ProofTree),
     Equality(EqualityProof),
@@ -1013,7 +985,7 @@ pub enum KernelProof {
 
 impl KernelProof {
     /// Frees any owned certificate buffers back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         match self {
             Self::Derivation(t) => t.free(),
@@ -1021,14 +993,6 @@ impl KernelProof {
             Self::Arithmetic(_) => {}
             Self::Resource(r) => r.free(),
         }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for KernelProof {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        {  self.free() }
     }
 }
 
@@ -1405,7 +1369,7 @@ impl ProofKernel {
 
         // Single linear pass to validate term DAG acyclicity and compute canonical hashes.
         let term_hashes = <CompactVec::<DefHash> as blaze_own::cap::TryAlloc>::try_reserved(term_count).map_err(blaze_own::AllocFailure::from)?;
-        let mut guard_hashes = blaze_own::LinearGuard::new(term_hashes, |v| v.drop_with(alloc));
+        let mut guard_hashes = term_hashes;
         for (i, node) in terms.iter().enumerate() {
             let i_u32 = u32::try_from(i)?;
             let arity = usize::from(node.arity);
@@ -1423,7 +1387,7 @@ impl ProofKernel {
 
         // Index complete directed pairs once. A rule can have multiple instances.
         let keys = blaze_hash::cap::Set::<(RuleId, DefHash, DefHash)>::new();
-        let mut trusted = blaze_own::LinearGuard::new(keys, |v| v.drop_with(alloc));
+        let mut trusted = keys;
         for ax in axioms {
             let _ = trusted.try_insert((ax.rule_id, ax.lhs_hash, ax.rhs_hash), alloc)
                 .map_err(|refused| refused.why)?;
@@ -1431,7 +1395,7 @@ impl ProofKernel {
 
         // Single linear pass over steps recording each step's proven `(lhs, rhs)` pair.
         let proven = <CompactVec::<(u32, u32)> as blaze_own::cap::TryAlloc>::try_reserved(steps.len()).map_err(blaze_own::AllocFailure::from)?;
-        let mut guard_proven = blaze_own::LinearGuard::new(proven, |v| v.drop_with(alloc));
+        let mut guard_proven = proven;
         let term_hash = |term: u32| {
             let invalid = KernelError::InvalidEqTerm { term };
             let index = usize::try_from(term)?;

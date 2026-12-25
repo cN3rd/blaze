@@ -178,7 +178,6 @@ pub(crate) struct MaybeLog<'a> {
     columns: Guarded<'a, MaybeColumns>,
 }
 
-#[blaze::linear]
 struct MaybeColumns {
     rows: SmallVec<Row>,
     /// The cause of each candidate response of the frames on the stack, by the response's
@@ -192,15 +191,6 @@ const _: () = assert!(MAX_WHY_ROWS <= u16::MAX_USIZE);
 const _: () = assert!(MAX_WHY_DEPTH * 4 <= u16::MAX_USIZE);
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
 const _: () = assert!(core::mem::size_of::<MaybeColumns>() == 72);
-
-impl<'a> DropWith<Alloc<'a>> for MaybeColumns {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.rows.drop_with(alloc);
-        self.cands.drop_with(alloc);
-        self.notes.drop_with(alloc);
-    }
-}
 
 impl<'a> MaybeLog<'a> {
     pub(crate) fn new_in(alloc: Alloc<'a>) -> MaybeLog<'a> {

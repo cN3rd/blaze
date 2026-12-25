@@ -428,10 +428,7 @@ impl<'u> Mutations<'u> {
                         if let Some(&name) = toks.get(pat) {
                             if name.k == K::Ident && toks.get(pat + 1).is_some_and(|t| matches!(t.k, K::P(b'=' | b':'))) {
                                 let key = (stmt.end, tok_str(text, name), i);
-                                if let Err(Refused { why, .. }) = facts.bindings.try_insert(key, stmt) {
-                                    refused.get_or_insert(why);
-                                    break;
-                                }
+                                facts.bindings.insert(key, stmt);
                             }
                         }
                     }
@@ -458,10 +455,7 @@ impl<'u> Mutations<'u> {
                     {
                         let spelling = tok_str(text, tok);
                         let name = if tok.k == K::Raw { spelling.get(2..).unwrap_or(spelling) } else { spelling };
-                        if let Err(Refused { why, .. }) = facts.writes.try_insert((name, i), ()) {
-                            refused.get_or_insert(why);
-                            break;
-                        }
+                        facts.writes.insert((name, i), ());
                     }
                 }
                 K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
@@ -676,11 +670,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         let binds_alias = keyword.word() == W_TYPE || (in_use && keyword.word() == W_AS);
                         if binds_alias && matches!(alias.k, K::Ident | K::Raw) {
                             let raw = tok_str(self.text, *alias);
-                            if let Err(Refused { why, .. }) = aliases.try_insert(raw.trim_start_matches("r#")) {
-                                self.refused.get_or_insert(why);
-                                drop(aliases);
-                                return;
-                            }
+                            aliases.insert(raw.trim_start_matches("r#"));
                         }
                     }
                     state.aliases = Some(aliases);
@@ -704,10 +694,7 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
         if reference && !qualified_attr {
             let raw = tok_str(self.text, tok);
             let name = raw.strip_prefix("r#").unwrap_or(raw);
-            if let Err(Refused { why, .. }) = state.references.try_insert((name, i), ()) {
-                self.refused.get_or_insert(why);
-                return;
-            }
+            state.references.insert((name, i), ());
         }
 
         if let Some(tree) = &mut state.current {

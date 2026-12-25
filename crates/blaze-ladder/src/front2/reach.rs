@@ -117,13 +117,13 @@ pub(crate) fn key_crate(r: &Records<'_, '_>, k: ItemKey) -> Option<usize> {
 pub(crate) fn by_crate(r: &Records<'_, '_>, fns: &[(ItemKey, Reached)]) -> Vec<(usize, usize), Global> {
     let alloc = Alloc::global();
     let mut crates = {
-        let mut crates = guard(CapVec::with_capacity(fns.len()), alloc);
-        crates.0.extend(fns.iter().map(|(k, _)| key_crate(r, *k).unwrap_or(usize::MAX)));
+        let mut crates = CapVec::with_capacity(fns.len());
+        crates.extend(fns.iter().map(|(k, _)| key_crate(r, *k).unwrap_or(usize::MAX)));
         crates
     };
-    crates.0.sort_unstable();
+    crates.sort_unstable();
     let mut out: Vec<(usize, usize), Global> = Vec::new_in(Global);
-    for &c in crates.0.iter() {
+    for &c in crates.iter() {
         match out.last_mut() {
             Some((last, n)) if *last == c => *n += 1,
             Some(_) | None => out.push((c, 1)),
@@ -153,14 +153,14 @@ pub(crate) fn capped_report(r: &Records<'_, '_>, census: &Census<'_>) -> String 
     }
     let alloc = Alloc::global();
     let mut keys = {
-        let mut keys = guard(CapVec::with_capacity(census.fns.len()), alloc);
-        keys.0.extend(census.fns.iter().map(|(k, _)| *k));
+        let mut keys = CapVec::with_capacity(census.fns.len());
+        keys.extend(census.fns.iter().map(|(k, _)| *k));
         keys
     };
-    let keys = &mut keys.0;
+    let keys = &mut keys;
     keys.sort_unstable();
-    let mut repeats = guard(CapVec::new(), alloc);
-    let repeats = &mut repeats.0;
+    let mut repeats = CapVec::new();
+    let repeats = &mut repeats;
     let mut keys = keys.iter().copied().peekable();
     while let Some(key) = keys.next() {
         let mut count = 1usize;
@@ -290,10 +290,10 @@ fn queue_by_name(r: &mut Records<'_, '_>, body: &Body<'_>, scope: &BodyScope<'_>
     // through this view would be refused as past an empty table, never answered wrong.
     let view = body.typeck.view(tc::PTys::EMPTY);
     let alloc = Alloc::global();
-    let mut found = guard(CapVec::new(), alloc);
-    let mut names = guard(CapVec::new(), alloc);
-    let found = &mut found.0;
-    let names = &mut names.0;
+    let mut found = CapVec::new();
+    let mut names = CapVec::new();
+    let found = &mut found;
+    let names = &mut names;
     let mut by_type = 0;
     for _ in 0..MOST_ROUNDS {
         found.clear();
@@ -614,19 +614,19 @@ pub fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, starts: V
     let mut needs = BackNeeds::new();
     // The statics and constants reached bodies name: their initializers read once each.
     let mut inits = initializers::Initializers::new();
-    let mut firsts = { guard(CapVec::<&Checked<'_>>::with_capacity(starts.len()), alloc) };
+    let mut firsts = { CapVec::<&Checked<'_>>::with_capacity(starts.len()) };
     for s in starts {
         let (queue_mark, fns_mark) = (queue.len(), census.fns.len());
         match s.first {
             First::Checked(c) => {
                 queue_targets(r, s.scope, s.owner, c, &mut queue);
                 needs.read(r, s.owner, None, c, &mut queue, &mut census.fns);
-                firsts.0.push(&*c);
+                firsts.push(&*c);
             }
             First::CheckedBody(body, c) => {
                 queue_targets(r, s.scope, s.owner, c, &mut queue);
                 needs.read(r, s.owner, Some(body), c, &mut queue, &mut census.fns);
-                firsts.0.push(&*c);
+                firsts.push(&*c);
             }
             First::Unchecked(body) => {
                 queue_by_name(r, body, s.scope, &mut queue, &mut census.not_followed);
@@ -800,10 +800,10 @@ pub fn reach_all<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares<'n>, starts: V
     // (reach/initializers.rs): its fns are walked before the instances' round.
     // An initializer that writes a closure is added to the census's bodies as its closures'
     // owner, a body like a fn's (reach/initializers.rs, the body-owner rule).
-    if !census.capped && inits.round(r, prepared, firsts.0.as_slice(), &mut census.bodies, &mut needs, &mut queue, &mut census.fns, &mut census.edges) {
+    if !census.capped && inits.round(r, prepared, firsts.as_slice(), &mut census.bodies, &mut needs, &mut queue, &mut census.fns, &mut census.edges) {
         continue;
     }
-    if census.capped || !instances.round(r, firsts.0.as_slice(), &mut census, &needs, &inits.coerced, &mut queue) {
+    if census.capped || !instances.round(r, firsts.as_slice(), &mut census, &needs, &inits.coerced, &mut queue) {
         break;
     }
     }

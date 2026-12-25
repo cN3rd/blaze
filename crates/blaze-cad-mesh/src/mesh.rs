@@ -297,7 +297,6 @@ pub struct MeshVecs<'m> {
 }
 
 #[derive(Debug)]
-#[blaze::linear]
 pub(crate) struct MeshBuffers {
     pub(crate) positions: Vec<P3>,
     pub(crate) normals: Vec<P3>,
@@ -308,21 +307,6 @@ pub(crate) struct MeshBuffers {
     pub(crate) parts: Vec<PartId>,
     pub(crate) roles: Vec<MaterialRole>,
     pub(crate) creases: Vec<VertexPair>,
-}
-
-impl DropWith<Alloc<'_>> for MeshBuffers {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.positions.drop_with(alloc);
-        self.normals.drop_with(alloc);
-        self.tangents.drop_with(alloc);
-        self.uvs.drop_with(alloc);
-        self.colours.drop_with(alloc);
-        self.triangles.drop_with(alloc);
-        self.parts.drop_with(alloc);
-        self.roles.drop_with(alloc);
-        self.creases.drop_with(alloc);
-    }
 }
 
 impl MeshBuffers {
@@ -343,7 +327,7 @@ impl MeshBuffers {
 
 impl Drop for MeshVecs<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.data, MeshBuffers::empty()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.data, MeshBuffers::empty()));
     }
 }
 

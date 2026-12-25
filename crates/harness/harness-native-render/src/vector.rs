@@ -27,7 +27,7 @@ impl<'a, T> Scratch<'a, T> {
     }
 
     pub(crate) fn take(&mut self) -> cap::Vec<T> {
-        replace_linear(&mut self.values, cap::Vec::new())
+        core::mem::replace(&mut self.values, cap::Vec::new())
     }
 
     pub fn as_slice(&self) -> &[T] {
@@ -68,7 +68,7 @@ impl<'a, T> Scratch<'a, T> {
 
 impl<T> Drop for Scratch<'_, T> {
     fn drop(&mut self) {
-        self.take().drop_with(self.alloc);
+        drop(self.take());
     }
 }
 

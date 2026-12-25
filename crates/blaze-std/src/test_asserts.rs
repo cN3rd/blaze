@@ -103,7 +103,7 @@ fn unexpected(expected: Expected, value: Side<'_>) -> ! {
 /// `let e = expect_err(outline().with_steps(text, H));`
 #[track_caller]
 #[inline]
-pub fn expect_err<T, E>(#[blaze::consumes] result: Result<T, E>) -> E {
+pub fn expect_err<T, E>( result: Result<T, E>) -> E {
     match result {
         Ok(value) => unexpected(Expected::Err, &|o: &mut dyn Put| _ = o.debug(&value)),
         Err(error) => error,
@@ -116,7 +116,7 @@ pub fn expect_err<T, E>(#[blaze::consumes] result: Result<T, E>) -> E {
 /// `let course = expect_ok(Course::parse(saved, H));`
 #[track_caller]
 #[inline]
-pub fn expect_ok<T, E>(#[blaze::consumes] result: Result<T, E>) -> T {
+pub fn expect_ok<T, E>( result: Result<T, E>) -> T {
     match result {
         Ok(value) => value,
         Err(error) => unexpected(Expected::Ok, &|o: &mut dyn Put| _ = o.debug(&error)),
@@ -127,8 +127,8 @@ pub fn expect_ok<T, E>(#[blaze::consumes] result: Result<T, E>) -> T {
 /// cleanly on success and panicking at the caller printing `Ok(v)` on failure.
 #[track_caller]
 #[inline]
-#[blaze::consumes]
-pub fn assert_err<T, E>(#[blaze::consumes] result: Result<T, E>) {
+
+pub fn assert_err<T, E>( result: Result<T, E>) {
     if let Ok(value) = result {
         unexpected(Expected::Err, &|o: &mut dyn Put| _ = o.debug(&value));
     }

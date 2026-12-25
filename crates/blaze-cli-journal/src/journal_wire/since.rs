@@ -512,7 +512,7 @@ impl<A: Allocator + Copy> Watcher<A> {
     pub(crate) fn take_answer(&mut self) -> Option<(AskId, Answer)> {
         match self.answers.is_empty() {
             true => None,
-            false => Some(self.answers.remove_shift(0)),
+            false => Some(self.answers.remove(0)),
         }
     }
 

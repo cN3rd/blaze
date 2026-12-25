@@ -1,7 +1,6 @@
 //! Sans-IO HTML-to-visual-blocks renderer: lowers a [`Document`] into layout-ready
 //! [`RenderBlock`]s using an explicit stack worklist (zero recursion, zero IO, bounded output).
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BrandedVec, String, Vec};
 use blaze_own::{Alloc, AllocFailure, BrandedAlloc, DropWith, LinearGuard};
@@ -23,7 +22,6 @@ pub struct InlineStyle {
 
 /// One styled inline span inside a rendered HTML block.
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub struct RenderSpan {
     pub text: String,
     pub style: InlineStyle,
@@ -33,7 +31,6 @@ pub struct RenderSpan {
 
 /// Structured HTML table ready for direct grid/column layout.
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub struct RenderTable {
     pub headers: Vec<Vec<RenderSpan>>,
     pub alignments: Vec<TextAlign>,
@@ -42,7 +39,6 @@ pub struct RenderTable {
 
 /// One layout-ready visual block emitted by [`render_document`] / [`render_html`].
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub enum RenderBlock {
     Heading {
         level: u8,
@@ -81,48 +77,6 @@ pub enum RenderBlock {
     Blank,
 }
 
-impl<'a> DropWith<Alloc<'a>> for RenderSpan {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.text.drop_with(alloc);
-        self.href.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for RenderTable {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.headers.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc));
-        self.alignments.drop_with(alloc);
-        self.rows.into_iter().rev().for_each(|row| {
-            row.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc));
-        });
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for RenderBlock {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            Self::Heading { spans, .. }
-            | Self::Paragraph { spans, .. }
-            | Self::Quote { spans }
-            | Self::Details { summary: spans, .. } => spans.drop_with_alloc_elems(alloc),
-            Self::Bullet { marker, spans, .. } => {
-                marker.drop_with(alloc);
-                spans.drop_with_alloc_elems(alloc);
-            }
-            Self::Image { src, alt, .. } => {
-                src.drop_with(alloc);
-                alt.drop_with(alloc);
-            }
-            Self::CodeFence { lang, code } => {
-                lang.drop_with(alloc);
-                code.drop_with(alloc);
-            }
-            Self::Table(table) => table.drop_with(alloc),
-            Self::Rule | Self::Blank => {}
-        }
-    }
-}
-
 /// Parse HTML `src` and immediately lower it into up to `max_blocks` [`RenderBlock`]s.
 pub fn render_html(
     src: &str,
@@ -131,7 +85,7 @@ pub fn render_html(
     max_blocks: usize,
     alloc: Alloc<'_>,
 ) -> Result<Vec<RenderBlock>, AllocFailure> {
-    let doc = LinearGuard::new(parse_html(src, limits, alloc)?, move |doc| doc.drop_with(alloc));
+    let doc = parse_html(src, limits, alloc)?;
     render_document(&doc, scheme, max_blocks, alloc)
 }
 
@@ -174,17 +128,17 @@ fn render_document_scoped(
     cx: &BrandedAlloc<'_, Alloc<'_>>,
     alloc: Alloc<'_>,
 ) -> Result<Vec<RenderBlock>, AllocFailure> {
-    let mut blocks = LinearGuard::new(Vec::<RenderBlock>::new(), |v| v.drop_with_alloc_elems(alloc));
-    let mut cur_spans = LinearGuard::new(Vec::<RenderSpan>::new(), |v| v.drop_with_alloc_elems(alloc));
+    let mut blocks = Vec::<RenderBlock>::new();
+    let mut cur_spans = Vec::<RenderSpan>::new();
     let mut cur_align = TextAlign::Left;
     let mut cur_style = InlineStyle::default();
-    let mut href_stack = LinearGuard::new(BrandedVec::<&str>::new(), |v| v.free(cx));
-    let mut list_stack = LinearGuard::new(BrandedVec::<ListKind>::new(), |v| v.free(cx));
+    let mut href_stack = BrandedVec::<&str>::new();
+    let mut list_stack = BrandedVec::<ListKind>::new();
     let mut quote_depth: usize = 0;
     let mut active_heading: Option<u8> = None;
     let mut pending_li_marker: Option<(u8, Option<u32>)> = None;
 
-    let mut work = LinearGuard::new(BrandedVec::<Frame>::new(), |v| v.free(cx));
+    let mut work = BrandedVec::<Frame>::new();
     work.try_push(cx, Frame::Enter(NodeId::ROOT)).map_err(|e| e.why)?;
 
     while let Some(frame) = work.pop() {
@@ -332,10 +286,10 @@ fn render_document_scoped(
                                     doc.resolve_img(id)
                                 };
                                 if let Some(choice) = choice {
-                                    let src = LinearGuard::new(blaze_own::cap::try_to_owned(choice.src)?, |s| s.drop_with(alloc));
+                                    let src = blaze_own::cap::try_to_owned(choice.src)?;
                                     let alt = blaze_own::cap::try_to_owned(choice.alt)?;
                                     crate::push_owned(&mut blocks, RenderBlock::Image {
-                                        src: LinearGuard::dismiss(src),
+                                        src: src,
                                         alt,
                                         width: choice.width,
                                         height: choice.height,
@@ -391,7 +345,7 @@ fn render_document_scoped(
                                     .map_or(false, |pid| doc.attr(pid, "open").is_some());
                                 crate::push_owned(&mut blocks, RenderBlock::Details { summary, open: open_flag })?;
                             } else {
-                                summary.drop_with_alloc_elems(alloc);
+                                drop(summary);
                             }
                             continue;
                         }
@@ -597,7 +551,7 @@ fn render_document_scoped(
     drop(work);
     drop(list_stack);
     drop(href_stack);
-    Ok(LinearGuard::dismiss(blocks))
+    Ok(blocks)
 }
 
 enum FlushTarget {
@@ -640,23 +594,23 @@ fn flush_spans(
     alloc: Alloc<'_>,
 ) -> Result<(), AllocFailure> {
     trim_span_edges(cur_spans, alloc)?;
-    let taken = blaze_own::replace_linear(cur_spans, Vec::new());
+    let taken = core::mem::replace(cur_spans, Vec::new());
     if taken.is_empty() || blocks.len() >= max_blocks {
-        taken.drop_with_alloc_elems(alloc);
+        drop(taken);
         return Ok(());
     }
-    let taken = LinearGuard::new(taken, |v| v.drop_with_alloc_elems(alloc));
+    let taken = taken;
     let blk = match target {
-        FlushTarget::Heading(level, align) => RenderBlock::Heading { level, align, spans: LinearGuard::dismiss(taken) },
-        FlushTarget::Paragraph(align) => RenderBlock::Paragraph { align, spans: LinearGuard::dismiss(taken) },
+        FlushTarget::Heading(level, align) => RenderBlock::Heading { level, align, spans: taken },
+        FlushTarget::Paragraph(align) => RenderBlock::Paragraph { align, spans: taken },
         FlushTarget::Bullet(indent, number) => {
             let marker = match number {
                 Some(n) => format_ordered_marker(n, alloc)?,
                 None => blaze_own::cap::try_to_owned("•")?,
             };
-            RenderBlock::Bullet { indent, marker, spans: LinearGuard::dismiss(taken) }
+            RenderBlock::Bullet { indent, marker, spans: taken }
         }
-        FlushTarget::Quote => RenderBlock::Quote { spans: LinearGuard::dismiss(taken) },
+        FlushTarget::Quote => RenderBlock::Quote { spans: taken },
     };
     crate::push_owned(blocks, blk)
 }
@@ -670,7 +624,7 @@ fn trim_span_edges(spans: &mut Vec<RenderSpan>, alloc: Alloc<'_>) -> Result<(), 
         // The prefix was counted on this same, unchanged slice.
         spans.as_mut_slice().rotate_left(leading);
         for _ in 0..leading {
-            spans.pop().drop_with(alloc);
+            drop(spans.pop());
         }
     }
     if let Some(first) = spans.get_mut(0) {
@@ -678,7 +632,7 @@ fn trim_span_edges(spans: &mut Vec<RenderSpan>, alloc: Alloc<'_>) -> Result<(), 
             let rest = first.text.as_str().trim_start();
             if rest.len() < first.text.len() {
                 let shifted = blaze_own::cap::try_to_owned(rest)?;
-                blaze_own::replace_linear(&mut first.text, shifted).drop_with(alloc);
+                drop(core::mem::replace(&mut first.text, shifted));
             }
         }
     }
@@ -689,7 +643,7 @@ fn trim_span_edges(spans: &mut Vec<RenderSpan>, alloc: Alloc<'_>) -> Result<(), 
         }
         let trimmed_len = last.text.as_str().trim_end().len();
         if trimmed_len == 0 {
-            spans.pop().drop_with(alloc);
+            drop(spans.pop());
         } else {
             last.text.truncate(trimmed_len);
             break;
@@ -724,7 +678,7 @@ fn append_collapsed_text(
 ) -> Result<(), AllocFailure> {
     // A single ancestor's URL can otherwise be compared and cloned for every styled run.
     let href = href.filter(|url| url.len() <= 8 * 1024 && crate::href::safe_href(url) == *url);
-    let mut buf = LinearGuard::new(<String as blaze_own::cap::TryAlloc>::try_reserved(raw.len().min(4096))?, |s| s.drop_with(alloc));
+    let mut buf = <String as blaze_own::cap::TryAlloc>::try_reserved(raw.len().min(4096))?;
     let mut prev_ws = spans
         .last()
         .map_or(false, |s| s.text.as_str().ends_with(' '));
@@ -758,7 +712,7 @@ fn append_collapsed_text(
         Some(url) => Some(blaze_own::cap::try_to_owned(url)?),
         None => None,
     };
-    crate::push_owned(spans, RenderSpan { text: LinearGuard::dismiss(buf), style, href })
+    crate::push_owned(spans, RenderSpan { text: buf, style, href })
 }
 
 fn collect_pre_code(
@@ -767,9 +721,9 @@ fn collect_pre_code(
     cx: &BrandedAlloc<'_, Alloc<'_>>,
     alloc: Alloc<'_>,
 ) -> Result<(String, String), AllocFailure> {
-    let mut lang = LinearGuard::new(String::new(), |s| s.drop_with(alloc));
-    let mut code = LinearGuard::new(String::new(), |s| s.drop_with(alloc));
-    let mut stack = LinearGuard::new(BrandedVec::<NodeId>::new(), |v| v.free(cx));
+    let mut lang = String::new();
+    let mut code = String::new();
+    let mut stack = BrandedVec::<NodeId>::new();
     stack.try_push(cx, pre_id).map_err(|e| e.why)?;
 
     while let Some(nid) = stack.pop() {
@@ -802,10 +756,10 @@ fn collect_pre_code(
     // Trim leading/trailing newline inside `<pre><code>\n...\n</code></pre>`.
     let trimmed = code.as_str().trim_matches('\n');
     if trimmed.len() == code.len() {
-        return Ok((LinearGuard::dismiss(lang), LinearGuard::dismiss(code)));
+        return Ok((lang, code));
     }
     let out = blaze_own::cap::try_to_owned(trimmed)?;
-    Ok((LinearGuard::dismiss(lang), out))
+    Ok((lang, out))
 }
 
 fn collect_inline_spans(
@@ -814,13 +768,10 @@ fn collect_inline_spans(
     cx: &BrandedAlloc<'_, Alloc<'_>>,
     alloc: Alloc<'_>,
 ) -> Result<Vec<RenderSpan>, AllocFailure> {
-    let mut spans = LinearGuard::new(Vec::<RenderSpan>::new(), |v| v.drop_with_alloc_elems(alloc));
+    let mut spans = Vec::<RenderSpan>::new();
     let mut style = InlineStyle::default();
-    let mut href_stack = LinearGuard::new(BrandedVec::<&str>::new(), |v| v.free(cx));
-    let mut stack = LinearGuard::new(
-        BrandedVec::<(NodeId, bool, InlineStyle, bool)>::new(),
-        |v| v.free(cx),
-    );
+    let mut href_stack = BrandedVec::<&str>::new();
+    let mut stack = BrandedVec::<(NodeId, bool, InlineStyle, bool)>::new();
 
     push_children_rev(doc, root, cx, &mut stack, |cid| (cid, true, style, false))?;
 
@@ -887,7 +838,7 @@ fn collect_inline_spans(
     drop(stack);
     drop(href_stack);
     trim_span_edges(&mut spans, alloc)?;
-    Ok(LinearGuard::dismiss(spans))
+    Ok(spans)
 }
 
 fn collect_table(
@@ -897,11 +848,11 @@ fn collect_table(
     alloc: Alloc<'_>,
 ) -> Result<Option<RenderTable>, AllocFailure> {
     let table = RenderTable { headers: Vec::new(), alignments: Vec::new(), rows: Vec::new() };
-    let mut table = LinearGuard::new(table, |t| t.drop_with(alloc));
+    let mut table = table;
 
     // Gather `<tr>` elements in document order via an explicit stack.
-    let mut tr_ids = LinearGuard::new(BrandedVec::<NodeId>::new(), |v| v.free(cx));
-    let mut stack = LinearGuard::new(BrandedVec::<NodeId>::new(), |v| v.free(cx));
+    let mut tr_ids = BrandedVec::<NodeId>::new();
+    let mut stack = BrandedVec::<NodeId>::new();
     stack.try_push(cx, table_id).map_err(|e| e.why)?;
     while let Some(nid) = stack.pop() {
         let Some(node) = doc.node(nid) else {
@@ -928,10 +879,8 @@ fn collect_table(
             .and_then(|n| n.parent)
             .and_then(|pid| doc.node(pid))
             .map_or(false, |p| matches!(p.kind, NodeKind::Element { tag: Tag::Thead, .. }));
-        let mut cells = LinearGuard::new(Vec::<Vec<RenderSpan>>::new(), |v| {
-            v.into_iter().rev().for_each(|cell| cell.drop_with_alloc_elems(alloc))
-        });
-        let mut cell_aligns = LinearGuard::new(Vec::<TextAlign>::new(), |v| v.drop_with(alloc));
+        let mut cells = Vec::<Vec<RenderSpan>>::new();
+        let mut cell_aligns = Vec::<TextAlign>::new();
         let mut saw_th = false;
 
         for (cid, cell_node) in doc.children(tr_id) {
@@ -951,13 +900,13 @@ fn collect_table(
             is_header_row = true;
         }
         if is_header_row && table.headers.is_empty() {
-            core::mem::swap(&mut table.headers, &mut *cells);
-            core::mem::swap(&mut table.alignments, &mut *cell_aligns);
+            core::mem::swap(&mut table.headers, &mut cells);
+            core::mem::swap(&mut table.alignments, &mut cell_aligns);
         } else {
             for &al in cell_aligns.iter().skip(table.alignments.len()) {
                 table.alignments.push(al);
             }
-            table.rows.push(LinearGuard::dismiss(cells));
+            table.rows.push(cells);
         }
     }
 
@@ -965,7 +914,7 @@ fn collect_table(
     if table.headers.is_empty() && table.rows.is_empty() {
         return Ok(None);
     }
-    Ok(Some(LinearGuard::dismiss(table)))
+    Ok(Some(table))
 }
 
 fn format_ordered_marker(n: u32, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
@@ -987,10 +936,10 @@ fn format_ordered_marker(n: u32, alloc: Alloc<'_>) -> Result<String, AllocFailur
             val /= 10;
         }
     }
-    let mut out = LinearGuard::new(<String as blaze_own::cap::TryAlloc>::try_reserved(14)?, |s| s.drop_with(alloc));
+    let mut out = <String as blaze_own::cap::TryAlloc>::try_reserved(14)?;
     if let Some(slice) = digits.get(idx..).and_then(|s| core::str::from_utf8(s).ok()) {
         Ok::<_, blaze_own::AllocFailure>(out.push_str(slice))?;
     }
     out.push('.');
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }

@@ -93,7 +93,7 @@ struct Host {
     truncation_calls: Option<StdVec<String>>,
 }
 
-type Reply = LinearGuard<Vec<u8>, fn(Vec<u8>)>;
+type Reply = Vec<u8>;
 
 impl Host {
     fn answer(&mut self, body: &[u8]) -> Result<Reply, Broken<SysBroken>> {
@@ -176,7 +176,7 @@ impl Host {
             | Call::TrackEnv { .. } | Call::TrackPath { .. } | Call::Return { .. } | Call::Exit { .. }
             | Call::Denied { .. } => return Err(harness(call)),
         };
-        let mut out: Reply = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(heap()));
+        let mut out: Reply = Vec::new();
         {  write_answer(&answer, &mut out, WireLimits::SHIPPED).map_err(harness)?; }
         let (body, end) = split_frame(&out, WireLimits::SHIPPED).map_err(harness)?.ok_or_else(|| harness("no frame"))?;
         let len = body.len();
@@ -854,7 +854,7 @@ pub(crate) mod child_transport_tests {
             return;
         }
         install_res.unwrap();
-        let cleanup = LinearGuard::new((), |()| child::clear_inproc().unwrap());
+        let cleanup = ();
         std::thread::spawn(|| assert!(matches!(child::argv(), Err(ChildFault::NotInstalled)))).join().unwrap();
         assert!(child::argv().is_ok());
 
@@ -1183,7 +1183,7 @@ fn oversized_hello_preserves_the_wire_fault_without_sending() {
 fn mismatched_replies_break_the_call_before_publishing_state() {
     fn reject(sys: &mut Sys<'_>, answer: Answer<'_>) {
         assert!(sys.next_effect().is_some());
-        let mut out = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(heap()));
+        let mut out = Vec::new();
         {  write_answer(&answer, &mut out, WireLimits::SHIPPED).unwrap(); }
         let (body, _) = split_frame(&out, WireLimits::SHIPPED).unwrap().unwrap();
         assert!(sys.step(Nanos(0), GuestEvent::Frame(body)).is_err());
@@ -1345,7 +1345,7 @@ fn independent_opens_share_bytes_and_caps_but_keep_offsets() {
 
 fn answer_file_operation(sys: &mut Sys<'_>, answer: Answer<'_>) {
     assert!(sys.next_effect().is_some());
-    let mut out = LinearGuard::new(Vec::new(), |bytes| bytes.drop_with(heap()));
+    let mut out = Vec::new();
     {  write_answer(&answer, &mut out, WireLimits::SHIPPED).unwrap(); }
     let (body, _) = split_frame(&out, WireLimits::SHIPPED).unwrap().unwrap();
     sys.step(Nanos(0), GuestEvent::Frame(body)).unwrap();

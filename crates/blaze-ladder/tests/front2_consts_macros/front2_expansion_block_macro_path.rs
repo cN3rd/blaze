@@ -478,7 +478,7 @@ fn a_path_in_a_block_an_expansion_wrote_reads_that_blocks_extern_crate() {
         let root = Listed { body: *body, at: None, entry: None };
         let reached = today.each_from(&[root], a(), |w, b| w.check_borrows(b, a()));
         let alloc = a();
-        let mut want = blaze_ladder::Covariant::new(blaze_own::cap::Vec::new(), alloc);
+        let mut want = blaze_own::cap::Vec::new();
         for one in reached.iter() {
             let (verdict, borrows) = &one.got;
             let bytes = verdict_bytes(verdict, borrows, Facts::Digest, alloc).must("today's bytes");
@@ -535,7 +535,7 @@ fn a_const_an_expansion_declares_in_its_block_names_a_const_argument() {
         let root = Listed { body: *body, at: None, entry: None };
         let reached = today.each_from(&[root], a(), |w, b| w.check_borrows(b, a()));
         let alloc = a();
-        let mut want = blaze_ladder::Covariant::new(blaze_own::cap::Vec::new(), alloc);
+        let mut want = blaze_own::cap::Vec::new();
         for one in reached.iter() {
             let (verdict, borrows) = &one.got;
             let bytes = verdict_bytes(verdict, borrows, Facts::Digest, alloc).must("today's bytes");
@@ -585,7 +585,7 @@ fn an_attributed_macro_call_in_an_expansion_files_its_block_modules() {
         let root = Listed { body: *body, at: None, entry: None };
         let reached = today.each_from(&[root], a(), |w, b| w.check_borrows(b, a()));
         let alloc = a();
-        let mut want = blaze_ladder::Covariant::new(blaze_own::cap::Vec::new(), alloc);
+        let mut want = blaze_own::cap::Vec::new();
         for one in reached.iter() {
             let (verdict, borrows) = &one.got;
             let bytes = verdict_bytes(verdict, borrows, Facts::Digest, alloc).must("today's bytes");

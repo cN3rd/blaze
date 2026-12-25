@@ -64,10 +64,8 @@ fn check_specs(
     ) -> Result<(), VerifyError>,
 ) {
     let result = run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
-        let mut env = LinearGuard::new(SpecEnv::new(), |e: SpecEnv<'_>| e.free(alloc));
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
+        let mut env = SpecEnv::new();
         check(&mut ir, &mut env, alloc)
     });
     assert_eq!(result, Ok(()));
@@ -93,20 +91,14 @@ fn double_unfolds_once_and_refutes_a_false_identity() {
             let grows = ir.ge(call, x)?;
             let lower_bound = ir.implies(nonnegative, grows)?;
             for goal in [identity, lower_bound] {
-                let proof = LinearGuard::new(
-                    prove_pred_with_specs(ir, goal, env, ProveBudget::DEFAULT, alloc)?,
-                    |v: SpecVerdict<'_>| v.free(alloc),
-                );
+                let proof = prove_pred_with_specs(ir, goal, env, ProveBudget::DEFAULT, alloc)?;
                 assert!(proof.verdict.is_proved(), "{:?}", proof.verdict);
                 assert_eq!(proof.fuel, UnfoldFuel::One);
                 assert_eq!(proof.unfolded_spec_digests.as_slice(), &[def.definition_digest]);
             }
             let plus_one = ir.add(x, one)?;
             let false_goal = ir.eq(call, plus_one)?;
-            let witness = LinearGuard::new(
-                prove_pred_with_specs(ir, false_goal, env, ProveBudget::DEFAULT, alloc)?,
-                |v: SpecVerdict<'_>| v.free(alloc),
-            );
+            let witness = prove_pred_with_specs(ir, false_goal, env, ProveBudget::DEFAULT, alloc)?;
             assert!(matches!(&witness.verdict, Verdict::Counterexample { model, .. }
                 if model.var_value(input).is_some_and(|value| value != 1)
             ), "{:?}", witness.verdict);
@@ -128,18 +120,13 @@ fn nullary_unfolding_deduplicates_tuples_and_respects_zero_fuel() {
         let goal = ir.eq(total, expected)?;
         for fuel in [UnfoldFuel::Zero, UnfoldFuel::One] {
             let mut steps = StepBudget::new(ir.limits().max_steps);
-            let inst = LinearGuard::new(
-                instantiate_spec_definitions(ir, goal, env, fuel, &mut steps, alloc)?,
-                |i: SpecInstantiation<'_>| i.free(alloc),
-            );
+            let inst = instantiate_spec_definitions(ir, goal, env, fuel, &mut steps, alloc)?;
             let opaque = fuel == UnfoldFuel::Zero;
             assert_eq!(inst.residual_spec_sym, opaque.then_some(f));
             assert_eq!(inst.unfold_count, u32::from(!opaque));
-            let result = LinearGuard::new(prove_pred(ir, inst.pred, alloc), |v: Verdict<'_>| {
-                v.free(alloc);
-            });
+            let result = prove_pred(ir, inst.pred, alloc);
             if opaque {
-                assert!(matches!(&*result, Verdict::Counterexample { model, .. }
+                assert!(matches!(&result, Verdict::Counterexample { model, .. }
                     if model.app_n_value(f, &[]).is_some_and(|v| v != 42)));
             } else {
                 assert!(result.is_proved());
@@ -163,11 +150,11 @@ fn ternary_model_distinguishes_calls_that_differ_only_in_the_last_argument() {
         let a = ir.app_n(f, &[zero, one, zero])?;
         let b = ir.app_n(f, &[zero, one, one])?;
         let goal = ir.eq(a, b)?;
-        let result = LinearGuard::new(prove_pred(ir, goal, alloc), |v: Verdict<'_>| v.free(alloc));
-        assert!(matches!(&*result, Verdict::Counterexample { model, .. }
+        let result = prove_pred(ir, goal, alloc);
+        assert!(matches!(&result, Verdict::Counterexample { model, .. }
             if ir.eval_pred(goal, model) == Some(false)
                 && model.app_n_value(f, &[0, 1, 0]) != model.app_n_value(f, &[0, 1, 1])
-        ), "{:?}", &*result);
+        ), "{:?}", &result);
         Ok(())
     });
 }
@@ -193,19 +180,13 @@ fn ternary_boolean_spec_substitutes_ordered_arguments_and_preserves_opaque_hints
         for (args, expected) in [([zero, one, two], one), ([zero, two, one], zero)] {
             let call = ir.app_n(between, &args)?;
             let goal = ir.eq(call, expected)?;
-            let result = LinearGuard::new(
-                prove_pred_with_specs(ir, goal, env, ProveBudget::DEFAULT, alloc)?,
-                |v: SpecVerdict<'_>| v.free(alloc),
-            );
+            let result = prove_pred_with_specs(ir, goal, env, ProveBudget::DEFAULT, alloc)?;
             assert!(result.verdict.is_proved(), "{:?}", result.verdict);
         }
         let opaque = ir.add_func("opaque", FuncArity::UNARY)?;
         let call = ir.app(opaque, b)?;
         let goal = ir.eq(call, b)?;
-        let result = LinearGuard::new(
-            prove_pred_with_specs(ir, goal, env, ProveBudget::DEFAULT, alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let result = prove_pred_with_specs(ir, goal, env, ProveBudget::DEFAULT, alloc)?;
         assert!(matches!(result.verdict.proof_hint(),
             Some(ProofHint::MissingCalleeContract { callee, .. }) if callee.kept() == "opaque"
         ));
@@ -228,10 +209,7 @@ fn sum_to_terminates_unfolds_with_bounded_fuel_and_supports_induction() {
         let step = ir.add(n, tail)?;
         let body = ir.ite(base, zero, step)?;
         let def = env.add_spec_def(ir, sum, &[param], IntSort::Int, body, Some(n))?;
-        let vcs = LinearGuard::new(
-            crate::generate_spec_termination_vcs(ir, def, env, alloc)?,
-            |v: crate::VcSet<'_>| v.free(alloc),
-        );
+        let vcs = crate::generate_spec_termination_vcs(ir, def, env, alloc)?;
         assert!(vcs.obligations().iter().any(|vc| matches!(
             vc.kind, VcKind::MeasureDomain { label: 0 }
         )));
@@ -241,24 +219,15 @@ fn sum_to_terminates_unfolds_with_bounded_fuel_and_supports_induction() {
         assert!(vcs.obligations().iter().any(|vc| matches!(
             vc.kind, VcKind::RecursiveDecrease { callee, .. } if callee == sum
         )));
-        let termination = LinearGuard::new(
-            verify_spec_def_termination(ir, def, env, budget, alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let termination = verify_spec_def_termination(ir, def, env, budget, alloc)?;
         assert!(termination.verdict.is_proved(), "{:?}", termination.verdict);
 
         let sum_one = ir.app(sum, one)?;
         let goal = ir.eq(sum_one, one)?;
         let mut steps = StepBudget::new(ir.limits().max_steps);
-        let first = LinearGuard::new(
-            instantiate_spec_definitions(ir, goal, env, UnfoldFuel::One, &mut steps, alloc)?,
-            |i: SpecInstantiation<'_>| i.free(alloc),
-        );
+        let first = instantiate_spec_definitions(ir, goal, env, UnfoldFuel::One, &mut steps, alloc)?;
         assert_eq!(first.residual_spec_sym, Some(sum));
-        let solved = LinearGuard::new(
-            prove_pred_with_specs(ir, goal, env, budget, alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let solved = prove_pred_with_specs(ir, goal, env, budget, alloc)?;
         assert_eq!(solved.fuel, UnfoldFuel::Two);
         assert!(solved.verdict.is_proved(), "{:?}", solved.verdict);
 
@@ -266,10 +235,7 @@ fn sum_to_terminates_unfolds_with_bounded_fuel_and_supports_induction() {
         let ten = ir.const_int(10)?;
         let sum_four = ir.app(sum, four)?;
         let deeper = ir.eq(sum_four, ten)?;
-        let exhausted = LinearGuard::new(
-            prove_pred_with_specs(ir, deeper, env, budget, alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let exhausted = prove_pred_with_specs(ir, deeper, env, budget, alloc)?;
         assert_eq!(exhausted.fuel, UnfoldFuel::Two);
         assert!(matches!(&exhausted.verdict, Verdict::Unknown {
             reason: UnknownReason::SpecFuelExhausted { fuel_tried: 2, residual_spec },
@@ -287,18 +253,12 @@ fn sum_to_terminates_unfolds_with_bounded_fuel_and_supports_induction() {
         let recurse = ir.recursive_call(lemma, &[prev], prev_req, hypothesis, None, 11)?;
         let nop = ir.nop()?;
         let guarded = ir.if_stmt(base, nop, recurse)?;
-        let without_induction = LinearGuard::new(
-            prove_pred_with_specs(ir, post, env, budget, alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let without_induction = prove_pred_with_specs(ir, post, env, budget, alloc)?;
         assert!(without_induction.verdict.is_unknown(), "{:?}", without_induction.verdict);
         let proof = ir.make_contract_full(
             "lemma_sum_nonneg", FnMode::Proof, &[param], req, post, guarded, Some(n), Some(lemma),
         )?;
-        let vcs = LinearGuard::new(
-            crate::vc::generate_vcs_with_specs(ir, &proof, env, alloc)?,
-            |v: crate::VcSet<'_>| v.free(alloc),
-        );
+        let vcs = crate::vc::generate_vcs_with_specs(ir, &proof, env, alloc)?;
         for expected in [
             VcKind::CallRequires { callee: lemma, label: 11 },
             VcKind::MeasureDomain { label: 11 },
@@ -306,10 +266,7 @@ fn sum_to_terminates_unfolds_with_bounded_fuel_and_supports_induction() {
         ] {
             assert!(vcs.obligations().iter().any(|vc| vc.kind == expected), "{expected:?}");
         }
-        let induction = LinearGuard::new(
-            verify_contract_with_specs(ir, &proof, env, budget, alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let induction = verify_contract_with_specs(ir, &proof, env, budget, alloc)?;
         assert!(induction.verdict.is_proved(), "{:?}", induction.verdict);
         assert_eq!(induction.fuel, UnfoldFuel::One);
         env.add_lemma_contract(ir, lemma, &[param], req, post, Some(n))?;
@@ -317,10 +274,7 @@ fn sum_to_terminates_unfolds_with_bounded_fuel_and_supports_induction() {
         let truth = ir.pred_true()?;
         let call = ir.proof_call(lemma, &[n], req, post, 12)?;
         let caller = ir.make_contract("exec_sum", truth, post, call)?;
-        let result = LinearGuard::new(
-            verify_contract_with_specs(ir, &caller, env, budget, alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let result = verify_contract_with_specs(ir, &caller, env, budget, alloc)?;
         assert!(result.verdict.is_proved(), "{:?}", result.verdict);
 
         // At n = 0, n - 1 violates the lemma's precondition. The postcondition
@@ -329,10 +283,7 @@ fn sum_to_terminates_unfolds_with_bounded_fuel_and_supports_induction() {
         for (pre, assumed) in [(prev_req, hypothesis), (truth, truth)] {
             let invalid = ir.proof_call(lemma, &[prev], pre, assumed, 13)?;
             let caller = ir.make_contract("bad_call", truth, hypothesis, invalid)?;
-            let result = LinearGuard::new(
-                verify_contract_with_specs(ir, &caller, env, budget, alloc)?,
-                |v: SpecVerdict<'_>| v.free(alloc),
-            );
+            let result = verify_contract_with_specs(ir, &caller, env, budget, alloc)?;
             assert!(matches!(&result.verdict, Verdict::Counterexample {
                 failing_vc: Some(vc), model, ..
             } if vc.kind == (VcKind::CallRequires { callee: lemma, label: 13 })
@@ -356,10 +307,7 @@ fn proof_call_cannot_assume_a_forged_postcondition() {
             verify_contract(ir, &caller, alloc).map(|v| v.free(alloc)),
             Err(VerifyError::InvalidSpecDef { func: lemma }),
         );
-        let result = LinearGuard::new(
-            verify_contract_with_specs(ir, &caller, env, ProveBudget::DEFAULT, alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let result = verify_contract_with_specs(ir, &caller, env, ProveBudget::DEFAULT, alloc)?;
         assert!(matches!(&result.verdict, Verdict::Counterexample {
             failing_vc: Some(VcObligation { kind: VcKind::Postcondition, .. }), ..
         }), "{:?}", result.verdict);
@@ -381,10 +329,7 @@ fn proof_bodies_cannot_change_the_hypotheses_or_diverge() {
             "invalid_proof", FnMode::Proof, &[param], truth, lie, assume, None, Some(symbol),
         )?;
         let budget = ProveBudget::DEFAULT;
-        let result = LinearGuard::new(
-            verify_contract_with_specs(ir, &proof, env, budget, alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let result = verify_contract_with_specs(ir, &proof, env, budget, alloc)?;
         assert!(result.verdict.is_counterexample());
 
         let body = ir.assign(param, zero)?;
@@ -422,10 +367,7 @@ fn recursive_specs_and_proofs_require_a_strictly_decreasing_measure() {
         let spec = ir.add_func("stuck", FuncArity::UNARY)?;
         let body = ir.app(spec, n)?;
         let def = env.add_spec_def(ir, spec, &[param], IntSort::Int, body, Some(n))?;
-        let result = LinearGuard::new(
-            verify_spec_def_termination(ir, def, env, budget, alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let result = verify_spec_def_termination(ir, def, env, budget, alloc)?;
         assert!(matches!(&result.verdict, Verdict::Counterexample {
             failing_vc: Some(VcObligation { kind: VcKind::RecursiveDecrease { callee, .. }, .. }), ..
         } if *callee == spec), "{:?}", result.verdict);
@@ -436,10 +378,7 @@ fn recursive_specs_and_proofs_require_a_strictly_decreasing_measure() {
         let proof = ir.make_contract_full(
             "circular", FnMode::Proof, &[param], truth, truth, recurse, Some(n), Some(lemma),
         )?;
-        let result = LinearGuard::new(
-            verify_contract_with_specs(ir, &proof, env, budget, alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let result = verify_contract_with_specs(ir, &proof, env, budget, alloc)?;
         assert!(matches!(&result.verdict, Verdict::Counterexample {
             failing_vc: Some(vc), ..
         } if vc.kind == (VcKind::RecursiveDecrease { callee: lemma, label: 21 })
@@ -458,10 +397,7 @@ fn recursive_specs_and_proofs_require_a_strictly_decreasing_measure() {
         let circular = ir.make_contract_full(
             "circular", FnMode::Proof, &[param], positive, truth, forged, Some(n), Some(lemma),
         )?;
-        let result = LinearGuard::new(
-            verify_contract_with_specs(ir, &circular, env, budget, alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let result = verify_contract_with_specs(ir, &circular, env, budget, alloc)?;
         assert!(matches!(&result.verdict, Verdict::Counterexample {
             failing_vc: Some(vc), ..
         } if vc.kind == (VcKind::RecursiveDecrease { callee: lemma, label: 22 })
@@ -487,10 +423,7 @@ fn out_of_domain_identity_cannot_supply_a_counterexample() {
         let minus_one = ir.const_int(-1)?;
         let call = ir.app(identity, minus_one)?;
         let goal = ir.eq(call, minus_one)?;
-        let result = LinearGuard::new(
-            prove_pred_with_specs(ir, goal, env, ProveBudget::DEFAULT, alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let result = prove_pred_with_specs(ir, goal, env, ProveBudget::DEFAULT, alloc)?;
         assert!(result.verdict.is_unknown(), "{:?}", result.verdict);
         Ok(())
     });
@@ -510,10 +443,7 @@ fn nat_spec_equations_cannot_be_instantiated_outside_their_domain() {
         let impossible = ir.add(one, same)?;
         let body = ir.ite(negative, impossible, zero)?;
         let def = env.add_spec_def(ir, bad, &[param], IntSort::Int, body, Some(n))?;
-        let termination = LinearGuard::new(
-            verify_spec_def_termination(ir, def, env, budget, alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let termination = verify_spec_def_termination(ir, def, env, budget, alloc)?;
         assert!(termination.verdict.is_proved(), "{:?}", termination.verdict);
         // The negative branch is unreachable over Nat. Assuming the equation
         // at -1 would introduce bad(-1) = 1 + bad(-1) and prove anything.
@@ -521,10 +451,7 @@ fn nat_spec_equations_cannot_be_instantiated_outside_their_domain() {
         let call = ir.app(bad, minus_one)?;
         let arbitrary = ir.const_int(57)?;
         let goal = ir.eq(call, arbitrary)?;
-        let result = LinearGuard::new(
-            prove_pred_with_specs(ir, goal, env, budget, alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let result = prove_pred_with_specs(ir, goal, env, budget, alloc)?;
         assert!(!result.verdict.is_proved(), "{:?}", result.verdict);
         Ok(())
     });
@@ -545,10 +472,7 @@ fn spec_termination_charges_the_walk_even_without_obligations() {
                 Err(VerifyError::StepBudgetExhausted { used: fuel, limit: fuel }),
             );
         }
-        let result = LinearGuard::new(
-            verify_spec_def_termination(ir, def, env, ProveBudget::from_fuel(3, 0), alloc)?,
-            |v: SpecVerdict<'_>| v.free(alloc),
-        );
+        let result = verify_spec_def_termination(ir, def, env, ProveBudget::from_fuel(3, 0), alloc)?;
         assert!(result.verdict.is_proved());
         Ok(())
     });
@@ -607,9 +531,7 @@ fn assert_balanced_sexpr(text: &str) {
 #[test]
 fn bounds_check_proved_for_all_lengths() {
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-            x.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let xs = success(ir.add_var("xs", IntSort::Int));
         let i = success(ir.add_var("i", IntSort::Nat));
 
@@ -621,7 +543,7 @@ fn bounds_check_proved_for_all_lengths() {
         let contract = success(ir.make_contract("get_unchecked", req, ens, chk));
 
         let verdict = success(verify_contract(&mut ir, &contract, alloc));
-        let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
+        let v_guard = verdict;
         let Some(proof) = v_guard.proof() else {
             panic!("requires(i < xs.len()) must prove bounds safety");
         };
@@ -635,9 +557,7 @@ fn bounds_check_proved_for_all_lengths() {
 #[test]
 fn unbounded_inductive_while_loop_proved() {
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-            x.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let xs = success(ir.add_var("xs", IntSort::Int));
         let n = success(ir.add_var("n", IntSort::Nat));
         let i = success(ir.add_var("i", IntSort::I64));
@@ -673,7 +593,7 @@ fn unbounded_inductive_while_loop_proved() {
 
         let contract = success(ir.make_contract("sum_loop", req, ens, body));
         let verdict = success(verify_contract(&mut ir, &contract, alloc));
-        let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
+        let v_guard = verdict;
 
         let Some(proof) = v_guard.proof() else {
             panic!("inductive loop must be proved for ALL unbounded n");
@@ -686,9 +606,7 @@ fn unbounded_inductive_while_loop_proved() {
 #[test]
 fn loop_havoc_keeps_values_outside_the_entry_domain() {
     let checked = run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-            x.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let i = ir.add_var("i", IntSort::Nat)?;
         let index = ir.var(i)?;
         let zero = ir.const_int(0)?;
@@ -710,14 +628,11 @@ fn loop_havoc_keeps_values_outside_the_entry_domain() {
             (repeat, truth, VcKind::Assertion { label: 123 }),
         ] {
             let contract = ir.make_contract("loop_domain", pre, post, stmt)?;
-            let verdict = LinearGuard::new(
-                verify_contract(&mut ir, &contract, alloc)?,
-                |v: Verdict<'_>| v.free(alloc),
-            );
-            assert!(matches!(&*verdict,
+            let verdict = verify_contract(&mut ir, &contract, alloc)?;
+            assert!(matches!(&verdict,
                 Verdict::Counterexample { failing_vc: Some(vc), model, .. }
                     if vc.kind == kind && ir.eval_pred(vc.pred, model) == Some(false)
-            ), "{:?}", &*verdict);
+            ), "{:?}", &verdict);
         }
         Ok::<_, VerifyError>(())
     });
@@ -730,9 +645,7 @@ fn countdown_and_two_pointer_inductive_loops_proved() {
         // Countdown loop: `i = n; while i > 0 inv(0 <= i <= n) { i = i - 1; check(i, n); } ensures(i == 0)`
         {
             let mut ir =
-                LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-                    x.free(alloc);
-                });
+                VerifyIr::new(VerifyLimits::SHIPPED);
             let n = success(ir.add_var("n", IntSort::Nat));
             let i = success(ir.add_var("i", IntSort::I64));
             let zero = success(ir.const_int(0));
@@ -758,16 +671,14 @@ fn countdown_and_two_pointer_inductive_loops_proved() {
 
             let contract = success(ir.make_contract("countdown", req, ens, body));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
-            let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
-            assert!(v_guard.is_proved(), "countdown loop must verify: {:?}", &*v_guard);
+            let v_guard = verdict;
+            assert!(v_guard.is_proved(), "countdown loop must verify: {:?}", &v_guard);
         }
 
         // Two-pointer reverse loop proving both bounds AND disjointness `lo != hi - 1`!
         {
             let mut ir =
-                LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-                    x.free(alloc);
-                });
+                VerifyIr::new(VerifyLimits::SHIPPED);
             let n = success(ir.add_var("n", IntSort::Nat));
             let lo = success(ir.add_var("lo", IntSort::I64));
             let hi = success(ir.add_var("hi", IntSort::I64));
@@ -806,8 +717,8 @@ fn countdown_and_two_pointer_inductive_loops_proved() {
 
             let contract = success(ir.make_contract("reverse_in_place", req, ens, body));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
-            let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
-            assert!(v_guard.is_proved(), "two-pointer reverse loop must verify: {:?}", &*v_guard);
+            let v_guard = verdict;
+            assert!(v_guard.is_proved(), "two-pointer reverse loop must verify: {:?}", &v_guard);
         }
     });
 }
@@ -818,9 +729,7 @@ fn buggy_loop_off_by_one_and_missing_invariant_produce_counterexamples() {
         // Bug 1: off-by-one `while i <= n` -> `index_check(i, n)` fails with concrete `i == n`.
         {
             let mut ir =
-                LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-                    x.free(alloc);
-                });
+                VerifyIr::new(VerifyLimits::SHIPPED);
             let n = success(ir.add_var("n", IntSort::Nat));
             let i = success(ir.add_var("i", IntSort::I64));
             let zero = success(ir.const_int(0));
@@ -845,21 +754,19 @@ fn buggy_loop_off_by_one_and_missing_invariant_produce_counterexamples() {
 
             let contract = success(ir.make_contract("buggy_off_by_one", req, ens, body));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
-            let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
+            let v_guard = verdict;
 
-            assert!(matches!(&*v_guard,
+            assert!(matches!(&v_guard,
                 Verdict::Counterexample { failing_vc: Some(vc), model, .. }
                 if matches!(vc.kind, VcKind::IndexBounds { label: 42 } | VcKind::LoopInductiveStep { .. })
                     && ir.eval_pred(vc.pred, model) == Some(false)
-            ), "off-by-one loop: {:?}", &*v_guard);
+            ), "off-by-one loop: {:?}", &v_guard);
         }
 
         // Bug 2: missing `0 <= i` in invariant -> fails with concrete negative `i_iter < 0`.
         {
             let mut ir =
-                LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-                    x.free(alloc);
-                });
+                VerifyIr::new(VerifyLimits::SHIPPED);
             let n = success(ir.add_var("n", IntSort::Nat));
             let i = success(ir.add_var("i", IntSort::I64));
             let zero = success(ir.const_int(0));
@@ -883,21 +790,19 @@ fn buggy_loop_off_by_one_and_missing_invariant_produce_counterexamples() {
 
             let contract = success(ir.make_contract("missing_lower_inv", req, ens, body));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
-            let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
+            let v_guard = verdict;
 
-            assert!(matches!(&*v_guard,
+            assert!(matches!(&v_guard,
                 Verdict::Counterexample { failing_vc: Some(vc), model, .. }
                 if vc.kind == (VcKind::IndexBounds { label: 77 })
                     && ir.eval_pred(vc.pred, model) == Some(false)
-            ), "missing 0 <= i: {:?}", &*v_guard);
+            ), "missing 0 <= i: {:?}", &v_guard);
         }
 
         // Bug 3: broken base case `i = -1` -> fails on `LoopBaseCase`.
         {
             let mut ir =
-                LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-                    x.free(alloc);
-                });
+                VerifyIr::new(VerifyLimits::SHIPPED);
             let n = success(ir.add_var("n", IntSort::Nat));
             let i = success(ir.add_var("i", IntSort::I64));
             let neg_one = success(ir.const_int(-1));
@@ -920,11 +825,11 @@ fn buggy_loop_off_by_one_and_missing_invariant_produce_counterexamples() {
 
             let contract = success(ir.make_contract("broken_base_case", req, ens, body));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
-            let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
+            let v_guard = verdict;
 
-            assert!(matches!(&*v_guard, Verdict::Counterexample {
+            assert!(matches!(&v_guard, Verdict::Counterexample {
                 failing_vc: Some(VcObligation { kind: VcKind::LoopBaseCase { .. }, .. }), ..
-            }), "loop base case: {:?}", &*v_guard);
+            }), "loop base case: {:?}", &v_guard);
         }
     });
 }
@@ -935,9 +840,7 @@ fn disjoint_swap_proved_and_overlapping_swap_refuted() {
         // Sound swap: `requires(0 <= i && i < j && j < len(xs))` -> disjoint + both in bounds.
         {
             let mut ir =
-                LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-                    x.free(alloc);
-                });
+                VerifyIr::new(VerifyLimits::SHIPPED);
             let xs = success(ir.add_var("xs", IntSort::Int));
             let i = success(ir.add_var("i", IntSort::I64));
             let j = success(ir.add_var("j", IntSort::I64));
@@ -960,16 +863,14 @@ fn disjoint_swap_proved_and_overlapping_swap_refuted() {
 
             let contract = success(ir.make_contract("disjoint_swap", req, ens, body));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
-            let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
-            assert!(v_guard.is_proved(), "disjoint swap must verify: {:?}", &*v_guard);
+            let v_guard = verdict;
+            assert!(v_guard.is_proved(), "disjoint swap must verify: {:?}", &v_guard);
         }
 
         // Buggy swap: `requires(0 <= i && i <= j && j < len(xs))` -> `disjoint_check(i, j)` fails with `i == j`!
         {
             let mut ir =
-                LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-                    x.free(alloc);
-                });
+                VerifyIr::new(VerifyLimits::SHIPPED);
             let xs = success(ir.add_var("xs", IntSort::Int));
             let i = success(ir.add_var("i", IntSort::I64));
             let j = success(ir.add_var("j", IntSort::I64));
@@ -988,13 +889,13 @@ fn disjoint_swap_proved_and_overlapping_swap_refuted() {
             let c3 = success(ir.disjoint_check(i_e, j_e, 99));
             let contract = success(ir.make_contract("overlapping_swap", req, ens, c3));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
-            let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
+            let v_guard = verdict;
 
-            assert!(matches!(&*v_guard,
+            assert!(matches!(&v_guard,
                 Verdict::Counterexample { failing_vc: Some(vc), model, .. }
                 if vc.kind == (VcKind::DisjointIndex { label: 99 })
                     && model.var_value(i) == model.var_value(j)
-            ), "overlapping swap: {:?}", &*v_guard);
+            ), "overlapping swap: {:?}", &v_guard);
         }
     });
 }
@@ -1002,9 +903,7 @@ fn disjoint_swap_proved_and_overlapping_swap_refuted() {
 #[test]
 fn overflow_freedom_interval_proved_and_tight_bound_refuted() {
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-            x.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let a = success(ir.add_var("a", IntSort::I64));
         let b = success(ir.add_var("b", IntSort::I64));
         let zero = success(ir.const_int(0));
@@ -1028,28 +927,26 @@ fn overflow_freedom_interval_proved_and_tight_bound_refuted() {
         let ovf_chk = success(ir.non_overflow_check(sum, 0, 2000, 1));
         let c_ok = success(ir.make_contract("add_bounded", req, ens_ok, ovf_chk));
         let v_ok = success(verify_contract(&mut ir, &c_ok, alloc));
-        let v_ok_g = LinearGuard::new(v_ok, |v: Verdict<'_>| v.free(alloc));
-        assert!(v_ok_g.is_proved(), "bounded sum must verify: {:?}", &*v_ok_g);
+        let v_ok_g = v_ok;
+        assert!(v_ok_g.is_proved(), "bounded sum must verify: {:?}", &v_ok_g);
 
         // Counterexample: `0 <= a <= 1000 && 0 <= b <= 1000 ==> a + b <= 1999` fails at `a = 1000, b = 1000`.
         let ens_tight = success(ir.le(sum, k1999));
         let nop = success(ir.nop());
         let c_bad = success(ir.make_contract("add_too_tight", req, ens_tight, nop));
         let v_bad = success(verify_contract(&mut ir, &c_bad, alloc));
-        let v_bad_g = LinearGuard::new(v_bad, |v: Verdict<'_>| v.free(alloc));
-        assert!(matches!(&*v_bad_g, Verdict::Counterexample { model, .. }
+        let v_bad_g = v_bad;
+        assert!(matches!(&v_bad_g, Verdict::Counterexample { model, .. }
             if model.var_value(a).zip(model.var_value(b)).is_some_and(|(va, vb)|
                 (0..=1000).contains(&va) && (0..=1000).contains(&vb) && va + vb > 1999)
-        ), "a + b <= 1999: {:?}", &*v_bad_g);
+        ), "a + b <= 1999: {:?}", &v_bad_g);
     });
 }
 
 #[test]
 fn congruence_closure_and_disequality_rules() {
     let checked = run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-            x.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let a = ir.add_var("a", IntSort::Int)?;
         let b = ir.add_var("b", IntSort::Int)?;
         let c = ir.add_var("c", IntSort::Int)?;
@@ -1125,8 +1022,8 @@ fn congruence_closure_and_disequality_rules() {
 
         // 6. Negative congruence test: `a != b ==> f(a) == f(b)` MUST give counterexample!
         let p6 = ir.implies(a_ne_b, fafb)?;
-        let v6 = LinearGuard::new(prove_pred(&ir, p6, alloc), |v: Verdict<'_>| v.free(alloc));
-        assert!(v6.is_counterexample(), "a != b ==> f(a) == f(b) must be refuted: {:?}", &*v6);
+        let v6 = prove_pred(&ir, p6, alloc);
+        assert!(v6.is_counterexample(), "a != b ==> f(a) == f(b) must be refuted: {:?}", &v6);
         Ok::<_, VerifyError>(())
     });
     assert_eq!(checked, Ok(()));
@@ -1136,7 +1033,7 @@ fn congruence_closure_and_disequality_rules() {
 fn pruning_keeps_original_conjunct_depth() {
     let result = run_leak_checked(|alloc| {
         let limits = VerifyLimits { max_depth: 2, ..VerifyLimits::SHIPPED };
-        let mut ir = LinearGuard::new(VerifyIr::new(limits), |v: VerifyIr<'_>| v.free(alloc));
+        let mut ir = VerifyIr::new(limits);
         let f = ir.pred_false()?;
         let p = ir.not(f)?;
         let within = ir.implies(p, p)?;
@@ -1151,8 +1048,8 @@ fn pruning_keeps_original_conjunct_depth() {
             crate::vc::prune_and_isolate_context(&ir, nested, alloc).map(|v| v.free(alloc)),
             Err(err),
         );
-        let verdict = LinearGuard::new(prove_pred(&ir, nested, alloc), |v: Verdict<'_>| v.free(alloc));
-        assert!(matches!(&*verdict, Verdict::Unknown {
+        let verdict = prove_pred(&ir, nested, alloc);
+        assert!(matches!(&verdict, Verdict::Unknown {
             reason: UnknownReason::IrError(e), ..
         } if *e == err));
         Ok::<(), VerifyError>(())
@@ -1166,25 +1063,19 @@ fn nonlinear_and_budget_exhaustion_return_unknown_never_proved() {
         // Non-linear: `x >= 0 ==> x * x >= x` (unbounded `x`, non-linear) -> `Unknown(NonLinear)`.
         {
             let mut ir =
-                LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-                    x.free(alloc);
-                });
+                VerifyIr::new(VerifyLimits::SHIPPED);
             let x = success(ir.add_var("x", IntSort::Nat));
             let x_e = success(ir.var(x));
             let xx = success(ir.mul(x_e, x_e));
             let goal = success(ir.ge(xx, x_e));
 
-            let verdict = LinearGuard::new(prove_pred(&ir, goal, alloc), |v: Verdict<'_>| {
-                v.free(alloc);
-            });
-            assert!(matches!(&*verdict, Verdict::Unknown { reason: UnknownReason::NonLinear, .. }));
+            let verdict = prove_pred(&ir, goal, alloc);
+            assert!(matches!(&verdict, Verdict::Unknown { reason: UnknownReason::NonLinear, .. }));
         }
 
         // The negated goal has a finite upper endpoint outside i128.
         {
-            let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-                v.free(alloc);
-            });
+            let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
             let x = success(ir.add_var("x", IntSort::U64));
             let y = success(ir.add_var("y", IntSort::U64));
             let x = success(ir.var(x));
@@ -1194,15 +1085,15 @@ fn nonlinear_and_budget_exhaustion_return_unknown_never_proved() {
             let product = success(ir.mul(max, y));
             let sum = success(ir.add(x, product));
             let goal = success(ir.ge(sum, zero));
-            let verdict = LinearGuard::new(prove_pred(&ir, goal, alloc), |v: Verdict<'_>| v.free(alloc));
-            assert!(matches!(&*verdict, Verdict::Unknown { reason: UnknownReason::WeightOverflow, .. }));
+            let verdict = prove_pred(&ir, goal, alloc);
+            assert!(matches!(&verdict, Verdict::Unknown { reason: UnknownReason::WeightOverflow, .. }));
         }
 
         // Tight step budget -> `Unknown(StepBudgetExhausted)`.
         {
             let mut tight = VerifyLimits::SHIPPED;
             tight.max_steps = 4;
-            let mut ir = LinearGuard::new(VerifyIr::new(tight), |x: VerifyIr<'_>| x.free(alloc));
+            let mut ir = VerifyIr::new(tight);
             let a = success(ir.add_var("a", IntSort::Int));
             let b = success(ir.add_var("b", IntSort::Int));
             let c = success(ir.add_var("c", IntSort::Int));
@@ -1215,10 +1106,8 @@ fn nonlinear_and_budget_exhaustion_return_unknown_never_proved() {
             let prem = success(ir.and(ab, bc));
             let goal = success(ir.implies(prem, ac));
 
-            let verdict = LinearGuard::new(prove_pred(&ir, goal, alloc), |v: Verdict<'_>| {
-                v.free(alloc);
-            });
-            assert!(matches!(&*verdict, Verdict::Unknown {
+            let verdict = prove_pred(&ir, goal, alloc);
+            assert!(matches!(&verdict, Verdict::Unknown {
                 reason: UnknownReason::StepBudgetExhausted { .. }, ..
             }));
         }
@@ -1228,9 +1117,7 @@ fn nonlinear_and_budget_exhaustion_return_unknown_never_proved() {
 #[test]
 fn smtlib2_emitter_valid_deterministic_and_bounded() {
     let checked = run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-            x.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let xs = ir.add_var("xs", IntSort::Int)?;
         let i = ir.add_var("i", IntSort::Nat)?;
         let f = ir.add_func("hash", FuncArity::UNARY)?;
@@ -1293,7 +1180,7 @@ fn smtlib2_emitter_valid_deterministic_and_bounded() {
         small_limits.max_smtlib_bytes = 32;
         let result = (|| {
             let mut ir_small =
-                LinearGuard::new(VerifyIr::new(small_limits), |x: VerifyIr<'_>| x.free(alloc));
+                VerifyIr::new(small_limits);
             let x = ir_small.add_var("x", IntSort::Int)?;
             let xe = ir_small.var(x)?;
             let eq = ir_small.eq(xe, xe)?;
@@ -1429,9 +1316,7 @@ fn check_boxed_soundness_and_completeness_oracle(
     plant: VerifyPlant,
 ) -> Result<(), Broke> {
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-            x.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let box_sort = IntSort::Range { min: -3, max: 3 };
         let v0 = success(ir.add_var("x", box_sort));
         let v1 = success(ir.add_var("y", box_sort));
@@ -1441,12 +1326,9 @@ fn check_boxed_soundness_and_completeness_oracle(
         let formula = draw_diff_formula(tape, &mut ir, &vars);
         let oracle_valid = brute_force_all_valid_box3(&ir, vars, formula, alloc);
 
-        let verdict = LinearGuard::new(
-            prove_pred_planted(&ir, formula, alloc, plant),
-            |v: Verdict<'_>| v.free(alloc),
-        );
+        let verdict = prove_pred_planted(&ir, formula, alloc, plant);
 
-        match &*verdict {
+        match &verdict {
             Verdict::Proved(_) => {
                 if !oracle_valid {
                     return Err(broke!(oracle: "SOUNDNESS VIOLATION: solver proved a falsifiable formula"));
@@ -1491,9 +1373,7 @@ fn sim_unbounded_soundness_oracle_256_cases() {
     check(Config::cases(256), |tape| {
         run_leak_checked(|alloc| {
             let mut ir =
-                LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-                    x.free(alloc);
-                });
+                VerifyIr::new(VerifyLimits::SHIPPED);
             let v0 = success(ir.add_var("a", IntSort::Int));
             let v1 = success(ir.add_var("b", IntSort::Int));
             let v2 = success(ir.add_var("c", IntSort::Int));
@@ -1501,12 +1381,9 @@ fn sim_unbounded_soundness_oracle_256_cases() {
             let vars = [v0, v1, v2, v3];
 
             let formula = draw_diff_formula(tape, &mut ir, &vars);
-            let verdict = LinearGuard::new(
-                prove_pred_planted(&ir, formula, alloc, NoPlant),
-                |v: Verdict<'_>| v.free(alloc),
-            );
+            let verdict = prove_pred_planted(&ir, formula, alloc, NoPlant);
 
-            match &*verdict {
+            match &verdict {
                 Verdict::Proved(_) => {
                     // Sample 32 concrete assignments from the tape and verify NONE falsify `formula`.
                     let mut sample = 0;
@@ -1566,9 +1443,7 @@ fn the_oracle_catches_planted_drop_loop_inductive_step_and_skip_congruence() {
     let checked = run_leak_checked(|alloc| {
         // 1. Buggy non-inductive loop MUST fail under normal mode, but passes when
         //    `DropLoopInductiveStep` is planted -> proves the control detects the planted bug!
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-            x.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let n = ir.add_var("n", IntSort::Nat)?;
         let i = ir.add_var("i", IntSort::I64)?;
         let zero = ir.const_int(0)?;
@@ -1631,9 +1506,7 @@ fn the_oracle_catches_planted_drop_loop_inductive_step_and_skip_congruence() {
 #[test]
 fn if_branch_assume_and_nested_loops_proved() {
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-            x.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let rows = success(ir.add_var("rows", IntSort::Nat));
         let cols = success(ir.add_var("cols", IntSort::Nat));
         let r = success(ir.add_var("r", IntSort::I64));
@@ -1686,8 +1559,8 @@ fn if_branch_assume_and_nested_loops_proved() {
         let contract = success(ir.make_contract("nested_matrix_walk", req, ens, body));
 
         let verdict = success(verify_contract(&mut ir, &contract, alloc));
-        let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
-        assert!(v_guard.is_proved(), "nested 2D loop must verify: {:?}", &*v_guard);
+        let v_guard = verdict;
+        assert!(v_guard.is_proved(), "nested 2D loop must verify: {:?}", &v_guard);
     });
 }
 
@@ -1699,9 +1572,7 @@ fn if_branch_assume_and_nested_loops_proved() {
 #[test]
 fn verus_unreachable_context_pruning_preserves_verdicts_and_isolates_nonlinear() {
     let checked = run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-            x.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
 
         let i = ir.add_var("i", IntSort::Nat)?;
         let n = ir.add_var("n", IntSort::Nat)?;
@@ -1744,7 +1615,7 @@ fn verus_unreachable_context_pruning_preserves_verdicts_and_isolates_nonlinear()
         //    leaving only `i < n`, proved in pure `TheorySlice::LinearInt`!
         let valid_formula = ir.implies(all_hyps, h_rel)?;
         let (verdict, stats, slice) = prove_pred_with_stats(&ir, valid_formula, alloc);
-        let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
+        let v_guard = verdict;
         let Some(proof) = v_guard.proof() else {
             panic!("isolated linear goal must be proved without nonlinear pollution");
         };
@@ -1786,12 +1657,12 @@ fn verus_unreachable_context_pruning_preserves_verdicts_and_isolates_nonlinear()
         let bad_prem = ir.and(noise_hyps, weak_rel)?;
         let bad_formula = ir.implies(bad_prem, h_rel)?;
         let (bv, b_stats, _) = prove_pred_with_stats(&ir, bad_formula, alloc);
-        let bv_guard = LinearGuard::new(bv, |v: Verdict<'_>| v.free(alloc));
+        let bv_guard = bv;
         assert_eq!(b_stats.kept_assumptions, 1);
         assert_eq!(b_stats.pruned_assumptions, 2);
-        assert!(matches!(&*bv_guard, Verdict::Counterexample { model, .. }
+        assert!(matches!(&bv_guard, Verdict::Counterexample { model, .. }
             if ir.eval_pred(bad_formula, model) == Some(false)
-        ), "bad formula: {:?}", &*bv_guard);
+        ), "bad formula: {:?}", &bv_guard);
 
         // 4. Contradictory unrelated assumption (`u < 0 && u > 0`): Pass 2 preserves exact
         //    completeness so verdicts remain identical to unpruned solving!
@@ -1813,9 +1684,7 @@ fn verus_unreachable_context_pruning_preserves_verdicts_and_isolates_nonlinear()
 #[test]
 fn theory_isolation_partitions_obligations_and_emits_minimal_smtlib2_headers() {
     let checked = run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-            x.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
 
         let i = ir.add_var("i", IntSort::Nat)?;
         let n = ir.add_var("n", IntSort::Nat)?;
@@ -1948,9 +1817,7 @@ fn thrust_prophecy_variable_mut_borrow_proves_post_mutation_bounds_and_rejects_o
         //    Under `requires(idx + 1 < len(xs))`, post-mutation `index_check(idx, len(xs))` proves!
         {
             let mut ir =
-                LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-                    x.free(alloc);
-                });
+                VerifyIr::new(VerifyLimits::SHIPPED);
             let xs = success(ir.add_var("xs", IntSort::Int));
             let idx = success(ir.add_var("idx", IntSort::Nat));
             let one = success(ir.const_int(1));
@@ -1974,11 +1841,11 @@ fn thrust_prophecy_variable_mut_borrow_proves_post_mutation_bounds_and_rejects_o
             let contract = success(ir.make_contract("advance_and_index", req, ens, body));
 
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
-            let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
+            let v_guard = verdict;
             assert!(
                 v_guard.is_proved(),
                 "prophecy propagation of &mut advance must prove post-mutation bounds: {:?}",
-                &*v_guard
+                &v_guard
             );
 
             // Negative control: weak precondition `idx < len(xs)` allows `^r == len(xs)` (OOB)!
@@ -1988,12 +1855,12 @@ fn thrust_prophecy_variable_mut_borrow_proves_post_mutation_bounds_and_rejects_o
             let bad_contract =
                 success(ir.make_contract("advance_oob", weak_req, ens, bad_body));
             let bad_v = success(verify_contract(&mut ir, &bad_contract, alloc));
-            let bad_g = LinearGuard::new(bad_v, |v: Verdict<'_>| v.free(alloc));
-            assert!(matches!(&*bad_g,
+            let bad_g = bad_v;
+            assert!(matches!(&bad_g,
                 Verdict::Counterexample { failing_vc: Some(vc), model, .. }
                 if vc.kind == (VcKind::IndexBounds { label: 2 })
                     && ir.eval_pred(vc.pred, model) == Some(false)
-            ), "after &mut advance: {:?}", &*bad_g);
+            ), "after &mut advance: {:?}", &bad_g);
         }
 
         // 2. Inline `&mut` borrow scope with wrapping conditional mutation:
@@ -2001,9 +1868,7 @@ fn thrust_prophecy_variable_mut_borrow_proves_post_mutation_bounds_and_rejects_o
         //    Proves prophecy invariant `0 <= ^r && ^r < n` AND propagates it to post-borrow bounds!
         {
             let mut ir =
-                LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-                    x.free(alloc);
-                });
+                VerifyIr::new(VerifyLimits::SHIPPED);
             let n = success(ir.add_var("n", IntSort::Nat));
             let idx = success(ir.add_var("idx", IntSort::I64));
             let zero = success(ir.const_int(0));
@@ -2040,11 +1905,11 @@ fn thrust_prophecy_variable_mut_borrow_proves_post_mutation_bounds_and_rejects_o
 
             let contract = success(ir.make_contract("wrap_increment_mut", req, ens, body));
             let verdict = success(verify_contract(&mut ir, &contract, alloc));
-            let v_guard = LinearGuard::new(verdict, |v: Verdict<'_>| v.free(alloc));
+            let v_guard = verdict;
             assert!(
                 v_guard.is_proved(),
                 "inline &mut borrow scope must verify prophecy invariant + post-borrow bounds: {:?}",
-                &*v_guard
+                &v_guard
             );
         }
 
@@ -2053,9 +1918,7 @@ fn thrust_prophecy_variable_mut_borrow_proves_post_mutation_bounds_and_rejects_o
         //    and fail under `idx + 1 < len(xs)`!
         {
             let mut ir =
-                LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |x: VerifyIr<'_>| {
-                    x.free(alloc);
-                });
+                VerifyIr::new(VerifyLimits::SHIPPED);
             let xs = success(ir.add_var("xs", IntSort::Int));
             let idx = success(ir.add_var("idx", IntSort::Nat));
             let one = success(ir.const_int(1));
@@ -2133,9 +1996,7 @@ fn prove_budget_preserves_stricter_limits_and_clamps_oversized_fuel() {
 #[test]
 fn deterministic_budget_produces_identical_verdict_and_proof_hint_across_runs() {
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let x = success(ir.add_var("x", IntSort::Nat));
         let x = success(ir.var(x));
         let zero = success(ir.const_int(0));
@@ -2145,9 +2006,7 @@ fn deterministic_budget_produces_identical_verdict_and_proof_hint_across_runs() 
         let undecided = success(ir.ge(square, x));
         let budget = ProveBudget::new(50_000, 100, 37);
         let solve = |pred| {
-            LinearGuard::new(prove_pred_with_budget(&ir, pred, budget, alloc), |v: Verdict<'_>| {
-                v.free(alloc);
-            })
+            prove_pred_with_budget(&ir, pred, budget, alloc)
         };
         let proved = solve(valid);
         let Some(proof) = proved.proof() else {
@@ -2155,13 +2014,13 @@ fn deterministic_budget_produces_identical_verdict_and_proof_hint_across_runs() 
         };
         assert!(proved.proof_hint().is_none());
         let refuted = solve(invalid);
-        let Verdict::Counterexample { failing_vc, model, steps_used } = &*refuted else {
+        let Verdict::Counterexample { failing_vc, model, steps_used } = &refuted else {
             panic!("zero must refute strict positivity");
         };
         assert_eq!(ir.eval_pred(invalid, model), Some(false));
         assert!(refuted.proof_hint().is_none());
         let unknown = solve(undecided);
-        let Verdict::Unknown { failing_vc: vc, reason, hint, steps_used: steps } = &*unknown else {
+        let Verdict::Unknown { failing_vc: vc, reason, hint, steps_used: steps } = &unknown else {
             panic!("unbounded square must remain open");
         };
         assert_eq!(unknown.proof_hint(), Some(hint));
@@ -2171,13 +2030,13 @@ fn deterministic_budget_produces_identical_verdict_and_proof_hint_across_runs() 
             assert_eq!(some(repeated.proof()).digest().as_bytes(), proof.digest().as_bytes());
 
             let repeated = solve(invalid);
-            let Verdict::Counterexample { failing_vc: f, model: m, steps_used: s } = &*repeated else {
+            let Verdict::Counterexample { failing_vc: f, model: m, steps_used: s } = &repeated else {
                 panic!("counterexample changed across runs");
             };
             assert_eq!((f, m.bindings(), s), (failing_vc, model.bindings(), steps_used));
 
             let repeated = solve(undecided);
-            let Verdict::Unknown { failing_vc: f, reason: r, hint: h, steps_used: s } = &*repeated else {
+            let Verdict::Unknown { failing_vc: f, reason: r, hint: h, steps_used: s } = &repeated else {
                 panic!("unknown verdict changed across runs");
             };
             assert_eq!((f, r, h, s), (vc, reason, hint, steps));
@@ -2199,9 +2058,7 @@ fn proof_hint_human_box_preserves_decimal_limits_and_line_breaks() {
 #[test]
 fn proof_hint_fuel_exhausted_is_actionable_and_deterministic() {
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let a = success(ir.add_var("a", IntSort::Int));
         let b = success(ir.add_var("b", IntSort::Int));
         let a = success(ir.var(a));
@@ -2213,15 +2070,13 @@ fn proof_hint_fuel_exhausted_is_actionable_and_deterministic() {
         let tie = success(ir.lt(b, a));
         let budget = ProveBudget::from_fuel(4, 0);
         let solve = || {
-            LinearGuard::new(prove_pred_with_budget(&ir, goal, budget, alloc), |v: Verdict<'_>| {
-                v.free(alloc);
-            })
+            prove_pred_with_budget(&ir, goal, budget, alloc)
         };
         let first = solve();
         let Some(ProofHint::FuelExhausted {
             used_steps, limit_steps, used_conflicts, limit_conflicts, hotspot_var, suggestion,
         }) = first.proof_hint() else {
-            panic!("expected fuel exhaustion, got {:?}", &*first);
+            panic!("expected fuel exhaustion, got {:?}", &first);
         };
         assert_eq!((*used_steps, *limit_steps, *used_conflicts, *limit_conflicts), (4, 4, 0, 4));
         assert_eq!(hotspot_var.kept(), "b");
@@ -2229,19 +2084,13 @@ fn proof_hint_fuel_exhausted_is_actionable_and_deterministic() {
         assert_eq!(first.proof_hint(), solve().proof_hint());
 
         // The first variable in the expression has the higher VarId.
-        let tied = LinearGuard::new(
-            prove_pred_with_budget(&ir, tie, ProveBudget::from_fuel(1, 0), alloc),
-            |v: Verdict<'_>| v.free(alloc),
-        );
+        let tied = prove_pred_with_budget(&ir, tie, ProveBudget::from_fuel(1, 0), alloc);
         assert!(matches!(tied.proof_hint(), Some(ProofHint::FuelExhausted { hotspot_var, .. })
             if hotspot_var.kept() == "a"));
 
         // A negated conjunction needs a split. A zero conflict budget forbids that split.
-        let branch = LinearGuard::new(
-            prove_pred_with_budget(&ir, goal, ProveBudget::new(1000, 0, 0), alloc),
-            |v: Verdict<'_>| v.free(alloc),
-        );
-        assert!(matches!(&*branch, Verdict::Unknown {
+        let branch = prove_pred_with_budget(&ir, goal, ProveBudget::new(1000, 0, 0), alloc);
+        assert!(matches!(&branch, Verdict::Unknown {
             reason: UnknownReason::BranchBudgetExhausted { limit: 0, .. },
             hint: ProofHint::FuelExhausted { used_conflicts: 0, limit_conflicts: 0, .. },
             ..
@@ -2252,9 +2101,7 @@ fn proof_hint_fuel_exhausted_is_actionable_and_deterministic() {
 #[test]
 fn proof_hint_missing_loop_invariant_names_modified_vars() {
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let i = success(ir.add_var("i", IntSort::Nat));
         let acc = success(ir.add_var("acc", IntSort::Nat));
         let index = success(ir.var(i));
@@ -2274,10 +2121,7 @@ fn proof_hint_missing_loop_invariant_names_modified_vars() {
         let contract = success(ir.make_contract("sum_loop", truth, post, wh));
         // Exhausting fuel during VC generation takes precedence over the trivial invariant.
         let limits = ir.limits();
-        let exhausted = LinearGuard::new(
-            success(verify_contract_with_budget(&mut ir, &contract, ProveBudget::from_fuel(0, 0), alloc)),
-            |v: Verdict<'_>| v.free(alloc),
-        );
+        let exhausted = success(verify_contract_with_budget(&mut ir, &contract, ProveBudget::from_fuel(0, 0), alloc));
         let Verdict::Unknown {
             failing_vc: None,
             reason: UnknownReason::IrError(crate::ir::VerifyError::StepBudgetExhausted {
@@ -2288,22 +2132,19 @@ fn proof_hint_missing_loop_invariant_names_modified_vars() {
                 hotspot_var, ..
             },
             steps_used: 0,
-        } = &*exhausted else {
-            panic!("expected VC generation fuel hint, got {:?}", &*exhausted);
+        } = &exhausted else {
+            panic!("expected VC generation fuel hint, got {:?}", &exhausted);
         };
         assert_eq!(hotspot_var.kept(), "acc");
         assert_eq!(ir.limits(), limits);
 
-        let verdict = LinearGuard::new(
-            success(verify_contract_with_budget(&mut ir, &contract, ProveBudget::DEFAULT, alloc)),
-            |v: Verdict<'_>| v.free(alloc),
-        );
+        let verdict = success(verify_contract_with_budget(&mut ir, &contract, ProveBudget::DEFAULT, alloc));
         let Verdict::Unknown {
             failing_vc: Some(VcObligation { kind: VcKind::Postcondition, .. }),
             hint: ProofHint::MissingLoopInvariant { modified_vars, suggested_clause },
             ..
-        } = &*verdict else {
-            panic!("expected loop hint on exit, got {:?}", &*verdict);
+        } = &verdict else {
+            panic!("expected loop hint on exit, got {:?}", &verdict);
         };
         assert_eq!(modified_vars.kept(), "i, acc");
         assert!(suggested_clause.kept().contains("invariant("));
@@ -2314,9 +2155,7 @@ fn proof_hint_missing_loop_invariant_names_modified_vars() {
 #[test]
 fn proof_hint_postcondition_skips_unrelated_loops_and_preserves_callees() {
     let checked = run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let other = ir.add_var("other", IntSort::Nat)?;
         let acc = ir.add_var("acc", IntSort::Nat)?;
         let x = ir.var(acc)?;
@@ -2338,16 +2177,13 @@ fn proof_hint_postcondition_skips_unrelated_loops_and_preserves_callees() {
 
         let mut solve = |body, goal| {
             let contract = ir.make_contract("loops", truth, goal, body)?;
-            let verdict = LinearGuard::new(
-                verify_contract(&mut ir, &contract, alloc)?,
-                |v: Verdict<'_>| v.free(alloc),
-            );
+            let verdict = verify_contract(&mut ir, &contract, alloc)?;
             let Verdict::Unknown {
                 failing_vc: Some(VcObligation { kind: VcKind::Postcondition, .. }), hint, ..
-            } = &*verdict else {
-                panic!("expected undecided postcondition, got {:?}", &*verdict);
+            } = &verdict else {
+                panic!("expected undecided postcondition, got {:?}", &verdict);
             };
-            Ok::<_, crate::ir::VerifyError>(*hint)
+            Ok::<_, crate::ir::VerifyError>(hint.clone())
         };
         assert!(matches!(solve(unrelated, post)?, ProofHint::OpaqueOperation { .. }));
         assert!(matches!(solve(both, post)?, ProofHint::MissingLoopInvariant { modified_vars, .. }
@@ -2362,9 +2198,7 @@ fn proof_hint_postcondition_skips_unrelated_loops_and_preserves_callees() {
 #[test]
 fn proof_hint_missing_callee_contract_names_callee() {
     let checked = run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let x = ir.add_var("x", IntSort::Int)?;
         let x = ir.var(x)?;
         let helper = ir.add_func("helper", FuncArity::UNARY)?;
@@ -2388,17 +2222,15 @@ fn proof_hint_missing_callee_contract_names_callee() {
 #[test]
 fn proof_hint_opaque_operation_for_nonlinear_math() {
     run_leak_checked(|alloc| {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let x = success(ir.add_var("x", IntSort::Nat));
         let x = success(ir.var(x));
         let square = success(ir.mul(x, x));
         let goal = success(ir.ge(square, x));
-        let verdict = LinearGuard::new(prove_pred(&ir, goal, alloc), |v: Verdict<'_>| v.free(alloc));
+        let verdict = prove_pred(&ir, goal, alloc);
         let Some(ProofHint::OpaqueOperation { op_desc, suggested_assert }) = verdict.proof_hint()
         else {
-            panic!("expected nonlinear operation hint, got {:?}", &*verdict);
+            panic!("expected nonlinear operation hint, got {:?}", &verdict);
         };
         assert!(op_desc.kept().contains("multiplication"));
         assert!(op_desc.kept().contains("x * x"));

@@ -51,7 +51,6 @@ pub struct DatabasePin {
 }
 
 /// The tree pins of a `blaze.lock`.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct SourcePins {
     /// Sorted by url, then commit; each (url, commit) once.
@@ -62,12 +61,6 @@ pub struct SourcePins {
 impl Default for SourcePins {
     fn default() -> Self {
         Self { git: Vec::new(), advisories: None }
-    }
-}
-
-impl DropWith<Alloc<'_>> for SourcePins {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.git.drop_with(alloc);
     }
 }
 
@@ -245,6 +238,6 @@ impl SourcePins {
         if let Some(line) = change {
             said.push(line);
         }
-        Ok(LinearGuard::dismiss(said))
+        Ok(said)
     }
 }

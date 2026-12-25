@@ -16,13 +16,13 @@ fn wide(at: u32) -> usize {
 
 /// One part of an [`Assembled`] file: where it starts, and what comes before it.
 #[derive(Clone, Copy)]
-struct Placed<'o, 'a> {
+struct Placed<'o> {
     /// The file offset the part starts at.
     base: u32,
     /// The file's entries and attributes before the part's.
     items: u32,
     attrs: u32,
-    outline: &'o Outline<'a>,
+    outline: &'o Outline,
 }
 
 /// A file's outline as its parts' outlines ([`split_top_level`](crate::split_top_level),
@@ -37,27 +37,27 @@ struct Placed<'o, 'a> {
 /// Making one costs one step a part and one table probe a top-level entry, the parts' sibling
 /// keys; no entry, attribute or message is copied. An entry is read by a binary search over
 /// the parts.
-pub struct Assembled<'o, 'a> {
-    parts: Guarded<'a, Vec<Placed<'o, 'a>>>,
+pub struct Assembled<'o> {
+    parts: Vec<Placed<'o>>,
     /// By file entry index, in order: each top-level entry whose disambiguator in the file is
     /// not its part's.
-    disambiguators: Guarded<'a, Vec<(ItemIndex, u32)>>,
+    disambiguators: Vec<(ItemIndex, u32)>,
     /// The file's entries and attributes.
     items: u32,
     attrs: u32,
     flags: ItemFlags,
 }
 
-impl<'o, 'a> Assembled<'o, 'a> {
+impl<'o, 'a> Assembled<'o> {
     /// The file whose parts' outlines are `parts`, each with the file offset its part starts
     /// at, in order.
     ///
     /// Incompatible parts or unrepresentable offsets yield no entries, every flag,
     /// and a diagnostic. No partial assembly is published.
     pub fn new(
-        parts: impl Iterator<Item = (u32, &'o Outline<'a>)>,
+        parts: impl Iterator<Item = (u32, &'o Outline)>,
         alloc: Alloc<'a>,
-    ) -> Assembled<'o, 'a> {
+    ) -> Assembled<'o> {
         if let Some(assembled) = Self::try_new(parts, alloc) {
             return assembled;
         }
@@ -69,10 +69,10 @@ impl<'o, 'a> Assembled<'o, 'a> {
     }
 
     fn try_new(
-        parts: impl Iterator<Item = (u32, &'o Outline<'a>)>,
+        parts: impl Iterator<Item = (u32, &'o Outline)>,
         alloc: Alloc<'a>,
     ) -> Option<Self> {
-        let mut placed = vector::<Placed<'o, 'a>>(alloc);
+        let mut placed = vector::<Placed<'o>>(alloc);
         let mut disambiguators = vector::<(ItemIndex, u32)>(alloc);
         let mut siblings = guard(Map::<ContentId, u32, BuildKeyHasher>::with_hasher(
             BuildKeyHasher::default(),
@@ -139,10 +139,10 @@ impl<'o, 'a> Assembled<'o, 'a> {
     }
 
     /// The part holding entry `at`.
-    fn part_of(&self, at: ItemIndex) -> Option<(&Placed<'o, 'a>, &'o Item)> {
+    fn part_of(&self, at: ItemIndex) -> Option<(&Placed<'o>, &'o Item)> {
         let after = self.parts.partition_point(|part| part.items <= at.0);
         let part = self.parts.get(after.checked_sub(1)?)?;
-        let outline: &'o Outline<'a> = part.outline;
+        let outline: &'o Outline = part.outline;
         let item = outline.items.get(wide(at.0.checked_sub(part.items)?))?;
         Some((part, item))
     }
@@ -160,7 +160,7 @@ impl<'o, 'a> Assembled<'o, 'a> {
     }
 
     /// `item`, an entry of `part`, moved to the file.
-    fn placed(&self, part: &Placed<'o, 'a>, item: &Item) -> Item {
+    fn placed(&self, part: &Placed<'o>, item: &Item) -> Item {
         let mut item = *item;
         let at = part.items;
         let Some(range) = item.range.checked_shifted(part.base) else {
@@ -200,7 +200,7 @@ impl<'o, 'a> Assembled<'o, 'a> {
     /// relative to its start, so none moves).
     pub fn attrs(&self, at: ItemIndex) -> &'o [Attr] {
         let Some((part, item)) = self.part_of(at) else { return &[] };
-        let outline: &'o Outline<'a> = part.outline;
+        let outline: &'o Outline = part.outline;
         outline.attrs(item)
     }
 
@@ -217,7 +217,7 @@ impl<'o, 'a> Assembled<'o, 'a> {
         ));
         let errors = [ErrorOrigin::Parser, ErrorOrigin::Lexer].into_iter().flat_map(move |origin| {
             self.parts.iter().flat_map(move |part| {
-                let outline: &'o Outline<'a> = part.outline;
+                let outline: &'o Outline = part.outline;
                 outline.errors.iter().filter(move |error| error.origin == origin).map(
                     move |error| {
                         let moved = SyntaxError {
@@ -233,13 +233,13 @@ impl<'o, 'a> Assembled<'o, 'a> {
     }
 
     /// The outline of the whole file, copied out: equal to the whole file's walk.
-    pub fn to_outline<'b>(&self, alloc: Alloc<'b>) -> Outline<'b> {
+    pub fn to_outline<'b>(&self, alloc: Alloc<'b>) -> Outline {
         let items = self.len().min(super::INITIAL_ROWS);
         let attrs = wide(self.attrs).min(super::INITIAL_ROWS);
         let mut out = Outline {
-            items: guard(Vec::with_capacity(items), alloc),
+            items: Vec::with_capacity(items),
             topology: None,
-            attrs: guard(Vec::with_capacity(attrs), alloc),
+            attrs: Vec::with_capacity(attrs),
             file_attrs: self
                 .parts
                 .first()
@@ -247,7 +247,7 @@ impl<'o, 'a> Assembled<'o, 'a> {
             errors: vector(alloc),
             messages: vector(alloc),
             keys: vector(alloc),
-            names: guard(Vec::with_capacity(items), alloc),
+            names: Vec::with_capacity(items),
             file_names: self.parts.first().map_or_else(
                 || crate::names_digest::file_names_digest("", &[]),
                 |part| part.outline.file_names,

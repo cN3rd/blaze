@@ -893,7 +893,6 @@ pub enum Ready3 {
 
 /// Linear request passively waiting until either `first` or `second` becomes ready (zero
 /// cancellation).
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct WaitAny2Req {
     /// First passive readiness source.
@@ -904,7 +903,7 @@ pub struct WaitAny2Req {
 
 impl WaitAny2Req {
     /// Consumes this request into `(first, second)`.
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_parts(self) -> (WaitSource, WaitSource) {
         (self.first, self.second)
@@ -917,7 +916,6 @@ impl Request for WaitAny2Req {
 
 /// Linear request passively waiting until any of `first`, `second`, or `third` becomes ready
 /// (zero cancellation).
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct WaitAny3Req {
     /// First passive readiness source.
@@ -930,7 +928,7 @@ pub struct WaitAny3Req {
 
 impl WaitAny3Req {
     /// Consumes this request into `(first, second, third)`.
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_parts(self) -> (WaitSource, WaitSource, WaitSource) {
         (self.first, self.second, self.third)
@@ -1058,7 +1056,6 @@ impl Show for HotSwapInfo {
 /// At a loop-top safepoint, the actor's `TenantMemorySlice` state is quiescent and no linear
 /// `io_uring` buffer is in flight, allowing the runtime to swap machine code between iterations
 /// without disconnecting any [`ConnHandle`].
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct HotSafepoint {
     _priv: (),
@@ -1072,7 +1069,7 @@ impl HotSafepoint {
     }
 
     /// Consumes this safepoint request token when serviced by a handler.
-    #[blaze::consumes]
+    
     #[inline(always)]
     pub const fn consume(self) {}
 }
@@ -1118,7 +1115,7 @@ pub struct QueueFull<M> {
 
 impl<M> QueueFull<M> {
     /// Consumes this backpressure error and recovers the unqueued value `M`.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_inner(self) -> M {
         self.value
@@ -1389,14 +1386,13 @@ impl<M, const CAP: usize> Default for EventQueue<M, CAP> {
 
 /// Linear request draining all currently queued [`Inbox<M>`] messages into `out` in one contiguous
 /// bulk step (`inbox.drain_into(&mut ev_buf).do`).
-#[blaze::linear]
 pub struct DrainBatchReq<'a, M, const CAP: usize> {
     out: &'a mut EventBatch<M, CAP>,
 }
 
 impl<'a, M, const CAP: usize> DrainBatchReq<'a, M, CAP> {
     /// Consumes this request into its destination [`EventBatch`].
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_batch(self) -> &'a mut EventBatch<M, CAP> {
         self.out
@@ -1657,14 +1653,13 @@ impl<const CAP: usize> Default for TimerQueue<CAP> {
 
 /// Linear request draining all currently due timers into `out` in one contiguous bulk step
 /// (`timer.drain_due(&mut tm_buf).do`).
-#[blaze::linear]
 pub struct DrainTimersReq<'a, const CAP: usize> {
     out: &'a mut DueBatch<CAP>,
 }
 
 impl<'a, const CAP: usize> DrainTimersReq<'a, CAP> {
     /// Consumes this request into its destination [`DueBatch`].
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_batch(self) -> &'a mut DueBatch<CAP> {
         self.out
@@ -1727,7 +1722,6 @@ impl<M> BatchWake<'_, '_, M> {
 /// Linear single-wake request suspending until EITHER `>= 1` inbox event arrives OR `>= 1` timer
 /// is due, then draining ALL queued events into `events` and ALL due timers into `timers` in one
 /// contiguous [`BatchWake`] (`wait_batch(&inbox, &timer, &mut ev_buf, &mut tm_buf).do`).
-#[blaze::linear]
 pub struct WaitBatchReq<'ev, 'tm, M, const EV_CAP: usize, const TM_CAP: usize> {
     events: &'ev mut EventBatch<M, EV_CAP>,
     timers: &'tm mut DueBatch<TM_CAP>,
@@ -1737,7 +1731,7 @@ impl<'ev, 'tm, M, const EV_CAP: usize, const TM_CAP: usize>
     WaitBatchReq<'ev, 'tm, M, EV_CAP, TM_CAP>
 {
     /// Consumes this request into `(events, timers)`.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_buffers(self) -> (&'ev mut EventBatch<M, EV_CAP>, &'tm mut DueBatch<TM_CAP>) {
         (self.events, self.timers)
@@ -1941,14 +1935,13 @@ impl<M, const CAP: usize> Drop for OutboxDrain<'_, M, CAP> {
 
 /// Linear request flushing an entire [`Outbox`] in ONE sans-IO batch (`outbox.flush_batch().do` /
 /// `actors.send_batch(&mut outbox).do`).
-#[blaze::linear]
 pub struct OutboxBatchReq<'a, M, const CAP: usize> {
     outbox: &'a mut Outbox<M, CAP>,
 }
 
 impl<'a, M, const CAP: usize> OutboxBatchReq<'a, M, CAP> {
     /// Consumes this request into a narrow drain-only [`OutboxDrain`] view (Rule 91).
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_drain(self) -> OutboxDrain<'a, M, CAP> {
         self.outbox.drain()
@@ -1964,7 +1957,6 @@ impl<'a, M, const CAP: usize> Request for OutboxBatchReq<'a, M, CAP> {
 // ---------------------------------------------------------------------------
 
 /// Linear request spawning a new typed actor running `program_id`.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct SpawnReq<M> {
     /// Program identifier for the spawned actor.
@@ -1975,7 +1967,7 @@ pub struct SpawnReq<M> {
 
 impl<M> SpawnReq<M> {
     /// Consumes this request into `(program_id, initial_msg)`.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_parts(self) -> (u64, Option<M>) {
         (self.program_id, self.initial_msg)
@@ -1987,7 +1979,6 @@ impl<M> Request for SpawnReq<M> {
 }
 
 /// Linear request sending a typed message `msg` to `target`.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct SendReq<M> {
     /// Location-transparent recipient handle.
@@ -1998,7 +1989,7 @@ pub struct SendReq<M> {
 
 impl<M> SendReq<M> {
     /// Consumes this request into `(target, msg)`.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_parts(self) -> (ActorRef<M>, M) {
         (self.target, self.msg)
@@ -2010,7 +2001,6 @@ impl<M> Request for SendReq<M> {
 }
 
 /// Linear request receiving the calling actor's next typed message `M`.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct RecvReq<M> {
     _msg: PhantomData<fn() -> M>,
@@ -2018,7 +2008,7 @@ pub struct RecvReq<M> {
 
 impl<M> RecvReq<M> {
     /// Consumes this request token when serviced by a handler.
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn consume(self) {}
 }
@@ -2028,7 +2018,6 @@ impl<M> Request for RecvReq<M> {
 }
 
 /// Linear request accepting the next inbound TCP connection on compile-time port `PORT`.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct AcceptReq<const PORT: u16> {
     _priv: (),
@@ -2036,7 +2025,7 @@ pub struct AcceptReq<const PORT: u16> {
 
 impl<const PORT: u16> AcceptReq<PORT> {
     /// Consumes this request token when serviced by a handler.
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn consume(self) {}
 }
@@ -2046,7 +2035,6 @@ impl<const PORT: u16> Request for AcceptReq<PORT> {
 }
 
 /// Linear request rebinding ownership of host-owned `conn` to `target` without disconnecting.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct RebindConnReq<M> {
     /// Host connection handle to transfer.
@@ -2057,7 +2045,7 @@ pub struct RebindConnReq<M> {
 
 impl<M> RebindConnReq<M> {
     /// Consumes this request into `(conn, target)`.
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_parts(self) -> (ConnHandle, ActorRef<M>) {
         (self.conn, self.target)
@@ -2072,7 +2060,6 @@ impl<M> Request for RebindConnReq<M> {
 ///
 /// Answer borrows `&'s [u8]` directly from the driver/runtime buffer with zero heap allocation;
 /// an empty slice `&[]` signals clean peer EOF.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct TcpRecvReq {
     /// Connection handle owned by the calling actor.
@@ -2083,7 +2070,7 @@ pub struct TcpRecvReq {
 
 impl TcpRecvReq {
     /// Consumes this request into `(conn, max_bytes)`.
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_parts(self) -> (ConnHandle, usize) {
         (self.conn, self.max_bytes)
@@ -2095,7 +2082,6 @@ impl Request for TcpRecvReq {
 }
 
 /// Linear request writing a borrowed byte slice onto `conn` with zero heap allocation.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct TcpSendReq<'a> {
     /// Connection handle owned by the calling actor.
@@ -2106,7 +2092,7 @@ pub struct TcpSendReq<'a> {
 
 impl<'a> TcpSendReq<'a> {
     /// Consumes this request into `(conn, bytes)`.
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_parts(self) -> (ConnHandle, &'a [u8]) {
         (self.conn, self.bytes)
@@ -2118,7 +2104,6 @@ impl<'a> Request for TcpSendReq<'a> {
 }
 
 /// Linear request closing `conn` cleanly.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct TcpCloseReq {
     /// Connection handle owned by the calling actor.
@@ -2127,7 +2112,7 @@ pub struct TcpCloseReq {
 
 impl TcpCloseReq {
     /// Consumes this request into its [`ConnHandle`].
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_conn(self) -> ConnHandle {
         self.conn
@@ -2140,7 +2125,6 @@ impl Request for TcpCloseReq {
 
 /// Linear request suspending on an actor's [`Inbox<M>`] and yielding `M` directly
 /// (`match inbox.recv().do { ... }`).
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct RecvNeed<M> {
     _msg: PhantomData<fn() -> M>,
@@ -2148,7 +2132,7 @@ pub struct RecvNeed<M> {
 
 impl<M> RecvNeed<M> {
     /// Consumes this request token when serviced by a handler.
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn consume(self) {}
 }
@@ -2158,7 +2142,6 @@ impl<M> Request for RecvNeed<M> {
 }
 
 /// Linear request polling an actor's [`Inbox<M>`] non-blockingly (`Option<M>`).
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct TryRecvReq<M> {
     _msg: PhantomData<fn() -> M>,
@@ -2166,7 +2149,7 @@ pub struct TryRecvReq<M> {
 
 impl<M> TryRecvReq<M> {
     /// Consumes this request token when serviced by a handler.
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn consume(self) {}
 }
@@ -2177,7 +2160,6 @@ impl<M> Request for TryRecvReq<M> {
 
 /// Linear request suspending until a [`Timer`] deadline/interval elapses (`timer.tick_wait().do`),
 /// returning the monotonic timestamp in milliseconds at which the tick fired.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct TimerTickReq {
     /// Timer identifier within the actor.
@@ -2190,7 +2172,7 @@ pub struct TimerTickReq {
 
 impl TimerTickReq {
     /// Consumes this request into `(timer_id, period_ms, repeating)`.
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_parts(self) -> (u64, u64, bool) {
         (self.timer_id, self.period_ms, self.repeating)
@@ -2565,7 +2547,6 @@ impl ActorBlockVol {
 }
 
 /// Linear request ordering a graceful stop of `target` (`actors.stop(target).do`).
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct StopReq {
     /// Actor to stop cleanly.
@@ -2574,7 +2555,7 @@ pub struct StopReq {
 
 impl StopReq {
     /// Consumes this request into its target [`ActorId`].
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_target(self) -> ActorId {
         self.target
@@ -2586,7 +2567,6 @@ impl Request for StopReq {
 }
 
 /// Linear request forcefully terminating `target` and reclaiming its RAM (`actors.kill(target).do`).
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct KillReq {
     /// Actor to terminate immediately.
@@ -2595,7 +2575,7 @@ pub struct KillReq {
 
 impl KillReq {
     /// Consumes this request into its target [`ActorId`].
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_target(self) -> ActorId {
         self.target
@@ -2608,7 +2588,6 @@ impl Request for KillReq {
 
 /// Linear request hibernating `target`: reclaims volatile slice RAM while preserving its durable
 /// [`ActorBlockVol`] (`actors.hibernate(target).do`).
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct HibernateReq {
     /// Actor to hibernate.
@@ -2617,7 +2596,7 @@ pub struct HibernateReq {
 
 impl HibernateReq {
     /// Consumes this request into its target [`ActorId`].
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_target(self) -> ActorId {
         self.target
@@ -2630,7 +2609,6 @@ impl Request for HibernateReq {
 
 /// Linear request subscribing the calling actor to [`ActorExit`] lifecycle notifications for
 /// `target` (`actors.monitor(target).do`).
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct MonitorReq {
     /// Actor to monitor.
@@ -2639,7 +2617,7 @@ pub struct MonitorReq {
 
 impl MonitorReq {
     /// Consumes this request into its target [`ActorId`].
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_target(self) -> ActorId {
         self.target
@@ -2762,13 +2740,12 @@ impl<R, E> ReplySlot<R, E> {
     }
 }
 
-/// Compile-time linear one-shot request-reply token (`#[blaze::linear]`, zero heap allocation).
+/// Compile-time linear one-shot request-reply token (``, zero heap allocation).
 ///
 /// Must be statically consumed along every control-flow path via [`ReplyOnce::ok`],
 /// [`ReplyOnce::err`], or [`ReplyOnce::respond`]. Dropping a `ReplyOnce` on an early return or
 /// error branch is a compile-time error under Blaze's linearity checker, preventing silent caller
 /// hangs by construction.
-#[blaze::linear]
 #[must_use = "ReplyOnce is linear and must be consumed via ok(val), err(err), or respond(res)"]
 pub struct ReplyOnce<R, E> {
     caller: ActorId,
@@ -2807,37 +2784,36 @@ impl<R, E> ReplyOnce<R, E> {
     }
 
     /// Linearly consumes this token and produces an `Ok(val)` [`Reply<R, E>`].
-    #[blaze::consumes]
+    
     #[inline]
     pub fn ok(self, val: R) -> Reply<R, E> {
         Reply { caller: self.caller, corr_id: self.corr_id, result: Ok(val) }
     }
 
     /// Linearly consumes this token and produces an `Err(err)` [`Reply<R, E>`].
-    #[blaze::consumes]
+    
     #[inline]
     pub fn err(self, err: E) -> Reply<R, E> {
         Reply { caller: self.caller, corr_id: self.corr_id, result: Err(err) }
     }
 
     /// Linearly consumes this token with `result` (`Ok(R)` or `Err(E)`).
-    #[blaze::consumes]
+    
     #[inline]
     pub fn respond(self, result: Result<R, E>) -> Reply<R, E> {
         Reply { caller: self.caller, corr_id: self.corr_id, result }
     }
 }
 
-/// Compile-time linear cross-shard ownership transfer ticket (`#[blaze::linear]`, zero heap
+/// Compile-time linear cross-shard ownership transfer ticket (``, zero heap
 /// allocation).
 ///
 /// Represents an in-flight value `T` (player, item, block, balance) moving from `from: ActorId`
 /// to `to: ActorId` under transfer sequence `seq: u64`. Because `HandoffTicket<T>` is
-/// `#[blaze::linear]` and neither `Copy` nor `Clone`, the compiler statically guarantees
+/// `` and neither `Copy` nor `Clone`, the compiler statically guarantees
 /// conservation: every ticket must be linearly consumed by either [`HandoffTicket::commit`] (on
 /// destination) OR [`HandoffTicket::rollback`] (restoring to source) — never silently dropped and
 /// never duplicated.
-#[blaze::linear]
 #[must_use = "HandoffTicket is linear and must be consumed via commit() or rollback()"]
 pub struct HandoffTicket<T> {
     /// Source shard/actor that relinquished ownership.
@@ -2863,14 +2839,14 @@ impl<T> HandoffTicket<T> {
     }
 
     /// Linearly commits this transfer on the destination shard, releasing owned `T`.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn commit(self) -> T {
         self.value
     }
 
     /// Linearly rolls back this transfer, restoring owned `T` to the originating shard.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn rollback(self) -> T {
         self.value
@@ -2878,7 +2854,7 @@ impl<T> HandoffTicket<T> {
 
     /// Linearly commits only when `receiver == self.to`; on mismatch returns `Err(self)` without
     /// dropping the linear ticket so ownership is conserved.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn commit_for(self, receiver: ActorId) -> Result<T, Self> {
         if self.to == receiver {
@@ -2890,7 +2866,7 @@ impl<T> HandoffTicket<T> {
 
     /// Linearly rolls back only when `sender == self.from`; on mismatch returns `Err(self)`
     /// without dropping the linear ticket so ownership is conserved.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn rollback_for(self, sender: ActorId) -> Result<T, Self> {
         if self.from == sender {
@@ -3744,7 +3720,7 @@ impl<
     /// initial message.
     pub fn exec_spawn<M>(
         &mut self,
-        #[blaze::consumes] req: SpawnReq<M>,
+         req: SpawnReq<M>,
     ) -> Result<ActorRef<M>, ActorError>
     where
         E: From<M>,
@@ -3754,7 +3730,7 @@ impl<
     }
 
     /// Executes a [`SendReq<M>`], moving `msg` into `target`'s bounded FIFO mailbox.
-    pub fn exec_send<M>(&mut self, #[blaze::consumes] req: SendReq<M>) -> Result<(), ActorError>
+    pub fn exec_send<M>(&mut self,  req: SendReq<M>) -> Result<(), ActorError>
     where
         E: From<M>,
     {
@@ -3776,7 +3752,7 @@ impl<
     pub fn exec_recv<M>(
         &mut self,
         caller: ActorRef<M>,
-        #[blaze::consumes] req: RecvReq<M>,
+         req: RecvReq<M>,
     ) -> Result<M, ActorError>
     where
         E: TryInto<M>,
@@ -3800,7 +3776,7 @@ impl<
     pub fn exec_accept<const PORT: u16>(
         &mut self,
         caller: ActorId,
-        #[blaze::consumes] req: AcceptReq<PORT>,
+         req: AcceptReq<PORT>,
     ) -> Result<ConnHandle, TcpError> {
         req.consume();
         if !self.actor_is_live(caller) {
@@ -3828,7 +3804,7 @@ impl<
     pub fn exec_rebind<M>(
         &mut self,
         caller: ActorId,
-        #[blaze::consumes] req: RebindConnReq<M>,
+         req: RebindConnReq<M>,
     ) -> Result<(), TcpError> {
         let (conn, target) = req.into_parts();
         let target_id = target.raw_id();
@@ -3854,7 +3830,7 @@ impl<
     pub fn exec_tcp_recv<'s>(
         &mut self,
         caller: ActorId,
-        #[blaze::consumes] req: TcpRecvReq,
+         req: TcpRecvReq,
         scratch: &'s mut [u8],
     ) -> Result<&'s [u8], TcpError> {
         let (conn, max_bytes) = req.into_parts();
@@ -3888,7 +3864,7 @@ impl<
     pub fn exec_tcp_send(
         &mut self,
         caller: ActorId,
-        #[blaze::consumes] req: TcpSendReq<'_>,
+         req: TcpSendReq<'_>,
     ) -> Result<usize, TcpError> {
         let (conn, bytes) = req.into_parts();
         let slot = self.find_conn_mut(conn)?;
@@ -3915,7 +3891,7 @@ impl<
     pub fn exec_tcp_close(
         &mut self,
         caller: ActorId,
-        #[blaze::consumes] req: TcpCloseReq,
+         req: TcpCloseReq,
     ) -> Result<(), TcpError> {
         let conn = req.into_conn();
         let slot = self.find_conn_mut(conn)?;
@@ -3938,7 +3914,7 @@ impl<
     pub fn exec_recv_need<M>(
         &mut self,
         caller: ActorRef<M>,
-        #[blaze::consumes] req: RecvNeed<M>,
+         req: RecvNeed<M>,
     ) -> Result<M, ActorError>
     where
         E: TryInto<M>,
@@ -3951,7 +3927,7 @@ impl<
     pub fn exec_try_recv<M>(
         &mut self,
         caller: ActorRef<M>,
-        #[blaze::consumes] req: TryRecvReq<M>,
+         req: TryRecvReq<M>,
     ) -> Result<Option<M>, ActorError>
     where
         E: TryInto<M>,
@@ -3997,7 +3973,7 @@ impl<
     pub fn exec_wait_any2(
         &self,
         caller: ActorId,
-        #[blaze::consumes] req: WaitAny2Req,
+         req: WaitAny2Req,
     ) -> Result<Ready2, WaitError> {
         let (first, second) = req.into_parts();
         if self.is_source_ready(caller, first) {
@@ -4014,7 +3990,7 @@ impl<
     pub fn exec_wait_any3(
         &self,
         caller: ActorId,
-        #[blaze::consumes] req: WaitAny3Req,
+         req: WaitAny3Req,
     ) -> Result<Ready3, WaitError> {
         let (first, second, third) = req.into_parts();
         if self.is_source_ready(caller, first) {
@@ -4033,7 +4009,7 @@ impl<
     pub fn exec_timer_tick(
         &mut self,
         caller: ActorId,
-        #[blaze::consumes] req: TimerTickReq,
+         req: TimerTickReq,
     ) -> Result<u64, WaitError> {
         let (timer_id, period_ms, repeating) = req.into_parts();
         if !self.actor_is_live(caller) {
@@ -4120,7 +4096,7 @@ impl<
     pub fn exec_drain_batch<M, const CAP: usize>(
         &mut self,
         caller: ActorId,
-        #[blaze::consumes] req: DrainBatchReq<'_, M, CAP>,
+         req: DrainBatchReq<'_, M, CAP>,
     ) -> Result<usize, ActorError>
     where
         E: TryInto<M>,
@@ -4144,7 +4120,7 @@ impl<
     pub fn exec_drain_timers<const CAP: usize>(
         &mut self,
         caller: ActorId,
-        #[blaze::consumes] req: DrainTimersReq<'_, CAP>,
+         req: DrainTimersReq<'_, CAP>,
     ) -> Result<usize, ActorError> {
         let now_ms = self.now_ms;
         let out = req.into_batch();
@@ -4158,7 +4134,7 @@ impl<
     pub fn exec_wait_batch<'ev, 'tm, M, const EV_CAP: usize, const TM_CAP: usize>(
         &mut self,
         caller: ActorId,
-        #[blaze::consumes] req: WaitBatchReq<'ev, 'tm, M, EV_CAP, TM_CAP>,
+         req: WaitBatchReq<'ev, 'tm, M, EV_CAP, TM_CAP>,
     ) -> Result<BatchWake<'ev, 'tm, M>, WaitError>
     where
         E: TryInto<M>,
@@ -4204,7 +4180,7 @@ impl<
     /// delivering all buffered outbound messages in FIFO order in one bulk step.
     pub fn exec_send_batch<M, const CAP: usize>(
         &mut self,
-        #[blaze::consumes] req: OutboxBatchReq<'_, M, CAP>,
+         req: OutboxBatchReq<'_, M, CAP>,
     ) -> Result<usize, ActorError>
     where
         E: From<M>,
@@ -4222,7 +4198,7 @@ impl<
     pub fn exec_hot_safepoint(
         &mut self,
         caller: ActorId,
-        #[blaze::consumes] req: HotSafepoint,
+         req: HotSafepoint,
     ) -> Result<Option<HotSwapInfo>, ActorError> {
         req.consume();
         let slot = self.find_actor_mut(caller)?;
@@ -4271,7 +4247,7 @@ impl<
     pub fn exec_monitor(
         &mut self,
         watcher: ActorId,
-        #[blaze::consumes] req: MonitorReq,
+         req: MonitorReq,
     ) -> Result<MonitorId, ActorError> {
         let target = req.into_target();
         if matches!(self.find_actor(watcher)?.lifecycle, ActorLifecycle::Stopped(_)) {
@@ -4308,7 +4284,7 @@ impl<
     /// notifying all monitors with [`ExitReason::Stopped`].
     pub fn exec_stop(
         &mut self,
-        #[blaze::consumes] req: StopReq,
+         req: StopReq,
     ) -> Result<ActorExit, ActorError> {
         let target = req.into_target();
         self.transition_actor_exit(target, ExitReason::Stopped)
@@ -4318,7 +4294,7 @@ impl<
     /// disturbing sibling actors, and notifying all monitors with [`ExitReason::Killed`].
     pub fn exec_kill(
         &mut self,
-        #[blaze::consumes] req: KillReq,
+         req: KillReq,
     ) -> Result<ActorExit, ActorError> {
         let target = req.into_target();
         self.transition_actor_exit(target, ExitReason::Killed)
@@ -4329,7 +4305,7 @@ impl<
     /// [`ExitReason::Hibernated`].
     pub fn exec_hibernate(
         &mut self,
-        #[blaze::consumes] req: HibernateReq,
+         req: HibernateReq,
     ) -> Result<ActorExit, ActorError> {
         let target = req.into_target();
         self.transition_actor_exit(target, ExitReason::Hibernated)
@@ -4562,7 +4538,7 @@ mod sim_dispatch {
     >: Request {
         type Error;
 
-        #[blaze::consumes]
+        
         fn execute<'ctx>(
             self,
             ctx: &'ctx mut SimActorContext<'_, E, MAX_ACTORS, MAILBOX_CAP, MAX_CONNS, BUF_CAP>,
@@ -4586,10 +4562,10 @@ where
 {
     type Error = R::Error;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: R,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<R::Answer<'_>>) -> Out,
+         request: R,
+         deliver: impl FnOnce(Perform<R::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let answer = request.execute(self)?;
         Ok(deliver(Perform::Answered(answer)))
@@ -4601,7 +4577,7 @@ impl<E: From<M>, M, const A: usize, const Q: usize, const C: usize, const B: usi
 {
     type Error = core::convert::Infallible;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4615,7 +4591,7 @@ impl<E: From<M>, M, const A: usize, const Q: usize, const C: usize, const B: usi
 {
     type Error = core::convert::Infallible;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4629,7 +4605,7 @@ impl<E: TryInto<M>, M, const A: usize, const Q: usize, const C: usize, const B: 
 {
     type Error = core::convert::Infallible;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4644,7 +4620,7 @@ impl<E, const PORT: u16, const A: usize, const Q: usize, const C: usize, const B
 {
     type Error = core::convert::Infallible;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4658,7 +4634,7 @@ impl<E, M, const A: usize, const Q: usize, const C: usize, const B: usize>
 {
     type Error = core::convert::Infallible;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4672,7 +4648,7 @@ impl<E, const A: usize, const Q: usize, const C: usize, const B: usize>
 {
     type Error = core::convert::Infallible;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4686,7 +4662,7 @@ impl<E, const A: usize, const Q: usize, const C: usize, const B: usize>
 {
     type Error = core::convert::Infallible;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4700,7 +4676,7 @@ impl<E, const A: usize, const Q: usize, const C: usize, const B: usize>
 {
     type Error = core::convert::Infallible;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4714,7 +4690,7 @@ impl<E: TryInto<M>, M, const A: usize, const Q: usize, const C: usize, const B: 
 {
     type Error = ActorError;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4729,7 +4705,7 @@ impl<E: TryInto<M>, M, const A: usize, const Q: usize, const C: usize, const B: 
 {
     type Error = ActorError;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4744,7 +4720,7 @@ impl<E, const A: usize, const Q: usize, const C: usize, const B: usize>
 {
     type Error = WaitError;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4758,7 +4734,7 @@ impl<E, const A: usize, const Q: usize, const C: usize, const B: usize>
 {
     type Error = WaitError;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4772,7 +4748,7 @@ impl<E, const A: usize, const Q: usize, const C: usize, const B: usize>
 {
     type Error = WaitError;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4786,7 +4762,7 @@ impl<E, const A: usize, const Q: usize, const C: usize, const B: usize>
 {
     type Error = ActorError;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4808,7 +4784,7 @@ impl<
 {
     type Error = ActorError;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4822,7 +4798,7 @@ impl<E, const CAP: usize, const A: usize, const Q: usize, const C: usize, const 
 {
     type Error = ActorError;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4847,7 +4823,7 @@ impl<
 {
     type Error = WaitError;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4869,7 +4845,7 @@ impl<
 {
     type Error = core::convert::Infallible;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4883,7 +4859,7 @@ impl<E, const A: usize, const Q: usize, const C: usize, const B: usize>
 {
     type Error = core::convert::Infallible;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4897,7 +4873,7 @@ impl<E, const A: usize, const Q: usize, const C: usize, const B: usize>
 {
     type Error = core::convert::Infallible;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4911,7 +4887,7 @@ impl<E, const A: usize, const Q: usize, const C: usize, const B: usize>
 {
     type Error = core::convert::Infallible;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -4925,7 +4901,7 @@ impl<E, const A: usize, const Q: usize, const C: usize, const B: usize>
 {
     type Error = core::convert::Infallible;
 
-    #[blaze::consumes]
+    
     fn execute<'ctx>(
         self,
         ctx: &'ctx mut SimActorContext<'_, E, A, Q, C, B>,
@@ -5128,13 +5104,12 @@ impl<
     }
 }
 
-/// Linear lexical structured-concurrency scope for actors (`#[blaze::linear]`).
+/// Linear lexical structured-concurrency scope for actors (``).
 ///
 /// Inherits a parent [`Deadline`] and [`CancelToken`], attaches them to every actor spawned inside
 /// the scope, and cooperatively signals shutdown + drains every child actor in reverse-spawn
 /// (LIFO) order before leaving scope — eliminating leaked background actors while keeping
 /// detached [`Actors::spawn`] lifecycles unchanged.
-#[blaze::linear]
 #[must_use = "an actor scope is finished with close() (or use actors::scope)"]
 pub struct ActorScope<
     'rt,
@@ -5270,7 +5245,7 @@ impl<
     /// this lexical [`ActorScope`], attaching the scope's deadline and [`CancelToken`].
     pub fn exec_spawn<M>(
         &mut self,
-        #[blaze::consumes] req: SpawnReq<M>,
+         req: SpawnReq<M>,
     ) -> Result<ActorRef<M>, ActorError>
     where
         E: From<M>,
@@ -5322,7 +5297,7 @@ impl<
 
     /// Cooperatively signals shutdown to every scoped child actor, stops all still-live children
     /// cleanly in reverse-spawn order, and consumes this linear scope.
-    #[blaze::consumes]
+    
     pub fn close(mut self) -> ActorScopeReport {
         self.unfinished.finished();
         self.live.teardown(|_, _, _| {})
@@ -5331,7 +5306,7 @@ impl<
     /// Cooperatively signals shutdown to every scoped child actor, runs `drain` for each
     /// still-live child in reverse-spawn order so it can flush checkpoints or close sockets,
     /// stops any child that remains live, and consumes this linear scope.
-    #[blaze::consumes]
+    
     pub fn close_with_drain(
         mut self,
         drain: impl FnMut(
@@ -5954,10 +5929,10 @@ mod tests {
         impl Handler<CoordReq> for CoordHandler<'_> {
             type Error = core::convert::Infallible;
 
-            fn perform<#[blaze::linear] Out>(
+            fn perform<Out>(
                 &mut self,
-                #[blaze::consumes] request: CoordReq,
-                #[blaze::consumes] deliver: impl FnOnce(Perform<CoordAns>) -> Out,
+                 request: CoordReq,
+                 deliver: impl FnOnce(Perform<CoordAns>) -> Out,
             ) -> Result<Out, Self::Error> {
                 match request {
                     CoordReq::Accept(r) => self
@@ -6994,11 +6969,11 @@ mod tests {
             NotFound(u64),
         }
 
-        // Helper taking a `#[blaze::linear]` `ReplyOnce` and consuming it along BOTH ok and err
+        // Helper taking a `` `ReplyOnce` and consuming it along BOTH ok and err
         // branches (forgetting to reply on either branch is a compile error under Blaze).
         fn handle_lookup(
             key: u64,
-            #[blaze::consumes] reply: ReplyOnce<u64, LookupErr>,
+             reply: ReplyOnce<u64, LookupErr>,
         ) -> Reply<u64, LookupErr> {
             if key == 42 {
                 reply.ok(9001)
@@ -7052,7 +7027,7 @@ mod tests {
         assert_eq!(received.corr_id, 555);
         assert_eq!(received.into_result(), Ok(9001));
 
-        // 4. `#[blaze::linear]` `HandoffTicket<T>` conservation across both `commit` and `rollback`.
+        // 4. `` `HandoffTicket<T>` conservation across both `commit` and `rollback`.
         #[derive(PartialEq, Eq, Debug)]
         struct ShardBalance {
             account_id: u64,

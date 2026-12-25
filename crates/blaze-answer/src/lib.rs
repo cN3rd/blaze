@@ -166,7 +166,7 @@ mod sim;
 
 #[cfg(test)]
 #[track_caller]
-pub(crate) fn must_ok<#[blaze::linear] T, E: core::fmt::Debug>(result: Result<T, E>, msg: &str) -> T {
+pub(crate) fn must_ok<T, E: core::fmt::Debug>(result: Result<T, E>, msg: &str) -> T {
     match result {
         Ok(value) => value,
         Err(error) => panic!("{msg}: {error:?}"),
@@ -175,7 +175,7 @@ pub(crate) fn must_ok<#[blaze::linear] T, E: core::fmt::Debug>(result: Result<T,
 
 #[cfg(test)]
 #[track_caller]
-pub(crate) fn must_some<#[blaze::linear] T>(value: Option<T>, msg: &str) -> T {
+pub(crate) fn must_some<T>(value: Option<T>, msg: &str) -> T {
     match value {
         Some(value) => value,
         None => panic!("{msg}"),

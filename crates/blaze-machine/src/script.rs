@@ -87,7 +87,7 @@ impl<Req, Ans, const N: usize> Script<Req, Ans, N> {
 
     /// Appends one expected `(request, answer)` step; records overflow cleanly if full.
     #[inline]
-    pub fn expect_answer(#[blaze::consumes] &mut self, #[blaze::consumes] request: Req, answer: Ans) {
+    pub fn expect_answer( &mut self,  request: Req, answer: Ans) {
         if self.try_expect_answer(request, answer).is_err() {
             self.overflowed = self.overflowed.saturating_add(1);
         }
@@ -96,8 +96,8 @@ impl<Req, Ans, const N: usize> Script<Req, Ans, N> {
     /// Appends one expected `(request, answer)` step, returning it on overflow.
     #[inline]
     pub fn try_expect_answer(
-        #[blaze::consumes] &mut self,
-        #[blaze::consumes] request: Req,
+         &mut self,
+         request: Req,
         answer: Ans,
     ) -> Result<(), Expect<Req, Ans>> {
         if let Err(Some(step)) = self.steps.try_push(Some(Expect::answer(request, answer))) {
@@ -109,7 +109,7 @@ impl<Req, Ans, const N: usize> Script<Req, Ans, N> {
     /// Appends one expected `(request, Stopped)` cancellation step; records overflow cleanly if
     /// full.
     #[inline]
-    pub fn expect_stop(#[blaze::consumes] &mut self, #[blaze::consumes] request: Req, stopped: Stopped) {
+    pub fn expect_stop( &mut self,  request: Req, stopped: Stopped) {
         if self.try_expect_stop(request, stopped).is_err() {
             self.overflowed = self.overflowed.saturating_add(1);
         }
@@ -118,8 +118,8 @@ impl<Req, Ans, const N: usize> Script<Req, Ans, N> {
     /// Appends one expected `(request, Stopped)` cancellation step, returning it on overflow.
     #[inline]
     pub fn try_expect_stop(
-        #[blaze::consumes] &mut self,
-        #[blaze::consumes] request: Req,
+         &mut self,
+         request: Req,
         stopped: Stopped,
     ) -> Result<(), Expect<Req, Ans>> {
         if let Err(Some(step)) = self.steps.try_push(Some(Expect::stop(request, stopped))) {
@@ -159,10 +159,10 @@ impl<Req, Ans, const N: usize> Script<Req, Ans, N> {
         }
     }
 
-    /// Consumes a script holding `#[blaze::linear]` requests, draining any unconsumed step
+    /// Consumes a script holding `` requests, draining any unconsumed step
     /// requests via `consume_req` and returning a linear-free summary status.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn finish_with(
         self,
         mut consume_req: impl FnMut(Req),

@@ -92,8 +92,8 @@ fn a_body_call_s_read_outside_the_member_is_one_finding_the_item_host_s() {
     }
     let body = Some(BodyPlace { from: "/0/crates/m/src/lib.rs", start: 100, len: 60 });
     // CallReads owns its path in blaze-zir's string type.
-    let sol = CallReads { at: Some(Range { start: 16, end: 30 }), path: blaze_zir::Guarded::from_str("macros::sol", alloc), shape: CallShape::FnLike, reads: 0..4 };
-    let own = CallReads { at: Some(Range { start: 33, end: 45 }), path: blaze_zir::Guarded::from_str("macros::own", alloc), shape: CallShape::FnLike, reads: 4..5 };
+    let sol = CallReads { at: Some(Range { start: 16, end: 30 }), path: String::from("macros::sol"), shape: CallShape::FnLike, reads: 0..4 };
+    let own = CallReads { at: Some(Range { start: 33, end: 45 }), path: String::from("macros::own"), shape: CallShape::FnLike, reads: 4..5 };
 
     // The body host: one finding, at the call, naming it.
     assert_eq!(file_body_left_reads(sources, 0, body, core::slice::from_ref(&sol), &reads, alloc), 1);

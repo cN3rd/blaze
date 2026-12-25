@@ -632,7 +632,6 @@ pub enum CheckedArithInsertError {
 }
 
 /// Sparse, ordered by expression index. Insertion in AIR order only appends.
-#[blaze::linear]
 pub struct CheckedArithTable {
     target_ptr_bits: Option<TargetPtrBits>,
     entries: Vec<CheckedArithEntry>,
@@ -674,13 +673,6 @@ impl CheckedArithTable {
             return Ok(());
         }
         Ok(self.entries.insert(index, entry))
-    }
-}
-
-impl DropWith<Alloc<'_>> for CheckedArithTable {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.entries.drop_with(alloc);
     }
 }
 
@@ -910,7 +902,7 @@ mod tests {
                 let mut table = CheckedArithTable::new();
                 assert_eq!(table.try_push(entry), Ok(()));
                 assert_eq!(table.requires_panic_effect(), traps, "{name}");
-                table.drop_with(alloc);
+                drop(table);
             }
         }
         for name in ["strict_mul", "strict_rem_euclid", "overflowing_mul", "carrying_add", "borrowing_sub"] {
@@ -1063,7 +1055,7 @@ mod tests {
                         assert_eq!(table.try_push(entry), Err(CheckedArithInsertError::TargetMismatch));
                         assert_eq!(table.lookup(0), Some(baseline));
                     }
-                    table.drop_with(alloc);
+                    drop(table);
                 }
             }
         }
@@ -1087,7 +1079,7 @@ mod tests {
             assert_eq!(table.lookup(7), Some(revised));
             assert_eq!(table.lookup(2), Some(other));
             assert_eq!(table.lookup(4), None);
-            table.drop_with(alloc);
+            drop(table);
         }
         Ok(())
     }

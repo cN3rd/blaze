@@ -54,12 +54,12 @@ enum Thread {
 }
 
 struct World {
-    words: GuardedVec<'static, Word>,
+    words: GuardedVec<Word>,
     /// The symbol each slot was numbered for.
-    symbols: GuardedVec<'static, u64>,
-    threads: GuardedVec<'static, Thread>,
-    asks: GuardedVec<'static, u32>,
-    publishes: GuardedVec<'static, u32>,
+    symbols: GuardedVec<u64>,
+    threads: GuardedVec<Thread>,
+    asks: GuardedVec<u32>,
+    publishes: GuardedVec<u32>,
     /// Publishes asked for and not yet carried.
     placing: VecDeque<SlotId>,
     /// Asks the parent has not answered, with the symbol asked for.
@@ -78,7 +78,7 @@ impl World {
 
 /// Carries what the machine pushed, in order: the control thread's own effects at once, the
 /// rest queued.
-fn carry(out: &mut GuardedVec<'_, Do>, world: &mut World) -> Result<(), Broke> {
+fn carry(out: &mut GuardedVec<Do>, world: &mut World) -> Result<(), Broke> {
     for effect in out.drain(..) {
         match effect {
             Do::Stub { slot } => {
@@ -119,7 +119,7 @@ fn carry(out: &mut GuardedVec<'_, Do>, world: &mut World) -> Result<(), Broke> {
 }
 
 /// A thread's call of `slot` as the program makes it: load the word, jump.
-fn call(world: &mut World, core: &mut FirstCall<'_>, at: usize, slot: SlotId, now: Nanos, out: &mut GuardedVec<'_, Do>) -> Result<(), Broke> {
+fn call(world: &mut World, core: &mut FirstCall<'_>, at: usize, slot: SlotId, now: Nanos, out: &mut GuardedVec<Do>) -> Result<(), Broke> {
     let word = world.words[slot.index()];
     match word {
         Word::Unset => oracle(false, || format!("a call jumped through slot {}'s word, never written", slot.0)),
@@ -135,7 +135,7 @@ fn call(world: &mut World, core: &mut FirstCall<'_>, at: usize, slot: SlotId, no
     }
 }
 
-fn answer(world: &mut World, core: &mut FirstCall<'_>, out: &mut GuardedVec<'_, Do>) -> Result<bool, Broke> {
+fn answer(world: &mut World, core: &mut FirstCall<'_>, out: &mut GuardedVec<Do>) -> Result<bool, Broke> {
     let Some((slot, n)) = world.parent.pop_front() else { return Ok(false) };
     let answer = match n == REFUSED {
         true => Err(Why::Panicked),
@@ -146,7 +146,7 @@ fn answer(world: &mut World, core: &mut FirstCall<'_>, out: &mut GuardedVec<'_, 
     Ok(true)
 }
 
-fn place(world: &mut World, core: &mut FirstCall<'_>, out: &mut GuardedVec<'_, Do>) -> Result<bool, Broke> {
+fn place(world: &mut World, core: &mut FirstCall<'_>, out: &mut GuardedVec<Do>) -> Result<bool, Broke> {
     let Some(slot) = world.placing.pop_front() else { return Ok(false) };
     world.words[slot.index()] = Word::Body(record(world.symbols[slot.index()]));
     core.published(slot, out).map_err(harness)?;

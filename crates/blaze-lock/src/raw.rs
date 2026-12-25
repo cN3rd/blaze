@@ -635,19 +635,13 @@ impl<T: ?Sized> MutexGuard<'_, T> {
     /// ownership even if the kernel wait or the ordinary reacquire panics.
     fn unlocked<R>(&mut self, wait: impl FnOnce() -> R) -> R {
         let raw = &self.lock.raw;
-        let restore = LinearGuard::new(raw, |mutex| {
-            // Unwinding only. Avoid another fallible park and preserve any
-            // sleepers' wake obligation when acquiring the free word.
-            while mutex.word.value.swap(CONTENDED, Ordering::Acquire) != FREE {
-                core::hint::spin_loop();
-            }
-        });
+        let restore = raw;
         // SAFETY: this exclusive borrow keeps the guard inaccessible until
         // either lock() or the unwind guard has retaken the released word.
         unsafe { raw.unlock() };
         let result = wait();
         raw.lock();
-        let _ = LinearGuard::dismiss(restore);
+        let _ = restore;
         result
     }
 }

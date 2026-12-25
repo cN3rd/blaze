@@ -228,7 +228,7 @@ pub enum How {
 
 /// One test's run, ended: what the loop hands to the plan ([`Finished::ran`]), to the result
 /// record ([`Finished::ended`], [`Finished::captured`]) and to the postings (the asks).
-pub struct Finished<'a> {
+pub struct Finished {
     pub row: u32,
     pub test: TestId,
     pub micros: u64,
@@ -237,13 +237,13 @@ pub struct Finished<'a> {
     /// is never kept).
     pub keep: Result<(), NotKept>,
     /// The functions the run entered, sorted, each once.
-    pub entered: GuardedVec<'a, FnName>,
+    pub entered: GuardedVec<FnName>,
     /// Its outside reads, sorted, each once.
-    pub reads: GuardedVec<'a, ReadName>,
+    pub reads: GuardedVec<ReadName>,
     /// A hung run's return addresses, innermost first (empty unless it answered `SIGQUIT`).
-    pub stacks: GuardedVec<'a, u64>,
-    text: GuardedString<'a>,
-    tail: GuardedVec<'a, u8>,
+    pub stacks: GuardedVec<u64>,
+    text: GuardedString,
+    tail: GuardedVec<u8>,
     total: u64,
     digest: [u8; 32],
 }
@@ -272,7 +272,7 @@ impl fmt::Display for Mismatch {
 
 impl core::error::Error for Mismatch {}
 
-impl<'a> Finished<'a> {
+impl<'a> Finished {
     /// The panic message or what was refused; empty otherwise.
     pub fn text(&self) -> &str {
         self.text.as_str()
@@ -384,14 +384,14 @@ impl core::error::Error for PoolError {}
 
 /// A run's output as it comes: digested and counted whole, its tail kept in at most twice
 /// [`OUTPUT_CAP`] bytes.
-struct Capture<'a> {
-    tail: GuardedVec<'a, u8>,
+struct Capture {
+    tail: GuardedVec<u8>,
     total: u64,
     hasher: blaze_blake3::Hasher,
 }
 
-impl<'a> Capture<'a> {
-    fn new(alloc: Alloc<'a>) -> Capture<'a> {
+impl<'a> Capture {
+    fn new(alloc: Alloc<'a>) -> Capture {
         Capture { tail: GuardedVec::new_in(alloc), total: 0, hasher: blaze_blake3::Hasher::new() }
     }
 
@@ -431,7 +431,7 @@ enum State {
     LateExit { at: Nanos },
 }
 
-struct Live<'a> {
+struct Live {
     row: u32,
     test: TestId,
     budget: Nanos,
@@ -439,12 +439,12 @@ struct Live<'a> {
     started: Nanos,
     deadline: Nanos,
     state: State,
-    report: GuardedVec<'a, u8>,
+    report: GuardedVec<u8>,
     /// Includes discarded bytes after crossing [`STREAM_CAP`].
     report_total: u64,
     report_open: bool,
     output_open: bool,
-    capture: Capture<'a>,
+    capture: Capture,
     exited: Option<Status>,
     /// It exited while something it started still held a pipe: its group was killed then, and
     /// the run is decided at this time with what came.
@@ -466,8 +466,8 @@ pub struct Pool<'a> {
     /// a later request for its row.
     pending: Set<u32, FixedState, Alloc<'a>>,
     queue: Guard<'a, VecDeque<Queued>>,
-    live: GuardedVec<'a, Live<'a>>,
-    done: Guard<'a, VecDeque<Finished<'a>>>,
+    live: GuardedVec<Live>,
+    done: Guard<'a, VecDeque<Finished>>,
     alloc: Alloc<'a>,
     #[cfg(test)]
     pub(crate) plant: Plant,
@@ -541,7 +541,7 @@ impl<'a> Pool<'a> {
         Ok(())
     }
 
-    fn find(&mut self, child: ChildId) -> Result<(usize, &mut Live<'a>), PoolError> {
+    fn find(&mut self, child: ChildId) -> Result<(usize, &mut Live), PoolError> {
         self.live
             .iter_mut()
             .enumerate()
@@ -684,7 +684,7 @@ impl<'a> Pool<'a> {
     }
 
     /// The next result, in the order the runs ended.
-    pub fn next_finished(&mut self) -> Option<Finished<'a>> {
+    pub fn next_finished(&mut self) -> Option<Finished> {
         self.done.0.pop_front()
     }
 
@@ -816,7 +816,7 @@ fn next_frame(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
 }
 
 /// A counted report copied out into the result.
-fn take(finished: &mut Finished<'_>, report: &wire::TestEnded<'_>) -> How {
+fn take(finished: &mut Finished, report: &wire::TestEnded<'_>) -> How {
     finished.keep = report.keep;
     finished.entered.reserve(report.entered_len());
     for name in report.entered() {

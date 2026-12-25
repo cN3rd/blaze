@@ -204,7 +204,7 @@ impl<A: Allocator> Drop for CfgAnalysis<A> {
 /// write cursor, then its end offset, so filling needs no extra cursor array.
 /// The caller resizes its own storage (including capability-backed columns).
 /// Returns false if the rows exceed the offset or allocation range.
-pub(crate) fn build_csr<T, #[blaze::linear] V: AsMut<[T]>>(
+pub(crate) fn build_csr<T, V: AsMut<[T]>>(
     offsets: &mut [u32],
     data: &mut V,
     mut resize: impl FnMut(&mut V, usize),
@@ -555,15 +555,9 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         let (parent, rest) = rest.split_at_mut(blocks);
         let (bucket, path) = rest.split_at_mut(blocks);
         let unseen: DomNode = DomNode { semi: NONE, label: NONE, ancestor: NONE };
-        let mut nodes = blaze_own::LinearGuard::new(
-            {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(unseen, blocks)) },
-            move |v: blaze_own::cap::Vec<_>| {  drop(v) },
-        );
+        let mut nodes = {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(unseen, blocks)) };
         let mut rpo: Vec<u32, A> = Vec::with_capacity_in(blocks, alloc);
-        let mut stack = blaze_own::LinearGuard::new(
-            {  blaze_own::cap::Vec::with_capacity(blocks) },
-            move |v: blaze_own::cap::Vec<(u32, usize)>| {  drop(v) },
-        );
+        let mut stack = {  blaze_own::cap::Vec::with_capacity(blocks) };
         if root_ix < blocks {
             *nodes.get_mut(root_ix)? = DomNode::discovered(root, 0);
             *vertex.get_mut(0)? = root;
@@ -731,14 +725,8 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         }
 
         if self.blocks <= EXACT_LOOP_MAX_BLOCKS {
-            let mut stamp = blaze_own::LinearGuard::new(
-                {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0u32, self.blocks)) },
-                move |v: blaze_own::cap::Vec<_>| {  drop(v) },
-            );
-            let mut work = blaze_own::LinearGuard::new(
-                { blaze_own::cap::Vec::new() },
-                move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-            );
+            let mut stamp = {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0u32, self.blocks)) };
+            let mut work = { blaze_own::cap::Vec::new() };
             let mut cur_stamp = 0u32;
 
             for &hdr in &self.rpo {
@@ -802,10 +790,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
         } else {
             // O(V + E) RPO-interval prefix-sum fallback for mega-functions (`blocks > 4096`).
             let rpo_len = self.rpo.len();
-            let mut max_latch_rank = blaze_own::LinearGuard::new(
-                {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(NONE, rpo_len)) },
-                move |v: blaze_own::cap::Vec<_>| {  drop(v) },
-            );
+            let mut max_latch_rank = {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(NONE, rpo_len)) };
             for (rank, &b) in self.rpo.iter().enumerate() {
                 let rank_u32 = usize_u32(rank);
                 for &s in self.succs(b) {
@@ -819,10 +804,7 @@ impl<A: Allocator + Copy> CfgAnalysis<A> {
                     }
                 }
             }
-            let mut depth_diff = blaze_own::LinearGuard::new(
-                {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0i32, rpo_len.saturating_add(1))) },
-                move |v: blaze_own::cap::Vec<_>| {  drop(v) },
-            );
+            let mut depth_diff = {  blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0i32, rpo_len.saturating_add(1))) };
             for (sr, &latch) in max_latch_rank.iter().enumerate() {
                 if latch != NONE {
                     if let Some(s) = depth_diff.get_mut(sr) {

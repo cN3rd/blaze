@@ -223,7 +223,7 @@ const ALL_EDITIONS: [Edition; 4] = [Edition::E2015, Edition::E2018, Edition::E20
 
 /// Asserts that `from_tokens` (`outline_tokens`) equals `from_text` (`outline`) in every `Item`,
 /// `range`, `hash`, `signature_hash`, `names_digest`, `flags`, `attrs`, `surface`, and `errors`.
-fn assert_outlines_identical(from_tokens: &Outline<'_>, from_text: &Outline<'_>, ctx: &str) {
+fn assert_outlines_identical(from_tokens: &Outline, from_text: &Outline, ctx: &str) {
     assert_eq!(from_tokens.items(), from_text.items(), "{ctx}: items");
     for (idx, (a, b)) in from_tokens.items().iter().zip(from_text.items()).enumerate() {
         assert_eq!(a.range, b.range, "{ctx}: item {idx} range");

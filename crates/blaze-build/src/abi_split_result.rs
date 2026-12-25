@@ -305,7 +305,7 @@ impl<A: Allocator + Copy> SplitColdVariantPlan<A> {
             Param::of(second.unwrap_or(Ty::I64))];
         let Some(return_count) = target.return_count(max_hot) else { return Ok(None) };
         Ok(Some(SplitColdVariantPlan {
-            alloc: owner, arms: blaze_own::LinearGuard::dismiss(arms),
+            alloc: owner, arms: arms,
             tag_offset, tag_ty, returns, return_count, cold_size, cold_align,
         }))
     }

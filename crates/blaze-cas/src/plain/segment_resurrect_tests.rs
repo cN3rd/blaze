@@ -1070,7 +1070,7 @@ fn broke_m(fault: RematBroken) -> Broken<RematBroken> {
     Broken::Oracle(fault)
 }
 
-fn map_r<T>(#[blaze::consumes] res: ResurrectResult<T>) -> RematResult<T> {
+fn map_r<T>( res: ResurrectResult<T>) -> RematResult<T> {
     let fault = match res {
         Ok(value) => return Ok(value),
         Err(fault) => fault,

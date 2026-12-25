@@ -158,11 +158,8 @@ fn lower_compute_body(
     };
     let out_node = lookup(output_id)?;
     let pointwise = matches!(out_node.op, ComputeOp::Input { .. } | ComputeOp::Map { .. });
-    let mut stream_inputs = LinearGuard::new(
-        BitCol::try_from_elem(false, if pointwise { 0 } else { n_count })
-            .map_err(air_allocation)?,
-        |bits: BitCol| bits.drop_with(alloc),
-    );
+    let mut stream_inputs = BitCol::try_from_elem(false, if pointwise { 0 } else { n_count })
+        .map_err(air_allocation)?;
     // The fixed root, optional tile, output and pointwise loop need at most
     // eight nodes, three regions and sixteen value slots plus root parameters.
     // Count every live operation, including any unused pointwise producers.
@@ -251,7 +248,7 @@ fn lower_compute_body(
     );
     let state_param_idx = max_slot + 1;
 
-    let mut module = LinearGuard::new(AirGpuModule::new(), |m: AirGpuModule| m.drop_with(alloc));
+    let mut module = AirGpuModule::new();
     let param_slice = param_specs.get(..=state_param_idx)
         .ok_or(ComputeAirLowerError::TooManyInputs { max: MAX_INPUTS })?;
     // Reserve before reading any generated ports. All create_region and
@@ -278,13 +275,13 @@ fn lower_compute_body(
     let mut cur_state = init_cur_state;
 
     let mut root_nodes =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<NodeId>| v.drop_with(alloc));
+        CompactVec::new();
     root_nodes.try_reserve_exact(node_bound).map_err(blaze_own::AllocFailure::from).map_err(air_allocation)?;
     let mut node_vals =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<ValId>| v.drop_with(alloc));
+        CompactVec::new();
     node_vals.try_resize(n_count, ValId(u32::MAX)).map_err(air_allocation)?;
     let mut node_buf_vals =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<ValId>| v.drop_with(alloc));
+        CompactVec::new();
     node_buf_vals.try_resize(n_count, ValId(u32::MAX)).map_err(air_allocation)?;
 
     if pointwise {
@@ -610,7 +607,7 @@ fn lower_compute_body(
         module.seal_region(root, root_nodes.as_slice(), &[final_res, cur_state]);
     }
     module.push_func(func_name, root, is_gpu_kernel, [1, 1, 1]);
-    Ok(LinearGuard::dismiss(module))
+    Ok(module)
 }
 
 fn check_scalar_reduction(
@@ -662,7 +659,7 @@ fn append_for<const N: usize>(
     ) -> Result<[ValId; N], ComputeAirLowerError>,
     alloc: Alloc<'_>,
 ) -> Result<[ValId; N], ComputeAirLowerError> {
-    let mut params = LinearGuard::new(CompactVec::new(), |v: CompactVec<_>| v.drop_with(alloc));
+    let mut params = CompactVec::new();
     params.try_reserve_exact(N.checked_add(1).ok_or(AIR_CAPACITY)?).map_err(blaze_own::AllocFailure::from)
         .map_err(air_allocation)?;
     params.push((AirGpuTy::U32, Uniformity::Uniform, EffectMask::PURE));
@@ -673,7 +670,7 @@ fn append_for<const N: usize>(
     let (&iv, tail) = module.region_params(body_region).split_first().ok_or(AIR_PORT)?;
     let Ok(args) = tail.try_into() else { return Err(AIR_PORT) };
     let mut body_nodes =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<_>| v.drop_with(alloc));
+        CompactVec::new();
     let results = build_body(module, &mut body_nodes, iv, args)?;
     module.seal_region(body_region, body_nodes.as_slice(), &results);
 
@@ -707,7 +704,7 @@ fn build_pointwise_output(
     let policy = target.policy;
     let Ok(len) = u32::try_from(target.shape.elem_count()) else { return Err(unsupported(output)) };
     let mut reachable =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<bool>| v.drop_with(alloc));
+        CompactVec::new();
     reachable.try_resize(nodes.len(), false).map_err(air_allocation)?;
     *reachable.as_mut_slice().get_mut(output).ok_or(unsupported(output))? = true;
     for (idx, node) in nodes.iter().enumerate().rev() {
@@ -773,7 +770,7 @@ fn build_pointwise_output(
     for (slot, &param) in slots.iter_mut().zip(input_params) {
         *slot = param;
     }
-    let mut values = LinearGuard::new(CompactVec::new(), |v: CompactVec<ValId>| v.drop_with(alloc));
+    let mut values = CompactVec::new();
     values.try_resize(nodes.len(), ValId(u32::MAX)).map_err(air_allocation)?;
     let [state] = append_for(
         module,
@@ -1639,24 +1636,15 @@ fn annotate_cypress_events(
     alloc: Alloc<'_>,
 ) -> Result<(), blaze_own::AllocFailure> {
     let mut worklist =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<RegionId>| v.drop_with(alloc));
+        CompactVec::new();
     for &func in module.funcs.as_slice() {
         worklist.push(func.root_region);
     }
 
-    let mut edges = LinearGuard::new(
-        CompactVec::new(),
-        |v: CompactVec<(NodeId, NodeId, ProcKind, ProcKind)>| v.drop_with(alloc),
-    );
+    let mut edges = CompactVec::new();
 
-    let mut visited = LinearGuard::new(
-        BitCol::try_from_elem(false, module.region_count())?,
-        |v: BitCol| v.drop_with(alloc),
-    );
-    let mut before = LinearGuard::new(
-        BitCol::try_from_elem(false, module.node_count())?,
-        |v: BitCol| v.drop_with(alloc),
-    );
+    let mut visited = BitCol::try_from_elem(false, module.region_count())?;
+    let mut before = BitCol::try_from_elem(false, module.node_count())?;
     while let Some(rid) = worklist.pop() {
         if visited.get(rid.index()) != Some(false) {
             continue;
@@ -1784,13 +1772,10 @@ fn lower_verified(
     is_gpu_kernel: bool,
     alloc: Alloc<'_>,
 ) -> Result<(AirGpuModule, VerifiedGpuAir), ComputeAirLowerError> {
-    let mut module = LinearGuard::new(
-        lower_compute_body(graph, name, is_gpu_kernel, tile, alloc)?,
-        |m: AirGpuModule| m.drop_with(alloc),
-    );
+    let mut module = lower_compute_body(graph, name, is_gpu_kernel, tile, alloc)?;
     annotate_cypress_events(&mut module, alloc).map_err(air_allocation)?;
     let verified = verify_module(&module, alloc).map_err(ComputeAirLowerError::Verify)?;
-    Ok((LinearGuard::dismiss(module), verified))
+    Ok((module, verified))
 }
 
 /// Lowers one compute graph output directly into verified GPU AIR with Cypress event edges.
@@ -1830,7 +1815,7 @@ pub fn fuse_graph_for_target(
     let (module, ver) = lower_graph_to_gpu_air(graph, name, is_gpu_kernel, alloc)?;
     let fused_res =
         fuse_module_for_target(&module, &ver, target, alloc).map_err(ComputeAirLowerError::Fuse);
-    module.drop_with(alloc);
+    drop(module);
     fused_res
 }
 
@@ -1859,7 +1844,7 @@ pub fn lower_graph_via_air_to_lir<B: Allocator + Copy>(
     let (fused, fused_ver, stats) = fuse_graph_for_target(graph, name, false, &target, alloc)?;
     let func_res = lower_func_to_lir(&fused, &fused_ver, 0, lir_alloc, alloc)
         .map_err(ComputeAirLowerError::Lir);
-    fused.drop_with(alloc);
+    drop(fused);
     let func = func_res?;
     Ok((func, stats))
 }
@@ -1887,7 +1872,7 @@ pub fn emit_compute_msl_via_air_for_target(
         alloc,
     )
     .map_err(ComputeAirLowerError::Gpu);
-    fused.drop_with(alloc);
+    drop(fused);
     let msl = msl_res?;
     Ok((msl, stats))
 }
@@ -1914,7 +1899,7 @@ pub fn emit_compute_wgsl_via_air(
     let wgsl_res =
         emit_wgsl(&fused, &fused_ver, 0, GpuEmitOpts::new().with_entry_name(name), alloc)
             .map_err(ComputeAirLowerError::Gpu);
-    fused.drop_with(alloc);
+    drop(fused);
     let wgsl = wgsl_res?;
     Ok((wgsl, stats))
 }
@@ -1931,12 +1916,12 @@ pub fn emit_compute_spirv_via_air_for_target(
     let spv_res =
         emit_spirv(&fused, &fused_ver, 0, GpuEmitOpts::new().with_entry_name(name), alloc)
             .map_err(ComputeAirLowerError::Gpu);
-    fused.drop_with(alloc);
+    drop(fused);
     let spv = spv_res?;
     match validate_spirv(spv.as_words(), alloc) {
         Ok(spv_stats) => Ok((spv, spv_stats, stats)),
         Err(e) => {
-            spv.drop_with(alloc);
+            drop(spv);
             Err(ComputeAirLowerError::SpirvValidation(e))
         }
     }
@@ -1966,7 +1951,7 @@ pub fn emit_compute_ptx_via_air(
     let effective_opts = if opts.entry_name.is_some() { opts } else { opts.with_entry_name(name) };
     let ptx_res =
         emit_ptx(&fused, &fused_ver, 0, effective_opts, alloc).map_err(ComputeAirLowerError::Gpu);
-    fused.drop_with(alloc);
+    drop(fused);
     let ptx = ptx_res?;
     Ok((ptx, stats))
 }

@@ -13,7 +13,6 @@
 #![forbid(unsafe_code)]
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::mem::needs_drop;
@@ -395,7 +394,7 @@ impl<'a> ArenaStrBuilder<'a> {
 
 impl Drop for ArenaStrBuilder<'_> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.buf, CapString::new()));
+        drop(core::mem::replace(&mut self.buf, CapString::new()));
     }
 }
 
@@ -489,7 +488,7 @@ impl<'a, T> ArenaSliceBuilder<'a, T> {
 
 impl<T> Drop for ArenaSliceBuilder<'_, T> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.buf, CapVec::new()));
+        drop(core::mem::replace(&mut self.buf, CapVec::new()));
     }
 }
 
@@ -591,17 +590,11 @@ mod tests {
     fn owned_view_and_materialize_owned_roundtrip() {
         let alloc = heap().alloc();
         {
-            let owned_s = LinearGuard::new(
-                "blaze-zero-cow".materialize_owned().expect("materialize str"),
-                move |s: CapString| s.drop_with(alloc),
-            );
+            let owned_s = "blaze-zero-cow".materialize_owned().expect("materialize str");
             assert_eq!(owned_s.as_borrowed(), "blaze-zero-cow");
 
             let slice: &[u32] = &[10, 20, 30];
-            let owned_v = LinearGuard::new(
-                slice.materialize_owned().expect("materialize slice"),
-                move |v: CapVec<u32>| v.drop_with(alloc),
-            );
+            let owned_v = slice.materialize_owned().expect("materialize slice");
             assert_eq!(owned_v.as_borrowed(), &[10, 20, 30]);
         }
     }

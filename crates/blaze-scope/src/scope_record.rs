@@ -295,10 +295,10 @@ fn order<'b>(n: usize, key: impl Fn(usize) -> ItemKey, table: &'static str, allo
 
 /// The record of `parts`, its working buffers and its bytes in `alloc`.
 pub(crate) fn write<'b>(parts: &Parts<'_>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, BuildError> {
-    let mut scratch = guard(Vec::new(), alloc);
+    let mut scratch = Vec::new();
     assemble(parts, |i| {
         let m = &parts.modules[i];
-        scope_export_bloom(m.key, m.scope, &mut scratch.0)
+        scope_export_bloom(m.key, m.scope, &mut scratch)
     }, Some(&[]),
     alloc)
 }
@@ -315,10 +315,10 @@ pub(crate) fn write_with_blooms<'b>(parts: &Parts<'_>, blooms: &[u128], declarat
 fn assemble<'b>(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declarations: Option<&[u8]>, alloc: Alloc<'b>) -> Result<RecordBytes<'b>, BuildError> {
     let inner = declarations.is_none();
     let declarations = declarations.unwrap_or(&[]);
-    let mut reaches = guard(<[_]>::to_vec(parts.reaches), alloc);
-    reaches.0.sort_unstable();
-    dedup_sorted(&mut reaches.0);
-    let reaches = reaches.0.as_slice();
+    let mut reaches = <[_]>::to_vec(parts.reaches);
+    reaches.sort_unstable();
+    dedup_sorted(&mut reaches);
+    let reaches = reaches.as_slice();
     let modules = parts.modules;
     let permutation = if modules.windows(2).all(|w| w[0].key < w[1].key) {
         None
@@ -1471,8 +1471,8 @@ mod bzcs_v12_export_bloom_tests {
         let scope = &mut builder.0;
         let check = |scope: Builder<'_>, expected: u128| {
             let record = encoded(root, scope, scope.write(alloc).expect("encode scope"));
-            let mut scratch = guard(Vec::new(), alloc);
-            let actual = { scope_export_bloom(root, &record.bytes, &mut scratch.0) };
+            let mut scratch = Vec::new();
+            let actual = { scope_export_bloom(root, &record.bytes, &mut scratch) };
             assert_eq!(record.bloom, actual);
             assert_eq!(record.bloom, expected);
         };

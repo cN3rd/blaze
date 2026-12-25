@@ -75,7 +75,6 @@ impl From<VtColor> for Color {
 
 /// One cell of the grid, its text in the allocator [`Term::rows_in`] was given.
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub struct Cell {
     /// Its whole grapheme cluster ("" for a blank or a spacer).
     pub text: cap::String,
@@ -98,12 +97,6 @@ pub struct Cell {
     pub spacer: bool,
     /// The OSC 8 hyperlink it is part of.
     pub link: Option<cap::String>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Cell {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        (self.text, self.link).drop_with(alloc);
-    }
 }
 
 impl Cell {
@@ -149,7 +142,7 @@ impl Row<'_> {
 
 impl Drop for Row<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.cells, cap::Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(core::mem::replace(&mut self.cells, cap::Vec::new()));
     }
 }
 
@@ -171,7 +164,7 @@ impl<'a> Rows<'a> {
 
 impl Drop for Rows<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.rows, cap::Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.rows, cap::Vec::new()));
     }
 }
 
@@ -569,7 +562,7 @@ impl Term {
             for &c in raw {
                 let style = s.style(c.style_id());
                 let wide = c.wide();
-                let mut text = LinearGuard::new(cap::String::new(), |s: cap::String| s.drop_with(alloc));
+                let mut text = cap::String::new();
                 let spacer = with alloc = alloc { self.append_cell(&mut text, c, "") }?;
                 let link = match s.cell_link(c) {
                     0 => None,
@@ -580,7 +573,7 @@ impl Term {
                 };
                 let f = style.flags;
                 let cell = Cell {
-                    text: LinearGuard::dismiss(text),
+                    text: text,
                     fg: style.fg.into(),
                     bg: style.bg.into(),
                     underline_color: style.underline_color.into(),
@@ -599,7 +592,7 @@ impl Term {
                 };
                 let pushed = with alloc = alloc { row.cells.try_push(cell) };
                 if let Err(r) = pushed {
-                    r.value.drop_with(alloc);
+                    drop(r.value);
                     return Err(r.why.into());
                 }
             }
@@ -664,14 +657,14 @@ impl Term {
     pub fn selection_text(
         &self,
         ((r0, c0), (r1, c1)): ((i64, u16), (i64, u16)),
-    ) -> Result<LinearGuard<cap::String, impl FnOnce(cap::String)>, TermError> {
+    ) -> Result<cap::String, TermError> {
         let alloc = self.alloc.local();
-        let guard = move |s: cap::String| s.drop_with(alloc);
+        let guard = move |s: cap::String| drop(s);
         let pages = &self.term.screen().pages;
         let top = i64::try_from(pages.active_top()).unwrap_or(i64::MAX);
         let last = i64::try_from(pages.rows()).unwrap_or(i64::MAX) - 1;
         if r1 < -top || r0 > last {
-            return Ok(LinearGuard::new(cap::String::new(), guard));
+            return Ok(cap::String::new());
         }
         let page_row = |r| usize::try_from(top.saturating_add(r)).unwrap_or(0);
         let start = if r0 < -top { (0, 0) } else { (page_row(r0), usize::from(c0)) };
@@ -680,7 +673,7 @@ impl Term {
         } else {
             (page_row(r1), usize::from(c1) + 1)
         };
-        Ok(LinearGuard::new(self.read_text(start, end, true, alloc)?, guard))
+        Ok(self.read_text(start, end, true, alloc)?)
     }
 
     /// Read page cells directly. A text query needs neither styles nor hyperlink copies.
@@ -692,7 +685,7 @@ impl Term {
         alloc: Alloc<'o>,
     ) -> Result<cap::String, TermError> {
         let pages = &self.term.screen().pages;
-        let mut out = LinearGuard::new(cap::String::new(), |s: cap::String| s.drop_with(alloc));
+        let mut out = cap::String::new();
         for r in r0..=r1 {
             let cells = pages.cells(r);
             let to = if r == r1 { c1.min(cells.len()) } else { cells.len() };
@@ -711,7 +704,7 @@ impl Term {
                 }
             }
         }
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     /// Append one grapheme and report whether this was a spacer cell.
@@ -775,7 +768,7 @@ impl Term {
         let opts: EncodeOpts = self.term.input_opts(Platform::MacOs, OptionAsAlt::False);
         // Start small even for long input. Only grow after the encoder fills the buffer.
         let mut size = key::max_len(&event).min(4096);
-        let mut out = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<u8>| v.drop_with(alloc));
+        let mut out = cap::Vec::new();
         loop {
             with alloc = alloc { out.try_resize(size, 0) }?;
             // On BufferFull discard the partial escape sequence and retry the whole key.
@@ -783,7 +776,7 @@ impl Term {
                 Ok(bytes) => {
                     let n = bytes.len();
                     out.truncate(n);
-                    return Ok(LinearGuard::dismiss(out));
+                    return Ok(out);
                 }
                 Err(_) => {
                     size = size.saturating_mul(2).max(1);
@@ -800,12 +793,12 @@ fn push_cp(s: &mut cap::String, cp: u32) -> Result<(), AllocFailure> using alloc
 /// `bytes` as text in `alloc`, each invalid sequence as U+FFFD (std's `from_utf8_lossy`).
 fn lossy_in<'o>(bytes: &[u8], alloc: Alloc<'o>) -> Result<cap::String, TermError> {
     let text = with alloc = alloc { cap::String::try_with_capacity(bytes.len().min(4096)) }?;
-    let mut s = LinearGuard::new(text, |s: cap::String| s.drop_with(alloc));
+    let mut s = text;
     for chunk in bytes.utf8_chunks() {
         with alloc = alloc { s.try_push_str(chunk.valid()) }?;
         if !chunk.invalid().is_empty() {
             with alloc = alloc { s.try_push('\u{fffd}') }?;
         }
     }
-    Ok(LinearGuard::dismiss(s))
+    Ok(s)
 }

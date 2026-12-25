@@ -138,9 +138,7 @@ fn render_sidebar<'a>(
         out.push_str("</span></summary><div>\n");
 
         // Collect pages in this group (`InGroup` relation) sorted by `NavItem.order`
-        let mut items = LinearGuard::new(Vec::new(), move |v: Vec<(u32, Entity, &'static str)>| {
-            v.drop_with(alloc)
-        });
+        let mut items = Vec::new();
         for page_ent in sw.all_pages() {
             if sw.world.has_relation::<crate::schema::InGroup>(page_ent, group_ent)? {
                 if let Some(nav) = sw.world.get::<NavItem>(page_ent)? {
@@ -214,8 +212,8 @@ type RfcRow = (u32, Entity, &'static str, &'static str);
 fn collect_sorted_rfcs<'a>(
     sw: &SiteWorld<'a>,
     alloc: Alloc<'a>,
-) -> Result<LinearGuard<Vec<RfcRow>, impl FnOnce(Vec<RfcRow>) + 'a>, SiteGenError> {
-    let mut out = LinearGuard::new(Vec::new(), move |v: Vec<RfcRow>| v.drop_with(alloc));
+) -> Result<Vec<RfcRow>, SiteGenError> {
+    let mut out = Vec::new();
     for &rfc_ent in sw.world.parent_children_slice(sw.page_rfcs) {
         if let (Some(num), Some(title), Some(route)) = (
             sw.world.get::<RfcNumber>(rfc_ent)?,
@@ -244,7 +242,7 @@ fn render_page_meta<'a>(
         {
             let targets = sw.world.targets_of(page_ent, rel, alloc)?;
             let first = targets.as_slice().first().copied();
-            targets.drop_with(alloc);
+            drop(targets);
             if let Some(t) = first {
                 status_kind = sw.world.get::<StatusKind>(t)?.copied();
             }
@@ -261,7 +259,7 @@ fn render_page_meta<'a>(
     let mut has_deps = false;
     if let Some(rel) = dep_rel {
         {
-            let targets = LinearGuard::new(sw.world.targets_of(page_ent, rel, alloc)?, |v| v.drop_with(alloc));
+            let targets = sw.world.targets_of(page_ent, rel, alloc)?;
             for &t in targets.as_slice() {
                 if let (Some(route), Some(title)) = (sw.world.get::<PageRoute>(t)?, sw.world.get::<Title>(t)?) {
                     if has_deps {
@@ -326,7 +324,7 @@ fn append_block_citations<'a>(
         return Ok(());
     };
     {
-        let targets = LinearGuard::new(sw.world.targets_of(ent, cites_rel, alloc)?, |v| v.drop_with(alloc));
+        let targets = sw.world.targets_of(ent, cites_rel, alloc)?;
         for &t in targets.as_slice() {
             if let Some(entry) = sw.world.get::<RefEntry>(t)? {
                 if let Some((num, _)) = cites.cite(entry.key)? {

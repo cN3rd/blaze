@@ -209,23 +209,13 @@ pub enum HostError {
 }
 
 /// The output root's contents, as the run left them: files and directories by relative path.
-#[blaze::linear]
 pub struct OutFile {
     pub path: Vec<u8>,
     pub data: Vec<u8>,
     pub dir: bool,
 }
 
-impl DropWith<Alloc<'_>> for OutFile {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { path, data, .. } = self;
-        (path, data).drop_with(alloc);
-    }
-}
-
 /// All output buffers share a single grant, transferred intact on successful completion.
-#[blaze::linear]
 pub struct RunOutput {
     /// A proc macro's output stream (bridge wire), or a build script's standard output.
     pub output: Vec<u8>,
@@ -235,23 +225,14 @@ pub struct RunOutput {
     pub files: Vec<OutFile>,
 }
 
-impl DropWith<Alloc<'_>> for RunOutput {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { output, log, files } = self;
-        let _streams = LinearGuard::new((output, log), move |pair| pair.drop_with(alloc));
-        files.drop_with_each(alloc);
-    }
-}
+pub(crate) type Guard<'a, T> = (T, Alloc<'a>);
 
-pub(crate) type Guard<'a, T> = LinearGuard<(T, Alloc<'a>), for<'b> fn((T, Alloc<'b>))>;
-
-pub(crate) fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] value: T, alloc: Alloc<'a>) -> Guard<'a, T> {
-    fn release<T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] (value, alloc): (T, Alloc<'_>)) {
-        value.drop_with(alloc);
+pub(crate) fn guard<'a, T>( value: T, alloc: Alloc<'a>) -> Guard<'a, T> {
+    fn release<T>( (value, alloc): (T, Alloc<'_>)) {
+        drop(value);
     }
     let cleanup: for<'b> fn((T, Alloc<'b>)) = release::<T>;
-    LinearGuard::new((value, alloc), cleanup)
+    (value, alloc)
 }
 
 /// A finished run.
@@ -296,21 +277,12 @@ struct Row<K> {
 
 // Facts and findings can outlive the host. Keep a single grant per table
 // through early stops, failed read checks and transfer to Done.
-#[blaze::linear]
 struct Table<K> {
     text: Vec<u8>,
     rows: Vec<Row<K>>,
 }
 
 type TableGuard<'a, K> = Guard<'a, Table<K>>;
-
-impl<K: Copy> DropWith<Alloc<'_>> for Table<K> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { text, rows } = self;
-        (text, rows).drop_with(alloc);
-    }
-}
 
 fn table<K: Copy>(alloc: Alloc<'_>) -> TableGuard<'_, K> {
     guard(Table { text: Vec::new(), rows: Vec::new() }, alloc)
@@ -462,7 +434,6 @@ pub struct HostOpts<'g, 'a> {
     pub alloc: Alloc<'a>,
 }
 
-#[blaze::linear]
 struct Workspace {
     /// The answer frame being sent.
     send: Vec<u8>,
@@ -470,14 +441,6 @@ struct Workspace {
     scratch: Vec<u8>,
     /// Built answers: listings, word lists, random bytes, a second path.
     spare: Vec<u8>,
-}
-
-impl DropWith<Alloc<'_>> for Workspace {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { send, scratch, spare } = self;
-        (send, (scratch, spare)).drop_with(alloc);
-    }
 }
 
 pub struct Host<'g, 'a, P: Planted<HostPlant> = NoPlant> {
@@ -937,7 +900,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
             Found::Dir { names } => {
                 // The names the root admits, sorted and each once, into `spare` as words.
                 let grant = alloc;
-                let mut kept = LinearGuard::new(Vec::new(), move |v: Vec<&str>| v.drop_with(grant));
+                let mut kept = Vec::new();
                 admitted_names(names, r, rel, ignore_globs, &mut kept, alloc);
                 kept.as_mut_slice().sort_unstable();
                 work.spare.clear();
@@ -1147,7 +1110,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
                 Some(at) => {
                     let removed = self.buffers.0.files.remove(at);
                     self.out_bytes -= len64(removed.data.len());
-                    removed.drop_with(alloc);
+                    drop(removed);
                     Ok(())
                 }
             },
@@ -1223,9 +1186,9 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         // insert cannot release the nested buffer on its own.
         self.buffers.0.files.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(output_allocation_error)?;
         // The path allocation may fail or unwind before the table owns the data.
-        let data = guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(output_allocation_error)?, alloc);
+        let data = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(output_allocation_error)?;
         let path = blaze_own::cap::try_to_vec(&self.work.0.scratch).map_err(output_allocation_error)?;
-        let (data, _) = LinearGuard::dismiss(data);
+        let data = data;
         self.buffers.0.files.insert(pos, OutFile { path, data, dir });
         Ok(pos)
     }
@@ -1280,7 +1243,7 @@ impl<'g, 'a, P: Planted<HostPlant>> Host<'g, 'a, P> {
         if let Some(existing) = replacement {
             let removed = self.buffers.0.files.remove(existing);
             self.out_bytes -= len64(removed.data.len());
-            removed.drop_with(alloc);
+            drop(removed);
         }
         // The entry and, for a directory, everything beneath it, moved to the new prefix.
         for file in self.buffers.0.files.iter_mut() {
@@ -1333,7 +1296,7 @@ fn admitted_names<'n>(
     kept: &mut Vec<&'n str>,
     alloc: Alloc<'_>,
 ) {
-    let mut child = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
+    let mut child = Vec::new();
     for name in names.iter() {
         let Ok(name) = core::str::from_utf8(name) else { continue };
         if name.is_empty() || name == "." || name == ".." || name.contains('/') {
@@ -1417,18 +1380,17 @@ mod tests {
 
     #[test]
     fn word_bound_includes_terminator_and_refuses_before_copying() {
-        let heap = blaze_own::testing::heap().alloc();
         for wire in [
             WireLimits { most_words: 4, ..WireLimits::SHIPPED },
             WireLimits { most_frame: 7, ..WireLimits::SHIPPED },
         ] {
-            let mut out = guard(Vec::new(), heap);
+            let mut out = Vec::new();
             { 
-                assert!(!append_word(&mut out.0, wire, &[b"A", b"=", b"12"]));
-                assert!(out.0.is_empty());
-                assert!(append_word(&mut out.0, wire, &[b"A", b"=", b"1"]));
-                assert!(!append_word(&mut out.0, wire, &[b""]));
-                assert_eq!(out.0.as_slice(), b"A=1\0");
+                assert!(!append_word(&mut out, wire, &[b"A", b"=", b"12"]));
+                assert!(out.is_empty());
+                assert!(append_word(&mut out, wire, &[b"A", b"=", b"1"]));
+                assert!(!append_word(&mut out, wire, &[b""]));
+                assert_eq!(out.as_slice(), b"A=1\0");
             }
         }
     }

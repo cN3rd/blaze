@@ -399,7 +399,7 @@ pub fn reduce_mod_ivs<A: Allocator + Copy>(
     let mut stats = ModIvStats::default();
     candidates.sort_unstable();
     BrandedAlloc::scope(alloc, |balloc| {
-        let info = LinearGuard::new(ValueInfo::analyze(view, balloc), |v| v.free(balloc));
+        let info = ValueInfo::analyze(view, balloc);
         let analysis = Analysis {
             view, owner: &owner, cfg: &cfg, param_ends: &param_ends,
             offsets: &offsets, incoming: &incoming, info: &info,

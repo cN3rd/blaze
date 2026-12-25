@@ -63,26 +63,26 @@ fn unsigned_float(n: u128) -> f64 {
 /// boundary (Clone, fmt::Write, or the last release of a shared syntax node).
 /// Each nested owner has its own guard, so ordinary element destruction also
 /// handles partial parses, replacement, truncation and abandoned requests.
-pub struct Scoped<'a, T: DropWith<Alloc<'a>>> {
-    owner: LinearGuard<(T, Alloc<'a>), Release>,
+pub struct Scoped<'a, T> {
+    owner: T,
 }
 
 // A single callable type keeps the guard covariant in the syntax and value
 // lifetimes. A stored fn(T) would make those lifetimes invariant.
 struct Release;
 
-impl<'a, T: DropWith<Alloc<'a>>> FnOnce<((T, Alloc<'a>),)> for Release {
+impl<'a, T> FnOnce<((T, Alloc<'a>),)> for Release {
     type Output = ();
 
     extern "rust-call" fn call_once(self, ((value, alloc),): ((T, Alloc<'a>),)) {
-        value.drop_with(alloc);
+        drop(value);
     }
 }
 
-impl<'a, T: DropWith<Alloc<'a>>> Scoped<'a, T> {
+impl<'a, T> Scoped<'a, T> {
     /// The allocator must be the one used to construct and grow this value.
-    pub fn new(#[blaze::consumes] value: T, alloc: Alloc<'a>) -> Self {
-        Self { owner: LinearGuard::new((value, alloc), Release) }
+    pub fn new( value: T, alloc: Alloc<'a>) -> Self {
+        Self { owner: value }
     }
 
     pub fn inner(&self) -> &T {
@@ -152,13 +152,13 @@ impl fmt::Display for Scoped<'_, String> {
     }
 }
 
-impl<'a, T: DropWith<Alloc<'a>> + PartialEq> PartialEq for Scoped<'a, T> {
+impl<'a, T: PartialEq> PartialEq for Scoped<'a, T> {
     fn eq(&self, other: &Self) -> bool {
         self.inner() == other.inner()
     }
 }
 
-impl<'a, T: DropWith<Alloc<'a>> + Eq> Eq for Scoped<'a, T> {}
+impl<'a, T: Eq> Eq for Scoped<'a, T> {}
 
 impl PartialOrd for Scoped<'_, String> {
     fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {

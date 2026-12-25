@@ -94,7 +94,7 @@ impl Layout {
 /// Append one column. Returns its byte length. Check input before growing
 /// the output so a rejected sequence leaves any earlier columns intact.
 pub fn encode_to<T: crate::Native + Into<u64>>(
-    values: &[T], #[blaze::consumes] out: &mut Vec<u8>,
+    values: &[T],  out: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<usize, EliasFanoError> {
     let n = values.len();
@@ -139,14 +139,14 @@ pub fn encode_to<T: crate::Native + Into<u64>>(
 }
 
 pub fn encode_u32_to(
-    values: &[u32], #[blaze::consumes] out: &mut Vec<u8>,
+    values: &[u32],  out: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<usize, EliasFanoError> {
     encode_to(values, out, alloc)
 }
 
 pub fn encode_u64_to(
-    values: &[u64], #[blaze::consumes] out: &mut Vec<u8>,
+    values: &[u64],  out: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<usize, EliasFanoError> {
     encode_to(values, out, alloc)
@@ -365,7 +365,7 @@ impl<'a> EliasFanoView<'a> {
 
 /// Validate and append all offsets, returning the number appended.
 pub fn decode(
-    bytes: &[u8], #[blaze::consumes] out: &mut Vec<u64>
+    bytes: &[u8],  out: &mut Vec<u64>
 ) -> Result<usize, EliasFanoError> {
     let view = EliasFanoView::from_bytes(bytes)?;
     out.try_reserve(view.len()).map_err(blaze_own::AllocFailure::from).map_err(EncError::Alloc)?;
@@ -420,7 +420,7 @@ mod tests {
     fn wire_positions_are_lsb_first_and_include_the_final_zero() {
         // n = 4, U = 17, l = 2. Lows [1,1,2,1], ones at [0,1,3,7].
         let alloc = blaze_own::testing::heap().alloc();
-        let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+        let mut out = Vec::new();
         ({ crate::enc::encode_elias_fano(&[1u32, 1, 6, 17], &mut out, alloc) }).unwrap();
         assert_eq!(out.as_slice(), &[
             b'B', b'Z', b'E', b'F', b'0', b'1', 2, 0,
@@ -446,7 +446,7 @@ mod tests {
     #[test]
     fn rejects_truncation_padding_invalid_order_and_inexact_directories() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+        let mut out = Vec::new();
         let mut values = [0u64; 513];
         // Width 3. Two equal initial values let a single low bit break order.
         for (i, slot) in values.iter_mut().enumerate().skip(2) {

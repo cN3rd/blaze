@@ -519,7 +519,7 @@ pub(super) const BLAZE: &[Lint] = &[
         .externally_loaded(),
     l("blaze::could_be_sans_io", Allow, "detects a module whose code reaches no ambient effect but is not marked `#![blaze::sans_io]`")
         .externally_loaded(),
-    l("blaze::could_be_linear", Allow, "detects a type whose `Drop` does the work of a method that takes it by value, where `#[blaze::linear]` would make every value finished explicitly")
+    l("blaze::could_be_linear", Allow, "detects a type whose `Drop` does the work of a method that takes it by value, where `` would make every value finished explicitly")
         .externally_loaded(),
     l("blaze::could_have_invariant", Allow, "detects a struct whose constructors and `&mut self` methods start with the same assertion, a condition `#[blaze::invariant(..)]` states once")
         .externally_loaded(),
@@ -729,7 +729,7 @@ pub(super) const BLAZE: &[Lint] = &[
         .externally_loaded(),
     l("blaze::manual_cap_threading", Deny, "detects manually threaded capability parameters in sans-IO cores")
         .externally_loaded(),
-    l("blaze::non_linear_transfer", Deny, "detects transfer handles missing `#[blaze::linear]`")
+    l("blaze::non_linear_transfer", Deny, "detects transfer handles missing ``")
         .externally_loaded(),
     l("blaze::silent_store_error_drop", Warn, "detects store errors discarded or treated as cache misses")
         .externally_loaded(),

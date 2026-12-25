@@ -218,9 +218,9 @@ pub struct Loop<'a> {
 
 impl Drop for Loop<'_> {
     fn drop(&mut self) {
-        let told = replace_linear(&mut self.told, cap::VecDeque::new());
-        let queued = replace_linear(&mut self.queued, cap::VecDeque::new());
-        (told, queued).drop_with(self.alloc.local());
+        let told = core::mem::replace(&mut self.told, cap::VecDeque::new());
+        let queued = core::mem::replace(&mut self.queued, cap::VecDeque::new());
+        drop((told, queued));
     }
 }
 
@@ -306,10 +306,7 @@ impl<'a> Loop<'a> {
             return None;
         }
         let tag = self.base.wrapping_add(self.next);
-        if let Err(refused) = self.flying.try_insert(tag, op) {
-            self.failure = Some(IoError(std::format!("HTTP driver tracking operation: {}", refused.why)));
-            return None;
-        }
+        self.flying.insert(tag, op);
         self.next = self.next.saturating_add(1);
         Some(Tag(tag))
     }
@@ -353,11 +350,7 @@ impl<'a> Loop<'a> {
             self.failure = Some(IoError(std::format!("HTTP driver request queue: {}", refused.why)));
             return;
         }
-        if let Err(refused) = self.queued_ids.try_insert(id) {
-            // The request and its cancellation index must be published together.
-            drop(self.queued.pop_back());
-            self.failure = Some(IoError(std::format!("HTTP driver indexing request: {}", refused.why)));
-        }
+        self.queued_ids.insert(id);
     }
 
     /// The asker of `id` took `bytes` of its body.
@@ -411,10 +404,7 @@ impl<'a> Loop<'a> {
     fn start_request(&mut self, id: RequestId, request: Request<'a>, until: Option<Duration>) {
         match self.client.request(id, request) {
             Ok(()) => {
-                if let Err(refused) = self.running.try_insert(id, until) {
-                    self.client.cancel(id);
-                    self.failure = Some(IoError(std::format!("HTTP driver tracking request: {}", refused.why)));
-                }
+                self.running.insert(id, until);
             }
             Err(error) => self.report(Told::Event(Event::Failed { request: id, error })),
         }
@@ -642,10 +632,7 @@ impl<'a> Loop<'a> {
     fn io(&mut self, io: Io<'a>) {
         match io {
             Io::Connect { conn, host, port } => {
-                if let Err(refused) = self.conns.try_insert(conn, Slot::Opening) {
-                    self.failure = Some(IoError(std::format!("HTTP driver tracking connection: {}", refused.why)));
-                    return;
-                }
+                self.conns.insert(conn, Slot::Opening);
                 match host.parse::<IpAddr>() {
                     Ok(ip) => {
                         self.connect(conn, SocketAddr::new(ip, port), std::vec::Vec::new().into_iter(), String::new_in(self.alloc));
@@ -659,11 +646,8 @@ impl<'a> Loop<'a> {
                 }
             }
             Io::Resolve { conn, host } => {
-                if !self.conns.contains_key(&conn)
-                    && let Err(refused) = self.conns.try_insert(conn, Slot::Opening)
-                {
-                    self.failure = Some(IoError(std::format!("HTTP driver tracking resolution: {}", refused.why)));
-                    return;
+                if !self.conns.contains_key(&conn) {
+                    self.conns.insert(conn, Slot::Opening);
                 }
                 let Some(tag) = self.tag(Op::Resolve { conn, connect: false }) else { return };
                 // The copy into `std`, as for a connect's name above.

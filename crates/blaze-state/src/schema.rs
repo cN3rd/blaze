@@ -144,7 +144,7 @@ impl<A: Allocator> Drop for NestedType<A> {
             ty.clear_iteratively();
         }
         let erased = Erased::new(&self.alloc);
-        replace_linear(&mut self.child, None).drop_with(erased.handle());
+        drop(core::mem::replace(&mut self.child, None));
     }
 }
 
@@ -177,7 +177,7 @@ impl<A: Allocator> ComponentSchemas<A> {
 impl<A: Allocator> Drop for ComponentSchemas<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        replace_linear(&mut self.entries, CapVec::new()).drop_with(erased.handle());
+        drop(core::mem::replace(&mut self.entries, CapVec::new()));
     }
 }
 
@@ -217,7 +217,7 @@ impl<A: core::alloc::AllocatorClone> TypeDesc<A> {
         for field in fields {
             {  out.push(field.clone_with_type(Self::Prim(PrimTy::Bool))) };
         }
-        LinearGuard::dismiss(out)
+        out
     }
 
     fn clone_schema(s: &SchemaDesc<A>) -> SchemaDesc<A> {
@@ -225,9 +225,9 @@ impl<A: core::alloc::AllocatorClone> TypeDesc<A> {
         let erased = Erased::new(&alloc);
         let storage = erased.handle();
         let name = {  CapString::from(s.name.as_str()) };
-        let name = LinearGuard::new(name, move |s| s.drop_with(storage));
+        let name = name;
         let fields = Self::clone_fields(s.fields.as_slice(), &alloc);
-        SchemaDesc { name: LinearGuard::dismiss(name), version: s.version, fields, hash: s.hash, alloc }
+        SchemaDesc { name: name, version: s.version, fields, hash: s.hash, alloc }
     }
 
     fn clone_level<'s, 'd>(&'s self, dst: &'d mut Self, slots: &mut CloneSlots<'s, 'd, A>)
@@ -287,7 +287,7 @@ impl<A: core::alloc::AllocatorClone> TypeDesc<A> {
                 let name = {  CapString::from(e.name.as_str()) };
                 *dst = Self::Enum(EnumDesc {
                     name,
-                    variants: LinearGuard::dismiss(variants),
+                    variants: variants,
                     alloc: owner,
                 });
                 if let Self::Enum(target) = dst {
@@ -304,7 +304,7 @@ impl<A: core::alloc::AllocatorClone> TypeDesc<A> {
                 for c in components.as_slice() {
                     {  copied.push(Self::clone_schema(c)) };
                 }
-                let entries = LinearGuard::dismiss(copied);
+                let entries = copied;
                 *dst = Self::EcsWorld { components: ComponentSchemas { entries, alloc: owner } };
                 if let Self::EcsWorld { components: target } = dst {
                     for (x, y) in components.as_slice().iter().zip(target.entries.as_mut_slice()) {
@@ -506,12 +506,12 @@ impl<A: Allocator> FieldDesc<A> {
         let erased = Erased::new(&alloc);
         let storage = erased.handle();
         let name = {  blaze_own::cap::try_to_owned(name) }?;
-        let name = LinearGuard::new(name, move |s| s.drop_with(storage));
+        let name = name;
         let renamed_from = match renamed_from {
             Some(old) => Some({  blaze_own::cap::try_to_owned(old) }?),
             None => None,
         };
-        Ok(Self { id, name: LinearGuard::dismiss(name), ty, default, renamed_from, alloc })
+        Ok(Self { id, name: name, ty, default, renamed_from, alloc })
     }
 
     pub fn name(&self) -> &str {
@@ -527,8 +527,8 @@ impl<A: Allocator> Drop for FieldDesc<A> {
     fn drop(&mut self) {
         self.ty.clear_iteratively();
         let erased = Erased::new(&self.alloc);
-        replace_linear(&mut self.name, CapString::new()).drop_with(erased.handle());
-        replace_linear(&mut self.renamed_from, None).drop_with(erased.handle());
+        drop(core::mem::replace(&mut self.name, CapString::new()));
+        drop(core::mem::replace(&mut self.renamed_from, None));
     }
 }
 
@@ -539,12 +539,12 @@ impl<A: core::alloc::AllocatorClone> FieldDesc<A> {
         let erased = Erased::new(&owner);
         let storage = erased.handle();
         let name = {  CapString::from(self.name.as_str()) };
-        let name = LinearGuard::new(name, move |s| s.drop_with(storage));
+        let name = name;
         let renamed_from = match self.renamed_from() {
             Some(old) => Some({  CapString::from(old) }),
             None => None,
         };
-        Self { id: self.id, name: LinearGuard::dismiss(name), ty, default, renamed_from, alloc: owner }
+        Self { id: self.id, name: name, ty, default, renamed_from, alloc: owner }
     }
 }
 
@@ -617,8 +617,8 @@ impl<A: Allocator> EnumVariantDesc<A> {
 impl<A: Allocator> Drop for EnumVariantDesc<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        replace_linear(&mut self.name, CapString::new()).drop_with(erased.handle());
-        replace_linear(&mut self.fields, CapVec::new()).drop_with(erased.handle());
+        drop(core::mem::replace(&mut self.name, CapString::new()));
+        drop(core::mem::replace(&mut self.fields, CapVec::new()));
     }
 }
 
@@ -626,9 +626,9 @@ impl<A: core::alloc::AllocatorClone> EnumVariantDesc<A> {
     fn clone_with_fields(&self, fields: CapVec<FieldDesc<A>>, owner: A) -> Self {
         let erased = Erased::new(&owner);
         let storage = erased.handle();
-        let fields = LinearGuard::new(fields, move |v| v.drop_with(storage));
+        let fields = fields;
         let name = {  CapString::from(self.name.as_str()) };
-        Self { name, discriminant: self.discriminant, fields: LinearGuard::dismiss(fields), alloc: owner }
+        Self { name, discriminant: self.discriminant, fields: fields, alloc: owner }
     }
 }
 
@@ -696,8 +696,8 @@ impl<A: Allocator> EnumDesc<A> {
 impl<A: Allocator> Drop for EnumDesc<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        replace_linear(&mut self.name, CapString::new()).drop_with(erased.handle());
-        replace_linear(&mut self.variants, CapVec::new()).drop_with(erased.handle());
+        drop(core::mem::replace(&mut self.name, CapString::new()));
+        drop(core::mem::replace(&mut self.variants, CapVec::new()));
     }
 }
 
@@ -707,9 +707,9 @@ impl<A: core::alloc::AllocatorClone> Clone for EnumDesc<A> {
         let erased = Erased::new(&owner);
         let storage = erased.handle();
         let name = {  CapString::from(self.name.as_str()) };
-        let name = LinearGuard::new(name, move |s| s.drop_with(storage));
+        let name = name;
         let variants = {  self.variants.clone() };
-        Self { name: LinearGuard::dismiss(name), variants, alloc: owner }
+        Self { name: name, variants, alloc: owner }
     }
 }
 
@@ -754,8 +754,8 @@ impl<A: Allocator> SchemaDesc<A> {
 impl<A: Allocator> Drop for SchemaDesc<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        replace_linear(&mut self.name, CapString::new()).drop_with(erased.handle());
-        replace_linear(&mut self.fields, CapVec::new()).drop_with(erased.handle());
+        drop(core::mem::replace(&mut self.name, CapString::new()));
+        drop(core::mem::replace(&mut self.fields, CapVec::new()));
     }
 }
 
@@ -765,9 +765,9 @@ impl<A: core::alloc::AllocatorClone> Clone for SchemaDesc<A> {
         let erased = Erased::new(&owner);
         let storage = erased.handle();
         let name = {  CapString::from(self.name.as_str()) };
-        let name = LinearGuard::new(name, move |s| s.drop_with(storage));
+        let name = name;
         let fields = {  self.fields.clone() };
-        Self { name: LinearGuard::dismiss(name), version: self.version, hash: self.hash, fields, alloc: owner }
+        Self { name: name, version: self.version, hash: self.hash, fields, alloc: owner }
     }
 }
 
@@ -881,7 +881,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> SchemaDesc<A> {
         }
         let hash = compute_struct_schema_hash(name, version, out.as_slice(), alloc)?;
         let name = {  blaze_own::cap::try_to_owned(name) }?;
-        Ok(Self { name, version, fields: LinearGuard::dismiss(out), hash, alloc })
+        Ok(Self { name, version, fields: out, hash, alloc })
     }
 
     pub(crate) fn verify_hash(&self, alloc: A) -> Result<(), StateError> {
@@ -950,7 +950,7 @@ impl<A: Allocator + Copy + core::alloc::AllocatorClone> SchemaDesc<A> {
         }
         let hash = compute_struct_schema_hash(name, version, out.as_slice(), alloc)?;
         let name = {  blaze_own::cap::try_to_owned(name) }?;
-        Ok(Self { name, version, fields: LinearGuard::dismiss(out), hash, alloc })
+        Ok(Self { name, version, fields: out, hash, alloc })
     }
 }
 
@@ -1376,7 +1376,7 @@ fn schema_to_value_bounded<A: Allocator + Copy + core::alloc::AllocatorClone>(
                 Value::Text(OwnString::try_from_str_in(ren.as_str(), alloc)?),
             );
         }
-        field_list.try_push(Value::Map(fm)).map_err(|r| StateError::Alloc(r.why))?;
+        field_list.push(Value::Map(fm));
     }
     let _ = root.insert(OwnString::try_from_str_in("fields", alloc)?, Value::List(field_list));
     Ok(Value::Map(root))
@@ -1928,7 +1928,7 @@ impl<T: StateValueCodec, const N: usize> StateValueCodec for FixedVec<T, N> {
         let mut out = OwnVec::try_with_capacity_in(self.len().min(64), alloc).map_err(blaze_own::AllocFailure::from)?;
         for item in self.as_slice() {
             let encoded = item.encode_state_value(alloc)?;
-            out.try_push(encoded).map_err(|r| StateError::Alloc(r.why))?;
+            out.push(encoded);
         }
         Ok(Value::List(out))
     }

@@ -91,7 +91,7 @@ pub use task_frame::{DmaTicket, FrameBusy, TaskFrame, TaskFramePlant};
 
 /// Something a machine may ask a [`Handler`] to perform.
 ///
-/// Each concrete request type is `#[blaze::linear]` and fixes the exact type of its answer,
+/// Each concrete request type is `` and fixes the exact type of its answer,
 /// eliminating the monolithic `Effect`/`Done` surface and preventing mismatched completion arms.
 #[cfg_attr(blaze, lang = "blaze_request")]
 pub trait Request: Sized {
@@ -190,20 +190,19 @@ pub enum CancelAction<Next> {
 /// Producing `(request, waiting)` by value avoids borrowing `self` across IO, so linear handles
 /// move cleanly into `Close`, owned DMA buffers move cleanly into `ReadInto`/`WriteFrom`, and
 /// paused states stay plain movable values with zero `Pin`.
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Ask<R, W> {
     pub request: R,
     pub waiting: W,
 }
 
-impl<#[blaze::linear] R, #[blaze::linear] W> Ask<R, W> {
+impl<R, W> Ask<R, W> {
     #[inline]
     pub const fn new(request: R, waiting: W) -> Self {
         Self { request, waiting }
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub fn split(self) -> (R, W) {
         (self.request, self.waiting)
@@ -212,20 +211,19 @@ impl<#[blaze::linear] R, #[blaze::linear] W> Ask<R, W> {
 
 /// Structured delegation to a child machine `Child`, resuming continuation `K` with the child's
 /// terminal `Result<Child::Out, Child::Err>`.
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Call<Child, K> {
     pub child: Child,
     pub then: K,
 }
 
-impl<#[blaze::linear] Child, #[blaze::linear] K> Call<Child, K> {
+impl<Child, K> Call<Child, K> {
     #[inline]
     pub const fn new(child: Child, then: K) -> Self {
         Self { child, then }
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub fn split(self) -> (Child, K) {
         (self.child, self.then)
@@ -248,14 +246,14 @@ pub trait Waiting<Ctx = ()>: Sized {
     type Next;
 
     /// Consumes this state with the answer to [`Self::Waits`] and returns the next transition.
-    #[blaze::consumes]
+    
     fn resume(self, answer: <Self::Waits as Request>::Answer<'_>, cx: &mut Ctx) -> Self::Next;
 
     /// Handles external cancellation or deadline expiry under [`Stopped::grace`].
     ///
     /// Defaults to [`CancelAction::Abandon`], letting the handler reclaim any task-owned handles
     /// once in-flight DMA buffers drain.
-    #[blaze::consumes]
+    
     fn on_cancel(self, _stopped: Stopped, _cx: &mut Ctx) -> CancelAction<Self::Next> {
         CancelAction::Abandon
     }
@@ -295,20 +293,19 @@ impl<R, W, T, E> Step<R, W, T, E> {
 ///
 /// The handler cancels the losing branch and guarantees any DMA buffer lent to the loser is
 /// returned only after the cancelled operation completes, never before.
-#[blaze::linear]
 #[derive(Debug, PartialEq, Eq)]
 pub struct Race<A, B> {
     pub first: A,
     pub second: B,
 }
 
-impl<#[blaze::linear] A, #[blaze::linear] B> Race<A, B> {
+impl<A, B> Race<A, B> {
     #[inline]
     pub const fn new(first: A, second: B) -> Self {
         Self { first, second }
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub fn split(self) -> (A, B) {
         (self.first, self.second)
@@ -332,20 +329,19 @@ impl<A: Request, B: Request> Request for Race<A, B> {
 /// Unlike [`Race`], neither branch is cancelled when the other finishes first; on external
 /// cancellation (`Stopped`), the handler cancels any still-in-flight arm and drains its DMA
 /// buffers before delivering [`Perform::Stopped`].
-#[blaze::linear]
 #[derive(Debug, PartialEq, Eq)]
 pub struct Join<A, B> {
     pub first: A,
     pub second: B,
 }
 
-impl<#[blaze::linear] A, #[blaze::linear] B> Join<A, B> {
+impl<A, B> Join<A, B> {
     #[inline]
     pub const fn new(first: A, second: B) -> Self {
         Self { first, second }
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub fn split(self) -> (A, B) {
         (self.first, self.second)
@@ -361,20 +357,19 @@ impl<A: Request, B: Request> Request for Join<A, B> {
 ///
 /// If `first` fails or cancels, the driver skips/cancels `second` (`ECANCELED`) and delivers
 /// [`ChainOutcome::FirstOnly`].
-#[blaze::linear]
 #[derive(Debug, PartialEq, Eq)]
 pub struct Chain<A, B> {
     pub first: A,
     pub second: B,
 }
 
-impl<#[blaze::linear] A, #[blaze::linear] B> Chain<A, B> {
+impl<A, B> Chain<A, B> {
     #[inline]
     pub const fn new(first: A, second: B) -> Self {
         Self { first, second }
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub fn split(self) -> (A, B) {
         (self.first, self.second)
@@ -398,7 +393,6 @@ impl<A: Request, B: Request> Request for Chain<A, B> {
 /// Bounded-N fan-out request (`CAP` inline slots, zero heap allocation) for saturating `io_uring`
 /// or handling concurrent duplex streams (e.g. `dir walk`, `tree copy`, `stdout` + `stderr` +
 /// `wait` in `spawn-and-collect`).
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Batch<R, const CAP: usize> {
     items: FixedVec<R, CAP>,
@@ -413,7 +407,7 @@ impl<R, const CAP: usize> Batch<R, CAP> {
 
     /// Appends one request to the batch; refuses cleanly with the request returned if full.
     #[inline]
-    pub fn try_push(#[blaze::consumes] &mut self, #[blaze::consumes] req: R) -> Result<usize, R> {
+    pub fn try_push( &mut self,  req: R) -> Result<usize, R> {
         let idx = self.items.len();
         if idx >= self.cap() {
             return Err(req);
@@ -454,7 +448,7 @@ impl<R, const CAP: usize> Batch<R, CAP> {
     }
 
     /// Consumes the batch and yields its requests in submission order.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_items(self) -> FixedVec<R, CAP> {
         self.items
@@ -501,11 +495,11 @@ pub trait Machine<Ctx = ()>: Sized {
     type Err;
 
     /// Advances the machine into its first request or immediate terminal result.
-    #[blaze::consumes]
+    
     fn start(self, cx: &mut Ctx) -> Turn<Self, Self::Req, Self::Out, Self::Err>;
 
     /// Resumes the paused machine with the answer to its last emitted request.
-    #[blaze::consumes]
+    
     fn resume(
         self,
         answer: <Self::Req as Request>::Answer<'_>,
@@ -513,7 +507,7 @@ pub trait Machine<Ctx = ()>: Sized {
     ) -> Turn<Self, Self::Req, Self::Out, Self::Err>;
 
     /// Notifies the paused machine of external cancellation or deadline expiry.
-    #[blaze::consumes]
+    
     fn on_cancel(
         self,
         _stopped: Stopped,
@@ -544,7 +538,7 @@ pub trait Handler<R: Request> {
     /// of normal or cleanup fuel). Do not perform the requested IO or deliver an answer.
     /// Handlers for linear resources must discharge their obligations here,
     /// and wrappers must forward to the owner. Ordinary values need only drop.
-    fn discard(&mut self, #[blaze::consumes] request: R) -> Result<(), Self::Error> {
+    fn discard(&mut self,  request: R) -> Result<(), Self::Error> {
         core::mem::drop(request);
         Ok(())
     }
@@ -561,10 +555,10 @@ pub trait Handler<R: Request> {
     /// `&'s [u8]` answers live cleanly on the handler's stack/scratch frame without global alloc).
     /// On failure the handler owns reclamation of `request`. Complete all fallible work before
     /// calling `deliver` and return its linear output intact, as it may own the next request.
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: R,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<R::Answer<'_>>) -> Out,
+         request: R,
+         deliver: impl FnOnce(Perform<R::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error>;
 }
 
@@ -648,9 +642,9 @@ impl DriveBudget {
 /// The handler owns the clock and must enforce elapsed time against the original
 /// cleanup deadline. This sans-IO loop enforces step counts and zero time grants.
 pub fn drive<M, Ctx, H>(
-    #[blaze::consumes] handler: &mut H,
+     handler: &mut H,
     cx: &mut Ctx,
-    #[blaze::consumes] machine: M,
+     machine: M,
     opts: DriveOpts,
 ) -> Result<M::Out, DriveError<M::Err, H::Error>>
 where
@@ -671,9 +665,9 @@ where
 /// Only the outer [`drive`] finalizes the run. The parent may still need to
 /// consume further requests from the same replay history.
 pub fn run_sub<Child, Ctx, H>(
-    #[blaze::consumes] handler: &mut H,
+     handler: &mut H,
     cx: &mut Ctx,
-    #[blaze::consumes] child: Child,
+     child: Child,
     opts: DriveOpts,
 ) -> Result<Child::Out, DriveError<Child::Err, H::Error>>
 where

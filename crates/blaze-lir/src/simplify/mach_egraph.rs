@@ -2941,14 +2941,8 @@ fn extract_canonical_dag<A: Allocator + Copy>(
     // 1. Collect distinct leaves (`leaf_eids`) and internal nodes (`raw_nodes`) in post-order.
     //    Nodes reference either `Leaf(idx)` or `Internal(idx)` tagged in high bit (`0x80`).
 
-    let mut stack = blaze_own::LinearGuard::new(
-        {  blaze_own::cap::Vec::with_capacity(16) },
-        move |v: blaze_own::cap::Vec<Frame>| {  drop(v) },
-    );
-    let mut results = blaze_own::LinearGuard::new(
-        {  blaze_own::cap::Vec::with_capacity(16) },
-        move |v: blaze_own::cap::Vec<u8>| {  drop(v) },
-    );
+    let mut stack = {  blaze_own::cap::Vec::with_capacity(16) };
+    let mut results = {  blaze_own::cap::Vec::with_capacity(16) };
     let mut visited_eids: [EId; MAX_DAG_INPUTS + MAX_DAG_OPS] = [NONE; MAX_DAG_INPUTS + MAX_DAG_OPS];
     let mut visited_refs: [u8; MAX_DAG_INPUTS + MAX_DAG_OPS] = [0; MAX_DAG_INPUTS + MAX_DAG_OPS];
     let mut visited_len = 0usize;
@@ -4041,10 +4035,7 @@ fn materialize_class<A: Allocator + Copy>(
     let wave_allocator = blaze_own::Erased::new(alloc);
     let wave_alloc = wave_allocator.handle();
     let mut frames = scratch_vec(32, wave_alloc);
-    let mut results = blaze_own::LinearGuard::new(
-        {  blaze_own::cap::Vec::with_capacity(32) },
-        move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-    );
+    let mut results = {  blaze_own::cap::Vec::with_capacity(32) };
     let mut active = scratch_vec(32, wave_alloc);
 
     let cleanup = |visiting: &mut [bool], active: &[EId]| {
@@ -4343,10 +4334,7 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
         });
     }
 
-    let mut hot_blocks = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<bool>| {  drop(v) },
-    );
+    let mut hot_blocks = { blaze_own::cap::Vec::new() };
     if opts.hot_only {
         {  hot_blocks.reserve(view.blocks()) };
         let mut any_hot = false;

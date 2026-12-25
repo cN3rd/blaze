@@ -95,7 +95,7 @@ const fn size64(value: usize) -> u64 {
 /// Release scratch columns on every exit, including failed verification.
 struct GuardedVec<'a, T>(cap::Vec<T>, Alloc<'a>);
 
-fn guard_vec<'a, T>(#[blaze::consumes] v: cap::Vec<T>, alloc: Alloc<'a>) -> GuardedVec<'a, T> {
+fn guard_vec<'a, T>( v: cap::Vec<T>, alloc: Alloc<'a>) -> GuardedVec<'a, T> {
     GuardedVec(v, alloc)
 }
 
@@ -130,11 +130,11 @@ impl<T> GuardedVec<'_, T> {
         {  self.0.try_reserve_exact(additional).map_err(blaze_own::AllocFailure::from) }
     }
 
-    fn try_push(&mut self, #[blaze::consumes] value: T) -> Result<(), blaze_own::Refused<T>> {
+    fn try_push(&mut self,  value: T) -> Result<(), blaze_own::Refused<T>> {
         {  Ok(self.0.push(value)) }
     }
 
-    fn push(&mut self, #[blaze::consumes] value: T) {
+    fn push(&mut self,  value: T) {
         {  self.0.push(value) }
     }
 
@@ -156,13 +156,13 @@ impl<T> GuardedVec<'_, T> {
         {  self.0.resize(len, value) }
     }
 
-    #[blaze::consumes]
+    
     fn into_inner(mut self) -> cap::Vec<T> {
-        replace_linear(&mut self.0, cap::Vec::new())
+        core::mem::replace(&mut self.0, cap::Vec::new())
     }
 
     /// Release scratch storage before the next phase starts.
-    #[blaze::consumes]
+    
     fn free(self) {
         drop(self.into_inner())
     }

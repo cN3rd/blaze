@@ -13,7 +13,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
 use core::fmt;
@@ -24,7 +23,7 @@ use blaze_own::{Alloc, DropWith, replace_linear};
 
 /// Compact a survivor into a gap without dropping either linear owner.
 #[inline]
-pub(crate) fn swap_survivor<T>(#[blaze::consumes] items: &mut [T], index: usize, gap: usize) {
+pub(crate) fn swap_survivor<T>( items: &mut [T], index: usize, gap: usize) {
     if index < items.len() && gap < items.len() {
         items.swap(index, gap);
     }
@@ -100,7 +99,6 @@ impl VarAccess {
 }
 
 /// Persistent variable metadata tracked by [`crate::ReplSession`] (zero stored allocator).
-#[blaze::linear]
 pub struct VarBinding {
     pub name: CompactString,
     pub ty_text: CompactString,
@@ -133,20 +131,10 @@ impl VarBinding {
     }
 
     /// Consume and free all owned string buffers in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.name);
         drop(self.ty_text);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for VarBinding {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { 
-            self.free();
-        }
     }
 }
 
@@ -175,7 +163,6 @@ impl fmt::Debug for VarBinding {
 }
 
 /// One live type-erased slot stored in [`ReplStateTable`] (zero stored allocator).
-#[blaze::linear]
 pub struct StateSlot {
     pub name: CompactString,
     pub ty_text: CompactString,
@@ -199,20 +186,10 @@ impl StateSlot {
     }
 
     /// Consume and free all owned string buffers in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.name);
         drop(self.ty_text);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for StateSlot {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { 
-            self.free();
-        }
     }
 }
 
@@ -257,7 +234,6 @@ pub enum EvictReason {
 
 /// Record of a slot removed from [`ReplStateTable`], carrying the old `(ptr, drop_fn)` so the
 /// host runtime can drop it with its original layout-compatible destructor.
-#[blaze::linear]
 pub struct EvictedSlot {
     pub name: CompactString,
     pub layout_hash: [u8; 32],
@@ -268,19 +244,9 @@ pub struct EvictedSlot {
 
 impl EvictedSlot {
     /// Consume and free the slot's name buffer in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.name);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for EvictedSlot {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { 
-            self.free();
-        }
     }
 }
 
@@ -309,7 +275,6 @@ impl fmt::Debug for EvictedSlot {
 }
 
 /// Typed refusal returned by [`ReplStateTable`] lookup/take operations (zero stored allocator).
-#[blaze::linear]
 pub enum StateError {
     /// No live slot exists for `name`.
     MissingSlot { name: CompactString },
@@ -319,20 +284,10 @@ pub enum StateError {
 
 impl StateError {
     /// Consume and free any owned error string in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         match self {
             Self::MissingSlot { name } | Self::LayoutMismatch { name, .. } => drop(name),
-        }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for StateError {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { 
-            self.free();
         }
     }
 }
@@ -374,7 +329,6 @@ impl fmt::Debug for StateError {
 /// checks `layout_hash` before handing back a slot reference; any redefinition of a user type
 /// triggers [`ReplStateTable::evict_stale`] so stale pointers are dropped cleanly and never
 /// transmuted under a new layout.
-#[blaze::linear]
 pub struct ReplStateTable {
     slots: CompactVec<StateSlot>,
 }
@@ -503,7 +457,7 @@ impl ReplStateTable {
         while let Some(slot) = self.slots.as_mut_slice().get_mut(i) {
             if evict(slot) {
                 evicted.push(EvictedSlot {
-                    name: replace_linear(&mut slot.name, CompactString::new()),
+                    name: core::mem::replace(&mut slot.name, CompactString::new()),
                     layout_hash: slot.layout_hash,
                     ptr: slot.ptr,
                     drop_fn: slot.drop_fn,
@@ -552,19 +506,9 @@ impl ReplStateTable {
     }
 
     /// Consume and free all slots and backing storage in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.slots.drop_with_alloc_elems(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for ReplStateTable {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx;
-            self.free(alloc);
-        }
+        drop(self.slots);
     }
 }
 

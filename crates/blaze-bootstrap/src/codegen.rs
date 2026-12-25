@@ -269,10 +269,7 @@ impl BootstrapDeclares<'_, '_> {
             TargetSpec::LinuxArm64 => TargetAbi::Aapcs64,
             TargetSpec::LinuxX86_64 => TargetAbi::SysV64,
         };
-        let mut taken = LinearGuard::new(
-            cap::Vec::from_iter(core::iter::repeat_n(false, self.program.functions.len())),
-            move |v| v.drop_with(alloc),
-        );
+        let mut taken = cap::Vec::from_iter(core::iter::repeat_n(false, self.program.functions.len()));
         for data in self.program.statics.iter() {
             for word in data.words.iter() {
                 let Some(t) = word.target else { continue };
@@ -2033,7 +2030,7 @@ pub fn emit_and_link<'a, R: ExportRunner>(
         producer: Some("blaze-bootstrap 0.0.0"),
     };
 
-    let mut out_bytes = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut out_bytes = cap::Vec::<u8>::new();
     if trace {
         progress("blaze-bootstrap: phase=link\n")?;
     }
@@ -2100,7 +2097,7 @@ pub fn emit_and_link<'a, R: ExportRunner>(
         .map_err(|err| BootstrapError::Check(fmt_msg(format_args!("{err}"), alloc)))?;
 
     Ok(LinkedBinary {
-        bytes: Buffer::from_cap(LinearGuard::dismiss(out_bytes), alloc),
+        bytes: Buffer::from_cap(out_bytes, alloc),
         exported,
         function_count: fn_count,
     })

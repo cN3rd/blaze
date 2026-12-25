@@ -183,15 +183,6 @@ const _: () = assert!(core::mem::size_of::<ArgSlot>() == 8);
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
 const _: () = assert!(core::mem::size_of::<CustomCallPlan>() <= 128);
 
-impl<'a> DropWith<Alloc<'a>> for CustomCallPlan {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.param_slots.drop_with(alloc);
-        self.return_slots.drop_with(alloc);
-        self.pinned_globals.drop_with(alloc);
-    }
-}
-
 /// Aggregate telemetry produced by [`plan_module_abi`].
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct ZeroAbiStats {
@@ -214,8 +205,8 @@ pub struct ModuleAbiPlan<'a> {
 
 impl Drop for ModuleAbiPlan<'_> {
     fn drop(&mut self) {
-        let plans = blaze_own::replace_linear(&mut self.plans, cap::Vec::new());
-        plans.drop_with_alloc_elems(self.alloc);
+        let plans = core::mem::replace(&mut self.plans, cap::Vec::new());
+        drop(plans);
     }
 }
 
@@ -353,10 +344,7 @@ pub fn plan_module_abi<'a>(
     let max_fast_ret = opts.max_fast_returns.min(MAX_HW_FAST_RETS);
 
     // Own each row before populating any of its three buffers.
-    let mut plans = LinearGuard::new(
-        { cap::Vec::<CustomCallPlan>::with_capacity(n) },
-        |rows| rows.drop_with_alloc_elems(alloc),
-    );
+    let mut plans = { cap::Vec::<CustomCallPlan>::with_capacity(n) };
 
     // Phase 1: Classify baseline convention per function (Rule 1 ABI safety + Rule 2 ColdPreserveAll).
     for input in fns {
@@ -386,14 +374,8 @@ pub fn plan_module_abi<'a>(
     }
 
     // Phase 2: Build deterministic CSR forward call graph, reverse caller lists, and Tarjan SCCs.
-    let mut fn_abi = LinearGuard::new(
-        { cap::Soa::<FnAbiRow>::from_elem((0, 0, 0, usize::MAX), n + 1, alloc) },
-        |rows| rows.drop_with(alloc),
-    );
-    let mut adj = LinearGuard::new(
-        { cap::Vec::with_capacity(n.saturating_mul(2)) },
-        |v| v.drop_with(alloc),
-    );
+    let mut fn_abi = { cap::Soa::<FnAbiRow>::from_elem((0, 0, 0, usize::MAX), n + 1, alloc) };
+    let mut adj = { cap::Vec::with_capacity(n.saturating_mul(2)) };
     let (adj_offsets, rev_offsets, rev_cursor, fn_scc) = fn_abi.columns_mut();
     // Only the offset columns need the terminal row.
     let (fn_scc, _) = fn_scc.split_at_mut(n);
@@ -447,10 +429,7 @@ pub fn plan_module_abi<'a>(
             *off = total_edges;
         }
     }
-    let mut rev_adj = LinearGuard::new(
-        { cap::Vec::from_iter(core::iter::repeat_n(0usize, total_edges)) },
-        |v| v.drop_with(alloc),
-    );
+    let mut rev_adj = { cap::Vec::from_iter(core::iter::repeat_n(0usize, total_edges)) };
     for caller in 0..n {
         let start = adj_offsets.get(caller).copied().and_then(|v| usize::try_from(v).ok()).unwrap_or(0);
         let end = adj_offsets.get(caller + 1).copied().and_then(|v| usize::try_from(v).ok()).unwrap_or(start);
@@ -468,10 +447,7 @@ pub fn plan_module_abi<'a>(
 
     // Compute Tarjan SCC ID per function (deterministic reverse topological order).
     let complete = csr_valid && opts.enable_scc_pinning && total_edges != 0 && {
-        let sccs = LinearGuard::new(
-            tarjan_sccs(n, adj_offsets, &adj, alloc),
-            |order| order.drop_with(alloc),
-        );
+        let sccs = tarjan_sccs(n, adj_offsets, &adj, alloc);
         assign_scc_ids(&sccs, fn_scc)
     };
     drop(adj);
@@ -530,7 +506,7 @@ pub fn plan_module_abi<'a>(
         plan.preserved_regs = compute_preserved_regs(plan.conv, &plan.return_slots);
     }
 
-    ModuleAbiPlan { alloc, plans: LinearGuard::dismiss(plans), stats }
+    ModuleAbiPlan { alloc, plans: plans, stats }
 }
 
 /// Accept only a partition visiting every function exactly once. The ID column
@@ -1436,11 +1412,8 @@ fn compute_scc_pinned_params(
     let n = fns.len();
     BrandedAlloc::scope(alloc, |balloc| {
     use cap::BrandedVec;
-    let mut fn_node_base = LinearGuard::new(BrandedVec::with_capacity_in(balloc, n + 1), |v| v.free(balloc));
-    let mut nodes = LinearGuard::new(
-        BrandedVec::with_capacity_in(balloc, n.saturating_mul(2)),
-        |v| v.free(balloc),
-    );
+    let mut fn_node_base = BrandedVec::with_capacity_in(balloc, n + 1);
+    let mut nodes = BrandedVec::with_capacity_in(balloc, n.saturating_mul(2));
     fn_node_base.push(balloc, 0usize);
 
     for (fn_idx, input) in fns.iter().enumerate() {
@@ -1465,13 +1438,10 @@ fn compute_scc_pinned_params(
     }
 
     // Single-slab per-node table: union-find parent, normalized root, and 6 packed boolean flags.
-    let mut pin_nodes = LinearGuard::new(
-        PinNodeSoa::from_elem_in(
-            balloc,
-            PinNodeRow { parent: 0, comp_root: 0, flags: PinFlags(PinFlags::VALID) },
-            node_count,
-        ),
-        |v| v.free(balloc),
+    let mut pin_nodes = PinNodeSoa::from_elem_in(
+        balloc,
+        PinNodeRow { parent: 0, comp_root: 0, flags: PinFlags(PinFlags::VALID) },
+        node_count,
     );
     let (parents, comp_roots, flags) = pin_nodes.columns_mut();
     for (i, slot) in parents.iter_mut().enumerate() {
@@ -1481,18 +1451,15 @@ fn compute_scc_pinned_params(
     // Visit each caller once. Edges remain provisional until both endpoints
     // have passed validation for *all* callers. Union by minimum node ID
     // makes the final roots independent of edge discovery order.
-    let mut edges = LinearGuard::new(
-        BrandedVec::with_capacity_in(balloc, node_count.saturating_mul(2)),
-        |v| v.free(balloc),
-    );
-    let mut stamp = LinearGuard::new(BrandedVec::from_elem_in(balloc, 0usize, n), |v| v.free(balloc));
-    let mut by_place = LinearGuard::new(BrandedVec::from_elem_in(balloc, None, n), |v| v.free(balloc));
-    let mut targets = LinearGuard::new(BrandedVec::new(), |v| v.free(balloc));
-    let mut external = LinearGuard::new(BrandedVec::new(), |v| v.free(balloc));
-    let mut sites = LinearGuard::new(BrandedVec::new(), |v| v.free(balloc));
-    let mut groups = LinearGuard::new(BrandedVec::new(), |v| v.free(balloc));
-    let mut words = LinearGuard::new(BrandedVec::new(), |v| v.free(balloc));
-    let mut source_nodes = LinearGuard::new(BrandedVec::new(), |v| v.free(balloc));
+    let mut edges = BrandedVec::with_capacity_in(balloc, node_count.saturating_mul(2));
+    let mut stamp = BrandedVec::from_elem_in(balloc, 0usize, n);
+    let mut by_place = BrandedVec::from_elem_in(balloc, None, n);
+    let mut targets = BrandedVec::new();
+    let mut external = BrandedVec::new();
+    let mut sites = BrandedVec::new();
+    let mut groups = BrandedVec::new();
+    let mut words = BrandedVec::new();
+    let mut source_nodes = BrandedVec::new();
     let node_range = |index: usize| {
         let &[start, end] = fn_node_base.get(index..)?.first_chunk::<2>()?;
         Some(start..end)
@@ -1660,7 +1627,7 @@ fn compute_scc_pinned_params(
 
     // Assign pinned registers deterministically, prioritizing cyclic
     // SCC components first and then acyclic pass-through call chains.
-    let mut fn_used_mask = LinearGuard::new(BrandedVec::from_elem_in(balloc, 0u8, n), |v| v.free(balloc));
+    let mut fn_used_mask = BrandedVec::from_elem_in(balloc, 0u8, n);
 
     let mut total_pinned = 0usize;
     for want_cycle in [true, false] {
@@ -1754,23 +1721,14 @@ mod tests {
     ) -> Func<Alloc<'static>> {
         let alloc = test_alloc();
         let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
-        let params = LinearGuard::new(
-            { cap::Vec::from_iter(core::iter::repeat_n(Param::of(Ty::I64), n_params)) },
-            |v| v.drop_with(alloc),
-        );
-        let rets = LinearGuard::new(
-            { cap::Vec::from_iter(core::iter::repeat_n(Param::of(Ty::I64), n_rets)) },
-            |v| v.drop_with(alloc),
-        );
+        let params = { cap::Vec::from_iter(core::iter::repeat_n(Param::of(Ty::I64), n_params)) };
+        let rets = { cap::Vec::from_iter(core::iter::repeat_n(Param::of(Ty::I64), n_rets)) };
         let sig = b.sig(conv, variadic, &params, &rets);
         b.set_signature(sig);
         b.set_attrs(attrs);
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
-        let mut ret_vals = LinearGuard::new(
-            { cap::Vec::with_capacity(n_rets) },
-            |v| v.drop_with(alloc),
-        );
+        let mut ret_vals = { cap::Vec::with_capacity(n_rets) };
         for i in 0..n_params {
             let value = b.param(Ty::I64);
             if i < n_rets {
@@ -1791,10 +1749,7 @@ mod tests {
     fn build_f64_fn(n_params: usize) -> Func<Alloc<'static>> {
         let alloc = test_alloc();
         let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
-        let params = LinearGuard::new(
-            { cap::Vec::from_iter(core::iter::repeat_n(Param::of(Ty::F64), n_params)) },
-            |v| v.drop_with(alloc),
-        );
+        let params = { cap::Vec::from_iter(core::iter::repeat_n(Param::of(Ty::F64), n_params)) };
         let sig = b.sig(Conv::C, Variadic::No, &params, &[Param::of(Ty::F64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -1820,10 +1775,7 @@ mod tests {
             kind: ParamKind::Sret,
             facts: Facts { size: size_bytes, align: 3, ..Facts::default() },
         };
-        let mut params = LinearGuard::new(
-            { cap::Vec::with_capacity(1 + n_i64_params) },
-            |v| v.drop_with(alloc),
-        );
+        let mut params = { cap::Vec::with_capacity(1 + n_i64_params) };
         params.push(sret);
         for _ in 0..n_i64_params {
             params.push(Param::of(Ty::I64));
@@ -2064,7 +2016,7 @@ mod tests {
             };
             let mut ids = [usize::MAX; 2];
             let complete = assign_scc_ids(&order, &mut ids);
-            order.drop_with(alloc);
+            drop(order);
             assert_eq!(complete, valid);
             if valid {
                 assert_eq!(ids, [1, 0]);
@@ -2349,17 +2301,11 @@ mod tests {
         const N: usize = 256;
         let alloc = test_alloc();
         let leaf = pointer_calls(&[]);
-        let mut callers = LinearGuard::new(
-            { cap::Vec::with_capacity(N / 2) },
-            |v| v.drop_with(alloc),
-        );
+        let mut callers = { cap::Vec::with_capacity(N / 2) };
         for target in (1..N).step_by(2) {
             callers.push((pointer_calls(&[(crate::must_ok(u32::try_from(target)), [1, 0])]), [target]));
         }
-        let mut inputs = LinearGuard::new(
-            { cap::Vec::with_capacity(N) },
-            |v| v.drop_with(alloc),
-        );
+        let mut inputs = { cap::Vec::with_capacity(N) };
         for (caller, targets) in callers.iter() {
             inputs.push(pin_input(caller, targets));
             inputs.push(pin_input(&leaf, &[]));

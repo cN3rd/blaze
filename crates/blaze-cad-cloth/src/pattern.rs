@@ -559,7 +559,6 @@ pub struct InternalSeamSpec {
 /// Complete parametric garment pattern collection.
 pub struct PatternSet<'a>(crate::Storage<'a, PatternColumns<'a>>);
 
-#[blaze::linear]
 pub struct PatternColumns<'a> {
     pub fabrics: cap::Vec<Fabric>,
     pub panels: cap::Vec<PanelSpec<'a>>,
@@ -569,21 +568,6 @@ pub struct PatternColumns<'a> {
     pub elastics: cap::Vec<ElasticSpec>,
     pub patches: cap::Vec<SurfacePatchSpec>,
     pub hardware: cap::Vec<HardwareMount>,
-}
-
-impl DropWith<Alloc<'_>> for PatternColumns<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.fabrics.drop_with(alloc);
-        // Dropping the panel elements releases each side through its original grant.
-        self.panels.drop_with(alloc);
-        self.seams.drop_with(alloc);
-        self.internal_seams.drop_with(alloc);
-        self.pins.drop_with(alloc);
-        self.elastics.drop_with(alloc);
-        self.patches.drop_with(alloc);
-        self.hardware.drop_with(alloc);
-    }
 }
 
 impl<'a> PatternSet<'a> {
@@ -793,7 +777,7 @@ impl BytePut<'_> {
 pub fn export_pattern_svg<'a>(
     patterns: &PatternSet<'_>,
     alloc: Alloc<'a>,
-) -> Result<LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + use<'a>>, AllocFailure> {
+) -> Result<cap::Vec<u8>, AllocFailure> {
     let mut out = BytePut::new(alloc);
     let cols = 4u32;
     let cell_w = 620.0f64; // mm

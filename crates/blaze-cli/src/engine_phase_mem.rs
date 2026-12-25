@@ -392,7 +392,7 @@ pub(crate) fn with_planted_leak<R>(stage: Stage, bytes: usize, run: impl FnOnce(
 /// the command was handed, written (so counted and resident). `None` when none is planted, or
 /// the heap refused them (the test then sees no leak and fails naming it).
 #[cfg(test)]
-pub(crate) fn planted_leak(stage: Stage, heap: &'static blaze_own::Heap) -> Option<crate::guarded::Scratch<'static, u8>> {
+pub(crate) fn planted_leak(stage: Stage, heap: &'static blaze_own::Heap) -> Option<crate::guarded::Scratch<u8>> {
     let (planted, bytes) = LEAK.with(core::cell::Cell::get)?;
     if planted != stage {
         return None;

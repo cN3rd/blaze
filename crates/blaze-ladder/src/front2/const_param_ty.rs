@@ -156,8 +156,8 @@ fn admits_in(tys: &PortableTys<'_>, t: PTy, alloc: Alloc<'_>) -> Result<(), NotC
     let view = tys.view();
     // Each entry: a type, and whether it stands right behind a `&` (where `str` and `[T]`
     // are admitted).
-    let mut todo = guard(Vec::new(), alloc);
-    let todo = &mut todo.0;
+    let mut todo = Vec::new();
+    let todo = &mut todo;
     todo.push((t, false));
     let mut seen = 0u32;
     while let Some((t, behind_ref)) = todo.pop() {

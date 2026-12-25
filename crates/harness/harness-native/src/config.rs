@@ -271,9 +271,9 @@ impl Drop for Values {
     fn drop(&mut self) {
         let alloc = self.heap.local();
         for slot in &mut self.slots {
-            take_option(slot).drop_with(alloc);
+            drop(Option::take(slot));
         }
-        replace_linear(&mut self.default_home, String::new()).drop_with(alloc);
+        drop(core::mem::replace(&mut self.default_home, String::new()));
     }
 }
 
@@ -292,7 +292,7 @@ impl Config {
             for (var, slot) in Var::ALL.into_iter().zip(&mut values.slots) {
                 if let Some(text) = lookup(var)? {
                     let value = String::try_from_str(text).map_err(|why| ConfigError::NoMemory { why })?;
-                    replace_linear(slot, Some(value)).drop_with(heap.local());
+                    drop(core::mem::replace(slot, Some(value)));
                 }
             }
             if Self::value(&values.slots, Var::HarnessHome).is_none() {

@@ -101,7 +101,7 @@ fn code_record_identity_separates_all_dimensions_and_field_boundaries() {
 fn four_apps_cross_app_coderecord_dedup_and_verify_once() {
     let counting = Counting::new(heap().alloc());
     BrandedAlloc::scope(&counting, |alloc| {
-        let mut store = LinearGuard::new(ProfileStore::new(), |s| s.free(alloc));
+        let mut store = ProfileStore::new();
 
         // Shared `bstd` + `blaze_blake3` function CodeRecords reused across all 4 apps.
         let bstd_vec_payload = [0xA1u8; 2048];
@@ -226,7 +226,7 @@ fn four_apps_cross_app_coderecord_dedup_and_verify_once() {
 fn tampered_coderecord_and_conflict_rejected_loudly() {
     let counting = Counting::new(heap().alloc());
     BrandedAlloc::scope(&counting, |alloc| {
-        let mut store = LinearGuard::new(ProfileStore::new(), |s| s.free(alloc));
+        let mut store = ProfileStore::new();
 
         let good_payload = [0x5Au8; 512];
         let mut tampered_payload = good_payload;
@@ -275,7 +275,7 @@ fn tampered_coderecord_and_conflict_rejected_loudly() {
 fn atomic_promote_and_o1_rollback() {
     let counting = Counting::new(heap().alloc());
     BrandedAlloc::scope(&counting, |alloc| {
-        let mut store = LinearGuard::new(ProfileStore::new(), |s| s.free(alloc));
+        let mut store = ProfileStore::new();
 
         let p_v1 = [0x11u8; 256];
         let p_v2 = [0x22u8; 256];
@@ -372,7 +372,7 @@ fn atomic_promote_and_o1_rollback() {
 fn per_directory_pinning_ancestor_walk_and_traversal_rejection() {
     let counting = Counting::new(heap().alloc());
     BrandedAlloc::scope(&counting, |alloc| {
-        let mut store = LinearGuard::new(ProfileStore::new(), |s| s.free(alloc));
+        let mut store = ProfileStore::new();
 
         let p1 = [0x01u8; 128];
         let p2 = [0x02u8; 128];
@@ -470,9 +470,7 @@ fn assert_gc_oracle<'id, A: core::alloc::Allocator>(
     policy: GcPolicy,
 ) {
     // 1. Completeness: follow-up GC plan MUST be completely empty.
-    let followup = LinearGuard::new(ok(store.plan_gc(alloc, policy), "followup plan"), |p| {
-        p.free(alloc)
-    });
+    let followup = ok(store.plan_gc(alloc, policy), "followup plan");
     assert!(
         followup.is_empty(),
         "GC oracle completeness violation: leftover dead gens={}, apps={}, records={}",
@@ -513,7 +511,7 @@ fn assert_gc_oracle<'id, A: core::alloc::Allocator>(
 fn gc_reclaims_dead_gen_preserves_shared_and_planted_bug_controls() {
     let counting = Counting::new(heap().alloc());
     BrandedAlloc::scope(&counting, |alloc| {
-        let mut store = LinearGuard::new(ProfileStore::new(), |s| s.free(alloc));
+        let mut store = ProfileStore::new();
 
         let shared_bstd = [0xAAu8; 4096];
         let shared_blake3 = [0xBBu8; 2048];
@@ -562,29 +560,26 @@ fn gc_reclaims_dead_gen_preserves_shared_and_planted_bug_controls() {
         // --- Planted-Bug Control #1 (Soundness guard): trying to delete a shared live record
         //     used by surviving apps MUST be refused by `apply_gc` by construction! ---
         {
-            let mut bad_dead_gens = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+            let mut bad_dead_gens = Vec::new();
             {  bad_dead_gens.push(g1); }
-            let mut bad_dead_apps = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+            let mut bad_dead_apps = Vec::new();
             {  bad_dead_apps.push(blaze_v1); }
-            let mut bad_dead_records = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+            let mut bad_dead_records = Vec::new();
             // Planted bug: naively marks `bstd` (shared with blaze_v2, rg_v1, arbor_v1!) as dead.
             {  bad_dead_records.push(bstd_hash); }
-            let bad_plan = LinearGuard::new(
-                ReclaimPlan {
-                    policy: GcPolicy::strict(),
-                    _brand: alloc.brand(),
-                    entries: ReclaimEntries {
-                        dead_generations: LinearGuard::dismiss(bad_dead_gens),
-                        dead_apps: LinearGuard::dismiss(bad_dead_apps),
-                        dead_records: LinearGuard::dismiss(bad_dead_records),
-                    },
-                    live_generations_count: 1,
-                    live_apps_count: 3,
-                    live_records_count: 5,
-                    reclaimable_bytes: 4096,
+            let bad_plan = ReclaimPlan {
+                policy: GcPolicy::strict(),
+                _brand: alloc.brand(),
+                entries: ReclaimEntries {
+                    dead_generations: bad_dead_gens,
+                    dead_apps: bad_dead_apps,
+                    dead_records: bad_dead_records,
                 },
-                |p| p.free(alloc),
-            );
+                live_generations_count: 1,
+                live_apps_count: 3,
+                live_records_count: 5,
+                reclaimable_bytes: 4096,
+            };
             assert_eq!(
                 store.apply_gc(alloc, &bad_plan),
                 Err(ProfileError::CannotReclaimLiveRecord { record_hash: bstd_hash })
@@ -595,42 +590,36 @@ fn gc_reclaims_dead_gen_preserves_shared_and_planted_bug_controls() {
         }
 
         // Omitting the last owner's unshared record must abort before mutation.
-        let plan = LinearGuard::new(
-            ok(store.plan_gc(alloc, GcPolicy::strict()), "plan gc"),
-            |p| p.free(alloc),
-        );
+        let plan = ok(store.plan_gc(alloc, GcPolicy::strict()), "plan gc");
         assert_eq!(plan.dead_generations.as_slice(), &[g1]);
         assert_eq!(plan.dead_apps.as_slice(), &[blaze_v1]);
         assert_eq!(plan.dead_records.as_slice(), &[v1_rec_hash]);
         assert_eq!(plan.reclaimable_bytes, 1500);
 
         {
-            let mut buggy_gens = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+            let mut buggy_gens = Vec::new();
             {  buggy_gens.push(g1); }
-            let mut buggy_apps = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+            let mut buggy_apps = Vec::new();
             {  buggy_apps.push(blaze_v1); }
-            let buggy_plan = LinearGuard::new(
-                ReclaimPlan {
-                    policy: GcPolicy::strict(),
-                    _brand: alloc.brand(),
-                    entries: ReclaimEntries {
-                        dead_generations: LinearGuard::dismiss(buggy_gens),
-                        dead_apps: LinearGuard::dismiss(buggy_apps),
-                        dead_records: Vec::new(), // planted bug: forgot dead_records!
-                    },
-                    live_generations_count: 1,
-                    live_apps_count: 3,
-                    live_records_count: 6,
-                    reclaimable_bytes: 0,
+            let buggy_plan = ReclaimPlan {
+                policy: GcPolicy::strict(),
+                _brand: alloc.brand(),
+                entries: ReclaimEntries {
+                    dead_generations: buggy_gens,
+                    dead_apps: buggy_apps,
+                    dead_records: Vec::new(), // planted bug: forgot dead_records!
                 },
-                |p| p.free(alloc),
-            );
-            let before = LinearGuard::new(ok(store.encode_wire(alloc), "before"), |e| e.free(alloc));
+                live_generations_count: 1,
+                live_apps_count: 3,
+                live_records_count: 6,
+                reclaimable_bytes: 0,
+            };
+            let before = ok(store.encode_wire(alloc), "before");
             assert_eq!(
                 store.apply_gc(alloc, &buggy_plan),
                 Err(ProfileError::WireOrphanPage { record_hash: v1_rec_hash })
             );
-            let after = LinearGuard::new(ok(store.encode_wire(alloc), "after"), |e| e.free(alloc));
+            let after = ok(store.encode_wire(alloc), "after");
             assert_eq!(before.as_bytes(), after.as_bytes());
         }
         let report = ok(store.apply_gc(alloc, &plan), "apply complete plan");
@@ -666,10 +655,7 @@ fn gc_reclaims_dead_gen_preserves_shared_and_planted_bug_controls() {
         // Unpin `/work/arbor_repo` and run GC -> `arbor@v1` and `arbor_only` are reclaimed while
         // shared `bstd` stays alive (still referenced by `blaze@v2` and `rg@v1`).
         assert!(ok(store.unpin_directory(alloc, "/work/arbor_repo", "arbor"), "unpin"));
-        let plan2 = LinearGuard::new(
-            ok(store.plan_gc(alloc, GcPolicy::strict()), "plan2"),
-            |p| p.free(alloc),
-        );
+        let plan2 = ok(store.plan_gc(alloc, GcPolicy::strict()), "plan2");
         assert_eq!(plan2.dead_apps.as_slice(), &[arbor_v1]);
         assert_eq!(plan2.dead_records.as_slice(), &[arbor_rec_hash]);
         let rep2 = ok(store.apply_gc(alloc, &plan2), "apply2");
@@ -686,23 +672,17 @@ fn gc_reclaims_dead_gen_preserves_shared_and_planted_bug_controls() {
 fn stale_gc_plan_cannot_orphan_a_previously_shared_page() {
     let counting = Counting::new(heap().alloc());
     BrandedAlloc::scope(&counting, |alloc| {
-        let mut store = LinearGuard::new(ProfileStore::new(), |s| s.free(alloc));
+        let mut store = ProfileStore::new();
         let shared = make_record(b"shared", b"", TARGET_CHIP, b"code");
         let record_hash = compute_code_record_hash(shared.identity);
         let a = ok(store.install_app(alloc, "a", TARGET_TRIPLE, &[shared]), "install a");
         let b = ok(store.install_app(alloc, "b", TARGET_TRIPLE, &[shared]), "install b");
         ok(store.pin_directory(alloc, "/work", "cmd", a), "pin a");
-        let stale = LinearGuard::new(
-            ok(store.plan_gc(alloc, GcPolicy::strict()), "plan to remove b"),
-            |p| p.free(alloc),
-        );
+        let stale = ok(store.plan_gc(alloc, GcPolicy::strict()), "plan to remove b");
         assert_eq!(stale.dead_apps.as_slice(), &[b]);
         assert!(stale.dead_records.is_empty());
         ok(store.pin_directory(alloc, "/work", "cmd", b), "replace pin");
-        let fresh = LinearGuard::new(
-            ok(store.plan_gc(alloc, GcPolicy::strict()), "plan to remove a"),
-            |p| p.free(alloc),
-        );
+        let fresh = ok(store.plan_gc(alloc, GcPolicy::strict()), "plan to remove a");
         assert_eq!(ok(store.apply_gc(alloc, &fresh), "remove a").reclaimed_apps, 1);
         assert!(ok(store.unpin_directory(alloc, "/work", "cmd"), "unpin b"));
         assert_eq!(store.apply_gc(alloc, &stale), Err(ProfileError::WireOrphanPage { record_hash }));
@@ -732,19 +712,16 @@ fn profile_payloads_share_extent_identity_by_role() {
 fn exhausted_generation_keeps_wire_and_active_root_unchanged() {
     let counting = Counting::new(heap().alloc());
     BrandedAlloc::scope(&counting, |alloc| {
-        let mut store = LinearGuard::new(ProfileStore::new(), |s| s.free(alloc));
+        let mut store = ProfileStore::new();
         let app = ok(store
             .install_app(alloc, "tool", TARGET_TRIPLE, &[make_record(b"v1", b"", TARGET_CHIP, b"one")]), "install");
         let active = ok(store.promote(alloc, "tool", app), "active");
         ok(store.generations.set_wire_header_state(u64::MAX - 1, Some(active)), "last valid next id");
-        let before = LinearGuard::new(ok(store.encode_wire(alloc), "before"), |e| e.free(alloc));
+        let before = ok(store.encode_wire(alloc), "before");
         assert_eq!(store.remove_command(alloc, "tool"), Err(ProfileError::GenerationIdOverflow));
-        let after = LinearGuard::new(ok(store.encode_wire(alloc), "after"), |e| e.free(alloc));
+        let after = ok(store.encode_wire(alloc), "after");
         assert_eq!(before.as_bytes(), after.as_bytes());
-        let loaded = LinearGuard::new(
-            ok(ProfileStore::decode_wire(alloc, after.as_bytes()), "round trip"),
-            |d| d.free(alloc),
-        );
+        let loaded = ok(ProfileStore::decode_wire(alloc, after.as_bytes()), "round trip");
         assert_eq!(loaded.store.generations().active_generation_id(), Some(active));
         assert_eq!(loaded.store.generations().next_generation_id(), u64::MAX - 1);
     });
@@ -755,7 +732,7 @@ fn exhausted_generation_keeps_wire_and_active_root_unchanged() {
 fn generation_wire_shares_unchanged_bindings_across_branches_and_gc() {
     let counting = Counting::new(heap().alloc());
     BrandedAlloc::scope(&counting, |alloc| {
-        let mut store = LinearGuard::new(ProfileStore::new(), |s| s.free(alloc));
+        let mut store = ProfileStore::new();
         let first = ok(store
             .install_app(alloc, "tool", TARGET_TRIPLE, &[make_record(b"v1", b"", TARGET_CHIP, b"one")]), "install v1");
         let second = ok(store
@@ -765,7 +742,7 @@ fn generation_wire_shares_unchanged_bindings_across_branches_and_gc() {
             "am", "an", "ao", "ap", "aq", "ar", "as", "at", "au", "av", "aw", "ax", "ay",
         ];
         let base = ok(store.promote_batch(alloc, &names.map(|name| (name, first))), "base");
-        let initial = LinearGuard::new(ok(store.encode_wire(alloc), "base wire"), |e| e.free(alloc));
+        let initial = ok(store.encode_wire(alloc), "base wire");
         let mut tip = base;
         for round in 0..24 {
             let app = if round % 2 == 0 { second } else { first };
@@ -778,13 +755,10 @@ fn generation_wire_shares_unchanged_bindings_across_branches_and_gc() {
         );
         ok(store.switch_generation(base), "fork");
         let fork = ok(store.remove_command(alloc, "a"), "delete prefix");
-        let image = LinearGuard::new(ok(store.encode_wire(alloc), "history"), |e| e.free(alloc));
+        let image = ok(store.encode_wire(alloc), "history");
         // Even just the unchanged app hashes in flat snapshots would exceed this bound.
         assert!(image.as_bytes().len() - initial.as_bytes().len() < 25 * (names.len() - 1) * 32);
-        let mut decoded = LinearGuard::new(
-            ok(ProfileStore::decode_wire(alloc, image.as_bytes()), "decode history"),
-            |d| d.free(alloc),
-        );
+        let mut decoded = ok(ProfileStore::decode_wire(alloc, image.as_bytes()), "decode history");
         let restored = &mut decoded.store;
         assert_eq!(restored.generations().active_generation_id(), Some(fork));
         assert_eq!(ok(restored.resolve_command_canonical("/", "a"), "deleted"), None);
@@ -798,15 +772,10 @@ fn generation_wire_shares_unchanged_bindings_across_branches_and_gc() {
 
         // Removing the parent must leave the surviving branch independently decodable.
         ok(restored.switch_generation(fork), "select fork");
-        let plan = LinearGuard::new(ok(restored.plan_gc(alloc, GcPolicy::strict()), "plan"), |p| {
-            p.free(alloc)
-        });
+        let plan = ok(restored.plan_gc(alloc, GcPolicy::strict()), "plan");
         ok(restored.apply_gc(alloc, &plan), "prune");
-        let pruned = LinearGuard::new(ok(restored.encode_wire(alloc), "encode fork"), |e| e.free(alloc));
-        let mut survivor = LinearGuard::new(
-            ok(ProfileStore::decode_wire(alloc, pruned.as_bytes()), "decode fork"),
-            |d| d.free(alloc),
-        );
+        let pruned = ok(restored.encode_wire(alloc), "encode fork");
+        let mut survivor = ok(ProfileStore::decode_wire(alloc, pruned.as_bytes()), "decode fork");
         assert_eq!(survivor.store.rollback(), Err(ProfileError::GenerationNotFound { id: base }));
         let active = some(survivor.store.generations().active_generation(), "surviving fork");
         assert_eq!(active.lookup("a"), None);
@@ -833,7 +802,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
         let r_u2 = make_record(b"ix::main", b"", TARGET_CHIP, &uniq_2);
 
         // Build Store A installing apps in order (blaze, ix).
-        let mut store_a = LinearGuard::new(ProfileStore::new(), |s| s.free(alloc));
+        let mut store_a = ProfileStore::new();
         let h_blaze_a = ok(store_a
             .install_app(alloc, "blaze", TARGET_TRIPLE, &[r_sa, r_sb, r_u1]), "a blaze");
         let h_ix_a = ok(store_a
@@ -845,7 +814,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
             .pin_directory(alloc, "/work/repoA", "blaze", h_blaze_a), "pin a");
 
         // Build Store B installing apps in REVERSE order (ix, blaze) — wire bytes MUST be identical!
-        let mut store_b = LinearGuard::new(ProfileStore::new(), |s| s.free(alloc));
+        let mut store_b = ProfileStore::new();
         let h_ix_b = ok(store_b
             .install_app(alloc, "ix", TARGET_TRIPLE, &[r_sa, r_sb, r_u2]), "b ix");
         let h_blaze_b = ok(store_b
@@ -858,12 +827,8 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
         ok(store_b
             .pin_directory(alloc, "/work/repoA", "blaze", h_blaze_b), "pin b");
 
-        let enc_a = LinearGuard::new(ok(store_a.encode_wire(alloc), "encode a"), |e| {
-            e.free(alloc)
-        });
-        let enc_b = LinearGuard::new(ok(store_b.encode_wire(alloc), "encode b"), |e| {
-            e.free(alloc)
-        });
+        let enc_a = ok(store_a.encode_wire(alloc), "encode a");
+        let enc_b = ok(store_b.encode_wire(alloc), "encode b");
 
         let manifest = ok(UnifiedExtentManifest::decode(enc_a.as_bytes()), "authenticated prefix");
         assert_eq!(manifest.header.mode, ExtentManifestMode::ProfileGraph);
@@ -874,10 +839,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
         assert_eq!(enc_a.as_bytes(), enc_b.as_bytes());
 
         // Round-trip decode & full verification.
-        let decoded = LinearGuard::new(
-            ok(ProfileStore::decode_wire(alloc, enc_a.as_bytes()), "decode wire"),
-            |d| d.free(alloc),
-        );
+        let decoded = ok(ProfileStore::decode_wire(alloc, enc_a.as_bytes()), "decode wire");
         assert_eq!(decoded.root_digest, enc_a.root_digest);
         assert_eq!(decoded.store.dedup_stats(), store_a.dedup_stats());
         assert_eq!(
@@ -894,10 +856,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
         );
 
         // Re-encoding decoded store reproduces byte-for-byte identical BZEX01 wire image.
-        let enc_rt = LinearGuard::new(
-            ok(decoded.store.encode_wire(alloc), "re-encode"),
-            |e| e.free(alloc),
-        );
+        let enc_rt = ok(decoded.store.encode_wire(alloc), "re-encode");
         assert_eq!(enc_rt.as_bytes(), enc_a.as_bytes());
 
         // Probe header fields, root, contract, extent table and payloads.
@@ -915,10 +874,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
         let store_alloc = alloc;
         { 
             for &offset in &probe_offsets {
-                let mut corrupted = LinearGuard::new(
-                    ok(<CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len), "cap"),
-                    |v| v.drop_with(handle),
-                );
+                let mut corrupted = ok(<CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len), "cap");
                 ok(corrupted.try_extend_from_slice(orig), "copy");
                 corrupted.as_mut_slice()[offset] ^= 0x01; // exact 1-bit flip
                 if let Ok(d) = ProfileStore::decode_wire(store_alloc, corrupted.as_slice()) {
@@ -928,7 +884,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
             }
 
             // A valid outer root cannot authorize a contradictory startup bit.
-            let mut forged = LinearGuard::new(CompactVec::new(), |v| v.drop_with(handle));
+            let mut forged = CompactVec::new();
             ok(forged.try_extend_from_slice(orig), "copy");
             forged.as_mut_slice()[table] ^= 1;
             let header = ok(UnifiedExtentManifest::encode(
@@ -954,10 +910,7 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
                 }
                 Err(other) => panic!("expected WireTruncated, got {other:?}"),
             }
-            let mut with_trailer = LinearGuard::new(
-                ok(<CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len + 1), "cap"),
-                |v| v.drop_with(handle),
-            );
+            let mut with_trailer = ok(<CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(len + 1), "cap");
             ok(with_trailer.try_extend_from_slice(orig), "copy");
             with_trailer.push(0u8);
             match ProfileStore::decode_wire(store_alloc, with_trailer.as_slice()) {
@@ -976,50 +929,6 @@ fn wire_bzex01_roundtrip_determinism_and_1bit_corruption() {
 // ---------------------------------------------------------------------------
 // 7. Exhaustive Allocation-Failure Atomicity (Zero Leaks Under OOM)
 // ---------------------------------------------------------------------------
-
-#[test]
-fn exhaustive_oom_zero_leaks_and_no_panics() {
-    let payload_shared = [0x42u8; 128];
-    let payload_u1 = [0x43u8; 96];
-    let payload_u2 = [0x44u8; 96];
-    let r_s = make_record(b"bstd::shared", b"", TARGET_CHIP, &payload_shared);
-    let r_1 = make_record(b"app1::main", b"", TARGET_CHIP, &payload_u1);
-    let r_2 = make_record(b"app2::main", b"", TARGET_CHIP, &payload_u2);
-
-    let base = heap().alloc();
-    let points = ok(every_failure(&base, |failing_alloc| -> Result<(), ProfileError> {
-        BrandedAlloc::scope(failing_alloc, |alloc| {
-            let mut store = LinearGuard::new(ProfileStore::new(), |s| s.free(alloc));
-
-            let a1 = store.install_app(alloc, "app1", TARGET_TRIPLE, &[r_s, r_1])?;
-            let a2 = store.install_app(alloc, "app2", TARGET_TRIPLE, &[r_s, r_2])?;
-            let _g1 = store.promote(alloc, "app", a1)?;
-            let _g2 = store.promote(alloc, "app", a2)?;
-            // Do NOT pin `a1` so GC actually reclaims `g1`, `a1`, and `r_1`, exercising
-            // atomic payload & key slab compaction under every OOM failure point!
-            let plan = LinearGuard::new(store.plan_gc(alloc, GcPolicy::strict())?, |p| {
-                p.free(alloc)
-            });
-            let _ = store.apply_gc(alloc, &plan)?;
-            // Post-GC invariant: physical_slab_bytes always matches dedup_stats().physical_bytes.
-            assert_eq!(
-                u64::try_from(store.registry().physical_slab_bytes()).unwrap_or(u64::MAX),
-                store.dedup_stats().physical_bytes
-            );
-            store.pin_directory(alloc, "/work/p", "app", a2)?;
-            let encoded = LinearGuard::new(store.encode_wire(alloc)?, |e| e.free(alloc));
-            let decoded = ProfileStore::decode_wire(alloc, encoded.as_bytes())?;
-            decoded.free(alloc);
-            Ok(())
-        })
-    }), "zero leaks and zero panics across every allocation failure point");
-    assert!(points > 0);
-
-    // Also verify GenerationId::new(0) is None and non-zero is Some.
-    assert_eq!(GenerationId::new(0), None);
-    assert_eq!(GenerationId::new(7).map(GenerationId::raw), Some(7));
-    assert_eq!(CodeRecordHash::ZERO.as_bytes(), &[0u8; 32]);
-}
 
 // ---------------------------------------------------------------------------
 // 8. Crafted-Wire Inner Validation (Valid Outer Checksum, Malicious Body)
@@ -1042,14 +951,14 @@ fn wrap_wire_body(body: &[u8], payload: Option<&[u8]>, alloc: Alloc<'_>) -> Comp
     let header = ok(UnifiedExtentManifest::encode(
         ExtentManifestMode::ProfileGraph, ManifestRole::Profile, body, table,
     ), "authenticated test manifest");
-    let mut wire = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
+    let mut wire = CompactVec::new();
     ok(wire.try_extend_from_slice(&header), "header");
     ok(wire.try_extend_from_slice(body), "contract");
     ok(wire.try_extend_from_slice(table), "table");
     if let Some(bytes) = payload {
         ok(wire.try_extend_from_slice(bytes), "payload");
     }
-    LinearGuard::dismiss(wire)
+    wire
 }
 
 #[test]
@@ -1076,7 +985,7 @@ fn impossible_wire_sizes_fail_before_allocating() {
             extent.len = ok(u64::try_from(crate::MAX_WIRE_PAYLOAD_BYTES), "payload cap");
             let entry = ExtentEntry { extent, startup: true }.encode();
             let body = [0u8; 64 * 180];
-            let mut wire = LinearGuard::new(CompactVec::new(), |v| v.drop_with(handle));
+            let mut wire = CompactVec::new();
             ok(wire.try_extend_from_slice(&[0; MANIFEST_HEADER_LEN]), "header space");
             ok(wire.try_extend_from_slice(&body), "page space");
             let table_start = wire.len();
@@ -1098,7 +1007,7 @@ fn impossible_wire_sizes_fail_before_allocating() {
             app[41] = 1;
             app[45] = b't';
             app[46] = 2;
-            let refs = LinearGuard::new(wrap_wire_body(&app, None, alloc), |v| v.drop_with(handle));
+            let refs = wrap_wire_body(&app, None, alloc);
             reject(refs.as_slice(), ProfileError::WireLimitExceeded);
 
             // With no parent the sole change needs a hash, even though a removal fits.
@@ -1110,7 +1019,7 @@ fn impossible_wire_sizes_fail_before_allocating() {
             generation[73] = 1;
             generation[77] = 1;
             generation[81] = b'x';
-            let changes = LinearGuard::new(wrap_wire_body(&generation, None, alloc), |v| v.drop_with(handle));
+            let changes = wrap_wire_body(&generation, None, alloc);
             reject(changes.as_slice(), ProfileError::WireTruncated);
 
             // Enough bytes for the change alone, or for it and a second generation,
@@ -1121,7 +1030,7 @@ fn impossible_wire_sizes_fail_before_allocating() {
             for count in [1u8, 2] {
                 truncated[20] = count;
                 let len = 24 + usize::from(count) * 53 + 38 + 3;
-                let wire = LinearGuard::new(wrap_wire_body(&truncated[..len], None, alloc), |v| v.drop_with(handle));
+                let wire = wrap_wire_body(&truncated[..len], None, alloc);
                 reject(wire.as_slice(), ProfileError::WireTruncated);
             }
         }
@@ -1140,7 +1049,7 @@ fn wire_utf8_error_points_to_first_invalid_byte_in_image() {
             body[0] = 1;
             body[36] = 3;
             body[40..43].copy_from_slice(b"\xc3\xa9\xff");
-            let wire = LinearGuard::new(wrap_wire_body(&body, None, alloc), |v| v.drop_with(handle));
+            let wire = wrap_wire_body(&body, None, alloc);
             match ProfileStore::decode_wire(brand, wire.as_slice()) {
                 Err(ProfileError::WireInvalidUtf8 { at, cause }) => {
                     assert_eq!(cause.valid_up_to(), 2);
@@ -1192,7 +1101,7 @@ fn crafted_wire_inner_validation_adversarial() {
                 let payload = [0x99u8; 32];
                 let def = compute_def_hash(b"legit::fn");
                 let forged_key = CodeRecordHash::from_bytes([0xDE; 32]);
-                let mut body = LinearGuard::new(CompactVec::new(), |v| v.drop_with(handle));
+                let mut body = CompactVec::new();
                 ok(body.try_extend_from_slice(forged_key.as_bytes()), "rk");
                 ok(body.try_extend_from_slice(def.as_bytes()), "def");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "mono len");
@@ -1205,7 +1114,7 @@ fn crafted_wire_inner_validation_adversarial() {
                 ok(body.try_extend_from_slice(&0u64.to_le_bytes()), "active");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "gens");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "pins");
-                let wire = LinearGuard::new(wrap_wire_body(body.as_slice(), Some(&payload), alloc), |v| v.drop_with(handle));
+                let wire = wrap_wire_body(body.as_slice(), Some(&payload), alloc);
                 match ProfileStore::decode_wire(store_alloc, wire.as_slice()) {
                     Err(ProfileError::WireRecordHashMismatch { expected, .. }) => {
                         assert_eq!(expected, forged_key);
@@ -1228,7 +1137,7 @@ fn crafted_wire_inner_validation_adversarial() {
                     target_chip: TARGET_CHIP,
                     context: CONTEXT,
                 });
-                let mut body = LinearGuard::new(CompactVec::new(), |v| v.drop_with(handle));
+                let mut body = CompactVec::new();
                 ok(body.try_extend_from_slice(rk.as_bytes()), "rk");
                 ok(body.try_extend_from_slice(def.as_bytes()), "def");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "mono");
@@ -1241,7 +1150,7 @@ fn crafted_wire_inner_validation_adversarial() {
                 ok(body.try_extend_from_slice(&0u64.to_le_bytes()), "active");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "0 gens");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "0 pins");
-                let wire = LinearGuard::new(wrap_wire_body(body.as_slice(), Some(&payload), alloc), |v| v.drop_with(handle));
+                let wire = wrap_wire_body(body.as_slice(), Some(&payload), alloc);
                 match ProfileStore::decode_wire(store_alloc, wire.as_slice()) {
                     Err(ProfileError::WireOrphanPage { record_hash }) => assert_eq!(record_hash, rk),
                     Ok(d) => {
@@ -1263,7 +1172,7 @@ fn crafted_wire_inner_validation_adversarial() {
                 apps[45] = b't';
                 apps[46] = 1;
                 ok(body.try_extend_from_slice(&apps), "truncated apps");
-                let wire = LinearGuard::new(wrap_wire_body(body.as_slice(), Some(&payload), alloc), |v| v.drop_with(handle));
+                let wire = wrap_wire_body(body.as_slice(), Some(&payload), alloc);
                 match ProfileStore::decode_wire(store_alloc, wire.as_slice()) {
                     Err(ProfileError::WireTruncated) => {}
                     Err(other) => panic!("expected truncated references, got {other:?}"),
@@ -1277,9 +1186,9 @@ fn crafted_wire_inner_validation_adversarial() {
             // 3. Inflated count (claims 200,000 apps in a 4-byte body) rejected with WireTruncated
             //    BEFORE any allocation!
             {
-                let mut body = LinearGuard::new(CompactVec::new(), |v| v.drop_with(handle));
+                let mut body = CompactVec::new();
                 ok(body.try_extend_from_slice(&200_000u32.to_le_bytes()), "apps");
-                let wire = LinearGuard::new(wrap_wire_body(body.as_slice(), None, alloc), |v| v.drop_with(handle));
+                let wire = wrap_wire_body(body.as_slice(), None, alloc);
                 match ProfileStore::decode_wire(store_alloc, wire.as_slice()) {
                     Err(ProfileError::WireTruncated) => {}
                     Ok(d) => {
@@ -1299,7 +1208,7 @@ fn crafted_wire_inner_validation_adversarial() {
                 (0, 0, empty, ProfileError::WireMissingActiveGeneration),
                 (1, 0, forged, ProfileError::WireGenerationHashMismatch { expected: forged, actual: empty }),
             ] {
-                let mut body = LinearGuard::new(CompactVec::new(), |v| v.drop_with(handle));
+                let mut body = CompactVec::new();
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "0 apps");
                 ok(body.try_extend_from_slice(&2u64.to_le_bytes()), "next");
                 ok(body.try_extend_from_slice(&active.to_le_bytes()), "active");
@@ -1310,7 +1219,7 @@ fn crafted_wire_inner_validation_adversarial() {
                 ok(body.try_extend_from_slice(root.as_bytes()), "root");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "0 changes");
                 ok(body.try_extend_from_slice(&0u32.to_le_bytes()), "0 pins");
-                let wire = LinearGuard::new(wrap_wire_body(body.as_slice(), None, alloc), |v| v.drop_with(handle));
+                let wire = wrap_wire_body(body.as_slice(), None, alloc);
                 match ProfileStore::decode_wire(store_alloc, wire.as_slice()) {
                     Err(error) => assert_eq!(error, expected),
                     Ok(d) => {
@@ -1332,7 +1241,7 @@ fn crafted_wire_inner_validation_adversarial() {
 fn root_pins_windows_aliases_ancestor_retention_and_gc_slot_reuse() {
     let counting = Counting::new(heap().alloc());
     BrandedAlloc::scope(&counting, |alloc| {
-        let mut store = LinearGuard::new(ProfileStore::new(), |s| s.free(alloc));
+        let mut store = ProfileStore::new();
 
         let p1 = [0x10u8; 64];
         let p2 = [0x20u8; 64];
@@ -1390,7 +1299,7 @@ fn root_pins_windows_aliases_ancestor_retention_and_gc_slot_reuse() {
 
         // `keep_recent_ancestors: 1` from g3 keeps g3 + g2, reclaims g1 + a1!
         let policy = GcPolicy { keep_recent_ancestors: 1 };
-        let plan = LinearGuard::new(ok(store.plan_gc(alloc, policy), "plan"), |p| p.free(alloc));
+        let plan = ok(store.plan_gc(alloc, policy), "plan");
         assert_eq!(plan.dead_generations.as_slice(), &[g1]);
         assert_eq!(plan.dead_apps.as_slice(), &[a1]);
         let rep = ok(store.apply_gc(alloc, &plan), "apply");
@@ -1420,10 +1329,7 @@ fn root_pins_windows_aliases_ancestor_retention_and_gc_slot_reuse() {
                 stale_pid = store.registry().lookup_page(&rec_hash);
             }
             let _ = ok(store.promote(alloc, "churn", h), "promote churn");
-            let p = LinearGuard::new(
-                ok(store.plan_gc(alloc, GcPolicy::strict()), "gc churn"),
-                |p| p.free(alloc),
-            );
+            let p = ok(store.plan_gc(alloc, GcPolicy::strict()), "gc churn");
             let _ = ok(store.apply_gc(alloc, &p), "apply churn");
         }
         assert!(

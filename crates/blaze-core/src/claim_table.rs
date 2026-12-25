@@ -11,7 +11,7 @@
 //!   [`Claim`]) and runs it (inline, help first); a later one finds it [`Claimed::Running`],
 //!   [`Claimed::Done`] or [`Claimed::Abandoned`].
 //! - **A claim is published** (docs/plan/design/states.md, 24): a [`Claim`] is linear
-//!   (`#[blaze::linear]`): the owner ends it only by [`Claim::publish`], which takes it, so a
+//!   (``): the owner ends it only by [`Claim::publish`], which takes it, so a
 //!   claim cannot be published twice, by a task that does not own it, or not at all. A panic
 //!   that unwinds past one (rule 20) runs its drop: the slot is published as ABANDONED, its
 //!   waiter stack is closed and kept on the slot as orphans. The driver that caught the panic
@@ -109,7 +109,6 @@ pub enum Claimed<'t, A: Allocator> {
 
 /// A key the caller owns: ended only by [`Claim::publish`] (see the module's doc for what an
 /// unwind past one does).
-#[blaze::linear]
 #[must_use = "a claim is ended by publish(value); its waiters are parked until then"]
 pub struct Claim<'t, A: Allocator> {
     owned: Owned<'t, A>,
@@ -294,8 +293,8 @@ pub struct ClaimTable<A: Allocator> {
 
 impl<A: Allocator> Drop for ClaimTable<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.slots, Vec::new()).drop_with(self.alloc.handle());
-        replace_linear(&mut self.tasks, Vec::new()).drop_with(self.alloc.handle());
+        drop(core::mem::replace(&mut self.slots, Vec::new()));
+        drop(core::mem::replace(&mut self.tasks, Vec::new()));
     }
 }
 
@@ -523,7 +522,6 @@ impl<A: Allocator> ClaimTable<A> {
 /// slot), each with its edge cleared as it is handed out (its link read first, so the task may
 /// wait again at once). Linear: ended only by [`Woken::for_each`], so no waiter is forgotten;
 /// an unwind that drops one keeps the rest as orphans.
-#[blaze::linear]
 #[must_use = "the woken tasks are handed out by for_each; until then they stay parked"]
 pub struct Woken<'t, A: Allocator> {
     rest: Rest<'t, A>,

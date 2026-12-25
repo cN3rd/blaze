@@ -412,12 +412,12 @@ fn submodule_entries_commit_to_tree_digest_and_fail_closed_on_reads() {
 
 // Fixtures can outlive the call that grew them. Use the same static test heap
 // for every growth and for cleanup, including early oracle failures.
-pub(crate) type TestVec<T> = blaze_own::LinearGuard<blaze_own::cap::Vec<T>, fn(blaze_own::cap::Vec<T>)>;
+pub(crate) type TestVec<T> = blaze_own::cap::Vec<T>;
 
 pub(crate) fn test_vec<T>() -> TestVec<T> {
     use blaze_own::DropWith;
-    let release: fn(blaze_own::cap::Vec<T>) = |v| v.drop_with(blaze_own::testing::heap().alloc());
-    blaze_own::LinearGuard::new(blaze_own::cap::Vec::new(), release)
+    let release: fn(blaze_own::cap::Vec<T>) = |v| drop(v);
+    blaze_own::cap::Vec::new()
 }
 
 pub(crate) fn test_bytes(src: &[u8]) -> TestVec<u8> {

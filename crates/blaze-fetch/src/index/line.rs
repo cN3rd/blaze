@@ -285,17 +285,14 @@ pub fn parse_in<'a>(
     validator: Validator<'_>,
     limits: IndexLimits,
     alloc: Alloc<'a>,
-) -> Result<LinearGuard<CapVec<u8>, impl FnOnce(CapVec<u8>) + use<'a>>, IndexRefused> {
+) -> Result<CapVec<u8>, IndexRefused> {
     let most = limits.most_bytes.min(IndexLimits::REAL.most_bytes);
     if bytes.len().widen_to::<u64>() > most {
         return Err(refused(0, Field::File, Bad::TooLarge { len: bytes.len().widen_to::<u64>(), most }));
     }
     let most_lines = limits.most_lines.min(IndexLimits::REAL.most_lines);
     let mut table = Table::new_in(alloc);
-    let mut parsed = LinearGuard::new(
-        CapVec::<(blaze_semver::Version<Alloc<'a>>, u32, &[u8])>::new(),
-        |rows| rows.drop_with(alloc),
-    );
+    let mut parsed = CapVec::<(blaze_semver::Version<Alloc<'a>>, u32, &[u8])>::new();
     let mut scratch = String::new_in(alloc);
     let mut no = 0u32;
     // A final newline adds no row. Exclude its empty suffix so the one-based
@@ -313,11 +310,8 @@ pub fn parse_in<'a>(
         let version = Line { table: &mut table, scratch: &mut scratch, no, len: line.len(), alloc }.read(name, line)?;
         parsed.push((version, row, line));
     }
-    let mut order = LinearGuard::new(
-        { <CapVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(parsed.len()) }
-            .map_err(|why| refused(0, Field::File, Bad::Alloc(why.into())))?,
-        |indices| indices.drop_with(alloc),
-    );
+    let mut order = { <CapVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(parsed.len()) }
+        .map_err(|why| refused(0, Field::File, Bad::Alloc(why.into())))?;
     {
         let table = &table;
         let lookup = |row: u32| {

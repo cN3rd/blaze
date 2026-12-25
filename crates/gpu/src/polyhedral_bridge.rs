@@ -405,7 +405,7 @@ mod tests {
         let plan = prove_tiled_schedule(config, &target, proof, [0, 1])?;
         let shape = TensorShape { rows: 32, cols: 32 };
         let layout = CuteLayout::row_major(32, 32);
-        let mut graph = LinearGuard::new(MuGraph::new(), move |graph: MuGraph| graph.drop_with(alloc));
+        let mut graph = MuGraph::new();
         let output = {
             let qk = graph.push_node(MuOp::Input { slot: 0, shape }, MemLevel::Global, layout)?;
             let v = graph.push_node(MuOp::Input { slot: 1, shape }, MemLevel::Global, layout)?;
@@ -423,7 +423,7 @@ mod tests {
         let output = fused.output().map(|id| {
             (fused.ops().get(crate::usize_from_u32(id.0)).copied(), fused.layout(id))
         });
-        optimized.drop_with(alloc);
+        drop(optimized);
 
         assert_eq!(actual_target, target);
         assert_eq!(stats.global_mem_roundtrips_saved, 1);

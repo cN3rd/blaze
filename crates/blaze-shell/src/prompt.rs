@@ -706,7 +706,7 @@ fn parse_git_diff_numstat(stdout: &str) -> std::collections::HashMap<String, (u3
         .iter()
         .map(|(path, added, deleted)| (path.as_str().to_owned(), (*added, *deleted)))
         .collect();
-    rows.drop_with_fn(alloc, |(path, _, _)| path.drop_with(alloc));
+    rows.drop_with_fn(alloc, |(path, _, _)| drop(path));
     stats
 }
 
@@ -1289,7 +1289,7 @@ fn read_git_log_commits(work_tree: &Path, rev_range: &str, limit: usize) -> Vec<
             files_changed: c.stat.files_changed,
         })
         .collect();
-    commits.drop_with_alloc_elems(alloc);
+    drop(commits);
     history
 }
 
@@ -1565,7 +1565,7 @@ pub fn try_native_git_command(src: &str, cwd: &str) -> Option<blaze_sh::Value<'s
             }
             let raw = String::from_utf8_lossy(&out.stdout);
             let lines = with alloc = alloc { blaze_git_meta::parse_blame_porcelain_in(&raw, 2000) };
-            let lines = LinearGuard::new(lines, |v| v.drop_with_alloc_elems(alloc));
+            let lines = lines;
             if lines.is_empty() {
                 return None;
             }

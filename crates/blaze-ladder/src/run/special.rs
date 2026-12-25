@@ -242,7 +242,7 @@ impl MakerKind {
 }
 
 /// The run's roots ([`roots`]; the module doc's table).
-pub struct Roots<'a> {
+pub struct Roots {
     /// What the start rule answered.
     pub start: StartOf,
     /// Where the maker over these roots starts its program ([`MakerStart`]).
@@ -252,8 +252,8 @@ pub struct Roots<'a> {
     /// The symbol the launcher is told: the shim's for a Rust program with std, else the root
     /// instance's (row 0's).
     pub entry: Symbol,
-    rows: DeclaredList<'a>,
-    symbols: Covariant<'a, CapVec<Symbol>>,
+    rows: DeclaredList,
+    symbols: CapVec<Symbol>,
     /// Whether the entry is the shim, rows 0 and 1 its callees (`lang_start::<T>`, `main`).
     shim: bool,
     /// The personality routine's instance symbol, its row the last ([`run_roots`]); `None`
@@ -261,7 +261,7 @@ pub struct Roots<'a> {
     personality: Option<Symbol>,
 }
 
-impl<'a> Roots<'a> {
+impl<'a> Roots {
     /// The launcher's line for the entry.
     pub fn line(&self) -> EntryLine {
         EntryLine { form: self.form, symbol: self.entry }
@@ -312,7 +312,7 @@ impl<'a> Roots<'a> {
 ///
 /// The start alone: no personality row ([`Roots::head`] names none). `blaze run`'s parent
 /// takes [`run_roots`].
-pub fn roots<'n, 'a, S: NamesSource<'n>>(names: S, frame: &'n blaze_mem::Frame, tables: Alloc<'static>, alloc: Alloc<'a>) -> Result<Roots<'a>, RootsError> {
+pub fn roots<'n, 'a, S: NamesSource<'n>>(names: S, frame: &'n blaze_mem::Frame, tables: Alloc<'static>, alloc: Alloc<'a>) -> Result<Roots, RootsError> {
     roots_with(names, None, &[], frame, tables, alloc)
 }
 
@@ -334,7 +334,7 @@ pub fn run_roots<'n, 'a, S: NamesSource<'n>>(
     frame: &'n blaze_mem::Frame,
     tables: Alloc<'static>,
     alloc: Alloc<'a>,
-) -> Result<Roots<'a>, RootsError> {
+) -> Result<Roots, RootsError> {
     roots_with(names, Some((lang_crates, panic)), exports, frame, tables, alloc)
 }
 
@@ -362,7 +362,7 @@ fn roots_with<'n, 'a, S: NamesSource<'n>>(
     frame: &'n blaze_mem::Frame,
     tables: Alloc<'static>,
     alloc: Alloc<'a>,
-) -> Result<Roots<'a>, RootsError> {
+) -> Result<Roots, RootsError> {
     // The entry rule reads the names through its lists (`start_of` takes `Alloc<'n>`): the
     // tables' allocator, which outlives them; `alloc` is the roots' own, of no tie to `'n`.
     let start = start_of(names, tables).map_err(RootsError::Start)?;
@@ -399,10 +399,10 @@ fn roots_with<'n, 'a, S: NamesSource<'n>>(
 
 /// The root rows as [`roots`] fills them.
 struct RootTable<'a> {
-    rows: DeclaredList<'a>,
-    symbols: Covariant<'a, CapVec<Symbol>>,
+    rows: DeclaredList,
+    symbols: CapVec<Symbol>,
     /// The instance name being encoded, reused.
-    name: Covariant<'a, CapVec<u8>>,
+    name: CapVec<u8>,
     alloc: Alloc<'a>,
 }
 
@@ -410,8 +410,8 @@ impl<'a> RootTable<'a> {
     fn new(alloc: Alloc<'a>) -> Self {
         Self {
             rows: DeclaredList::new_in(alloc),
-            symbols: Covariant::new(CapVec::new(), alloc),
-            name: Covariant::new(CapVec::new(), alloc),
+            symbols: CapVec::new(),
+            name: CapVec::new(),
             alloc,
         }
     }
@@ -503,7 +503,7 @@ impl Special<'_> {
 /// Which special record `symbol` is, if any: the getter, the ender, or (a Rust start's) the
 /// shim of `roots`. `None`: an instance's symbol, which the walk's table answers, or none the
 /// run makes (the parent refuses it by name).
-pub fn special_of<'r>(symbol: &Symbol, roots: &'r Roots<'_>) -> Option<Special<'r>> {
+pub fn special_of<'r>(symbol: &Symbol, roots: &'r Roots) -> Option<Special<'r>> {
     if *symbol == tls_getter_symbol() {
         return Some(Special::Getter);
     }
@@ -569,10 +569,10 @@ fn make_shim_entry<'a>(shim: &Shim<'_>, isa: Isa, alloc: Alloc<'a>) -> Result<En
     let funcs = [Callee::Symbol(shim.lang_start.symbol), Callee::Symbol(shim.main.symbol)];
     let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
     let mut declared = {
-        Covariant::new(<[_]>::to_vec(&[
+        <[_]>::to_vec(&[
             Declared { tabled: shim.lang_start.tabled, name: shim.lang_start.name },
             Declared { tabled: shim.main.tabled, name: shim.main.name },
-        ]), alloc)
+        ])
     };
     make_entry(func.verified(), &names, crate::front2::builtins_shim::Routines::NONE, &mut declared, isa, alloc)
 }

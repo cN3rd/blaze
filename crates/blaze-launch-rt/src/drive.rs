@@ -238,7 +238,7 @@ impl core::error::Error for EditError {}
 
 /// A registration can still read slot words after the embedded driver shuts down.
 /// Keep both views mapped until the last owner of the table goes away.
-pub(crate) struct DeferredCode(blaze_own::LinearGuard<Code, fn(Code)>);
+pub(crate) struct DeferredCode(Code);
 
 impl DeferredCode {
     fn retiring(code: Code) -> Self {
@@ -247,7 +247,7 @@ impl DeferredCode {
             // Driver::release required quiescence and Shared has no readers.
             unsafe { code.release() };
         }
-        Self(blaze_own::LinearGuard::new(code, release))
+        Self(code)
     }
 
     /// Keep both views under rollback until construction succeeds.
@@ -260,7 +260,7 @@ impl DeferredCode {
     }
 
     pub(crate) fn publish(self) -> Code {
-        blaze_own::LinearGuard::dismiss(self.0)
+        self.0
     }
 }
 
@@ -706,14 +706,14 @@ impl Driver {
         // alloc: the addresses of the program's initializer statics, once a process
         let addresses = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.inits.len())
             .map_err(|why| refuse(format!("initializer addresses: {why}")))?;
-        let mut inits = crate::guarded::guard(addresses, alloc);
+        let mut inits = addresses;
         for number in &image.inits {
             match records.static_at(*number) {
-                Some(address) => inits.get_mut().0.push(address),
+                Some(address) => inits.push(address),
                 None => return Err(refuse(format!("static {number} is an initializer and has no address here"))),
             }
         }
-        Ok((entry, inits.dismiss().0))
+        Ok((entry, inits))
         }
     }
 

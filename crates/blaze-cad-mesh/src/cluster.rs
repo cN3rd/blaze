@@ -69,7 +69,6 @@ pub struct Cluster {
 
 /// Every cluster, and the columns their ranges index.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct Clusters {
     pub clusters: Vec<Cluster>,
     /// The mesh's vertex of each local vertex, cluster after cluster.
@@ -78,16 +77,6 @@ pub struct Clusters {
     pub triangles: Vec<[u8; 3]>,
     /// The input triangle of each local triangle.
     pub sources: Vec<TriId>,
-}
-
-impl DropWith<Alloc<'_>> for Clusters {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.clusters.drop_with(alloc);
-        self.vertices.drop_with(alloc);
-        self.triangles.drop_with(alloc);
-        self.sources.drop_with(alloc);
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -230,7 +219,7 @@ pub fn clusters_planted<'a>(
         };
         crate::vecs::append(&mut out.clusters, cluster)?;
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Ritter's sphere, its centre rounded to `f32` and its radius made exact (module documentation).

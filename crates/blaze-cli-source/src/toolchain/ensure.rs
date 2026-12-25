@@ -500,8 +500,8 @@ fn render_missing_toolchain_fix_box(
         },
     ];
     let options = if include_unset_env { &options[..] } else { &options[..1] };
-    let mut rendered = guarded::guard(blaze_own::cap::String::new(), alloc);
-    fix_box(&mut rendered.0, &FixBox { title: "fix", options }, caps, alloc);
+    let mut rendered = blaze_own::cap::String::new();
+    fix_box(&mut rendered, &FixBox { title: "fix", options }, caps, alloc);
     String::from(rendered.as_str().trim_end_matches('\n'))
 }
 
@@ -1284,7 +1284,7 @@ mod tests {
             pack: pack_digest,
         }];
         let manifest_buf = must_ok(record::write(&crates, &[], alloc), "manifest record");
-        let manifest_buf = LinearGuard::new(manifest_buf, move |v| v.drop_with(alloc));
+        let manifest_buf = manifest_buf;
         let manifest = manifest_buf.as_slice().to_vec();
         let id = ToolchainView::id_of_bytes(&manifest);
 

@@ -312,13 +312,6 @@ struct File {
     ino: u64,
 }
 
-impl<'a> DropWith<Alloc<'a>> for File {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        (self.path, self.bytes).drop_with(alloc);
-    }
-}
-
 struct Files {
     slots: Vec<File>,
     free: Vec<usize>,
@@ -396,7 +389,7 @@ fn relocate(path: &mut Vec<u8>, from: &[u8], to: Option<&[u8]>, alloc: Alloc<'_>
     if let Some(to) = to {
         let mut target = <[_]>::to_vec(to);
         target.extend_from_slice(rest);
-        replace_linear(path, target).drop_with(alloc);
+        drop(core::mem::replace(path, target));
     } else {
         path.clear();
     }
@@ -435,45 +428,6 @@ struct Actions {
     /// `(fd, newfd)` in order.
     dup2: Vec<(i32, i32)>,
     chdir: Option<Vec<u8>>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Desc {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            Desc::Dir { path, names, .. } => (path, names).drop_with(alloc),
-            Desc::DirStub { path } => path.drop_with(alloc),
-            Desc::Std(_) | Desc::Null { .. } | Desc::File { .. } | Desc::PipeRead { .. } | Desc::PipeWrite { .. } => {}
-        }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for Open {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.desc.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for Pipe {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.bytes.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for Var {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.text.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for Actions {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        (self.dup2, self.chdir).drop_with(alloc);
-    }
 }
 
 const FIRST_PID: i32 = 100;
@@ -554,7 +508,7 @@ pub struct Sys<'a, P: Planted<SysPlant> = NoPlant> {
     held: u64,
     spawned_split: usize,
     first_unreaped: usize,
-    buffers: LinearGuard<(Buffers, Alloc<'a>), fn((Buffers, Alloc<'a>))>,
+    buffers: (Buffers, Alloc<'a>),
 }
 
 /// One allocator for the entire layer, including descriptors still open at shutdown.
@@ -583,7 +537,7 @@ struct Buffers {
 
 impl Buffers {
     // Stable indices back Ret::Env. A digest selects the chain, full bytes decide equality.
-    fn insert_var(&mut self, #[blaze::consumes] mut var: Var, alloc: Alloc<'_>) {
+    fn insert_var(&mut self,  mut var: Var, alloc: Alloc<'_>) {
         var.previous = self.var_heads.insert(ino_of(&var.text[..var.name_len]), self.vars.len());
         self.vars.push(var);
     }
@@ -591,24 +545,24 @@ impl Buffers {
         let Self {
             files, first_free: _, free_opens, fds, opens, pipes, vars, var_heads, env_all, args, cwd, actions, children, path, path2, scratch, spawned,
         } = buffers;
-        free_opens.drop_with(alloc);
-        fds.drop_with(alloc);
-        files.slots.drop_with_alloc_elems(alloc);
-        files.free.drop_with(alloc);
-        files.buckets.drop_with_alloc_elems(alloc);
-        opens.drop_with_alloc_elems(alloc);
-        pipes.drop_with_alloc_elems(alloc);
-        vars.drop_with_alloc_elems(alloc);
-        var_heads.drop_with(alloc);
-        env_all.drop_with(alloc);
-        args.drop_with(alloc);
-        cwd.drop_with(alloc);
-        actions.drop_with_alloc_elems(alloc);
-        children.drop_with(alloc);
-        path.drop_with(alloc);
-        path2.drop_with(alloc);
-        scratch.drop_with(alloc);
-        spawned.drop_with(alloc);
+        drop(free_opens);
+        drop(fds);
+        drop(files.slots);
+        drop(files.free);
+        drop(files.buckets);
+        drop(opens);
+        drop(pipes);
+        drop(vars);
+        drop(var_heads);
+        drop(env_all);
+        drop(args);
+        drop(cwd);
+        drop(actions);
+        drop(children);
+        drop(path);
+        drop(path2);
+        drop(scratch);
+        drop(spawned);
     }
 }
 
@@ -687,7 +641,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             held: 0,
             spawned_split: 0,
             first_unreaped: 0,
-            buffers: LinearGuard::new((buffers, alloc), release),
+            buffers: (buffers, alloc),
         };
         for (at, stream) in [(0, None), (1, Some(Stream::Out)), (2, Some(Stream::Err))] {
             sys.buffers.0.opens.push(Some(Open { desc: Desc::Std(stream), refs: 1 }));
@@ -875,7 +829,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         if buffers.path2.is_empty() {
             buffers.path2.push(b'/');
         }
-        swap_linear(&mut buffers.path, &mut buffers.path2);
+        core::mem::swap(&mut buffers.path, &mut buffers.path2);
         if buffers.path.len() > native(self.limits.most_path) {
             return Err(Errno::NameTooLong);
         }
@@ -928,7 +882,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     }
 
     fn scratch_owned(&mut self) -> Vec<u8> {
-        replace_linear(&mut self.buffers.0.scratch, Vec::new())
+        core::mem::replace(&mut self.buffers.0.scratch, Vec::new())
     }
 
     fn path_owned(&self) -> Vec<u8> {
@@ -956,12 +910,12 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             let file = File {
                 ino: ino_of(&buffers.path),
                 path: <[_]>::to_vec(&buffers.path),
-                bytes: replace_linear(&mut buffers.scratch, Vec::new()),
+                bytes: core::mem::replace(&mut buffers.scratch, Vec::new()),
                 refs: 1,
             };
             let i = match files.free.pop() {
                 Some(i) => {
-                    replace_linear(&mut files.slots[i], file).drop_with(alloc);
+                    drop(core::mem::replace(&mut files.slots[i], file));
                     i
                 }
                 None => {
@@ -1038,13 +992,13 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 };
                 let dir_ino = ino_of(path);
                 let dir = Desc::Dir {
-                    path: replace_linear(path, Vec::new()),
-                    names: replace_linear(&mut buffers.scratch, Vec::new()),
+                    path: core::mem::replace(path, Vec::new()),
+                    names: core::mem::replace(&mut buffers.scratch, Vec::new()),
                     next: 0,
                     byte_pos: 0,
                     dir_ino,
                 };
-                replace_linear(&mut open.desc, dir).drop_with(alloc);
+                drop(core::mem::replace(&mut open.desc, dir));
                 self.held += len;
                 self.finish(Ok(Ret::Int(i64::from(fd))))
             }
@@ -1107,7 +1061,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 if let Some(i) = files.lookup(&buffers.path) {
                     files.detach(i);
                     if self.pending == Pending::Rename {
-                        swap_linear(&mut files.slots[i].path, &mut buffers.path2);
+                        core::mem::swap(&mut files.slots[i].path, &mut buffers.path2);
                         files.index(i);
                     }
                 } else {
@@ -1162,7 +1116,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 }
                 let value = self.scratch_owned();
                 let at = self.remember(&value, set, alloc);
-                value.drop_with(alloc);
+                drop(value);
                 let at = at?;
                 self.finish(Ok(Ret::Env(set.then_some(at))))
             }
@@ -1188,12 +1142,12 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                     }
                     merged
                 };
-                replace_linear(&mut self.buffers.0.env_all, Some(words)).drop_with(alloc);
+                drop(core::mem::replace(&mut self.buffers.0.env_all, Some(words)));
                 self.finish(Ok(Ret::State))
             }
             (Pending::Args, Got::Words) => {
                 let words = self.scratch_owned();
-                replace_linear(&mut self.buffers.0.args, Some(words)).drop_with(alloc);
+                drop(core::mem::replace(&mut self.buffers.0.args, Some(words)));
                 self.finish(Ok(Ret::State))
             }
             (Pending::Clock, Got::Clock(ns)) => self.finish(Ok(Ret::Nanos(ns))),
@@ -1300,22 +1254,22 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         }
     }
 
-    fn install(&mut self, #[blaze::consumes] desc: Desc) -> Result<Fd, Errno> {
+    fn install(&mut self,  desc: Desc) -> Result<Fd, Errno> {
         let (number, fd) = match self.lowest_free(0) {
             Ok(number) => number,
             Err(errno) => {
-                desc.drop_with(self.buffers.1);
+                drop(desc);
                 return Err(errno);
             }
         };
         let open = match self.buffers.0.free_opens.pop() {
             Some(at) => {
-                replace_linear(&mut self.buffers.0.opens[native(at)], Some(Open { desc, refs: 1 })).drop_with(self.buffers.1);
+                drop(core::mem::replace(&mut self.buffers.0.opens[native(at)], Some(Open { desc, refs: 1 })));
                 at
             }
             None => {
                 let Ok(at) = u32::try_from(self.buffers.0.opens.len()) else {
-                    desc.drop_with(self.buffers.1);
+                    drop(desc);
                     return Err(Errno::MFile);
                 };
                 {  self.buffers.0.opens.push(Some(Open { desc, refs: 1 })); }
@@ -1350,7 +1304,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         let Some(open) = self.buffers.0.opens[at].as_mut() else { return Err(Errno::BadF) };
         open.refs -= 1;
         if open.refs == 0 {
-            let open = take_option(&mut self.buffers.0.opens[at]).ok_or(Errno::BadF)?;
+            let open = Option::take(&mut self.buffers.0.opens[at]).ok_or(Errno::BadF)?;
             self.buffers.0.free_opens.push(slot);
             match &open.desc {
                 Desc::File { file, .. } => {
@@ -1379,7 +1333,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 }
                 Desc::Std(_) | Desc::Null { .. } | Desc::DirStub { .. } => {}
             }
-            open.drop_with(alloc);
+            drop(open);
         }
         Ok(())
     }
@@ -1954,14 +1908,14 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         // Stash resolved `to` in `self.buffers.0.scratch` (unused while sending) so `resolve_into_path`
         // can reuse `self.buffers.0.path` and `self.buffers.0.path2` for `from` without any heap allocation.
         let buffers = &mut self.buffers.0;
-        swap_linear(&mut buffers.path, &mut buffers.scratch);
+        core::mem::swap(&mut buffers.path, &mut buffers.scratch);
         let resolved = {  self.resolve_into_path(from_at, from) };
         if let Err(errno) = resolved {
             return self.finish(Err(errno));
         }
         // The reply reuses scratch, so retain the target in the spare path buffer.
         let buffers = &mut self.buffers.0;
-        swap_linear(&mut buffers.scratch, &mut buffers.path2);
+        core::mem::swap(&mut buffers.scratch, &mut buffers.path2);
         let call = Call::Rename { from: &buffers.path, to: &buffers.path2 };
         if !self.guest.wire_limits().call_fits(&call) {
             return self.finish(Err(Errno::NameTooLong));
@@ -2084,7 +2038,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             {
                 self.buffers.0.vars[at].assign(name, value.unwrap_or(&[]), value.is_some());
             }
-            take_option(&mut self.buffers.0.env_all).drop_with(alloc);
+            drop(Option::take(&mut self.buffers.0.env_all));
             return Ok(());
         }
         if !overwrite && self.buffers.0.env_all.as_ref().is_some_and(|words| words_has_var(words, name)) {
@@ -2098,7 +2052,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             var.assign(name, value.unwrap_or(&[]), value.is_some());
             self.buffers.0.insert_var(var, alloc);
         }
-        take_option(&mut self.buffers.0.env_all).drop_with(alloc);
+        drop(Option::take(&mut self.buffers.0.env_all));
         Ok(())
     }
 
@@ -2261,7 +2215,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
         if index == len {
             {  self.buffers.0.actions.push(Some(fresh)); }
         } else {
-            replace_linear(&mut self.buffers.0.actions[index], Some(fresh)).drop_with(self.buffers.1);
+            drop(core::mem::replace(&mut self.buffers.0.actions[index], Some(fresh)));
         }
         handle
     }
@@ -2270,7 +2224,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
     pub fn actions_destroy(&mut self, actions: u32) -> Result<(), Errno> {
         let alloc = self.buffers.1;
         let slot = self.buffers.0.actions.get_mut(native(actions)).ok_or(Errno::Inval)?;
-        take_option(slot).ok_or(Errno::Inval)?.drop_with(alloc);
+        drop(Option::take(slot).ok_or(Errno::Inval)?);
         Ok(())
     }
 
@@ -2307,7 +2261,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
                 }
                 dir.extend_from_slice(path);
             } else {
-                replace_linear(&mut action.chdir, Some(<[_]>::to_vec(path))).drop_with(alloc);
+                drop(core::mem::replace(&mut action.chdir, Some(<[_]>::to_vec(path))));
             }
         }
         Ok(())
@@ -2353,7 +2307,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
             buffers.scratch.extend_from_slice(path);
             let raw = self.scratch_owned();
             let res = { self.resolve_into_path(consts(self.os).at_fdcwd, &raw) };
-            replace_linear(&mut self.buffers.0.scratch, raw).drop_with(alloc);
+            drop(core::mem::replace(&mut self.buffers.0.scratch, raw));
             if let Err(errno) = res {
                 return self.finish(Err(errno));
             }
@@ -2376,7 +2330,7 @@ impl<'a, P: Planted<SysPlant>> Sys<'a, P> {
 
     /// Replay dup2 in order. A later action can name an earlier destination.
     fn spawn_sinks(&self, act: Option<&Actions>, alloc: Alloc<'_>) -> Result<[Sink; 2], Errno> {
-        let mut fds = LinearGuard::new(<[_]>::to_vec(&self.buffers.0.fds), |fds| fds.drop_with(alloc));
+        let mut fds = <[_]>::to_vec(&self.buffers.0.fds);
         if let Some(act) = act {
             for &(from, to) in act.dup2.iter() {
                 let open = fds.get(Fd(from).index()?).copied().flatten().ok_or(Errno::BadF)?;

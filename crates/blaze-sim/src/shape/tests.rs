@@ -29,12 +29,12 @@ mod edge_first {
             list
         };
         let matches_draw = list.as_slice() == &[7, 7];
-        list.drop_with(alloc);
+        drop(list);
         assert!(matches_draw, "the ordered list must contain both draws");
         let empty = core::ops::RangeInclusive::new(2, 1);
         {
             if let Some(list) = tape.vec_ordered(empty, "empty", |_| 7u8, u8::cmp, alloc) {
-                list.drop_with(alloc);
+                drop(list);
                 panic!("an empty range cannot produce a list");
             }
         }
@@ -238,7 +238,7 @@ mod edge_first {
             }
             let held = model.contains(&key);
             if map.contains(key) != held {
-                model.drop_with(alloc);
+                drop(model);
                 let names: Vec<String> = ops[..=at]
                     .iter()
                     .map(|&(kind, key)| format!("{} {key}", KINDS[kind]))
@@ -251,7 +251,7 @@ mod edge_first {
                 )));
             }
         }
-        model.drop_with(alloc);
+        drop(model);
         Ok(())
     }
 

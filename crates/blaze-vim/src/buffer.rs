@@ -1,6 +1,5 @@
 //! Generic [`TextBuffer`] trait and UTF-8 / line / word / delimiter navigation primitives.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::String;
 use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, replace_linear};
 
@@ -23,7 +22,7 @@ pub trait TextBuffer {
 
 /// Allocator-explicit owned UTF-8 buffer for `no_std` callers and tests.
 pub struct OwnedBuf<'a> {
-    storage: LinearGuard<(String, Alloc<'a>), for<'b> fn((String, Alloc<'b>))>,
+    storage: (String, Alloc<'a>),
 }
 
 impl core::fmt::Debug for OwnedBuf<'_> {
@@ -43,11 +42,11 @@ impl Eq for OwnedBuf<'_> {}
 impl<'a> OwnedBuf<'a> {
     pub fn try_from_str_in(s: &str, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         let text = { blaze_own::cap::try_to_owned(s) }?;
-        fn release(#[blaze::consumes] (text, alloc): (String, Alloc<'_>)) {
-            text.drop_with(alloc);
+        fn release( (text, alloc): (String, Alloc<'_>)) {
+            drop(text);
         }
         let release: for<'b> fn((String, Alloc<'b>)) = release;
-        Ok(Self { storage: LinearGuard::new((text, alloc), release) })
+        Ok(Self { storage: (text, alloc) })
     }
 
     pub fn as_str(&self) -> &str {
@@ -78,7 +77,7 @@ impl TextBuffer for OwnedBuf<'_> {
             next.push_str(head);
             next.push_str(insert);
             next.push_str(tail);
-            drop(replace_linear(&mut self.storage.0, next));
+            drop(core::mem::replace(&mut self.storage.0, next));
         }
     }
 }

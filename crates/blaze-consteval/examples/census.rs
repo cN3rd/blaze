@@ -106,9 +106,9 @@ fn def_at() -> DefAt {
     }
 }
 
-fn guarded<T: DropWith<Alloc<'static>>>(#[blaze::consumes] value: T, alloc: Alloc<'static>) -> LinearGuard<T, impl FnOnce(T)>
+fn guarded<T>( value: T, _alloc: Alloc<'static>) -> T
 {
-    LinearGuard::new(value, move |v: T| v.drop_with(alloc))
+    value
 }
 
 struct Writer<'s>(&'s mut String, Alloc<'static>);
@@ -121,25 +121,25 @@ impl core::fmt::Write for Writer<'_> {
 }
 
 fn render(args: core::fmt::Arguments<'_>, alloc: Alloc<'static>) -> String {
-    let mut text = guarded(String::new(), alloc);
+    let mut text = String::new();
     core::fmt::write(&mut Writer(&mut text, alloc), args).expect("census formatting failed");
-    LinearGuard::dismiss(text)
+    text
 }
 
 /// Each text's tokens (a text that does not lex has none): what the definitions borrow.
 fn streams(texts: &[String], alloc: Alloc<'static>) -> Vec<TokenStream<'static>> {
-    let mut streams = guarded(Vec::new(), alloc);
+    let mut streams = Vec::new();
     for text in texts {
         if let Ok(stream) = lex(text, Edition::E2024, alloc) {
             streams.push(stream);
         }
     }
-    LinearGuard::dismiss(streams)
+    streams
 }
 
 /// Every `macro_rules!` and `macro` definition of `streams`, by the name it is called by.
 fn definitions<'s>(streams: &'s [TokenStream<'static>], alloc: Alloc<'static>) -> Vec<(&'s str, MacroDefinition<'static>)> {
-    let mut defs = guarded(Vec::new(), alloc);
+    let mut defs = Vec::new();
     for stream in streams {
         let Ok(found) = find_calls(stream, alloc) else { continue };
         for call in found.iter() {
@@ -163,14 +163,14 @@ fn definitions<'s>(streams: &'s [TokenStream<'static>], alloc: Alloc<'static>) -
             defs.push((stream.text_at(name_at as usize), def));
         }
     }
-    LinearGuard::dismiss(defs)
+    defs
 }
 
 /// The definitions that prepare, by name: the rules `ByName` expands by.
 fn prepared<'d>(defs: &'d [(&'d str, MacroDefinition<'static>)], alloc: Alloc<'static>) -> Vec<(&'d str, Prepared<'d>)> {
-    let mut rules = guarded(Vec::new(), alloc);
+    let mut rules = Vec::new();
     rules.extend(defs.iter().filter_map(|(name, def)| prepare(def).ok().map(|p| (*name, p))));
-    LinearGuard::dismiss(rules)
+    rules
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -200,14 +200,6 @@ struct Rec<'z> {
     unhandled: Option<String>,
 }
 
-impl DropWith<Alloc<'static>> for Rec<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'static>) {
-        let _unhandled = LinearGuard::new(self.unhandled, move |v: Option<String>| v.drop_with(alloc));
-        self.text.drop_with(alloc);
-    }
-}
-
 struct Keep<'z> {
     recs: Vec<Rec<'z>>,
     /// Each macro call the expander refused, printed once the file is lowered.
@@ -228,15 +220,15 @@ fn cursor_index(zir: ZirView<'_>, range: Range) -> Option<usize> {
 fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc: Alloc<'static>)
     -> Result<Vec<ZirFile>, blaze_zir::ParseError>
 {
-    let mut files = LinearGuard::new(Vec::with_capacity(1), move |v: Vec<ZirFile>| v.drop_with_alloc_elems(alloc));
+    let mut files = Vec::with_capacity(1);
     let first = outline_auto_extensions(text, blaze_zir::Edition::CURRENT, Bodies::Parsed, alloc)?;
     files.push(first);
-    let mut depths = guarded(Vec::new(), alloc);
+    let mut depths = Vec::new();
     depths.push(0u32);
     let mut next = 0;
     while next < files.len() {
         let zir = files[next].view();
-        let mut added = LinearGuard::new(Vec::new(), move |v: Vec<ZirFile>| v.drop_with_alloc_elems(alloc));
+        let mut added = Vec::new();
         let mut past = 0;
         for (surface_index, item) in zir.outline().surface_items().enumerate() {
             if surface_index < past {
@@ -270,7 +262,7 @@ fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc
             let mut out = BodyOut::new_in(alloc);
             match expand.expand_body(call, &mut Host, &mut out, alloc) {
                 Expansion::Expanded => {
-                    let mut rendered = guarded(String::new(), alloc);
+                    let mut rendered = String::new();
                     for word in out.words.words.as_ref().iter() {
                         if word.space_before && !rendered.is_empty() {
                             rendered.push(' ');
@@ -302,7 +294,7 @@ fn sources(text: &str, expand: &mut dyn Expand, refused: &mut Vec<String>, alloc
         }
         next += 1;
     }
-    Ok(LinearGuard::dismiss(files))
+    Ok(files)
 }
 
 impl<'z> Keep<'z> {
@@ -318,7 +310,7 @@ impl<'z> Keep<'z> {
         alloc: Alloc<'static>,
     ) -> usize {
         self.recs.reserve(1);
-        let text = guarded(String::from(text), alloc);
+        let text = String::from(text);
         let unhandled = view.and_then(|v| v.unhandled().next()).map(|u| render(format_args!("{:?} ({:?})", blaze_zir::syntax_kind(u.syntax), u.why), alloc));
         let at = self.recs.len();
         self.recs.push(Rec {
@@ -331,7 +323,7 @@ impl<'z> Keep<'z> {
             what,
             lowered: None,
             need: view.is_none(),
-            text: LinearGuard::dismiss(text),
+            text: text,
             unhandled,
         });
         at
@@ -354,9 +346,7 @@ impl<'z> Keep<'z> {
             let sig = zir.lower_item_signature(index, &mut Host, alloc).ok();
             let live = sig.as_ref().is_some_and(|s| !s.view().cfg_out());
             let at = self.record(source, from_file, surface_index, item, What::Signature, text, sig.as_ref().map(ZirBody::view).as_ref(), alloc);
-            let mut consts = LinearGuard::new(Vec::new(), move |v: Vec<(Range, String)>| {
-                v.into_iter().rev().for_each(|(_, text)| text.drop_with(alloc));
-            });
+            let mut consts = Vec::new();
             if let Some(sig) = &sig {
                 queue_consts(&sig.view(), &mut consts, alloc);
             }
@@ -374,7 +364,7 @@ impl<'z> Keep<'z> {
                 self.recs[at].lowered = body;
             }
             while let Some((range, text)) = consts.pop() {
-                let text = guarded(text, alloc);
+                let text = text;
                 let body = lower_anon_const_expanding(&text, range, Edition::E2024, &mut Host, &mut NoModule, expand, alloc).ok();
                 self.record(source, from_file, surface_index, item, What::AnonConst(range), &text, body.as_ref().map(ZirBody::view).as_ref(), alloc);
                 if let Some(body) = body {
@@ -389,11 +379,11 @@ fn queue_consts(view: &ZirBodyView<'_>, consts: &mut Vec<(Range, String)>, alloc
     let expanded = view.expanded_text().expect("ZIR expansion text is UTF-8");
     for range in view.consts() {
         consts.reserve(1);
-        let mut text = guarded(String::from(view.item()), alloc);
+        let mut text = String::from(view.item());
         if range.in_expansion() {
             text.push_str(expanded);
         }
-        consts.push((range.raw(), LinearGuard::dismiss(text)));
+        consts.push((range.raw(), text));
     }
 }
 
@@ -419,7 +409,7 @@ fn skip(s: &Skip, alloc: Alloc<'static>) -> Why {
 }
 
 fn refusal_name(r: &blaze_consteval::Refusal<'_>, alloc: Alloc<'static>) -> String {
-    let s = guarded(render(format_args!("{r:?}"), alloc), alloc);
+    let s = render(format_args!("{r:?}"), alloc);
     let end = s.find([' ', '{', '(']).unwrap_or(s.len());
     if let blaze_consteval::Refusal::Missing { what, .. } | blaze_consteval::Refusal::Unsupported { what } | blaze_consteval::Refusal::Malformed { what } = r {
         return render(format_args!("{}: {what}", &s[..end]), alloc);
@@ -451,14 +441,14 @@ fn walk(
         Some(meta) if meta.dir => Some(below),
         Some(_) | None => tree.cloned(),
     };
-    let mut stack = guarded(Vec::new(), alloc);
+    let mut stack = Vec::new();
     stack.push(root);
     while let Some(folder) = stack.pop() {
         let listed = match &folder {
             Some(path) => match src.entries(cx, path)? {
                 Some(listed) => listed,
                 None => {
-                    let message = guarded(render(format_args!("census: {} is not there", path.as_str()), alloc), alloc);
+                    let message = render(format_args!("census: {} is not there", path.as_str()), alloc);
                     return Err(Error::new(message.as_str()));
                 }
             },
@@ -505,20 +495,18 @@ fn main(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, src: Dir<ReadOn
 fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: Env, alloc: Alloc<'static>)
     -> Result<(), Error>
 {
-    let mut trees = guarded(Vec::new(), alloc);
+    let mut trees = Vec::new();
     trees.extend(args.each().skip(1));
     if trees.is_empty() {
         return Err(Error::new("usage: census <crate or source dir>... (each beneath the folder it starts in)"));
     }
-    let mut files = LinearGuard::new(Vec::new(), move |v: Vec<(usize, String)>| {
-        v.into_iter().rev().for_each(|(_, file)| file.drop_with(alloc));
-    });
+    let mut files = Vec::new();
     for (at, &tree) in trees.iter().enumerate() {
         let path = if tree == "." { None } else { Some(Path::new(tree)?) };
         walk(cx, &src, path.as_ref(), at, &mut files, alloc)?;
     }
     files.sort_unstable_by(|a, b| a.1.cmp(&b.1));
-    let mut texts = LinearGuard::new(Vec::with_capacity(files.len()), move |v: Vec<String>| v.drop_with_alloc_elems(alloc));
+    let mut texts = Vec::with_capacity(files.len());
     let mut held = cx.bytes();
     for (_, file) in files.iter() {
         held.clear();
@@ -527,22 +515,17 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
     }
     let show = env.get(&VarName::new("CENSUS_SHOW")?)?;
     let started = clock.now();
-    let streams = guarded(streams(&texts, alloc), alloc);
-    let defs = guarded(definitions(&streams, alloc), alloc);
-    let rules = guarded(prepared(&defs, alloc), alloc);
+    let streams = streams(&texts, alloc);
+    let defs = definitions(&streams, alloc);
+    let rules = prepared(&defs, alloc);
     let mut sites: BTreeMap<&'static str, (u64, u64), Alloc<'static>> = BTreeMap::new_in(alloc);
     type Causes = BTreeMap<(&'static str, String), Row, Alloc<'static>>;
-    let mut causes = LinearGuard::new(Causes::new_in(alloc), move |rows: Causes| {
-        for ((_, cause), row) in rows {
-            cause.drop_with(alloc);
-            row.example.drop_with(alloc);
-        }
-    });
+    let mut causes = Causes::new_in(alloc);
     let mut eval_ns = 0u128;
     let mut evals = 0u64;
     for (fi, text) in texts.iter().enumerate() {
         let mut by_name = ByName::new(&rules, def_at(), NoHost, alloc);
-        let mut refused = LinearGuard::new(Vec::new(), move |v: Vec<String>| v.drop_with_alloc_elems(alloc));
+        let mut refused = Vec::new();
         let sources = match sources(text, &mut by_name, &mut refused, alloc) {
             Ok(sources) => sources,
             Err(why) => {
@@ -550,14 +533,11 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
                 continue;
             }
         };
-        let sources = LinearGuard::new(sources, move |v: Vec<ZirFile>| v.drop_with_alloc_elems(alloc));
-        let mut keep = LinearGuard::new(Keep {
+        let sources = sources;
+        let mut keep = Keep {
             recs: Vec::new(),
-            refused: LinearGuard::dismiss(refused),
-        }, move |keep: Keep<'_>| {
-            let _refused = LinearGuard::new(keep.refused, move |v: Vec<String>| v.drop_with_alloc_elems(alloc));
-            keep.recs.drop_with_alloc_elems(alloc);
-        });
+            refused: refused,
+        };
         for (source, file) in sources.iter().enumerate() {
             keep.collect(source, source == 0, file.view(), &mut by_name, alloc);
         }
@@ -566,7 +546,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
         }
         let recs = keep.recs.as_slice();
         let (tree_at, file) = &files[fi];
-        let shown = guarded(shown_path(trees[*tree_at], file, alloc), alloc);
+        let shown = shown_path(trees[*tree_at], file, alloc);
         let shown = shown.as_str();
         let place = |r: &Rec, snippet: &str| {
             if r.from_file {
@@ -621,9 +601,7 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
             }
         }
         // The sites, each with its key or its verdict already.
-        let mut todo = LinearGuard::new(Vec::new(), move |v: Vec<(&'static str, ItemKey, String)>| {
-            v.into_iter().rev().for_each(|(_, _, at)| at.drop_with(alloc));
-        });
+        let mut todo = Vec::new();
         let mut attached = HashSet::new_in(alloc);
         for r in recs {
             if r.what == What::Body && matches!(r.detail, ItemDetail::Fn { .. }) && r.unhandled.is_none() {
@@ -637,28 +615,19 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
             match v {
                 Ok(()) => sites.entry(kind).or_default().0 += 1,
                 Err((stage, cause, owner)) => {
-                    let key = LinearGuard::new((stage, cause), move |(_, cause): (&'static str, String)| cause.drop_with(alloc));
+                    let key = (stage, cause);
                     sites.entry(kind).or_default().1 += 1;
                     if show.is_some_and(|s| key.1.contains(s)) {
                         out.line(cx, format_args!("show: {kind} {at}"))?;
                     }
-                    if let Some(row) = causes.get_mut(&*key) {
+                    if let Some(row) = causes.get_mut(&key) {
                         row.count += 1;
                         row.owner = owner;
                     } else {
                         let row = Row { count: 1, owner, example: String::from(at) };
-                        match causes.try_insert(LinearGuard::dismiss(key), row) {
-                            Ok(None) => {}
-                            Ok(Some(old)) => {
-                                old.example.drop_with(alloc);
-                                panic!("duplicate census cause after lookup");
-                            }
-                            Err(refused) => {
-                                let ((_, cause), row) = refused.value;
-                                cause.drop_with(alloc);
-                                row.example.drop_with(alloc);
-                                panic!("cannot record census cause: {:?}", refused.why);
-                            }
+                        if let Some(old) = causes.insert(key, row) {
+                            drop(old.example);
+                            panic!("duplicate census cause after lookup");
                         }
                     }
                 }
@@ -683,11 +652,11 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
             // A doc comment is `#[doc = "..."]`, an attribute, not an anonymous constant: one
             // recorded as one is the lowering's, and no constant site.
             let doc = matches!(r.what, What::AnonConst(_)) && (snippet.starts_with("///") || snippet.starts_with("//!") || snippet.starts_with("/**"));
-            let mut one_line = guarded(String::new(), alloc);
+            let mut one_line = String::new();
             for ch in snippet.chars().take(80) {
                 one_line.push(if ch == '\n' { ' ' } else { ch });
             }
-            let at = guarded(place(r, one_line.as_str()), alloc);
+            let at = place(r, one_line.as_str());
             if doc {
                 verdict(kind, Err(("lower", said("a doc comment recorded as an anonymous constant"), "expansion lane")), at.as_str(), &mut sites)?;
                 continue;
@@ -743,12 +712,12 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
             }
             attached.insert(key);
             todo.reserve(1);
-            todo.push((kind, key, LinearGuard::dismiss(at)));
+            todo.push((kind, key, at));
         }
         let failed: HashMap<ItemKey, Skip, Alloc<'static>> = HashMap::from_iter_in(w.try_build(), alloc);
         todo.reverse();
         while let Some((kind, key, at)) = todo.pop() {
-            let at = guarded(at, alloc);
+            let at = at;
             if let Some(s) = failed.get(&key) {
                 verdict(kind, Err(skip(s, alloc)), at.as_str(), &mut sites)?;
                 continue;
@@ -762,14 +731,10 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
                 }
                 ref r => ("eval", refusal_name(r, alloc), "consteval"),
             });
-            let got = LinearGuard::new(got, move |result: Verdict| {
-                if let Err((_, cause, _)) = result {
-                    cause.drop_with(alloc);
-                }
-            });
+            let got = got;
             eval_ns += since(&clock, t).as_nanos();
             evals += 1;
-            verdict(kind, LinearGuard::dismiss(got), at.as_str(), &mut sites)?;
+            verdict(kind, got, at.as_str(), &mut sites)?;
         }
     }
     let took = since(&clock, started);
@@ -782,13 +747,13 @@ fn census(cx: &Cx, out: Out, args: Args, clock: Clock, src: Dir<ReadOnly>, env: 
         bad += b;
     }
     out.line(cx, format_args!("{:<48} {ok:>9} {bad:>9}", "all"))?;
-    let mut rows = guarded(Vec::new(), alloc);
+    let mut rows = Vec::new();
     rows.extend(causes.iter());
     // Each key once: the order is total.
     rows.sort_unstable_by(|a, b| b.1.count.cmp(&a.1.count).then(a.0.cmp(b.0)));
     out.line(cx, "refusals by stage and cause (owner; one location):")?;
     for &((stage, cause), row) in rows.iter() {
-        let mut short = guarded(String::new(), alloc);
+        let mut short = String::new();
         for ch in cause.chars().take(70) {
             short.push(ch);
         }

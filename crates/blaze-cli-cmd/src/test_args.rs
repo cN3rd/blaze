@@ -165,9 +165,9 @@ pub enum OutputMode {
 }
 
 /// `blaze test`'s arguments, parsed. Borrows the words (`'w`); the skip list is in `'a`.
-pub struct TestArgs<'w, 'a> {
+pub struct TestArgs<'w> {
     pub filter: Filter<'w>,
-    pub skip: Scratch<'a, &'w str>,
+    pub skip: Scratch<&'w str>,
     pub ignored: Ignored,
     pub benches: bool,
     pub selection_mode: Option<TestSelectionMode>,
@@ -195,7 +195,7 @@ pub struct TestArgs<'w, 'a> {
     pub passed: &'w [&'w str],
 }
 
-impl TestArgs<'_, '_> {
+impl TestArgs<'_> {
     pub fn run_all(&self) -> bool {
         self.selection_mode == Some(TestSelectionMode::ForceAll)
     }
@@ -338,7 +338,7 @@ fn once<'w, T>(slot: &mut Option<T>, value: T, flag: &'static str) -> Result<(),
 
 /// Parses `words` (the words after `--`). See the module's table. The skip list is built in
 /// `alloc`; everything else borrows `words`.
-pub fn parse<'w, 'a>(words: &'w [&'w str], alloc: Alloc<'a>) -> Result<TestArgs<'w, 'a>, TestWordError<'w>> {
+pub fn parse<'w, 'a>(words: &'w [&'w str], alloc: Alloc<'a>) -> Result<TestArgs<'w>, TestWordError<'w>> {
     let mut filter: Option<&'w str> = None;
     let mut exact = false;
     let mut skip = { Scratch::new(alloc) };
@@ -447,7 +447,7 @@ pub fn parse<'w, 'a>(words: &'w [&'w str], alloc: Alloc<'a>) -> Result<TestArgs<
 /// at the command edge, never ambiently). Refuses invalid env values and conflicting flags by name
 /// (Rule 3).
 pub fn apply_env<'w>(
-    args: &mut TestArgs<'_, '_>,
+    args: &mut TestArgs<'_>,
     processes_env: Option<&'w str>,
     timeout_env: Option<&'w str>,
     cli_fail_fast: Option<FailFast>,
@@ -651,7 +651,7 @@ mod tests {
         // A refusal's words name the flag.
         let refused = bstd::test::expect_err(parse(&["--shuffle"], alloc));
         let text = blaze_tool_rt::guarded::format_scratch(alloc, format_args!("{refused}"));
-        let text = text.0.as_str();
+        let text = text.as_str();
         assert!(text.starts_with("`blaze test` does not take `--shuffle`"), "{text}");
     }
 

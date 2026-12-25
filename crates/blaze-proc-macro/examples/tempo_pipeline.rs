@@ -451,7 +451,7 @@ struct Noted<'n, E> {
 
 impl<E: Expand> Expand for Noted<'_, E> {
     fn expand_body<'out>(
-        &mut self, call: BodyCall<'_>, cfg: &mut dyn Cfg, out: &mut BodyOut<'out>,
+        &mut self, call: BodyCall<'_>, cfg: &mut dyn Cfg, out: &mut BodyOut,
         alloc: Alloc<'out>,
     ) -> Expansion {
         let e = self.inner.expand_body(call, cfg, out, alloc);
@@ -848,7 +848,7 @@ fn run_pipeline(cx: &bstd::cx::Cx, io: bstd::io::Io, heap: &'static blaze_own::H
                         let mut stats = match parsed {
                             Ok(file) => {
                                 let stats = census(file.view(), &mut by_name, &mut bodies, heap.alloc());
-                                file.drop_with(heap.alloc());
+                                drop(file);
                                 stats.unwrap_or_else(|error| {
                                     println!("  {}: ZIR census failed: {error}", path.display());
                                     bodies = Bodies::default();

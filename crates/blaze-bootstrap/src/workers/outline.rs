@@ -29,13 +29,13 @@ impl Par for BootstrapPar<'_> {
         edition: Edition,
         defaults: Extensions,
         alloc: Alloc<'a>,
-        out: &mut GuardedVec<'a, Outline<'a>>,
+        out: &mut GuardedVec<'a, Outline>,
     ) -> Result<(), NamesError<'a>> {
         if files.len() < 2 || self.jobs <= 1 {
             return Serial.outline_files(krate, files, edition, defaults, alloc, out);
         }
         let heap = self.heap.shared();
-        let mut slots: Buffer<'_, Option<SharedOutline<'_>>> =
+        let mut slots: Buffer<'_, Option<SharedOutline>> =
             Buffer::with_capacity_in(files.len(), self.heap.alloc());
         for _ in files {
             slots.push(None);

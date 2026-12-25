@@ -154,7 +154,6 @@ impl fmt::Debug for Streams {
 
 /// A stream to an origin, finished with [`Stream::finish`]. Linear (see the module's doc); a
 /// panic that drops one sends nothing more and tells no one.
-#[blaze::linear]
 #[must_use = "a stream is finished with finish(cx)"]
 pub struct Stream {
     provider: Provider,
@@ -244,7 +243,7 @@ impl Stream {
 
     /// The stream finished: the peer is told no more will be sent. What it sent and this never
     /// received is dropped. The one way a `Stream` ends.
-    #[blaze::consumes]
+    
     pub fn finish(self, cx: &Cx) -> Result<(), StreamsError> {
         let Stream { provider, origin, inbox: _, inbox_most: _, unfinished } = self;
         unfinished.finished();

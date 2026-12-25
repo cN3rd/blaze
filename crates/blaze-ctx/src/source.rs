@@ -238,7 +238,7 @@ pub(crate) fn index_source<'a>(
             terms.push_str(word);
             terms.push(' ');
         }
-        words.drop_with(alloc);
+        drop(words);
     }
 }
 

@@ -504,13 +504,6 @@ struct PackTable<'i> {
     sorted_offsets: Option<cap::Vec<(u64, u32)>>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for PackTable<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.sorted_offsets.drop_with(alloc);
-    }
-}
-
 impl PackTable<'_> {
     fn locate(&mut self, offset: u64, storage: Alloc<'_>) -> Result<(u64, Oid), (u64, StoreWhy)> {
         if self.sorted_offsets.is_none() {
@@ -528,7 +521,7 @@ impl PackTable<'_> {
                     return Err((pair[1].0, StoreWhy::IdxOffset { entry: pair[1].1 }));
                 }
             }
-            replace_linear(&mut self.sorted_offsets, Some(LinearGuard::dismiss(offsets))).drop_with(storage);
+            drop(core::mem::replace(&mut self.sorted_offsets, Some(offsets)));
         }
         let offsets = self.sorted_offsets.as_ref().ok_or((offset, StoreWhy::IdxShort))?.as_slice();
         let Ok(pos) = offsets.binary_search_by_key(&offset, |row| row.0) else {
@@ -565,8 +558,8 @@ impl<A: Allocator + core::alloc::AllocatorClone> Drop for ObjectDb<'_, A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
         let handle = storage.handle();
-        replace_linear(&mut self.locations, cap::Vec::new()).drop_with(handle);
-        replace_linear(&mut self.packs, cap::Vec::new()).drop_with_each(handle);
+        drop(core::mem::replace(&mut self.locations, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.packs, cap::Vec::new()));
     }
 }
 
@@ -614,8 +607,8 @@ impl<'i, A: Allocator + Copy + core::alloc::AllocatorClone> ObjectDb<'i, A> {
             locations.as_mut_slice().sort_unstable_by_key(|&(pack, row)| (tables[pack].idx.id(row), pack));
         }
         Ok(ObjectDb {
-            packs: LinearGuard::dismiss(parsed),
-            locations: LinearGuard::dismiss(locations),
+            packs: parsed,
+            locations: locations,
             limits,
             resolved_objects: 0,
             resolved_bytes: 0,
@@ -637,7 +630,7 @@ impl<'i, A: Allocator + Copy + core::alloc::AllocatorClone> ObjectDb<'i, A> {
         if total > self.limits.most_total {
             return Err((0, StoreWhy::Entry(PackWhy::TotalOver { most: self.limits.most_total })));
         }
-        self.charged_oids.try_insert(oid).map_err(|r| (0, StoreWhy::Entry(PackWhy::Alloc(r.why))))?;
+        self.charged_oids.insert(oid);
         self.resolved_objects = count;
         self.resolved_bytes = total;
         Ok(())
@@ -709,7 +702,7 @@ impl<'i, A: Allocator + Copy + core::alloc::AllocatorClone> ObjectDb<'i, A> {
         let mut seen = BTreeSet::new_in(self.alloc);
 
         let kind = loop {
-            let fresh = seen.try_insert((cur_pack, cur_at)).map_err(|r| (cur_at, StoreWhy::Entry(PackWhy::Alloc(r.why))))?;
+            let fresh = seen.insert((cur_pack, cur_at));
             if !fresh {
                 return Err((cur_at, StoreWhy::Entry(PackWhy::DepthOver { most: self.limits.most_depth })));
             }
@@ -862,12 +855,12 @@ mod tests {
         let mut table = PackTable { idx, pack_end: 48, sorted_offsets: None };
         assert_eq!(table.locate(12, alloc), Ok((32, Oid([7; 20]))));
         assert!(table.locate(13, alloc).is_err());
-        table.drop_with(alloc);
+        drop(table);
         bytes[V1_IDS..V1_IDS + 4].copy_from_slice(&12u32.to_be_bytes());
         let idx = Idx::parse(&bytes, 2).expect("v1");
         let mut duplicate = PackTable { idx, pack_end: 48, sorted_offsets: None };
         assert!(duplicate.locate(12, alloc).is_err());
-        duplicate.drop_with(alloc);
+        drop(duplicate);
         assert!(idx.entry_end(12, 48).is_err());
     }
 

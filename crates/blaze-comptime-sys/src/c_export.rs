@@ -756,16 +756,16 @@ fn reply_body(bytes: &[u8]) -> Result<Option<&[u8]>, TransportError> {
 }
 
 struct Pending {
-    bytes: LinearGuard<Vec<u8>, fn(Vec<u8>)>,
+    bytes: Vec<u8>,
 }
 
 fn release_bytes(bytes: Vec<u8>) {
-    bytes.drop_with(layer_alloc());
+    drop(bytes);
 }
 
 impl Pending {
     fn new() -> Self {
-        Self { bytes: LinearGuard::new(Vec::new(), release_bytes) }
+        Self { bytes: Vec::new() }
     }
 
     fn append(&mut self, bytes: &[u8]) {
@@ -784,7 +784,7 @@ impl Pending {
 pub(crate) struct Pipe {
     fd: c_int,
     pending: Pending,
-    chunk: LinearGuard<Vec<u8>, fn(Vec<u8>)>,
+    chunk: Vec<u8>,
 }
 
 impl Transport for Pipe {
@@ -982,7 +982,7 @@ pub unsafe extern "C" fn __blaze_comptime_early_init() {
     let pipe = Pipe {
         fd: HOST_FD,
         pending: Pending::new(),
-        chunk: LinearGuard::new(chunk, release_bytes),
+        chunk: chunk,
     };
     let limits = Limits { page: raw_os::page_size(), .. };
     match child::install_layer(HOST_OS, limits, alloc, TransportSlot::Pipe(pipe), raw_os::host_real()) {
@@ -1598,9 +1598,9 @@ mod tests {
             let mut pipe = Pipe {
                 fd: local.as_raw_fd(),
                 pending: Pending::new(),
-                chunk: LinearGuard::new(chunk, release_bytes),
+                chunk: chunk,
             };
-            let mut out = LinearGuard::new(Vec::new(), release_bytes);
+            let mut out = Vec::new();
             pipe.send(&reply[..6]).unwrap();
             let mut request = [0; 6];
             std::io::Read::read_exact(&mut host, &mut request).unwrap();
@@ -1624,7 +1624,7 @@ mod tests {
     fn pipe_accepts_fragments_but_never_queues_a_second_reply() {
         let bytes = [0, 0, 0, 2, 7, 8, 0, 0, 0, 1, 9];
         let mut pending = Pending::new();
-        let mut out = LinearGuard::new(Vec::new(), release_bytes);
+        let mut out = Vec::new();
         { let alloc = layer_alloc();
             for byte in &bytes[..5] {
                 pending.append(core::slice::from_ref(byte));

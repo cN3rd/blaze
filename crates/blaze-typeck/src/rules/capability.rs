@@ -59,7 +59,6 @@ pub(crate) enum CapabilityFindingKind {
 /// One violation reported by the strict capability firewall (both concrete `#[blaze::capability]`
 /// ADTs and uninstantiated generic type parameters bounded by `Allocator` / `Capability`).
 #[derive(Debug, PartialEq, Eq)]
-#[blaze::linear]
 pub(crate) struct StrictCapabilityFinding {
     /// The `#![blaze::sans_io]` or `#[blaze::handle]` ADT whose definition violates the firewall.
     pub adt: ItemKey,
@@ -88,7 +87,6 @@ const fn param_in_mask(mask: u64, ix: u32) -> bool {
 /// One violation of `blaze::capability_in_sans_io`: a `#[blaze::capability]` type stored
 /// (directly or transitively, owned or borrowed) as a field of a `#![blaze::sans_io]` ADT.
 #[derive(Debug, PartialEq, Eq)]
-#[blaze::linear]
 pub struct CapabilityFinding {
     /// The `#![blaze::sans_io]` ADT whose definition violates the capability firewall.
     pub adt: ItemKey,
@@ -104,24 +102,6 @@ pub struct CapabilityFinding {
     pub via_adt: Option<ItemKey>,
     /// `true` if `capability` was reached behind a reference (`&T`/`&mut T`) or raw pointer.
     pub borrowed: bool,
-}
-
-impl DropWith<Alloc<'_>> for StrictCapabilityFinding {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.path.drop_with(alloc);
-    }
-}
-
-impl DropWith<Alloc<'_>> for CapabilityFinding {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.path.drop_with(alloc);
-    }
-}
-
-impl DropWith<Alloc<'_>> for CoarseKeyFinding {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.path.drop_with(alloc);
-    }
 }
 
 /// Checks whether `adt` (if defined in `#![blaze::sans_io]` and not itself a
@@ -142,7 +122,7 @@ pub fn check_adt_capabilities<'a, W: World>(
     if let Some(q) = reads.first_hole() {
         return Err(Stop::Need(q));
     }
-    Ok(LinearGuard::dismiss(findings))
+    Ok(findings)
 }
 
 /// Shared sans-IO core driven by both standalone [`check_adt_capabilities`] and body typeck
@@ -167,7 +147,7 @@ pub(crate) fn check_adt_capabilities_in<'a, W: World>(
                     capability,
                     field: finding.field,
                     variant: finding.variant,
-                    path: blaze_own::replace_linear(&mut finding.path, Vec::new()),
+                    path: core::mem::replace(&mut finding.path, Vec::new()),
                     via_adt: finding.via_adt,
                     borrowed: finding.borrowed,
                 })?;
@@ -175,7 +155,7 @@ pub(crate) fn check_adt_capabilities_in<'a, W: World>(
             CapabilityFindingKind::GenericCapabilityParam(_) => {}
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Standalone checks cannot return a resumable need. Reject both an immediate
@@ -205,7 +185,6 @@ pub(crate) fn check_adt_capabilities_strict<'a, W: World>(
     let mut reads = Reads::new_in(world, alloc);
     let result = check_adt_capabilities_strict_in(&mut reads, adt, capability_param_mask, alloc);
     complete_capability_check(result.map(|rows| crate::guard_nested_vec(rows, alloc)), &reads)
-        .map(LinearGuard::dismiss)
 }
 
 /// Computes the bitmask of `adt`'s generic type parameters (`0..64`) bounded in `world`'s
@@ -339,7 +318,6 @@ pub(crate) fn check_adt_generic_capability_params<'a, W: World>(
         alloc,
     );
     complete_capability_check(result.map(|rows| crate::guard_nested_vec(rows, alloc)), &reads)
-        .map(LinearGuard::dismiss)
 }
 
 /// Sans-IO core for [`check_adt_generic_capability_params`]: performs the O(1) attribute fast
@@ -416,7 +394,6 @@ pub(crate) fn check_adt_capabilities_classified<'a, W: World>(
         alloc,
     );
     complete_capability_check(result.map(|rows| crate::guard_nested_vec(rows, alloc)), &reads)
-        .map(LinearGuard::dismiss)
 }
 
 /// Shared sans-IO core for [`check_adt_capabilities_classified`] over a sealed [`Reads`] recorder.
@@ -462,7 +439,6 @@ pub(crate) fn check_actor_spawn_closure<'a, W: World>(
         alloc,
     );
     complete_capability_check(result.map(|rows| crate::guard_nested_vec(rows, alloc)), &reads)
-        .map(LinearGuard::dismiss)
 }
 
 /// Shared sans-IO core for [`check_actor_spawn_closure`] over a sealed [`Reads`] recorder.
@@ -488,7 +464,7 @@ pub(crate) fn check_actor_spawn_closure_in<'a, W: World>(
                 via_adt: None,
                 borrowed: false,
             })?;
-            return Ok(LinearGuard::dismiss(out));
+            return Ok(out);
         }
     }
     walk_adt_fields_capabilities_in(
@@ -520,7 +496,6 @@ pub(crate) fn check_fork_safe_closure<'a, W: World>(
     let mut reads = Reads::new_in(world, alloc);
     let result = check_fork_safe_closure_in(&mut reads, closure_adt, capability_param_mask, alloc);
     complete_capability_check(result.map(|rows| crate::guard_nested_vec(rows, alloc)), &reads)
-        .map(LinearGuard::dismiss)
 }
 
 /// Shared sans-IO core for [`check_fork_safe_closure`] over a sealed [`Reads`] recorder.
@@ -542,7 +517,7 @@ pub(crate) fn check_fork_safe_closure_in<'a, W: World>(
             via_adt: None,
             borrowed: false,
         })?;
-        return Ok(LinearGuard::dismiss(out));
+        return Ok(out);
     }
     walk_adt_fields_capabilities_in(
         reads,
@@ -580,7 +555,7 @@ fn walk_adt_fields_capabilities_in<'a, W: World>(
 ) -> Result<Vec<StrictCapabilityFinding>, Stop> {
     let mut out = crate::guard_nested_vec(Vec::<StrictCapabilityFinding>::new(), alloc);
     let Some(def) = reads.adt(adt)? else {
-        return Ok(LinearGuard::dismiss(out));
+        return Ok(out);
     };
     let is_enum = def.kind == AdtKind::Enum;
     let phantom_data = reads.lang_item(crate::ids::LangItem::PhantomData)?;
@@ -622,21 +597,20 @@ fn walk_adt_fields_capabilities_in<'a, W: World>(
                     kind,
                     field: field.name,
                     variant: variant_name,
-                    path: LinearGuard::dismiss(saved_path),
+                    path: saved_path,
                     via_adt: hit.via_adt,
                     borrowed: hit.borrowed,
                 })?;
             }
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// One violation of `blaze::coarse_key_in_item_query`: a `#[blaze::coarse_key]` ADT reached
 /// (directly or transitively, owned or borrowed) by a parameter type of a `#[blaze::item_query]`
 /// function.
 #[derive(Debug, PartialEq, Eq)]
-#[blaze::linear]
 pub struct CoarseKeyFinding {
     /// The `#[blaze::item_query]` function whose parameter reaches a coarse key.
     pub func: ItemKey,
@@ -671,7 +645,7 @@ pub fn check_item_query_params<'a, W: World>(
     if let Some(q) = reads.first_hole() {
         return Err(Stop::Need(q));
     }
-    Ok(LinearGuard::dismiss(findings))
+    Ok(findings)
 }
 
 /// Shared sans-IO core for [`check_item_query_params`] and [`Machine::coarse_key_in_item_query`].
@@ -682,10 +656,10 @@ pub(crate) fn check_item_query_params_in<'a, W: World>(
 ) -> Result<Vec<CoarseKeyFinding>, Stop> {
     let mut out = crate::guard_nested_vec(Vec::<CoarseKeyFinding>::new(), alloc);
     if !reads.attrs(func)?.is_item_query() {
-        return Ok(LinearGuard::dismiss(out));
+        return Ok(out);
     }
     let Some(sig) = reads.fn_sig(func)? else {
-        return Ok(LinearGuard::dismiss(out));
+        return Ok(out);
     };
     let mut visited = blaze_hash::HashSet::new_in(alloc);
     let mut path_buf = crate::scratch_vec::<Name>(alloc);
@@ -713,12 +687,12 @@ pub(crate) fn check_item_query_params_in<'a, W: World>(
                 param_index,
                 coarse_adt,
                 via_adt,
-                path: LinearGuard::dismiss(saved_path),
+                path: saved_path,
                 borrowed,
             })?;
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Which [`TypeAttrs`] bit (or root generic parameter mask) [`walk_pty`] searches for.
@@ -1033,14 +1007,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let findings = crate::guard_nested_vec(check_adt_capabilities_in(&mut self.reads, adt, alloc)?, alloc);
             let at = self.range_of(At::Expr(e));
             for f in findings.iter() {
-                self.typed_findings.try_push(TypedFinding::CapabilityInSansIo {
+                self.typed_findings.push(TypedFinding::CapabilityInSansIo {
                     adt: f.adt,
                     capability: f.capability,
                     field: f.field,
                     via_adt: f.via_adt,
                     borrowed: f.borrowed,
                     at,
-                }).map_err(|r| table_alloc(r.why))?;
+                });
             }
         }
         Ok(())
@@ -1062,7 +1036,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         for &e in self.expr_buckets.of(ExprArchetype::Do) {
             let at = self.range_of(At::Expr(e));
-            self.typed_findings.try_push(TypedFinding::SuspendInSansIo { owner, at }).map_err(|r| table_alloc(r.why))?;
+            self.typed_findings.push(TypedFinding::SuspendInSansIo { owner, at });
         }
         Ok(())
     }
@@ -1093,7 +1067,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 None => (Name::of("_"), self.range_of(At::Expr(self.body.root))),
             };
-            self.typed_findings.try_push(TypedFinding::CoarseKeyInItemQuery {
+            self.typed_findings.push(TypedFinding::CoarseKeyInItemQuery {
                 func: f.func,
                 param,
                 param_index: f.param_index,
@@ -1101,7 +1075,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 via_adt: f.via_adt,
                 borrowed: f.borrowed,
                 at,
-            }).map_err(|r| table_alloc(r.why))?;
+            });
         }
         Ok(())
     }

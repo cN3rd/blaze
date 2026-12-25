@@ -94,7 +94,7 @@ fn offset_count(rows: usize) -> Result<usize, EncError> {
 }
 
 /// Each string's end, from a 0 before the first, and the total bytes for sizing.
-fn ends<'a>(strs: &[&[u8]], alloc: Alloc<'a>) -> Result<(LinearGuard<Vec<u64>, impl FnOnce(Vec<u64>)>, usize), EncError>
+fn ends(strs: &[&[u8]], alloc: Alloc<'_>) -> Result<(Vec<u64>, usize), EncError>
 {
     let mut ends = super::scratch(offset_count(strs.len())?, alloc)?;
     let mut at = 0u64;
@@ -156,7 +156,7 @@ fn fsst_estimate(strs: &[&[u8]], alloc: Alloc<'_>) -> Result<(Table, usize), Enc
 
 fn write_plain(
     strs: &[&[u8]],
-    #[blaze::consumes] out: &mut Vec<u8>,
+     out: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<(), EncError> {
     let (ends, _) = ends(strs, alloc)?;
@@ -175,7 +175,7 @@ fn write_plain(
 fn write_fsst(
     strs: &[&[u8]],
     table: &Table,
-    #[blaze::consumes] out: &mut Vec<u8>,
+     out: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<(), EncError> {
     let mut ends = super::scratch(offset_count(strs.len())?, alloc)?;
@@ -201,7 +201,7 @@ fn write_fsst(
 pub fn encode_strs(
     strs: &[&[u8]],
     policy: StrPolicy,
-    #[blaze::consumes] out: &mut Vec<u8>,
+     out: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<StrChoice, EncError>
 {
@@ -459,7 +459,7 @@ mod tests {
         assert!(table.is_empty());
         assert!(estimate >= 2 * bytes.len());
         let mut out = buffer();
-        let choice = { let alloc = global(); super::encode_strs(&rows, super::StrPolicy::RECORD, &mut *out, alloc) }.unwrap();
+        let choice = { let alloc = global(); super::encode_strs(&rows, super::StrPolicy::RECORD, &mut out, alloc) }.unwrap();
         assert_eq!(choice.scheme, super::StrScheme::Plain);
     }
 
@@ -479,8 +479,8 @@ mod tests {
         let mut data = buffer();
         let mut rows = buffer();
         { let alloc = global();
-            write_fsst(&[], &fsst::Table::empty(), &mut *data, alloc).expect("empty strings");
-            encode_ints(&[0], IntPolicy::CONSTANT, &mut *rows, alloc).expect("one code");
+            write_fsst(&[], &fsst::Table::empty(), &mut data, alloc).expect("empty strings");
+            encode_ints(&[0], IntPolicy::CONSTANT, &mut rows, alloc).expect("one code");
         };
         let (strings, _) = Flat::open(&data, 0).expect("empty strings");
         let codes = IntView::open(&rows).expect("one code");

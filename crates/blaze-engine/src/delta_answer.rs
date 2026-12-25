@@ -304,7 +304,6 @@ pub struct DeltaOwedCellEdit {
 
 /// One added or updated row carried in a `BED8` delta record.
 #[derive(PartialEq, Eq, Debug)]
-#[blaze::linear]
 pub struct DeltaRow {
     pub name: Name,
     pub key: Key,
@@ -385,8 +384,8 @@ impl DeltaRow {
             source,
             flags,
             findings,
-            defines: LinearGuard::dismiss(defines),
-            reads: LinearGuard::dismiss(reads),
+            defines: defines,
+            reads: reads,
             by_cell,
         })
     }
@@ -406,8 +405,8 @@ impl DeltaRow {
             source: self.source,
             flags: self.flags,
             findings: self.findings,
-            defines: LinearGuard::dismiss(defines),
-            reads: LinearGuard::dismiss(reads),
+            defines: defines,
+            reads: reads,
             by_cell,
         })
     }
@@ -452,15 +451,6 @@ impl DeltaRow {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for DeltaRow {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { defines, reads, by_cell, .. } = self;
-        defines.drop_with(alloc);
-        reads.drop_with(alloc);
-        by_cell.drop_with(alloc);
-    }
-}
-
 fn validate_read_index(reads: &[(CellId, ContentId)], order: &[u32]) -> Result<(), DeltaCodecError> {
     let invalid = DeltaCodecError::UnsortedOrDuplicate { what: "row reads" };
     if order.len() != reads.len() {
@@ -485,17 +475,15 @@ fn build_read_index(reads: &[(CellId, ContentId)], alloc: Alloc<'_>) -> Result<C
     }
     order.as_mut_slice().sort_unstable_by_key(|&i| read_at(reads, i).map(|r| r.0));
     validate_read_index(reads, order.as_slice())?;
-    Ok(LinearGuard::dismiss(order))
+    Ok(order)
 }
 
 /// Decoded, integrity-verified `BED8` incremental delta record.
 #[derive(PartialEq, Eq, Debug)]
-#[blaze::linear]
 pub struct DeltaRecord(DeltaRecordFields);
 
 /// Read-only columns of a verified [`DeltaRecord`].
 #[derive(PartialEq, Eq, Debug)]
-#[blaze::linear]
 #[non_exhaustive]
 pub struct DeltaRecordFields {
     pub delta_depth: u8,
@@ -604,7 +592,7 @@ impl DeltaRecord {
 
         let checksum = ContentId::of(DELTA_CHECKSUM_DOMAIN, out.as_slice()).0;
         out.extend_from_slice(&checksum);
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     /// Decodes and verifies a canonical `BED8` byte slice (checks magic, version, depth,
@@ -660,10 +648,7 @@ impl DeltaRecord {
         }
 
         let capacity = section_capacity::<DeltaRow>(body.len(), cursor, updated_count, DELTA_ROW_MIN_BYTES)?;
-        let mut updated_rows = LinearGuard::new(
-            { <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }.map_err(blaze_own::AllocFailure::from)?,
-            |v: CapVec<DeltaRow>| v.drop_with_each(alloc),
-        );
+        let mut updated_rows = { <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }.map_err(blaze_own::AllocFailure::from)?;
         for _ in 0..updated_count {
             updated_rows.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             let row = take_delta_row(body, &mut cursor, alloc)?;
@@ -729,29 +714,17 @@ impl DeltaRecord {
             serial,
             base_answer_digest,
             parent_digest,
-            retired_row_ids: LinearGuard::dismiss(retired_row_ids),
-            updated_rows: LinearGuard::dismiss(updated_rows),
-            cell_updates: LinearGuard::dismiss(cell_updates),
-            reader_edits: LinearGuard::dismiss(reader_edits),
-            owed_cell_edits: LinearGuard::dismiss(owed_cell_edits),
+            retired_row_ids: retired_row_ids,
+            updated_rows: updated_rows,
+            cell_updates: cell_updates,
+            reader_edits: reader_edits,
+            owed_cell_edits: owed_cell_edits,
             record_digest,
         }))
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for DeltaRecord {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let DeltaRecordFields { retired_row_ids, updated_rows, cell_updates, reader_edits, owed_cell_edits, .. } = self.0;
-        retired_row_ids.drop_with(alloc);
-        updated_rows.drop_with_each(alloc);
-        cell_updates.drop_with(alloc);
-        reader_edits.drop_with(alloc);
-        owed_cell_edits.drop_with(alloc);
-    }
-}
-
 /// Unencoded per-request dirty edit handed to [`DeltaJournal::commit_delta`].
-#[blaze::linear]
 pub struct DeltaEdit {
     pub serial: Serial,
     pub retired_row_ids: CapVec<Name>,
@@ -813,20 +786,8 @@ impl DeltaEdit {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for DeltaEdit {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { retired_row_ids, updated_rows, cell_updates, reader_edits, owed_cell_edits, .. } = self;
-        retired_row_ids.drop_with(alloc);
-        updated_rows.drop_with_each(alloc);
-        cell_updates.drop_with(alloc);
-        reader_edits.drop_with(alloc);
-        owed_cell_edits.drop_with(alloc);
-    }
-}
-
 /// Net folded changes produced when a `BED8` delta chain hits [`MAX_DELTA_DEPTH`] or the dirty
 /// threshold and must roll up into a fresh `BEP9` base answer.
-#[blaze::linear]
 pub struct FoldedDelta {
     parent_digest: [u8; 32],
     pub serial: Serial,
@@ -837,19 +798,7 @@ pub struct FoldedDelta {
     pub owed_cell_edits: CapVec<DeltaOwedCellEdit>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for FoldedDelta {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { retired_row_ids, updated_rows, cell_updates, reader_edits, owed_cell_edits, .. } = self;
-        retired_row_ids.drop_with(alloc);
-        updated_rows.drop_with_each(alloc);
-        cell_updates.drop_with(alloc);
-        reader_edits.drop_with(alloc);
-        owed_cell_edits.drop_with(alloc);
-    }
-}
-
 /// Result of [`DeltaJournal::commit_delta`].
-#[blaze::linear]
 pub enum DeltaCommitOutcome {
     /// Committed as an `O(N_dirty)` `BED8` delta record on top of the existing `BEP9` base.
     Delta {
@@ -875,18 +824,8 @@ impl DeltaCommitOutcome {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for DeltaCommitOutcome {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            DeltaCommitOutcome::Delta { encoded, .. } => encoded.drop_with(alloc),
-            DeltaCommitOutcome::RequiresFullRollup { folded, .. } => folded.drop_with(alloc),
-        }
-    }
-}
-
 /// Stateful sans-IO journal tracking the current `BEP9` base answer and up to [`MAX_DELTA_DEPTH`]
 /// chained `BED8` delta overlays.
-#[blaze::linear]
 pub struct DeltaJournal {
     base_answer_digest: [u8; 32],
     base_rows: usize,
@@ -944,7 +883,7 @@ impl DeltaJournal {
     /// Appends an already-decoded `BED8` delta record loaded from persistent storage, verifying
     /// base digest, parent linkage, and monotonic depth.
     pub fn push_verified_delta(&mut self, record: DeltaRecord, alloc: Alloc<'_>) -> Result<(), DeltaCodecError> {
-        let guard = LinearGuard::new(record, |r: DeltaRecord| r.drop_with(alloc));
+        let guard = record;
         let expected_depth = self.delta_depth().checked_add(1).ok_or(DeltaCodecError::ChainTooDeep {
             max_depth: MAX_DELTA_DEPTH,
         })?;
@@ -974,13 +913,13 @@ impl DeltaJournal {
         self.validate_next_serial(fields.serial)?;
         validate_cell_history(self.deltas(), fields.cell_updates.as_slice())?;
         self.deltas.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-        self.deltas.push(LinearGuard::dismiss(guard));
+        self.deltas.push(guard);
         Ok(())
     }
 
     /// Commits `edit` as either an `O(N_dirty)` `BED8` delta or a compaction rollup request.
     pub fn commit_delta(&mut self, edit: DeltaEdit, alloc: Alloc<'_>) -> Result<DeltaCommitOutcome, DeltaCodecError> {
-        let mut edit_guard = LinearGuard::new(edit, |e: DeltaEdit| e.drop_with(alloc));
+        let mut edit_guard = edit;
         self.validate_next_serial(edit_guard.serial)?;
         edit_guard.canonicalize(alloc)?;
         validate_cell_history(self.deltas(), edit_guard.cell_updates.as_slice())?;
@@ -996,22 +935,19 @@ impl DeltaJournal {
                     cell_updates,
                     reader_edits,
                     owed_cell_edits,
-                } = LinearGuard::dismiss(edit_guard);
-                let mut record = LinearGuard::new(
-                    DeltaRecord(DeltaRecordFields {
-                        delta_depth: next_depth,
-                        serial,
-                        base_answer_digest: self.base_answer_digest,
-                        parent_digest: self.head_digest(),
-                        retired_row_ids,
-                        updated_rows,
-                        cell_updates,
-                        reader_edits,
-                        owed_cell_edits,
-                        record_digest: [0u8; 32],
-                    }),
-                    |r: DeltaRecord| r.drop_with(alloc),
-                );
+                } = edit_guard;
+                let mut record = DeltaRecord(DeltaRecordFields {
+                    delta_depth: next_depth,
+                    serial,
+                    base_answer_digest: self.base_answer_digest,
+                    parent_digest: self.head_digest(),
+                    retired_row_ids,
+                    updated_rows,
+                    cell_updates,
+                    reader_edits,
+                    owed_cell_edits,
+                    record_digest: [0u8; 32],
+                });
                 let encoded = guard_column({ record.encode(alloc)? }, alloc);
                 let digest = content_key(encoded.as_slice()).0.0;
                 record.0.record_digest = digest;
@@ -1022,7 +958,7 @@ impl DeltaJournal {
                 let base_bytes_avoided = self.base_bytes.saturating_sub(delta_bytes_written);
 
                 self.deltas.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                self.deltas.push(LinearGuard::dismiss(record));
+                self.deltas.push(record);
 
                 let stats = AnswerCommitStats {
                     answer_commit_mode: AnswerCommitMode::Delta,
@@ -1034,7 +970,7 @@ impl DeltaJournal {
                     base_bytes_avoided,
                 };
                 Ok(DeltaCommitOutcome::Delta {
-                    encoded: LinearGuard::dismiss(encoded),
+                    encoded: encoded,
                     record_digest: digest,
                     stats,
                 })
@@ -1048,7 +984,7 @@ impl DeltaJournal {
                     edit_guard.serial, edit_guard.updated_rows.as_slice(),
                     edit_guard.cell_updates.as_slice(), edit_guard.owed_cell_edits.as_slice(),
                 )?;
-                let incoming = LinearGuard::dismiss(edit_guard);
+                let incoming = edit_guard;
                 let folded = fold_chain_with_edit(self.deltas.as_slice(), self.head_digest(), incoming, alloc)?;
                 let stats = AnswerCommitStats {
                     answer_commit_mode: AnswerCommitMode::Full,
@@ -1081,7 +1017,7 @@ impl DeltaJournal {
         self.validate_next_serial(folded.serial)?;
         self.base_serial = folded.serial;
         while let Some(delta) = self.deltas.pop() {
-            delta.drop_with(alloc);
+            drop(delta);
         }
         self.base_answer_digest = new_base_digest;
         self.base_rows = new_base_rows;
@@ -1099,13 +1035,6 @@ impl DeltaJournal {
             return Err(DeltaCodecError::UnsortedOrDuplicate { what: "stale rollup base" });
         }
         DeltaAnswerView::open(base, self.deltas.as_slice(), alloc)
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for DeltaJournal {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { deltas, .. } = self;
-        deltas.drop_with_each(alloc);
     }
 }
 
@@ -1136,7 +1065,6 @@ fn missing_reader_edges(
 /// Compact in-memory lookup index built once from `<= 8` `BED8` deltas so every row, cell, and
 /// reader query resolves in O(log K) where `K` is only the dirty set (never touching `BEP9` base
 /// pages for overridden keys).
-#[blaze::linear]
 struct DeltaOverlayIndex<'b> {
     rows: CapVec<(Name, RowOverride<'b>)>,
     cells: CapVec<DeltaCell>,
@@ -1245,10 +1173,10 @@ impl<'b> DeltaOverlayIndex<'b> {
             }
         }
         Ok(Self {
-            rows: LinearGuard::dismiss(rows),
-            cells: LinearGuard::dismiss(cells),
-            readers: LinearGuard::dismiss(readers),
-            owed_cells: LinearGuard::dismiss(owed_cells),
+            rows: rows,
+            cells: cells,
+            readers: readers,
+            owed_cells: owed_cells,
         })
     }
 
@@ -1275,16 +1203,6 @@ impl<'b> DeltaOverlayIndex<'b> {
     fn reader_edit(&self, cell: &CellId, reader: Name) -> Option<DeltaReaderEdge> {
         let slice = self.readers.as_slice();
         find_entry(slice, &(*cell, reader), |e| (e.cell, e.reader)).copied()
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for DeltaOverlayIndex<'_> {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { rows, cells, readers, owed_cells } = self;
-        rows.drop_with(alloc);
-        cells.drop_with(alloc);
-        readers.drop_with(alloc);
-        owed_cells.drop_with(alloc);
     }
 }
 
@@ -1368,7 +1286,6 @@ impl<B: Iterator<Item = (CellId, ContentId)>> Iterator for DeltaSeen<'_, B> {
 
 /// Live [`LastAnswer`] view resolving queries against up to [`MAX_DELTA_DEPTH`] `BED8` delta
 /// overlays first and falling back to the immutable `BEP9` base answer for untouched rows/cells.
-#[blaze::linear]
 pub struct DeltaAnswerView<'b, L: LastAnswer<Task = Name, Cell = CellId>> {
     base: &'b L,
     deltas: &'b [DeltaRecord],
@@ -1382,11 +1299,8 @@ impl<'b, L: LastAnswer<Task = Name, Cell = CellId>> DeltaAnswerView<'b, L> {
     /// Opens a delta overlay view over `base` and `deltas` (oldest-to-newest).
     pub fn open(base: &'b L, deltas: &'b [DeltaRecord], alloc: Alloc<'_>) -> Result<Self, DeltaCodecError> {
         let index = DeltaOverlayIndex::build(deltas, alloc)?;
-        let mut guard = LinearGuard::new(
-            Self { base, deltas, index, invalid: None, by_file: CapVec::new() },
-            |view: Self| view.drop_with(alloc),
-        );
-        let view = &mut *guard;
+        let mut guard = Self { base, deltas, index, invalid: None, by_file: CapVec::new() };
+        let view = &mut guard;
         view.invalid = view.validate_overlay().err();
         for &(name, ov) in view.index.rows.as_slice() {
             let RowOverride::Updated { row, .. } = ov else { continue };
@@ -1395,7 +1309,7 @@ impl<'b, L: LastAnswer<Task = Name, Cell = CellId>> DeltaAnswerView<'b, L> {
             }
         }
         crate::readers::canonicalize_in_place(view.by_file.as_mut_slice());
-        Ok(LinearGuard::dismiss(guard))
+        Ok(guard)
     }
 
     // A caller can open a slice of independently decoded records without
@@ -1487,14 +1401,6 @@ impl<'b, L: LastAnswer<Task = Name, Cell = CellId>> DeltaAnswerView<'b, L> {
             Some(error) => Err(error),
             None => Ok(()),
         }
-    }
-}
-
-impl<'a, L: LastAnswer<Task = Name, Cell = CellId>> DropWith<Alloc<'a>> for DeltaAnswerView<'_, L> {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { index, by_file, .. } = self;
-        by_file.drop_with(alloc);
-        index.drop_with(alloc);
     }
 }
 
@@ -1699,7 +1605,7 @@ impl<L: LastAnswer<Task = Name, Cell = CellId>> LastAnswer for DeltaAnswerView<'
         base_readers.retain_mut(|reader| self.index.row(*reader).is_none());
         let edits = self.index.reader_edits_for(&cell);
         crate::readers::merge_readers(&mut base_readers, edits.iter().map(|e| (e.reader, e.added)))?;
-        Ok(LinearGuard::dismiss(base_readers))
+        Ok(base_readers)
     }
 
     fn reader_bloom(&self, cell: CellId, task: Name) -> Option<ModBloom> {
@@ -1756,7 +1662,7 @@ impl<L: LastAnswer<Task = Name, Cell = CellId>> LastAnswer for DeltaAnswerView<'
         }
         crate::readers::canonicalize(&mut out, alloc, |&name| crate::readers::name_order(name))?;
         out.dedup();
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     fn owed(&self, alloc: Alloc<'_>) -> Result<CapVec<Planned>, LastError> {
@@ -1773,7 +1679,7 @@ impl<L: LastAnswer<Task = Name, Cell = CellId>> LastAnswer for DeltaAnswerView<'
             }
         }
         out.sort_unstable_by_key(|p| p.name);
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     fn owed_cells(&self, alloc: Alloc<'_>) -> Result<CapVec<(CellId, Serial)>, LastError> {
@@ -1799,7 +1705,7 @@ impl<L: LastAnswer<Task = Name, Cell = CellId>> LastAnswer for DeltaAnswerView<'
             }
         }
         out.sort_unstable_by_key(|&(cell, _)| cell);
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     fn with_findings(&self, alloc: Alloc<'_>) -> Result<CapVec<(Name, u32)>, LastError> {
@@ -1816,7 +1722,7 @@ impl<L: LastAnswer<Task = Name, Cell = CellId>> LastAnswer for DeltaAnswerView<'
             }
         }
         out.sort_unstable_by_key(|&(name, _)| name);
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     fn touched(&self) -> Touched {
@@ -1834,20 +1740,14 @@ fn fold_chain_with_edit(
     incoming: DeltaEdit,
     alloc: Alloc<'_>,
 ) -> Result<FoldedDelta, DeltaCodecError> {
-    let mut incoming_guard = LinearGuard::new(incoming, |e: DeltaEdit| e.drop_with(alloc));
+    let mut incoming_guard = incoming;
     let serial = incoming_guard.serial;
 
     // Build unified overlay across existing chain + incoming edit; newest layer wins.
-    let existing_index = LinearGuard::new(
-        DeltaOverlayIndex::build(deltas, alloc)?,
-        |idx: DeltaOverlayIndex<'_>| idx.drop_with(alloc),
-    );
+    let existing_index = DeltaOverlayIndex::build(deltas, alloc)?;
 
     let mut retired_row_ids = guard_column(CapVec::<Name>::new(), alloc);
-    let mut updated_rows = LinearGuard::new(
-        { CapVec::new() },
-        |v: CapVec<DeltaRow>| v.drop_with_each(alloc),
-    );
+    let mut updated_rows = { CapVec::new() };
 
     for &(name, ov) in existing_index.rows.as_slice() {
         let overridden_by_incoming = incoming_guard.retired_row_ids.as_slice().binary_search(&name).is_ok()
@@ -1947,11 +1847,11 @@ fn fold_chain_with_edit(
     Ok(FoldedDelta {
         parent_digest,
         serial,
-        retired_row_ids: LinearGuard::dismiss(retired_row_ids),
-        updated_rows: LinearGuard::dismiss(updated_rows),
-        cell_updates: LinearGuard::dismiss(cell_updates),
-        reader_edits: LinearGuard::dismiss(reader_edits),
-        owed_cell_edits: LinearGuard::dismiss(owed_cell_edits),
+        retired_row_ids: retired_row_ids,
+        updated_rows: updated_rows,
+        cell_updates: cell_updates,
+        reader_edits: reader_edits,
+        owed_cell_edits: owed_cell_edits,
     })
 }
 
@@ -1974,17 +1874,17 @@ fn sort_delta_rows_by_name(rows: &mut CapVec<DeltaRow>, alloc: Alloc<'_>) -> Res
     order.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)));
     for &(_, src_idx) in order.as_slice() {
         if let Some(slot) = staging.get_mut(src_idx) {
-            if let Some(row) = take_option(slot) {
+            if let Some(row) = Option::take(slot) {
                 rows.push(row);
             }
         }
     }
     while let Some(slot) = staging.pop() {
         if let Some(leftover) = slot {
-            leftover.drop_with(alloc);
+            drop(leftover);
         }
     }
-    staging.drop_with(alloc);
+    drop(staging);
     Ok(())
 }
 
@@ -2287,8 +2187,8 @@ fn take_delta_row(bytes: &[u8], cursor: &mut usize, alloc: Alloc<'_>) -> Result<
         source,
         flags,
         findings,
-        defines: LinearGuard::dismiss(defines),
-        reads: LinearGuard::dismiss(reads),
+        defines: defines,
+        reads: reads,
         by_cell,
     })
 }
@@ -2404,22 +2304,19 @@ mod tests {
         let h = heap();
         let alloc = h.alloc();
         let base = build_base_answer(32, h.shared());
-        let mut journal = LinearGuard::new(
-            DeltaJournal::new([1; 32], 32, 4096),
-            |j: DeltaJournal| j.drop_with(alloc),
-        );
+        let mut journal = DeltaJournal::new([1; 32], 32, 4096);
         let name = test_name("base_row", 0);
         let mut edit = DeltaEdit::new(Serial(11));
         edit.retired_row_ids.push(name);
         match journal.commit_delta(edit, alloc) {
-            Ok(out) => out.drop_with(alloc),
+            Ok(out) => drop(out),
             Err(error) => panic!("commit failed: {error}"),
         }
         match journal.commit_delta(DeltaEdit::new(Serial(12)), alloc) {
-            Ok(out) => out.drop_with(alloc),
+            Ok(out) => drop(out),
             Err(error) => panic!("commit failed: {error}"),
         }
-        let view = LinearGuard::new(journal.view(&base, alloc).require("allocate delta view"), |v: DeltaAnswerView<'_, Answer<'_>>| v.drop_with(alloc));
+        let view = journal.view(&base, alloc).require("allocate delta view");
         assert!(matches!(view.refusal(), Some(LastError::Answer(blaze_answer::AnswerError::Unsorted {
             section: "BED8 missing cell tombstone", ..
         }))));
@@ -2429,10 +2326,7 @@ mod tests {
         assert!(!view.content_eq(id, &base.cell(&id)));
         assert_eq!(view.content(id), ABSENT);
         assert_eq!(view.stands(name), None);
-        let tail = LinearGuard::new(
-            DeltaAnswerView::open(&base, &journal.deltas()[1..], alloc).require("allocate delta view"),
-            |v: DeltaAnswerView<'_, Answer<'_>>| v.drop_with(alloc),
-        );
+        let tail = DeltaAnswerView::open(&base, &journal.deltas()[1..], alloc).require("allocate delta view");
         assert!(matches!(tail.refusal(), Some(LastError::Answer(blaze_answer::AnswerError::Unsorted {
             section: "BED8 chain linkage", ..
         }))));
@@ -2444,14 +2338,14 @@ mod tests {
         let h = heap();
         let alloc = h.alloc();
         let base = build_base_answer(32, h.shared());
-        let mut journal = LinearGuard::new(DeltaJournal::new([1; 32], 32, 4096), |j: DeltaJournal| j.drop_with(alloc));
+        let mut journal = DeltaJournal::new([1; 32], 32, 4096);
         let name = test_name("unmade", 0);
         let mut edit = DeltaEdit::new(Serial(11));
         let row = DeltaRow::build(name, Key::default(), ABSENT, Serial(11), Phase::new(Stage::Bodies, 0),
             test_file(0), ContentId([2; 32]), Flags(Flags::UNMADE | Flags::OWED), 0, &[], &[], alloc)?;
         edit.updated_rows.push(row);
-        journal.commit_delta(edit, alloc)?.drop_with(alloc);
-        let view = LinearGuard::new(journal.view(&base, alloc)?, |v: DeltaAnswerView<'_, Answer<'_>>| v.drop_with(alloc));
+        drop(journal.commit_delta(edit, alloc)?);
+        let view = journal.view(&base, alloc)?;
         assert_eq!(view.refusal(), None);
         assert!(view.row(name).require("plan").is_some());
         assert!(view.reads(name).is_none());
@@ -2464,17 +2358,16 @@ mod tests {
     #[test]
     fn bed8_torn_append_and_invalid_generation_are_rejected() -> Result<(), DeltaCodecError> {
         let alloc = heap().alloc();
-        let mut journal = LinearGuard::new(DeltaJournal::new([1; 32], 32, 4096), |j: DeltaJournal| j.drop_with(alloc));
-        let mut source = LinearGuard::new(DeltaJournal::new([1; 32], 32, 4096), |j: DeltaJournal| j.drop_with(alloc));
-        let result = LinearGuard::new(source.commit_delta(DeltaEdit::new(Serial(11)), alloc)?,
-            |outcome: DeltaCommitOutcome| outcome.drop_with(alloc));
-        let DeltaCommitOutcome::Delta { encoded, .. } = &*result else { panic!("expected delta") };
+        let mut journal = DeltaJournal::new([1; 32], 32, 4096);
+        let mut source = DeltaJournal::new([1; 32], 32, 4096);
+        let result = source.commit_delta(DeltaEdit::new(Serial(11)), alloc)?;
+        let DeltaCommitOutcome::Delta { encoded, .. } = &result else { panic!("expected delta") };
         for end in 0..encoded.len() {
             match DeltaRecord::decode(&encoded.as_slice()[..end], alloc) {
                 Err(DeltaCodecError::Truncated { .. }) => {}
                 Err(error) => return Err(error),
                 Ok(record) => {
-                    record.drop_with(alloc);
+                    drop(record);
                     panic!("accepted torn delta");
                 }
             }
@@ -2487,7 +2380,7 @@ mod tests {
         zero[HEADER_BYTES..].copy_from_slice(&checksum.0);
         match DeltaRecord::decode(&zero, alloc) {
             Ok(bad) => {
-                bad.drop_with(alloc);
+                drop(bad);
                 panic!("accepted reserved request generation");
             }
             Err(error) => assert_eq!(error, DeltaCodecError::UnsortedOrDuplicate { what: "chain serials" }),
@@ -2517,10 +2410,7 @@ mod tests {
         let base_answer = build_base_answer(BASE_ROWS, shared);
         let base_digest = ContentId::of("bep9 base root", b"50k-base").0;
 
-        let mut journal = LinearGuard::new(
-            DeltaJournal::new(base_digest, BASE_ROWS_USIZE, BASE_BYTES),
-            |j: DeltaJournal| j.drop_with(alloc),
-        );
+        let mut journal = DeltaJournal::new(base_digest, BASE_ROWS_USIZE, BASE_BYTES);
 
         // 5-row edit: update rows 10, 20, 30 and retire rows 40, 50.
         let mut edit = DeltaEdit::new(Serial(11));
@@ -2578,10 +2468,10 @@ mod tests {
             Ok(out) => out,
             Err(err) => panic!("commit 5-row delta failed: {err}"),
         };
-        let outcome = LinearGuard::new(committed, |o: DeltaCommitOutcome| o.drop_with(alloc));
+        let outcome = committed;
 
-        let (stats, encoded_bytes) = match &*outcome {
-            DeltaCommitOutcome::Delta { encoded, stats, .. } => (*stats, encoded.as_slice()),
+        let (stats, encoded_bytes) = match &outcome {
+            DeltaCommitOutcome::Delta { encoded, stats, .. } => (stats, encoded.as_slice()),
             DeltaCommitOutcome::RequiresFullRollup { stats, .. } => {
                 panic!("expected Delta commit for 5/50,000 edit, got Full: {stats:?}");
             }
@@ -2606,7 +2496,7 @@ mod tests {
             Ok(rec) => rec,
             Err(err) => panic!("decode canonical BED8 failed: {err}"),
         };
-        let decoded = LinearGuard::new(decoded_ok, |r: DeltaRecord| r.drop_with(alloc));
+        let decoded = decoded_ok;
         assert_eq!(decoded.fields().delta_depth, 1);
         assert_eq!(decoded.fields().updated_rows.len(), 3);
         assert_eq!(decoded.fields().retired_row_ids.len(), 2);
@@ -2622,7 +2512,7 @@ mod tests {
         match DeltaRecord::decode(corrupted.as_slice(), alloc) {
             Err(err) => assert_eq!(err, DeltaCodecError::ChecksumMismatch),
             Ok(rec) => {
-                rec.drop_with(alloc);
+                drop(rec);
                 panic!("expected ChecksumMismatch on tampered BED8 bytes");
             }
         }
@@ -2637,17 +2527,14 @@ mod tests {
         match DeltaRecord::decode(corrupted.as_slice(), alloc) {
             Err(err) => assert_eq!(err, DeltaCodecError::InvalidRowFlags { flags: Flags::UNMADE }),
             Ok(rec) => {
-                rec.drop_with(alloc);
+                drop(rec);
                 panic!("accepted invalid BED8 row flags");
             }
         }
 
         // Verify exact LastAnswer lookup parity across updated, retired, and unchanged rows.
         {
-            let view = LinearGuard::new(
-                journal.view(&base_answer, alloc).require("allocate delta view"),
-                |v: DeltaAnswerView<'_, Answer<'_>>| v.drop_with(alloc),
-            );
+            let view = journal.view(&base_answer, alloc).require("allocate delta view");
             assert_eq!(view.serial(), Serial(11));
 
             for &idx in &updated_ids {
@@ -2719,7 +2606,7 @@ mod tests {
                 Ok(out) => out,
                 Err(err) => panic!("chain delta commit failed: {err}"),
             };
-            let res = LinearGuard::new(step_committed, |o: DeltaCommitOutcome| o.drop_with(alloc));
+            let res = step_committed;
             assert_eq!(res.stats().answer_commit_mode, AnswerCommitMode::Delta);
             assert_eq!(res.stats().delta_depth, step);
         }
@@ -2735,7 +2622,7 @@ mod tests {
         });
         match journal.commit_delta(stale, alloc) {
             Ok(outcome) => {
-                outcome.drop_with(alloc);
+                drop(outcome);
                 panic!("accepted backdated change");
             }
             Err(error) => assert_eq!(error, DeltaCodecError::UnsortedOrDuplicate { what: "stale cell generation" }),
@@ -2774,8 +2661,8 @@ mod tests {
             Ok(out) => out,
             Err(err) => panic!("auto-rollup at depth 8 failed: {err}"),
         };
-        let rollup = LinearGuard::new(ninth_committed, |o: DeltaCommitOutcome| o.drop_with(alloc));
-        match &*rollup {
+        let rollup = ninth_committed;
+        match &rollup {
             DeltaCommitOutcome::RequiresFullRollup { folded, stats } => {
                 assert_eq!(stats.answer_commit_mode, AnswerCommitMode::Full);
                 assert_eq!(
@@ -2796,7 +2683,7 @@ mod tests {
 
         // Applying full rollup resets delta depth to 0 cleanly.
         let new_base = ContentId::of("bep9 rolled-up root", b"v2").0;
-        let DeltaCommitOutcome::RequiresFullRollup { folded, .. } = &*rollup else { panic!("expected fold") };
+        let DeltaCommitOutcome::RequiresFullRollup { folded, .. } = &rollup else { panic!("expected fold") };
         journal.record_full_rollup(folded, new_base, BASE_ROWS_USIZE - 2, BASE_BYTES, alloc).require("confirm fold");
         assert!(matches!(
             journal.record_full_rollup(folded, [0; 32], 0, 0, alloc),
@@ -2807,7 +2694,7 @@ mod tests {
         for serial in [Serial(18), Serial(19)] {
             match journal.commit_delta(DeltaEdit::new(serial), alloc) {
                 Ok(outcome) => {
-                    outcome.drop_with(alloc);
+                    drop(outcome);
                     panic!("accepted stale generation");
                 }
                 Err(error) => assert_eq!(error, DeltaCodecError::UnsortedOrDuplicate { what: "chain serials" }),

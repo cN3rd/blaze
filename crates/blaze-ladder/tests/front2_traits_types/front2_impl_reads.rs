@@ -118,7 +118,7 @@ fn version(text: &'static str) -> Version {
         let (types, borrows) = world.check_borrows(find(n), heap.alloc());
         assert!(types.is_clean(), "`{n}`'s types are clean: {types:?}");
         assert!(borrows.findings.is_empty(), "`{n}` has no borrow finding: {borrows:?}");
-        let list: &BodyReads<'_> = types.facts.as_ref().unwrap_or_else(|e| panic!("`{n}`'s read list: {e}"));
+        let list: &BodyReads = types.facts.as_ref().unwrap_or_else(|e| panic!("`{n}`'s read list: {e}"));
         let digest = types.reads.clone().unwrap_or_else(|| panic!("`{n}`'s finished check has a digest: {types:?}"));
         Seen { rows: list.rows.iter().copied().collect(), digest }
     };

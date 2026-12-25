@@ -148,10 +148,10 @@ fn hash_need(need: ConstNeed, args: &[PTy]) -> u64 {
 impl<'a> Needs<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> Needs<'a> {
         Needs {
-            rows: OwnedVec::new_in(alloc),
-            args: OwnedVec::new_in(alloc),
+            rows: Vec::new(),
+            args: Vec::new(),
             by_hash: Map::new(MapOpts { hasher: FixedState, alloc, capacity: None }),
-            next: OwnedVec::new_in(alloc),
+            next: Vec::new(),
         }
     }
 
@@ -205,10 +205,10 @@ impl<'a> Needs<'a> {
         }
         let start = u32::try_from(self.args.len()).map_err(|_| full())?;
         let len = u32::try_from(args.len()).map_err(|_| full())?;
-        self.args.extend_from_slice_in(args);
-        self.rows.push_in((need, start, len));
+        self.args.extend_from_slice(args);
+        self.rows.push((need, start, len));
         let prev = self.by_hash.insert(h, row_idx).unwrap_or(u32::MAX);
-        self.next.push_in(prev);
+        self.next.push(prev);
         Ok(())
     }
 }
@@ -235,7 +235,7 @@ pub fn needs_of(
     let types = done.types.view();
     let def_exprs = done.expr_defs.column::<0>();
     let defs = done.expr_defs.column::<1>();
-    let mut grounded: OwnedVec<'_, PTy> = OwnedVec::new_in(scratch);
+    let mut grounded: OwnedVec<'_, PTy> = Vec::new();
     for (&e, &list) in done.const_args.column::<0>().iter().zip(done.const_args.column::<1>().iter()) {
         let at = def_exprs.binary_search(&e).map_err(|_| malformed("a constant path's arguments with no definition for the path"))?;
         let Some(&Def::Const(item)) = defs.get(at) else {
@@ -243,7 +243,7 @@ pub fn needs_of(
         };
         grounded.clear();
         for &t in types.list(list).map_err(|_| malformed("a constant path's arguments past the record's types"))? {
-            grounded.push_in(blaze_build::ground_own(types, t, args, view, ground, scratch, facts)?);
+            grounded.push(blaze_build::ground_own(types, t, args, view, ground, scratch, facts)?);
         }
         out.push(ConstNeed::Item(item), &grounded)?;
     }
@@ -259,7 +259,7 @@ pub fn needs_of(
         };
         grounded.clear();
         for &t in types.list(list).map_err(|_| malformed("a constant pattern's arguments past the record's types"))? {
-            grounded.push_in(blaze_build::ground_own(types, t, args, view, ground, scratch, facts)?);
+            grounded.push(blaze_build::ground_own(types, t, args, view, ground, scratch, facts)?);
         }
         out.push(ConstNeed::Item(item), &grounded)?;
     }
@@ -275,7 +275,7 @@ pub fn needs_of(
             match ground.view().node(g).map_err(|_| malformed("a grounded type past the ground table"))? {
                 PNode::Adt(_, list) => {
                     grounded.clear();
-                    grounded.extend_from_slice_in(ground.view().list(list).map_err(|_| malformed("an ADT's arguments past the ground table"))?);
+                    grounded.extend_from_slice(ground.view().list(list).map_err(|_| malformed("an ADT's arguments past the ground table"))?);
                 }
                 PNode::Record(..) => {
                     grounded.clear();
@@ -355,12 +355,12 @@ impl<'a> ConstTable<'a> {
 
     fn insert(&mut self, need: ConstNeed, args: &[PTy], record: DataRecord<Global>) {
         let alloc = self.alloc;
-        let kept = OwnedVec::from_slice_in(args, alloc);
+        let kept = <[_]>::to_vec(args);
         match self.rows.get_mut(&need) {
-            Some(at) => at.push_in((kept, record)),
+            Some(at) => at.push((kept, record)),
             None => {
-                let mut at = OwnedVec::with_capacity_in(1, alloc);
-                at.push_in((kept, record));
+                let mut at = Vec::with_capacity(1);
+                at.push((kept, record));
                 self.rows.insert(need, at);
             }
         }
@@ -479,17 +479,17 @@ pub fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'_>, scr
     }
     let mut mapped: Map<PTy, PTy, FixedState, Alloc<'_>> =
         Map::new(MapOpts { hasher: FixedState, alloc: scratch, capacity: Some(args.len()) });
-    let mut stack: OwnedVec<'_, PTy> = OwnedVec::with_capacity_in(args.len(), scratch);
-    let mut order: OwnedVec<'_, PTy> = OwnedVec::with_capacity_in(args.len(), scratch);
+    let mut stack: OwnedVec<'_, PTy> = Vec::with_capacity(args.len());
+    let mut order: OwnedVec<'_, PTy> = Vec::with_capacity(args.len());
     // blaze-build each_child requires a stored-allocator output.
     let mut children = blaze_own::Vec::new_in(scratch);
     for &ty in args {
         if mapped.insert(ty, PTy(u32::MAX)).is_none() {
-            stack.push_in(ty);
+            stack.push(ty);
         }
     }
     while let Some(cur) = stack.pop() {
-        order.push_in(cur);
+        order.push(cur);
         children.clear();
         let node = from.node(cur).map_err(|_| CopyFail::Malformed)?;
         blaze_build::instance::each_child(from, node, &mut children).map_err(|_| CopyFail::Malformed)?;
@@ -498,12 +498,12 @@ pub fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'_>, scr
                 return Err(CopyFail::Malformed);
             }
             if mapped.insert(c, PTy(u32::MAX)).is_none() {
-                stack.push_in(c);
+                stack.push(c);
             }
         }
     }
     order.sort_unstable();
-    let mut list: OwnedVec<'_, PTy> = OwnedVec::new_in(scratch);
+    let mut list: OwnedVec<'_, PTy> = Vec::new();
     for &at_pty in order.iter() {
         let raw_node = from.node(at_pty).map_err(|_| CopyFail::Malformed)?;
         if let PNode::Record(s, _) = raw_node {
@@ -515,7 +515,7 @@ pub fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'_>, scr
             list.clear();
             for t in from.list(l).map_err(|_| CopyFail::Malformed)? {
                 let id = mapped.get(t).copied().filter(|&v| v != PTy(u32::MAX)).ok_or(CopyFail::Malformed)?;
-                list.push_in(id);
+                list.push(id);
             }
             into.intern_list(list).map_err(|_| CopyFail::Full)
         };
@@ -562,10 +562,10 @@ pub fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'_>, scr
         let id = into.intern(node).map_err(|_| CopyFail::Full)?;
         mapped.insert(at_pty, id);
     }
-    let mut out: OwnedVec<'_, PTy> = OwnedVec::with_capacity_in(args.len(), scratch);
+    let mut out: OwnedVec<'_, PTy> = Vec::with_capacity(args.len());
     for &ty in args {
         let id = mapped.get(&ty).copied().filter(|&v| v != PTy(u32::MAX)).ok_or(CopyFail::Malformed)?;
-        out.push_in(id);
+        out.push(id);
     }
     into.intern_list(&out).map_err(|_| CopyFail::Full)
 }
@@ -635,10 +635,10 @@ mod tests {
         assert!(needs.push(promo_a, &[PTy(1), PTy(2)]).is_ok());
 
         let got: OwnedVec<'_, (ConstNeed, OwnedVec<'_, PTy>)> = {
-            let mut v = OwnedVec::new_in(alloc);
+            let mut v = Vec::new();
             for (n, a) in needs.iter() {
-                let slice = OwnedVec::from_slice_in(a, alloc);
-                v.push_in((n, slice));
+                let slice = <[_]>::to_vec(a);
+                v.push((n, slice));
             }
             v
         };

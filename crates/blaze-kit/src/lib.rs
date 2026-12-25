@@ -56,6 +56,7 @@
     unsafe,
     reason = "InlineVec manages inline slots and heap storage, and ChunkedBitSet manages counted chunk blocks"
 )]
+#![feature(str_as_str)]
 
 // Tests compare against std's collections and keep the planted bug in a thread-local.
 #[cfg(test)]

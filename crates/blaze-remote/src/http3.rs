@@ -177,8 +177,8 @@ struct Receive<'s> {
 impl Drop for Receive<'_> {
     fn drop(&mut self) {
         let alloc = Alloc::from(self.shared);
-        replace_linear(&mut self.bytes, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.ends, cap::Vec::new()).drop_with(alloc);
+        drop(core::mem::replace(&mut self.bytes, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.ends, cap::Vec::new()));
     }
 }
 
@@ -541,10 +541,7 @@ impl<'a, W: Wire> Bucket<'a> for H3Bucket<'a, '_, W> {
                     let most = op.receives();
                     let range = if let Op::Get { range, .. } = op { range } else { None };
                     let pending = Pending { ticket, object, want, head: None, most, body, range };
-                    if let Err(error) = self.pending.try_insert(request, pending) {
-                        let (request, pending) = error.value;
-                        self.refused(request, pending, error.why);
-                    }
+                    self.pending.insert(request, pending);
                 }
                 Err(NotAsked::Address(s3::Error::Allocation(why))) => self.answered.refuse(why),
                 Err(why) => {

@@ -18,12 +18,12 @@ fn references_can_expire_before_the_owners_drop() {
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut values = OwnedVec::new_in(alloc);
+        let mut values = OwnedVec::new();
         let boxed;
         let mut rows = OwnedSoa::new_in(alloc);
         {
             let value = 42u32;
-            values.push_in(&value);
+            values.push(&value);
             boxed = OwnedBox::new_in(&value, alloc);
             rows.push_in((&value, 7u8));
             assert_eq!(values.as_slice(), &[&value]);
@@ -37,20 +37,20 @@ fn references_can_expire_before_the_owners_drop() {
 
 #[test]
 fn frozen_cache_borrow_can_end_before_teardown() {
-    struct Cache<'n, 'a> {
-        members: RefCell<OwnedVec<'a, &'n str>>,
+    struct Cache<'n> {
+        members: RefCell<OwnedVec<'n, &'n str>>,
     }
 
     // RefCell makes 'n invariant. The cache itself must be borrowable for 'n.
-    fn record<'n>(cache: &'n Cache<'n, '_>, name: &'n str) {
-        cache.members.borrow_mut().push_in(name);
+    fn record<'n>(cache: &'n Cache<'n>, name: &'n str) {
+        cache.members.borrow_mut().push(name);
         assert_eq!(cache.members.borrow().as_slice(), &[name]);
     }
 
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     {
-        let cache = Cache { members: RefCell::new(OwnedVec::new_in(erased.handle())) };
+        let cache = Cache { members: RefCell::new(OwnedVec::new()) };
         {
             let text = std::string::String::from("member");
             record(&cache, text.as_str());
@@ -66,9 +66,9 @@ fn owners_drop_each_payload_once_and_release_their_blocks() {
     let alloc = erased.handle();
     let drops = AtomicUsize::new(0);
     {
-        let mut values = OwnedVec::new_in(alloc);
-        values.push_in(Counted(&drops));
-        values.push_in(Counted(&drops));
+        let mut values = OwnedVec::new();
+        values.push(Counted(&drops));
+        values.push(Counted(&drops));
         {
             let _boxed = OwnedBox::new_in(Counted(&drops), alloc);
             {
@@ -90,37 +90,33 @@ fn dropping_owned_vec_releases_each_owned_box() {
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut boxes: OwnedVec<'_, OwnedBox<'_, u32>> = OwnedVec::with_capacity_in(2, alloc);
-        boxes.push_in(OwnedBox::new_in(3, alloc));
-        boxes.push_in(OwnedBox::new_in(7, alloc));
+        let mut boxes: OwnedVec<'_, OwnedBox<'_, u32>> = OwnedVec::with_capacity(2);
+        boxes.push(OwnedBox::new_in(3, alloc));
+        boxes.push(OwnedBox::new_in(7, alloc));
     }
     counting.assert_empty();
 }
 
 #[test]
 fn retained_allocators_follow_clones_and_linear_extraction() {
-    use crate::{DropWith, OwnedString, SharedOwned, cap::Vec};
-    use core::{borrow::Borrow, fmt::Debug, hash::Hash};
-
-    fn shared_key<T: Send + Sync + Borrow<[u32]> + Eq + Hash + Debug>() {}
-    shared_key::<SharedOwned<'static, Vec<u32>>>();
+    use crate::OwnedString;
 
     let counting = Counting::new(TestHeap);
     let erased = Erased::new(&counting);
     let alloc = erased.handle();
     {
-        let mut values = OwnedVec::with_capacity_in(2, alloc);
-        values.extend_from_slice_in(&[3u32, 1]);
+        let mut values = OwnedVec::with_capacity(2);
+        values.extend_from_slice(&[3u32, 1]);
         values.sort_unstable();
         let copy = values.clone();
-        assert_eq!(copy, OwnedVec::from_slice_in(&[1, 3], alloc));
+        assert_eq!(copy, OwnedVec::from(&[1, 3][..]));
         // SAFETY: The clone uses this same live allocator. We tear it down
         // with that handle on this thread before the allocator goes away.
-        let raw = unsafe { copy.into_inner() };
+        let raw = unsafe { copy };
         assert_eq!(raw.as_slice(), &[1, 3]);
-        raw.drop_with(alloc);
-        let mut text = OwnedString::from_str_in("row", alloc);
-        text.push_str_in("s");
+        drop(raw);
+        let mut text = OwnedString::from("row");
+        text.push_str("s");
         assert_eq!(text.clone().as_str(), "rows");
     }
     counting.assert_empty();
@@ -139,7 +135,7 @@ fn owned_payload_lifetimes_can_shorten_together() {
         value: &'short u32,
     ) -> Owners<'a, 'short> {
         let (mut values, mut boxed, mut rows): Owners<'a, 'short> = owners;
-        values.push_in(value);
+        values.push(value);
         *boxed = value;
         rows.push_in((value, 1));
         (values, boxed, rows)
@@ -151,7 +147,7 @@ fn owned_payload_lifetimes_can_shorten_together() {
     {
         let value = 9;
         let owners: Owners<'_, 'static> = (
-            OwnedVec::new_in(alloc),
+            OwnedVec::new(),
             OwnedBox::new_in(&0, alloc),
             OwnedSoa::new_in(alloc),
         );

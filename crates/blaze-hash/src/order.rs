@@ -811,11 +811,11 @@ impl<T, S, A: Allocator + Clone> OrderSet<T, S, A> {
         self.0.table.clear();
         let home = &mut self.0.entries;
         // Detach the buffer so even a forgotten drain leaves the set empty.
-        let entries = blaze_own::replace_linear(home, Vec::new());
+        let entries = core::mem::replace(home, Vec::new());
         let mut drain = DropGuard::new(entries, |rest| {
             // Restore ownership before invoking any remaining destructors.
             // The exclusive borrow kept the placeholder empty and unallocated.
-            drop(blaze_own::replace_linear(home, rest));
+            drop(core::mem::replace(home, rest));
             home.reverse();
             home.clear();
         });

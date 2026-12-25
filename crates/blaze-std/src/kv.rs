@@ -230,24 +230,24 @@ impl KvError {
 }
 
 /// A key-value store beneath a directory: from [`Kv::beneath`].
-pub struct Kv<#[blaze::linear] P: Rights> {
+pub struct Kv<P: Rights> {
     dir: Dir<P>,
 }
 
-impl<#[blaze::linear] P: Rights> Clone for Kv<P> {
+impl<P: Rights> Clone for Kv<P> {
     fn clone(&self) -> Kv<P> {
         // clone: authority held, copied: refcounts.
         Kv { dir: self.dir.clone() }
     }
 }
 
-impl<#[blaze::linear] P: Rights> fmt::Debug for Kv<P> {
+impl<P: Rights> fmt::Debug for Kv<P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Kv({:?})", self.dir)
     }
 }
 
-impl<#[blaze::linear] P: Rights> Kv<P> {
+impl<P: Rights> Kv<P> {
     /// The store whose keys are the files of `dir`, with `dir`'s rights.
     pub fn beneath(dir: &Dir<P>) -> Kv<P> {
         // clone: authority held, copied: refcounts.

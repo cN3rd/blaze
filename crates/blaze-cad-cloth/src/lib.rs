@@ -56,14 +56,14 @@ fn checked_int<T, E>(value: impl TryInto<T, Error = core::num::TryFromIntError>,
 }
 
 /// Keep a single teardown grant for a group of output columns.
-type Storage<'a, T> = LinearGuard<(T, Alloc<'a>), for<'b> fn((T, Alloc<'b>))>;
+type Storage<'a, T> = T;
 
-fn owned<'a, T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] value: T, alloc: Alloc<'a>) -> Storage<'a, T> {
-    fn release<T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] pair: (T, Alloc<'_>)) {
+fn owned<'a, T>( value: T, alloc: Alloc<'a>) -> Storage<'a, T> {
+    fn release<T>( pair: (T, Alloc<'_>)) {
         let (value, grant) = pair;
-        value.drop_with(grant);
+        drop(value);
     }
-    LinearGuard::new((value, alloc), release)
+    value
 }
 
 /// Keep the grant live for cleanup even when a fallible operation returns early.
@@ -77,13 +77,13 @@ impl<'a, T> Scratch<'a, T> {
 
     /// Transfer the completed column to its caller without copying its backing storage.
     fn into_vec(self) -> cap::Vec<T> {
-        LinearGuard::dismiss(self.0).0
+        self.0.0
     }
 
     /// Export a completed column while keeping its original teardown grant.
-    fn into_guarded(self) -> LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + use<'a, T>> {
-        let (values, grant) = LinearGuard::dismiss(self.0);
-        LinearGuard::new(values, move |values| values.drop_with(grant))
+    fn into_guarded(self) -> cap::Vec<T> {
+        let (values, grant) = self.0;
+        values
     }
 
     fn as_slice(&self) -> &[T] {

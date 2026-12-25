@@ -147,7 +147,7 @@ pub(crate) fn dirty_rows<'f>(
     followed: &crate::sweep::Followed<'_>,
     marked: Option<&[bool]>,
     frame: &'f bstd::mem::Frame,
-) -> Result<(bool, Option<blaze_run::guarded::GuardedVec<'f, usize>>), CliError> {
+) -> Result<(bool, Option<blaze_run::guarded::GuardedVec<usize>>), CliError> {
     use crate::sweep::{FACT_MOUNT, LeafKind};
     let rows = &followed.now;
     if followed.was.len() != rows.rows.len() {

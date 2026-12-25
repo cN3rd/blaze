@@ -55,7 +55,7 @@ pub fn compile<'a, P: Planted<CadPlant>>(g: &Graph<'_, P>, root: NodeId, o: Comp
     let y = e.leaf(Op::Y)?;
     let z = e.leaf(Op::Z)?;
     let alloc = o.alloc;
-    let mut memo = LinearGuard::new(Map::new(), move |m: Map<(NodeId, [u32; 3]), u32>| m.drop_with(alloc));
+    let mut memo = Map::new();
     let mut stack = { crate::work_vec::<Frame>(0, o.alloc).map_err(CompileError::Alloc)? };
     {  stack.push(Frame::new(root, [x, y, z])) };
     // Charge reachable (node, frame) pairs even if every emitted op folds away.

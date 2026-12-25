@@ -242,7 +242,7 @@ impl Answer for EngineAnswer<'_, '_, '_, '_> {
         check: Name,
         _tool: Tool,
         _known: Option<(ContentId, Name)>,
-        out: &mut BodyScratch<'_>,
+        out: &mut BodyScratch,
     ) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
         out.clear();
         let row = match self.answer.row_facts(check) {
@@ -293,7 +293,7 @@ impl Answer for EngineAnswer<'_, '_, '_, '_> {
             }
             Err(why) => return Err(RunIdsError::EngineAnswer { name: scope, why }),
         };
-        let mut rows: blaze_run::guarded::GuardedVec<'_, (Name, Cell, ContentId)> = match self.answer.observations(scope) {
+        let mut rows: blaze_run::guarded::GuardedVec<(Name, Cell, ContentId)> = match self.answer.observations(scope) {
             Ok(Some(seen)) => {
                 let mut v = blaze_run::guarded::GuardedVec::with_capacity_in(seen.len(), alloc);
                 for (id, saw) in seen {

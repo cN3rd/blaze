@@ -27,7 +27,6 @@ const MAX_CONSTANTS: usize = 64;
 /// Output of end-to-end compilation from surface compute syntax through e-graph fusion,
 /// schedule synthesis, and device placement.
 #[cfg_attr(not(blaze), derive(Debug))]
-#[blaze::linear]
 pub struct CompiledCompute {
     pub graph: ComputeGraph,
     pub policy: NumericPolicy,
@@ -36,17 +35,10 @@ pub struct CompiledCompute {
     pub placement: PlacementDecision,
 }
 
-impl<'a> DropWith<Alloc<'a>> for CompiledCompute {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.graph.drop_with(alloc);
-    }
-}
-
 impl CompiledCompute {
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
+        drop(self);
     }
 }
 
@@ -139,7 +131,7 @@ impl core::error::Error for FrontendError {}
 /// - Explicit `output <name>` or implicit last `let` binding as graph output.
 pub fn parse_and_lower_compute(src: &str, alloc: Alloc<'_>) -> Result<ComputeGraph, FrontendError>
 {
-    let mut graph = LinearGuard::new(ComputeGraph::new(), |g: ComputeGraph| g.drop_with(alloc));
+    let mut graph = ComputeGraph::new();
     let mut ctx = LowerCtx::new(&mut graph);
     let mut parser = Parser::new(src);
 
@@ -148,7 +140,7 @@ pub fn parse_and_lower_compute(src: &str, alloc: Alloc<'_>) -> Result<ComputeGra
     let out_id = ctx.explicit_output.or(ctx.last_binding).ok_or(FrontendError::EmptyKernel)?;
     ctx.graph.set_output(out_id);
     ctx.graph.verify().map_err(FrontendError::InvalidGraph)?;
-    Ok(LinearGuard::dismiss(graph))
+    Ok(graph)
 }
 
 /// Converts a probed [`HardwareProfile`] into a [`DeviceCostModel`] for CPU/GPU placement.
@@ -272,9 +264,7 @@ pub fn compile_end_to_end(
     gpu_profile: &HardwareProfile,
     alloc: Alloc<'_>,
 ) -> Result<CompiledCompute, FrontendError> {
-    let mut graph = LinearGuard::new(parse_and_lower_compute(src, alloc)?, |g: ComputeGraph| {
-        g.drop_with(alloc);
-    });
+    let mut graph = parse_and_lower_compute(src, alloc)?;
     let rewrite_stats = optimize_graph(&mut graph, alloc);
     graph.verify().map_err(FrontendError::InvalidGraph)?;
 
@@ -304,7 +294,7 @@ pub fn compile_end_to_end(
     };
 
     Ok(CompiledCompute {
-        graph: LinearGuard::dismiss(graph),
+        graph: graph,
         policy,
         rewrite_stats,
         schedule,
@@ -683,7 +673,7 @@ fn parse_block_items<'src>(
     mut policy: NumericPolicy,
     alloc: Alloc<'_>,
 ) -> Result<(), FrontendError> {
-    let mut scopes = LinearGuard::new(Vec::new(), |v: Vec<NumericPolicy>| v.drop_with(alloc));
+    let mut scopes = Vec::new();
     loop {
         p.skip_ws();
         while p.eat_byte(b';') {
@@ -1090,16 +1080,13 @@ fn lower_grad_builtin(
     ctx.graph.set_output(out_id);
     let rev = differentiate_reverse(ctx.graph, out_id, CotangentSeed::Unit, alloc)
         .map_err(|error| FrontendError::DiffFailed { line, error })?;
-    let rev = LinearGuard::new(rev, |r: ReverseDiffResult| r.drop_with(alloc));
+    let rev = rev;
     let grad_in_rev = rev
         .grad_of(inp_id)
         .ok_or(FrontendError::DiffFailed { line, error: DiffError::InvalidNode })?;
 
     let invalid = FrontendError::DiffFailed { line, error: DiffError::InvalidNode };
-    let mut slot_to_existing = LinearGuard::new(
-        blaze_own::cap::try_from_elem(None, usize::from(ctx.next_slot)).map_err(FrontendError::Allocation)?,
-        |v: Vec<Option<ComputeNodeId>>| v.drop_with(alloc),
-    );
+    let mut slot_to_existing = blaze_own::cap::try_from_elem(None, usize::from(ctx.next_slot)).map_err(FrontendError::Allocation)?;
     for (idx, node) in ctx.graph.nodes().iter().enumerate() {
         if let ComputeOp::Input { slot, .. } = node.op {
             let s = usize::from(slot);
@@ -1110,10 +1097,7 @@ fn lower_grad_builtin(
     }
 
     let rev_nodes = rev.graph.nodes();
-    let mut remap = LinearGuard::new(
-        blaze_own::cap::try_from_elem(None, rev_nodes.len()).map_err(FrontendError::Allocation)?,
-        |v: Vec<Option<ComputeNodeId>>| v.drop_with(alloc),
-    );
+    let mut remap = blaze_own::cap::try_from_elem(None, rev_nodes.len()).map_err(FrontendError::Allocation)?;
     // Reverse differentiation produces every input's gradient. Mark the requested
     // gradient's ancestors in verified topological order so auxiliary constants
     // used only by other gradients cannot cause a spurious refusal.
@@ -1413,7 +1397,7 @@ fn parse_map_body_expr<'src>(
     alloc: Alloc<'_>,
 ) -> Result<ComputeNodeId, FrontendError> {
     // Keep nested unary calls off the native stack.
-    let mut calls = LinearGuard::new(Vec::new(), |v: Vec<&'src str>| v.drop_with(alloc));
+    let mut calls = Vec::new();
     loop {
         let save = *p;
         let name = p.parse_ident()?;

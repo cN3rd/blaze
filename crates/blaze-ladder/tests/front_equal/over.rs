@@ -21,8 +21,8 @@ use super::asked::Asked;
 use super::shown;
 
 /// One program behind the recording wrapper, as the walk's maker.
-pub(super) struct Over<'a, P> {
-    pub program: Asked<'a, P>,
+pub(super) struct Over<P> {
+    pub program: Asked<P>,
     state: Option<MakerState>,
     checks: CheckCount,
     /// The builder's settings as make_one.rs `Maker::new` reads them.
@@ -33,8 +33,8 @@ pub(super) struct Over<'a, P> {
     alloc: Alloc<'static>,
 }
 
-impl<'a, P: FrontEnd> Over<'a, P> {
-    pub(super) fn new(program: Asked<'a, P>, builder: &Builder, alloc: Alloc<'static>) -> Over<'a, P> {
+impl<P: FrontEnd> Over<P> {
+    pub(super) fn new(program: Asked<P>, builder: &Builder, alloc: Alloc<'static>) -> Over<P> {
         Over {
             program,
             state: None,
@@ -84,7 +84,7 @@ impl<'a, P: FrontEnd> Over<'a, P> {
     }
 }
 
-impl<P: FrontEnd> Make for Over<'_, P> {
+impl<P: FrontEnd> Make for Over<P> {
     type Error = RunError;
     type Grant = Fixture;
 

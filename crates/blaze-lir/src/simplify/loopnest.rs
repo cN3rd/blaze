@@ -1447,10 +1447,7 @@ fn find_interchange_candidate<'a, A: Allocator + Copy>(
 
         // Verify `inner_body` has only pure ops + non-volatile loads (no stores, calls, atomics, traps).
         let ib_range = view.block(Block(inner_body));
-        let mut loads = blaze_own::LinearGuard::new(
-            { blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<usize>| {  drop(v) },
-        );
+        let mut loads = { blaze_own::cap::Vec::new() };
         let mut body_ok = true;
         for inst in ib_range.start..(ib_range.end - 1) {
             let op = view.op(inst);
@@ -1685,10 +1682,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
             let nv = copy_remapped_with_fixups(&view, hii, val_map, Some(&blk_map), func, fixups);
             set_at(val_map, hii, nv);
         }
-        let mut i_entry_args = blaze_own::LinearGuard::new(
-            {  blaze_own::cap::Vec::with_capacity(header_capacity) },
-            move |v: blaze_own::cap::Vec<EmitVal>| {  drop(v) },
-        );
+        let mut i_entry_args = {  blaze_own::cap::Vec::with_capacity(header_capacity) };
         {  i_entry_args.push(j_body_iv_start) };
         for &ja in j_hdr_accs {
             {  i_entry_args.push(EmitVal::New(ja)) };
@@ -1699,10 +1693,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
         func.block_starts.push(to_u32(func.ops.len()));
         func.block_kinds.push(normal_kind);
         let i_param = push_inst(func, Op::Param, Flags::NONE, plan.iv_ty, 0, 0);
-        let mut i_accs = blaze_own::LinearGuard::new(
-            {  blaze_own::cap::Vec::with_capacity(num_red) },
-            move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-        );
+        let mut i_accs = {  blaze_own::cap::Vec::with_capacity(num_red) };
         for red in plan.reductions.iter() {
             let ap = push_inst(func, Op::Param, Flags::NONE, red.ty, 0, 0);
             {  i_accs.push(ap) };
@@ -1724,10 +1715,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
         }
         let k1_i = push_iconst(func, plan.iv_ty, 1);
         let i_next = push_bin(func, Op::Add, Flags::NONE, plan.iv_ty, i_param, k1_i);
-        let mut i_back_args = blaze_own::LinearGuard::new(
-            {  blaze_own::cap::Vec::with_capacity(header_capacity) },
-            move |v: blaze_own::cap::Vec<EmitVal>| {  drop(v) },
-        );
+        let mut i_back_args = {  blaze_own::cap::Vec::with_capacity(header_capacity) };
         {  i_back_args.push(EmitVal::New(i_next)) };
         for red in plan.reductions.iter() {
             // Interchange can overflow an intermediate and then combine
@@ -1747,10 +1735,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
         func.block_kinds.push(normal_kind);
         let k1_j = push_iconst(func, plan.iv_ty, 1);
         let j_next = push_bin(func, Op::Add, Flags::NONE, plan.iv_ty, j_hdr_iv, k1_j);
-        let mut j_back_args = blaze_own::LinearGuard::new(
-            {  blaze_own::cap::Vec::with_capacity(header_capacity) },
-            move |v: blaze_own::cap::Vec<EmitVal>| {  drop(v) },
-        );
+        let mut j_back_args = {  blaze_own::cap::Vec::with_capacity(header_capacity) };
         {  j_back_args.push(EmitVal::New(j_next)) };
         for &ia in i_accs.iter() {
             {  j_back_args.push(EmitVal::New(ia)) };
@@ -1861,10 +1846,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                 func.block_starts.push(to_u32(func.ops.len()));
                 func.block_kinds.push(normal_kind);
                 let ii_param = push_inst(&mut func, Op::Param, Flags::NONE, plan.iv_ty, 0, 0);
-                let mut tile_accs = blaze_own::LinearGuard::new(
-                    {  blaze_own::cap::Vec::with_capacity(num_red) },
-                    move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-                );
+                let mut tile_accs = {  blaze_own::cap::Vec::with_capacity(num_red) };
                 for red in plan.reductions.iter() {
                     let ap = push_inst(&mut func, Op::Param, Flags::NONE, red.ty, 0, 0);
                     {  tile_accs.push(ap) };
@@ -1885,10 +1867,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                 let min_op = if plan.is_signed { Op::Smin } else { Op::Umin };
                 let ii_sat = push_bin(&mut func, sat_op, Flags::NONE, plan.iv_ty, ii_param, k_tile);
                 let i_end = push_bin_emit(&mut func, min_op, Flags::NONE, plan.iv_ty, EmitVal::New(ii_sat), outer_bound_emit, &mut fixups);
-                let mut j_entry_args = blaze_own::LinearGuard::new(
-                    {  blaze_own::cap::Vec::with_capacity(header_capacity) },
-                    move |v: blaze_own::cap::Vec<EmitVal>| {  drop(v) },
-                );
+                let mut j_entry_args = {  blaze_own::cap::Vec::with_capacity(header_capacity) };
                 {  j_entry_args.push(inner_init_emit) };
                 for &ta in tile_accs.iter() {
                     {  j_entry_args.push(EmitVal::New(ta)) };
@@ -1924,10 +1903,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
                 // `tile_latch`: advance `ii -> i_end` (guaranteed strictly increasing & overflow-free).
                 func.block_starts.push(to_u32(func.ops.len()));
                 func.block_kinds.push(normal_kind);
-                let mut tile_back_args = blaze_own::LinearGuard::new(
-                    {  blaze_own::cap::Vec::with_capacity(header_capacity) },
-                    move |v: blaze_own::cap::Vec<EmitVal>| {  drop(v) },
-                );
+                let mut tile_back_args = {  blaze_own::cap::Vec::with_capacity(header_capacity) };
                 {  tile_back_args.push(EmitVal::New(i_end)) };
                 for &ja in j_accs.iter() {
                     {  tile_back_args.push(EmitVal::New(ja)) };
@@ -2276,7 +2252,7 @@ mod tests {
         let run = |view: View<'_>| {
             must_ok_msg(crate::verify_in(view, TestHeap), "stream IR verifies");
             let alloc = heap().alloc();
-            let mut mem = LinearGuard::new(EvalMem::new(), |mem| mem.drop_with(alloc));
+            let mut mem = EvalMem::new();
             let id = mem.alloc_buf(40, alloc);
             let p = SimVal::Ptr { alloc: id, offset: 0 };
             let q = SimVal::Ptr { alloc: id, offset: 8 };

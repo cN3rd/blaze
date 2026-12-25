@@ -66,7 +66,6 @@ pub(crate) enum ReturnWrapper {
 }
 
 /// Analyzed top-level function declaration.
-#[blaze::linear]
 pub(crate) struct FnInfo<'src> {
     pub(crate) node: NodeId,
     pub(crate) name: &'src str,
@@ -119,7 +118,6 @@ pub(crate) struct ConstInfo<'src> {
 }
 
 /// Complete first-pass module summary in deterministic source order.
-#[blaze::linear]
 pub(crate) struct ModuleInfo<'src> {
     pub(crate) structs: Vec<StructInfo<'src>>,
     pub(crate) enums: Vec<EnumInfo<'src>>,
@@ -133,37 +131,6 @@ pub(crate) struct ModuleInfo<'src> {
     enum_names: BTreeSet<&'src str>,
     pub(crate) has_worker_fetch: bool,
     pub(crate) is_async_worker: bool,
-}
-
-impl<'a> DropWith<Alloc<'a>> for FnInfo<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { params, using_params, requests, bindings, .. } = self;
-        requests.drop_with(alloc);
-        bindings.drop_with(alloc);
-        params.drop_with(alloc);
-        using_params.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for ModuleInfo<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self {
-            fn_index, variant_index, enum_names, structs, enums,
-            variants, type_aliases, consts, functions, env_bindings, ..
-        } = self;
-        fn_index.drop_with(alloc);
-        variant_index.drop_with(alloc);
-        enum_names.drop_with(alloc);
-        structs.drop_with(alloc);
-        enums.drop_with(alloc);
-        variants.drop_with(alloc);
-        type_aliases.drop_with(alloc);
-        consts.drop_with(alloc);
-        functions.drop_with_alloc_elems(alloc);
-        env_bindings.drop_with_alloc_elems(alloc);
-    }
 }
 
 impl<'src> ModuleInfo<'src> {
@@ -188,7 +155,7 @@ impl<'src> ModuleInfo<'src> {
             is_async_worker: false,
         },
         alloc);
-        let info = &mut *module;
+        let info = &mut module;
 
         let root = cst.root();
         for item in cst.children(root) {
@@ -205,7 +172,7 @@ impl<'src> ModuleInfo<'src> {
                 if let Some(name_node) = cst.child_of_kind(item, SyntaxKind::NAME) {
                     let enum_name = cst.trimmed_text(name_node);
                     let variants_start = info.variants.len();
-                    info.enum_names.try_insert(enum_name).map_err(|r| r.why)?;
+                    info.enum_names.insert(enum_name);
                     if let Some(vlist) = cst.child_of_kind(item, SyntaxKind::VARIANT_LIST) {
                         for v in cst.children(vlist) {
                             if cst.kind(v) != SyntaxKind::VARIANT {
@@ -259,16 +226,16 @@ impl<'src> ModuleInfo<'src> {
 
         // Reverse insertion preserves first-declaration lookup for ambiguous names.
         for (idx, f) in info.functions.iter().enumerate().rev() {
-            let _ = info.fn_index.try_insert(f.name, idx).map_err(|r| r.why)?;
+            let _ = info.fn_index.insert(f.name, idx);
         }
         for (idx, v) in info.variants.iter().enumerate().rev() {
-            let _ = info.variant_index.try_insert((None, v.variant_name), idx).map_err(|r| r.why)?;
-            let _ = info.variant_index.try_insert((Some(v.enum_name), v.variant_name), idx).map_err(|r| r.why)?;
+            let _ = info.variant_index.insert((None, v.variant_name), idx);
+            let _ = info.variant_index.insert((Some(v.enum_name), v.variant_name), idx);
         }
         info.propagate_async(cst, alloc)?;
 
         // Detect Cloudflare Worker `fetch` entry point and collect unique `Env` bindings in order.
-        let mut seen = scoped(BTreeSet::new(), alloc);
+        let mut seen = BTreeSet::new();
         for f in info.functions.as_slice() {
             if f.is_worker_fetch {
                 info.has_worker_fetch = true;
@@ -277,8 +244,8 @@ impl<'src> ModuleInfo<'src> {
                 }
             }
             for u in f.using_params.as_slice() {
-                if seen.try_insert(u.name).map_err(|r| r.why)? {
-                    let mut ts_s = scoped(String::new(), alloc);
+                if seen.insert(u.name) {
+                    let mut ts_s = String::new();
                     if let Some(known) = edge_binding_ts_type(u.kind) {
                         Ok::<_, blaze_own::AllocFailure>(ts_s.push_str(known))?;
                     } else if let Some(ty_node) = u.type_node {
@@ -293,19 +260,19 @@ impl<'src> ModuleInfo<'src> {
                         Ok::<_, blaze_own::AllocFailure>(ts_s.push_str("unknown"))?;
                     }
 
-                    let name = scoped(blaze_own::cap::try_to_owned(u.name)?, alloc);
+                    let name = blaze_own::cap::try_to_owned(u.name)?;
                     let rust_type = blaze_own::cap::try_to_owned(u.rust_type)?;
                     push_owned(&mut info.env_bindings, EnvBinding {
-                        name: LinearGuard::dismiss(name),
+                        name: name,
                         rust_type,
-                        ts_type: LinearGuard::dismiss(ts_s),
+                        ts_type: ts_s,
                         kind: u.kind,
                     })?;
                 }
             }
         }
 
-        Ok(LinearGuard::dismiss(module))
+        Ok(module)
     }
 
     pub(crate) fn find_fn(&self, name: &str) -> Option<&FnInfo<'src>> {
@@ -327,7 +294,7 @@ impl<'src> ModuleInfo<'src> {
 
     /// Store each call once as a reverse edge, then visit only newly async functions.
     fn propagate_async(&mut self, cst: &Cst<'src>, alloc: Alloc<'_>) -> Result<(), JsEmitError> {
-        let mut pending = scoped(Vec::new(), alloc);
+        let mut pending = Vec::new();
         for f in self.functions.as_slice() {
             if f.is_async {
                 pending.push(f.name);
@@ -337,10 +304,10 @@ impl<'src> ModuleInfo<'src> {
             return Ok(());
         }
 
-        let mut heads = scoped(Vec::<Option<usize>>::new(), alloc);
+        let mut heads = Vec::<Option<usize>>::new();
         heads.try_resize(self.functions.len(), None)?;
-        let mut edges = scoped(Vec::new(), alloc);
-        let mut stack = scoped(Vec::new(), alloc);
+        let mut edges = Vec::new();
+        let mut stack = Vec::new();
         for (caller, f) in self.functions.iter().enumerate() {
             if f.is_async {
                 continue;
@@ -426,8 +393,8 @@ fn analyze_fn<'src>(
     let is_pub = cst.has_child_kind(fn_node, SyntaxKind::VISIBILITY);
     let explicit_async = cst.has_child_kind(fn_node, SyntaxKind::ASYNC_KW);
 
-    let mut requests = scoped(BTreeSet::new(), alloc);
-    let mut params = scoped(Vec::new(), alloc);
+    let mut requests = BTreeSet::new();
+    let mut params = Vec::new();
     if let Some(plist) = cst.child_of_kind(fn_node, SyntaxKind::PARAM_LIST) {
         for p in cst.children(plist) {
             if cst.kind(p) != SyntaxKind::PARAM {
@@ -441,7 +408,7 @@ fn analyze_fn<'src>(
             };
             let ty = rust_type.trim_start_matches('&').trim();
             if ty == "Request" || ty.ends_with("::Request") {
-                requests.try_insert(pname).map_err(|r| r.why)?;
+                requests.insert(pname);
             }
             params.push(FnParamInfo {
                 name: pname,
@@ -451,8 +418,8 @@ fn analyze_fn<'src>(
         }
     }
 
-    let mut bindings = scoped(BTreeMap::new(), alloc);
-    let mut using_params = scoped(Vec::new(), alloc);
+    let mut bindings = BTreeMap::new();
+    let mut using_params = Vec::new();
     if let Some(uclause) = cst.child_of_kind(fn_node, SyntaxKind::USING_CLAUSE) {
         for up in cst.children(uclause) {
             if cst.kind(up) != SyntaxKind::USING_PARAM {
@@ -469,7 +436,7 @@ fn analyze_fn<'src>(
             };
             let kind = classify_edge_binding(rust_type);
             if !bindings.contains_key(uname) {
-                let _ = bindings.try_insert(uname, kind).map_err(|r| r.why)?;
+                let _ = bindings.insert(uname, kind);
             }
             using_params.push(UsingParamInfo {
                 name: uname,
@@ -507,10 +474,10 @@ fn analyze_fn<'src>(
         is_pub,
         is_async: direct_async,
         is_worker_fetch,
-        requests: LinearGuard::dismiss(requests),
-        bindings: LinearGuard::dismiss(bindings),
-        params: LinearGuard::dismiss(params),
-        using_params: LinearGuard::dismiss(using_params),
+        requests: requests,
+        bindings: bindings,
+        params: params,
+        using_params: using_params,
         ret_type,
         ret_wrapper,
         body,
@@ -556,7 +523,7 @@ pub(crate) fn subtree_contains_suspension(
     root: NodeId,
     alloc: Alloc<'_>,
 ) -> Result<bool, JsEmitError> {
-    let mut stack = scoped(Vec::new(), alloc);
+    let mut stack = Vec::new();
     stack.push(root);
     while let Some(id) = stack.pop() {
         let kind = cst.kind(id);

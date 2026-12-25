@@ -465,18 +465,10 @@ pub struct FidelityChecked {
 }
 
 /// Fidelity check outcome together with per-feature [`FeatureReport`] entries.
-#[blaze::linear]
 #[derive(Debug)]
 pub struct FidelityReport {
     pub checked: FidelityChecked,
     pub features: Vec<FeatureReport>,
-}
-
-impl DropWith<Alloc<'_>> for FidelityReport {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.features.drop_with(alloc);
-    }
 }
 
 // ---- blaze_text::Show formatting ---------------------------------------------------------
@@ -604,7 +596,7 @@ pub fn check_mesh_fidelity_planted<K: Ex, P: Planted<CadPlant>>(
 ) -> Result<FidelityChecked, ModelError> {
     let report = check_mesh_fidelity_report_planted(g, part, mesh, reference, o, o.scratch, plant)?;
     let checked = report.checked;
-    report.drop_with(o.scratch);
+    drop(report);
     Ok(checked)
 }
 

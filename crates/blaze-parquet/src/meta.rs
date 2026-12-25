@@ -127,7 +127,7 @@ pub struct SchemaElement<A: Allocator> {
 impl<A: Allocator> Drop for SchemaElement<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.name, cap::String::new()).drop_with(storage.handle());
+        drop(core::mem::replace(&mut self.name, cap::String::new()));
     }
 }
 
@@ -160,10 +160,10 @@ pub struct Statistics<A: Allocator> {
 impl<A: Allocator> Drop for Statistics<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.max, None).drop_with(storage.handle());
-        replace_linear(&mut self.min, None).drop_with(storage.handle());
-        replace_linear(&mut self.max_value, None).drop_with(storage.handle());
-        replace_linear(&mut self.min_value, None).drop_with(storage.handle());
+        drop(core::mem::replace(&mut self.max, None));
+        drop(core::mem::replace(&mut self.min, None));
+        drop(core::mem::replace(&mut self.max_value, None));
+        drop(core::mem::replace(&mut self.min_value, None));
     }
 }
 
@@ -186,7 +186,7 @@ pub struct ColumnMeta<A: Allocator> {
 impl<A: Allocator> Drop for ColumnMeta<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.encodings, cap::Vec::new()).drop_with(storage.handle());
+        drop(core::mem::replace(&mut self.encodings, cap::Vec::new()));
     }
 }
 
@@ -251,8 +251,8 @@ pub struct FileMeta<A: Allocator> {
 impl<A: Allocator> Drop for FileMeta<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.schema, cap::Vec::new()).drop_with(storage.handle());
-        replace_linear(&mut self.created_by, None).drop_with(storage.handle());
+        drop(core::mem::replace(&mut self.schema, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.created_by, None));
     }
 }
 
@@ -699,7 +699,7 @@ fn read_schema_element<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Res
                         column: crate::column_name(""), what: "schema name allocation refused",
                     });
                 };
-                replace_linear(&mut it.name, name).drop_with(storage.handle());
+                drop(core::mem::replace(&mut it.name, name));
                 named = true;
             }
             5 => it.num_children = Some(i32_field(input, ty, "a schema element's children is not an i32")?),
@@ -741,7 +741,7 @@ pub(crate) fn copy_statistic<A: Allocator>(
             column: crate::column_name(""), what: "statistic allocation refused",
         });
     };
-    replace_linear(slot, Some(value)).drop_with(storage.handle());
+    drop(core::mem::replace(slot, Some(value)));
     Ok(())
 }
 
@@ -795,9 +795,7 @@ fn read_column_meta<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Result
                 input.require_type(ty, LIST, "a column's path is not a list")?;
                 input.list(BINARY, "a column's path is not strings", |input| {
                     input.charge(size_of::<String<A>>())?;
-                    it.path.try_push(owned(input.string()?, alloc)?).map_err(|_| ParquetError::TooLarge {
-                        column: crate::column_name(""), what: "column path allocation refused",
-                    })
+                    Ok(it.path.push(owned(input.string()?, alloc)?))
                 })?;
             }
             4 => it.codec = i32_field(input, ty, "a column's codec is not an i32")?,
@@ -876,9 +874,7 @@ fn read_row_group<A: Allocator + Copy>(input: &mut In<'_>, alloc: A) -> Result<R
                     if chunk.file_offset < 0 {
                         return Err(ParquetError::Thrift { what: "a missing or negative chunk offset", at: input.read() });
                     }
-                    it.columns.try_push(chunk).map_err(|_| ParquetError::TooLarge {
-                        column: crate::column_name(""), what: "column chunk allocation refused",
-                    })
+                    Ok(it.columns.push(chunk))
                 })?;
             }
             2 => it.total_byte_size = i64_field(input, ty, "a row group's size is not an i64")?,
@@ -958,9 +954,7 @@ pub(crate) fn read_file_meta<A: Allocator + Copy>(bytes: &[u8], alloc: A) -> Res
                 input.list(STRUCT, "the footer's row groups are not structs", |input| {
                     input.charge(size_of::<RowGroup<A>>())?;
                     let group = read_row_group(input, alloc)?;
-                    it.row_groups.try_push(group).map_err(|_| ParquetError::TooLarge {
-                        column: crate::column_name(""), what: "row group allocation refused",
-                    })
+                    Ok(it.row_groups.push(group))
                 })?;
             }
             5 => {
@@ -987,9 +981,7 @@ pub(crate) fn read_file_meta<A: Allocator + Copy>(bytes: &[u8], alloc: A) -> Res
                     if !has_key {
                         return Err(ParquetError::Thrift { what: "metadata without a key", at: input.read() });
                     }
-                    it.key_value.try_push(kv).map_err(|_| ParquetError::TooLarge {
-                        column: crate::column_name(""), what: "key-value metadata allocation refused",
-                    })
+                    Ok(it.key_value.push(kv))
                 })?;
             }
             6 => {
@@ -1001,7 +993,7 @@ pub(crate) fn read_file_meta<A: Allocator + Copy>(bytes: &[u8], alloc: A) -> Res
                         column: crate::column_name(""), what: "writer name allocation refused",
                     });
                 };
-                replace_linear(&mut it.created_by, Some(writer)).drop_with(storage.handle());
+                drop(core::mem::replace(&mut it.created_by, Some(writer)));
             }
             7 => {
                 input.require_type(ty, LIST, "the footer's column orders are not a list")?;

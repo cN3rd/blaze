@@ -174,8 +174,8 @@ fn zero_stored_allocators_layout_and_counting_drop_with() {
         );
         let rendered = render_tokens(front.preprocessor());
         assert_eq!(rendered.as_str(), "int y = 42 ;");
-        rendered.drop_with(alloc);
-        front.drop_with(alloc);
+        drop(rendered);
+        drop(front);
     }
     counting.assert_empty();
 }
@@ -221,7 +221,7 @@ fn phase_1_2_line_splicing_and_item_relative_spans() {
         // Item-relative span helper (Rule 71).
         assert_eq!(s_foo.relative_to(s_int.at), (8, 8));
 
-        sm.drop_with(alloc);
+        drop(sm);
     }
     counting.assert_empty();
 }
@@ -342,8 +342,8 @@ int PCRE2_JOIN(pcre2_compile_, PCRE2_CODE_UNIT_WIDTH)(void);
             text.as_str(),
             "int pcre2_compile_8 ( void ) ; int pcre2_compile_PCRE2_CODE_UNIT_WIDTH ( void ) ;"
         );
-        text.drop_with(alloc);
-        pp.drop_with(alloc);
+        drop(text);
+        drop(pp);
     }
     counting.assert_empty();
 }
@@ -376,8 +376,8 @@ SELF FN(9) A DEFER(HI)() EXPAND(DEFER(HI)())
         let text = render_tokens(&pp);
         // `SELF` -> SELF, `FN(9)` -> FN ( 9 ), `A` -> A + 2 + 1, `DEFER(HI)()` -> HI ( ), `EXPAND(DEFER(HI)())` -> 77
         assert_eq!(text.as_str(), "SELF FN ( 9 ) A + 2 + 1 HI ( ) 77");
-        text.drop_with(alloc);
-        pp.drop_with(alloc);
+        drop(text);
+        drop(pp);
     }
     counting.assert_empty();
 }
@@ -417,8 +417,8 @@ GLOG("e", 9)
             text.as_str(),
             "\"VAL\" \"123\" \"a + \\\"hi\\\\n\\\"\" printf ( \"a\" ) printf ( \"b\" , 1 , 2 ) printf ( \"c\" ) printf ( \"d\" ) printf ( \"e\" , 9 )"
         );
-        text.drop_with(alloc);
-        pp.drop_with(alloc);
+        drop(text);
+        drop(pp);
     }
     counting.assert_empty();
 }
@@ -439,7 +439,7 @@ fn macro_parameters_and_stringification_are_validated_at_definition() {
                 let mut pp = Preprocessor::new();
                 let result = pp.preprocess_buffer(arm64_macos_target(), dialect, Lang::C, path, source, alloc);
                 assert!(matches!(result, Err(PpError::MalformedDirective { .. })));
-                pp.drop_with(alloc);
+                drop(pp);
             }
             let mut pp = Preprocessor::new();
             must_ok(pp.preprocess_buffer(
@@ -449,8 +449,8 @@ fn macro_parameters_and_stringification_are_validated_at_definition() {
             ), "object hash and variadic stringification");
             let text = render_tokens(&pp);
             assert_eq!(text.as_str(), "# \"word\"");
-            text.drop_with(alloc);
-            pp.drop_with(alloc);
+            drop(text);
+            drop(pp);
 
             let mut pp = Preprocessor::new();
             let result = pp.preprocess_buffer(
@@ -466,10 +466,10 @@ fn macro_parameters_and_stringification_are_validated_at_definition() {
                     must_ok(result, "GNU named variadic parameter");
                     let text = render_tokens(&pp);
                     assert_eq!(text.as_str(), "\"word\"");
-                    text.drop_with(alloc);
+                    drop(text);
                 }
             }
-            pp.drop_with(alloc);
+            drop(pp);
         }
     }
     counting.assert_empty();
@@ -498,10 +498,10 @@ fn variadic_omission_and_comma_elision_follow_the_dialect() {
                     must_ok(result, "omitted variadic tail");
                     let text = render_tokens(&pp);
                     assert_eq!(text.as_str(), if dialect == CDialect::C23 { "one ," } else { "one" });
-                    text.drop_with(alloc);
+                    drop(text);
                 }
             }
-            pp.drop_with(alloc);
+            drop(pp);
 
             let mut pp = Preprocessor::new();
             must_ok(pp.preprocess_buffer(
@@ -511,8 +511,8 @@ fn variadic_omission_and_comma_elision_follow_the_dialect() {
             ), "explicit empty variadic tail");
             let text = render_tokens(&pp);
             assert_eq!(text.as_str(), "two ,");
-            text.drop_with(alloc);
-            pp.drop_with(alloc);
+            drop(text);
+            drop(pp);
         }
     }
     counting.assert_empty();
@@ -539,8 +539,8 @@ fn object_rescan_limits_hide_set_growth() {
             alloc,
         ), "bounded hide sets");
         assert!(matches!(err, PpError::ExpansionLimitExceeded { .. }));
-        pp.drop_with(alloc);
-        src.drop_with(alloc);
+        drop(pp);
+        drop(src);
     }
     counting.assert_empty();
 }
@@ -566,8 +566,8 @@ fn nested_macro_prescan_stops_at_depth_limit() {
             alloc,
         ), "bounded macro argument prescan");
         assert!(matches!(err, PpError::ExpansionLimitExceeded { .. }));
-        pp.drop_with(alloc);
-        src.drop_with(alloc);
+        drop(pp);
+        drop(src);
     }
     counting.assert_empty();
 }
@@ -590,8 +590,8 @@ fn empty_variadic_arguments_and_nested_elif_are_bounded() {
             alloc,
         ), "4097 arguments, even though none will be substituted");
         assert!(matches!(err, PpError::ExpansionLimitExceeded { .. }));
-        pp.drop_with(alloc);
-        src.drop_with(alloc);
+        drop(pp);
+        drop(src);
 
         let mut src = CompactString::new();
         src.push_str("#if 0\n#elif ");
@@ -609,8 +609,8 @@ fn empty_variadic_arguments_and_nested_elif_are_bounded() {
             alloc,
         ), "nested elif");
         assert!(matches!(err, PpError::ExprDepthExceeded { .. }));
-        pp.drop_with(alloc);
-        src.drop_with(alloc);
+        drop(pp);
+        drop(src);
     }
     counting.assert_empty();
 }
@@ -669,8 +669,8 @@ ELIFDEF_OK
             text.as_str(),
             "SIGNED_OK UNSIGNED_PROMOTED_OK TERNARY_OK SHORT_CIRCUIT_OK BUILTINS_OK SHIFT_CHAR_OK ELIFDEF_OK C23_BOOL_OK"
         );
-        text.drop_with(alloc);
-        pp.drop_with(alloc);
+        drop(text);
+        drop(pp);
     }
     counting.assert_empty();
 }
@@ -701,7 +701,7 @@ fn if_invalid_operations_are_diagnosed_only_when_evaluated() {
                 alloc,
             ), "invalid integer expression");
             assert!(matches!(err, PpError::InvalidExpr { .. }));
-            pp.drop_with(alloc);
+            drop(pp);
         }
         let mut pp = Preprocessor::new();
         must_ok(pp.preprocess_buffer(
@@ -722,8 +722,8 @@ WRAP
         ), "conditional evaluation");
         let text = render_tokens(&pp);
         assert_eq!(text.as_str(), "SKIP TYPE WRAP");
-        text.drop_with(alloc);
-        pp.drop_with(alloc);
+        drop(text);
+        drop(pp);
     }
     counting.assert_empty();
 }
@@ -755,7 +755,7 @@ fn active_directives_cannot_silently_discard_input() {
                 alloc,
             ), "malformed or unsupported directive");
             assert!(matches!(error, PpError::MalformedDirective { .. }));
-            pp.drop_with(alloc);
+            drop(pp);
         }
     }
     counting.assert_empty();
@@ -779,7 +779,7 @@ fn if_divide_by_zero_is_typed_error() {
             "must refuse divide by zero",
         );
         assert!(matches!(err, PpError::DivideByZero { .. }));
-        pp.drop_with(alloc);
+        drop(pp);
     }
     counting.assert_empty();
 }
@@ -807,7 +807,7 @@ fn error_warning_line_and_computed_include_directives() {
             panic!("expected ErrorDirective, got {err:?}");
         };
         assert_eq!(pp_err.interner().get_str(message), Some("unsupported target"));
-        pp_err.drop_with(alloc);
+        drop(pp_err);
 
         // 2. `#warning` records warning + `#line` adjusts `__LINE__`.
         let mut pp_warn = Preprocessor::new();
@@ -833,8 +833,8 @@ __LINE__ __FILE__
         assert_eq!(pp_warn.interner().get_str(pp_warn.warnings()[0].message), Some("heads up"));
         let rendered = render_tokens(&pp_warn);
         assert_eq!(rendered.as_str(), r#"500 "virtual.h" 42 "virtual.h""#);
-        rendered.drop_with(alloc);
-        pp_warn.drop_with(alloc);
+        drop(rendered);
+        drop(pp_warn);
 
         // 3. Computed `#include MACRO` + `#undef` invalidating include guard memoization!
         let req = make_request(&["root.h"], &["inc"], &[], alloc);
@@ -869,10 +869,7 @@ __LINE__ __FILE__
             if pending.name().as_str() == "dyn.h" {
                 dyn_reads += 1;
             }
-            let mut cand = LinearGuard::new(
-                CompactString::new(),
-                move |s: CompactString| s.drop_with(alloc),
-            );
+            let mut cand = CompactString::new();
             let mut found = None;
             for k in 0..pending.len() {
                 let d = must_some(pending.dir(k), "dir");
@@ -904,8 +901,8 @@ __LINE__ __FILE__
         assert_eq!(dyn_reads, 2);
         let text = render_tokens(&pp);
         assert_eq!(text.as_str(), "DYN_TOK DYN_TOK");
-        text.drop_with(alloc);
-        pp.drop_with(alloc);
+        drop(text);
+        drop(pp);
     }
     counting.assert_empty();
 }
@@ -948,7 +945,7 @@ f
                 PackEvent { token_index: 5, pack: None },
             ]
         );
-        pp.drop_with(alloc);
+        drop(pp);
     }
     counting.assert_empty();
 }
@@ -970,7 +967,7 @@ fn include_paths_reject_drive_prefixes_after_normalization() {
                 alloc,
             ), "drive prefix");
             assert!(matches!(error, PpError::Path(crate::PlaceError::Absolute)));
-            pp.drop_with(alloc);
+            drop(pp);
         }
     }
     counting.assert_empty();
@@ -1004,7 +1001,7 @@ fn include_guard_must_cover_pragmas_and_inactive_trailing_conditionals() {
             assert_eq!(pp.current_pack(), Some(1));
             assert_eq!(pp.tokens().len(), 1);
             assert_eq!(pp.token_text(pp.tokens()[0]), "BODY");
-            pp.drop_with(alloc);
+            drop(pp);
         }
     }
     counting.assert_empty();
@@ -1105,10 +1102,7 @@ USER_DEF
             }
 
             // Probe search dirs in exact order, matching `crate::import::Import`.
-            let mut candidate = LinearGuard::new(
-                CompactString::new(),
-                move |s: CompactString| s.drop_with(alloc),
-            );
+            let mut candidate = CompactString::new();
             let mut found = None;
             for k in 0..search.len() {
                 let dir = must_some(search.get(k), "in range");
@@ -1155,8 +1149,8 @@ USER_DEF
             text.as_str(),
             "FROM_LOCAL FROM_GUARDED 1 LAYER1 LAYER2 LAYER_SHELF HAS_INC_OK 99"
         );
-        text.drop_with(alloc);
-        pp.drop_with(alloc);
+        drop(text);
+        drop(pp);
     }
     counting.assert_empty();
 }
@@ -1306,7 +1300,7 @@ fn ast_soa_arena_and_iterative_depth_bound() {
         let err = must_err(ast.max_depth(cur, alloc), "must hit depth bound");
         assert_eq!(err, AstError::DepthExceeded { max_depth: MOST_DEPTH });
 
-        ast.drop_with(alloc);
+        drop(ast);
     }
     counting.assert_empty();
 }
@@ -1403,7 +1397,7 @@ int sum(const int a[], int n) {
         for (kind, visited) in seen {
             assert!(visited, "preorder missed {kind:?}");
         }
-        front.drop_with(alloc);
+        drop(front);
     }
     counting.assert_empty();
 }
@@ -1431,7 +1425,7 @@ T value;
             alloc,
         ), "restore parameter, implicit type and file scope");
         assert_eq!(front.ast().roots().len(), 3);
-        front.drop_with(alloc);
+        drop(front);
     }
     counting.assert_empty();
 }
@@ -1522,7 +1516,7 @@ __attribute__((blaze_safety("raw"))) static Count read_entry(struct Entry *p) {
         assert_eq!(casts, 2);
         assert_eq!(members, [true; 2]);
         assert_eq!(seen, [true; 6]);
-        front.drop_with(alloc);
+        drop(front);
     }
     counting.assert_empty();
 }
@@ -1558,7 +1552,7 @@ long long c = 4294967295L;
                 let init = must_some(ast.var_decl(decl), "integer").init;
                 assert_eq!(must_some(ast.get(init), "literal").flags, flags);
             }
-            front.drop_with(alloc);
+            drop(front);
         }
     }
     counting.assert_empty();
@@ -1610,7 +1604,7 @@ unsigned int narrow = 0x80000000;
             assert_eq!(ast.int_lit_value(init), Some((bits, unsigned)));
             assert_eq!(must_some(ast.get(init), "literal").flags & 2 != 0, wide);
         }
-        front.drop_with(alloc);
+        drop(front);
     }
     counting.assert_empty();
     assert_eq!(parse_int_literal(b"18446744073709551616U"), None);
@@ -1644,7 +1638,7 @@ fn ast_rejects_invalid_roots_and_truncated_payloads() {
             "type",
         );
         assert!(ast.function_ty(ty).is_none());
-        ast.drop_with(alloc);
+        drop(ast);
     }
     counting.assert_empty();
 }
@@ -1664,7 +1658,7 @@ fn parser_checks_int128_support_and_retains_each_packed_definition() {
             Err(FrontParseError::Parse(ParseError::Syntax { span, .. })) if span.at == 9
         ));
         assert!(front.ast().is_empty());
-        front.drop_with(alloc);
+        drop(front);
 
         let mut front = AroFrontEnd::new();
         must_ok(front.preprocess_and_parse(
@@ -1681,7 +1675,7 @@ fn parser_checks_int128_support_and_retains_each_packed_definition() {
             assert_eq!(marker.lhs, pack);
             assert_eq!(marker.span, record.span);
         }
-        front.drop_with(alloc);
+        drop(front);
     }
     counting.assert_empty();
 }
@@ -1709,7 +1703,7 @@ fn parser_marks_packed_definitions_after_pack_is_restored() {
             let marker = must_some(ast.get(ast.roots()[1]), "packed record marker");
             assert_eq!(marker.kind, NodeKind::PragmaPack);
             assert_eq!(marker.lhs, 1);
-            front.drop_with(alloc);
+            drop(front);
         }
         counting.assert_empty();
     }
@@ -1727,7 +1721,7 @@ fn parser_checks_function_declarators_before_parameter_adjustment() {
             b"int (*table[2])(void *); int (*factory(void))(int); int (*row(void))[2];",
             alloc,
         ), "pointers separate function and array operators");
-        front.drop_with(alloc);
+        drop(front);
         for source in [
             b"int f(void)[2];".as_slice(),
             b"int (f(void))(int);",
@@ -1743,7 +1737,7 @@ fn parser_checks_function_declarators_before_parameter_adjustment() {
                 Err(FrontParseError::Parse(ParseError::Syntax { .. }))
             ));
             assert!(front.ast().is_empty());
-            front.drop_with(alloc);
+            drop(front);
         }
     }
     counting.assert_empty();
@@ -1765,7 +1759,7 @@ fn parser_checks_record_bounds_and_long_bitfield_width() {
             front.preprocess_and_parse(x86_64_linux_target(), CDialect::C11, Lang::C, path, wide, alloc),
             "33 bits fit LP64 long",
         );
-        front.drop_with(alloc);
+        drop(front);
         for source in [
             wide,
             &b"struct S { int bits:0; };"[..],
@@ -1786,7 +1780,7 @@ fn parser_checks_record_bounds_and_long_bitfield_width() {
                 Err(FrontParseError::Parse(ParseError::Syntax { .. }))
             ));
             assert!(front.ast().is_empty());
-            front.drop_with(alloc);
+            drop(front);
         }
     }
     counting.assert_empty();
@@ -1823,7 +1817,7 @@ fn parser_refusals_restore_ast_and_release_scratch() {
         assert_eq!(ast.len(), 1);
         assert!(ast.extra().is_empty());
         assert_eq!(ast.int_lit_value(prior), Some((42, false)));
-        front.drop_with(alloc);
+        drop(front);
 
         const PREFIX: &[u8] = b"int deep(void) { return ";
         const SUFFIX: &[u8] = b"1; }";
@@ -1846,7 +1840,7 @@ fn parser_refusals_restore_ast_and_release_scratch() {
         ));
         assert!(front.ast().is_empty());
         assert!(front.ast().roots().is_empty());
-        front.drop_with(alloc);
+        drop(front);
     }
     counting.assert_empty();
 }
@@ -1900,10 +1894,7 @@ fn sim_if_expr_signed_unsigned_oracle() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let got = { let alloc = erased.handle();
-            let mut src = LinearGuard::new(
-                CompactString::new(),
-                move |s: CompactString| s.drop_with(alloc),
-            );
+            let mut src = CompactString::new();
             src.push_str("#if (");
             if a_neg {
                 src.push('-');
@@ -1928,10 +1919,7 @@ fn sim_if_expr_signed_unsigned_oracle() {
             }
             src.push_str(")\nOK\n#endif\n");
 
-            let mut pp = LinearGuard::new(
-                Preprocessor::new(),
-                move |p: Preprocessor| p.drop_with(alloc),
-            );
+            let mut pp = Preprocessor::new();
             pp.preprocess_buffer(
                 arm64_macos_target(),
                 CDialect::Gnu11,
@@ -1961,15 +1949,9 @@ fn sim_pragma_pack_stack_and_macro_pasting_oracle() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let mut src = LinearGuard::new(
-                CompactString::new(),
-                move |s: CompactString| s.drop_with(alloc),
-            );
+            let mut src = CompactString::new();
             // Reference pack stack model.
-            let mut model_stack = LinearGuard::new(
-                CompactVec::new(),
-                move |v: CompactVec<(u8, Option<u32>)>| v.drop_with(alloc),
-            );
+            let mut model_stack = CompactVec::new();
             let mut model_pack: Option<u32> = None;
 
             // Include a macro pasting + blue-paint prologue driven by tape choices.
@@ -2049,10 +2031,7 @@ fn sim_pragma_pack_stack_and_macro_pasting_oracle() {
                 src.push('\n');
             }
 
-            let mut pp = LinearGuard::new(
-                Preprocessor::new(),
-                move |p: Preprocessor| p.drop_with(alloc),
-            );
+            let mut pp = Preprocessor::new();
             pp.preprocess_buffer(
                 arm64_macos_target(),
                 CDialect::Gnu23,
@@ -2093,10 +2072,7 @@ fn sim_deterministic_include_dag_and_read_lists() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let mut root_src = LinearGuard::new(
-                CompactString::new(),
-                move |s: CompactString| s.drop_with(alloc),
-            );
+            let mut root_src = CompactString::new();
             root_src.push_str("#include \"a.h\"\n");
             if inc_a_twice {
                 root_src.push_str("#include \"a.h\"\n");
@@ -2104,10 +2080,7 @@ fn sim_deterministic_include_dag_and_read_lists() {
             root_src.push_str(if angled_b { "#include <b.h>\n" } else { "#include \"b.h\"\n" });
             root_src.push_str("ROOT_END\n");
 
-            let mut a_src = LinearGuard::new(
-                CompactString::new(),
-                move |s: CompactString| s.drop_with(alloc),
-            );
+            let mut a_src = CompactString::new();
             if use_once_a {
                 a_src.push_str("#pragma once\n");
             }
@@ -2116,10 +2089,7 @@ fn sim_deterministic_include_dag_and_read_lists() {
             }
             a_src.push_str("IN_A\n");
 
-            let mut b_src = LinearGuard::new(
-                CompactString::new(),
-                move |s: CompactString| s.drop_with(alloc),
-            );
+            let mut b_src = CompactString::new();
             if use_guard_b {
                 b_src.push_str("#ifndef B_GUARD\n#define B_GUARD\nIN_B\n#endif\n");
             } else {
@@ -2135,10 +2105,7 @@ fn sim_deterministic_include_dag_and_read_lists() {
                 alloc: Alloc<'_>,
             ) -> Result<(), Broke> {
                 let req = make_request(&["root.h"], &["inc"], &[], alloc);
-                let mut pp = LinearGuard::new(
-                    Preprocessor::new(),
-                    move |p: Preprocessor| p.drop_with(alloc),
-                );
+                let mut pp = Preprocessor::new();
                 let mut st = pp
                     .step(
                         PpInput::Begin {
@@ -2160,10 +2127,7 @@ fn sim_deterministic_include_dag_and_read_lists() {
                     out_reads.push_str(req_name);
                     out_reads.push(';');
 
-                    let mut cand = LinearGuard::new(
-                        CompactString::new(),
-                        move |s: CompactString| s.drop_with(alloc),
-                    );
+                    let mut cand = CompactString::new();
                     let mut resolved = None;
                     for k in 0..pending.len() {
                         let dir = must_some(pending.dir(k), "dir");
@@ -2214,22 +2178,10 @@ fn sim_deterministic_include_dag_and_read_lists() {
                 Ok(())
             }
 
-            let mut toks1 = LinearGuard::new(
-                CompactString::new(),
-                move |s: CompactString| s.drop_with(alloc),
-            );
-            let mut reads1 = LinearGuard::new(
-                CompactString::new(),
-                move |s: CompactString| s.drop_with(alloc),
-            );
-            let mut toks2 = LinearGuard::new(
-                CompactString::new(),
-                move |s: CompactString| s.drop_with(alloc),
-            );
-            let mut reads2 = LinearGuard::new(
-                CompactString::new(),
-                move |s: CompactString| s.drop_with(alloc),
-            );
+            let mut toks1 = CompactString::new();
+            let mut reads1 = CompactString::new();
+            let mut toks2 = CompactString::new();
+            let mut reads2 = CompactString::new();
 
             run_once(
                 root_src.as_str().as_bytes(),
@@ -2293,8 +2245,8 @@ LOG(one) LOG(two,)
             text.as_str(),
             r#""__COUNTER__" 0 0 1 "a , b" before tail after before ab after before ab after before end start after before end start after before leftend startright after one two ,"#
         );
-        text.drop_with(alloc);
-        pp.drop_with(alloc);
+        drop(text);
+        drop(pp);
     }
     counting.assert_empty();
 }
@@ -2317,7 +2269,7 @@ fn paste_rejects_multiple_tokens_and_comments() {
             assert!(matches!(result, Err(PpError::MalformedDirective { .. })));
             assert_eq!(pp.state(), FrontState::Failed);
             assert!(matches!(pp.step(PpInput::Tick), Err(PpError::OutOfState { state: FrontState::Failed })));
-            pp.drop_with(alloc);
+            drop(pp);
         }
     }
     counting.assert_empty();
@@ -2333,7 +2285,7 @@ fn pending_effect_replaces_search_and_validates_each_file_reply() {
         assert_eq!(pp.step(PpInput::Begin {
             request: &empty, target: arm64_macos_target(), dialect: CDialect::Gnu11, lang: Lang::C,
         }), Err(PpError::NoRootHeader));
-        pp.drop_with(alloc);
+        drop(pp);
 
         let req = make_request(&["pkg/root.h"], &["inc"], &[], alloc);
         let mut buf = SearchList::new(alloc);
@@ -2369,7 +2321,7 @@ fn pending_effect_replaces_search_and_validates_each_file_reply() {
             assert_eq!(pp.step(PpInput::File { file, place, text: b"" }), Err(fault));
             assert_eq!(pp.state(), FrontState::Failed);
             assert!(pp.pending_read().is_none());
-            pp.drop_with(alloc);
+            drop(pp);
         }
     }
     counting.assert_empty();
@@ -2439,8 +2391,8 @@ fn literal_candidates_and_preprocessing_follow_target_and_dialect() {
             assert_eq!(ast.roots().len(), 1);
             let init = must_some(ast.var_decl(ast.roots()[0]), "x").init;
             assert_eq!(must_some(ast.get(init), "initializer").flags, flags);
-            front.drop_with(alloc);
-            source.drop_with(alloc);
+            drop(front);
+            drop(source);
         }
         for src in [
             &b"#if 0b1\n#endif\n"[..],
@@ -2453,7 +2405,7 @@ fn literal_candidates_and_preprocessing_follow_target_and_dialect() {
                 "invalid constant",
             );
             assert!(matches!(err, PpError::InvalidExpr { .. }));
-            pp.drop_with(alloc);
+            drop(pp);
         }
         for src in [
             &b"/*"[..],
@@ -2467,7 +2419,7 @@ fn literal_candidates_and_preprocessing_follow_target_and_dialect() {
                 "missing delimiter",
             );
             assert!(matches!(err, PpError::UnterminatedToken { .. }));
-            pp.drop_with(alloc);
+            drop(pp);
         }
     }
     counting.assert_empty();
@@ -2521,15 +2473,15 @@ __POINTER_WIDTH__ __LONG_WIDTH__ __WCHAR_WIDTH__ __BYTE_ORDER__
             must_ok(pp.preprocess_buffer(target, CDialect::C17, Lang::C, path, source, alloc), "target");
             let text = render_tokens(&pp);
             assert_eq!(text.as_str(), expected);
-            text.drop_with(alloc);
-            pp.drop_with(alloc);
+            drop(text);
+            drop(pp);
         }
         let mut bad = windows;
         bad.abi.int = bad.abi.short;
         let mut pp = Preprocessor::new();
         assert_eq!(pp.preprocess_buffer(bad, CDialect::C11, Lang::C, path, source, alloc), Err(PpError::UnsupportedAbi));
         assert_eq!(pp.state(), FrontState::Failed);
-        pp.drop_with(alloc);
+        drop(pp);
     }
     counting.assert_empty();
 }
@@ -2548,11 +2500,11 @@ fn request_macros_reject_reserved_or_truncated_input() {
             });
             assert!(matches!(result, Err(PpError::MalformedDirective { .. } | PpError::UnterminatedToken { .. })));
             assert_eq!(pp.state(), FrontState::Failed);
-            pp.drop_with(alloc);
+            drop(pp);
         }
         let mut table = MacroTable::new();
         assert!(table.define(Sym::NONE, Span::SYNTHETIC, false, &[], None, &[], alloc).is_err());
-        table.drop_with(alloc);
+        drop(table);
     }
     counting.assert_empty();
 }

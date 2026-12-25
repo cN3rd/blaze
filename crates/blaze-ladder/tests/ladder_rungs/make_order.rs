@@ -389,7 +389,7 @@ fn logged(records: &Records<'_>) -> Vec<String> {
 
 /// One walk from `main` over `store` on a fresh reader and maker, every entry kept in the
 /// walk's order (callers first): its counts, the entries, the walk's grant and its checks.
-fn walk(p: &dyn Program, ids: &dyn BodyIds, store: &mut MemoryStore<'static>) -> (Counts, Vec<Made>, Option<Grant>, usize) {
+fn walk(p: &dyn Program, ids: &dyn BodyIds, store: &mut MemoryStore) -> (Counts, Vec<Made>, Option<Grant>, usize) {
     let names = p.reader();
     let entry = fn_named(names.records, "main");
     let b = builder(p.panic());
@@ -411,7 +411,7 @@ fn fresh(p: &dyn Program) -> (Maker<'static, Grant>, NamesRecords<'static>) {
 
 /// `m` made again by `maker`: its bytes, or the refusal's words.
 fn make_again(maker: &mut Maker<'static, Grant>, grant: &Grant, m: &Made) -> Result<Vec<u8>, String> {
-    let mut entry = EntryBuffer::new(blaze_own::cap::Vec::new(), alloc());
+    let mut entry = EntryBuffer::new();
     let made = match m.what {
         What::Fn => maker.make(grant, m.tabled, &m.name, &mut entry),
         What::Static => maker.make_static(grant, m.tabled, &mut entry),

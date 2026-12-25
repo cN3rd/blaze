@@ -12,7 +12,7 @@ use blaze_own::cap::{String, Vec};
 use blaze_own::Alloc;
 
 use crate::opt_gate::splitmix64;
-use crate::guarded::{Guarded, format_scratch, guard};
+use crate::guarded::format_scratch;
 
 use crate::cic_prelude::Prelude;
 use crate::lean_kernel::{DeclKind, Expr, ExprId, KernelEnv, KernelError, LevelId, NameId};
@@ -147,7 +147,7 @@ pub struct CicParam<'a> {
 
 /// Parameters in declaration order, addressed by their position in the signature.
 #[derive(Debug)]
-pub struct CicParams<'a>(Guarded<'a, Vec<CicParam<'a>>>);
+pub struct CicParams<'a>(Vec<CicParam<'a>>);
 
 impl<'a> CicParams<'a> {
     pub fn get(&self, index: usize) -> Option<&CicParam<'a>> {
@@ -175,13 +175,13 @@ impl<'a> CicParams<'a> {
 /// postconditions (`ensures`).
 #[derive(Debug)]
 pub struct CicFn<'a> {
-    pub name: Guarded<'a, String>,
+    pub name: String,
     pub params: CicParams<'a>,
     pub ret_ty: CicTy,
-    pub exprs: Guarded<'a, Vec<CicExpr>>,
+    pub exprs: Vec<CicExpr>,
     pub body: CicExprId,
-    pub requires: Guarded<'a, Vec<CicExprId>>,
-    pub ensures: Guarded<'a, Vec<CicExprId>>,
+    pub requires: Vec<CicExprId>,
+    pub ensures: Vec<CicExprId>,
     pub is_theorem: bool,
 }
 
@@ -217,13 +217,13 @@ impl<'a> CicFn<'a> {
     /// Create a new empty [`CicFn`] in `alloc`.
     pub fn new_in(name: &str, ret_ty: CicTy, alloc: Alloc<'a>) -> Self {
         Self {
-            name: { Guarded::from_str(name, alloc) },
-            params: CicParams(guard(Vec::new(), alloc)),
+            name: { String::from(name) },
+            params: CicParams(Vec::new()),
             ret_ty,
-            exprs: guard(Vec::new(), alloc),
+            exprs: Vec::new(),
             body: CicExprId(0),
-            requires: guard(Vec::new(), alloc),
-            ensures: guard(Vec::new(), alloc),
+            requires: Vec::new(),
+            ensures: Vec::new(),
             is_theorem: false,
         }
     }
@@ -426,14 +426,14 @@ impl<'a> CicFn<'a> {
         if !self.has_id_space() || !valid(self.ret_ty) || !self.params.as_slice().iter().all(|p| valid(p.ty)) {
             return false;
         }
-        let mut memo = guard(Vec::<Option<CheckedExpr>>::new(), self.exprs.allocator());
+        let mut memo = Vec::<Option<CheckedExpr>>::new();
         { 
-            memo.get_mut().resize(self.exprs.len(), None);
+            memo.resize(self.exprs.len(), None);
         }
         // Charge expanded size even on cache hits: the concrete evaluator
         // and term lowering both follow every edge of the expanded tree.
         let mut steps = MAX_EXPR_STEPS;
-        let cache = memo.get_mut().as_mut_slice();
+        let cache = memo.as_mut_slice();
         let outcome = matches!(self.expr(self.body), Some(CicExpr::Trap | CicExpr::Ub));
         let premise_mode = if mode == RefinementMode::Contract {
             RefinementMode::Exact
@@ -579,10 +579,10 @@ impl fmt::Display for EvalVal {
 
 /// Concrete counterexample witnessing that a theorem, contract, or refinement fails.
 #[derive(Debug)]
-pub struct Counterexample<'a> {
-    pub inputs: Guarded<'a, Vec<EvalVal>>,
+pub struct Counterexample {
+    pub inputs: Vec<EvalVal>,
     pub output: EvalVal,
-    pub reason: Guarded<'a, String>,
+    pub reason: String,
 }
 
 // =================================================================================================
@@ -1045,8 +1045,8 @@ fn eval_binop_checked(
 
 /// Harvest integer constants appearing anywhere in `funcs` so corner-case generation
 /// automatically hits boundaries (`k - 1`, `k`, `k + 1`).
-fn harvest_literals<'a>(funcs: &[&CicFn<'_>], alloc: Alloc<'a>) -> Guarded<'a, Vec<i128>> {
-    let mut out = guard(Vec::new(), alloc);
+fn harvest_literals<'a>(funcs: &[&CicFn<'_>], alloc: Alloc<'a>) -> Vec<i128> {
+    let mut out = Vec::new();
     for func in funcs {
         for &e in func.exprs.as_slice() {
             let n = match e {
@@ -1056,7 +1056,7 @@ fn harvest_literals<'a>(funcs: &[&CicFn<'_>], alloc: Alloc<'a>) -> Guarded<'a, V
                 | CicExpr::BinOp { .. } | CicExpr::Select { .. } | CicExpr::Trap | CicExpr::Ub => continue,
             };
             if out.len() < 64 && !out.as_slice().contains(&n) {
-                out.get_mut().push(n);
+                out.push(n);
             }
         }
     }
@@ -1095,9 +1095,8 @@ fn corner_values_for_ty<'a>(
     ty: CicTy,
     literals: &[i128],
     alloc: Alloc<'a>,
-) -> Guarded<'a, Vec<EvalVal>> {
-    let mut storage = guard(Vec::new(), alloc);
-    let vals = storage.get_mut();
+) -> Vec<EvalVal> {
+    let mut vals = Vec::new();
     match ty {
         CicTy::Unit => {
             vals.push(EvalVal::Unit);
@@ -1111,14 +1110,14 @@ fn corner_values_for_ty<'a>(
                 0u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 15, 16, 17, 31, 32, 63, 64, 100, 127,
                 128, 255, 256, 1_000, 65_535, 1_000_000,
             ] {
-                push_unique_val(vals, EvalVal::Uint(v));
+                push_unique_val(&mut vals, EvalVal::Uint(v));
             }
             for &lit in literals {
                 for delta in [-1i128, 0, 1] {
                     let c = lit.saturating_add(delta);
                     if c >= 0 && c <= i128::from(1u64 << 30) {
                         let u = u64::try_from(c).unwrap_or(0);
-                        push_unique_val(vals, EvalVal::Uint(u));
+                        push_unique_val(&mut vals, EvalVal::Uint(u));
                     }
                 }
             }
@@ -1155,17 +1154,17 @@ fn corner_values_for_ty<'a>(
                 0xAAAA_AAAA_AAAA_AAAAu64 & m,
             ];
             for v in base {
-                push_unique_val(vals, EvalVal::Uint(v & m));
+                push_unique_val(&mut vals, EvalVal::Uint(v & m));
             }
             for shift in 0..w.min(64) {
                 let p = (1u64 << shift) & m;
-                push_unique_val(vals, EvalVal::Uint(p));
-                push_unique_val(vals, EvalVal::Uint(p.wrapping_sub(1) & m));
+                push_unique_val(&mut vals, EvalVal::Uint(p));
+                push_unique_val(&mut vals, EvalVal::Uint(p.wrapping_sub(1) & m));
             }
             for &lit in literals {
                 for delta in [-1i128, 0, 1] {
                     let u = low_u64_of_i128(lit.wrapping_add(delta)) & m;
-                    push_unique_val(vals, EvalVal::Uint(u));
+                    push_unique_val(&mut vals, EvalVal::Uint(u));
                 }
             }
         }
@@ -1203,22 +1202,22 @@ fn corner_values_for_ty<'a>(
                 wrap_signed(0x2AAA_AAAA_AAAA_AAAAi128, w),
             ];
             for v in base {
-                push_unique_val(vals, EvalVal::Int(wrap_signed(v, w)));
+                push_unique_val(&mut vals, EvalVal::Int(wrap_signed(v, w)));
             }
             for shift in 0..w.saturating_sub(1).min(63) {
                 let p = 1i128 << shift;
-                push_unique_val(vals, EvalVal::Int(wrap_signed(p, w)));
-                push_unique_val(vals, EvalVal::Int(wrap_signed(-p, w)));
+                push_unique_val(&mut vals, EvalVal::Int(wrap_signed(p, w)));
+                push_unique_val(&mut vals, EvalVal::Int(wrap_signed(-p, w)));
             }
             for &lit in literals {
                 for delta in [-1i128, 0, 1] {
                     let c = wrap_signed(lit.wrapping_add(delta), w);
-                    push_unique_val(vals, EvalVal::Int(c));
+                    push_unique_val(&mut vals, EvalVal::Int(c));
                 }
             }
         }
     }
-    storage
+    vals
 }
 
 fn sample_val(ty: CicTy, rng: &mut u64, corners: &[EvalVal], draw_idx: u32) -> EvalVal {
@@ -1282,8 +1281,7 @@ fn visit_test_inputs<T>(
 
     // 1. Check for small exhaustive Cartesian domain.
     let mut total: Option<u64> = Some(1);
-    let mut size_storage = guard(Vec::with_capacity(arity), alloc);
-    let sizes = size_storage.get_mut();
+    let mut sizes = Vec::with_capacity(arity);
     for p in params {
         if let Some(sz) = small_domain_size(p.ty) {
             sizes.push(sz);
@@ -1294,8 +1292,7 @@ fn visit_test_inputs<T>(
         }
     }
     if let Some(total_count) = total.filter(|&n| n <= MAX_EXHAUSTIVE_DOMAIN) {
-        let mut tuple_storage = guard(Vec::from_iter(core::iter::repeat_n(EvalVal::Unit, arity)), alloc);
-        let tuple = tuple_storage.get_mut();
+        let mut tuple = Vec::from_iter(core::iter::repeat_n(EvalVal::Unit, arity));
         for combo in 0..total_count {
             let mut rem = combo;
             for ((slot, param), &sz) in tuple.as_mut_slice().iter_mut().zip(params).zip(sizes.as_slice()) {
@@ -1311,8 +1308,7 @@ fn visit_test_inputs<T>(
     }
 
     // 2. Corner-case tables per parameter.
-    let mut corner_storage = guard(Vec::with_capacity(arity), alloc);
-    let corners = corner_storage.get_mut();
+    let mut corners = Vec::with_capacity(arity);
     let mut max_corners = 0usize;
     for p in params {
         let c = corner_values_for_ty(p.ty, literals, alloc);
@@ -1320,8 +1316,7 @@ fn visit_test_inputs<T>(
         corners.push(c);
     }
 
-    let mut tuple_storage = guard(Vec::with_capacity(arity), alloc);
-    let tuple = tuple_storage.get_mut();
+    let mut tuple = Vec::with_capacity(arity);
     for table in corners.as_slice() {
         tuple.push(*table.as_slice().first()?);
     }
@@ -1388,11 +1383,11 @@ pub(crate) fn requires_hold(func: &CicFn<'_>, args: &[EvalVal]) -> bool {
     true
 }
 
-impl<'a> Counterexample<'a> {
+impl<'a> Counterexample {
     fn new(args: &[EvalVal], output: EvalVal, reason: fmt::Arguments<'_>, alloc: Alloc<'a>) -> Self
     {
         Self {
-            inputs: guard(<[_]>::to_vec(args), alloc),
+            inputs: <[_]>::to_vec(args),
             output,
             reason: format_scratch(alloc, reason),
         }
@@ -1410,7 +1405,7 @@ pub fn falsify_fn<'a>(
     samples: u32,
     seed: u64,
     alloc: Alloc<'a>,
-) -> Option<Counterexample<'a>> {
+) -> Option<Counterexample> {
     let literals = harvest_literals(&[func], alloc);
     let visit = |args: &[EvalVal]| {
         if !requires_hold(func, args) {
@@ -1474,7 +1469,7 @@ pub fn falsify_refinement<'a>(
     samples: u32,
     seed: u64,
     alloc: Alloc<'a>,
-) -> Option<Counterexample<'a>> {
+) -> Option<Counterexample> {
     if before.params.len() != after.params.len() {
         return Some(Counterexample::new(
             &[],
@@ -2266,12 +2261,12 @@ pub fn lower_fn_to_outcome_cic<'a>(
     }
 }
 
-pub(crate) struct LoweredParams<'a> {
-    binders: Guarded<'a, Vec<(u32, ExprId)>>,
-    exprs: Guarded<'a, Vec<ExprId>>,
+pub(crate) struct LoweredParams {
+    binders: Vec<(u32, ExprId)>,
+    exprs: Vec<ExprId>,
 }
 
-impl LoweredParams<'_> {
+impl LoweredParams {
     pub(crate) fn binders(&self) -> &[(u32, ExprId)] {
         self.binders.as_slice()
     }
@@ -2285,16 +2280,16 @@ pub(crate) fn lower_params<'a>(
     env: &mut KernelEnv<'a>,
     prelude: &Prelude,
     func: &CicFn<'_>,
-) -> Result<LoweredParams<'a>, KernelError> {
+) -> Result<LoweredParams, KernelError> {
     { let alloc = env.alloc();
         let arity = func.params.len();
-        let mut binders = guard(Vec::with_capacity(arity), alloc);
-        let mut exprs = guard(Vec::with_capacity(arity), alloc);
+        let mut binders = Vec::with_capacity(arity);
+        let mut exprs = Vec::with_capacity(arity);
         for p in func.params.as_slice() {
             let ty = lower_ty_to_cic(env, prelude, p.ty);
             let (id, expr) = env.try_mk_fresh_fvar(ty)?;
-            binders.get_mut().push((id, ty));
-            exprs.get_mut().push(expr);
+            binders.push((id, ty));
+            exprs.push(expr);
         }
         Ok(LoweredParams { binders, exprs })
     }

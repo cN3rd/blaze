@@ -1,4 +1,3 @@
-use blaze_own::cap::StringCompat;
 use core::fmt::Write;
 
 use crate::gpu::{
@@ -266,7 +265,7 @@ fn dst_gpu_air_kernels_verify_spirv_and_cpu_oracle() {
         };
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let mut module = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
+            let mut module = AirGpuModule::new();
             let gpu = add_kernel(&mut module, &case, true, false, Some(0), alloc);
             let portable = add_kernel(&mut module, &case, true, false, None, alloc);
             let cpu = add_kernel(&mut module, &case, false, false, None, alloc);
@@ -330,11 +329,8 @@ fn dst_gpu_air_kernels_verify_spirv_and_cpu_oracle() {
                 assert!(ptx.as_str().contains(target.sm_arch()));
                 drop(ptx);
             }
-            let mut spirv = LinearGuard::new(
-                emit_spirv(&module, portable_safe.verified(), portable, opts, alloc)
-                    .map_err(|err| oracle_error(err, alloc))?,
-                |v| v.drop_with(alloc),
-            );
+            let mut spirv = emit_spirv(&module, portable_safe.verified(), portable, opts, alloc)
+                .map_err(|err| oracle_error(err, alloc))?;
             assert_eq!(spirv.as_words()[1], SPIRV_VERSION_1_6);
             let stats = validate_spirv(spirv.as_words(), alloc).map_err(|err| oracle_error(err, alloc))?;
             assert_eq!(stats.loop_merges, 1);
@@ -375,7 +371,7 @@ fn dst_gpu_air_kernels_verify_spirv_and_cpu_oracle() {
             ));
             divergent.free(alloc);
 
-            let mut over_budget = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
+            let mut over_budget = AirGpuModule::new();
             let index = add_kernel(
                 &mut over_budget,
                 &case,
@@ -391,7 +387,7 @@ fn dst_gpu_air_kernels_verify_spirv_and_cpu_oracle() {
                     if bytes == policy.max_shared_bytes + u32::from(case.width) * 8 && limit == policy.max_shared_bytes
             ));
 
-            let mut non_pod = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
+            let mut non_pod = AirGpuModule::new();
             let root = non_pod.create_region(
                 RegionKind::FuncRoot,
                 &[(AirGpuTy::F64, Uniform, PURE)],
@@ -453,12 +449,12 @@ fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc
         check_npu_eligible(graph, required - 1),
         Err(NpuIneligibleReason::ExceedsSramBudget { required, available: required - 1 }),
     );
-    let mut mil = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+    let mut mil = String::new();
     emit_ane_mil(graph, &proof, &mut Sink(&mut mil, alloc))?;
     assert!(mil.as_str().starts_with("program(1.3)\n"));
-    let mut declaration = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
-    let mut legacy = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
-    let mut returns = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+    let mut declaration = String::new();
+    let mut legacy = String::new();
+    let mut returns = String::new();
     let mut assert_tensor =
         |shape: Shape, abi: crate::AneTensorAbi, variable: &str, suffix: &str| -> core::fmt::Result {
             let [rows, cols] = match shape.rank {
@@ -486,7 +482,7 @@ fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc
             }
             Ok(())
         };
-    let mut name = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+    let mut name = String::new();
     for (node, &dead) in graph.nodes().iter().zip(graph.dead_flags()) {
         if let (ComputeOp::Input { slot, .. }, false) = (node.op, dead) {
             let abi = ane_input_abi(graph, &proof, slot)?;
@@ -514,7 +510,7 @@ fn check_mil_abi(graph: &ComputeGraph, workload: Workload, m: u32, k: u32, alloc
     returns.push_str(");");
     assert!(mil.as_str().contains(returns.as_str()));
 
-    let mut other = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
+    let mut other = ComputeGraph::new();
     let lhs = other.input(7, Shape::d2(2, 3), ScalarTy::F32, NumericPolicy::STRICT);
     let rhs = other.input(0, Shape::d2(3, 37), ScalarTy::F32, NumericPolicy::STRICT);
     let output = other.matmul(lhs, rhs, false, NumericPolicy::STRICT);
@@ -584,7 +580,7 @@ fn dst_compute_graph_egraph_ane_abi_and_oracle() {
         };
         let alloc = allocator.handle();
         {
-            let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
+            let mut graph = ComputeGraph::new();
             let strict = NumericPolicy::STRICT;
             let rearrange = NumericPolicy::FLASH_F32;
             let ty = ScalarTy::F32;
@@ -626,10 +622,7 @@ fn dst_compute_graph_egraph_ane_abi_and_oracle() {
                 }
                 *input = data;
             }
-            let reference = LinearGuard::new(
-                eval_f32(&graph, &inputs, alloc).map_err(|err| oracle_error(err, alloc))?,
-                |v| v.drop_with(alloc),
-            );
+            let reference = eval_f32(&graph, &inputs, alloc).map_err(|err| oracle_error(err, alloc))?;
             let rewrites = optimize_graph(&mut graph, alloc);
             match workload {
                 Workload::MapReduce => assert_eq!(rewrites.map_reduce_fused, 1),
@@ -643,10 +636,7 @@ fn dst_compute_graph_egraph_ane_abi_and_oracle() {
                 }
                 Workload::MatMul | Workload::Softmax { .. } => {}
             }
-            let optimized = LinearGuard::new(
-                eval_f32(&graph, &inputs, alloc).map_err(|err| oracle_error(err, alloc))?,
-                |v| v.drop_with(alloc),
-            );
+            let optimized = eval_f32(&graph, &inputs, alloc).map_err(|err| oracle_error(err, alloc))?;
             let expected = reference.output(0).ok_or_else(|| Broke::oracle("missing reference output"))?;
             let actual = optimized.output(0).ok_or_else(|| Broke::oracle("missing optimized output"))?;
             assert_eq!(expected.len(), actual.len());
@@ -661,7 +651,7 @@ fn dst_compute_graph_egraph_ane_abi_and_oracle() {
                 }
             }
             check_mil_abi(&graph, workload, m, k, alloc).map_err(|err| oracle_error(err, alloc))?;
-            let mut shader = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+            let mut shader = String::new();
             emit_compute_msl_for_target(
                 &graph,
                 None,

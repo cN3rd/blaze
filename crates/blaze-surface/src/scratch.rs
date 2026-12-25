@@ -10,31 +10,31 @@ use blaze_own::{Alloc, BrandedAlloc, DropWith, LinearGuard};
 pub(crate) fn scoped_vec<'cx, 'id, 'a, T>(
     cx: &'cx BrandedAlloc<'id, Alloc<'a>>,
     capacity: usize,
-) -> LinearGuard<BrandedVecIdx<'id, T, usize>, impl FnOnce(BrandedVecIdx<'id, T, usize>) + 'cx> {
-    let mut values = LinearGuard::new(BrandedVecIdx::<T, usize>::new(), move |v| v.free(cx));
+) -> BrandedVecIdx<'id, T, usize> {
+    let mut values = BrandedVecIdx::<T, usize>::new();
     values.reserve(cx, capacity);
     values
 }
 
 // Keep the allocation grant with the cleanup callback for owners that may be dropped.
 type WithAlloc<'a, T> = (T, Alloc<'a>);
-type Cleanup<'a, T> = LinearGuard<WithAlloc<'a, T>, fn(WithAlloc<'a, T>)>;
+type Cleanup<'a, T> = WithAlloc<'a, T>;
 
 pub(crate) type ScratchMap<'a, K, V> = Cleanup<'a, Map<K, V>>;
 pub(crate) type ScratchString<'a> = Cleanup<'a, String>;
 
 pub(crate) fn scratch_map<'a, K, V>(alloc: Alloc<'a>) -> ScratchMap<'a, K, V> {
-    fn release<K, V>(#[blaze::consumes] (map, alloc): WithAlloc<'_, Map<K, V>>) {
-        map.drop_with(alloc);
+    fn release<K, V>( (map, alloc): WithAlloc<'_, Map<K, V>>) {
+        drop(map);
     }
-    ScratchMap::<K, V>::new((Map::new(), alloc), release::<K, V>)
+    (Map::new(), alloc)
 }
 
 pub(crate) fn scratch_string(alloc: Alloc<'_>) -> ScratchString<'_> {
-    fn release(#[blaze::consumes] (text, alloc): WithAlloc<'_, String>) {
-        text.drop_with(alloc);
+    fn release( (text, alloc): WithAlloc<'_, String>) {
+        drop(text);
     }
-    ScratchString::new((String::new(), alloc), release)
+    (String::new(), alloc)
 }
 
 pub(crate) struct ScratchVec<'a, T>(Cleanup<'a, Vec<T>>);
@@ -68,9 +68,9 @@ impl<'a, T> ScratchVec<'a, T> {
         out
     }
 
-    pub(crate) fn free(#[blaze::consumes] self) {
-        let (values, alloc) = LinearGuard::dismiss(self.0);
-        values.drop_with(alloc);
+    pub(crate) fn free( self) {
+        let (values, alloc) = self.0;
+        drop(values);
     }
 
     pub(crate) fn alloc(&self) -> Alloc<'a> {
@@ -84,11 +84,11 @@ impl<'a, T> ScratchVec<'a, T> {
         self.dedup_by(|a, b| a == b);
     }
 
-    fn guard(#[blaze::consumes] values: Vec<T>, alloc: Alloc<'a>) -> Self {
-        fn release<T>(#[blaze::consumes] (values, alloc): (Vec<T>, Alloc<'_>)) {
-            values.drop_with(alloc);
+    fn guard( values: Vec<T>, alloc: Alloc<'a>) -> Self {
+        fn release<T>( (values, alloc): (Vec<T>, Alloc<'_>)) {
+            drop(values);
         }
-        Self(Cleanup::<Vec<T>>::new((values, alloc), release::<T>))
+        Self((values, alloc))
     }
 
     pub(crate) fn dedup_by(&mut self, same: impl FnMut(&T, &T) -> bool)

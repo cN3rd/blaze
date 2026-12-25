@@ -800,9 +800,7 @@ fn b64url_decode_in<A: Allocator>(input: &[u8], alloc: A) -> Result<Vec<u8, A>, 
     let cap = URL_SAFE_NO_PAD.decoded_len_most(input.len());
     let mut out = Vec::try_with_capacity_in(cap, alloc).map_err(blaze_own::AllocFailure::from)?;
     for _ in 0..cap {
-        if let Err(refused) = out.try_push(0u8) {
-            return Err(JwtError::Alloc(refused.why));
-        }
+        out.push(0u8);
     }
     let written = match URL_SAFE_NO_PAD.decode_into(input, out.as_mut_slice()) {
         Ok(n) => n,

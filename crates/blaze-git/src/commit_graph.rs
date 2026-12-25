@@ -409,14 +409,14 @@ impl<'b> CommitGraphLayer<'b> {
 }
 
 /// Keep each validated layout and its immutable backing together across status replies.
-pub(crate) struct OwnedCommitGraph<'a> {
-    raw: Scratch<'a, Scratch<'a, u8>>,
-    layouts: Scratch<'a, LayerLayout>,
+pub(crate) struct OwnedCommitGraph {
+    raw: Scratch<Scratch<u8>>,
+    layouts: Scratch<LayerLayout>,
     total: u32,
 }
 
-impl<'a> OwnedCommitGraph<'a> {
-    pub(crate) fn parse(raw: Scratch<'a, Scratch<'a, u8>>, alloc: Alloc<'a>) -> Result<Self, GitError>
+impl<'a> OwnedCommitGraph {
+    pub(crate) fn parse(raw: Scratch<Scratch<u8>>, alloc: Alloc<'a>) -> Result<Self, GitError>
 {
         if raw.len() > MAX_LAYERS {
             return Err(err(7, ErrorKind::Malformed));
@@ -428,7 +428,7 @@ impl<'a> OwnedCommitGraph<'a> {
                 slices.push(bytes.as_slice());
             }
             let graph = CommitGraph::from_layers(&slices, alloc)?;
-            for layer in graph.layers.0.iter() {
+            for layer in graph.layers.iter() {
                 layouts.push(layer.layout);
             }
             graph.total
@@ -436,12 +436,12 @@ impl<'a> OwnedCommitGraph<'a> {
         Ok(Self { raw, layouts, total })
     }
 
-    pub(crate) fn view(&self) -> CommitGraph<'_, 'a> {
+    pub(crate) fn view(&self) -> CommitGraph<'_> {
         let alloc = self.raw.alloc();
         {
-            let mut layers = guard(Vec::with_capacity(self.raw.len()), alloc);
+            let mut layers = Vec::with_capacity(self.raw.len());
             for (bytes, &layout) in self.raw.iter().zip(self.layouts.iter()) {
-                layers.0.push(CommitGraphLayer { bytes: bytes.as_slice(), layout });
+                layers.push(CommitGraphLayer { bytes: bytes.as_slice(), layout });
             }
             CommitGraph { layers, total: self.total }
         }
@@ -449,19 +449,19 @@ impl<'a> OwnedCommitGraph<'a> {
 }
 
 /// A monolithic or split commit-graph chain.
-pub struct CommitGraph<'b, 'a> {
-    layers: Guarded<'a, Vec<CommitGraphLayer<'b>>>,
+pub struct CommitGraph<'b> {
+    layers: Vec<CommitGraphLayer<'b>>,
     total: u32,
 }
 
-impl<'b, 'a> CommitGraph<'b, 'a> {
+impl<'b, 'a> CommitGraph<'b> {
     /// Build from one or more ordered layers (oldest base layer first, newest tip layer last).
-    pub fn from_layers(raw_layers: &[&'b [u8]], alloc: Alloc<'a>) -> Result<CommitGraph<'b, 'a>, GitError> {
+    pub fn from_layers(raw_layers: &[&'b [u8]], alloc: Alloc<'a>) -> Result<CommitGraph<'b>, GitError> {
         {
             if raw_layers.len() > MAX_LAYERS {
                 return Err(err(7, ErrorKind::Malformed));
             }
-            let mut layers = guard(Vec::<CommitGraphLayer<'b>>::with_capacity(raw_layers.len()), alloc);
+            let mut layers = Vec::<CommitGraphLayer<'b>>::with_capacity(raw_layers.len());
             let mut total = 0u32;
             let mut remaining = MAX_GRAPH_BYTES;
             for (i, &raw) in raw_layers.iter().enumerate() {
@@ -480,7 +480,7 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
                 if i != 0 {
                     for local in 0..layer.len() {
                         let oid = layer.oid_at_local(local);
-                        if layers.0.iter().any(|base| base.find_local(&oid).is_some()) {
+                        if layers.iter().any(|base| base.find_local(&oid).is_some()) {
                             return Err(err(layer.layout.oidl_off + crate::index32(local) * 20, ErrorKind::Malformed));
                         }
                     }
@@ -489,7 +489,7 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
                 total = total
                     .checked_add(layer.len())
                     .ok_or_else(|| err(0, ErrorKind::Malformed))?;
-                layers.0.push(layer);
+                layers.push(layer);
             }
             Ok(CommitGraph { layers, total })
         }
@@ -502,7 +502,7 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
 
     /// Look up `oid` across layers (newest layer first, where recent commits live).
     pub fn lookup(&self, oid: &Oid) -> Option<GraphCommit> {
-        for layer in self.layers.0.iter().rev() {
+        for layer in self.layers.iter().rev() {
             if let Some(local) = layer.find_local(oid) {
                 return Some(layer.commit_at_local(local));
             }
@@ -526,7 +526,7 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
         if graph_pos >= self.total {
             return None;
         }
-        for (idx, layer) in self.layers.0.iter().enumerate() {
+        for (idx, layer) in self.layers.iter().enumerate() {
             if graph_pos >= layer.layout.base_offset && graph_pos < layer.layout.base_offset + layer.len() {
                 return Some((idx, layer, graph_pos - layer.layout.base_offset));
             }
@@ -538,7 +538,7 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
     pub fn parents_into(&self, layer_idx: usize, commit: &GraphCommit, out: &mut Vec<u32>)
         -> Result<(), GitError>
     {
-        let layer = self.layers.0.get(layer_idx).ok_or_else(|| err(layer_idx, ErrorKind::Malformed))?;
+        let layer = self.layers.get(layer_idx).ok_or_else(|| err(layer_idx, ErrorKind::Malformed))?;
         let start = out.len();
         let mut result = Ok(());
         layer.visit_parents(commit, |pos| {
@@ -554,22 +554,22 @@ impl<'b, 'a> CommitGraph<'b, 'a> {
 }
 
 /// Parse `.git/objects/info/commit-graphs/commit-graph-chain` into ordered layer hashes.
-pub fn parse_graph_chain<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<Guarded<'a, Vec<Oid>>, GitError>
+pub fn parse_graph_chain<'a>(bytes: &[u8], alloc: Alloc<'a>) -> Result<Vec<Oid>, GitError>
 {
     if bytes.is_empty() || bytes.len() > MAX_LAYERS * 42 {
         return Err(err(0, ErrorKind::Malformed));
     }
-    let mut out = guard(Vec::<Oid>::new(), alloc);
+    let mut out = Vec::<Oid>::new();
     let text = core::str::from_utf8(bytes).map_err(|e| err(e.valid_up_to(), ErrorKind::Malformed))?;
     for line in text.lines() {
-        if line.len() != 40 || out.0.len() >= MAX_LAYERS {
+        if line.len() != 40 || out.len() >= MAX_LAYERS {
             return Err(err(0, ErrorKind::Malformed));
         }
         let oid = Oid::parse_hex(line.as_bytes()).ok_or_else(|| err(0, ErrorKind::Malformed))?;
-        if out.0.contains(&oid) {
+        if out.contains(&oid) {
             return Err(err(0, ErrorKind::Malformed));
         }
-        out.0.push(oid);
+        out.push(oid);
     }
     Ok(out)
 }

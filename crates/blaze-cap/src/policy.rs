@@ -1378,7 +1378,6 @@ impl ResourceLimits {
 
 /// One bounded policy section. Keep its allocator brand invariant when sections move
 /// independently between policies, including during effect-based attenuation.
-#[blaze::linear]
 pub struct PolicyRules<'id, T> {
     rules: SmallVec<T>,
     _brand: Brand<'id>,
@@ -1429,7 +1428,6 @@ impl<T> PolicyRules<'_, T> {
 /// Linear policy with **zero stored allocator** (`PolicyRules<'id, _>`): pass the
 /// matching `&BrandedAlloc<'id, A>` to mutating operations and consume via [`Self::free`] or
 /// [`DropWith::drop_with`].
-#[blaze::linear]
 pub struct CapabilityPolicy<'id> {
     /// Explicit `--allow-all` opt-out (still honors explicit `*_deny` rules).
     pub allow_all: bool,
@@ -1579,7 +1577,7 @@ impl<'id> CapabilityPolicy<'id> {
 
     /// Publish the completed policy or release every partially filled section.
     pub(crate) fn try_populate<A: Allocator, E>(
-        #[blaze::consumes] self,
+         self,
         alloc: &BrandedAlloc<'id, A>,
         populate: impl FnOnce(&mut Self) -> Result<(), E>,
     ) -> Result<Self, E> {
@@ -1876,25 +1874,19 @@ impl<'id> CapabilityPolicy<'id> {
     }
 
     /// Frees all rule buffers in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
         // Bind in reverse so unwinding preserves the remaining teardown order.
-        let _proc_deny = crate::Scoped::new(self.proc_deny.rules, handle);
-        let _proc_allow = crate::Scoped::new(self.proc_allow.rules, handle);
-        let _env_deny = crate::Scoped::new(self.env_deny.rules, handle);
-        let _env_allow = crate::Scoped::new(self.env_allow.rules, handle);
-        let _net_deny = crate::Scoped::new(self.net_deny.rules, handle);
-        let _net_allow = crate::Scoped::new(self.net_allow.rules, handle);
-        let _fs_deny = crate::Scoped::new(self.fs_deny.rules, handle);
-        let _fs_allow = crate::Scoped::new(self.fs_allow.rules, handle);
-    }
-}
-
-impl<'id, 'a, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for CapabilityPolicy<'id> {
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.free(alloc);
+        let _proc_deny = self.proc_deny.rules;
+        let _proc_allow = self.proc_allow.rules;
+        let _env_deny = self.env_deny.rules;
+        let _env_allow = self.env_allow.rules;
+        let _net_deny = self.net_deny.rules;
+        let _net_allow = self.net_allow.rules;
+        let _fs_deny = self.fs_deny.rules;
+        let _fs_allow = self.fs_allow.rules;
     }
 }
 

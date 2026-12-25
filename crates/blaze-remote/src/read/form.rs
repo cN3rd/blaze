@@ -484,7 +484,7 @@ pub struct Summary<'a> {
 
 impl Drop for Summary<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.fences, cap::Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.fences, cap::Vec::new()));
     }
 }
 
@@ -528,7 +528,7 @@ pub fn encode_summary<'a>(
     let filter = if keys.is_empty() {
         None
     } else {
-        let mut words = LinearGuard::new(cap::Vec::<u64>::new(), |v| v.drop_with(alloc));
+        let mut words = cap::Vec::<u64>::new();
         words.extend(keys.iter().map(filter_word));
         Some(Fuse8::of_in(words.as_slice(), alloc))
     };
@@ -729,7 +729,7 @@ pub struct Prefixed<'a> {
 
 impl Drop for Prefixed<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.summaries, cap::Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.summaries, cap::Vec::new()));
     }
 }
 
@@ -752,7 +752,7 @@ pub fn decode_prefix<'a>(bytes: &[u8], most: u64, namespace: Namespace, check: &
     let cut = Refused::Malformed { object, what: "cut inside its manifest", at: got };
     let Ok(mut at) = usize::try_from(manifest_end) else { return Err(cut) };
     let mut rows = Vec::new_in(alloc);
-    decode_manifest(bytes.get(HEAD_LEN..at).ok_or(cut)?, &head, |row| rows.try_push(row).map_err(|error| error.why))?;
+    decode_manifest(bytes.get(HEAD_LEN..at).ok_or(cut)?, &head, |row| Ok(rows.push(row)))?;
     // At most ROWS_MOST rows of at most SUMMARY_MOST each (`Row::decode`): no overflow.
     let total = rows.iter().fold(manifest_end, |sum, row| sum + row.summary_len);
     if total > most {
@@ -761,10 +761,7 @@ pub fn decode_prefix<'a>(bytes: &[u8], most: u64, namespace: Namespace, check: &
     if got != total {
         return Err(Refused::Malformed { object, what: "not the length its head and rows say", at: got });
     }
-    let mut summaries = LinearGuard::new(
-        { <cap::Vec::<Summary<'a>> as blaze_own::cap::TryAlloc>::try_reserved(rows.len()).map_err(blaze_own::AllocFailure::from).map_err(Refused::Allocation)? },
-        |v| v.drop_with(alloc),
-    );
+    let mut summaries = { <cap::Vec::<Summary<'a>> as blaze_own::cap::TryAlloc>::try_reserved(rows.len()).map_err(blaze_own::AllocFailure::from).map_err(Refused::Allocation)? };
     for row in rows.iter() {
         let cut = Refused::Malformed { object, what: "cut inside a summary", at: crate::wide(at) };
         let Ok(len) = usize::try_from(row.summary_len) else { return Err(cut) };
@@ -773,5 +770,5 @@ pub fn decode_prefix<'a>(bytes: &[u8], most: u64, namespace: Namespace, check: &
         summaries.push(summary);
         at = end;
     }
-    Ok(Prefixed { head, rows, summaries: LinearGuard::dismiss(summaries), alloc })
+    Ok(Prefixed { head, rows, summaries: summaries, alloc })
 }

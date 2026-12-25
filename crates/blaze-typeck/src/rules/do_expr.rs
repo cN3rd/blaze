@@ -47,7 +47,6 @@ struct BorrowEdge {
 }
 
 /// Saved branch join accumulator for `if` / `match` / `let-else` in the iterative walk.
-#[blaze::linear]
 struct BranchJoinState {
     /// Snapshot of `state` before the branches ran.
     before: Vec<BorrowEdge>,
@@ -59,15 +58,6 @@ struct BranchJoinState {
     scrutinee_locals: Vec<PatId>,
     /// Whether at least one branch has completed into `joined`.
     any_done: bool,
-}
-
-impl DropWith<Alloc<'_>> for BranchJoinState {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.before.drop_with(alloc);
-        self.joined.drop_with(alloc);
-        self.result_locals.drop_with(alloc);
-        self.scrutinee_locals.drop_with(alloc);
-    }
 }
 
 impl BranchJoinState {
@@ -239,8 +229,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let mut val_pool = crate::scratch_vec::<PatId>(alloc);
         let mut val_marks = crate::scratch_vec::<usize>(alloc);
         let mut joins = crate::guard_nested_vec(Vec::<BranchJoinState>::new(), alloc);
-        let mut loop_saves = crate::guard_nested_vec(Vec::<Vec<BorrowEdge>>::new(), alloc);
-        let mut defer_scopes = crate::guard_nested_vec(Vec::<Vec<ExprId>>::new(), alloc);
+        let mut loop_saves = Vec::<Vec<BorrowEdge>>::new();
+        let mut defer_scopes = Vec::<Vec<ExprId>>::new();
         let mut ticks: usize = 0;
 
         steps.push(Step::Eval { expr: root, as_place_write: false });
@@ -393,7 +383,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 Step::BranchRestore { join_idx, restore_scrutinee } => {
                     let j = joins.pop().ok_or(CheckError::Malformed(crate::error::Malformed::Expr(root)))?;
-                    let j = LinearGuard::new(j, |j| j.drop_with(alloc));
+                    let j = j;
                     if joins.len() != join_idx {
                         return Err(CheckError::Malformed(crate::error::Malformed::Expr(root)).into());
                     }
@@ -406,7 +396,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 Step::BranchFinish { expr, join_idx } => {
                     let j = joins.pop().ok_or(CheckError::Malformed(crate::error::Malformed::Expr(expr)))?;
-                    let j = LinearGuard::new(j, |j| j.drop_with(alloc));
+                    let j = j;
                     if joins.len() != join_idx {
                         return Err(CheckError::Malformed(crate::error::Malformed::Expr(expr)).into());
                     }
@@ -441,14 +431,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         steps.push(Step::LoopAfter { body, saved_idx, remaining });
                         steps.push(Step::Eval { expr: body, as_place_write: false });
                     } else {
-                        loop_saves.pop().ok_or(CheckError::Malformed(crate::error::Malformed::Expr(body)))?.drop_with(alloc);
+                        drop(loop_saves.pop().ok_or(CheckError::Malformed(crate::error::Malformed::Expr(body)))?);
                         val_marks.push(val_pool.len());
                     }
                 }
                 Step::BlockExitDefers { defer_idx } => {
                     let scope_defers =
                         defer_scopes.pop().ok_or(CheckError::Malformed(crate::error::Malformed::Expr(root)))?;
-                    let scope_defers = LinearGuard::new(scope_defers, |v| v.drop_with(alloc));
+                    let scope_defers = scope_defers;
                     if defer_scopes.len() != defer_idx {
                         return Err(CheckError::Malformed(crate::error::Malformed::Expr(root)).into());
                     }
@@ -634,7 +624,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let saved_idx = loop_saves.len();
                 let mut saved = crate::scratch_vec::<BorrowEdge>(alloc);
                 ({ saved.try_extend_from_slice(state) }).map_err(table_alloc)?;
-                crate::push_linear(loop_saves, LinearGuard::dismiss(saved))?;
+                crate::push_linear(loop_saves, saved)?;
                 schedule(Step::LoopAfter { body, saved_idx, remaining: MOST_LOOP_REWALKS });
                 schedule(Step::Eval { expr: body, as_place_write: false });
             }
@@ -971,8 +961,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(());
         }
         emitted.push((name, at));
-        self.typed_findings.try_push(TypedFinding::LocalBorrowAcrossDo { local: name, at })
-            .map_err(|r| table_alloc(r.why))
+        Ok(self.typed_findings.push(TypedFinding::LocalBorrowAcrossDo { local: name, at }))
     }
 }
 

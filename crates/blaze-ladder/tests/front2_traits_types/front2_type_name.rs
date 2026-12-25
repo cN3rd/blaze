@@ -617,7 +617,7 @@ pub extern "C" fn main() -> i32 {
         let frame = blaze_mem::Frame::new(blaze_mem::tag::Tag::Infer).must("frame");
         let mut program = Front2Program::new(&names, &frame, &sources, alloc).unwrap_or_else(|e| panic!("Front2Program: {e}"));
         let tn = program.type_names().must("Front2Program implements TypeNames");
-        let mut main_path = blaze_ladder::Covariant::new(blaze_own::cap::String::new(), alloc);
+        let mut main_path = blaze_own::cap::String::new();
         let entry = program.entry().must("entry");
         let main_key = program.function(entry).must("indexed function row").key;
         assert!(tn.item_path(main_key, &mut |s| {

@@ -234,7 +234,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
     pub(super) fn patch_restores(&mut self, frame: u32) -> Result<(), EmitError> {
         let scratch = self.scratch;
         let fixes = { let alloc = scratch;
-            super::scratch_vec(blaze_own::replace_linear(&mut self.sp_fixes, blaze_own::cap::Vec::new()), alloc)
+            super::scratch_vec(core::mem::replace(&mut self.sp_fixes, blaze_own::cap::Vec::new()), alloc)
         };
         for &at in fixes.as_slice().iter() {
             self.set(at, enc::sub_imm(X16, FP, frame >> 12, true))?;
@@ -243,7 +243,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
             self.set(second, enc::sub_imm(X16, X16, frame & 0xfff, false))?;
         }
         { 
-            drop(blaze_own::replace_linear(&mut self.sp_fixes, fixes.into_vec()));
+            drop(core::mem::replace(&mut self.sp_fixes, fixes.into_vec()));
         }
         Ok(())
     }

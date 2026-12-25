@@ -58,16 +58,8 @@ pub struct LodLevel<'a> {
 }
 
 #[derive(Debug)]
-#[blaze::linear]
 pub struct LodChain<'a> {
     pub levels: Vec<LodLevel<'a>>,
-}
-
-impl DropWith<Alloc<'_>> for LodChain<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.levels.drop_with(alloc);
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

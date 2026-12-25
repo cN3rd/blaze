@@ -43,7 +43,6 @@ pub type SoaPushError<T> = TablePushError<T>;
 ///
 /// [`RowId`] identifies a position. Swap removal moves the last row into the
 /// removed position, and later pushes can reuse positions vacated by shrinking.
-#[blaze::linear]
 #[must_use]
 pub struct Soa<T: SoaRow> {
     slab: SoaSlab,
@@ -175,27 +174,6 @@ impl SoaColumnPlan {
     #[inline]
     pub fn drop_in_bump(self) {
         drop(self.columns);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for SoaColumnPlan {
-    #[inline]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.columns.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Bump<'a>> for SoaColumnPlan {
-    #[inline]
-    fn drop_with(self, bump: Bump<'a>) {
-        self.columns.drop_with(bump);
-    }
-}
-
-impl<'a> DropWith<Arena<'a>> for SoaColumnPlan {
-    #[inline]
-    fn drop_with(self, arena: Arena<'a>) {
-        self.columns.drop_with(arena);
     }
 }
 
@@ -506,11 +484,8 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let handle = erased.handle();
-        let mut rows = LinearGuard::new(
-            { let alloc = handle; Soa::<Particle>::try_with_capacity(1, alloc) }
-                .map_err(|_| "initial block")?,
-            |rows| rows.drop_with(handle),
-        );
+        let mut rows = { let alloc = handle; Soa::<Particle>::try_with_capacity(1, alloc) }
+            .map_err(|_| "initial block")?;
         assert_eq!(rows.capacity(), 1);
         assert_eq!(rows.slab_bytes(), 16);
         assert_eq!(counting.live_bytes(), 16);
@@ -610,7 +585,7 @@ mod tests {
         xs.fill(7.0);
         ys.fill(8.0);
         assert_eq!(rows.get_copy(64), Some(Particle { x: 7.0, y: 8.0, active: false }));
-        LinearGuard::dismiss(rows).drop_with(handle);
+        drop(rows);
         counting.assert_empty();
         Ok(())
     }
@@ -641,7 +616,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let handle = erased.handle();
-        let mut rows = LinearGuard::new(Soa::<PackedRow>::new(), |rows| rows.drop_with(handle));
+        let mut rows = Soa::<PackedRow>::new();
         let expected = [(true, 0x1234_5678, 7), (false, 0x89ab_cdef, 9)];
         for (flag, word, byte) in expected {
             let row = PackedRow { flag, word, byte };
@@ -658,7 +633,7 @@ mod tests {
             let got = rows.pop().ok_or("pop packed row")?;
             assert_eq!((got.flag, got.word, got.byte), fields);
         }
-        LinearGuard::dismiss(rows).drop_with(handle);
+        drop(rows);
         counting.assert_empty();
         Ok(())
     }
@@ -692,11 +667,8 @@ mod tests {
         let inline = Inline::<4096>::new();
         let erased = Erased::new(&inline);
         let handle = erased.handle();
-        let mut rows = LinearGuard::new(
-            { let alloc = handle; Soa::<Mixed>::try_with_capacity(65, alloc) }
-                .map_err(|_| "reserve 65 rows")?,
-            |rows| rows.drop_with(handle),
-        );
+        let mut rows = { let alloc = handle; Soa::<Mixed>::try_with_capacity(65, alloc) }
+            .map_err(|_| "reserve 65 rows")?;
         let row = Mixed { byte: 1, wide: 2, half: 3, flag: true, word: 4, marker: () };
         let pushed = { let alloc = handle; rows.try_push(row, alloc) };
         assert!(pushed.is_ok());
@@ -723,7 +695,7 @@ mod tests {
             assert_eq!(ptr, base.wrapping_add(expected));
             assert_eq!(Mixed::LAYOUT.column_offset(index, 65), Some(expected));
         }
-        { let alloc = handle; LinearGuard::dismiss(rows).free(alloc) };
+        { let alloc = handle; rows.free(alloc) };
         Ok(())
     }
 
@@ -755,13 +727,10 @@ mod tests {
         assert_eq!(empty.capacity(), 0);
         assert_eq!(empty.slab_bytes(), 0);
         assert_eq!(counting.allocations(), 0);
-        empty.drop_with(handle);
+        drop(empty);
 
-        let mut rows = LinearGuard::new(
-            { let alloc = handle; Soa::<Flags>::try_with_capacity(1, alloc) }
-                .map_err(|_| "reserve flags")?,
-            |rows| rows.drop_with(handle),
-        );
+        let mut rows = { let alloc = handle; Soa::<Flags>::try_with_capacity(1, alloc) }
+            .map_err(|_| "reserve flags")?;
         assert_eq!(rows.capacity(), 1);
         assert_eq!(rows.slab_bytes(), 16);
         assert_eq!(counting.live_bytes(), 16);
@@ -799,7 +768,7 @@ mod tests {
         assert_eq!(rows.get_row_copy(id), Some(next));
         assert_eq!(rows.try_bit_col("a").ok_or("a")?.words(), &[0]);
         assert_eq!(rows.try_bit_col("b").ok_or("b")?.words(), &[1]);
-        LinearGuard::dismiss(rows).drop_with(handle);
+        drop(rows);
         counting.assert_empty();
         Ok(())
     }
@@ -829,7 +798,7 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let handle = erased.handle();
-        let mut rows = LinearGuard::new(Soa::new(), |rows| rows.drop_with(handle));
+        let mut rows = Soa::new();
         for _ in 0..130 {
             let result = { let alloc = handle; rows.try_push(Marker { unit: () }, alloc) };
             assert!(result.is_ok());
@@ -838,7 +807,7 @@ mod tests {
         assert_eq!(rows.slab_bytes(), 0);
         rows.truncate(3);
         assert_eq!(ZST_DROPS.load(Relaxed), 127);
-        LinearGuard::dismiss(rows).drop_with(handle);
+        drop(rows);
         assert_eq!(ZST_DROPS.load(Relaxed), 130);
         assert_eq!(counting.allocations(), 0);
         counting.assert_empty();
@@ -874,11 +843,8 @@ mod tests {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         let handle = erased.handle();
-        let mut rows = LinearGuard::new(
-            { let alloc = handle; Soa::<Tracked>::try_with_capacity(7, alloc) }
-                .map_err(|_| "reserve ids")?,
-            |rows| rows.drop_with(handle),
-        );
+        let mut rows = { let alloc = handle; Soa::<Tracked>::try_with_capacity(7, alloc) }
+            .map_err(|_| "reserve ids")?;
         assert_eq!(rows.capacity(), 7);
         for id in 0..7 {
             let result = { let alloc = handle; rows.try_push(Tracked { id }, alloc) };
@@ -898,7 +864,7 @@ mod tests {
         assert_eq!(DROPPED.load(Relaxed), 0xff);
         let result = { let alloc = handle; rows.try_push(Tracked { id: 8 }, alloc) };
         assert!(result.is_ok());
-        LinearGuard::dismiss(rows).drop_with(handle);
+        drop(rows);
         assert_eq!(DROPPED.load(Relaxed), 0x1ff);
         counting.assert_empty();
 
@@ -909,7 +875,7 @@ mod tests {
             let result = { let alloc = bump.handle(); rows.try_push(Tracked { id }, alloc) };
             assert!(result.is_ok());
         }
-        rows.drop_with(bump.bump());
+        drop(rows);
         assert_eq!(DROPPED.load(Relaxed), 0x7ff);
         assert!(inline.used() > 0);
 
@@ -921,7 +887,7 @@ mod tests {
                 assert!(result.is_ok());
             }
             let result = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
-                rows.drop_with(handle);
+                drop(rows);
             }));
             assert!(result.is_err());
             assert_eq!(DROPPED.load(Relaxed), 0x3fff);
@@ -937,11 +903,8 @@ mod tests {
         let counting = Counting::new(&inline);
         let erased = Erased::new(&counting);
         let handle = erased.handle();
-        let mut rows = LinearGuard::new(
-            { let alloc = handle; Soa::<Particle>::try_with_capacity(64, alloc) }
-                .map_err(|_| "first block")?,
-            |rows| rows.drop_with(handle),
-        );
+        let mut rows = { let alloc = handle; Soa::<Particle>::try_with_capacity(64, alloc) }
+            .map_err(|_| "first block")?;
         let first = Particle { x: 5.0, y: 6.0, active: true };
         for _ in 0..64 {
             let result = { let alloc = handle; rows.try_push(first, alloc) };
@@ -953,7 +916,7 @@ mod tests {
         assert_eq!(value, rejected);
         assert_eq!((rows.len(), rows.capacity()), (64, 64));
         assert!(rows.ids().all(|id| rows.get_row_copy(id) == Some(first)));
-        LinearGuard::dismiss(rows).drop_with(handle);
+        drop(rows);
         counting.assert_empty();
         Ok(())
     }
@@ -985,15 +948,12 @@ mod tests {
             FieldDesc::new("flag", 1, usize::MAX / 2, 1, 1, "bool", TypeTag::Bool),
         ] {
             let fields = [FieldDesc::new("id", 0, 0, 4, 4, "u32", TypeTag::U32), invalid];
-            let plan = LinearGuard::new(
-                {  plan_soa_columns(&fields) }.map_err(|_| "plan")?,
-                |plan| plan.drop_with(handle),
-            );
+            let plan = {  plan_soa_columns(&fields) }.map_err(|_| "plan")?;
             for cap in [0, 1] {
                 assert_eq!(plan.slab_bytes_for(cap), None);
                 assert_eq!(plan.column_offset_in_slab(0, cap), None);
             }
-            LinearGuard::dismiss(plan).drop_with(handle);
+            drop(plan);
         }
         Ok(())
     }
@@ -1010,10 +970,7 @@ mod tests {
                 FieldDesc::new("word", 1, 1, 4, 4, "u32", TypeTag::U32),
                 FieldDesc::new("byte", 2, byte_offset, 1, 1, "u8", TypeTag::U8),
             ];
-            let plan = LinearGuard::new(
-                {  plan_soa_columns(&fields) }.map_err(|_| "plan")?,
-                |plan| plan.drop_with(handle),
-            );
+            let plan = {  plan_soa_columns(&fields) }.map_err(|_| "plan")?;
             let [flag, word, byte] = plan.columns() else { return Err("wrong column count") };
             assert_eq!((flag.field_index, flag.align), (0, align_of::<u64>()));
             assert_eq!(flag.storage, SoaColumnStorage::BitPacked1);
@@ -1026,7 +983,7 @@ mod tests {
             assert_eq!(plan.column_offset_in_slab(0, cap), Some(0));
             assert_eq!(plan.column_offset_in_slab(1, cap), Some(16));
             assert_eq!(plan.column_offset_in_slab(2, cap), Some(276));
-            LinearGuard::dismiss(plan).drop_with(handle);
+            drop(plan);
         }
         Ok(())
     }
@@ -1041,15 +998,12 @@ mod tests {
         let scratch = Inline::<4096>::new();
         let erased = Erased::new(&scratch);
         let handle = erased.handle();
-        let plan = LinearGuard::new(
-            {  plan_soa_columns(&fields) }.map_err(|_| "plan")?,
-            |plan| plan.drop_with(handle),
-        );
+        let plan = {  plan_soa_columns(&fields) }.map_err(|_| "plan")?;
         let cap = 65;
         assert_eq!(plan.slab_bytes_for(cap), Some(16 + cap * size_of::<&str>()));
         assert_eq!(plan.column_offset_in_slab(0, cap), Some(0));
         assert_eq!(plan.column_offset_in_slab(1, cap), Some(16));
-        LinearGuard::dismiss(plan).drop_with(handle);
+        drop(plan);
         Ok(())
     }
 
@@ -1064,10 +1018,7 @@ mod tests {
         let scratch = Inline::<4096>::new();
         let erased = Erased::new(&scratch);
         let handle = erased.handle();
-        let plan = LinearGuard::new(
-            {  plan_soa_columns(&fields) }.map_err(|_| "plan")?,
-            |plan| plan.drop_with(handle),
-        );
+        let plan = {  plan_soa_columns(&fields) }.map_err(|_| "plan")?;
         assert_eq!(plan.bit_columns(), 1);
         assert_eq!(plan.dense_row_bytes(), 12);
         assert_eq!(plan.max_align(), align_of::<u64>());
@@ -1080,7 +1031,7 @@ mod tests {
         assert_eq!(plan.slab_bytes_for(130), Some(24 + 130 * 12));
         assert_eq!(plan.column_offset_in_slab(1, 130), Some(24));
         assert_eq!(plan.column_offset_in_slab(2, 130), Some(24 + 130 * 8));
-        LinearGuard::dismiss(plan).drop_with(handle);
+        drop(plan);
         Ok(())
     }
 }

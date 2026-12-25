@@ -94,7 +94,7 @@ impl<'a, T> Scratch<'a, T> {
 
 impl<T> Drop for Scratch<'_, T> {
     fn drop(&mut self) {
-        replace_linear(&mut self.values, cap::Vec::new()).drop_with(self.grant);
+        drop(core::mem::replace(&mut self.values, cap::Vec::new()));
     }
 }
 
@@ -488,7 +488,7 @@ pub struct Rows {
 
 impl Drop for Rows {
     fn drop(&mut self) {
-        replace_linear(&mut self.records, cap::Vec::new()).drop_with(self.heap.local());
+        drop(core::mem::replace(&mut self.records, cap::Vec::new()));
     }
 }
 
@@ -1338,7 +1338,7 @@ fn reconcile(w: WorldRef<'_>, dev: u64, by_id: &mut IdMap<u64>, sessions: &[Reco
             additional += 1;
         }
         let name = with alloc = alloc { session_name(s) }?;
-        prepared.try_push((id, s, LinearGuard::new(name, |s| s.drop_with(alloc))))?;
+        prepared.try_push((id, s, name))?;
     }
     let mut gone = Scratch::empty(alloc);
     for id in by_id.keys() {
@@ -1465,14 +1465,14 @@ pub fn session_name<A: core::alloc::Allocator>(s: &Value<A>) -> Result<cap::Stri
     };
     if let Some(n) = order.into_iter().find_map(named) {
         // Its words, each run of white space one space.
-        let mut out = LinearGuard::new(cap::String::try_with_capacity(n.len().min(4096))?, |s| s.drop_with(alloc));
+        let mut out = cap::String::try_with_capacity(n.len().min(4096))?;
         for (i, word) in n.split_whitespace().enumerate() {
             if i > 0 {
                 out.try_push_str(" ")?;
             }
             out.try_push_str(word)?;
         }
-        return Ok(LinearGuard::dismiss(out));
+        return Ok(out);
     }
     let kind = text(s, "kind").unwrap_or("");
     let name = match kind {

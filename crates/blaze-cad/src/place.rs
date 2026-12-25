@@ -101,7 +101,7 @@ fn with_min_heap<T: Copy, R>(
     root: MinEntry<T>,
     search: impl FnOnce(&mut Vec<MinEntry<T>>) -> Result<R, ModelError>,
 ) -> Result<R, ModelError> {
-    let mut heap = LinearGuard::new(Vec::new(), |heap| heap.drop_with(alloc));
+    let mut heap = Vec::new();
     min_heap_push(&mut heap, root, alloc)?;
     search(&mut heap)
 }

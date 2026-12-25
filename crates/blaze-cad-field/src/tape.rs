@@ -298,7 +298,7 @@ pub(crate) struct RInstr {
 pub struct Tape<'a> {
     // The release function must accept every storage lifetime. Simplified
     // and parent tapes can then share the shorter of their lifetimes.
-    pub(crate) buffers: LinearGuard<TapeBuffers<'a>, for<'b> fn(TapeBuffers<'b>)>,
+    pub(crate) buffers: TapeBuffers<'a>,
     pub(crate) root: u32,
     pub(crate) level: Level,
     pub(crate) aabb: Aabb3,
@@ -318,18 +318,6 @@ pub(crate) struct TapeBuffers<'a> {
     pub(crate) grid_blocks: Vec<[f64; 2]>,
     pub(crate) grid_summaries: Vec<GridSummary>,
     pub(crate) prog: Vec<RInstr>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for TapeBuffers<'a> {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.instrs.drop_with(alloc);
-        self.pool.drop_with(alloc);
-        self.tables.drop_with(alloc);
-        self.data.drop_with(alloc);
-        self.grid_blocks.drop_with(alloc);
-        self.grid_summaries.drop_with(alloc);
-        self.prog.drop_with(alloc);
-    }
 }
 
 /// The schema text the schema digest is taken of: the op table and the layout. Any change to
@@ -708,10 +696,10 @@ impl<'a> Tape<'a> {
             }
         }
         let parts = Parts {
-            instrs: LinearGuard::dismiss(instrs),
-            pool: LinearGuard::dismiss(pool),
-            tables: LinearGuard::dismiss(tables),
-            data: LinearGuard::dismiss(data),
+            instrs: instrs,
+            pool: pool,
+            tables: tables,
+            data: data,
             root,
         };
         ({ finish(parts, level, aabb, limits, blaze_own::planted::NoPlant, alloc) })
@@ -749,23 +737,12 @@ impl<'b> Reader<'b> {
 }
 
 /// The parts of a tape before its register program and digest.
-#[blaze::linear]
 struct Parts {
     instrs: Vec<Instr>,
     pool: Vec<f64>,
     tables: Vec<Table>,
     data: Vec<f64>,
     root: u32,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Parts {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Parts { instrs, pool, tables, data, root: _ } = self;
-        instrs.drop_with(alloc);
-        pool.drop_with(alloc);
-        tables.drop_with(alloc);
-        data.drop_with(alloc);
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -778,16 +755,16 @@ enum FinishError {
 
 /// Builds the register program, counts the sites and takes the digest.
 fn finish<'a>(
-    #[blaze::consumes] parts: Parts,
+     parts: Parts,
     level: Level,
     aabb: Aabb3,
     limits: Limits,
     plant: impl Planted<CadPlant>,
     alloc: Alloc<'a>,
 ) -> Result<Tape<'a>, FinishError> {
-    let parts = LinearGuard::new(parts, move |parts: Parts| parts.drop_with(alloc));
+    let parts = parts;
     let root = parts.root;
-    let Parts { instrs, tables, data, .. } = &*parts;
+    let Parts { instrs, tables, data, .. } = &parts;
     let n = instrs.len();
     // Last uses: a value is freed after the last instruction reading it; the root never is.
     let mut last = crate::work_vec::<u32>(n, alloc).map_err(FinishError::Alloc)?;
@@ -898,22 +875,22 @@ fn finish<'a>(
         let start = u32::try_from(b1_start).map_err(|_| bad)?;
         grid_summaries.push(GridSummary { start });
     }
-    let Parts { instrs, pool, tables, data, root } = LinearGuard::dismiss(parts);
+    let Parts { instrs, pool, tables, data, root } = parts;
     let release: for<'b> fn(TapeBuffers<'b>) = |buffers| {
         let alloc = buffers.alloc;
-        buffers.drop_with(alloc);
+        drop(buffers);
     };
     let mut tape = Tape {
-        buffers: LinearGuard::new(TapeBuffers {
+        buffers: TapeBuffers {
             alloc,
             instrs,
             pool,
             tables,
             data,
-            grid_blocks: LinearGuard::dismiss(grid_blocks),
-            grid_summaries: LinearGuard::dismiss(grid_summaries),
-            prog: LinearGuard::dismiss(prog),
-        }, release),
+            grid_blocks,
+            grid_summaries,
+            prog,
+        },
         root,
         level,
         aabb,
@@ -967,22 +944,10 @@ pub(crate) struct EmitBuffers<'a> {
     pub data: Vec<f64>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for EmitBuffers<'a> {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.by_instr.drop_with(alloc);
-        self.by_group.drop_with(alloc);
-        self.by_table.drop_with(alloc);
-        self.instrs.drop_with(alloc);
-        self.pool.drop_with(alloc);
-        self.tables.drop_with(alloc);
-        self.data.drop_with(alloc);
-    }
-}
-
 impl<'a> Emit<'a> {
     pub fn new(alloc: Alloc<'a>, limits: &Limits) -> Emit<'a> {
         Emit {
-            buffers: LinearGuard::new(EmitBuffers {
+            buffers: EmitBuffers {
                 alloc,
                 by_instr: Map::new(),
                 by_group: Map::new(),
@@ -991,10 +956,7 @@ impl<'a> Emit<'a> {
                 pool: Vec::new(),
                 tables: Vec::new(),
                 data: Vec::new(),
-            }, |buffers| {
-                let alloc = buffers.alloc;
-                buffers.drop_with(alloc);
-            }),
+            },
             most: limits.most_instrs,
             orphans: false,
         }
@@ -1165,10 +1127,10 @@ impl<'a> Emit<'a> {
     /// The parts, for [`finish`].
     fn into_parts(mut self, root: u32) -> Parts {
         Parts {
-            instrs: replace_linear(&mut self.buffers.instrs, Vec::new()),
-            pool: replace_linear(&mut self.buffers.pool, Vec::new()),
-            tables: replace_linear(&mut self.buffers.tables, Vec::new()),
-            data: replace_linear(&mut self.buffers.data, Vec::new()),
+            instrs: core::mem::replace(&mut self.buffers.instrs, Vec::new()),
+            pool: core::mem::replace(&mut self.buffers.pool, Vec::new()),
+            tables: core::mem::replace(&mut self.buffers.tables, Vec::new()),
+            data: core::mem::replace(&mut self.buffers.data, Vec::new()),
             root,
         }
     }

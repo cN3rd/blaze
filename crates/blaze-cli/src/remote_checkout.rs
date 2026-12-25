@@ -75,37 +75,37 @@ static STAGE_SEQ: AtomicU64 = AtomicU64::new(0);
 #[derive(Debug)]
 pub enum RemoteCheckoutError {
     /// The remote specifier was malformed or refused by `blaze_fetch::github::parse_remote_spec`.
-    Spec { raw: Covariant<'static, CapString>, why: Covariant<'static, CapString> },
+    Spec { raw: CapString, why: CapString },
     /// `HOME` was not set or could not be opened as a second filesystem tree (`Fs::home`).
-    NoHome { home: Option<Covariant<'static, CapString>>, why: Covariant<'static, CapString> },
+    NoHome { home: Option<CapString>, why: CapString },
     /// HTTPS client setup or an HTTP/HTTPS request failed (TLS, driver, timeout, non-200 status,
     /// response over limit, or blaze built without the `fetch` feature).
-    Http { url: Covariant<'static, CapString>, why: Covariant<'static, CapString> },
+    Http { url: CapString, why: CapString },
     /// `RemoteResolveMachine` could not resolve the ref to a 40-hex commit SHA or exceeded its
     /// step bound.
-    Resolve { raw: Covariant<'static, CapString>, why: Covariant<'static, CapString> },
+    Resolve { raw: CapString, why: CapString },
     /// Tarball decompression, path validation, permission preservation, or extraction failed.
     Unpack {
-        sha: Covariant<'static, CapString>,
-        url: Covariant<'static, CapString>,
-        why: Covariant<'static, CapString>,
+        sha: CapString,
+        url: CapString,
+        why: CapString,
     },
     /// A filesystem operation on the remote checkout cache or staging directory failed.
-    Fs { path: Covariant<'static, CapString>, error: FsError },
+    Fs { path: CapString, error: FsError },
     /// Publication failed and the competing checkout could not be inspected.
     Publish {
-        path: Covariant<'static, CapString>,
+        path: CapString,
         rename: FsError,
-        probe: Covariant<'static, CapString>,
+        probe: CapString,
     },
     /// A failed checkout or lost publication race left a staging directory behind.
     Cleanup {
-        path: Covariant<'static, CapString>,
-        cause: Covariant<'static, CapString>,
+        path: CapString,
+        cause: CapString,
         error: WalkError<core::convert::Infallible>,
     },
     /// A relative path inside the remote checkout cache or tarball was invalid.
-    Path { raw: Covariant<'static, CapString>, error: PathError },
+    Path { raw: CapString, error: PathError },
 }
 
 impl fmt::Display for RemoteCheckoutError {
@@ -148,26 +148,26 @@ impl fmt::Display for RemoteCheckoutError {
 impl core::error::Error for RemoteCheckoutError {}
 
 /// Pure path helper returning `.blaze/remote-checkouts/<40-hex>` in `alloc`.
-pub(crate) fn checkout_rel_dir<'a>(sha_hex: &str, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
+pub(crate) fn checkout_rel_dir<'a>(sha_hex: &str, alloc: Alloc<'a>) -> CapString {
     format_scratch(alloc, format_args!("{REMOTE_CHECKOUTS}/{sha_hex}"))
 }
 
 /// Pure path helper returning `.blaze/remote-checkouts/.stage-<40-hex>-<pid>-<seq>` in `alloc`.
-pub(crate) fn stage_rel_dir<'a>(sha_hex: &str, pid: u32, seq: u64, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
+pub(crate) fn stage_rel_dir<'a>(sha_hex: &str, pid: u32, seq: u64, alloc: Alloc<'a>) -> CapString {
     format_scratch(alloc, format_args!("{REMOTE_CHECKOUTS}/.stage-{sha_hex}-{pid}-{seq}"))
 }
 
 /// Returns the leaf directory name `.stage-<sha_hex>-<pid>-<seq>` beneath [`REMOTE_CHECKOUTS`].
-fn stage_leaf_name<'a>(sha_hex: &str, pid: u32, seq: u64, alloc: Alloc<'a>) -> Guarded<'a, CapString> {
+fn stage_leaf_name<'a>(sha_hex: &str, pid: u32, seq: u64, alloc: Alloc<'a>) -> CapString {
     format_scratch(alloc, format_args!(".stage-{sha_hex}-{pid}-{seq}"))
 }
 
 
-fn owned_str(text: &str, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
-    Covariant::new(str::to_owned(text), alloc)
+fn owned_str(text: &str, alloc: Alloc<'static>) -> CapString {
+    str::to_owned(text)
 }
 
-fn format_owned(args: fmt::Arguments<'_>, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
+fn format_owned(args: fmt::Arguments<'_>, alloc: Alloc<'static>) -> CapString {
     format_covariant(alloc, args)
 }
 
@@ -414,16 +414,16 @@ pub(crate) fn prepare_inner<'f>(
     let anchor = format_owned(format_args!("pack-{sha_hex}"), alloc);
     let checkout_rel = checkout_rel_dir(anchor.as_str(), alloc);
     ensure_dir_chain(cx, &checkouts_dir, anchor.as_str(), alloc)?;
-    let mut located = open_located(cx, fs, home, checkout_rel.0.as_str(), alloc, frame)?;
+    let mut located = open_located(cx, fs, home, checkout_rel.as_str(), alloc, frame)?;
     located.source_tree = Some(std::sync::Arc::new(tree));
     Ok(located)
 }
 
-fn pack_leaf(sha: blaze_git::Oid, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
+fn pack_leaf(sha: blaze_git::Oid, alloc: Alloc<'static>) -> CapString {
     format_owned(format_args!("{sha}.pack"), alloc)
 }
 
-fn tree_leaf(sha: blaze_git::Oid, alloc: Alloc<'static>) -> Covariant<'static, CapString> {
+fn tree_leaf(sha: blaze_git::Oid, alloc: Alloc<'static>) -> CapString {
     format_owned(format_args!("{sha}.tree-v1"), alloc)
 }
 
@@ -855,7 +855,7 @@ fn prepare_crate_checkout<'f>(
         )?;
     }
 
-    open_located(cx, fs, home, checkout_rel.0.as_str(), alloc, frame)
+    open_located(cx, fs, home, checkout_rel.as_str(), alloc, frame)
 }
 
 /// Maps a [`RemoteResolveError`] to [`RemoteCheckoutError::Http`] (when HTTP-caused) or
@@ -913,12 +913,12 @@ fn has_complete_crate_checkout(
         return Ok(false);
     }
     let sentinel_rel = format_scratch(alloc, format_args!("{leaf}/{COMPLETE_SENTINEL}"));
-    let sentinel_path = make_path(sentinel_rel.0.as_str(), alloc)?;
+    let sentinel_path = make_path(sentinel_rel.as_str(), alloc)?;
     match checkouts_dir.stat(cx, &sentinel_path) {
         Ok(Some(meta)) => Ok(!meta.dir),
         Ok(None) => Ok(false),
         Err(error) if matches!(error.kind, FsKind::NotFound | FsKind::NotADirectory) => Ok(false),
-        Err(error) => Err(RemoteCheckoutError::Fs { path: owned_str(sentinel_rel.0.as_str(), alloc), error }),
+        Err(error) => Err(RemoteCheckoutError::Fs { path: owned_str(sentinel_rel.as_str(), alloc), error }),
     }
 }
 
@@ -961,14 +961,14 @@ fn materialize_tarball(
     let pid = if cx.is_simulated() { 0 } else { std::process::id() };
     let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
     let stage_leaf = stage_leaf_name(sha_hex, pid, seq, alloc);
-    let stage_leaf_path = make_path(stage_leaf.0.as_str(), alloc)?;
+    let stage_leaf_path = make_path(stage_leaf.as_str(), alloc)?;
     let stage_rel = stage_rel_dir(sha_hex, pid, seq, alloc);
     let sentinel_path = make_path(COMPLETE_SENTINEL, alloc)?;
     let final_leaf_path = make_path(sha_hex, alloc)?;
 
     checkouts_dir
         .make_dir(cx, &stage_leaf_path, Durable::No)
-        .map_err(|error| RemoteCheckoutError::Fs { path: owned_str(stage_rel.0.as_str(), alloc), error })?;
+        .map_err(|error| RemoteCheckoutError::Fs { path: owned_str(stage_rel.as_str(), alloc), error })?;
 
     let discard = |result: Result<(), RemoteCheckoutError>| {
         // Each archive path byte can create at most one entry. Include the stage root
@@ -982,7 +982,7 @@ fn materialize_tarball(
         match checkouts_dir.remove_dir_all_unsynced(cx, &stage_leaf_path, RemoveAllOpts { limits, frame }, Unsynced::No) {
             Ok(_) => result,
             Err(error) => Err(RemoteCheckoutError::Cleanup {
-                path: owned_str(stage_rel.0.as_str(), alloc),
+                path: owned_str(stage_rel.as_str(), alloc),
                 cause: match result {
                     Ok(()) => owned_str("another checkout was published first", alloc),
                     Err(cause) => format_owned(format_args!("{cause}"), alloc),
@@ -992,7 +992,7 @@ fn materialize_tarball(
         }
     };
     let stage_dir = checkouts_dir.subdir(&stage_leaf_path);
-    let abs_stage = blaze_own::text::format(frame, core::format_args!("{}/{}", home.trim_end_matches('/'), stage_rel.0.as_str()));
+    let abs_stage = blaze_own::text::format(frame, core::format_args!("{}/{}", home.trim_end_matches('/'), stage_rel.as_str()));
 
     let unpack_res = unpack_tarball_into_stage(
         cx,
@@ -1013,10 +1013,10 @@ fn materialize_tarball(
     if let Err(error) = stage_dir.publish_unsynced(
         cx,
         &sentinel_path,
-        Content::bytes(sentinel_body.0.as_bytes()),
+        Content::bytes(sentinel_body.as_bytes()),
         Unsynced::No,
     ) {
-        let full = format_covariant(alloc, format_args!("{}/{COMPLETE_SENTINEL}", stage_rel.0.as_str()));
+        let full = format_covariant(alloc, format_args!("{}/{COMPLETE_SENTINEL}", stage_rel.as_str()));
         return discard(Err(RemoteCheckoutError::Fs { path: full, error }));
     }
 
@@ -1139,9 +1139,9 @@ struct StageUnpacker<'a> {
     sha_hex: &'a str,
     url: &'a str,
     alloc: Alloc<'static>,
-    pending_path: Option<Guarded<'static, CapString>>,
+    pending_path: Option<CapString>,
     pending_exec: bool,
-    buf: Scratch<'static, u8>,
+    buf: Scratch<u8>,
 }
 
 impl<'a> StageUnpacker<'a> {
@@ -1186,7 +1186,7 @@ impl<'a> StageUnpacker<'a> {
             })?;
         }
         self.pending_path = Some({ 
-            guard(str::to_owned(rel_path), self.alloc)
+            str::to_owned(rel_path)
         });
         self.pending_exec = (mode & 0o111) != 0;
         Ok(())
@@ -1216,7 +1216,7 @@ impl<'a> StageUnpacker<'a> {
         #[cfg(unix)]
         if !self.cx.is_simulated() {
             let abs_link = format_scratch(self.alloc, format_args!("{}/{rel_path}", self.abs_stage_dir));
-            std::os::unix::fs::symlink(target, abs_link.0.as_str()).map_err(|io_err| {
+            std::os::unix::fs::symlink(target, abs_link.as_str()).map_err(|io_err| {
                 RemoteCheckoutError::Unpack {
                     sha: owned_str(self.sha_hex, self.alloc),
                     url: owned_str(self.url, self.alloc),
@@ -1249,17 +1249,17 @@ impl<'a> StageUnpacker<'a> {
         let exec = self.pending_exec;
         self.pending_exec = false;
 
-        let path = make_path(rel_path.0.as_str(), self.alloc)?;
+        let path = make_path(rel_path.as_str(), self.alloc)?;
         self.stage_dir
             .publish_unsynced(self.cx, &path, Content::bytes(self.buf.as_slice()), Unsynced::No)
-            .map_err(|error| RemoteCheckoutError::Fs { path: owned_str(rel_path.0.as_str(), self.alloc), error })?;
+            .map_err(|error| RemoteCheckoutError::Fs { path: owned_str(rel_path.as_str(), self.alloc), error })?;
         self.buf.clear();
 
         if exec && !self.cx.is_simulated() {
             #[cfg(unix)]
             {
-                let abs_file = format_scratch(self.alloc, format_args!("{}/{}", self.abs_stage_dir, rel_path.0.as_str()));
-                chmod_executable(abs_file.0.as_str(), self.sha_hex, self.url, self.alloc)?;
+                let abs_file = format_scratch(self.alloc, format_args!("{}/{}", self.abs_stage_dir, rel_path.as_str()));
+                chmod_executable(abs_file.as_str(), self.sha_hex, self.url, self.alloc)?;
             }
         }
         Ok(())
@@ -1334,7 +1334,7 @@ enum HttpMethod {
 enum HttpReply {
     // Keep the driver's buffer. Only the ref resolver needs a local copy.
     Response { status: u16, body: blaze_own::Vec<u8, blaze_own::SharedAlloc<'static>> },
-    TransportError { net: NetFailure, detail: Covariant<'static, CapString> },
+    TransportError { net: NetFailure, detail: CapString },
 }
 
 /// Lazy single-client `blaze-http` handle created on the first network request (never on a
@@ -1662,7 +1662,7 @@ mod tests {
     fn checkout_rel_dir_formats_under_remote_checkouts() {
         let alloc = blaze_own::testing::heap().alloc();
         let rel = checkout_rel_dir(SHA_40, alloc);
-        assert_eq!(rel.0.as_str(), std::format!("{}/{SHA_40}", blaze_paths::home::REMOTE_CHECKOUTS));
+        assert_eq!(rel.as_str(), std::format!("{}/{SHA_40}", blaze_paths::home::REMOTE_CHECKOUTS));
     }
 
     #[test]
@@ -1670,7 +1670,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let rel = stage_rel_dir(SHA_40, 4242, 7, alloc);
         assert_eq!(
-            rel.0.as_str(),
+            rel.as_str(),
             std::format!("{}/.stage-{SHA_40}-4242-7", blaze_paths::home::REMOTE_CHECKOUTS)
         );
     }

@@ -92,24 +92,24 @@ impl core::fmt::Display for SuiteError {
 
 /// A test's static reach ([`Suite::reach_of`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Reach<'a> {
+pub struct Reach {
     /// Every fn the entry reaches (the test, its `report` fn, and all they reach, with the
     /// builder's own), sorted by key, once each.
-    pub fns: Covariant<'a, CapVec<ItemKey>>,
+    pub fns: CapVec<ItemKey>,
     /// Over each fn, in that order: its key and its code identity.
     pub digest: ContentId,
 }
 
 /// A suite: the program from all its tests, and each test's row.
-pub struct Suite<'n, 'r, 'a> {
+pub struct Suite<'n, 'r> {
     pub program: Front2Program<'n>,
-    pub rows: Covariant<'a, CapVec<SuiteRow<'r>>>,
+    pub rows: CapVec<SuiteRow<'r>>,
     /// Every key of the walk's steps and [`AMBIENT`], sorted, once each: a key's index here is
     /// its bit in a reach's visited set.
-    nodes: Covariant<'a, CapVec<ItemKey>>,
+    nodes: CapVec<ItemKey>,
     /// Each tabled fn's code identity, by key, sorted ([`code_identity`]): made when the suite
     /// is, while every tabled body still holds its check.
-    codes: Covariant<'a, CapVec<(ItemKey, ContentId)>>,
+    codes: CapVec<(ItemKey, ContentId)>,
 }
 
 /// A fn's code identity at item grain: its item text and the answers its check read (the heads,
@@ -143,10 +143,10 @@ impl<'n> Front2Program<'n> {
         tests: &TestsRecord<'r>,
         left_out: Option<&mut Vec<(Box<str>, super::LeftOut), Global>>,
         alloc: Alloc<'static>,
-    ) -> Result<Suite<'n, 'r, 'a>, SuiteError> {
+    ) -> Result<Suite<'n, 'r>, SuiteError> {
         // The roots: every `#[test]` row, in the record's (path) order; a bench is not entered.
-        let mut roots = Covariant::new(CapVec::new(), alloc);
-        let mut listed = Covariant::new(CapVec::new(), alloc);
+        let mut roots = CapVec::new();
+        let mut listed = CapVec::new();
         for i in 0..tests.len() {
             let row = tests.row(i).map_err(SuiteError::Record)?.ok_or(SuiteError::Record(TestsRecordError::Row { row: i, what: "a row inside the count" }))?;
             listed.push((i, row.bench));
@@ -157,7 +157,7 @@ impl<'n> Front2Program<'n> {
         // A suite of given files: no package and no proc-macro runner, so no body sources.
         let made = Self::make_from(names, frame, user, left_out, Starts::Tests(&roots), None, alloc).map_err(SuiteError::Program)?;
         let program = made.program;
-        let mut rows = { Covariant::new(CapVec::with_capacity(listed.len()), alloc) };
+        let mut rows = { CapVec::with_capacity(listed.len()) };
         let mut root = 0usize;
         for &(i, bench) in listed.iter() {
             let row = tests.row(i).map_err(SuiteError::Record)?.ok_or(SuiteError::Record(TestsRecordError::Row { row: i, what: "a row inside the count" }))?;
@@ -181,7 +181,7 @@ impl<'n> Front2Program<'n> {
             rows.push(SuiteRow { path: row.path, test, ignore: row.ignore, should_panic: row.should_panic, entry });
         }
         let mut nodes = {
-            let mut nodes = Covariant::new(CapVec::with_capacity(program.edges.len() * 2 + 1), alloc);
+            let mut nodes = CapVec::with_capacity(program.edges.len() * 2 + 1);
             nodes.push(AMBIENT);
             for &(from, to) in program.edges.iter() {
                 nodes.push(from);
@@ -193,7 +193,7 @@ impl<'n> Front2Program<'n> {
         nodes.sort_unstable();
         dedup_sorted(&mut nodes);
         let mut codes = {
-            let mut codes = Covariant::new(CapVec::with_capacity(program.fns.len()), alloc);
+            let mut codes = CapVec::with_capacity(program.fns.len());
             codes.extend(program.fns.iter().map(|row| (row.key, code_identity(&program, row))));
             codes
         };
@@ -202,7 +202,7 @@ impl<'n> Front2Program<'n> {
     }
 }
 
-impl<'n, 'r, 'a> Suite<'n, 'r, 'a> {
+impl<'n, 'r, 'a> Suite<'n, 'r> {
     /// The roots of row `row`'s entry: the test fn, and the `report` fn for a report shim.
     fn roots_of(&self, row: usize) -> Option<(ItemKey, Option<ItemKey>)> {
         let r = self.rows.as_slice().get(row)?;
@@ -214,17 +214,17 @@ impl<'n, 'r, 'a> Suite<'n, 'r, 'a> {
 
     /// Row `row`'s static reach (module docs): `None` past the last row. A work list over the
     /// walk's sorted steps, a bit per key; no recursion; the same suite gives the same bytes.
-    pub fn reach_of<'b>(&self, row: usize, alloc: Alloc<'b>) -> Option<Reach<'b>> {
+    pub fn reach_of<'b>(&self, row: usize, alloc: Alloc<'b>) -> Option<Reach> {
         let (test, report) = self.roots_of(row)?;
         let edges = &self.program.edges;
         let index = |k: ItemKey| self.nodes.binary_search(&k).ok();
         let mut seen = {
             let words = self.nodes.len() / 64 + usize::from(self.nodes.len() % 64 != 0);
-            let mut seen = Covariant::new(CapVec::with_capacity(words), alloc);
+            let mut seen = CapVec::with_capacity(words);
             seen.resize(words, 0u64);
             seen
         };
-        let mut work = Covariant::new(CapVec::new(), alloc);
+        let mut work = CapVec::new();
         let mark = |i: usize, seen: &mut [u64], work: &mut CapVec<usize>| {
             let (word, bit) = (i / 64, 1u64 << (i % 64));
             let slot = seen.get_mut(word)?;
@@ -251,7 +251,7 @@ impl<'n, 'r, 'a> Suite<'n, 'r, 'a> {
                 }
             }
         }
-        let mut fns = Covariant::new(CapVec::new(), alloc);
+        let mut fns = CapVec::new();
         let mut h = blaze_ids::Hasher::new(REACH_DOMAIN);
         for (i, &k) in self.nodes.iter().enumerate() {
             if k == AMBIENT || *seen.as_slice().get(i / 64)? & (1u64 << (i % 64)) == 0 {

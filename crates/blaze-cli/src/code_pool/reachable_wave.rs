@@ -242,10 +242,10 @@ impl Item {
     }
 }
 
-pub(crate) struct ReachableWave<'a, Tail = WaveTail<'a>> {
+pub(crate) struct ReachableWave<'a, Tail = WaveTail> {
     items: Guarded<'a, Map<Key, Item>>,
-    staged: Scratch<'a, (u8, Locality, Key)>,
-    workers: Scratch<'a, Worker<'a>>,
+    staged: Scratch<(u8, Locality, Key)>,
+    workers: Scratch<Worker<'a>>,
     parents: Guarded<'a, VecDeque<(Key, u8)>>,
     // Resume the one partially expanded parent before popping another.
     tail: Option<(Key, u8, Tail)>,

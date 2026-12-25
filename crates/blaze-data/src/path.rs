@@ -221,7 +221,7 @@ impl<A: Allocator + core::alloc::AllocatorClone> Asked<A> {
 
 impl<A: Allocator + core::alloc::AllocatorClone> Drop for Asked<A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.names, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.names, cap::Vec::new()));
     }
 }
 

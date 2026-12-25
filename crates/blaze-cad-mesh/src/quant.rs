@@ -68,19 +68,11 @@ impl Dequantize {
 }
 
 #[derive(Debug)]
-#[blaze::linear]
 pub struct QuantizedPositions {
     pub values: Vec<[u16; 3]>,
     pub dequantize: Dequantize,
     /// The round trip's bound per axis (module documentation).
     pub bound: D3,
-}
-
-impl DropWith<Alloc<'_>> for QuantizedPositions {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.values.drop_with(alloc);
-    }
 }
 
 /// The box the 16-bit grid spans.
@@ -195,20 +187,9 @@ pub enum OctBits {
 }
 
 #[derive(Debug)]
-#[blaze::linear]
 pub enum OctNormals {
     Eight(Vec<[i8; 2]>),
     Sixteen(Vec<[i16; 2]>),
-}
-
-impl DropWith<Alloc<'_>> for OctNormals {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        match self {
-            Self::Eight(values) => values.drop_with(alloc),
-            Self::Sixteen(values) => values.drop_with(alloc),
-        }
-    }
 }
 
 #[blaze::args]

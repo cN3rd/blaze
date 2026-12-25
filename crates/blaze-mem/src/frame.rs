@@ -2928,7 +2928,7 @@ pub fn settle_spare() -> bool {
 pub fn collect<'f, T: 'f>(
     frame: &'f Frame,
     items: impl IntoIterator<Item = T> + 'f,
-) -> impl core::ops::Deref<Target = blaze_own::cap::Vec<T>> + 'f {
+) -> blaze_own::cap::Vec<T> {
     crate::arena::collect_in(frame.arena(), items)
 }
 
@@ -3223,7 +3223,7 @@ use std::panic;
             let mut v = cap::Vec::<u64>::new();
             v.extend(0..64);
             let ordered = v.iter().copied().eq(0..64);
-            v.drop_with(arena);
+            drop(v);
             assert!(ordered, "what was pushed, in order");
         };
         let text = arena.put_str("in the frame");
@@ -3238,7 +3238,7 @@ use std::panic;
             let mut s = cap::String::new();
             let appended = Ok::<_, blaze_own::AllocFailure>(s.push_str("shared"));
             let matches = s.as_str() == "shared";
-            s.drop_with(shared_arena);
+            drop(s);
             ok(appended);
             assert!(matches);
         };

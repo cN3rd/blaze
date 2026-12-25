@@ -110,7 +110,7 @@ fn ten_thousand_lookups_of_thirty_seven_names_derive_thirty_seven_keys() {
     owned.leave();
     assert_eq!(owned.binding_keys_derived(), 37, "the owned recorder: one key a distinct read");
     let alloc = a();
-    let mut kept = Covariant::new(Vec::new(), alloc);
+    let mut kept = Vec::new();
     crate::must_ok(owned.reads_of(owner, &mut |one| { kept.push(one) }), "its reads");
     assert_eq!(&kept[..], &mine[..], "the owned recorder's cells equal the recorder's");
 }
@@ -130,7 +130,7 @@ fn a_mixed_tape_finishes_as_the_whole_tape_sorted() {
             r.plant_drop(dropped);
         }
         let alloc = a();
-        let mut oracle = Covariant::new(Vec::new(), alloc);
+        let mut oracle = Vec::new();
         for _ in 0..len {
             let read = read_of(crate::must_ok(u32::try_from(tape.below(u64::from(pool), "read")), "read below pool"));
             r.read(read);
@@ -259,7 +259,7 @@ fn coarse_masks_and_semantic_dependencies_commute_with_structural_reads() {
                 _ => r.binding_coarse(module, Namespace::Values, "f", SCOPE),
             }
         }
-        let mut deps = Covariant::new(Vec::new(), a());
+        let mut deps = Vec::new();
         r.collect_semantic_deps([1; 8], &mut deps);
         assert_eq!(deps.as_slice(), &[module.crate_prefix()]);
         assert!(r.placed_keys().iter().eq([Some(SCOPE.placed)]));
@@ -380,7 +380,7 @@ fn an_incomplete_entry_leaves_no_state_in_the_next_worker_recorder() {
     assert!(!r.has_plant_drop());
     assert!(crate::must_ok(r.keys(), "fresh proof").is_empty());
     assert!(r.mod_blooms().is_empty());
-    let mut deps = Covariant::new(Vec::new(), a());
+    let mut deps = Vec::new();
     r.collect_semantic_deps([1; 8], &mut deps);
     assert!(deps.is_empty());
     r.asking(Some(blaze_typeck::Asking { kind: 0, repeat: true }));
@@ -416,7 +416,7 @@ fn reusing_a_batch_address_preserves_every_aliased_read_and_its_metadata() {
         assert_eq!(&*r.recorded_prefix(), &[root, batch[1].0]);
         assert!(r.placed_keys().iter().eq([Some(SCOPE.placed), None]));
         assert_eq!(&*r.mod_blooms(), &[(module, u128::MAX)]);
-        let mut deps = Covariant::new(Vec::new(), a());
+        let mut deps = Vec::new();
         r.collect_semantic_deps([1; 8], &mut deps);
         assert_eq!(deps.as_slice(), &[key(1).crate_prefix(), module.crate_prefix()]);
     }

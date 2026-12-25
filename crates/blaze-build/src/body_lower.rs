@@ -82,17 +82,6 @@ pub struct LoweredAir<A: Allocator> {
     pub callees: Vec<CalleeTarget, A>,
 }
 
-impl<A: Allocator> DropWith<Alloc<'_>> for LoweredAir<A> {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        // Keep `A` concrete under bootstrap compilers that do not propagate transitive Drop through `LoweredAir<A>`.
-        let _ = core::any::type_name::<A>();
-        self.body.drop_with(alloc);
-        core::mem::drop(self.ground_types);
-        core::mem::drop(self.refs);
-        core::mem::drop(self.callees);
-    }
-}
-
 pub(crate) struct LowerFacts {
     pub(crate) has_drop: bool,
     pub(crate) has_landing: bool,
@@ -100,12 +89,6 @@ pub(crate) struct LowerFacts {
     pub(crate) first_suspend_span: Option<Span>,
     pub(crate) first_do_span: Option<Span>,
     pub(crate) root_places: CapVec<Option<PlaceId>>,
-}
-
-impl DropWith<Alloc<'_>> for LowerFacts {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.root_places.drop_with(alloc);
-    }
 }
 
 impl LowerFacts {
@@ -137,22 +120,6 @@ pub(crate) struct DirectAirLowering<A: Allocator> {
     pub(crate) callees: Vec<CalleeTarget, A>,
 }
 
-impl<A: Allocator> DropWith<Alloc<'_>> for DirectAirLowering<A> {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        // As for LoweredAir, keep the allocator and owned columns visible to bootstrap.
-        let _ = core::any::type_name::<A>();
-        self.builder.drop_with(alloc);
-        self.stmt_order.drop_with(alloc);
-        self.facts.drop_with(alloc);
-        core::mem::drop(self.air_types);
-        core::mem::drop(self.drop_answers);
-        self.array_tys.drop_with(alloc);
-        core::mem::drop(self.ground_types);
-        core::mem::drop(self.refs);
-        core::mem::drop(self.callees);
-    }
-}
-
 impl<A: Allocator> DirectAirLowering<A> {
     pub(crate) fn view(&self) -> LoweringView<'_> {
         self.builder.as_lowering(self.stmt_order.as_deref())
@@ -162,8 +129,8 @@ impl<A: Allocator> DirectAirLowering<A> {
         #[cfg(test)]
         crate::lowering_counts::materialize();
         let mut builder = guard(self.builder, alloc);
-        self.facts.drop_with(alloc);
-        self.array_tys.drop_with(alloc);
+        drop(self.facts);
+        drop(self.array_tys);
         if let Some(order) = self.stmt_order {
             let mut order = scratch(order, alloc);
             if order.len() != builder.0.statements.len() {
@@ -189,10 +156,10 @@ impl<A: Allocator> DirectAirLowering<A> {
                 }
             }
         }
-        let (builder, _) = LinearGuard::dismiss(builder);
+        let (builder, _) = builder;
         let mut air = guard(builder.finish(), alloc);
         air.0.check().map_err(BuildError::AirBody)?;
-        let (body, _) = LinearGuard::dismiss(air);
+        let (body, _) = air;
         Ok(LoweredAir {
             body,
             owner: self.owner,
@@ -478,9 +445,9 @@ pub(crate) fn lower_ready_coroutine<A: Allocator + Copy + core::alloc::Allocator
         let panic_returned = cx.coroutine_panic_block("panic_const_async_fn_resumed", span, alloc)?;
         let panic_panicked = cx.coroutine_panic_block("panic_const_async_fn_resumed_panic", span, alloc)?;
 
-        let local_identities = scratch(blaze_own::replace_linear(&mut cx.work.0.local_identities, CapVec::new()), arena);
-        let local_exprs = scratch(blaze_own::replace_linear(&mut cx.work.0.local_exprs, CapVec::new()), arena);
-        let upvar_identities = scratch(blaze_own::replace_linear(&mut cx.work.0.upvar_identities, CapVec::new()), arena);
+        let local_identities = scratch(core::mem::replace(&mut cx.work.0.local_identities, CapVec::new()), arena);
+        let local_exprs = scratch(core::mem::replace(&mut cx.work.0.local_exprs, CapVec::new()), arena);
+        let upvar_identities = scratch(core::mem::replace(&mut cx.work.0.upvar_identities, CapVec::new()), arena);
         Ok(ReadyCoroutine {
             air: cx.finish_direct(false, alloc)?,
             state_pointer,
@@ -489,9 +456,9 @@ pub(crate) fn lower_ready_coroutine<A: Allocator + Copy + core::alloc::Allocator
             panic_returned,
             panic_panicked,
             poll: poll_ground,
-            local_identities: LinearGuard::dismiss(local_identities),
-            local_exprs: LinearGuard::dismiss(local_exprs),
-            upvar_identities: LinearGuard::dismiss(upvar_identities),
+            local_identities: local_identities,
+            local_exprs: local_exprs,
+            upvar_identities: upvar_identities,
         })
     }
 }
@@ -812,7 +779,6 @@ struct Target {
 }
 
 // One teardown obligation for the whole lowering pass, including early returns.
-#[blaze::linear]
 struct LowerScratch {
     blocks: CapVec<PendingBlock>,
     stmt_next: CapVec<u32>,
@@ -857,48 +823,6 @@ struct LowerScratch {
     upvar_identities: CapVec<(PlaceId, Identity)>,
 }
 
-impl DropWith<Alloc<'_>> for LowerScratch {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.blocks.drop_with(alloc);
-        self.stmt_next.drop_with(alloc);
-        self.type_children.drop_with(alloc);
-        self.pending_types.drop_with(alloc);
-        self.proj_places.drop_with(alloc);
-        self.field_expanded_words.drop_with(alloc);
-        self.bindings.drop_with(alloc);
-        self.capture_fields.drop_with(alloc);
-        self.captures.drop_with(alloc);
-        self.alloc_scopes.drop_with(alloc);
-        self.scoped_regions.drop_with(alloc);
-        self.provider_regions.drop_with(alloc);
-        self.provider_writes.drop_with(alloc);
-        self.origin_regions.drop_with(alloc);
-        self.referents.drop_with(alloc);
-        self.place_epochs.drop_with(alloc);
-        self.emitted_drops.drop_with(alloc);
-        self.origin_edges.drop_with(alloc);
-        self.reference_edges.drop_with(alloc);
-        self.checked_calls.drop_with(alloc);
-        self.checked_captures.drop_with(alloc);
-        self.checked_returns.drop_with(alloc);
-        self.loop_writes.drop_with(alloc);
-        self.indirect_ref_writes.drop_with(alloc);
-        self.emitted_drop_locals.drop_with(alloc);
-        self.reference_fields.drop_with(alloc);
-        self.local_decl_regions.drop_with(alloc);
-        self.live.drop_with(alloc);
-        self.drop_fields.drop_with(alloc);
-        self.scheduled.drop_with(alloc);
-        self.unresolved.drop_with(alloc);
-        self.active_extended.drop_with(alloc);
-        self.defers.drop_with(alloc);
-        self.targets.drop_with(alloc);
-        self.local_identities.drop_with(alloc);
-        self.local_exprs.drop_with(alloc);
-        self.upvar_identities.drop_with(alloc);
-    }
-}
-
 struct Lower<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> {
     body: &'b BodyView<'v>,
     checked: &'b Checked<'c>,
@@ -911,7 +835,7 @@ struct Lower<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> {
     first_suspend_block: u32,
     first_do_block: u32,
     drop_answers: PtyMap<bool, A>,
-    array_tys: Guarded<'a, CapVec<u64>>,
+    array_tys: CapVec<u64>,
     work: Guarded<'a, LowerScratch>,
     expr_scratch: Guarded<'a, expr::ExprScratch>,
     ground_types: Vec<PTy, A>,
@@ -929,7 +853,7 @@ struct Lower<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy> {
     control_depth: u32,
     next_loop_id: u32,
     allocator: AllocLookup,
-    outline_plan: MonoOutlinePlan<'a>,
+    outline_plan: MonoOutlinePlan,
     resume: Option<Block>,
     ret: Option<PlaceId>,
     ready: Option<(PlaceId, AirTy, u32)>,
@@ -1018,7 +942,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
                 root_places: CapVec::new(),
             }, arena),
             drop_answers: PtyMap::new_in(backing),
-            array_tys: guard(CapVec::new(), arena),
+            array_tys: CapVec::new(),
             work: guard(LowerScratch {
                 blocks: CapVec::new(),
                 stmt_next: CapVec::new(),
@@ -1313,12 +1237,12 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
                 });
             }
         }
-        let (builder, _) = LinearGuard::dismiss(self.air);
+        let (builder, _) = self.air;
         Ok(DirectAirLowering {
             builder,
-            stmt_order: stmt_order.map(LinearGuard::dismiss),
-            facts: LinearGuard::dismiss(self.facts).0,
-            array_tys: LinearGuard::dismiss(self.array_tys).0,
+            stmt_order,
+            facts: self.facts.0,
+            array_tys: self.array_tys,
             drop_answers: self.drop_answers,
             air_types: self.air_types,
             owner: self.body.owner,
@@ -1386,7 +1310,7 @@ impl<'a, 'b, 'v, 'c, 'g, 's, 't, A: Allocator + Copy + core::alloc::AllocatorClo
             StmtKind::Assign { value, .. } => {
                 if let Value::Aggregate { kind: AggregateKind::Array, ty, .. } = value {
                     { 
-                        mark_array_ty(&mut self.array_tys.0, ty);
+                        mark_array_ty(&mut self.array_tys, ty);
                     }
                 }
             }
@@ -2671,7 +2595,7 @@ mod contract_erasure_tests {
                 Ok(air) => air,
                 Err(err) => panic!("default lower AIR: {err:?}"),
             };
-            let air = LinearGuard::new(air, |air| air.drop_with(alloc));
+            let air = air;
             let verified_air = match air.body.verify() {
                 Ok(verified) => verified,
                 Err(err) => panic!("valid default AIR: {err:?}"),

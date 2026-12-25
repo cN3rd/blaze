@@ -1,7 +1,7 @@
 //! The rustc build's check that a value which must be finished was finished (std.md, "Values
 //! that must be finished").
 //!
-//! Built by blaze, a must-finish type is `#[blaze::linear]` and leaving one unfinished is a
+//! Built by blaze, a must-finish type is `` and leaving one unfinished is a
 //! compile error. rustc has no linear types, so there a silent drop would run the value's
 //! abandonment path (close without syncing, hang up, drop the bytes held) where the program
 //! meant to finish it: the two builders would disagree exactly where data is lost. So each

@@ -1,7 +1,6 @@
 //! The rules on written cases and their look-alikes, the fix round trip, the item-alone
 //! property over generated files, and planted bugs those checks must catch.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt::{Arguments, Write};
 
@@ -2769,7 +2768,7 @@ fn fixed_rules(rules: &RuleSet, text: &str) -> FixedString<4096> {
 
 fn copy_fixed_text(text: String, alloc: Alloc<'_>) -> FixedString<4096> {
     let copy = fixture_text(format_args!("{}", text.as_str()));
-    text.drop_with(alloc);
+    drop(text);
     copy
 }
 
@@ -2879,12 +2878,12 @@ fn whole(text: &str, scope: Scope, alloc: Alloc<'_>) -> Vec<Abs> {
     }
 }
 
-pub(super) fn parsed_zir<'a>(text: &str, alloc: Alloc<'a>) -> LinearGuard<ZirFile, impl FnOnce(ZirFile) + 'a> {
+pub(super) fn parsed_zir<'a>(text: &str, alloc: Alloc<'a>) -> ZirFile {
     let zir = {
         lower_file(text.as_bytes(), Edition::Edition2024, Extensions::NONE, alloc)
     };
     let Ok(zir) = zir else { panic!("failed to lower ZIR fixture") };
-    LinearGuard::new(zir, move |zir| zir.drop_with(alloc))
+    zir
 }
 
 #[test]
@@ -3234,9 +3233,9 @@ fn check_file(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resul
         list.sort_unstable();
         list
     };
-    let all = LinearGuard::new(shift(whole(text, scope, alloc)), move |rows| rows.drop_with(alloc));
-    let parts = LinearGuard::new(shift(split(text, scope, true, alloc)), move |rows| rows.drop_with(alloc));
-    let cut = LinearGuard::new(boundaries(text, alloc), move |cut| { drop(cut) });
+    let all = shift(whole(text, scope, alloc));
+    let parts = shift(split(text, scope, true, alloc));
+    let cut = boundaries(text, alloc);
     for (template, start, end) in all.iter() {
         if !cut.contains(start) || !cut.contains(end) {
             return Err(blaze_sim::broke!(oracle: format_args!(
@@ -3258,7 +3257,7 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
     if let Err(error) = lint(&RuleSet::ALL, &unit, alloc, &mut out) {
         return Err(blaze_sim::broke!(harness: format_args!("lint refused: {error:?}")));
     }
-    let mut edits = LinearGuard::new(Vec::new(), move |edits: Vec<(Span, &str)>| edits.drop_with(alloc));
+    let mut edits = Vec::new();
     for finding in out.list.iter() {
         if let Some(fix) = out.fixes_of(finding).first() {
             for edit in out.edits_of(fix) {
@@ -3278,13 +3277,13 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
         }
     }
     let new = match apply(text, &edits) {
-        Ok(new) => LinearGuard::new(new, move |new| new.drop_with(alloc)),
+        Ok(new) => new,
         Err(error) => return Err(blaze_sim::broke!(oracle: format_args!("the fixes were refused: {error:?} in\n{text}"))),
     };
     let (old_tokens, _) = significant(text);
-    let old_tokens = LinearGuard::new(old_tokens, move |tokens| tokens.drop_with(alloc));
-    let mut expected = LinearGuard::new(Vec::new(), move |tokens: Vec<&str>| tokens.drop_with(alloc));
-    let mut used = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(false, edits.len())), move |used| used.drop_with(alloc));
+    let old_tokens = old_tokens;
+    let mut expected = Vec::new();
+    let mut used = Vec::from_iter(core::iter::repeat_n(false, edits.len()));
     // Every non-empty edit must cover one or more whole significant tokens without splitting
     // any neighbouring token (trailing/leading whitespace inside the edit is allowed so fixes
     // like removing `mut ` or a whole `use` line leave clean formatting).
@@ -3379,7 +3378,7 @@ fn check_fixes(text: &str, scope: Scope, plant: Plant, alloc: Alloc<'_>) -> Resu
         }
         retained + added
     };
-    let again = LinearGuard::new(whole(new, scope, alloc), move |rows| rows.drop_with(alloc));
+    let again = whole(new, scope, alloc);
     for finding in out.list.iter() {
         let Some(fix) = out.fixes_of(finding).first() else { continue };
         let recurs = |site: Span| {
@@ -3440,8 +3439,8 @@ fn split_own(text: &str, scope: Scope, plant: OwnPlant, alloc: Alloc<'_>) -> Res
     let zir = parsed_zir(text, alloc);
     let units = Units::plan_zir(zir.view(), alloc).map_err(|e| blaze_sim::broke!(harness: format_args!("the units were refused: {e:?}")))?;
     let variants = Variants::gather(text, alloc).map_err(|e| blaze_sim::broke!(harness: format_args!("the file's variants were refused: {e:?}")))?;
-    let mut scopes = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(scope, units.list.len())), move |scopes| scopes.drop_with(alloc));
-    let mut got = LinearGuard::new(Vec::new(), move |rows: Vec<Abs>| rows.drop_with(alloc));
+    let mut scopes = Vec::from_iter(core::iter::repeat_n(scope, units.list.len()));
+    let mut got = Vec::new();
     let mut out = Findings::new_in(alloc);
     for at in 0..units.list.len() {
         let plan = units.list[at];
@@ -3479,7 +3478,7 @@ fn split_own(text: &str, scope: Scope, plant: OwnPlant, alloc: Alloc<'_>) -> Res
         }
     }
     got.sort_unstable();
-    Ok(LinearGuard::dismiss(got))
+    Ok(got)
 }
 
 /// Check just this rule because whole-file import diagnostics need not be item-local.
@@ -3722,13 +3721,13 @@ const HATCH_AFTER_CHILD: &str = "impl S {\n    fn hatch(&self) -> u8 {\n        
 fn run_own_case(tape: &Tape, plant: OwnPlant) -> Result<(), Broke> {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut text = LinearGuard::new(gen_file(tape), move |text| text.drop_with(alloc));
+        let mut text = gen_file(tape);
         if tape.coin("a finding after a child") {
             put_lines(&mut text, "", HATCH_AFTER_CHILD);
         }
         let text = text.as_str();
         let scope = Scope::file(TestBits::NONE, tape.coin("bin root"), false);
-        let mut all = LinearGuard::new(whole(text, scope, alloc), move |rows| rows.drop_with(alloc));
+        let mut all = whole(text, scope, alloc);
         all.sort_unstable();
         let own = split_own(text, scope, plant, alloc)?;
         let equal = all.as_slice() == own.as_slice();
@@ -3761,7 +3760,7 @@ fn units_plan_matches_zir_item_parents() {
     blaze_sim::check(Config::cases(200), |tape| {
         let alloc = blaze_own::testing::heap().alloc();
         {
-        let text = LinearGuard::new(gen_file(tape), move |text| text.drop_with(alloc));
+        let text = gen_file(tape);
         let zir = parsed_zir(&text, alloc);
         let view = zir.view();
         let units = Units::plan_zir(view, alloc).map_err(|e| blaze_sim::broke!(oracle: format_args!("{e:?}")))?;

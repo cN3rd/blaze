@@ -106,7 +106,7 @@ fn copy_tree<'a>(
     if root.stat(cx, &src_path)?.is_none() {
         return Ok(0);
     }
-    let mut rel_files = LinearGuard::new(Vec::new(), move |v: Vec<Path>| v.drop_with(alloc));
+    let mut rel_files = Vec::new();
     let walk_res = root.walk(cx, Some(&src_path), STATIC_WALK_LIMITS, cx.frame(), |entries, enter| {
         for i in 0..entries.len() {
             match entries.kind(i) {
@@ -224,7 +224,7 @@ fn main(
     };
 
     let generated = generate_site(&inputs, alloc).map_err(GenCliError::from)?;
-    let generated = LinearGuard::new(generated, move |files| files.drop_with_alloc_elems(alloc));
+    let generated = generated;
     for file in generated.as_slice() {
         let dir = if file.is_gen_meta { &meta } else { &dist };
         let p = Path::new(file.rel_path).map_err(GenCliError::from)?;

@@ -98,7 +98,7 @@ pub(super) fn insert(
     };
 
     let mut metered = BrandedAlloc::scope(alloc, |cx| {
-        let mut starts = LinearGuard::new(BrandedVec::from_elem_in(cx, false, old.len()), |v| v.free(cx));
+        let mut starts = BrandedVec::from_elem_in(cx, false, old.len());
         *starts.get_mut(entry).ok_or_else(|| refuse(entry, "missing SFI entry"))? = true;
         for (at, &word) in old.iter().enumerate() {
             let terminal = if let Some((width, shift)) = branch_field(word) {
@@ -127,7 +127,7 @@ pub(super) fn insert(
 
         // SUBS replaces NZCV. A region must define its own flags before consuming them.
         // Walk by final word order because machine block layout can reorder the ops.
-        let mut flags = LinearGuard::new(BrandedVec::from_elem_in(cx, (false, false), old.len()), |v| v.free(cx));
+        let mut flags = BrandedVec::from_elem_in(cx, (false, false), old.len());
         for (op, &offset) in ops.iter().zip(inst_word_off) {
             if op.reads_flags() || op.writes_flags() {
                 let at = idx(offset);
@@ -150,9 +150,9 @@ pub(super) fn insert(
 
         let mut metered = { crate::scratch_vec(Vec::with_capacity(old.len()), alloc) };
         let words = &mut metered.0;
-        let mut targets = LinearGuard::new(BrandedVec::with_capacity_in(cx, old.len()), |v| v.free(cx));
-        let mut payload = LinearGuard::new(BrandedVec::with_capacity_in(cx, old.len()), |v| v.free(cx));
-        let mut guards = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
+        let mut targets = BrandedVec::with_capacity_in(cx, old.len());
+        let mut payload = BrandedVec::with_capacity_in(cx, old.len());
+        let mut guards = BrandedVec::new();
         let fuel = u32::from(constants_gen::FUEL_REG);
         for (at, &word) in old.iter().enumerate() {
             targets.push(cx, words.len());
@@ -222,7 +222,7 @@ pub(super) fn insert(
         Ok(metered)
     })?;
     // Commit only after verification and let the guard free the original payload.
-    blaze_own::swap_linear(&mut encoded.words, &mut metered.0);
+    core::mem::swap(&mut encoded.words, &mut metered.0);
     Ok(())
 }
 

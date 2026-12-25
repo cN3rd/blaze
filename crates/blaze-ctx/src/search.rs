@@ -624,7 +624,7 @@ pub fn search<'a>(
             let val = ln_f64((num / den) + 1.0).max(0.0);
             idf.insert(qterm.as_str(), val);
         }
-        df.drop_with(alloc);
+        drop(df);
 
         // Score every node in the corpus.
         struct ScoredCand<'b, 'idx, 'storage> {
@@ -694,11 +694,11 @@ pub fn search<'a>(
                 Some(qvec) => match index.embeddings.cosine(node_id, qvec) {
                     Ok(score) => score.unwrap_or(0.0).max(0.0),
                     Err(error) => {
-                        stale_counted.drop_with(alloc);
-                        nodes_by_id.drop_with(alloc);
-                        idf.drop_with(alloc);
-                        unique_qterms.drop_with(alloc);
-                        query_tris.drop_with(alloc);
+                        drop(stale_counted);
+                        drop(nodes_by_id);
+                        drop(idf);
+                        drop(unique_qterms);
+                        drop(query_tris);
                         return Err(SearchError::Embed(error));
                     }
                 },
@@ -778,9 +778,9 @@ pub fn search<'a>(
             });
         }
 
-        idf.drop_with(alloc);
-        unique_qterms.drop_with(alloc);
-        query_tris.drop_with(alloc);
+        drop(idf);
+        drop(unique_qterms);
+        drop(query_tris);
         scored.sort_unstable_by(|a, b| {
             b.score
                 .total_cmp(&a.score)
@@ -811,7 +811,7 @@ pub fn search<'a>(
                 }
             }
 
-            seed_ids.drop_with(alloc);
+            drop(seed_ids);
             let neighbors = expand_1hop(index.edges.as_slice(), seeds.as_slice(), 16, alloc);
 
             // Track already-scored IDs so we annotate or append neighbors cleanly.
@@ -886,7 +886,7 @@ pub fn search<'a>(
                 }
             }
 
-            present.drop_with(alloc);
+            drop(present);
             scored.sort_unstable_by(|a, b| {
                 b.score
                     .total_cmp(&a.score)
@@ -894,8 +894,8 @@ pub fn search<'a>(
             });
         }
 
-        stale_counted.drop_with(alloc);
-        nodes_by_id.drop_with(alloc);
+        drop(stale_counted);
+        drop(nodes_by_id);
         let total_candidates = scored.len();
         let cap = opts.max_hits.max(1);
 
@@ -1023,11 +1023,11 @@ fn score_heading<'a>(
     }
     let denom = score_count(query_terms.len().max(1));
     let lex = 0.65 * (score_count(title_hits) / denom) + 0.35 * (score_count(exc_hits) / denom);
-    exc_terms.drop_with(alloc);
-    title_terms.drop_with(alloc);
+    drop(exc_terms);
+    drop(title_terms);
     let tris = extract_trigrams(title_toks.as_slice());
     let tri = trigram_similarity(query_tris, &tris);
-    tris.drop_with(alloc);
+    drop(tris);
     0.70 * lex + 0.30 * tri
 }
 
@@ -1366,8 +1366,8 @@ pub fn area_report<'a>(
                     graph_kb_ids.insert(edge.from.as_str());
                 }
             }
-            docs_by_id.drop_with(alloc);
-            seen_docs.drop_with(alloc);
+            drop(docs_by_id);
+            drop(seen_docs);
             dependents.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
 
             // Collect candidate KB notes: exact path/crate matches first (tier 0), indirect mentions second (tier 1).
@@ -1405,8 +1405,8 @@ pub fn area_report<'a>(
                 kb_cands.push((tier, idx, n));
             }
 
-            graph_kb_ids.drop_with(alloc);
-            export_names.drop_with(alloc);
+            drop(graph_kb_ids);
+            drop(export_names);
             let kb = pack_area_kb(kb_cands)?;
 
             return Ok(AreaReport {

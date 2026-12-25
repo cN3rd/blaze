@@ -13,9 +13,8 @@ use blaze_own::{Alloc, Brand, Vec};
 /// Inert 8-byte generational handle to an active directory watch, branded to driver scope `'io`.
 ///
 /// Allowed inside `#![blaze::sans_io]` state structs (`#[blaze::handle]`); carries zero executing
-/// authority and must be released via [`WatchHandle::unwatch`] (`#[blaze::linear]`).
+/// authority and must be released via [`WatchHandle::unwatch`] (``).
 #[blaze::handle]
-#[blaze::linear]
 #[derive(PartialEq, Eq, Hash, Debug)]
 pub struct WatchHandle<'io> {
     slot: u32,
@@ -59,13 +58,13 @@ impl<'io> WatchHandle<'io> {
     }
 
     /// Consumes this linear watch handle into an [`UnwatchReq`].
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn unwatch(self) -> UnwatchReq<'io> {
         UnwatchReq { watch: self }
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     const fn consume_raw(self) -> (u32, NonZeroU32) {
         let Self { slot, generation, _brand: _ } = self;
@@ -141,7 +140,6 @@ pub struct WatchDirOpts<'a> {
 }
 
 /// Typed linear request to begin watching `dir` for filesystem changes.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct WatchDirReq<'io, 'a> {
     pub dir: &'a str,
@@ -159,7 +157,7 @@ impl<'io, 'a> WatchDirReq<'io, 'a> {
         }
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_parts(self) -> (&'a str, bool) {
         (self.dir, self.recursive)
@@ -172,7 +170,6 @@ impl<'io, 'a> Request for WatchDirReq<'io, 'a> {
 
 /// Typed linear request to receive the next [`WatchChange`] from an active watch (`None` when
 /// no further changes are pending).
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct NextChangeReq<'io> {
     slot: u32,
@@ -196,7 +193,7 @@ impl<'io> NextChangeReq<'io> {
         self.generation
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_parts(self) -> (u32, NonZeroU32) {
         (self.slot, self.generation)
@@ -208,14 +205,13 @@ impl<'io> Request for NextChangeReq<'io> {
 }
 
 /// Typed linear request that consumes [`WatchHandle<'io>`] and stops watching its directory.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct UnwatchReq<'io> {
     pub watch: WatchHandle<'io>,
 }
 
 impl<'io> UnwatchReq<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn new(watch: WatchHandle<'io>) -> Self {
         Self { watch }
@@ -227,7 +223,6 @@ impl<'io> Request for UnwatchReq<'io> {
 }
 
 /// Unified watch request union for driving sans-IO [`blaze_machine::Machine`]s.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub enum WatchReq<'io, 'a> {
     WatchDir(WatchDirReq<'io, 'a>),
@@ -317,7 +312,7 @@ impl<'io, 'a> SimWatchHandler<'io, 'a> {
 
     /// Pre-queues a scripted `change` that will be seeded into the next watch opened for `dir`.
     pub fn queue_for_dir(&mut self, dir: &'a str, change: WatchChange) -> Result<(), WatchError> {
-        self.prequeued.try_push((dir, change)).map_err(|_| WatchError::OutOfMemory)
+        Ok(self.prequeued.push((dir, change)))
     }
 
     /// Pushes a scripted `change` onto an already-open `watch` handle.
@@ -336,7 +331,7 @@ impl<'io, 'a> SimWatchHandler<'io, 'a> {
         }
         match &mut entry.state {
             SlotState::Live { events, .. } => {
-                events.try_push(change).map_err(|_| WatchError::OutOfMemory)
+                Ok(events.push(change))
             }
             SlotState::Vacant | SlotState::Retired => {
                 Err(WatchError::StaleHandle { slot, generation })
@@ -489,10 +484,10 @@ impl<'io, 'a> SimWatchHandler<'io, 'a> {
 impl<'io> Handler<WatchDirReq<'io, '_>> for SimWatchHandler<'io, '_> {
     type Error = core::convert::Infallible;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: WatchDirReq<'io, '_>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<Result<WatchHandle<'io>, WatchError>>) -> Out,
+         request: WatchDirReq<'io, '_>,
+         deliver: impl FnOnce(Perform<Result<WatchHandle<'io>, WatchError>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let ans = self.handle_watch_dir(request);
         Ok(deliver(Perform::Answered(ans)))
@@ -502,10 +497,10 @@ impl<'io> Handler<WatchDirReq<'io, '_>> for SimWatchHandler<'io, '_> {
 impl<'io> Handler<NextChangeReq<'io>> for SimWatchHandler<'io, '_> {
     type Error = core::convert::Infallible;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: NextChangeReq<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<Result<Option<WatchChange>, WatchError>>) -> Out,
+         request: NextChangeReq<'io>,
+         deliver: impl FnOnce(Perform<Result<Option<WatchChange>, WatchError>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let ans = self.handle_next_change(request);
         Ok(deliver(Perform::Answered(ans)))
@@ -515,16 +510,16 @@ impl<'io> Handler<NextChangeReq<'io>> for SimWatchHandler<'io, '_> {
 impl<'io> Handler<UnwatchReq<'io>> for SimWatchHandler<'io, '_> {
     type Error = core::convert::Infallible;
 
-    fn discard(&mut self, #[blaze::consumes] request: UnwatchReq<'io>) -> Result<(), Self::Error> {
+    fn discard(&mut self,  request: UnwatchReq<'io>) -> Result<(), Self::Error> {
         // The request owns the watch. A stale generation has nothing left to release.
         let _ = self.handle_unwatch(request);
         Ok(())
     }
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: UnwatchReq<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<Result<(), WatchError>>) -> Out,
+         request: UnwatchReq<'io>,
+         deliver: impl FnOnce(Perform<Result<(), WatchError>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let ans = self.handle_unwatch(request);
         Ok(deliver(Perform::Answered(ans)))
@@ -534,7 +529,7 @@ impl<'io> Handler<UnwatchReq<'io>> for SimWatchHandler<'io, '_> {
 impl<'io> Handler<WatchReq<'io, '_>> for SimWatchHandler<'io, '_> {
     type Error = core::convert::Infallible;
 
-    fn discard(&mut self, #[blaze::consumes] request: WatchReq<'io, '_>) -> Result<(), Self::Error> {
+    fn discard(&mut self,  request: WatchReq<'io, '_>) -> Result<(), Self::Error> {
         match request {
             WatchReq::WatchDir(req) => self.discard(req),
             WatchReq::NextChange(req) => self.discard(req),
@@ -542,10 +537,10 @@ impl<'io> Handler<WatchReq<'io, '_>> for SimWatchHandler<'io, '_> {
         }
     }
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: WatchReq<'io, '_>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<WatchAns<'io>>) -> Out,
+         request: WatchReq<'io, '_>,
+         deliver: impl FnOnce(Perform<WatchAns<'io>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let ans = match request {
             WatchReq::WatchDir(req) => WatchAns::Watched(self.handle_watch_dir(req)),

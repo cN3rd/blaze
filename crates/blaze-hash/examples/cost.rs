@@ -128,7 +128,7 @@ fn with_probes<R>(len: usize, alloc: Alloc<'_>, measure: impl FnOnce(&[Digest], 
         };
         measure(digests.as_slice(), ids.as_slice())
     }));
-    (digests, ids).drop_with(alloc);
+    drop((digests, ids));
     match result {
         Ok(value) => value,
         Err(payload) => resume_unwind(payload),

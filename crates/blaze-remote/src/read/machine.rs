@@ -236,7 +236,6 @@ enum Phase {
     Done,
 }
 
-#[blaze::linear]
 struct Slot {
     ask: Ask,
     want: Want,
@@ -245,36 +244,21 @@ struct Slot {
 }
 
 impl Slot {
-    #[blaze::consumes]
+    
     fn into_buf(self) -> cap::Vec<u8> {
         self.buf
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for Slot {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.into_buf().drop_with(alloc);
-    }
-}
-
-#[blaze::linear]
 struct Page {
     row: u32,
     page: u32,
     bytes: cap::Vec<u8>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for Page {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.bytes.drop_with(alloc);
-    }
-}
-
 /// Preserve the order of survivors and consume every evicted owner exactly once.
-fn retain_with<'a, T: DropWith<Alloc<'a>>>(
-    #[blaze::consumes] items: &mut cap::Vec<T>,
+fn retain_with<'a, T>(
+     items: &mut cap::Vec<T>,
     alloc: Alloc<'a>,
     keep: impl Fn(&T) -> bool,
 ) {
@@ -289,7 +273,7 @@ fn retain_with<'a, T: DropWith<Alloc<'a>>>(
     }
     while items.len() > kept {
         let Some(item) = items.pop() else { break };
-        item.drop_with(alloc);
+        drop(item);
     }
 }
 
@@ -308,7 +292,6 @@ struct Part {
     digest: ContentId,
 }
 
-#[blaze::linear]
 struct Range {
     row: u32,
     at: u64,
@@ -316,13 +299,6 @@ struct Range {
     first: usize,
     end: usize,
     bytes: cap::Vec<u8>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Range {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.bytes.drop_with(alloc);
-    }
 }
 
 /// The read path for one command against one origin: what it holds of the origin (head,
@@ -358,17 +334,17 @@ pub struct Reader<'a> {
 impl Drop for Reader<'_> {
     fn drop(&mut self) {
         let alloc = self.alloc;
-        replace_linear(&mut self.slots, cap::Vec::new()).drop_with_alloc_elems(alloc);
-        replace_linear(&mut self.pages, cap::Vec::new()).drop_with_alloc_elems(alloc);
-        replace_linear(&mut self.ranges, cap::Vec::new()).drop_with_alloc_elems(alloc);
-        replace_linear(&mut self.rows, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.summaries, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.keys, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.answers, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.doubt, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.probes, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.parts, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.queue, cap::Vec::new()).drop_with(alloc);
+        drop(core::mem::replace(&mut self.slots, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.pages, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.ranges, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.rows, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.summaries, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.keys, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.answers, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.doubt, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.probes, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.parts, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.queue, cap::Vec::new()));
     }
 }
 
@@ -455,7 +431,7 @@ impl<'a> Reader<'a> {
         self.probes.clear();
         self.parts.clear();
         while let Some(range) = self.ranges.pop() {
-            range.drop_with(self.alloc);
+            drop(range);
         }
         self.queue.clear();
         self.queued = 0;
@@ -510,14 +486,14 @@ impl<'a> Reader<'a> {
         // Only live slots need space, even if the caller supplied many stale ids.
         let mut ranks = BTreeMap::new_in(alloc);
         for slot in self.slots.iter() {
-            ranks.try_insert(slot.ask.id, None).map_err(|error| error.why)?;
+            ranks.insert(slot.ask.id, None);
         }
         for (rank, &id) in ids.iter().enumerate().rev() {
             if let Some(place) = ranks.get_mut(&id) {
                 *place = Some(rank);
             }
         }
-        let mut ranked = LinearGuard::new(cap::Vec::<(usize, &mut Slot)>::new(), |v| v.drop_with(alloc));
+        let mut ranked = cap::Vec::<(usize, &mut Slot)>::new();
         ranked.try_reserve(ids.len().min(self.slots.len()))?;
         let mut remaining = self.slots.as_mut_slice();
         while let [slot, rest @ ..] = remaining {
@@ -528,7 +504,7 @@ impl<'a> Reader<'a> {
         }
         // Pop in ascending rank to match the outcome slots in origin::fetch.
         ranked.sort_unstable_by_key(|pair| core::cmp::Reverse(pair.0));
-        let mut batch = LinearGuard::new(cap::Vec::<super::origin::BatchRead<'_>>::new(), |v| v.drop_with(alloc));
+        let mut batch = cap::Vec::<super::origin::BatchRead<'_>>::new();
         batch.try_reserve(ranked.len())?;
         while let Some((_, slot)) = ranked.pop() {
             let read = super::origin::BatchRead {
@@ -665,9 +641,9 @@ impl<'a> Reader<'a> {
     }
 
     /// One reply, checked, into what the reader holds.
-    fn take(&mut self, want: Want, #[blaze::consumes] bytes: cap::Vec<u8>, outcome: Result<(), Unfetched>) -> Result<(), Unfetched> {
+    fn take(&mut self, want: Want,  bytes: cap::Vec<u8>, outcome: Result<(), Unfetched>) -> Result<(), Unfetched> {
         let alloc = self.alloc;
-        let bytes = LinearGuard::new(bytes, |v| v.drop_with(alloc));
+        let bytes = bytes;
         match want {
             Want::Head => {
                 self.head = match outcome.and_then(|()| Head::decode(&bytes, self.namespace, self.check).map_err(Unfetched::Refused)) {
@@ -701,14 +677,14 @@ impl<'a> Reader<'a> {
             Want::Manifest => {
                 let Held::Yes(head) = &self.head else { return Err(Self::invalid("missing head for manifest", 0)) };
                 let head = *head;
-                let mut rows = LinearGuard::new(cap::Vec::<Row>::new(), |v| v.drop_with(alloc));
+                let mut rows = cap::Vec::<Row>::new();
                 self.manifest = match outcome.and_then(|()| form::decode_manifest(&bytes, &head, |row| {
                     Ok(rows.push(row))
                 }).map_err(Unfetched::Refused)) {
                     Ok(()) => {
                         self.summaries.clear();
                         self.summaries.extend((0..rows.len()).map(|_| Held::No));
-                        replace_linear(&mut self.rows, LinearGuard::dismiss(rows)).drop_with(alloc);
+                        drop(core::mem::replace(&mut self.rows, rows));
                         Held::Yes(())
                     }
                     Err(why) => Held::Failed(why),
@@ -733,7 +709,7 @@ impl<'a> Reader<'a> {
                 match checked {
                     Ok(()) => {
                         self.pages.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                        self.pages.push(Page { row, page, bytes: LinearGuard::dismiss(bytes) });
+                        self.pages.push(Page { row, page, bytes: bytes });
                     },
                     Err(why) => self.fail_row(row, why)?,
                 }
@@ -748,7 +724,7 @@ impl<'a> Reader<'a> {
                 let object = Object::Segment(description.segment);
                 let mut failure = outcome.err();
                 if failure.is_none() {
-                    replace_linear(&mut current.bytes, LinearGuard::dismiss(bytes)).drop_with(alloc);
+                    drop(core::mem::replace(&mut current.bytes, bytes));
                 }
                 // Ranges are laid in segment order, so a range after one of its own
                 // segment is that segment's second or later.
@@ -816,7 +792,7 @@ impl<'a> Reader<'a> {
     pub(super) fn fail_all(&mut self, why: Unfetched) {
         // Discard ongoing requests so a reply cannot update this or a later batch.
         while let Some(slot) = self.slots.pop() {
-            slot.drop_with(self.alloc);
+            drop(slot);
         }
         self.queue.clear();
         self.queued = 0;
@@ -957,7 +933,7 @@ impl<'a> Reader<'a> {
         }
         // Each page once, in segment and page order.
         let alloc = self.alloc;
-        let mut wanted = LinearGuard::new(cap::Vec::<(u32, u32)>::new(), |v| v.drop_with(alloc));
+        let mut wanted = cap::Vec::<(u32, u32)>::new();
         wanted.try_reserve(self.probes.len()).map_err(blaze_own::AllocFailure::from)?;
         for probe in self.probes.iter() {
             if self.pages.binary_search_by_key(&(probe.row, probe.page), |page| (page.row, page.page)).is_err() {
@@ -1002,7 +978,7 @@ impl<'a> Reader<'a> {
         self.sort_pages();
         self.parts.clear();
         let alloc = self.alloc;
-        let mut seen = LinearGuard::new({ blaze_own::cap::try_from_elem(false, self.keys.len())? }, |v| v.drop_with(alloc));
+        let mut seen = { blaze_own::cap::try_from_elem(false, self.keys.len())? };
         for p in 0..self.probes.len() {
             let probe = *self.probes.as_slice().get(p).ok_or_else(|| Self::invalid("missing probe", crate::wide(p)))?;
             let key = crate::index(probe.key);

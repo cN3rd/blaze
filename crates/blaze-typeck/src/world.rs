@@ -357,7 +357,7 @@ impl TraitFlags {
     /// The trait declares a `Self: 'static` supertrait bound (e.g. `pub trait Any: 'static`):
     /// a trait object `dyn Trait` with no written lifetime defaults to `'static` even behind `&`.
     pub const SELF_STATIC: u32 = 1 << 7;
-    /// `#[blaze::drop_with]`: contextual teardown trait (`DropWith<C>`) for `#[blaze::linear]` types.
+    /// `#[blaze::drop_with]`: contextual teardown trait (`DropWith<C>`) for `` types.
     pub const DROP_WITH: u32 = 1 << 8;
     /// `#[blaze::coherent]`: globally coherent soundness trait that can never be scoped via `with`
     /// or `#[blaze::scoped_impl]`.
@@ -1949,12 +1949,12 @@ fn param_column<T: Copy>(
         }
         Some(_) | None => return Err(crate::zir::Refused::NoBody),
     }
-    Ok(blaze_own::LinearGuard::dismiss(column))
+    Ok(column)
 }
 
 #[cfg(test)]
 #[test]
-fn zir_names_preserve_unnamed_slots_in_signatures_and_bodies() -> Result<(), blaze_zir::body::Need<'static>> {
+fn zir_names_preserve_unnamed_slots_in_signatures_and_bodies() -> Result<(), blaze_zir::body::Need> {
     use blaze_own::DropWith;
     use blaze_zir::body::{Cfg, CfgAnswer, NoModule, lower_body, lower_signature};
 
@@ -1981,12 +1981,12 @@ fn zir_names_preserve_unnamed_slots_in_signatures_and_bodies() -> Result<(), bla
         let names = { extract_param_names_from_zir(&view, alloc) };
         assert_eq!(names.as_ref().map(|v| v.as_slice()), Ok(expected.as_slice()));
         if let Ok(names) = names {
-            names.drop_with(alloc);
+            drop(names);
         }
         let flags = { extract_param_positional_opt_out_from_zir(&view, alloc) };
         assert_eq!(flags.as_ref().map(|v| v.as_slice()), Ok([false, true, false, true, true].as_slice()));
         if let Ok(flags) = flags {
-            flags.drop_with(alloc);
+            drop(flags);
         }
     }
     Ok(())
@@ -2093,8 +2093,8 @@ pub(crate) struct Hashes<'a> {
     seen: HashMap<crate::portable::MemoIdentity, u32, Alloc<'a>>,
     memo: HashMap<(u32, u32), u64, Alloc<'a>>,
     roots: Vec<Root, Alloc<'a>>,
-    work: crate::zir::Guarded<'a, blaze_own::cap::Vec<(u32, bool)>>,
-    kids: crate::zir::Guarded<'a, blaze_own::cap::Vec<u32>>,
+    work: blaze_own::cap::Vec<(u32, bool)>,
+    kids: blaze_own::cap::Vec<u32>,
 }
 
 impl<'a> Hashes<'a> {
@@ -2104,8 +2104,8 @@ impl<'a> Hashes<'a> {
             seen: HashMap::new_in(alloc),
             memo: HashMap::new_in(alloc),
             roots: Vec::new_in(alloc),
-            work: crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc),
-            kids: crate::zir::Guarded::new(blaze_own::cap::Vec::new(), alloc),
+            work: Vec::new(),
+            kids: Vec::new(),
         }
     }
 
@@ -2116,8 +2116,8 @@ impl<'a> Hashes<'a> {
         if let Some(&d) = self.memo.get(&(tab, root)) {
             return Ok(d);
         }
-        let work = self.work.value_mut();
-        let kids = self.kids.value_mut();
+        let work = &mut self.work;
+        let kids = &mut self.kids;
         work.clear();
         work.push((root, false));
         while let Some((n, expanded)) = work.pop() {
@@ -2949,7 +2949,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                     }
                     self.digests.try_get_or_insert_with(&q, |&key| (key, d)).map_err(crate::error::table_alloc)?;
                     if let Some(d) = d {
-                        self.entries.try_push((q, d)).map_err(|r| crate::error::table_alloc(r.why))?;
+                        self.entries.push((q, d));
                     }
                 }
                 self.count(q, false, asked_at, answered_at);
@@ -2960,7 +2960,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 // stop the run at it (nothing past a missing fact) or read the stand-in and go on
                 // (`Hole`). Either way the run is holed and makes no result.
                 self.count(q, true, asked_at, answered_at);
-                self.holes.try_push(Hole { question: q }).map_err(|r| crate::error::table_alloc(r.why))?;
+                self.holes.push(Hole { question: q });
                 if self.world.stops_at_holes() {
                     return Err(Stop::Need(q));
                 }

@@ -111,7 +111,7 @@ fn macho_reads_sections_symbols_relocs() {
     assert_eq!(obj::macho_addresses(&sections)[1], 16, "the builder lays __cstring at 16");
     let file = macho(&sections, &symbols);
     let object = { object::read(Platform::MacosArm64, &file, alloc).expect("the Mach-O object reads") };
-    let object = LinearGuard::new(object, |value| value.drop_with(alloc));
+    let object = object;
 
     let kinds: std::vec::Vec<SectionKind> = object.sections.iter().map(|s| s.kind).collect();
     assert_eq!(kinds, [SectionKind::Code, SectionKind::CStrings, SectionKind::CompactUnwind, SectionKind::Data]);
@@ -186,7 +186,7 @@ fn elf_reads_rela_and_group() {
     ];
     let file = elf(&sections);
     let object = { object::read(Platform::LinuxArm64, &file, alloc).expect("the ELF object reads") };
-    let object = LinearGuard::new(object, |value| value.drop_with(alloc));
+    let object = object;
 
     let kinds: std::vec::Vec<SectionKind> = object.sections.iter().map(|s| s.kind).collect();
     use SectionKind::{Code, Data, Skip};
@@ -307,7 +307,7 @@ fn macho_reads_literal_pointers_and_sibling_literal_sections() {
     assert_eq!(obj::macho_addresses(&sections)[1], methname_addr);
     let file = macho(&sections, &symbols);
     let object = { object::read(Platform::MacosArm64, &file, alloc).expect("ObjC/literal Mach-O object reads") };
-    let object = LinearGuard::new(object, |value| value.drop_with(alloc));
+    let object = object;
 
     let kinds: std::vec::Vec<SectionKind> = object.sections.iter().map(|s| s.kind).collect();
     assert_eq!(
@@ -440,12 +440,12 @@ fn objc_archive_with_literal_pointers_resolves_and_lays_out() {
         alloc,
     )
     .expect("ObjC archive resolves");
-    let resolved = LinearGuard::new(resolved, |value| value.drop_with(alloc));
+    let resolved = resolved;
     assert_eq!(resolved.objects.len(), 1);
     assert_eq!(resolved.objects[0].name, b"54532c69c7c8f551-notify.o");
 
     let image = lay(&resolved, &inputs, Layout::MACOS_ARM64, alloc).expect("ObjC archive lays out cleanly");
-    let image = LinearGuard::new(image, |value| value.drop_with(alloc));
+    let image = image;
     assert_eq!(image.imports.as_slice(), &[Import { name: b"_objc_msgSend", weak: false }]);
 
     let const_at = image.region(Region::Const).expect("Const region").at;

@@ -61,7 +61,6 @@ pub mod record_flags {
 }
 
 /// Owned LIR metadata. Operation columns stay with the Stage A or Stage B body.
-#[blaze::linear]
 pub struct AirLirMeta {
     pub head: Head,
     pub compounds: Vec<CompoundRec>,
@@ -167,37 +166,6 @@ impl Default for AirLirMeta {
 impl core::fmt::Debug for AirLirMeta {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         core::fmt::Debug::fmt(&self.view(), f)
-    }
-}
-
-impl DropWith<Alloc<'_>> for AirLirMeta {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.compounds.drop_with(alloc);
-        self.compound_tys.drop_with(alloc);
-        self.sigs.drop_with(alloc);
-        self.sig_params.drop_with(alloc);
-        self.param_facts.drop_with(alloc);
-        self.mem_attrs.drop_with(alloc);
-        self.ranges.drop_with(alloc);
-        self.refs.drop_with(alloc);
-        self.datas.drop_with(alloc);
-        self.data_bytes.drop_with(alloc);
-        self.data_relocs.drop_with(alloc);
-        self.data_positions.drop_with(alloc);
-        self.intrinsics.drop_with(alloc);
-        self.slots.drop_with(alloc);
-        self.asms.drop_with(alloc);
-        self.asm_pieces.drop_with(alloc);
-        self.asm_operands.drop_with(alloc);
-        self.names.drop_with(alloc);
-        self.asm_text.drop_with(alloc);
-        self.spans.drop_with(alloc);
-        self.span_scopes.drop_with(alloc);
-        self.span_inlined.drop_with(alloc);
-        self.variables.drop_with(alloc);
-        self.scope_parents.drop_with(alloc);
-        self.inlined.drop_with(alloc);
-        self.features.drop_with(alloc);
     }
 }
 
@@ -616,7 +584,6 @@ fn decode_ty_form(words: TyWords) -> Option<PortableTy> {
 }
 
 /// The indexed type nodes and the shared side column of type arguments.
-#[blaze::linear]
 pub struct PortableTys {
     failed: bool,
     nodes: Vec<TyWords>,
@@ -684,14 +651,6 @@ impl PortableTys {
             lists: &self.lists,
             const_bits: &self.const_bits,
         }
-    }
-}
-
-impl DropWith<Alloc<'_>> for PortableTys {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.nodes.drop_with(alloc);
-        self.lists.drop_with(alloc);
-        self.const_bits.drop_with(alloc);
     }
 }
 
@@ -2435,7 +2394,6 @@ blaze_format::record! {
 }
 
 /// Incremental construction of flat Stage A tables.
-#[blaze::linear]
 pub struct AirBodyBuilder {
     pub tys: PortableTys,
     pub lir: AirLirMeta,
@@ -2490,27 +2448,6 @@ impl AirBodyBuilder {
     /// Borrow the builder's columns in logical statement order, before verification.
     pub fn as_lowering<'a>(&'a self, stmt_order: Option<&'a [u32]>) -> LoweringView<'a> {
         LoweringView { stmt_order, ..LoweringView::from_air_body_view(self.view()) }
-    }
-}
-
-impl DropWith<Alloc<'_>> for AirBodyBuilder {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.tys.drop_with(alloc);
-        self.lir.drop_with(alloc);
-        self.refs.drop_with(alloc);
-        self.local_items.drop_with(alloc);
-        self.data.drop_with(alloc);
-        self.locals.drop_with(alloc);
-        self.places.drop_with(alloc);
-        self.consts.drop_with(alloc);
-        self.callees.drop_with(alloc);
-        self.blocks.drop_with(alloc);
-        self.statements.drop_with(alloc);
-        self.operands.drop_with(alloc);
-        self.asm_outputs.drop_with(alloc);
-        self.cases.drop_with(alloc);
-        self.loans.drop_with(alloc);
-        self.subsets.drop_with(alloc);
     }
 }
 
@@ -2714,16 +2651,9 @@ impl<'a> OpenAirBody<'a> {
 }
 
 /// Owned Stage A body. Verification returns a borrow so editing and proof cannot overlap.
-#[blaze::linear]
 pub struct AirBody {
     body: AirBodyBuilder,
     verified: bool,
-}
-
-impl DropWith<Alloc<'_>> for AirBody {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.body.drop_with(alloc);
-    }
 }
 
 impl AirBody {
@@ -2895,9 +2825,7 @@ impl<'a> VerifiedLowering<'a> {
             return f(owner);
         }
         // A later column can fail after earlier columns already own storage.
-        let mut guard = blaze_own::LinearGuard::new(PortableTys::new(), |tys: PortableTys| {
-            tys.drop_with(scratch);
-        });
+        let mut guard = PortableTys::new();
         guard.nodes.extend_from_slice(self.0.tys.nodes);
         guard.lists.extend_from_slice(self.0.tys.lists);
         guard.const_bits.extend_from_slice(self.0.tys.const_bits);
@@ -3095,7 +3023,7 @@ fn verify_order(order: &[u32], len: usize, scratch: Option<Alloc<'_>>) -> Result
     const WORDS: usize = 128;
     let words = len / 64 + usize::from(len % 64 != 0);
     let valid = if let Some(alloc) = scratch.filter(|_| words > WORDS) {
-        let mut seen = blaze_own::LinearGuard::new(Vec::new(), |v: Vec<u64>| v.drop_with(alloc));
+        let mut seen = Vec::new();
         seen.extend(core::iter::repeat(0u64).take(words));
         valid_order_prefix(order, len, 0, &mut seen)
     } else {
@@ -4054,7 +3982,7 @@ use super::{
         {
             let count = 8194u16;
             let len = usize::from(count);
-            let mut order = LinearGuard::new(Vec::with_capacity(len), |v: Vec<u32>| v.drop_with(alloc));
+            let mut order = Vec::with_capacity(len);
             order.extend((0..u32::from(count)).rev());
             for scratch in [None, Some(alloc)] {
                 assert_eq!(verify_order(&order, len, scratch), Ok(()));
@@ -4094,7 +4022,7 @@ use super::{
             builder.statements.push(Statement { kind: StmtKind::Nop, span });
             builder.statements.push(ret);
             builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 4 }, kind: BlockKind::Normal });
-            let body = LinearGuard::new(builder.finish(), |body: AirBody| body.drop_with(alloc));
+            let body = builder.finish();
             let mut view = body.verify()?.as_lowering().view();
             assert!(view.stmt_order.is_none());
             let physical = [ret, view.statements[1], borrow, view.statements[2]];
@@ -4170,7 +4098,7 @@ use super::{
             let ret = Statement { kind: StmtKind::Return, span };
             builder.statements.push(ret);
             builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
-            let body = LinearGuard::new(builder.finish(), |body: AirBody| body.drop_with(alloc));
+            let body = builder.finish();
             let view = body.verify()?.as_lowering().view();
             for parent in [tuple, record] {
                 assert!(view.columns().projection(parent, Proj::Field(1), array));
@@ -4238,7 +4166,7 @@ use super::{
             });
             builder.statements.push(Statement { kind: StmtKind::Return, span });
             builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 2 }, kind: BlockKind::Normal });
-            let mut body = LinearGuard::new(builder.finish(), |body: AirBody| body.drop_with(alloc));
+            let mut body = builder.finish();
             assert_eq!(body.check(), expected);
         }
     }
@@ -4294,7 +4222,7 @@ use super::{
             let ret = Statement { kind: StmtKind::Return, span: Span { lo: 1, hi: 3 } };
             builder.statements.push(ret);
             builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
-            let body = LinearGuard::new(builder.finish(), |body: AirBody| body.drop_with(alloc));
+            let body = builder.finish();
             let proof = body.verify().map_err(AirBodyRecordError::StageA)?;
             let mut bytes = encode_air_record(&proof, blaze_format::Own(alloc));
             let AirRecordView::StageA(opened) = open_air_record(&bytes)? else {

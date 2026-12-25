@@ -3,7 +3,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_ids::Hasher;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
@@ -39,7 +38,6 @@ pub struct RawVariantLayout {
 /// Verified in-memory layout descriptor of an enum used in hot-reloaded state.
 /// Zero stored allocator bytes: allocated via `using alloc: Alloc<'_>` and torn down via
 /// [`RawEnumLayout::free`], [`RawEnumLayout::drop_in_bump`], or [`DropWith`].
-#[blaze::linear]
 pub struct RawEnumLayout {
     pub name: CapString,
     pub size: usize,
@@ -259,7 +257,7 @@ impl RawEnumLayout {
 
     /// Free all backing buffers via the active `using alloc: Alloc<'_>` capability.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self) {
         let Self { name, variants, variant_names, variant_fields, .. } = self;
         drop(name);
@@ -270,7 +268,7 @@ impl RawEnumLayout {
 
     /// Consume without deallocating (for O(1) bulk-reclaimed bump arenas).
     #[inline]
-    #[blaze::consumes]
+    
     pub fn drop_in_bump(self) {
         let Self { name, variants, variant_names, variant_fields, .. } = self;
         drop(name);
@@ -280,38 +278,3 @@ impl RawEnumLayout {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for RawEnumLayout {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        let Self { name, variants, variant_names, variant_fields, .. } = self;
-        name.drop_with(cx);
-        variants.drop_with(cx);
-        variant_names.drop_with(cx);
-        variant_fields.drop_with(cx);
-    }
-}
-
-impl<'a> DropWith<Bump<'a>> for RawEnumLayout {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Bump<'a>) {
-        let Self { name, variants, variant_names, variant_fields, .. } = self;
-        name.drop_with(cx);
-        variants.drop_with(cx);
-        variant_names.drop_with(cx);
-        variant_fields.drop_with(cx);
-    }
-}
-
-impl<'a> DropWith<Arena<'a>> for RawEnumLayout {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Arena<'a>) {
-        let Self { name, variants, variant_names, variant_fields, .. } = self;
-        name.drop_with(cx);
-        variants.drop_with(cx);
-        variant_names.drop_with(cx);
-        variant_fields.drop_with(cx);
-    }
-}

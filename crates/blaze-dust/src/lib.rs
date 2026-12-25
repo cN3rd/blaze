@@ -17,7 +17,6 @@
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeSet, String, Vec};
 use blaze_own::{Alloc, DropWith, FixedString, LinearGuard, replace_linear, take_option};
@@ -91,14 +90,12 @@ pub enum DustNeed<'a> {
     Done(DustProgress),
 }
 
-#[blaze::linear]
 struct QueuedDir {
     path: String,
     depth: u16,
 }
 
 /// Sans-IO depth-first progressive directory-size accumulator.
-#[blaze::linear]
 pub struct DustMachine {
     limits: DustLimits,
     queue: Vec<QueuedDir>,
@@ -109,24 +106,6 @@ pub struct DustMachine {
     progress: DustProgress,
 }
 
-impl<'a> DropWith<Alloc<'a>> for QueuedDir {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { path, .. } = self;
-        path.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for DustMachine {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { queue, active_dir, seen_inodes, .. } = self;
-        active_dir.drop_with(alloc);
-        queue.drop_with_alloc_elems(alloc);
-        seen_inodes.drop_with(alloc);
-    }
-}
-
 impl DustMachine {
     /// Start a scan rooted at `root_path`. Use the same allocator for all steps.
     /// Paths longer than 128 KiB are skipped and mark the result capped.
@@ -135,7 +114,7 @@ impl DustMachine {
         root_path: &str,
         limits: DustLimits,
         alloc: Alloc<'a>,
-    ) -> LinearGuard<Self, impl FnOnce(Self) + 'a> {
+    ) -> Self {
         let machine = Self {
             limits,
             queue: Vec::new(),
@@ -144,7 +123,7 @@ impl DustMachine {
             visited: 0,
             progress: DustProgress::default(),
         };
-        let mut scan = LinearGuard::new(machine, move |m| m.drop_with(alloc));
+        let mut scan = machine;
         if root_path.len() > MAX_PATH_BYTES {
             scan.progress.capped = true;
             scan.progress.done = true;
@@ -170,7 +149,7 @@ impl DustMachine {
             return DustNeed::Done(self.progress);
         }
         if self.active_dir.is_none() {
-            replace_linear(&mut self.active_dir, self.queue.pop()).drop_with(alloc);
+            drop(core::mem::replace(&mut self.active_dir, self.queue.pop()));
         }
         let Some(cur) = self.active_dir.as_ref() else {
             self.progress.done = true;
@@ -191,8 +170,8 @@ impl DustMachine {
         if self.visited >= self.limits.max_entries {
             self.progress.capped = true;
             self.progress.done = true;
-            replace_linear(&mut self.queue, Vec::new()).drop_with_alloc_elems(alloc);
-            take_option(&mut self.active_dir).drop_with(alloc);
+            drop(core::mem::replace(&mut self.queue, Vec::new()));
+            drop(Option::take(&mut self.active_dir));
             return false;
         }
 
@@ -205,13 +184,8 @@ impl DustMachine {
                 // The entry budget bounds the inode set too. Never follow a link.
                 if entry.nlink > 1 {
                     if let Some(ino) = entry.inode {
-                        match self.seen_inodes.try_insert(ino) {
-                            Ok(true) => {}
-                            Ok(false) => return true,
-                            Err(_) => {
-                                self.progress.capped = true;
-                                return true;
-                            }
+                        if !self.seen_inodes.insert(ino) {
+                            return true;
                         }
                     }
                 }
@@ -254,7 +228,7 @@ impl DustMachine {
                     || (separator && ({ child.push('/'); false }))
                     || Ok::<_, blaze_own::AllocFailure>(child.push_str(entry.name)).is_err()
                 {
-                    child.drop_with(alloc);
+                    drop(child);
                     self.progress.capped = true;
                     return true;
                 }
@@ -267,7 +241,7 @@ impl DustMachine {
 
     /// Mark the currently active directory as finished (or unreadable/skipped).
     pub fn finish_dir(&mut self, alloc: Alloc<'_>) {
-        take_option(&mut self.active_dir).drop_with(alloc);
+        drop(Option::take(&mut self.active_dir));
         if self.queue.is_empty() {
             self.progress.done = true;
         }
@@ -391,7 +365,7 @@ pub fn recency_heat(age_secs: u64) -> f32 {
 pub fn format_iec_bytes_in<'a>(
     bytes: u64,
     alloc: Alloc<'a>,
-) -> LinearGuard<String, impl FnOnce(String) + 'a> {
+) -> String {
     use core::fmt::Write as _;
     const KIB: u64 = 1024;
     const MIB: u64 = 1024 * 1024;
@@ -424,7 +398,7 @@ pub fn format_iec_bytes_in<'a>(
         Ok(formatted) => formatted,
         Err(_) => String::new(),
     };
-    LinearGuard::new(result, move |s| s.drop_with(alloc))
+    result
 }
 
 #[cfg(test)]

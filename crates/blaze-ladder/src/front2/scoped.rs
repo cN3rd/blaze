@@ -69,8 +69,8 @@ pub struct ScopedBy<'d, 'n, S> {
 /// table uses too. An expansion's blocks are read once, at the first call that needs them.
 pub struct BodyBlocks<'a> {
     krate: blaze_id::CrateItemKey,
-    nested: blaze_zir::nested::Nested<'a>,
-    hand: super::scope_table::OwnedHandBlocks<'a>,
+    nested: blaze_zir::nested::Nested,
+    hand: super::scope_table::OwnedHandBlocks,
     read: core::cell::RefCell<ReadExpansions<'a>>,
     alloc: Alloc<'a>,
 }
@@ -80,8 +80,8 @@ pub struct BodyBlocks<'a> {
 /// one, so an entry stays true. A place that no longer matches means another lowering, and
 /// every entry is read again.
 struct ReadExpansions<'a> {
-    made: Guarded<'a, Vec<Option<super::scope_table::Expanded<'a>>>>,
-    at: Guarded<'a, Vec<Option<(u32, u32)>>>,
+    made: Vec<Option<super::scope_table::Expanded<'a>>>,
+    at: Vec<Option<(u32, u32)>>,
 }
 
 /// Why a call-site path in a block an expansion wrote is not read, while the names library
@@ -107,11 +107,11 @@ pub fn body_blocks<'a>(krate: blaze_id::CrateItemKey, body: ItemKey, text: &str,
 /// direct library bodies and head-level anonymous constants mapped onto their enclosing item).
 pub fn body_blocks_from<'a>(
     krate: blaze_id::CrateItemKey,
-    nested: blaze_zir::nested::Nested<'a>,
-    hand: super::scope_table::OwnedHandBlocks<'a>,
+    nested: blaze_zir::nested::Nested,
+    hand: super::scope_table::OwnedHandBlocks,
     alloc: Alloc<'a>,
 ) -> BodyBlocks<'a> {
-    let read = ReadExpansions { made: guard(Vec::new(), alloc), at: guard(Vec::new(), alloc) };
+    let read = ReadExpansions { made: Vec::new(), at: Vec::new() };
     BodyBlocks { krate, nested, hand, read: core::cell::RefCell::new(read), alloc }
 }
 
@@ -173,7 +173,7 @@ impl BlockModules for BodyBlocks<'_> {
         // Each step goes to an earlier expansion (a call is read before the expansion it
         // makes), so the walk takes at most one step per expansion.
         for _ in 0..=expansions.len() {
-            let one = read.made.0.get(u32_idx(e)).and_then(|m| m.as_ref()).ok_or("an expansion of the chain was not read")?;
+            let one = read.made.get(u32_idx(e)).and_then(|m| m.as_ref()).ok_or("an expansion of the chain was not read")?;
             let nested = &one.blocks.nested;
             let pos = at.checked_add(blaze_scope::expanded_blocks::WRAP_OPEN).ok_or("an expansion position exceeds u32")?;
             // The innermost block holding the call: the last in text order of those holding it.
@@ -214,7 +214,7 @@ impl<'a> BodyBlocks<'a> {
         let place = |j: u32| -> Option<(u32, u32)> { Some((*expansions.starts.get(u32_idx(j))?, u32::try_from(expansions.text(j)?.len()).ok()?)) };
         // An entry read from another lowering's expansions: read all again.
         let mut stale = false;
-        for (j, p) in read.at.0.iter().enumerate() {
+        for (j, p) in read.at.iter().enumerate() {
             let j = u32::try_from(j).map_err(|_| "an expansion index exceeds u32")?;
             if p.is_some() && *p != place(j) {
                 stale = true;
@@ -222,39 +222,39 @@ impl<'a> BodyBlocks<'a> {
             }
         }
         if stale {
-            read.made.0.clear();
-            read.at.0.clear();
+            read.made.clear();
+            read.at.clear();
         }
         let wanted = u32_idx(e).checked_add(1).ok_or("an expansion index exceeds the address space")?;
-        let additional = wanted.saturating_sub(read.made.0.len());
+        let additional = wanted.saturating_sub(read.made.len());
         if additional != 0 {
             { 
-                read.made.0.reserve(additional);
+                read.made.reserve(additional);
                 for _ in 0..additional {
-                    read.made.0.push(None);
+                    read.made.push(None);
                 }
-                read.at.0.resize(wanted, None);
+                read.at.resize(wanted, None);
             }
         }
         // The chain from `e` out to the body's text, innermost first.
-        let mut chain = guard(Vec::new(), self.alloc);
+        let mut chain = Vec::new();
         let mut j = e;
         for _ in 0..=expansions.len() {
-            if read.made.0.get(u32_idx(j)).is_some_and(|m| m.is_some()) {
+            if read.made.get(u32_idx(j)).is_some_and(|m| m.is_some()) {
                 break;
             }
             { 
-                chain.0.push(j);
+                chain.push(j);
             }
             match expansions.call_at(j).ok_or("an expansion's call is not in the body's text")? {
                 CallAt::Item { .. } => break,
                 CallAt::Expansion { expansion, .. } => j = expansion,
             }
         }
-        for &j in chain.0.iter().rev() {
-            let one = super::scope_table::expanded(self.krate, &self.nested, Some(self.hand.as_ref()), &expansions, j, read.made.0.as_slice(), self.alloc).map_err(|r| r.form())?;
-            let made = read.made.0.as_mut_slice().get_mut(u32_idx(j)).ok_or("missing expansion block slot")?;
-            let at = read.at.0.as_mut_slice().get_mut(u32_idx(j)).ok_or("missing expansion position slot")?;
+        for &j in chain.iter().rev() {
+            let one = super::scope_table::expanded(self.krate, &self.nested, Some(self.hand.as_ref()), &expansions, j, read.made.as_slice(), self.alloc).map_err(|r| r.form())?;
+            let made = read.made.as_mut_slice().get_mut(u32_idx(j)).ok_or("missing expansion block slot")?;
+            let at = read.at.as_mut_slice().get_mut(u32_idx(j)).ok_or("missing expansion position slot")?;
             *made = Some(one);
             *at = place(j);
         }
@@ -265,7 +265,7 @@ impl<'a> BodyBlocks<'a> {
 /// Whether block `b` of an expansion's scan binds a name: an item declared in it (any kind,
 /// `use` too), or a statement call, whose expansion may declare one. An expression call's
 /// items are its own expansion's.
-fn binds(nested: &blaze_zir::nested::Nested<'_>, b: u32) -> bool {
+fn binds(nested: &blaze_zir::nested::Nested, b: u32) -> bool {
     nested.items.iter().any(|i| i.block == b) || nested.calls.iter().any(|c| c.block == b && !c.expr)
 }
 
@@ -305,11 +305,11 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, 'n, S> {
     where
         'd: 'a,
     {
-        let mut segments = guard(Vec::new(), alloc);
-        segments.0.extend(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
+        let mut segments = Vec::new();
+        segments.extend(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
         let absolute = path.trim_start().starts_with(':');
-        let Some(&first) = segments.0.first() else { return Err(NoMacro::NotAPath) };
-        if segments.0.iter().skip(1).any(|s| matches!(*s, "$crate" | "crate")) {
+        let Some(&first) = segments.first() else { return Err(NoMacro::NotAPath) };
+        if segments.iter().skip(1).any(|s| matches!(*s, "$crate" | "crate")) {
             return Err(NoMacro::NotAPath);
         }
         // Where the call's name is read, by its first token's mark: the one rule
@@ -318,7 +318,7 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, 'n, S> {
         // crate (`$crate::name!`).
         let site = blaze_zir::body::mark_site::site_of(at.mark, first, absolute, self.module).map_err(NoMacro::Site)?;
         let local_inner_krate = match (kind, site.dollar_crate) {
-            (ProcKind::FnLike, None) => blaze_zir::body::mark_site::local_inner_crate(at.mark, first, segments.0.len(), absolute),
+            (ProcKind::FnLike, None) => blaze_zir::body::mark_site::local_inner_crate(at.mark, first, segments.len(), absolute),
             (ProcKind::FnLike, Some(_)) | (ProcKind::Attr | ProcKind::Derive, _) => None,
         };
         let (written_kind, rest) = match (absolute, site.dollar_crate, local_inner_krate) {
@@ -329,16 +329,16 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, 'n, S> {
                 "crate" => (PathKind::Crate, 1),
                 "self" => (PathKind::SelfMod, 1),
                 "super" => {
-                    let supers = segments.0.iter().take_while(|s| **s == "super").count();
+                    let supers = segments.iter().take_while(|s| **s == "super").count();
                     (PathKind::Super(u8::try_from(supers).map_err(|_| NoMacro::NotAPath)?), supers)
                 }
                 _ => (PathKind::Plain, 0),
             },
         };
-        for seg in segments.0.as_mut_slice().iter_mut().skip(rest) {
+        for seg in segments.as_mut_slice().iter_mut().skip(rest) {
             *seg = seg.strip_prefix("r#").unwrap_or(seg);
         }
-        let segments = segments.0.as_slice();
+        let segments = segments.as_slice();
         let written = Written { kind: written_kind, segments: segments.get(rest..).ok_or(NoMacro::NotAPath)? };
         let shape = match kind {
             ProcKind::FnLike => CallShape::FnLike,
@@ -474,11 +474,11 @@ mod tests {
         ContentId::of("blaze-ladder scoped test", s)
     }
 
-    fn expansion_text<'a>(parts: &[&str], alloc: Alloc<'a>) -> Guarded<'a, String> {
+    fn expansion_text(parts: &[&str], alloc: Alloc<'_>) -> String {
         {
-            let mut text = guard(String::with_capacity(parts.iter().map(|part| part.len()).sum()), alloc);
+            let mut text = String::with_capacity(parts.iter().map(|part| part.len()).sum());
             for part in parts {
-                text.0.push_str(part);
+                text.push_str(part);
             }
             text
         }
@@ -542,7 +542,7 @@ mod tests {
         let expansion = "if x { extern crate dep as __d ; let _m = __d :: unit ! ( ) ; } __d :: unit ! ( ) ;";
         let alloc = blaze_own::testing::heap().alloc();
         let text = expansion_text(&[item, expansion], alloc);
-        let text = text.0.as_str();
+        let text = text.as_str();
         let krate = CrateItemKey(key(b"app"));
         let body = ItemKey(key(b"body"));
         let blocks = body_blocks(krate, body, item, alloc).unwrap_or_else(|| panic!("the item scans whole"));
@@ -573,7 +573,7 @@ mod tests {
         let second = "if left { extern crate dep as __d ; let _m = __d :: unit ! ( ) ; }";
         let alloc = blaze_own::testing::heap().alloc();
         let text = expansion_text(&[item, first, second], alloc);
-        let text = text.0.as_str();
+        let text = text.as_str();
         let krate = CrateItemKey(key(b"app"));
         let body = ItemKey(key(b"body"));
         let blocks = body_blocks(krate, body, item, alloc).unwrap_or_else(|| panic!("the item scans whole"));
@@ -604,7 +604,7 @@ mod tests {
         let item = "fn f(x: bool) { outer!(check!(x)); }";
         let expansion = "if x { extern crate dep as __d ; let _m = __d :: unit ! ( ) ; }";
         let text = expansion_text(&[item, expansion], alloc);
-        let text = text.0.as_str();
+        let text = text.as_str();
         let blocks = body_blocks(krate, body, item, alloc).unwrap_or_else(|| panic!("the item scans whole"));
         let calls = [nth(item, "check!(x)", 0)];
         let expansions = blaze_zir::body::Expansions { text, item_len: u32::try_from(item.len()).unwrap_or(u32::MAX), starts: &[0], calls: &calls };
@@ -612,7 +612,7 @@ mod tests {
 
         let const_item = "const C: () = check!(x);";
         let const_text = expansion_text(&[const_item, expansion], alloc);
-        let const_text = const_text.0.as_str();
+        let const_text = const_text.as_str();
         let const_blocks = body_blocks(krate, body, const_item, alloc).unwrap_or_else(|| panic!("the const scans whole"));
         let const_calls = [nth(const_item, "check!(x)", 0)];
         let const_expansions = blaze_zir::body::Expansions {
@@ -642,7 +642,7 @@ mod tests {
         let second = "const { assert ! ( true ) ; }";
         let alloc = blaze_own::testing::heap().alloc();
         let text = expansion_text(&[item, first, second], alloc);
-        let text = text.0.as_str();
+        let text = text.as_str();
         let krate = CrateItemKey(key(b"app"));
         let body = ItemKey(key(b"body"));
         let blocks = body_blocks(krate, body, item, alloc).unwrap_or_else(|| panic!("the item scans whole"));

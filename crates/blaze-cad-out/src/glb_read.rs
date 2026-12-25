@@ -65,7 +65,6 @@ impl From<AllocFailure> for GlbReadError {
 
 /// An embedded PNG image decoded to RGBA8 (greyscale PNGs expanded to `[g, g, g, 255]`).
 #[derive(Debug)]
-#[blaze::linear]
 pub struct LoadedImage {
     pub width: u32,
     pub height: u32,
@@ -73,15 +72,8 @@ pub struct LoadedImage {
     pub rgba: cap::Vec<u8>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for LoadedImage {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.rgba.drop_with(alloc);
-    }
-}
-
 /// A glTF 2.0 material with its PBR factors, extensions, and texture image indices.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct LoadedMaterial {
     pub name: cap::String,
     pub base_colour: [f64; 4],
@@ -93,12 +85,6 @@ pub struct LoadedMaterial {
     pub double_sided: bool,
     /// Resolved indices into [`LoadedGlb::images`].
     pub textures: MaterialTextures,
-}
-
-impl<'a> DropWith<Alloc<'a>> for LoadedMaterial {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-    }
 }
 
 impl LoadedMaterial {
@@ -128,7 +114,6 @@ pub struct LoadedLod<'a> {
 
 /// One part reconstructed from the glTF node forest, in the requested [`Up`] frame.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct LoadedPart<'a> {
     pub name: cap::String,
     /// Index of the parent part in [`LoadedGlb::parts`] (always `< self` index), or `None` for a root.
@@ -137,14 +122,6 @@ pub struct LoadedPart<'a> {
     pub mesh: Option<Mesh<'a>>,
     pub lods: cap::Vec<LoadedLod<'a>>,
     pub mass: Option<MassFacts>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for LoadedPart<'_> {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        // Each mesh owns its own column guard, including those in the LODs.
-        self.lods.drop_with(alloc);
-    }
 }
 
 impl LoadedPart<'_> {
@@ -156,29 +133,20 @@ impl LoadedPart<'_> {
 
 /// A decoded `.glb` scene: parts (parent before child), materials, and decoded RGBA8 PNG images.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct LoadedGlb<'a> {
     pub parts: cap::Vec<LoadedPart<'a>>,
     pub materials: cap::Vec<LoadedMaterial>,
     pub images: cap::Vec<LoadedImage>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for LoadedGlb<'_> {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.parts.drop_with_alloc_elems(alloc);
-        self.materials.drop_with_alloc_elems(alloc);
-        self.images.drop_with_alloc_elems(alloc);
-    }
-}
-
 // A refused row still owns its name, image or LOD storage.
-fn push_loaded<'a, T: DropWith<Alloc<'a>>>(
+fn push_loaded<'a, T>(
     rows: &mut cap::Vec<T>,
-    #[blaze::consumes] row: T,
+     row: T,
     alloc: Alloc<'a>,
 ) -> Result<(), AllocFailure> {
     with alloc = alloc { rows.try_push(row) }.map_err(|refused| {
-        refused.value.drop_with(alloc);
+        drop(refused.value);
         refused.why
     })
 }
@@ -201,18 +169,10 @@ impl ExtraFactors {
 
 /// A scene with scalar material extensions retained alongside the base material records.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct GlbWithMaterials<'a> {
     scene: LoadedGlb<'a>,
     // Only extended roles occupy space, in increasing material order.
     factors: cap::Vec<ExtraFactors>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for GlbWithMaterials<'_> {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.scene.drop_with(alloc);
-        self.factors.drop_with(alloc);
-    }
 }
 
 impl<'a> GlbWithMaterials<'a> {
@@ -304,7 +264,6 @@ enum JVal {
     Obj(u32, u32),
 }
 
-#[blaze::linear]
 struct JDoc {
     vals: cap::Vec<JVal>,
     strings: cap::Vec<u8>,
@@ -323,15 +282,6 @@ fn exact_uint53(f: f64) -> Option<u64> {
     } else {
         (1u64 << 52) + (f.to_bits() - BASE.to_bits())
     })
-}
-
-impl<'a> DropWith<Alloc<'a>> for JDoc {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.vals.drop_with(alloc);
-        self.strings.drop_with(alloc);
-        self.items.drop_with(alloc);
-        self.entries.drop_with(alloc);
-    }
 }
 
 impl JDoc {
@@ -1171,7 +1121,7 @@ struct RawNode<'j> {
 /// Read a binary glTF 2.0 (`.glb`) into owned parts, meshes, materials, and decoded PNG images.
 /// Across instances and LODs, decoded mesh columns may occupy up to eight times
 /// `most_glb_bytes` (at most u32::MAX bytes). Images share the `most_pixels` budget.
-/// Release the scene and all nested buffers with `scene.drop_with(opts.alloc)`.
+/// Release the scene and all nested buffers with `drop(scene)`.
 pub fn read_glb<'a>(bytes: &[u8], opts: GlbReadOpts<'a, '_>) -> Result<LoadedGlb<'a>, GlbReadError> {
     decode_glb(bytes, opts, None)
 }
@@ -1183,7 +1133,7 @@ pub fn read_glb_with_materials<'a>(bytes: &[u8], opts: GlbReadOpts<'a, '_>) -> R
     match decode_glb(bytes, opts, Some(&mut factors)) {
         Ok(scene) => Ok(GlbWithMaterials { scene, factors }),
         Err(error) => {
-            factors.drop_with(opts.alloc);
+            drop(factors);
             Err(error)
         }
     }
@@ -1424,7 +1374,7 @@ fn decode_glb<'a>(
         let (width, height) = (decoded.width, decoded.height);
         image_limits.most_pixels -= u64::from(width) * u64::from(height);
         let rgba = match decoded.kind {
-            PngKind::Rgba8 => LinearGuard::dismiss(decoded).pixels,
+            PngKind::Rgba8 => decoded.pixels,
             PngKind::Grey8 => {
                 let size = decoded.pixels.len().checked_mul(4)
                     .ok_or(GlbReadError::InvalidStructure { why: "RGBA image size overflow" })?;
@@ -1586,7 +1536,7 @@ fn decode_glb<'a>(
                 with alloc = a { out.try_push(extra) }.map_err(|r| r.why)?;
             }
         }
-        push_loaded(materials, LinearGuard::dismiss(material), a)?;
+        push_loaded(materials, material, a)?;
     }
 
     // 6. Meshes and primitives metadata.
@@ -1996,7 +1946,7 @@ fn decode_glb<'a>(
             parent: parent_part,
             transform,
             mesh,
-            lods: LinearGuard::dismiss(lods),
+            lods: lods,
             mass: node.mass,
         };
         push_loaded(parts, part, a)?;
@@ -2017,5 +1967,5 @@ fn decode_glb<'a>(
     if scenes_json.is_empty() && visited.iter().any(|&seen| !seen) {
         return Err(GlbReadError::InvalidStructure { why: "node cycle without a root" });
     }
-    Ok(LinearGuard::dismiss(scene))
+    Ok(scene)
 }

@@ -412,7 +412,7 @@ struct DependentsGuard<'a>(Vec<Vec<u32>>, Alloc<'a>);
 impl Drop for DependentsGuard<'_> {
     fn drop(&mut self) {
         // The vector guards both the remaining edges and its backing allocation.
-        blaze_own::replace_linear(&mut self.0, Vec::new()).drop_with_alloc_elems(self.1);
+        drop(core::mem::replace(&mut self.0, Vec::new()));
     }
 }
 
@@ -423,7 +423,7 @@ impl Drop for KeyWork<'_> {
         let _cfg_atoms = crate::Scoped::take(&mut self.cfg_atoms, alloc);
         let _deps = crate::Scoped::take(&mut self.deps, alloc);
         let _ready = crate::Scoped::take(&mut self.ready, alloc);
-        let _dependents = DependentsGuard(blaze_own::replace_linear(&mut self.dependents, Vec::new()), alloc);
+        let _dependents = DependentsGuard(core::mem::replace(&mut self.dependents, Vec::new()), alloc);
         let _waiting = crate::Scoped::take(&mut self.waiting, alloc);
     }
 }

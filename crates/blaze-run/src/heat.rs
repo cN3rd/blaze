@@ -51,16 +51,16 @@ impl core::fmt::Display for Error {
 impl core::error::Error for Error {}
 
 /// Which of one program's slots are hot. See the module's documentation.
-pub struct Heat<'a> {
+pub struct Heat {
     config: Config,
     /// A flag a slot: given to the tier (once, for the run). One column, scanned by nothing.
-    hot: GuardedVec<'a, bool>,
+    hot: GuardedVec<bool>,
     #[cfg(test)]
     pub(crate) plant: Plant,
 }
 
-impl<'a> Heat<'a> {
-    pub fn new(slots: u32, config: Config, alloc: Alloc<'a>) -> Result<Heat<'a>, Error> {
+impl<'a> Heat {
+    pub fn new(slots: u32, config: Config, alloc: Alloc<'a>) -> Result<Heat, Error> {
         if config.bound == 0 {
             return Err(Error::Config { what: "a bound of 0 makes every function hot", value: 0 });
         }
@@ -96,7 +96,7 @@ impl<'a> Heat<'a> {
     /// `slot`'s count stub reached zero. Pushes `slot` to `hot` the one time it becomes hot;
     /// a later event of the same slot (a stub that fired again before its word was gone) is
     /// nothing.
-    pub fn reached(&mut self, slot: SlotId, hot: &mut GuardedVec<'_, SlotId>) -> Result<(), Error> {
+    pub fn reached(&mut self, slot: SlotId, hot: &mut GuardedVec<SlotId>) -> Result<(), Error> {
         let slots = u32::try_from(self.hot.len()).unwrap_or(u32::MAX);
         let Some(was) = self.hot.get_mut(slot.index()) else {
             return Err(Error::NoSlot { slot, slots });

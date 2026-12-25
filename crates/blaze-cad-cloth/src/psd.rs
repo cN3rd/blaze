@@ -157,7 +157,7 @@ pub fn compute_psd_corrective_deltas<'a>(
     pose: CanonicalPose,
     alloc: Alloc<'a>,
     scratch: Alloc<'_>,
-) -> Result<(LinearGuard<cap::Vec<Vec3>, impl FnOnce(cap::Vec<Vec3>) + use<'a>>, PsdReport), ClothError> {
+) -> Result<(cap::Vec<Vec3>, PsdReport), ClothError> {
     check_merge(body_glb, head_glb)?;
     let geometry = bind_garment.get();
     if !bind_garment.valid_topology() || geometry.tri_layer.len() != geometry.triangles.len()

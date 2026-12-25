@@ -643,8 +643,8 @@ pub struct CapTexts<'f> {
 
 impl Drop for CapTexts<'_> {
     fn drop(&mut self) {
-        drop(blaze_own::replace_linear(&mut self.bytes, cap::CompactVec::new()));
-        drop(blaze_own::replace_linear(&mut self.ends, cap::CompactVec::new()));
+        drop(core::mem::replace(&mut self.bytes, cap::CompactVec::new()));
+        drop(core::mem::replace(&mut self.ends, cap::CompactVec::new()));
     }
 }
 
@@ -1283,7 +1283,7 @@ pub(crate) fn wanted(last: &str, name: &str, is_dir: bool, target_tagged: bool) 
 pub struct Listing<'f> {
     names: CapTexts<'f>,
     /// Whether entry `i` is a directory.
-    dirs: crate::guarded::Scratch<'f, bool>,
+    dirs: crate::guarded::Scratch<bool>,
 }
 
 impl<'f> Listing<'f> {
@@ -2814,7 +2814,7 @@ mod tests {
         }
     }
 
-    fn harness<E: core::fmt::Display>(what: &str, #[blaze::consumes] error: E) -> Broke {
+    fn harness<E: core::fmt::Display>(what: &str,  error: E) -> Broke {
         Broke::Harness(format!("{what}: {error}"))
     }
 

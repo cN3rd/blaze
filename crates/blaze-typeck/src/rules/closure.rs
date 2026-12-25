@@ -361,7 +361,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         owner_args: TyList,
         root: PTy,
     ) -> Result<(), Stop> {
-        self.projected.try_push((expr, owner, None, owner_args)).map_err(|r| table_alloc(r.why))?;
+        self.projected.push((expr, owner, None, owner_args));
         let Some(def) = self.reads.trait_def(owner)? else {
             return Ok(());
         };
@@ -402,7 +402,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     lowered.push(value);
                 }
                 let list = self.mk_list(&lowered)?;
-                self.projected.try_push((expr, trait_, Some(name), list)).map_err(|r| table_alloc(r.why))?;
+                self.projected.push((expr, trait_, Some(name), list));
             }
         }
         Ok(())
@@ -825,9 +825,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             f.u = output;
             f.a = self.new_coerce_many(output)?;
             f.b = u32::from(self.diverges);
-            self.ret_sites.try_push(f.a).map_err(|r| table_alloc(r.why))?;
-            self.closure_stack.try_push(e).map_err(|r| table_alloc(r.why))?;
-            self.async_sites.try_push(false).map_err(|r| table_alloc(r.why))?;
+            self.ret_sites.push(f.a);
+            self.closure_stack.push(e);
+            self.async_sites.push(false);
             self.record_closure(PendingClosure { expr: e, return_site: Some(f.a), sig_from, expected_kind });
             f.l = match hinted_output {
                 Some(hint) => self.mk_list(&[hint])?,
@@ -934,8 +934,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         f.u = body_out;
         f.a = self.new_coerce_many(body_out)?;
         f.b = u32::from(self.diverges);
-        self.ret_sites.try_push(f.a).map_err(|r| table_alloc(r.why))?;
-        self.closure_stack.try_push(e).map_err(|r| table_alloc(r.why))?;
+        self.ret_sites.push(f.a);
+        self.closure_stack.push(e);
         self.record_closure(PendingClosure { expr: e, return_site: Some(f.a), sig_from, expected_kind });
         self.resume(f, 1)?;
         self.push_expr(body, Expectation::HasType(body_out), Then::CoerceMany(f.a))?;
@@ -1041,7 +1041,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             at: self.body.pat_range(p),
                         }.into());
                     }
-                    self.captures.try_push((owner, p, CaptureKind::ByValue)).map_err(|r| table_alloc(r.why))?;
+                    self.captures.push((owner, p, CaptureKind::ByValue));
                     inherited.push((p, CaptureKind::ByValue));
                 }
             } else {
@@ -1074,8 +1074,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             CaptureKind::ByMutRef => crate::ty::ClosureKind::FnMut,
                             CaptureKind::ByValue => crate::ty::ClosureKind::FnOnce,
                         };
-                        self.captures.try_push((owner, p, mode)).map_err(|r| table_alloc(r.why))?;
-                        self.capture_uses.try_push((owner, kind)).map_err(|r| table_alloc(r.why))?;
+                        self.captures.push((owner, p, mode));
+                        self.capture_uses.push((owner, kind));
                         inherited.push((p, mode));
                     }
                 } else {
@@ -1089,7 +1089,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                 // child may move a projection. It cannot certify
                                 // an exact witness for the parent.
                                 if moves_into_child && !self.local_may_be_copy(p)? {
-                                    self.captures.try_push((owner, p, CaptureKind::ByValue)).map_err(|r| table_alloc(r.why))?;
+                                    self.captures.push((owner, p, CaptureKind::ByValue));
                                 }
                             }
                         }
@@ -1297,8 +1297,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 (false, ClosureKind::FnMut) => CaptureKind::ByMutRef,
                 (false, ClosureKind::Fn) => CaptureKind::ByRef,
             };
-            self.captures.try_push((closure, binding, kind)).map_err(|r| table_alloc(r.why))?;
-            self.capture_uses.try_push((closure, needs)).map_err(|r| table_alloc(r.why))?;
+            self.captures.push((closure, binding, kind));
+            self.capture_uses.push((closure, needs));
             // Like an inherited child field, an implicit operand has no Expr::Local
             // for whole_capture_witness to visit. It uses the provider itself, even
             // when the argument passed to the callee is a conversion or reborrow.
@@ -1371,8 +1371,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     } else {
                         crate::ty::ClosureKind::Fn
                     };
-                    self.captures.try_push((closure, p, kind)).map_err(|r| table_alloc(r.why))?;
-                    self.capture_uses.try_push((closure, needs)).map_err(|r| table_alloc(r.why))?;
+                    self.captures.push((closure, p, kind));
+                    self.capture_uses.push((closure, needs));
                 }
             }
             Expr::Missing | Expr::Lit(_) | Expr::Path(_) | Expr::Continue { .. } => {}

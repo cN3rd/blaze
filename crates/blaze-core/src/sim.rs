@@ -1503,7 +1503,7 @@ impl Sim {
     pub fn record(&mut self, dirs: &[FileName]) -> Result<(), AllocFailure> {
         { 
             let next = blaze_own::cap::try_to_vec(dirs)?;
-            drop(replace_linear(&mut self.recording, next));
+            drop(core::mem::replace(&mut self.recording, next));
         }
         Ok(())
     }

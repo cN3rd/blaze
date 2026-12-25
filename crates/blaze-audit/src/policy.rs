@@ -39,7 +39,6 @@ pub struct Accept {
 }
 
 /// The workspace's audit settings.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct Settings {
     /// The database's directory as written, relative to the workspace root.
@@ -53,13 +52,6 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self { database: None, allow_unpinned_paths: Vec::new(), accept: Vec::new() }
-    }
-}
-
-impl DropWith<Alloc<'_>> for Settings {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.allow_unpinned_paths.drop_with(alloc);
-        self.accept.drop_with(alloc);
     }
 }
 
@@ -84,7 +76,7 @@ impl Settings {
         let Some(table) = table else {
             return Ok(Settings::default());
         };
-        let mut settings = LinearGuard::new(Settings::default(), |s: Settings| s.drop_with(alloc));
+        let mut settings = Settings::default();
         let table = table.as_map().ok_or_else(|| SettingsRefused {
             key: String::new(),
             why: "is not a table".to_owned(),
@@ -109,7 +101,7 @@ impl Settings {
                         settings.allow_unpinned_paths.push(name.to_owned());
                     }
                     settings.allow_unpinned_paths.sort_unstable();
-                    settings.allow_unpinned_paths.dedup_with(drop);
+                    settings.allow_unpinned_paths.dedup();
                 }
                 "accept" => {
                     let list = value.as_list().ok_or_else(|| refuse(key, "is not a list of `{ id, reason, until }`"))?;
@@ -130,7 +122,7 @@ impl Settings {
                 }
             }
         }
-        Ok(LinearGuard::dismiss(settings))
+        Ok(settings)
     }
 
     /// The acceptance of advisory `id`, if any.

@@ -631,18 +631,10 @@ pub type SurfaceCurve<'a> = crate::Owned<'a, SurfaceCurveData>;
 
 /// Samples and dimensions of a projected curve.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct SurfaceCurveData {
     pub points: Vec<SurfaceCurvePoint>,
     pub total_length: Length,
     pub closed: bool,
-}
-
-impl DropWith<Alloc<'_>> for SurfaceCurveData {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.points.drop_with(alloc);
-    }
 }
 
 /// Options for [`project_curve_to_surface`] (rule 83).

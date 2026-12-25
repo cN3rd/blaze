@@ -85,13 +85,13 @@ pub(super) fn append<'a, V>(
 where
     V: core::ops::Deref<Target = [Variant<&'a str>]>,
 {
-    let mut rows = guard(Vec::with_capacity(total_variants), alloc);
+    let mut rows = Vec::with_capacity(total_variants);
     for (owner, variants) in enums.iter() {
         for (index, v) in variants.iter().enumerate() {
-            rows.0.push((v.key, *owner, u32_of(index, "an enum's variants")?));
+            rows.push((v.key, *owner, u32_of(index, "an enum's variants")?));
         }
     }
-    let rows = rows.0.as_mut_slice();
+    let rows = rows.as_mut_slice();
     rows.sort_unstable();
     pad(out)?;
     let at = u32_of(out.len(), "the variant table")?;
@@ -106,9 +106,9 @@ where
             buf.0.push((owner.0.0, u64::from(*index)), alloc);
         }
         let (owners, indices) = buf.0.columns();
-        let mut scratch = guard(Vec::with_capacity(id_col_bound(rows.len())), alloc);
-        let enum_len = encode_opt_id(owners, "the variant table's enum keys", &mut scratch.0, out, alloc)?;
-        let idx_len = encode_opt_u64(indices, 0, "the variant table's indices", &mut scratch.0, out, alloc)?;
+        let mut scratch = Vec::with_capacity(id_col_bound(rows.len()));
+        let enum_len = encode_opt_id(owners, "the variant table's enum keys", &mut scratch, out, alloc)?;
+        let idx_len = encode_opt_u64(indices, 0, "the variant table's indices", &mut scratch, out, alloc)?;
         patch_dir(out, dir_at, [enum_len, idx_len])?;
     }
     super::cols::patch_dir(out, 8 + 4 * F_VARIANTS_COUNT, [count, at])
@@ -182,14 +182,14 @@ mod tests {
         for i in 0..COUNT {
             distinct_ids.push(ContentId::of("distinct enum owner", &i.to_le_bytes()).0);
         }
-        let mut scratch = { guard(Vec::with_capacity(id_col_bound(COUNT)), alloc) };
-        let scratch_ptr = scratch.0.as_ptr();
-        let scratch_cap = scratch.0.capacity();
+        let mut scratch = Vec::with_capacity(id_col_bound(COUNT));
+        let scratch_ptr = scratch.as_ptr();
+        let scratch_cap = scratch.capacity();
         let mut col_out: RecordBytes<'_> = RecordBytes::with_capacity_in(id_col_bound(COUNT), alloc);
         let col_ptr = col_out.as_ptr();
-        let written = { encode_opt_id(&distinct_ids, "distinct owners", &mut scratch.0, &mut col_out, alloc) }.expect("encode_opt_id");
-        assert_eq!(scratch.0.as_ptr(), scratch_ptr, "scratch must not reallocate for distinct IDs");
-        assert_eq!(scratch.0.capacity(), scratch_cap, "scratch capacity must not grow");
+        let written = { encode_opt_id(&distinct_ids, "distinct owners", &mut scratch, &mut col_out, alloc) }.expect("encode_opt_id");
+        assert_eq!(scratch.as_ptr(), scratch_ptr, "scratch must not reallocate for distinct IDs");
+        assert_eq!(scratch.capacity(), scratch_cap, "scratch capacity must not grow");
         assert_eq!(col_out.as_ptr(), col_ptr, "column output must not reallocate");
         assert!(usize::try_from(written).expect("fits") <= id_col_bound(COUNT), "written bytes must stay within id_col_bound");
 

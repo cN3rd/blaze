@@ -101,7 +101,7 @@ fn payload<'a>(bytes: &'a [u8], entry: &Entry, segment: ContentId, index: u32) -
 pub fn publish<'a>(namespace: Namespace, generation: u64, signer: &Signer, segments: &[&[u8]], page_entries: u32, alloc: Alloc<'a>) -> Result<Vec<Sealed<'a>, Alloc<'a>>, PublishError> {
     let mut objects = Vec::new_in(alloc);
     publish_bound(namespace, generation, signer, None, segments, page_entries, alloc, |sealed| {
-        objects.try_push(sealed).map_err(|error| error.why)
+        Ok(objects.push(sealed))
     })?;
     Ok(objects)
 }
@@ -125,7 +125,7 @@ pub fn publish_bound<'a>(
     }
     let mut summaries = BTreeMap::new_in(alloc);
     let mut prefix_len = crate::wide(form::HEAD_LEN + form::MANIFEST_HEADER);
-    let mut rows = LinearGuard::new(cap::Vec::<Row>::new(), |v| v.drop_with(alloc));
+    let mut rows = cap::Vec::<Row>::new();
     let mut wire_encoder = wire_segment::WireSegmentEncoder::new_in(alloc);
     for &bytes in segments {
         let described = check_segment(bytes)?;
@@ -149,7 +149,7 @@ pub fn publish_bound<'a>(
         }
         let mut remaining = described.index_at - crate::wide(blaze_keyed::store::HEADER);
         let mut index: Vec<u8, Alloc<'_>> = Vec::try_with_capacity_in(count * REMOTE_ENTRY, alloc).map_err(blaze_own::AllocFailure::from)?;
-        let mut keys = LinearGuard::new({ <cap::Vec::<ContentId> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
+        let mut keys = { <cap::Vec::<ContentId> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from)? };
         for (i, raw) in (0..described.count).zip(run) {
             let entry = Entry::decode(raw).map_err(|what| PublishError::Entry { segment: described.digest, index: i, what })?;
             let payload = payload(bytes, &entry, described.digest, i)?;
@@ -162,7 +162,7 @@ pub fn publish_bound<'a>(
         }
         let page_size = crate::index(page_entries);
         let chunks = index.chunks(page_size * REMOTE_ENTRY);
-        let mut digests = LinearGuard::new({ <cap::Vec::<ContentId> as blaze_own::cap::TryAlloc>::try_reserved(chunks.len()).map_err(blaze_own::AllocFailure::from)? }, |v| v.drop_with(alloc));
+        let mut digests = { <cap::Vec::<ContentId> as blaze_own::cap::TryAlloc>::try_reserved(chunks.len()).map_err(blaze_own::AllocFailure::from)? };
         digests.extend(chunks.map(form::page_digest));
         let summary = form::encode_summary(described.digest, keys.as_slice(), page_entries, digests.as_slice(), alloc)
             .map_err(|error| match error {
@@ -192,7 +192,7 @@ pub fn publish_bound<'a>(
         emit(Sealed { object: Object::Segment(described.digest), bytes: whole })?;
         emit(Sealed { object: Object::SegmentWire(described.digest), bytes: wire })?;
         emit(Sealed { object: Object::Index(described.digest), bytes: index })?;
-        summaries.try_insert(described.digest, summary).map_err(|error| error.why)?;
+        summaries.insert(described.digest, summary);
     }
     rows.sort_unstable_by_key(|row| row.segment);
     let mut manifest = Vec::new_in(alloc);
@@ -243,8 +243,8 @@ pub fn seal_pack_index<'a>(
     sealed_objects: &[Sealed<'_>],
     alloc: Alloc<'a>,
 ) -> Result<Sealed<'a>, PublishError> {
-    let mut pack_segs = LinearGuard::new(cap::Vec::<PackSegment>::new(), |v| v.drop_with(alloc));
-    let mut pack_recs = LinearGuard::new(cap::Vec::<PackRecord>::new(), |v| v.drop_with(alloc));
+    let mut pack_segs = cap::Vec::<PackSegment>::new();
+    let mut pack_recs = cap::Vec::<PackRecord>::new();
     let mut seen = BTreeSet::new_in(alloc);
     let mut wires = BTreeMap::new_in(alloc);
     if namespace == Namespace::LOCAL {
@@ -255,7 +255,7 @@ pub fn seal_pack_index<'a>(
             if wires.len() >= crate::index(form::PACK_SEGMENTS_MOST) {
                 return Err(PublishError::TooMany { segments: crate::wide(wires.len()) + 1 });
             }
-            if wires.try_insert(segment, sealed.bytes.as_slice()).map_err(|error| error.why)?.is_some() {
+            if wires.insert(segment, sealed.bytes.as_slice()).is_some() {
                 return Err(PublishError::Entry { segment, index: 0, what: "duplicate wire segment" });
             }
         }
@@ -274,7 +274,7 @@ pub fn seal_pack_index<'a>(
         if seg_digest != described.digest {
             return Err(PublishError::Entry { segment: seg_digest, index: 0, what: "segment name differs from its digest" });
         }
-        if !seen.try_insert(seg_digest).map_err(|error| error.why)? {
+        if !seen.insert(seg_digest) {
             continue;
         }
         if pack_segs.len() >= crate::index(form::PACK_SEGMENTS_MOST) {

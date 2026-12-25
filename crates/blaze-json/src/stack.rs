@@ -23,7 +23,7 @@ pub(crate) struct Stack<S: Allocator> {
 
 impl<S: Allocator> Drop for Stack<S> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.spill, Vec::new()));
+        drop(core::mem::replace(&mut self.spill, Vec::new()));
     }
 }
 

@@ -49,7 +49,6 @@ fn plan_of(file: TaskId, flags: Flags) -> Option<u32> {
 }
 
 /// One write of a commit, in the order [`Effects::writes`] lists it.
-#[blaze::linear]
 pub enum Write {
     /// A new immutable segment, stored under `at.id`.
     Segment { at: SegmentRef, bytes: Vec<u8> },
@@ -57,27 +56,16 @@ pub enum Write {
     Root { bytes: Vec<u8> },
 }
 
-impl<'a> DropWith<Alloc<'a>> for Write {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            Write::Segment { at: _at, bytes } => bytes.drop_with(alloc),
-            Write::Root { bytes } => bytes.drop_with(alloc),
-        }
-    }
-}
-
 /// What a commit asks of the store: the writes, in order. The root's write is the commit; a
 /// crash before it leaves the last root whole.
 pub struct Effects<'m> {
     pub serial: Serial,
     lines: LinesKey,
-    buffers: LinearGuard<EffectBuffers<'m>, for<'a> fn(EffectBuffers<'a>)>,
+    buffers: EffectBuffers<'m>,
 }
 
 // Keep the public owner ordinary. A guard consumes the entire linear bundle
 // even when a commit fails before writing its root.
-#[blaze::linear]
 struct EffectBuffers<'m> {
     writes: Vec<Write>,
     segments: Vec<SegmentRef>,
@@ -87,18 +75,18 @@ struct EffectBuffers<'m> {
 
 impl<'m> Effects<'m> {
     fn new(serial: Serial, lines: LinesKey, alloc: Alloc<'m>) -> Self {
-        fn release(#[blaze::consumes] buffers: EffectBuffers<'_>) {
+        fn release( buffers: EffectBuffers<'_>) {
             let EffectBuffers { writes, segments, records, alloc } = buffers;
-            writes.drop_with_alloc_elems(alloc);
-            (segments, records).drop_with(alloc);
+            drop(writes);
+            drop((segments, records));
         }
         let buffers = EffectBuffers { writes: Vec::new(), segments: Vec::new(), records: Vec::new(), alloc };
         let release: for<'a> fn(EffectBuffers<'a>) = release;
-        Self { serial, lines, buffers: LinearGuard::new(buffers, release) }
+        Self { serial, lines, buffers: buffers }
     }
 
-    fn push_segment(&mut self, kind: SegmentKind, #[blaze::consumes] bytes: Vec<u8>) {
-        let buffers = &mut *self.buffers;
+    fn push_segment(&mut self, kind: SegmentKind,  bytes: Vec<u8>) {
+        let buffers = &mut self.buffers;
         {
             // Own the bytes locally until neither table can fail to grow.
             let segment = bytes;
@@ -110,7 +98,7 @@ impl<'m> Effects<'m> {
     }
 
     fn finish(mut self, tree: &TreeDigest, summary: &[u8], plant: Plant) -> Self {
-        let buffers = &mut *self.buffers;
+        let buffers = &mut self.buffers;
         // Contiguous groups let the sink expand a shared record once regardless
         // of the order in which its tasks completed.
         buffers.records.sort_unstable_by_key(|&(name, record)| (name.kind, record, name.subject));
@@ -172,7 +160,7 @@ pub struct Commit<'v, 'a, 'm> {
     last: &'v AnswerView<'a>,
     serial: Serial,
     plant: Plant,
-    buffers: LinearGuard<CommitBuffers<'m>, for<'b> fn(CommitBuffers<'b>)>,
+    buffers: CommitBuffers<'m>,
     new_tasks: ABTreeMap<'m, Name, TaskId>,
     new_cells: ABTreeMap<'m, (TaskId, [u8; 16]), CellNo>,
     moved: ABTreeMap<'m, u32, u64>,
@@ -182,7 +170,6 @@ pub struct Commit<'v, 'a, 'm> {
     owed: ABTreeMap<'m, u32, bool>,
 }
 
-#[blaze::linear]
 struct CommitBuffers<'m> {
     alloc: Alloc<'m>,
     dict: DictBuilder,
@@ -199,11 +186,11 @@ struct CommitBuffers<'m> {
 impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
     /// The request after `last`: its serial is the next.
     pub fn new(last: &'v AnswerView<'a>, plant: Plant, alloc: Alloc<'m>) -> Commit<'v, 'a, 'm> {
-        fn release(#[blaze::consumes] buffers: CommitBuffers<'_>) {
+        fn release( buffers: CommitBuffers<'_>) {
             let CommitBuffers { alloc, dict, rows, records, entries, plans, findings, owed_cells } = buffers;
-            (dict, rows).drop_with(alloc);
-            (records, owed_cells).drop_with(alloc);
-            (entries, (plans, findings)).drop_with(alloc);
+            drop((dict, rows));
+            drop((records, owed_cells));
+            drop((entries, (plans, findings)));
         }
         let release: for<'b> fn(CommitBuffers<'b>) = release;
         let buffers = CommitBuffers {
@@ -220,7 +207,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
             last,
             serial: Serial(last.serial().0 + 1),
             plant,
-            buffers: LinearGuard::new(buffers, release),
+            buffers: buffers,
             new_tasks: BTreeMap::new_in(alloc),
             new_cells: BTreeMap::new_in(alloc),
             moved: BTreeMap::new_in(alloc),
@@ -276,7 +263,7 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
                     return Err(AnswerError::OwedTwice { cell: CellNo(next.0) });
                 }
             }
-            replace_linear(&mut self.buffers.owed_cells, Some(sorted)).drop_with(alloc);
+            drop(core::mem::replace(&mut self.buffers.owed_cells, Some(sorted)));
             Ok(())
         }
     }
@@ -547,9 +534,9 @@ impl<'v, 'a, 'm> Commit<'v, 'a, 'm> {
         let alloc = self.buffers.alloc;
         let serial = self.serial;
         let mut effects = Effects::new(serial, *lines, alloc);
-        swap_linear(&mut effects.buffers.records, &mut self.buffers.records);
+        core::mem::swap(&mut effects.buffers.records, &mut self.buffers.records);
         {
-            let buffers = &mut *self.buffers;
+            let buffers = &mut self.buffers;
             for (kind, entries) in [(SegmentKind::Run, &mut buffers.entries), (SegmentKind::Plans, &mut buffers.plans), (SegmentKind::Findings, &mut buffers.findings)] {
                 let run = encode_run(kind, entries, RunSums::Request, self.plant, serial)?;
                 if let Some(run) = run {

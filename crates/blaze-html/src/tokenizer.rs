@@ -14,7 +14,6 @@ pub struct RawAttr<'src> {
 
 /// One HTML token emitted by [`Tokenizer`].
 #[derive(Debug, PartialEq, Eq)]
-#[blaze::linear]
 pub enum Token<'src> {
     StartTag {
         name: &'src str,
@@ -27,14 +26,6 @@ pub enum Token<'src> {
     Text(&'src str),
     Comment(&'src str),
     Doctype(&'src str),
-}
-
-impl<'a> DropWith<Alloc<'a>> for Token<'_> {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        if let Self::StartTag { attrs, .. } = self {
-            attrs.drop_with(alloc);
-        }
-    }
 }
 
 /// Incremental, zero-recursion HTML5 tokenizer over a borrowed `&'src str`.
@@ -206,7 +197,7 @@ impl<'src> Tokenizer<'src> {
             self.pos = self.pos.saturating_add(1);
         }
         let name = self.src.get(name_start..self.pos).unwrap_or("");
-        let mut attrs = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+        let mut attrs = Vec::new();
         let mut self_closing = false;
 
         loop {
@@ -284,7 +275,7 @@ impl<'src> Tokenizer<'src> {
             self.enter_text_mode(name);
         }
 
-        Ok(Token::StartTag { name, attrs: LinearGuard::dismiss(attrs), self_closing })
+        Ok(Token::StartTag { name, attrs: attrs, self_closing })
     }
 
     // The HTML tree builder also calls this when it ignores a self-closing flag.

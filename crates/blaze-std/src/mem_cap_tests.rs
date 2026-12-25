@@ -1,4 +1,3 @@
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::mem::size_of;
 

@@ -405,7 +405,7 @@ fn zset_overflow_and_wide_cancellation() -> Result<(), TraitDbspError> {
             Err(TraitDbspError::WeightOverflow) => {}
             Err(other) => panic!("expected WeightOverflow, got {other:?}"),
             Ok(unexpected) => {
-                unexpected.drop_with(alloc);
+                drop(unexpected);
                 panic!("expected WeightOverflow when negating i32::MIN");
             }
         }
@@ -507,7 +507,7 @@ fn rule23_single_impl_edit_is_o_delta_across_1000_goals() -> Result<(), TraitDbs
         let noop_report = solver.0.apply_impl_delta(ImplDelta::from_slice(&noop), alloc)?;
         let counts = (noop_report.goals_recomputed, noop_report.goals_untouched);
         let clean = noop_report.dirty_answers.is_empty();
-        noop_report.drop_with(alloc);
+        drop(noop_report);
         assert_eq!(counts, (0, 1_000));
         assert!(clean);
 
@@ -516,7 +516,7 @@ fn rule23_single_impl_edit_is_o_delta_across_1000_goals() -> Result<(), TraitDbs
         let report = solver.0.apply_impl_delta(ImplDelta::from_slice(&retract), alloc)?;
         let counts = (report.goals_recomputed, report.goals_untouched);
         let dirty = <[DirtyAnswer; 1]>::try_from(report.dirty_answers.as_slice());
-        report.drop_with(alloc);
+        drop(report);
         assert_eq!(counts, (1, 999));
         let Ok(dirty) = dirty else { panic!("retracting the impl must change exactly one answer") };
         assert_eq!(
@@ -534,13 +534,13 @@ fn rule23_single_impl_edit_is_o_delta_across_1000_goals() -> Result<(), TraitDbs
 // Snapshot the expected-sized result so a failed assertion never owns linear storage.
 #[track_caller]
 fn check_conflicts<const N: usize>(
-    #[blaze::consumes] report: DeltaReport,
+     report: DeltaReport,
     expected: [CoherenceConflict; N],
     alloc: Alloc<'_>,
 ) {
     let count = report.coherence_conflicts.len();
     let actual = <[CoherenceConflict; N]>::try_from(report.coherence_conflicts.as_slice());
-    report.drop_with(alloc);
+    drop(report);
     let Ok(actual) = actual else { panic!("expected {N} coherence conflicts, got {count}") };
     assert_eq!(actual, expected);
 }
@@ -555,8 +555,8 @@ fn auto_metadata_reclassifies_scoped_impls_on_root_and_descendants() -> Result<(
         );
         let sub = ImplEntry { impl_id: imp(2), trait_id: tr(3), ..root };
         let edges = [(SuperTraitEdge::new(tr(2), tr(1)), 1), (SuperTraitEdge::new(tr(3), tr(2)), 1)];
-        solver.0.apply_supertrait_delta(SuperTraitDelta::from_slice(&edges), alloc)?.drop_with(alloc);
-        solver.0.apply_impl_delta(ImplDelta::from_slice(&[(sub, 1), (root, 1)]), alloc)?.drop_with(alloc);
+        drop(solver.0.apply_supertrait_delta(SuperTraitDelta::from_slice(&edges), alloc)?);
+        drop(solver.0.apply_impl_delta(ImplDelta::from_slice(&[(sub, 1), (root, 1)]), alloc)?);
         assert!(!solver.0.has_coherence_conflicts());
         let report = solver.0.register_trait(TraitMeta::new(tr(1), TraitFlags(TraitFlags::AUTO)), alloc)?;
         check_conflicts(report, [
@@ -564,7 +564,7 @@ fn auto_metadata_reclassifies_scoped_impls_on_root_and_descendants() -> Result<(
             CoherenceConflict::ScopedCoherentTrait { trait_id: tr(3), impl_id: imp(2) },
         ],
         alloc);
-        solver.0.register_trait(TraitMeta::new(tr(1), TraitFlags(0)), alloc)?.drop_with(alloc);
+        drop(solver.0.register_trait(TraitMeta::new(tr(1), TraitFlags(0)), alloc)?);
         assert!(!solver.0.has_coherence_conflicts());
     }
     Ok(())
@@ -583,11 +583,10 @@ fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspErr
         let marker_tr = tr(6);
         let foo = adt_head(1);
 
-        solver
+        drop(solver
             .0
-            .register_trait(TraitMeta::new(coherent_tr, TraitFlags(TraitFlags::COHERENT)), alloc)?
-            .drop_with(alloc);
-        solver
+            .register_trait(TraitMeta::new(coherent_tr, TraitFlags(TraitFlags::COHERENT)), alloc)?);
+        drop(solver
             .0
             .register_trait(TraitMeta {
                 trait_id: sized_root,
@@ -595,21 +594,18 @@ fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspErr
                 intrinsic_inherited: false,
                 intrinsic_root_only: true,
             },
-            alloc)?
-            .drop_with(alloc);
-        solver
+            alloc)?);
+        drop(solver
             .0
-            .register_trait(TraitMeta::new(marker_tr, TraitFlags(TraitFlags::MARKER)), alloc)?
-            .drop_with(alloc);
+            .register_trait(TraitMeta::new(marker_tr, TraitFlags(TraitFlags::MARKER)), alloc)?);
 
         let supers = [
             (SuperTraitEdge::new(sub_of_coherent, coherent_tr), 1),
             (SuperTraitEdge::new(sub_of_sized, sized_root), 1),
         ];
-        solver
+        drop(solver
             .0
-            .apply_supertrait_delta(SuperTraitDelta::from_slice(&supers), alloc)?
-            .drop_with(alloc);
+            .apply_supertrait_delta(SuperTraitDelta::from_slice(&supers), alloc)?);
 
         // 1. Scoped impl on non-coherent behavioral trait is permitted alongside a global impl
         //    and does not enter ambient global trait selection.
@@ -721,7 +717,7 @@ fn weighted_multiplicity_and_atomic_rejection() -> Result<(), TraitDbspError> {
         // Multiplicity 0 -> 2 activates the impl once.
         let r_add = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(e, 2)]), alloc)?;
         let recomputed = r_add.goals_recomputed;
-        r_add.drop_with(alloc);
+        drop(r_add);
         assert_eq!(solver.0.impl_weight(&e), 2);
         assert_eq!(recomputed, 1);
         assert_eq!(solver.0.cached_answer(g), Some(SolveOutcome::Proven { impl_id: imp(10) }));
@@ -730,7 +726,7 @@ fn weighted_multiplicity_and_atomic_rejection() -> Result<(), TraitDbspError> {
         let r_dec = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(e, -1)]), alloc)?;
         let recomputed = r_dec.goals_recomputed;
         let clean = r_dec.dirty_answers.is_empty();
-        r_dec.drop_with(alloc);
+        drop(r_dec);
         assert_eq!(solver.0.impl_weight(&e), 1);
         assert_eq!(recomputed, 0);
         assert!(clean);
@@ -741,7 +737,7 @@ fn weighted_multiplicity_and_atomic_rejection() -> Result<(), TraitDbspError> {
             Err(TraitDbspError::NegativeWeight { impl_id }) => assert_eq!(impl_id, imp(10)),
             Err(other) => panic!("expected NegativeWeight, got {other:?}"),
             Ok(report) => {
-                report.drop_with(alloc);
+                drop(report);
                 panic!("negative weight batch must fail");
             }
         }
@@ -761,7 +757,7 @@ fn weighted_multiplicity_and_atomic_rejection() -> Result<(), TraitDbspError> {
             Err(TraitDbspError::InvalidImplHead { impl_id, .. }) => assert_eq!(impl_id, imp(11)),
             Err(other) => panic!("expected InvalidImplHead, got {other:?}"),
             Ok(report) => {
-                report.drop_with(alloc);
+                drop(report);
                 panic!("AnyInt impl head must fail");
             }
         }
@@ -769,7 +765,7 @@ fn weighted_multiplicity_and_atomic_rejection() -> Result<(), TraitDbspError> {
         // Multiplicity 1 -> 0 retracts the impl and updates the goal.
         let r_ret = solver.0.apply_impl_delta(ImplDelta::from_slice(&[(e, -1)]), alloc)?;
         let recomputed = r_ret.goals_recomputed;
-        r_ret.drop_with(alloc);
+        drop(r_ret);
         assert_eq!(solver.0.impl_weight(&e), 0);
         assert_eq!(recomputed, 1);
         assert_eq!(solver.0.cached_answer(g), Some(SolveOutcome::Unsatisfied));
@@ -915,11 +911,10 @@ fn run_dst(tape: &Tape, plant: TraitDbspPlant) -> Result<(), Broke> {
             (SuperTraitEdge::new(tr(2), tr(1)), 1),
         ];
         reference.apply_super_changes(&init_supers);
-        solver
+        drop(solver
             .0
             .apply_supertrait_delta_with_plant(SuperTraitDelta::from_slice(&init_supers), plant, alloc)
-            .map_err(harness)?
-            .drop_with(alloc);
+            .map_err(harness)?);
 
         // Track active slots (16 distinct ImplIds) with positive integer multiplicity.
         let mut slots: [Option<(ImplEntry, i32)>; DST_SLOTS] = [None; DST_SLOTS];
@@ -934,11 +929,10 @@ fn run_dst(tape: &Tape, plant: TraitDbspPlant) -> Result<(), Broke> {
         slots[1] = Some((e2, 1));
         let init_impls = [(e1, 1), (e2, 1)];
         reference.apply_impl_changes(&init_impls);
-        solver
+        drop(solver
             .0
             .apply_impl_delta_with_plant(ImplDelta::from_slice(&init_impls), plant, alloc)
-            .map_err(harness)?
-            .drop_with(alloc);
+            .map_err(harness)?);
 
         // Register all (trait x query_head) goals.
         let mut goals = Vec::new();

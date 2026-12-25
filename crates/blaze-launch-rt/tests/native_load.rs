@@ -213,8 +213,8 @@ fn image(alloc: Alloc<'_>) -> Image<'static> {
 /// folder of this test's own under the system's temporary folder.
 fn filed(test: &str) -> std::path::PathBuf {
     let a = alloc();
-    let img = { let alloc = a; LinearGuard::new(image(alloc), |v| v.drop_with(a)) };
-    let mut file = LinearGuard::new(CapVec::new(), |v| v.drop_with(a));
+    let img = { let alloc = a; image(alloc) };
+    let mut file = CapVec::new();
     ({ let alloc = a; write(&img, IDENT, &mut file, alloc) }).expect("the writer accepts the image");
     let folder = std::env::temp_dir().join(format!("blaze-native-load-{}-{test}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{}: {e}", folder.display()));
@@ -229,9 +229,9 @@ fn filed(test: &str) -> std::path::PathBuf {
 /// act it asks the driver to carry.
 fn told(mode: &mut RunMode<'static>) {
     let a = alloc();
-    let mut acts = LinearGuard::new(CapVec::<Act>::new(), |v| v.drop_with(a));
+    let mut acts = CapVec::<Act>::new();
     mode.start(ENTRY, &mut (&mut *acts, a)).expect("the entry is numbered");
-    let mut frame = LinearGuard::new(CapVec::<u8>::new(), |v| v.drop_with(a));
+    let mut frame = CapVec::<u8>::new();
     let pairs = [Declared { symbol: RUST_WORD, slot: Slot(1) }];
     Down::Native { library: LIBRARY, words: List::of(&pairs) }.encode(1, &mut (&mut *frame, a)).expect("Native encodes");
     acts.clear();
@@ -410,18 +410,18 @@ fn glibc_nonshared_stubs_in_guest_so_bind_to_guest_dso_handle_without_launcher_f
         (b"pthread_atfork", Resolution::Nonshared { stub: NonsharedStub::PthreadAtfork }),
     ];
     let plan = { let alloc = a;
-        LinearGuard::new(Plan {
+        Plan {
             objects: CapVec::new(),
             names: CapVec::from_slice(&names),
             words: CapVec::new(),
             imports: CapVec::from_slice(&imports),
             dropped: CapVec::new(),
             libraries: CapVec::from_slice(&[lib_system()]),
-        }, |v| v.drop_with(a))
+        }
     };
     let laid = lay(&plan, &[], Layout::LINUX_ARM64, a).expect("blaze-native layout::lay with nonshared stubs");
-    let laid = LinearGuard::new(laid, |v| v.drop_with(a));
-    let mut file = LinearGuard::new(CapVec::new(), |v| v.drop_with(a));
+    let laid = laid;
+    let mut file = CapVec::new();
     ({ let alloc = a; write(&laid, GUEST_IDENT, &mut file) }).expect("native_so::write");
 
     let guest_folder = std::env::temp_dir().join(format!("blaze-native-load-{}-guest-nonshared", std::process::id()));

@@ -191,7 +191,7 @@ pub fn stl_planted<'a>(
         with alloc = opts.alloc { out.try_extend_from_slice(&0u16.to_le_bytes()) }?;
     }
 
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 #[inline]

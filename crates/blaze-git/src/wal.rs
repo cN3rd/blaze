@@ -191,15 +191,15 @@ fn read_record<'b, P: Planted<GitEnginePlant>>(
 }
 
 /// Append-only encoder for a `BGOB` v2 dual-hash object slab.
-pub struct SlabV2Writer<'a> {
+pub struct SlabV2Writer {
     slab_id: u16,
     compression: SlabCompression,
-    buf: Scratch<'a, u8>,
-    entries: Scratch<'a, DualIndexEntry>,
+    buf: Scratch<u8>,
+    entries: Scratch<DualIndexEntry>,
 }
 
-impl<'a> SlabV2Writer<'a> {
-    pub fn new(slab_id: u16, compression: SlabCompression, alloc: Alloc<'a>) -> Result<SlabV2Writer<'a>, GitError>
+impl<'a> SlabV2Writer {
+    pub fn new(slab_id: u16, compression: SlabCompression, alloc: Alloc<'a>) -> Result<SlabV2Writer, GitError>
 {
         let mut buf = Scratch::new(alloc);
         write_slab_v2_header(&mut buf)?;
@@ -281,7 +281,7 @@ impl<'a> SlabV2Writer<'a> {
         &self.entries
     }
 
-    pub fn into_parts(self) -> (Scratch<'a, u8>, Scratch<'a, DualIndexEntry>) {
+    pub fn into_parts(self) -> (Scratch<u8>, Scratch<DualIndexEntry>) {
         (self.buf, self.entries)
     }
 }
@@ -426,7 +426,7 @@ pub fn encode_dual_index(
     by_b3.extend_from_slice(entries);
     by_b3.sort_unstable_by(|a, b| a.id.b3.cmp(&b.id.b3));
 
-    let mut unique: Scratch<'_, DualIndexEntry> = Scratch::with_capacity(by_b3.len(), alloc);
+    let mut unique: Scratch<DualIndexEntry> = Scratch::with_capacity(by_b3.len(), alloc);
     for e in by_b3.iter().copied() {
         if crate::index32(e.raw_len) > MAX_OBJECT_BYTES {
             return Err(GitError { file: GitFile::SlabIndex, at: e.offset, kind: ErrorKind::BudgetExceeded });
@@ -716,7 +716,7 @@ impl<'b> DualIndex<'b> {
 // ---------------------------------------------------------------------------
 
 /// Writes the 16-byte `BGWL` v1 WAL header into `out`.
-pub fn write_wal_header(base_index_crc: u32, out: &mut Scratch<'_, u8>) -> Result<(), GitError> {
+pub fn write_wal_header(base_index_crc: u32, out: &mut Scratch<u8>) -> Result<(), GitError> {
     { 
         out.try_extend_from_slice(&wal_header(base_index_crc))
             .map_err(|why| GitError::allocation(GitFile::Wal, out.len(), why))
@@ -735,7 +735,7 @@ pub fn append_wal_record(
     kind: ObjectKind,
     body: &[u8],
     compression: SlabCompression,
-    wal_buf: &mut Scratch<'_, u8>,
+    wal_buf: &mut Scratch<u8>,
 ) -> Result<EncodedRecordV2, GitError> {
     { 
         encode_record_v2(id, kind, body, compression, GitFile::Wal, wal_buf)
@@ -837,7 +837,7 @@ impl<'b> WalReader<'b> {
     }
 
     /// Scans and verifies every committed record in `WAL_HEADER_LEN..valid_len` (`NoPlant`).
-    pub fn scan_records<'a>(&self, out: &mut Scratch<'a, WalEntry>) -> Result<(), GitError> {
+    pub fn scan_records<'a>(&self, out: &mut Scratch<WalEntry>) -> Result<(), GitError> {
         { let alloc = out.alloc(); self.scan_records_planted(out, NoPlant, alloc) }
     }
 
@@ -915,11 +915,11 @@ impl<'b> WalReader<'b> {
 }
 
 /// Output of pure sans-IO WAL compaction ([`compact_wal_to_slab_v2`]).
-pub struct CompactedWal<'a> {
+pub struct CompactedWal {
     pub new_slab_id: u16,
-    pub slab_bytes: Scratch<'a, u8>,
-    pub index_bytes: Scratch<'a, u8>,
-    pub fresh_wal_bytes: Scratch<'a, u8>,
+    pub slab_bytes: Scratch<u8>,
+    pub index_bytes: Scratch<u8>,
+    pub fresh_wal_bytes: Scratch<u8>,
     pub objects_compacted: u32,
     pub total_indexed: u32,
 }
@@ -934,7 +934,7 @@ pub fn compact_wal_to_slab_v2<'a>(
     wal: WalReader<'_>,
     new_slab_id: u16,
     alloc: Alloc<'a>,
-) -> Result<CompactedWal<'a>, GitError> {
+) -> Result<CompactedWal, GitError> {
     compact_wal(existing_index, wal, new_slab_id, alloc)
 }
 
@@ -943,7 +943,7 @@ fn compact_wal<'a>(
     wal: WalReader<'_>,
     new_slab_id: u16,
     alloc: Alloc<'a>,
-) -> Result<CompactedWal<'a>, GitError> {
+) -> Result<CompactedWal, GitError> {
     let mut wal_entries = Scratch::new(alloc);
     wal.scan_records_planted(&mut wal_entries, NoPlant, alloc)?;
 
@@ -1018,14 +1018,14 @@ fn compact_wal<'a>(
 
 /// Owned `BGWS` v1 workspace superblock (all root hashes + committed WAL watermark).
 #[derive(PartialEq, Eq, Debug)]
-pub struct WorkspaceSuperblock<'a> {
+pub struct WorkspaceSuperblock {
     pub generation: u64,
     pub wal_valid_len: u64,
     pub head_commit: DualId,
     pub head_tree: DualId,
     pub index_tree: DualId,
     pub work_tree: DualId,
-    pub head_ref: Text<'a>,
+    pub head_ref: Text,
     pub flags: u16,
 }
 
@@ -1048,9 +1048,9 @@ fn validate_workspace(wal_len: u64, head_ref: &str, flags: u16) -> Result<(), Gi
     Ok(())
 }
 
-impl<'a> WorkspaceSuperblock<'a> {
+impl<'a> WorkspaceSuperblock {
     /// Creates an initial empty workspace superblock on branch `head_ref` (e.g. `"refs/heads/main"`).
-    pub fn empty(head_ref: &str, wal_valid_len: u64, alloc: Alloc<'a>) -> WorkspaceSuperblock<'a> {
+    pub fn empty(head_ref: &str, wal_valid_len: u64, alloc: Alloc<'a>) -> WorkspaceSuperblock {
         let empty = empty_tree_dual();
         let flags = if head_ref.is_empty() { BGWS_FLAG_DETACHED } else { 0 };
         WorkspaceSuperblock {
@@ -1065,7 +1065,7 @@ impl<'a> WorkspaceSuperblock<'a> {
         }
     }
 
-    pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> WorkspaceSuperblock<'b> {
+    pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> WorkspaceSuperblock {
         WorkspaceSuperblock {
             generation: self.generation,
             wal_valid_len: self.wal_valid_len,
@@ -1079,7 +1079,7 @@ impl<'a> WorkspaceSuperblock<'a> {
     }
 
     /// Encodes this superblock with its trailing CRC-32 into `out` (cleared first).
-    pub fn encode(&self, out: &mut Scratch<'_, u8>) -> Result<(), GitError> {
+    pub fn encode(&self, out: &mut Scratch<u8>) -> Result<(), GitError> {
         {  self.encode_into(out) }
     }
 
@@ -1120,7 +1120,7 @@ impl<'a> WorkspaceSuperblock<'a> {
     }
 
     /// Decodes and CRC-32-verifies a `BGWS` v1 superblock.
-    pub fn decode(bytes: &[u8], alloc: Alloc<'a>) -> Result<WorkspaceSuperblock<'a>, GitError> {
+    pub fn decode(bytes: &[u8], alloc: Alloc<'a>) -> Result<WorkspaceSuperblock, GitError> {
         let view = WorkspaceSuperblockView::parse(bytes)?;
         Ok(WorkspaceSuperblock {
             generation: view.generation(),

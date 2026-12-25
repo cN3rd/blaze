@@ -50,7 +50,7 @@ pub struct MemberFrame {
     /// `#[rustc_const_unstable(..)]` on the enclosing `const impl`, inherited by member fns
     /// unless overridden by their own const stability attribute.
     pub const_unstable: Option<super::Unstable>,
-    /// Bitmask of impl generic type parameter indices (`0..64`) carrying `#[blaze::linear]`.
+    /// Bitmask of impl generic type parameter indices (`0..64`) carrying ``.
     pub linear_type_params: u64,
     /// Effect bounds declared on impl generic type parameters `(param_index, row)`.
     pub effect_type_params: OwnedVec<'static, (u32, blaze_effects::ItemRow)>,
@@ -80,15 +80,15 @@ impl FnParent {
             module: env.module,
             parent,
             linear,
-            effects: OwnedVec::from_slice_in(effects, alloc),
-            params: OwnedVec::from_slice_in(env.params, alloc),
-            consts: OwnedVec::from_slice_in(env.consts, alloc),
+            effects: <[_]>::to_vec(effects),
+            params: <[_]>::to_vec(env.params),
+            consts: <[_]>::to_vec(env.consts),
             bounds: match env.bounds {
-                Bounds::Done(bounds) => Some(OwnedVec::from_slice_in(bounds, alloc)),
+                Bounds::Done(bounds) => Some(<[_]>::to_vec(bounds)),
                 Bounds::Building(_) => None,
             },
             self_: env.self_,
-            assoc: OwnedVec::from_slice_in(env.self_assoc, alloc),
+            assoc: <[_]>::to_vec(env.self_assoc),
         }
     }
 }
@@ -145,7 +145,7 @@ impl<'n> Store<'n> {
         let alloc = self.tys.alloc();
         let ms = { members(names, impl_, alloc) }
             .map_err(super::HeadError::lowering_why)?;
-        for m in ms.0.iter() {
+        for m in ms.iter() {
             if !matches!(m.detail, ItemDetail::Fn { .. }) || m.name != name {
                 continue;
             }
@@ -172,7 +172,7 @@ impl<'n> Store<'n> {
                 if let Some(trait_lib) = trait_lib {
                     let trait_ms = { members(names, trait_lib, alloc) }
                         .map_err(super::HeadError::lowering_why)?;
-                    for tm in trait_ms.0.iter() {
+                    for tm in trait_ms.iter() {
                         if !matches!(tm.detail, ItemDetail::Fn { .. }) || tm.name != name {
                             continue;
                         }
@@ -181,8 +181,8 @@ impl<'n> Store<'n> {
                             synthesize_delegated_method(tm.text, tm.name, delegate_expr, edition, alloc)
                         }?;
                         let synth_text = match lowered.as_ref() {
-                            Some(frame) if frame.scope == impl_ && frame.text == synth_buf.0.as_str() => frame.text,
-                            Some(_) | None => self.locals.keep_text(synth_buf.0.as_str()),
+                            Some(frame) if frame.scope == impl_ && frame.text == synth_buf.as_str() => frame.text,
+                            Some(_) | None => self.locals.keep_text(synth_buf.as_str()),
                         };
                         let synth_member = Member {
                             lib: impl_,
@@ -222,7 +222,7 @@ impl<'n> Store<'n> {
         let parent = FnParent::new(&env, frame.generics, frame.linear_type_params, &frame.effect_type_params, alloc);
         let is_const = frame.is_const;
         let unstable = frame.const_unstable.as_ref().map(super::Unstable::copy_owned);
-        let inherited = OwnedVec::from_slice_in(&clauses.clauses, alloc);
+        let inherited = <[_]>::to_vec(&clauses.clauses);
         let marks = if member.text_inline {
             None
         } else {
@@ -261,7 +261,7 @@ pub(crate) fn synthesize_delegated_method<'a>(
     delegate_expr: &str,
     edition: Edition,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, cap::String>, Why>
+) -> Result<cap::String, Why>
 {
     #[derive(Clone, Copy)]
     struct Tok {
@@ -311,19 +311,19 @@ pub(crate) fn synthesize_delegated_method<'a>(
     if lexed.errors().next().is_some() {
         return Err(Why::Program(format!("delegated trait method `{method_name}` failed to lex").into_boxed_str(), whole));
     }
-    let mut toks = guard(cap::Vec::with_capacity(lexed.len().min(1024)), alloc);
+    let mut toks = cap::Vec::with_capacity(lexed.len().min(1024));
     let mut offset = 0usize;
     for i in 0..lexed.len() {
         let start = offset;
         offset += lexed.text_len(i);
         let kind = lexed.kind(i);
         if !kind.is_trivia() {
-            toks.0.push(Tok { kind, start, end: offset });
+            toks.push(Tok { kind, start, end: offset });
         }
     }
     let word = |t: Tok| trait_fn_text.get(t.start..t.end).unwrap_or("");
     let is_arrow = |i: usize, t: Tok| {
-        i.checked_sub(1).and_then(|j| toks.0.get(j))
+        i.checked_sub(1).and_then(|j| toks.get(j))
             .is_some_and(|prev| prev.kind == MINUS && prev.end == t.start)
     };
 
@@ -332,7 +332,7 @@ pub(crate) fn synthesize_delegated_method<'a>(
     let mut fn_idx = None;
     let mut is_unsafe = false;
     let mut is_async = false;
-    for (i, &t) in toks.0.iter().enumerate() {
+    for (i, &t) in toks.iter().enumerate() {
         if depth == 0 {
             is_unsafe |= t.kind == UNSAFE_KW;
             is_async |= t.kind == ASYNC_KW;
@@ -354,13 +354,13 @@ pub(crate) fn synthesize_delegated_method<'a>(
     // Scan optional `<generics>` right after `fn <name>` and collect type/const parameter names
     // (skipping lifetimes so we never emit invalid late-bound lifetime turbofish).
     let mut at = fn_idx + 2;
-    let mut generic_args = guard(cap::Vec::<&str>::new(), alloc);
-    if toks.0.get(at).is_some_and(|t| t.kind == L_ANGLE) {
+    let mut generic_args = cap::Vec::<&str>::new();
+    if toks.get(at).is_some_and(|t| t.kind == L_ANGLE) {
         let mut angle_depth = 0usize;
         let mut paren_depth = 0usize;
         let mut expect_param = true;
         let mut i = at;
-        while let Some(&t) = toks.0.get(i) {
+        while let Some(&t) = toks.get(i) {
             if t.kind == L_ANGLE {
                 angle_depth += 1;
                 if angle_depth == 1 {
@@ -381,11 +381,11 @@ pub(crate) fn synthesize_delegated_method<'a>(
                     expect_param = true;
                 } else if expect_param && matches!(t.kind, LIFETIME_IDENT | CONST_KW | IDENT) {
                     if t.kind == IDENT {
-                        generic_args.0.push(word(t));
+                        generic_args.push(word(t));
                     } else if t.kind == CONST_KW {
-                        if let Some(&nt) = toks.0.get(i + 1) {
+                        if let Some(&nt) = toks.get(i + 1) {
                             if nt.kind == IDENT {
-                                generic_args.0.push(word(nt));
+                                generic_args.push(word(nt));
                                 i += 1;
                             }
                         }
@@ -398,13 +398,13 @@ pub(crate) fn synthesize_delegated_method<'a>(
     }
 
     // Locate parameter list `(...)`.
-    let Some(lparen) = toks.0.get(at).filter(|t| t.kind == L_PAREN) else {
+    let Some(lparen) = toks.get(at).filter(|t| t.kind == L_PAREN) else {
         return Err(Why::Program(format!("delegated trait method `{method_name}` has no parameter list").into_boxed_str(), whole));
     };
     let lparen_idx = at;
     let mut p_depth = 0usize;
     let mut rparen_idx = None;
-    for (i, &t) in toks.0.iter().enumerate().skip(lparen_idx) {
+    for (i, &t) in toks.iter().enumerate().skip(lparen_idx) {
         if t.kind == L_PAREN {
             p_depth += 1;
         } else if t.kind == R_PAREN {
@@ -420,19 +420,19 @@ pub(crate) fn synthesize_delegated_method<'a>(
     };
 
     // Save the whole receiver and only the type of each forwarded argument.
-    let mut param_spans = guard(cap::Vec::<&str>::new(), alloc);
+    let mut param_spans = cap::Vec::<&str>::new();
     {
         let mut p_start = lparen_idx + 1;
         let mut br_depth = 0usize;
         let mut ang_depth = 0usize;
         let mut colon_depth = 0usize;
         let mut ty_start = None;
-        for (i, &t) in toks.0.iter().enumerate().take(rparen_idx + 1).skip(lparen_idx + 1) {
+        for (i, &t) in toks.iter().enumerate().take(rparen_idx + 1).skip(lparen_idx + 1) {
             let at_end = i == rparen_idx;
             let is_comma = !at_end && br_depth == 0 && ang_depth == 0 && t.kind == COMMA;
             if at_end || is_comma {
                 if p_start < i {
-                    let (Some(first), Some(last)) = (toks.0.get(p_start), toks.0.get(i - 1)) else {
+                    let (Some(first), Some(last)) = (toks.get(p_start), toks.get(i - 1)) else {
                         return Err(Why::Program(format!("delegated trait method `{method_name}` has an invalid parameter span").into_boxed_str(), whole));
                     };
                     let s = first.start;
@@ -440,14 +440,14 @@ pub(crate) fn synthesize_delegated_method<'a>(
                     if let Some(slice) = trait_fn_text.get(s..e) {
                         let trimmed = slice.trim();
                         if !trimmed.is_empty() {
-                            let forwarded = if param_spans.0.is_empty() {
+                            let forwarded = if param_spans.is_empty() {
                                 trimmed
                             } else if trimmed.starts_with("#!") || trimmed.starts_with("---") {
                                 script_type(parser_ed, trimmed)
                             } else {
                                 trait_fn_text.get(ty_start.unwrap_or(s)..e).unwrap_or(trimmed).trim()
                             };
-                            param_spans.0.push(forwarded);
+                            param_spans.push(forwarded);
                         }
                     }
                 }
@@ -456,7 +456,7 @@ pub(crate) fn synthesize_delegated_method<'a>(
                 ty_start = None;
                 continue;
             }
-            if !param_spans.0.is_empty() && ty_start.is_none() {
+            if !param_spans.is_empty() && ty_start.is_none() {
                 ty_start = type_start(trait_fn_text, t, &mut colon_depth);
             }
             if matches!(t.kind, L_PAREN | L_BRACK | L_CURLY) {
@@ -470,7 +470,7 @@ pub(crate) fn synthesize_delegated_method<'a>(
             }
         }
     }
-    let Some(&self_param) = param_spans.0.first() else {
+    let Some(&self_param) = param_spans.first() else {
         return Err(Why::Program(format!("delegated trait method `{method_name}` has no receiver").into_boxed_str(), whole));
     };
 
@@ -478,7 +478,7 @@ pub(crate) fn synthesize_delegated_method<'a>(
     let mut sig_end_byte = trait_fn_text.len();
     let mut tail_depth = 0usize;
     let mut skip_brace_depth: Option<usize> = None;
-    for (i, &t) in toks.0.iter().enumerate().skip(rparen_idx + 1) {
+    for (i, &t) in toks.iter().enumerate().skip(rparen_idx + 1) {
         if let Some(target_d) = skip_brace_depth {
             if matches!(t.kind, L_CURLY | L_PAREN | L_BRACK) {
                 tail_depth += 1;
@@ -497,7 +497,7 @@ pub(crate) fn synthesize_delegated_method<'a>(
             }
             if t.kind == L_CURLY {
                 let is_using_or_const = i > rparen_idx + 1
-                    && toks.0.get(i - 1).is_some_and(|&prev| {
+                    && toks.get(i - 1).is_some_and(|&prev| {
                         prev.kind == CONST_KW || (prev.kind == IDENT && word(prev) == "using")
                     });
                 if is_using_or_const {
@@ -522,54 +522,51 @@ pub(crate) fn synthesize_delegated_method<'a>(
     let suffix = trait_fn_text.get(rparen.start..sig_end_byte).ok_or_else(|| {
         Why::Program(format!("delegated trait method `{method_name}` has an invalid suffix span").into_boxed_str(), whole)
     })?.trim_end();
-    let mut out = guard(
-        cap::String::with_capacity(trait_fn_text.len().saturating_add(delegate_expr.len()).saturating_add(64).min(4096)),
-        alloc,
-    );
-    out.0.push_str(prefix);
-    out.0.push_str(self_param);
-    let arg_count = param_spans.0.len().saturating_sub(1);
-    for (idx_arg, &ty_slice) in param_spans.0.iter().skip(1).enumerate() {
-        out.0.push_str(", __blaze_del_arg");
-        push_usize(&mut out.0, idx_arg);
-        out.0.push_str(": ");
-        out.0.push_str(ty_slice);
+    let mut out = cap::String::with_capacity(trait_fn_text.len().saturating_add(delegate_expr.len()).saturating_add(64).min(4096));
+    out.push_str(prefix);
+    out.push_str(self_param);
+    let arg_count = param_spans.len().saturating_sub(1);
+    for (idx_arg, &ty_slice) in param_spans.iter().skip(1).enumerate() {
+        out.push_str(", __blaze_del_arg");
+        push_usize(&mut out, idx_arg);
+        out.push_str(": ");
+        out.push_str(ty_slice);
     }
-    out.0.push_str(suffix);
-    out.0.push_str(" { ");
+    out.push_str(suffix);
+    out.push_str(" { ");
     if is_unsafe {
-        out.0.push_str("unsafe { ");
+        out.push_str("unsafe { ");
     }
-    out.0.push_str("(");
-    out.0.push_str(delegate_expr);
-    out.0.push_str(").");
-    out.0.push_str(method_name);
-    if !generic_args.0.is_empty() {
-        out.0.push_str("::<");
-        for (i, g) in generic_args.0.iter().enumerate() {
+    out.push_str("(");
+    out.push_str(delegate_expr);
+    out.push_str(").");
+    out.push_str(method_name);
+    if !generic_args.is_empty() {
+        out.push_str("::<");
+        for (i, g) in generic_args.iter().enumerate() {
             if i > 0 {
-                out.0.push_str(", ");
+                out.push_str(", ");
             }
-            out.0.push_str(g);
+            out.push_str(g);
         }
-        out.0.push_str(">");
+        out.push_str(">");
     }
-    out.0.push_str("(");
+    out.push_str("(");
     for i in 0..arg_count {
         if i > 0 {
-            out.0.push_str(", ");
+            out.push_str(", ");
         }
-        out.0.push_str("__blaze_del_arg");
-        push_usize(&mut out.0, i);
+        out.push_str("__blaze_del_arg");
+        push_usize(&mut out, i);
     }
-    out.0.push_str(")");
+    out.push_str(")");
     if is_async {
-        out.0.push_str(".await");
+        out.push_str(".await");
     }
     if is_unsafe {
-        out.0.push_str(" }");
+        out.push_str(" }");
     }
-    out.0.push_str(" }");
+    out.push_str(" }");
     Ok(out)
 }
 
@@ -583,7 +580,7 @@ mod tests {
             synthesize_delegated_method(trait_fn, name, delegate, Edition::E2024, alloc)
         }
         .unwrap_or_else(|e| panic!("synthesis failed for `{trait_fn}`: {e:?}"));
-        assert_eq!(out.0.as_str(), expected);
+        assert_eq!(out.as_str(), expected);
     }
 
     #[test]

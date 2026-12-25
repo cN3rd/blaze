@@ -59,8 +59,8 @@ enum Subject {
 /// writing order; `?Trait` and `!Trait` declare nothing of the subject and are left out.
 fn written_bounds(v: &ZirBodyView<'_>, subject: Subject, out: &mut CapVec<lf::TypeId>, alloc: Alloc<'_>) -> Result<(), Why>
 {
-    let mut lists = guard(CapVec::new(), alloc);
-    let lists = &mut lists.0;
+    let mut lists = CapVec::new();
+    let lists = &mut lists;
     match subject {
         Subject::TraitSelf => lists.push(v.list(head::BOUNDS)),
         Subject::Param(want) => {
@@ -102,11 +102,11 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
     /// Whether `tr` or one of its supertraits (through theirs, a work list) declares an
     /// associated type `name`: by name only, from the heads; no argument is read.
     fn declares(&self, tr: LibKey, name: Name, r: Range, alloc: Alloc<'_>) -> Result<bool, Why> {
-        let mut todo = guard(CapVec::new(), alloc);
-        let todo = &mut todo.0;
+        let mut todo = CapVec::new();
+        let todo = &mut todo;
         todo.push(tr);
-        let mut seen = guard(CapVec::new(), alloc);
-        let seen = &mut seen.0;
+        let mut seen = CapVec::new();
+        let seen = &mut seen;
         for _ in 0..MOST_SUPERS {
             let Some(t) = todo.pop() else { return Ok(false) };
             if seen.contains(&t) {
@@ -157,13 +157,13 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
     #[expect(clippy::too_many_arguments, reason = "the path, where it is written, and whose bounds are read")]
     fn written_assoc(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, subject: Subject, me: PTy, name: Name, own: &[PTy], r: Range, shown: &str) -> Result<Option<PTy>, Why> {
         let scratch = tys.alloc();
-        let mut bounds = guard(CapVec::new(), scratch);
+        let mut bounds = CapVec::new();
         { let alloc = scratch;
-            written_bounds(v, subject, &mut bounds.0, alloc)?;
+            written_bounds(v, subject, &mut bounds, alloc)?;
         }
-        let mut found = guard(CapVec::new(), scratch);
-        let found = &mut found.0;
-        for &ty in bounds.0.iter() {
+        let mut found = CapVec::new();
+        let found = &mut found;
+        for &ty in bounds.iter() {
             let lf::TypeRef::Path(p) = v.ty(ty)? else { continue };
             let (abs, texts, segs, pr) = path_texts_of(v, p, true)?;
             let key = match self.bound_target(env, v, p, abs, &texts, pr)? {

@@ -2,6 +2,7 @@
 
 use crate::cap::VecCompat;
 use core::{
+    cell::Cell,
     fmt::Debug,
     mem::{align_of, size_of},
     sync::atomic::{AtomicUsize, Ordering::Relaxed},
@@ -16,7 +17,6 @@ use crate::{
     testing::{Counting, TestHeap},
 };
 
-mod oom;
 mod unwind;
 
 #[repr(align(64))]
@@ -191,6 +191,39 @@ fn cap_aligned_zst_drops_once_per_logical_slot() {
         cap::BrandedBox::new(cx, Token).free(cx);
     });
     assert_eq!(DROPS.load(Relaxed) - start, 7);
+    counting.assert_empty();
+}
+
+#[test]
+fn capability_owners_release_values_without_explicit_teardown() {
+    struct Count<'a>(&'a Cell<usize>);
+    impl Drop for Count<'_> {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    let drops = Cell::new(0);
+    let counting = Counting::new(TestHeap);
+    let erased = Erased::new(&counting);
+    let alloc = erased.handle();
+    {
+        let mut values = cap::VecIdx::<Count<'_>, u16>::new();
+        values.push(Count(&drops), alloc);
+        let boxed = cap::Box::new(Count(&drops), alloc);
+        let mut rows = cap::Soa::new();
+        rows.push((Count(&drops), 3u32), alloc);
+        let mut deque = cap::VecDeque::new();
+        deque.push_back(Count(&drops), alloc);
+        let shared = cap::ThinArc::new(Count(&drops), [Count(&drops)], alloc);
+        let shared_copy = shared.share();
+        let segs = cap::SharedSegs::new();
+        segs.appender().expect("unique appender").push(Count(&drops), alloc);
+        let mut writer = cap::BucketWriter::begin(crate::BucketCounts::from_array([2]), alloc);
+        writer.push(0, Count(&drops));
+        drop((values, boxed, rows, deque, shared, shared_copy, segs, writer));
+    }
+    assert_eq!(drops.get(), 8);
     counting.assert_empty();
 }
 

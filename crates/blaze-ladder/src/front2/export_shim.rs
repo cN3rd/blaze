@@ -43,47 +43,47 @@ use super::keys::Keys;
 use super::reach::Reached;
 use super::source::NamesSource;
 
-fn own_str<'a>(s: &str, alloc: Alloc<'a>) -> Covariant<'a, String> {
-    Covariant::new(String::from(s), alloc)
+fn own_str<'a>(s: &str, alloc: Alloc<'a>) -> String {
+    String::from(s)
 }
 
-fn shown_lib<'n, 'a, S: NamesSource<'n>>(names: S, key: LibKey, alloc: Alloc<'a>) -> Covariant<'a, String> {
+fn shown_lib<'n, 'a, S: NamesSource<'n>>(names: S, key: LibKey, alloc: Alloc<'a>) -> String {
     crate::guarded::format_covariant(alloc, format_args!("{}", super::item_shown::ItemShown::of_lib(names, key)))
 }
 
 /// Formats `why` into `alloc` without naming ambient `std::string::ToString`.
-pub(crate) fn format_refused<'a>(why: &ExportRefused<'_>, alloc: Alloc<'a>) -> Covariant<'a, String> {
+pub(crate) fn format_refused<'a>(why: &ExportRefused, alloc: Alloc<'a>) -> String {
     crate::guarded::format_covariant(alloc, format_args!("{why}"))
 }
 
 /// A foreign-block fn declaration eligible for same-program Rust export binding.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Declared<'a> {
+pub struct Declared {
     pub lib: LibKey,
-    pub symbol: Covariant<'a, String>,
+    pub symbol: String,
     pub params: usize,
     pub c_variadic: bool,
 }
 
 /// Why a same-program export binding failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ExportRefused<'a> {
+pub enum ExportRefused {
     /// Two or more strong Rust definitions in the program's link closure export `symbol`:
     /// `first` and `second` are the two smallest by key (walk-order independent).
-    DefinedTwice { symbol: Covariant<'a, String>, first: Covariant<'a, String>, second: Covariant<'a, String> },
+    DefinedTwice { symbol: String, first: String, second: String },
     /// The declaration's or a candidate definition's attributes did not read.
-    Attrs { symbol: Covariant<'a, String> },
+    Attrs { symbol: String },
     /// The definition's key collides with another item in the key map.
-    KeyClash { symbol: Covariant<'a, String> },
+    KeyClash { symbol: String },
     /// The declaration's place (and thus its block's ABI) is not in the names library.
-    Unplaced { symbol: Covariant<'a, String> },
+    Unplaced { symbol: String },
     /// The program's roots did not form a link closure (`NamesSource::linked`).
-    Roots { symbol: Covariant<'a, String> },
+    Roots { symbol: String },
     /// The names source could not supply one of the crates searched for the definition.
-    Unread { symbol: Covariant<'a, String>, krate: usize },
+    Unread { symbol: String, krate: usize },
 }
 
-impl ExportRefused<'_> {
+impl ExportRefused {
     /// The refusal's class, for a survey's grouping.
     pub fn class(&self) -> &'static str {
         match self {
@@ -97,7 +97,7 @@ impl ExportRefused<'_> {
     }
 }
 
-impl fmt::Display for ExportRefused<'_> {
+impl fmt::Display for ExportRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ExportRefused::Attrs { symbol }
@@ -121,9 +121,9 @@ fn declared_identifier<'b>(v: &blaze_zir::body::ZirBodyView<'b>) -> Option<&'b s
 
 /// Reads the `#[link_name = "..."]` override on a declaration, when present, or detects
 /// `#[rustc_intrinsic]` (which is handled by `intrinsic_rule`, never exported-symbol binding).
-enum DeclAttrs<'a> {
+enum DeclAttrs {
     Intrinsic,
-    LinkName(Covariant<'a, String>),
+    LinkName(String),
     Plain,
 }
 
@@ -133,7 +133,7 @@ fn read_decl_attrs<'n, 'a, S: NamesSource<'n>>(
     values_at: LibKey,
     text: &str,
     alloc: Alloc<'a>,
-) -> Result<DeclAttrs<'a>, ()> {
+) -> Result<DeclAttrs, ()> {
     if !text.contains("link_name") && !text.contains("rustc_intrinsic") {
         return Ok(DeclAttrs::Plain);
     }
@@ -178,7 +178,7 @@ pub fn declares<'n, 'a, S: NamesSource<'n>>(
     store: &Store<'n>,
     key: ItemKey,
     alloc: Alloc<'a>,
-) -> Result<Option<Declared<'a>>, ExportRefused<'a>> {
+) -> Result<Option<Declared>, ExportRefused> {
     let Some(h) = store.fns.get(&key) else { return Ok(None) };
     if h.has_body || h.container.is_some() {
         return Ok(None);
@@ -260,7 +260,7 @@ fn exports_symbol<'n, 'a, S: NamesSource<'n>>(
     sig_shape: Option<(usize, bool)>,
     allow_weak: bool,
     alloc: Alloc<'a>,
-) -> Result<bool, ExportRefused<'a>> {
+) -> Result<bool, ExportRefused> {
     let unread = || ExportRefused::Unread { symbol: own_str(symbol, alloc), krate };
     let attrs_err = || ExportRefused::Attrs { symbol: own_str(symbol, alloc) };
     let text = names.text_of(key).ok_or_else(unread)?.text;
@@ -340,7 +340,7 @@ pub fn linked_crates<'n, 'a, S: NamesSource<'n>>(
     roots: &[usize],
     symbol: &str,
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, Vec<usize>>, ExportRefused<'a>> {
+) -> Result<Vec<usize>, ExportRefused> {
     let linked = match names.linked(roots, alloc) {
         Some(Ok(linked)) => linked,
         Some(Err(_)) => return Err(ExportRefused::Roots { symbol: own_str(symbol, alloc) }),
@@ -351,7 +351,7 @@ pub fn linked_crates<'n, 'a, S: NamesSource<'n>>(
             });
         }
     };
-    let mut out = Covariant::new(Vec::new(), alloc);
+    let mut out = Vec::new();
     for krate in linked.crates() {
         let unread = || ExportRefused::Unread { symbol: own_str(symbol, alloc), krate };
         if names.proc_macro(krate).ok_or_else(unread)? {
@@ -378,7 +378,7 @@ fn definition_in_tier<'n, 'a, S: NamesSource<'n>>(
     sig_shape: Option<(usize, bool)>,
     compiler_builtins_weak: bool,
     alloc: Alloc<'a>,
-) -> Result<Option<LibKey>, ExportRefused<'a>> {
+) -> Result<Option<LibKey>, ExportRefused> {
     let mut found: Option<LibKey> = None;
     let mut second: Option<LibKey> = None;
     for &krate in crates {
@@ -392,7 +392,7 @@ fn definition_in_tier<'n, 'a, S: NamesSource<'n>>(
         if compiler_builtins_weak && !super::builtins_shim::is_compiler_builtins_crate(names, krate) {
             continue;
         }
-        let mut candidates = Covariant::new(Vec::new(), alloc);
+        let mut candidates = Vec::new();
         let listed = names.each_export_candidate(krate, alloc, &mut |key, name, has_no_mangle, has_export_name| {
             // Fast pre-filter: a `#[no_mangle]`-only item can only export its own identifier, so
             // skip it without opening its source file unless its name matches `symbol`.
@@ -462,7 +462,7 @@ pub fn definition_in<'n, 'a, S: NamesSource<'n>>(
     symbol: &str,
     sig_shape: Option<(usize, bool)>,
     alloc: Alloc<'a>,
-) -> Result<Option<LibKey>, ExportRefused<'a>> {
+) -> Result<Option<LibKey>, ExportRefused> {
     if !override_crates.is_empty() {
         if let Some(found) = definition_in_tier(names, override_crates, &[], symbol, sig_shape, false, alloc)? {
             return Ok(Some(found));
@@ -484,7 +484,7 @@ pub fn definition<'n, 'a, S: NamesSource<'n>>(
     symbol: &str,
     sig_shape: Option<(usize, bool)>,
     alloc: Alloc<'a>,
-) -> Result<Option<LibKey>, ExportRefused<'a>> {
+) -> Result<Option<LibKey>, ExportRefused> {
     let crates = linked_crates(names, roots, symbol, alloc)?;
     definition_in(names, crates.as_slice(), &[], symbol, sig_shape, alloc)
 }
@@ -494,9 +494,9 @@ pub fn bound<'n, 'a, S: NamesSource<'n>>(
     names: S,
     keys: &Keys,
     roots: &[usize],
-    d: &Declared<'_>,
+    d: &Declared,
     alloc: Alloc<'a>,
-) -> Result<Option<ItemKey>, ExportRefused<'a>> {
+) -> Result<Option<ItemKey>, ExportRefused> {
     let Some(lib) = definition(names, roots, d.symbol.as_str(), Some((d.params, d.c_variadic)), alloc)? else {
         return Ok(None);
     };
@@ -511,9 +511,9 @@ pub fn bound_in<'n, 'a, S: NamesSource<'n>>(
     keys: &Keys,
     crates: &[usize],
     override_crates: &[usize],
-    d: &Declared<'_>,
+    d: &Declared,
     alloc: Alloc<'a>,
-) -> Result<Option<ItemKey>, ExportRefused<'a>> {
+) -> Result<Option<ItemKey>, ExportRefused> {
     let Some(lib) = definition_in(names, crates, override_crates, d.symbol.as_str(), Some((d.params, d.c_variadic)), alloc)? else {
         return Ok(None);
     };
@@ -535,7 +535,7 @@ pub(crate) fn search_read(key: blaze_id::CrateItemKey) -> super::tables::recorde
 pub(crate) fn record_search<'n>(
     tables: super::tables::view::Tables<'_, 'n>,
     store: &Store<'n>,
-    facts: &super::reads::BodyReads<'_>,
+    facts: &super::reads::BodyReads,
 ) {
     use super::reads::FactKind;
     let searches = facts.rows.iter().filter(|r| r.fact.kind == FactKind::Head).any(|r| {
@@ -552,7 +552,7 @@ pub(crate) fn record_search<'n>(
     }
 }
 
-fn failed(why: &ExportRefused<'_>, alloc: Alloc<'_>) -> Reached {
+fn failed(why: &ExportRefused, alloc: Alloc<'_>) -> Reached {
     Reached::Failed {
         class: why.class().into(),
         detail: format_refused(why, alloc).as_str().into(),

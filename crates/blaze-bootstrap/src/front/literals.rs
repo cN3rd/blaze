@@ -72,10 +72,7 @@ pub(super) fn bytes<'a>(token: &str, bump: Bump<'a>) -> Option<&'a [u8]> {
     if !byte && !c_string {
         return Some(text(src, raw, BraceMode::None, bump)?.as_bytes());
     }
-    let mut out = LinearGuard::new(
-        { cap::Vec::<u8>::with_capacity(src.len()) },
-        |v| drop(v),
-    );
+    let mut out = { cap::Vec::<u8>::with_capacity(src.len()) };
     let mut valid = true;
     if byte {
         let emit = |_: core::ops::Range<usize>, unit: Result<u8, EscapeError>| match unit {
@@ -127,10 +124,7 @@ pub(super) fn template<'a>(
     let (raw, braces) = template_mode(prefix);
     let rows = view.rows(fmt.pieces).ok()?;
     let capacity = rows.len().checked_add(usize::from(fmt.newline))?;
-    let mut pieces = LinearGuard::new(
-        { cap::Vec::<FmtPiece<'a>>::with_capacity(capacity) },
-        |v| drop(v),
-    );
+    let mut pieces = { cap::Vec::<FmtPiece<'a>>::with_capacity(capacity) };
     for &node in rows {
         match view.fmt_piece(node).ok()? {
             Piece::Text(r) => {

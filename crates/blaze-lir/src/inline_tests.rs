@@ -5,7 +5,7 @@
 //! is spliced, a 17-instruction one is not (and a 16-instruction one is), a cycle ends, and
 //! `read` is exactly the spliced bodies, sorted.
 
-use blaze_own::{DropWith, LinearGuard, testing::TestHeap};
+use blaze_own::testing::TestHeap;
 
 use blaze_sim::{Broke, Config, Tape, control};
 
@@ -488,17 +488,14 @@ fn tarjan_distinguishes_empty_graph_from_invalid_partial_traversal() {
     assert!(checked_sccs(2, &[0, 0, 1], &[2], alloc).is_none());
     must_ok(counting.check());
     {
-        let empty = LinearGuard::new(tarjan_sccs(0, &[0], &[], alloc), |s| s.drop_with(alloc));
+        let empty = tarjan_sccs(0, &[0], &[], alloc);
         assert!(empty.nodes.is_empty());
         assert_eq!(empty.offsets.as_slice(), &[0]);
     }
     must_ok(counting.check());
     {
         // Node 0 completes before node 1 reaches an out-of-range successor.
-        let invalid = LinearGuard::new(
-            tarjan_sccs(2, &[0, 0, 1], &[2], alloc),
-            |s| s.drop_with(alloc),
-        );
+        let invalid = tarjan_sccs(2, &[0, 0, 1], &[2], alloc);
         assert!(invalid.nodes.is_empty());
         assert!(invalid.offsets.is_empty());
     }
@@ -519,10 +516,7 @@ fn lto_bottom_up_scc_and_jit_tier_up() {
     let adj = [1u32, 2, 3, 2];
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let sccs = LinearGuard::new(
-            tarjan_sccs(4, &adj_offsets, &adj, alloc),
-            |order| order.drop_with(alloc),
-        );
+        let sccs = tarjan_sccs(4, &adj_offsets, &adj, alloc);
         assert_eq!(sccs.len(), 3);
         assert_eq!(sccs.component(0), &[2, 3]);
         assert_eq!(sccs.component(1), &[1]);

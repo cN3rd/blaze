@@ -393,10 +393,10 @@ fn a_full_chain_is_counted_and_stays_correct() {
     assert!(said_full >= full, "a filing hit the bound after a lookup that did not say so");
 }
 
-type Buffer = LinearGuard<cap::Vec<u8>, fn(cap::Vec<u8>)>;
+type Buffer = cap::Vec<u8>;
 
 fn buffer() -> Buffer {
-    LinearGuard::new(cap::Vec::new(), |bytes| bytes.drop_with(heap()))
+    cap::Vec::new()
 }
 
 fn list_of(base: &ContentId, read: u8) -> Buffer {

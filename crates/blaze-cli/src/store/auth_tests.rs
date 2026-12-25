@@ -32,7 +32,7 @@ use crate::store::remote_cas_client::{
 
 const SENTINEL_TOKEN: &str = "blz_tok_SECRET_DO_NOT_LEAK_9f8e7d6c";
 
-fn must_ok<#[blaze::linear] T, E: Show>(result: Result<T, E>, context: &str) -> T {
+fn must_ok<T, E: Show>(result: Result<T, E>, context: &str) -> T {
     match result {
         Ok(value) => value,
         Err(error) => {
@@ -146,39 +146,24 @@ impl RemoteCasTransport for RecordingAuthTransport {
             if let Some(auth) = auth_header {
                 let _ = self.last_reconcile_auth.try_push_str(auth);
             }
-            let req = LinearGuard::new(
-                decode_iblt_message(req_body, DeltaSyncLimits::SHIPPED, alloc)
-                    .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?,
-                move |m: IbltMessage| m.drop_with(alloc),
-            );
-            let IbltMessage::ReconcileReq(client) = &*req else {
+            let req = decode_iblt_message(req_body, DeltaSyncLimits::SHIPPED, alloc)
+                .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?;
+            let IbltMessage::ReconcileReq(client) = &req else {
                 return Err(RemoteCasClientError::TransportFailed);
             };
             let seed = client.seed();
             let count = u32::try_from(client.symbols().len()).unwrap_or(0);
-            let server = LinearGuard::new(
-                RatelessSketch::from_keys(&[self.remote_key], 0, count, seed, alloc)
-                    .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?,
-                move |s: RatelessSketch| s.drop_with(alloc),
-            );
-            let diff = LinearGuard::new(
-                server
-                    .subtract(client)
-                    .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?,
-                move |s: RatelessSketch| s.drop_with(alloc),
-            );
+            let server = RatelessSketch::from_keys(&[self.remote_key], 0, count, seed, alloc)
+                .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?;
+            let diff = server
+                .subtract(client)
+                .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?;
             let outcome = diff
                 .peel(alloc)
                 .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?;
-            let msg = LinearGuard::new(
-                IbltMessage::ReconcileResp { seed, outcome },
-                move |m: IbltMessage| m.drop_with(alloc),
-            );
-            let wire = LinearGuard::new(
-                encode_iblt_message(&msg, alloc)
-                    .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?,
-                move |v: blaze_own::cap::Vec<u8>| v.drop_with(alloc),
-            );
+            let msg = IbltMessage::ReconcileResp { seed, outcome };
+            let wire = encode_iblt_message(&msg, alloc)
+                .map_err(|e| RemoteCasClientError::Cas(RemoteCasError::DeltaSync(e)))?;
             return out_buf.try_extend_from_slice(wire.as_slice())
                 .map_err(|_| RemoteCasClientError::AllocFailure);
         }
@@ -209,11 +194,8 @@ impl RemoteCasTransport for RecordingAuthTransport {
                 }
             }
         }
-        let resp = LinearGuard::new(
-            encode_pull_batch_resp(items.as_slice(), MAX_BATCH_PAYLOAD_BYTES, alloc)
-                .map_err(RemoteCasClientError::Cas)?,
-            move |v: blaze_own::cap::Vec<u8>| v.drop_with(alloc),
-        );
+        let resp = encode_pull_batch_resp(items.as_slice(), MAX_BATCH_PAYLOAD_BYTES, alloc)
+            .map_err(RemoteCasClientError::Cas)?;
         out_buf.try_extend_from_slice(resp.as_slice())
             .map_err(|_| RemoteCasClientError::AllocFailure)
     }
@@ -271,10 +253,7 @@ fn logged_out_default_makes_zero_network_calls() {
         if let Some(remote) = resolved {
             assert!(remote.bearer_token.is_none());
             BrandedAlloc::scope(&TestHeap, |alloc| {
-                let mut client = LinearGuard::new(
-                    must_ok(RemoteCasClient::start(remote.endpoint, false), "client start"),
-                    |c| c.free(alloc),
-                );
+                let mut client = must_ok(RemoteCasClient::start(remote.endpoint, false), "client start");
                 assert!(!must_ok(client.prefetch_boot_ribbon(&mut transport, None, 0, alloc), "absent ribbon"));
             });
         }
@@ -345,16 +324,13 @@ fn logged_in_attaches_bearer_auth_on_ribbon_and_iblt_without_leaking_secret() {
             let filter = must_ok(RibbonFilter::from_keys(&[remote_key], alloc), "ribbon");
             let wire = must_ok(filter.encode(alloc), "encode ribbon");
             let copied = wire.as_slice().to_vec();
-            wire.drop_with(alloc);
+            drop(wire);
             filter.free(alloc);
             copied
         };
         let mut transport = RecordingAuthTransport::new(ribbon_wire, remote_key, payload);
         let mut sink = SingleRecordSink { stored: None };
-        let mut client = LinearGuard::new(
-            must_ok(RemoteCasClient::start(resolved.endpoint, false), "client start"),
-            |c| c.free(alloc),
-        );
+        let mut client = must_ok(RemoteCasClient::start(resolved.endpoint, false), "client start");
         assert!(must_ok(
             client.prefetch_boot_ribbon(&mut transport, Some(auth_hdr.as_str()), 0, alloc),
             "ribbon prefetch",

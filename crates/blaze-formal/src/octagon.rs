@@ -510,7 +510,6 @@ enum MachineHistory {
 /// Octagon abstract element over `var_count` signed integer variables (`2 * var_count` DBM dims).
 ///
 /// Stores zero allocators; release with [`DropWith::drop_with`] passing `&BrandedAlloc<'id, A>`.
-#[blaze::linear]
 pub struct Octagon<'id> {
     var_count: u16,
     bottom: bool,
@@ -520,13 +519,6 @@ pub struct Octagon<'id> {
     matrix: CompactVec<i128>,
     // Preserve the allocator identity at the public type-checker boundary.
     _brand: Brand<'id>,
-}
-
-impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for Octagon<'id> {
-    #[inline]
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.matrix.drop_with(Erased::new(alloc.alloc()).handle());
-    }
 }
 
 fn dbm_len(var_count: u16) -> Result<(usize, usize), FormalError> {
@@ -1202,8 +1194,8 @@ impl<'id> Octagon<'id> {
         // Close before taking maxima so redundant paths and latent bottom
         // survive a join, including joins with a raw widening iterate.
         if !self.closed || !other.closed {
-            let mut lhs = LinearGuard::new(self.clone_in(alloc)?, move |o: Octagon<'id>| o.drop_with(alloc));
-            let mut rhs = LinearGuard::new(other.clone_in(alloc)?, move |o: Octagon<'id>| o.drop_with(alloc));
+            let mut lhs = self.clone_in(alloc)?;
+            let mut rhs = other.clone_in(alloc)?;
             lhs.close();
             rhs.close();
             return lhs.join(&rhs, alloc);
@@ -1523,9 +1515,7 @@ impl<'id> Octagon<'id> {
         if self.bottom {
             return Ok(None);
         }
-        let mut work = LinearGuard::new(self.clone_in(alloc)?, move |o: Octagon<'id>| {
-            o.drop_with(alloc);
-        });
+        let mut work = self.clone_in(alloc)?;
         // Project only after constraining every coordinate to the witness type.
         // Otherwise a greedy prefix can force a later coordinate outside i64.
         for i in 0..self.var_count {
@@ -1539,10 +1529,7 @@ impl<'id> Octagon<'id> {
         let n = usize::from(self.var_count);
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let mut out = LinearGuard::new(
-            {  alloc_vec(n) }?,
-            move |v: CompactVec<i64>| v.drop_with(handle),
-        );
+        let mut out = {  alloc_vec(n) }?;
         // Principal submatrices of a tightly closed integer DBM are exact
         // projections. Extend the prefix by satisfying all its incident
         // edges, without another cubic closure per coordinate. All edges
@@ -1565,7 +1552,7 @@ impl<'id> Octagon<'id> {
         if !self.contains_point(out.as_slice()) {
             return Err(FormalError::SizeOverflow);
         }
-        Ok(Some(LinearGuard::dismiss(out)))
+        Ok(Some(out))
     }
 
     /// Computes a deterministic BLAKE3 digest of this octagon's canonical DBM state.

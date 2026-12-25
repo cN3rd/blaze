@@ -38,14 +38,13 @@ impl core::error::Error for StdioError {}
 ///
 /// The answer borrows handler-owned scratch bytes (`&'s [u8]`) with zero copy; an empty slice
 /// signals EOF.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct ReadStdinReq {
     pub max_bytes: usize,
 }
 
 impl ReadStdinReq {
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_max_bytes(self) -> usize {
         self.max_bytes
@@ -57,14 +56,13 @@ impl Request for ReadStdinReq {
 }
 
 /// Typed linear request to write `bytes` to standard output.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct WriteStdoutReq<'a> {
     pub bytes: &'a [u8],
 }
 
 impl<'a> WriteStdoutReq<'a> {
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_bytes(self) -> &'a [u8] {
         self.bytes
@@ -76,14 +74,13 @@ impl Request for WriteStdoutReq<'_> {
 }
 
 /// Typed linear request to write `bytes` to standard error.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct WriteStderrReq<'a> {
     pub bytes: &'a [u8],
 }
 
 impl<'a> WriteStderrReq<'a> {
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_bytes(self) -> &'a [u8] {
         self.bytes
@@ -95,7 +92,6 @@ impl Request for WriteStderrReq<'_> {
 }
 
 /// Unified standard I/O request union for driving sans-IO [`blaze_machine::Machine`]s.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub enum StdioReq<'a> {
     ReadStdin(ReadStdinReq),
@@ -222,10 +218,10 @@ impl<'a> SimStdioHandler<'a> {
 impl Handler<ReadStdinReq> for SimStdioHandler<'_> {
     type Error = core::convert::Infallible;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: ReadStdinReq,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<Result<&'_ [u8], StdioError>>) -> Out,
+         request: ReadStdinReq,
+         deliver: impl FnOnce(Perform<Result<&'_ [u8], StdioError>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let ans = self.read_stdin(request);
         Ok(deliver(Perform::Answered(ans)))
@@ -235,10 +231,10 @@ impl Handler<ReadStdinReq> for SimStdioHandler<'_> {
 impl Handler<WriteStdoutReq<'_>> for SimStdioHandler<'_> {
     type Error = core::convert::Infallible;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: WriteStdoutReq<'_>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<Result<usize, StdioError>>) -> Out,
+         request: WriteStdoutReq<'_>,
+         deliver: impl FnOnce(Perform<Result<usize, StdioError>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let ans = self.write_stdout(request);
         Ok(deliver(Perform::Answered(ans)))
@@ -248,10 +244,10 @@ impl Handler<WriteStdoutReq<'_>> for SimStdioHandler<'_> {
 impl Handler<WriteStderrReq<'_>> for SimStdioHandler<'_> {
     type Error = core::convert::Infallible;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: WriteStderrReq<'_>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<Result<usize, StdioError>>) -> Out,
+         request: WriteStderrReq<'_>,
+         deliver: impl FnOnce(Perform<Result<usize, StdioError>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let ans = self.write_stderr(request);
         Ok(deliver(Perform::Answered(ans)))
@@ -261,10 +257,10 @@ impl Handler<WriteStderrReq<'_>> for SimStdioHandler<'_> {
 impl Handler<StdioReq<'_>> for SimStdioHandler<'_> {
     type Error = core::convert::Infallible;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: StdioReq<'_>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<StdioAns<'_>>) -> Out,
+         request: StdioReq<'_>,
+         deliver: impl FnOnce(Perform<StdioAns<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let ans = match request {
             StdioReq::ReadStdin(req) => StdioAns::Stdin(self.read_stdin(req)),

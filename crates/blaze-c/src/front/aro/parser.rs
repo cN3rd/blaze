@@ -74,18 +74,9 @@ pub fn parse_tokens(
         return Err(ParseError::PreprocessorIncomplete { state: pp.state() });
     }
     let checkpoint = ast.checkpoint()?;
-    let mut bindings = LinearGuard::new(
-        CompactVec::new(),
-        |v: CompactVec<Binding>| v.drop_with(alloc),
-    );
-    let mut visible = LinearGuard::new(
-        CompactVec::new(),
-        |v: CompactVec<Option<bool>>| v.drop_with(alloc),
-    );
-    let mut pack_markers = LinearGuard::new(
-        CompactVec::new(),
-        |v: CompactVec<NodeId>| v.drop_with(alloc),
-    );
+    let mut bindings = CompactVec::new();
+    let mut visible = CompactVec::new();
+    let mut pack_markers = CompactVec::new();
     let mut parser = Parser {
         pp, ast, bindings: &mut bindings, visible: &mut visible, pack_markers: &mut pack_markers, pos: 0,
     };
@@ -487,10 +478,7 @@ impl Parser<'_> {
 
     fn translation_unit(&mut self, alloc: Alloc<'_>) -> Result<NodeId, ParseError> {
         let start = self.span();
-        let mut declarations = LinearGuard::new(
-            CompactVec::new(),
-            |v: CompactVec<NodeId>| v.drop_with(alloc),
-        );
+        let mut declarations = CompactVec::new();
         while self.kind(0) != T::Eof {
             if self.keyword(0) == Some(K::Asm) {
                 let span = self.asm(false)?;
@@ -724,10 +712,7 @@ impl Parser<'_> {
         let mut decl = NodeId::NONE;
         if self.eat(T::LBrace) {
             let mut has_named_field = false;
-            let mut fields = LinearGuard::new(
-                CompactVec::new(),
-                |v: CompactVec<NodeId>| v.drop_with(alloc),
-            );
+            let mut fields = CompactVec::new();
             while !self.eat(T::RBrace) {
                 let spec = self.specifiers(depth + 1, alloc)?;
                 if spec.is_typedef || spec.safety.is_some() || spec.flags & !QUALIFIERS != 0 {
@@ -934,10 +919,7 @@ impl Parser<'_> {
         depth: usize,
         alloc: Alloc<'_>,
     ) -> Result<(Sym, NodeId), ParseError> {
-        let mut ops = LinearGuard::new(
-            CompactVec::new(),
-            |v: CompactVec<Derived>| v.drop_with(alloc),
-        );
+        let mut ops = CompactVec::new();
         let name = self.declarator(mode, &mut ops, depth, alloc)?;
         let ty = self.apply_declarator(base, ops.as_slice(), mode, alloc)?;
         Ok((name, ty))
@@ -957,10 +939,7 @@ impl Parser<'_> {
             return Ok((NodeRange::EMPTY, false));
         }
         let scope = self.bindings.len();
-        let mut params = LinearGuard::new(
-            CompactVec::new(),
-            |v: CompactVec<NodeId>| v.drop_with(alloc),
-        );
+        let mut params = CompactVec::new();
         let variadic = loop {
             if self.kind(0) == T::Ellipsis {
                 if params.is_empty() && self.pp.lang == Lang::C
@@ -1026,10 +1005,7 @@ impl Parser<'_> {
         if spec.record.is_some() {
             out.try_push(spec.record)?;
         }
-        let mut ops = LinearGuard::new(
-            CompactVec::new(),
-            |v: CompactVec<Derived>| v.drop_with(alloc),
-        );
+        let mut ops = CompactVec::new();
         let mut first = true;
         loop {
             ops.clear();
@@ -1106,10 +1082,7 @@ impl Parser<'_> {
         if !self.eat(T::LBrace) {
             return self.expression(ASSIGNMENT, depth);
         }
-        let mut values = LinearGuard::new(
-            CompactVec::new(),
-            |v: CompactVec<NodeId>| v.drop_with(alloc),
-        );
+        let mut values = CompactVec::new();
         while self.kind(0) != T::RBrace {
             let value = self.initializer(depth + 1, alloc)?;
             values.try_push(value)?;
@@ -1127,10 +1100,7 @@ impl Parser<'_> {
         let start = self.span();
         self.require_token(T::LBrace)?;
         let scope = self.bindings.len();
-        let mut statements = LinearGuard::new(
-            CompactVec::new(),
-            |v: CompactVec<NodeId>| v.drop_with(alloc),
-        );
+        let mut statements = CompactVec::new();
         while !self.eat(T::RBrace) {
             if self.starts_declaration() {
                 self.declaration(&mut statements, depth + 1)?;
@@ -1180,10 +1150,7 @@ impl Parser<'_> {
         let scope = self.bindings.len();
         let init_start = self.span();
         let init = if self.starts_declaration() {
-            let mut declarations = LinearGuard::new(
-                CompactVec::new(),
-                |v: CompactVec<NodeId>| v.drop_with(alloc),
-            );
+            let mut declarations = CompactVec::new();
             self.declaration(&mut declarations, depth)?;
             match declarations.as_slice() {
                 [only] => *only,
@@ -1427,10 +1394,7 @@ impl Parser<'_> {
             expr = match self.kind(0) {
                 T::LParen => {
                     self.pos += 1;
-                    let mut args = LinearGuard::new(
-                        CompactVec::new(),
-                        |v: CompactVec<NodeId>| v.drop_with(alloc),
-                    );
+                    let mut args = CompactVec::new();
                     if !self.eat(T::RParen) {
                         loop {
                             let arg = self.expression(ASSIGNMENT, depth + 1)?;

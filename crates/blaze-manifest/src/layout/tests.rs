@@ -14,7 +14,7 @@ use super::{DepKind, Entry, Layout, LayoutError, Need, Pass, Source, Units};
 /// The entries of `dir`: every first component under it.
 pub(super) fn answer_listing<'f>(layout: &mut Layout<'_>, files: &[(&'f str, &str)], dir: &str) {
     let alloc = layout.alloc;
-    let mut out = LinearGuard::new(CapVec::new(), |rows: CapVec<Entry<'f>>| rows.drop_with(alloc));
+    let mut out = CapVec::new();
     for &(path, _) in files {
         let rest = match dir.is_empty() {
             true => path,
@@ -27,7 +27,7 @@ pub(super) fn answer_listing<'f>(layout: &mut Layout<'_>, files: &[(&'f str, &st
             Some((name, _)) => (name, true),
             None => (rest, false),
         };
-        if !out.iter().any(|entry| entry.name == name) {
+        if !out.iter().any(|entry: &Entry<'_>| entry.name == name) {
             out.push(Entry { name, is_dir });
         }
     }

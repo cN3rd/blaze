@@ -59,12 +59,12 @@ pub const ENDER_NAME: &str = "the thread-local ender";
 
 /// The run's numbering of its thread-locals: `order[i]` is the thread-local of index `i`.
 pub(crate) struct TlsVars {
-    order: Covariant<'static, CapVec<ItemKey>>,
+    order: CapVec<ItemKey>,
 }
 
 impl TlsVars {
     pub(crate) fn new() -> TlsVars {
-        TlsVars { order: Covariant::new(CapVec::new(), Alloc::global()) }
+        TlsVars { order: CapVec::new() }
     }
 
     /// How many thread-locals are numbered: the descriptor's `count` once
@@ -107,19 +107,19 @@ impl TlsVars {
         values: &[(ItemKey, DataRecord<Global>)],
     ) -> Result<(DataRecord<Global>, OwnedVec<'static, (ItemKey, DataRecord<Global>)>), RunError> {
         let alloc = Alloc::global();
-        let mut found = guard(CapVec::new(), alloc);
+        let mut found = CapVec::new();
         for (key, record) in values.iter().chain(program.static_records()) {
             if program.static_item(*key).is_some_and(|s| s.thread_local) {
-                found.0.push((*key, record));
+                found.push((*key, record));
             }
         }
-        found.0.sort_unstable_by_key(|f| f.0);
-        for (left, right) in found.0.iter().zip(found.0.iter().skip(1)) {
+        found.sort_unstable_by_key(|f| f.0);
+        for (left, right) in found.iter().zip(found.iter().skip(1)) {
             if left.0 == right.0 {
                 return Err(data_error(DataError::Twice { static_: left.0 }));
             }
         }
-        self.parts_of(found.0.as_slice())
+        self.parts_of(found.as_slice())
     }
 
     /// [`image_parts`](TlsVars::image_parts) over the thread-locals' records, sorted by key and
@@ -139,7 +139,7 @@ impl TlsVars {
         // Written once here, before any body that names an index runs: the rows are immutable.
         let mut rows = DataAlloc { bytes: Default::default(), align: 3, mutable: false, relocs: Default::default() };
         rows.bytes.reserve(self.order.len() * row_bytes);
-        let mut templates = OwnedVec::with_capacity_in(self.order.len(), Alloc::global());
+        let mut templates = Vec::with_capacity(self.order.len());
         let init = usize::try_from(index::ROW_INIT).map_err(|_| data_error(DataError::TooLarge))?;
         for (n, &key) in self.order.iter().enumerate() {
             let Ok(at) = found.binary_search_by_key(&key, |f| f.0) else {
@@ -157,7 +157,7 @@ impl TlsVars {
             let offset = n * row_bytes + init;
             let offset = u32::try_from(offset).map_err(|_| data_error(DataError::TooLarge))?;
             rows.relocs.push(DataReloc { offset, target: DataTarget::Static(template_key(key)) });
-            templates.push_in((template_key(key), template));
+            templates.push((template_key(key), template));
         }
         let mut desc = DataRecord { allocs: Default::default() };
         desc.allocs.push(head);
@@ -317,7 +317,7 @@ pub fn make_ender_entry<'a>(isa: blaze_emit::Isa, alloc: Alloc<'a>) -> Result<En
     let func = index::ender(alloc).map_err(CodeRecordError::Ender)?;
     let funcs = index::ENDER_IMPORTS.map(Callee::C);
     let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
-    let mut declared = Covariant::new(CapVec::new(), alloc);
+    let mut declared = CapVec::new();
     make_entry(func.verified(), &names, crate::front2::builtins_shim::Routines::NONE, &mut declared, isa, alloc)
 }
 

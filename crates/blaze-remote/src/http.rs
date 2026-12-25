@@ -250,7 +250,7 @@ pub fn request<'s>(access: &Access<'_>, op: &Op<'_>, unix_s: u64, scratch: Alloc
         if k != "host" && k != "range" {
             let key = String::try_from_str_in(k, alloc).map_err(allocation)?;
             let value = String::try_from_str_in(v, alloc).map_err(allocation)?;
-            headers.try_push((key, value)).map_err(|err| allocation(err.why))?;
+            headers.push((key, value));
         }
     }
     let url = String::try_from_str_in(signed.url(), alloc).map_err(allocation)?;
@@ -500,13 +500,9 @@ impl<'a> Bucket<'a> for HttpBucket<'a, '_> {
                     };
                     self.next_key = next;
                     let range = if let Op::Get { range, .. } = op { range } else { None };
-                    match self.asked.try_insert(key, (ticket, object, want, deadline_ms, range)) {
-                        Ok(_) => {
-                            let allowed = Duration::from_millis(deadline_ms.saturating_sub(now));
-                            self.http.fetch(req, allowed, key, &self.to_us);
-                        }
-                        Err(why) => self.ready.refuse(why.why),
-                    }
+                    self.asked.insert(key, (ticket, object, want, deadline_ms, range));
+                    let allowed = Duration::from_millis(deadline_ms.saturating_sub(now));
+                    self.http.fetch(req, allowed, key, &self.to_us);
                 }
             }
         }
@@ -649,7 +645,7 @@ pub fn save_tickets<'d>(dir: &'d std::path::Path, tickets: &[blaze_http::h3::Tic
     crate::settings::reject_symlinks(as_path(&path)).map_err(|why| TicketsError::Write { at, aside: false, why })?;
     use core::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let mut bytes = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(scratch));
+    let mut bytes = cap::Vec::new();
     http3::encode_tickets(tickets, &mut bytes)
         .map_err(|why| TicketsError::Refused(http3::TicketsRefused::Allocation(why)))?;
     // Exclusive creation keeps concurrent writers on distinct inodes and never follows

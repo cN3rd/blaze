@@ -388,8 +388,8 @@ pub(super) fn place_data_rows<'a>(
         return Ok(off);
     }
     BrandedAlloc::scope(alloc, |cx| {
-        let mut queue = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
-        let mut pending = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
+        let mut queue = BrandedVec::new();
+        let mut pending = BrandedVec::new();
         queue.push(cx, root);
         let mut cursor = 0usize;
         while let Some(&row) = queue.get(cursor) {

@@ -267,15 +267,15 @@ impl<A: Allocator + Copy + 'static + core::alloc::AllocatorClone> VirtualList<A>
         self.action_base = action_base;
         self.pool.clear();
         self.rows.bound_item.clear();
-        let mut name_buf = guard(String::new(), alloc);
+        let mut name_buf = String::new();
         for i in 0..pool_size {
-            name_buf.0.clear();
-            write_text(&mut name_buf.0, format_args!("{prefix}_{i}"), alloc)?;
+            name_buf.clear();
+            write_text(&mut name_buf, format_args!("{prefix}_{i}"), alloc)?;
             let index = u32::try_from(i)?;
             let act = action_base.checked_add(index).ok_or(UiError::CapacityExceeded)?;
             let row = ui.spawn_tree_row(
                 parent,
-                name_buf.0.as_str(),
+                name_buf.as_str(),
                 "",
                 "",
                 TreeRowState { depth: 0, has_children: false, expanded: false, target: None },

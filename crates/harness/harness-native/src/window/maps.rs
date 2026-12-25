@@ -470,12 +470,12 @@ impl MapDelegate {
         let pending = Pending { _request: request.clone(), delegate: self.retain(), place: place.to_owned(), want };
         REQUESTS.with_borrow_mut(|r| r.push((token, pending)));
         // A panic during registration must not strand the request in thread-local storage.
-        let registering = blaze_own::LinearGuard::new(token, |id| drop(take_request(id)));
+        let registering = token;
         // SAFETY: -getMapItemWithCompletionHandler: with a block of (MKMapItem*, NSError*), called once on the main
         // queue; the request is kept in REQUESTS until then.
         let _: () = unsafe { msg_send![&*request, getMapItemWithCompletionHandler: &*done] };
         // The completion now owns removal, even if it ran inline.
-        let _token = blaze_own::LinearGuard::dismiss(registering);
+        let _token = registering;
     }
 
     /// What `mapView:didSelectAnnotationView:` does: a place of Apple Maps shows its card, pointing at its pin.

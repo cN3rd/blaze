@@ -205,19 +205,11 @@ pub struct CameraFidelityReport<'a> {
 
 /// All four tables share the report's output allocator.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct CameraFidelityRows {
     pub lod_reports: cap::Vec<CameraLodReport>,
     pub silhouette_issues: cap::Vec<SilhouetteShift>,
     pub seam_checks: cap::Vec<SeamVisibility>,
     pub decal_checks: cap::Vec<DecalLegibility>,
-}
-
-impl DropWith<Alloc<'_>> for CameraFidelityRows {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        ((self.lod_reports, self.silhouette_issues), (self.seam_checks, self.decal_checks)).drop_with(alloc);
-    }
 }
 
 impl CameraFidelityReport<'_> {
@@ -1071,12 +1063,12 @@ impl<'a> GlbPreviewOpts<'a, '_> {
         for panel in panels {
             let pushed = with alloc = self.scratch { refs.try_push(panel) };
             if let Err(failure) = pushed {
-                refs.drop_with(self.scratch);
+                drop(refs);
                 return Err(crate::push_failure(what)(failure));
             }
         }
         let sheet = compose_grid(refs.as_slice(), columns, CONTACT_SHEET_GAP_PX, CONTACT_SHEET_BG, self.alloc);
-        refs.drop_with(self.scratch);
+        drop(refs);
         sheet.map_err(ModelError::Picture)
     }
 
@@ -1128,20 +1120,10 @@ pub struct GlbRevisionComparison<'a> {
 }
 
 /// Borrowed mesh parts, scalar materials, and decoded texture maps bound to a [`GlbWithMaterials`].
-#[blaze::linear]
 struct GlbSceneBindings<'m> {
     parts: cap::Vec<MeshScenePart<'m>>,
     materials: cap::Vec<Material<'m>>,
     material_maps: cap::Vec<MaterialMaps<'m>>,
-}
-
-impl DropWith<Alloc<'_>> for GlbSceneBindings<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.parts.drop_with(alloc);
-        self.materials.drop_with(alloc);
-        self.material_maps.drop_with(alloc);
-    }
 }
 
 fn with_scene_bindings<T>(
@@ -1154,8 +1136,8 @@ fn with_scene_bindings<T>(
         materials: cap::Vec::new(),
         material_maps: cap::Vec::new(),
     };
-    let mut bindings = LinearGuard::new(bindings, |scene| scene.drop_with(scratch));
-    let mut worlds = LinearGuard::new(cap::Vec::new(), |worlds| worlds.drop_with(scratch));
+    let mut bindings = bindings;
+    let mut worlds = cap::Vec::new();
     with alloc = scratch { build_scene_bindings(source, &mut bindings, &mut worlds) }?;
     drop(worlds);
     render(&bindings)
@@ -1261,7 +1243,7 @@ pub fn render_glb_views<'a>(
 
     let loaded = read_glb_with_materials(glb_bytes, preview_read_opts(&o))
         .map_err(|cause| ModelError::GlbRead { function: "render_glb_views", cause })?;
-    let loaded = LinearGuard::new(loaded, |scene| scene.drop_with(o.scratch));
+    let loaded = loaded;
     with_scene_bindings(&loaded, o.scratch, |bindings| render_bound_views(bindings, views, o))
 }
 
@@ -1322,10 +1304,10 @@ pub fn compare_glb_revisions<'a>(
 
     let prev_loaded = read_glb_with_materials(previous_glb, preview_read_opts(&o))
         .map_err(|cause| ModelError::GlbRead { function: "compare_glb_revisions", cause })?;
-    let prev_loaded = LinearGuard::new(prev_loaded, |scene| scene.drop_with(o.scratch));
+    let prev_loaded = prev_loaded;
     let curr_loaded = read_glb_with_materials(current_glb, preview_read_opts(&o))
         .map_err(|cause| ModelError::GlbRead { function: "compare_glb_revisions", cause })?;
-    let curr_loaded = LinearGuard::new(curr_loaded, |scene| scene.drop_with(o.scratch));
+    let curr_loaded = curr_loaded;
     with_scene_bindings(&prev_loaded, o.scratch, |prev_scene| {
         with_scene_bindings(&curr_loaded, o.scratch, |curr_scene| {
             compare_bound_views(prev_scene, curr_scene, views, o)

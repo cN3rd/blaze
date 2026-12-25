@@ -21,13 +21,13 @@ use blaze_surface::{
 };
 use blaze_zir::file_items::{Assembled, Bodies, Outline, OutlineScratch, split_top_level};
 
-fn parse(text: &str) -> Outline<'static> {
+fn parse(text: &str) -> Outline {
     parse_as::<blaze_zir::file_items::ByTokens>(text, Edition::E2024)
 }
 
 /// The outline of `text` in `edition`, each entry fed to its digests as `F` says
 /// (`outline_fed_by`; [`parse`] is `ByTokens` in 2024, what `outline` makes).
-fn parse_as<F: blaze_zir::file_items::Feed>(text: &str, edition: Edition) -> Outline<'static> {
+fn parse_as<F: blaze_zir::file_items::Feed>(text: &str, edition: Edition) -> Outline {
     let alloc = blaze_own::testing::heap().alloc();
     OutlineScratch::new_in(alloc).outline_fed_by::<F>(text, edition, alloc)
 }
@@ -38,7 +38,7 @@ mod token_keys;
 
 /// The first entry in source order whose name is `name`.
 fn named<'o>(
-    outline: &'o Outline<'_>,
+    outline: &'o Outline,
     text: &str,
     name: &str,
 ) -> Result<(ItemIndex, &'o Item), String> {
@@ -84,7 +84,7 @@ fn kind_name(kind: ItemDetail) -> &'static str {
     }
 }
 
-fn kinds(outline: &Outline<'_>, parent: Option<ItemIndex>) -> Vec<&'static str> {
+fn kinds(outline: &Outline, parent: Option<ItemIndex>) -> Vec<&'static str> {
     outline.children(parent).map(|(_, item)| kind_name(item.detail)).collect()
 }
 
@@ -391,7 +391,7 @@ fn a_second_equal_impl_gets_disambiguator_one() {
         "a head with other whitespace is the same head: the second of its group"
     );
     let (first, second) = (parse(one), parse(&two));
-    let impls = |outline: &Outline<'_>| -> Vec<(u32, ContentId)> {
+    let impls = |outline: &Outline| -> Vec<(u32, ContentId)> {
         outline
             .children(None)
             .filter(|(_, item)| item.detail == ItemDetail::Impl)
@@ -684,7 +684,7 @@ fn skipping_equals_parsing(what: &str, text: &str) -> Result<(), String> {
         ));
     }
     let attrs =
-        |o: &Outline<'_>| o.items().iter().map(|item| o.attrs(item).to_vec()).collect::<Vec<_>>();
+        |o: &Outline| o.items().iter().map(|item| o.attrs(item).to_vec()).collect::<Vec<_>>();
     if attrs(&skipped) != attrs(&parsed) || skipped.file_attrs() != parsed.file_attrs() {
         return Err(format!("{what}: skipping bodies gives other attributes than parsing them"));
     }
@@ -699,7 +699,7 @@ fn skipping_equals_parsing(what: &str, text: &str) -> Result<(), String> {
     }
     // An error by where it is, whose and what it says: its message's place in the messages
     // moves when an earlier error is not the skipping outline's.
-    let said = |o: &Outline<'_>| {
+    let said = |o: &Outline| {
         o.errors()
             .iter()
             .map(|error| (error.range, error.origin, o.message(error).to_owned()))
@@ -982,7 +982,7 @@ fn parts_equal_whole(what: &str, text: &str) -> Result<usize, String> {
     // The incremental path: each part outlined alone, put together by `Assembled`.
     let alloc = blaze_own::testing::heap().alloc();
     let mut scratch = OutlineScratch::new_in(alloc);
-    let alone: Vec<Outline<'static>> = parts
+    let alone: Vec<Outline> = parts
         .iter()
         .map(|part| {
             scratch.outline_with_syntax(
@@ -1135,7 +1135,7 @@ enum Plant {
 }
 
 /// What must not move when text is inserted above an item: its hashes and disambiguator.
-fn identities(outline: &Outline<'_>, plant: Plant) -> Vec<(ContentId, ContentId, u32)> {
+fn identities(outline: &Outline, plant: Plant) -> Vec<(ContentId, ContentId, u32)> {
     outline
         .items()
         .iter()
@@ -1312,7 +1312,7 @@ fn token_record_of<'a>(
         .map_err(|err| format!("lexing fixture: {err:?}"))?;
     let made = blaze_expand::TokenOrigin::Made(blaze_expand::Transparency::Transparent);
     {
-        let origins = guarded(Vec::from_iter(core::iter::repeat_n(made, stream.len())), alloc);
+        let origins = Vec::from_iter(core::iter::repeat_n(made, stream.len()));
         let record = blaze_expand::token_record(arena, &stream, &origins, &blaze_expand::OriginMaps::NONE)
             .map_err(|err| format!("writing token record: {err:?}"))?;
         blaze_tokens::Tokens::open(record).map_err(|err| format!("opening token record: {err:?}"))

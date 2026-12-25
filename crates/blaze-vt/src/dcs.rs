@@ -156,7 +156,7 @@ pub struct DcsHandler<'a> {
 
 impl Drop for DcsHandler<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.buf, Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.buf, Vec::new()));
     }
 }
 

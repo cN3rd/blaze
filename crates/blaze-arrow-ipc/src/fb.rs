@@ -31,7 +31,7 @@ pub(crate) struct Builder<A: Allocator> {
 
 impl<A: Allocator> Drop for Builder<A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.rev, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.rev, cap::Vec::new()));
     }
 }
 

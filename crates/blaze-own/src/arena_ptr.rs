@@ -5,8 +5,8 @@
 //!   instruction). Reclaims the entire slab in one `deallocate` on drop.
 //! - [`Ref32<'id, T>`]: **4-byte** typed compressed pointer (`Option<Ref32<'_, T>>` is also
 //!   **4 bytes** via the `NonZeroU32` niche), invariant in `'id` and `T`.
-//! - [`ArenaVec<'id, T, I = u16>`]: **8-byte** compressed vector for default `I = u16` (fits in
-//!   one 64-bit register; **12 bytes** for `I = u32`).
+//! - [`ArenaVec<'id, T, I = u16>`]: compressed vector with a pointer to its current
+//!   elements so `Drop` can run their destructors without an arena argument.
 
 use core::{
     alloc::{Allocator, Layout},
@@ -81,7 +81,7 @@ impl<A: Allocator> ArenaBase<'_, A> {
     /// });
     /// ```
     #[inline]
-    pub fn try_scope<#[blaze::linear] R>(
+    pub fn try_scope<R>(
         capacity_bytes: usize,
         alloc: A,
         f: impl for<'id> FnOnce(ArenaBase<'id, A>) -> R,
@@ -97,7 +97,7 @@ impl<A: Allocator> ArenaBase<'_, A> {
     /// Like [`ArenaBase::try_scope`], panicking on capacity overflow or allocation failure.
     #[inline]
     #[track_caller]
-    pub fn scope<#[blaze::linear] R>(
+    pub fn scope<R>(
         capacity_bytes: usize,
         alloc: A,
         f: impl for<'id> FnOnce(ArenaBase<'id, A>) -> R,
@@ -356,13 +356,11 @@ impl<'id, T> Ref32<'id, T> {
 
 /// Compressed-offset bump vector backed by an [`ArenaBase<'id, A>`].
 ///
-/// - Default `I = u16`: **8 bytes** (`off: u32, len: u16, cap: u16`) — fits in one 64-bit
-///   register.
-/// - `I = u32`: **12 bytes** (`off: u32, len: u32, cap: u32`).
-/// - `I = usize`: **24 bytes**.
+/// - Default `I = u16`: **16 bytes** (offset, lengths, and a pointer for `Drop`).
+/// - `I = u32`: **24 bytes**.
 ///
-/// Does not store a pointer or allocator. For `Drop` element types, call [`ArenaVec::clear`] or
-/// [`DropWith::drop_with`] with `&arena` to run element destructors before the arena drops.
+/// The arena still owns the slab; this vector owns its elements and drops them automatically.
+/// As with any arena-backed owner, the arena must outlive the vector.
 ///
 /// Written [`ArenaVec`] at the default `u16` width (an alias, so `ArenaVec::new()` infers the
 /// width: a defaulted parameter would not in a value path); `ArenaVecIdx<'id, T, u32>` names
@@ -372,6 +370,8 @@ pub struct ArenaVecIdx<'id, T, I: LenIdx> {
     off: u32,
     len: I,
     cap: I,
+    /// Current element allocation, retained so ordinary `Drop` needs no arena handle.
+    ptr: NonNull<T>,
     _brand: PhantomData<Brand<'id>>,
     _owns: PhantomData<T>,
 }
@@ -393,6 +393,7 @@ impl<'id, T, I: LenIdx> ArenaVecIdx<'id, T, I> {
             off: 0,
             len: I::ZERO,
             cap: if is_zst::<T>() { I::MAX } else { I::ZERO },
+            ptr: NonNull::dangling(),
             _brand: PhantomData,
             _owns: PhantomData,
         }
@@ -565,6 +566,8 @@ impl<'id, T, I: LenIdx> ArenaVecIdx<'id, T, I> {
         }
         self.off = new_slot.get();
         self.cap = target_idx;
+        // SAFETY: the new slot was allocated with `target_cap` elements above.
+        self.ptr = unsafe { arena.ptr_from_slot::<T>(new_slot, target_cap) };
         Ok(())
     }
 
@@ -713,13 +716,15 @@ impl<'id, T, I: LenIdx> Default for ArenaVecIdx<'id, T, I> {
     }
 }
 
-impl<'a, 'id, T, I: LenIdx, A: Allocator> DropWith<&'a ArenaBase<'id, A>>
-    for ArenaVecIdx<'id, T, I>
-{
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(mut self, cx: &'a ArenaBase<'id, A>) {
-        self.clear(cx);
+impl<T, I: LenIdx> Drop for ArenaVecIdx<'_, T, I> {
+    fn drop(&mut self) {
+        let len = self.len();
+        self.len = I::ZERO;
+        if core::mem::needs_drop::<T>() && len != 0 {
+            // SAFETY: `ptr` points to this vector's current initialized prefix (or is a
+            // correctly aligned dangling pointer for ZSTs). The arena outlives the vector.
+            unsafe { ptr::drop_in_place(ptr::slice_from_raw_parts_mut(self.ptr.as_ptr(), len)) };
+        }
     }
 }
 
@@ -730,11 +735,11 @@ const _: () = {
     assert!(size_of::<Option<Ref32<'_, u64>>>() == 4);
     assert!(size_of::<Ref32<'_, [u64; 16]>>() == 4);
     assert!(size_of::<Option<Ref32<'_, [u64; 16]>>>() == 4);
-    // ArenaVec: 8 bytes default (I = u16, 1 register!), 12 bytes for I = u32.
-    assert!(size_of::<ArenaVec<'_, u64>>() == 8);
-    assert!(size_of::<ArenaVecIdx<'_, u64, u16>>() == 8);
-    assert!(size_of::<ArenaVecIdx<'_, u64, u32>>() == 12);
-    assert!(align_of::<ArenaVec<'_, u64>>() == 4);
+    // The owner retains a pointer so destructors run without an arena handle.
+    assert!(size_of::<ArenaVec<'_, u64>>() == 16);
+    assert!(size_of::<ArenaVecIdx<'_, u64, u16>>() == 16);
+    assert!(size_of::<ArenaVecIdx<'_, u64, u32>>() == 24);
+    assert!(align_of::<ArenaVec<'_, u64>>() == align_of::<usize>());
 };
 
 #[cfg(test)]
@@ -759,8 +764,8 @@ mod tests {
     fn compressed_pointer_sizes_and_niches() {
         assert_eq!(size_of::<Ref32<'_, u64>>(), 4);
         assert_eq!(size_of::<Option<Ref32<'_, u64>>>(), 4);
-        assert_eq!(size_of::<ArenaVec<'_, u64>>(), 8);
-        assert_eq!(size_of::<ArenaVecIdx<'_, u64, u32>>(), 12);
+        assert_eq!(size_of::<ArenaVec<'_, u64>>(), 16);
+        assert_eq!(size_of::<ArenaVecIdx<'_, u64, u32>>(), 24);
     }
 
     #[test]
@@ -817,7 +822,7 @@ mod tests {
         let drops = Cell::new(0usize);
 
         ArenaBase::scope(8192, &counting, |arena| {
-            // Two independent 8-byte ArenaVecs mutated simultaneously via disjoint `&mut v1`, `&mut v2`.
+            // Two independent arena vectors mutated through disjoint `&mut v1`, `&mut v2`.
             let mut v1 = ArenaVec::<u64>::new();
             let mut v2 = ArenaVecIdx::<u32, u32>::with_capacity_in(&arena, 8);
 
@@ -851,8 +856,22 @@ mod tests {
             assert_eq!(drops.get(), 0);
             tracked.truncate(&arena, 8);
             assert_eq!(drops.get(), 4);
-            tracked.drop_with(&arena);
+            drop(tracked);
             assert_eq!(drops.get(), 12);
+
+            let mut implicit = ArenaVec::<_>::new();
+            for val in 0..4 {
+                implicit.push(&arena, DropTrack { val, drops: &drops });
+            }
+            implicit.clear(&arena);
+            assert_eq!(drops.get(), 16);
+            implicit.push(&arena, DropTrack { val: 4, drops: &drops });
+            drop(implicit);
+            assert_eq!(drops.get(), 17);
+
+            let mut implicit = ArenaVecIdx::<_, u32>::new();
+            implicit.push(&arena, DropTrack { val: 5, drops: &drops });
+            // Scope exit must run ordinary Drop before the arena releases its slab.
 
             // ZST ArenaVec allocates zero slab bytes.
             let used_before = arena.used_bytes();
@@ -872,6 +891,7 @@ mod tests {
             assert!(matches!(err, AllocFailure::CapacityOverflow { .. }));
         });
         counting.assert_empty();
+        assert_eq!(drops.get(), 18);
 
         // Tight arena exhaustion refuses cleanly and keeps existing elements intact.
         ArenaBase::scope(32, &counting, |tight| {

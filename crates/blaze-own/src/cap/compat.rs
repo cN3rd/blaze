@@ -53,22 +53,6 @@ fn refused_at<T>(failure: TryReserveError, len: usize, additional: usize) -> All
     }
 }
 
-impl<T, C> DropWith<C> for Vec<T> {
-    #[inline]
-    fn drop_with(self, _: C) {}
-}
-
-impl<C> DropWith<C> for String {
-    #[inline]
-    fn drop_with(self, _: C) {}
-}
-
-// SAFETY: `drop_with` is a no-op; the value's ordinary drop glue is std's, which is `#[may_dangle]`
-// over `T` and never touches a payload but to drop it.
-unsafe impl<T, C> MayDangleDropWith<C> for Vec<T> {}
-// SAFETY: as for `Vec<T>`; a string holds no borrowed payload.
-unsafe impl<C> MayDangleDropWith<C> for String {}
-
 /// Tears down what is left of `items` with `teardown` if a teardown unwinds, as the arena
 /// vector's guard did: every element reaches `teardown` once.
 struct Resume<'v, T, A: Allocator, F: FnMut(T)> {
@@ -109,7 +93,6 @@ impl<T, A: Allocator> Drop for RotateBack<'_, T, A> {
 
 /// The arena vector's methods std's `Vec` lacks (see the module).
 pub trait VecCompat<T> {
-    fn try_push(&mut self, value: T) -> Result<(), Refused<T>>;
     /// `try_reserve`, refusing with an [`AllocFailure`] that names the type, the length and the
     /// room asked for, as the arena vector's `try_reserve` did (std's error carries neither).
     fn try_grow(&mut self, additional: usize) -> Result<(), AllocFailure>;
@@ -121,20 +104,15 @@ pub trait VecCompat<T> {
     fn try_resize(&mut self, len: usize, value: T) -> Result<(), AllocFailure>
     where
         T: Clone;
-    fn insert_shift(&mut self, index: usize, value: T);
     fn insert_slice_shift(&mut self, index: usize, values: &[T])
     where
         T: Clone;
     fn try_insert_slice_shift(&mut self, index: usize, values: &[T]) -> Result<(), AllocFailure>
     where
         T: Clone;
-    fn remove_shift(&mut self, index: usize) -> T;
-    fn remove_swap(&mut self, index: usize) -> T;
     fn scan_for(&self, needle: &T) -> Option<usize>
     where
         T: PartialEq;
-    fn sort_stable_by<B: Allocator>(&mut self, cmp: impl FnMut(&T, &T) -> Ordering, scratch: B);
-    fn try_sort_stable_by<B: Allocator>(&mut self, cmp: impl FnMut(&T, &T) -> Ordering, scratch: B) -> Result<(), AllocFailure>;
     fn dedup_range_by<R: RangeBounds<usize>>(&mut self, range: R, same: impl FnMut(&mut T, &mut T) -> bool);
     fn dedup_range<R: RangeBounds<usize>>(&mut self, range: R)
     where
@@ -143,11 +121,9 @@ pub trait VecCompat<T> {
     /// `AllocatorNightly` bound on the allocator.
     fn remove_range<R: RangeBounds<usize>>(&mut self, range: R);
     fn drop_with_each<C: Copy>(self, elem_cx: C)
-    where
-        T: DropWith<C>;
+    ;
     fn drop_with_alloc_elems<C: Copy>(self, alloc: C)
-    where
-        T: DropWith<C>;
+    ;
     fn dedup_with(&mut self, teardown: impl FnMut(T))
     where
         T: PartialEq;
@@ -160,16 +136,6 @@ impl<T, A: Allocator> VecCompat<T> for Vec<T, A> {
 
     fn try_grow_exact(&mut self, additional: usize) -> Result<(), AllocFailure> {
         self.try_reserve_exact(additional).map_err(|failure| refused_at::<T>(failure, self.len(), additional))
-    }
-
-    fn try_push(&mut self, value: T) -> Result<(), Refused<T>> {
-        match self.try_reserve(1) {
-            Ok(()) => {
-                self.push(value);
-                Ok(())
-            }
-            Err(failure) => Err(Refused { value, why: refused::<T>(failure, 1) }),
-        }
     }
 
     fn try_extend_from_slice(&mut self, items: &[T]) -> Result<(), AllocFailure>
@@ -189,14 +155,6 @@ impl<T, A: Allocator> VecCompat<T> for Vec<T, A> {
         self.try_reserve(more).map_err(|failure| refused::<T>(failure, more))?;
         self.resize(len, value);
         Ok(())
-    }
-
-    #[track_caller]
-    fn insert_shift(&mut self, index: usize, value: T) {
-        if index > self.len() {
-            out_of_bounds("Vec::insert_shift", index, self.len());
-        }
-        self.insert(index, value);
     }
 
     #[track_caller]
@@ -226,99 +184,11 @@ impl<T, A: Allocator> VecCompat<T> for Vec<T, A> {
         Ok(())
     }
 
-    #[track_caller]
-    fn remove_shift(&mut self, index: usize) -> T {
-        if index >= self.len() {
-            out_of_bounds("Vec::remove_shift", index, self.len());
-        }
-        self.remove(index)
-    }
-
-    #[track_caller]
-    fn remove_swap(&mut self, index: usize) -> T {
-        if index >= self.len() {
-            out_of_bounds("Vec::remove_swap", index, self.len());
-        }
-        self.swap_remove(index)
-    }
-
     fn scan_for(&self, needle: &T) -> Option<usize>
     where
         T: PartialEq,
     {
         <T as Find>::find(self.as_slice(), needle)
-    }
-
-    fn sort_stable_by<B: Allocator>(&mut self, cmp: impl FnMut(&T, &T) -> Ordering, scratch: B) {
-        if let Err(failure) = self.try_sort_stable_by(cmp, scratch) {
-            fail(failure)
-        }
-    }
-
-    fn try_sort_stable_by<B: Allocator>(&mut self, mut cmp: impl FnMut(&T, &T) -> Ordering, scratch: B) -> Result<(), AllocFailure> {
-        let values = self.as_mut_slice();
-        let n = values.len();
-        if n <= 20 {
-            // Insertion by adjacent swaps: the slice is a permutation of itself after every step.
-            for end in 1..n {
-                for at in (1..=end).rev() {
-                    let (before, after) = values.split_at_mut(at);
-                    let (Some(prev), Some(curr)) = (before.last_mut(), after.first_mut()) else { break };
-                    if cmp(curr, prev) != Ordering::Less {
-                        break;
-                    }
-                    core::mem::swap(prev, curr);
-                }
-            }
-            return Ok(());
-        }
-        let Some(cells) = n.checked_mul(2) else {
-            return Err(AllocFailure::CapacityOverflow { what: type_name::<usize>(), len: n, additional: n });
-        };
-        let mut positions: Vec<usize, B> = Vec::try_with_capacity_in(cells, scratch)?;
-        positions.extend((0..n).chain(0..n));
-        let (order, spare) = positions.as_mut_slice().split_at_mut(n);
-        // Bottom-up merge sort of the positions by their values; `cmp` sees only `values`, which
-        // nothing moves until the order is known.
-        let (mut from, mut into) = (order, spare);
-        let mut width = 1;
-        while width < n {
-            for (runs, output) in from.chunks(2 * width).zip(into.chunks_mut(2 * width)) {
-                let (mut left, mut right) = runs.split_at(width.min(runs.len()));
-                let mut out = output.iter_mut();
-                while let (Some((&l, ls)), Some((&r, rs))) = (left.split_first(), right.split_first()) {
-                    let (Some(a), Some(b)) = (values.get(l), values.get(r)) else { break };
-                    let Some(slot) = out.next() else { break };
-                    // Stable: the right run's value goes first only when strictly less.
-                    if cmp(b, a) == Ordering::Less {
-                        *slot = r;
-                        right = rs;
-                    } else {
-                        *slot = l;
-                        left = ls;
-                    }
-                }
-                for (slot, &source) in out.zip(left.iter().chain(right.iter())) {
-                    *slot = source;
-                }
-            }
-            core::mem::swap(&mut from, &mut into);
-            width *= 2;
-        }
-        // `from[k]` is the position of the value that goes to `k`: follow each cycle once.
-        const DONE: usize = usize::MAX;
-        for first in 0..n {
-            let mut at = first;
-            while let Some(slot) = from.get_mut(at) {
-                let source = core::mem::replace(slot, DONE);
-                if source == DONE || source == first {
-                    break;
-                }
-                values.swap(at, source);
-                at = source;
-            }
-        }
-        Ok(())
     }
 
     #[track_caller]
@@ -361,17 +231,13 @@ impl<T, A: Allocator> VecCompat<T> for Vec<T, A> {
     }
 
     fn drop_with_each<C: Copy>(self, elem_cx: C)
-    where
-        T: DropWith<C>,
     {
-        tear_down(self, |value| value.drop_with(elem_cx));
+        tear_down(self, |value| drop(value));
     }
 
     fn drop_with_alloc_elems<C: Copy>(self, alloc: C)
-    where
-        T: DropWith<C>,
     {
-        tear_down(self, |value| value.drop_with(alloc));
+        tear_down(self, |value| drop(value));
     }
 
     fn dedup_with(&mut self, mut teardown: impl FnMut(T))
@@ -506,13 +372,6 @@ impl<A: Allocator> VecBytesCompat<A> for Vec<u8, A> {
     }
 }
 
-/// The arena string's methods std's `String` lacks (see the module).
-pub trait StringCompat {
-}
-
-impl StringCompat for String {
-}
-
 /// Fallible construction where the arena collections refused rather than aborted: an input-size
 /// boundary keeps refusing a size the heap cannot give (see the module).
 pub trait TryAlloc: Sized {
@@ -559,47 +418,11 @@ pub fn try_to_owned(text: &str) -> Result<String, AllocFailure> {
 
 /// The arena deque's methods std's `VecDeque` lacks (see the module).
 pub trait DequeCompat<T> {
-    fn try_push_back(&mut self, value: T) -> Result<(), Refused<T>>;
-    fn try_push_front(&mut self, value: T) -> Result<(), Refused<T>>;
-    fn insert_shift(&mut self, index: usize, value: T);
-    fn remove_shift(&mut self, index: usize) -> Option<T>;
     /// `try_reserve`, refusing with an [`AllocFailure`] (see [`VecCompat::try_grow`]).
     fn try_grow(&mut self, additional: usize) -> Result<(), AllocFailure>;
 }
 
 impl<T, A: Allocator> DequeCompat<T> for VecDeque<T, A> {
-    fn try_push_back(&mut self, value: T) -> Result<(), Refused<T>> {
-        match self.try_reserve(1) {
-            Ok(()) => {
-                self.push_back(value);
-                Ok(())
-            }
-            Err(failure) => Err(Refused { value, why: refused::<T>(failure, 1) }),
-        }
-    }
-
-    fn try_push_front(&mut self, value: T) -> Result<(), Refused<T>> {
-        match self.try_reserve(1) {
-            Ok(()) => {
-                self.push_front(value);
-                Ok(())
-            }
-            Err(failure) => Err(Refused { value, why: refused::<T>(failure, 1) }),
-        }
-    }
-
-    #[track_caller]
-    fn insert_shift(&mut self, index: usize, value: T) {
-        if index > self.len() {
-            out_of_bounds("VecDeque::insert_shift", index, self.len());
-        }
-        self.insert(index, value);
-    }
-
-    fn remove_shift(&mut self, index: usize) -> Option<T> {
-        self.remove(index)
-    }
-
     fn try_grow(&mut self, additional: usize) -> Result<(), AllocFailure> {
         self.try_reserve(additional).map_err(|failure| refused_at::<T>(failure, self.len(), additional))
     }
@@ -647,19 +470,10 @@ impl<T, A: Allocator> DequeInCompat<T, A> for VecDeque<T, A> {
     }
 }
 
-impl<K, V, C> DropWith<C> for BTreeMap<K, V> {
-    fn drop_with(self, _cx: C) {}
-}
-
-impl<T, C> DropWith<C> for BTreeSet<T> {
-    fn drop_with(self, _cx: C) {}
-}
-
 /// The arena map's methods std's `BTreeMap` lacks (see the module). std's nodes come from the
 /// allocator with no way to refuse (an out-of-memory unwinds through the hook), so the `try_`
 /// forms always succeed; they keep the callers' shape until those callers drop the `try_`.
 pub trait BTreeMapCompat<K, V, A: AllocatorClone>: Sized {
-    fn try_insert(&mut self, key: K, value: V) -> Result<Option<V>, Refused<(K, V)>>;
     /// The value under `key`; on a miss, `make(key)` gives the owned key and its value. So the
     /// owned key is made only on a miss, where `map.entry(key.to_owned())` makes it on every hit.
     ///
@@ -668,19 +482,6 @@ pub trait BTreeMapCompat<K, V, A: AllocatorClone>: Sized {
     /// When `make` gives a key not equal to `key`.
     #[track_caller]
     fn get_or_insert_with<Q: Ord + ?Sized>(&mut self, key: &Q, make: impl FnOnce(&Q) -> (K, V)) -> &mut V
-    where
-        K: Borrow<Q>;
-    fn try_get_or_insert_with<Q: Ord + ?Sized>(
-        &mut self,
-        key: &Q,
-        make: impl FnOnce(&Q) -> (K, V),
-    ) -> Result<&mut V, Refused<(K, V)>>
-    where
-        K: Borrow<Q>,
-    {
-        Ok(self.get_or_insert_with(key, make))
-    }
-    fn try_split_off<Q: Ord + ?Sized>(&mut self, key: &Q) -> Result<Self, AllocFailure>
     where
         K: Borrow<Q>;
     /// A deep copy in another allocator, each key and value copied with [`CloneIn`].
@@ -703,10 +504,6 @@ pub trait BTreeMapCompat<K, V, A: AllocatorClone>: Sized {
 }
 
 impl<K: Ord, V, A: AllocatorClone> BTreeMapCompat<K, V, A> for BTreeMap<K, V, A> {
-    fn try_insert(&mut self, key: K, value: V) -> Result<Option<V>, Refused<(K, V)>> {
-        Ok(self.insert(key, value))
-    }
-
     #[track_caller]
     fn get_or_insert_with<Q: Ord + ?Sized>(&mut self, key: &Q, make: impl FnOnce(&Q) -> (K, V)) -> &mut V
     where
@@ -721,13 +518,6 @@ impl<K: Ord, V, A: AllocatorClone> BTreeMapCompat<K, V, A> for BTreeMap<K, V, A>
             Some(value) => value,
             None => unreachable!("the key was just found or inserted"),
         }
-    }
-
-    fn try_split_off<Q: Ord + ?Sized>(&mut self, key: &Q) -> Result<Self, AllocFailure>
-    where
-        K: Borrow<Q>,
-    {
-        Ok(self.split_off(key))
     }
 
     fn try_clone_in<B: AllocatorClone>(&self, alloc: B) -> Result<BTreeMap<K::In, V::In, B>, AllocFailure>
@@ -745,10 +535,6 @@ impl<K: Ord, V, A: AllocatorClone> BTreeMapCompat<K, V, A> for BTreeMap<K, V, A>
 
 /// The arena set's methods std's `BTreeSet` lacks (see [`BTreeMapCompat`]).
 pub trait BTreeSetCompat<T, A: AllocatorClone>: Sized {
-    fn try_insert(&mut self, value: T) -> Result<bool, Refused<T>>;
-    fn try_split_off<Q: Ord + ?Sized>(&mut self, value: &Q) -> Result<Self, AllocFailure>
-    where
-        T: Borrow<Q>;
     fn try_clone_in<B: AllocatorClone>(&self, alloc: B) -> Result<BTreeSet<T::In, B>, AllocFailure>
     where
         T: CloneIn<B, In: Ord>;
@@ -765,17 +551,6 @@ pub trait BTreeSetCompat<T, A: AllocatorClone>: Sized {
 }
 
 impl<T: Ord, A: AllocatorClone> BTreeSetCompat<T, A> for BTreeSet<T, A> {
-    fn try_insert(&mut self, value: T) -> Result<bool, Refused<T>> {
-        Ok(self.insert(value))
-    }
-
-    fn try_split_off<Q: Ord + ?Sized>(&mut self, value: &Q) -> Result<Self, AllocFailure>
-    where
-        T: Borrow<Q>,
-    {
-        Ok(self.split_off(value))
-    }
-
     fn try_clone_in<B: AllocatorClone>(&self, alloc: B) -> Result<BTreeSet<T::In, B>, AllocFailure>
     where
         T: CloneIn<B, In: Ord>,
@@ -788,16 +563,7 @@ impl<T: Ord, A: AllocatorClone> BTreeSetCompat<T, A> for BTreeSet<T, A> {
     }
 }
 
-/// The arena map's `VacantEntry::try_insert` (see [`BTreeMapCompat`]).
-pub trait VacantEntryCompat<'a, K, V> {
-    fn try_insert(self, value: V) -> Result<&'a mut V, Refused<(K, V)>>;
-}
 
-impl<'a, K: Ord, V, A: AllocatorClone> VacantEntryCompat<'a, K, V> for VacantEntry<'a, K, V, A> {
-    fn try_insert(self, value: V) -> Result<&'a mut V, Refused<(K, V)>> {
-        Ok(self.insert(value))
-    }
-}
 
 /// A shared slice copied in a named allocator: the arena `Arc`'s and `Rc`'s `from_slice_in`.
 pub trait SharedSliceIn<T: Clone, A: Allocator>: Sized {
@@ -890,11 +656,4 @@ fn refused_as_layout<T>(len: usize) -> AllocFailure {
     }
 }
 
-impl<T: ?Sized, C> DropWith<C> for StdArc<T> {
-    fn drop_with(self, _cx: C) {}
-}
-
-impl<T: ?Sized, C> DropWith<C> for StdRc<T> {
-    fn drop_with(self, _cx: C) {}
-}
 

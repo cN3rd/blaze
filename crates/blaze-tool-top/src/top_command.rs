@@ -275,7 +275,7 @@ pub(crate) fn command(
                 if let Some(err) = env_error.take() {
                     return Err(err.into());
                 }
-                let mut rendered = guard(String::new(), alloc);
+                let mut rendered = String::new();
                 view.render(cols, rows, &terminal, &theme, &mut rendered)
                     .map_err(|err| CliError::context("blaze top: cannot render terminal frame", err))?;
                 out.line(cx, rendered.as_str())?;
@@ -424,7 +424,7 @@ fn run_interactive_tui(
 
         let erased = Erased::new(cx.frame());
         let alloc = erased.handle();
-        let mut frame_buf = { guard(String::with_capacity(16 * 1024), alloc) };
+        let mut frame_buf = { String::with_capacity(16 * 1024) };
         let mut scratch = Frame::with_reserve(256 * 1024, bstd::mem::Tag::Other)
             .map_err(|err| CliError::context("blaze top: cannot allocate scratch frame", err))?;
 
@@ -439,7 +439,7 @@ fn run_interactive_tui(
             let (cols, rows) = query_terminal_size(out);
             terminal.caps.width = Some(cols);
             let active_theme = view.theme();
-            frame_buf.0.truncate(0);
+            frame_buf.truncate(0);
             view.render(cols, rows, &terminal, &active_theme, &mut frame_buf)
                 .map_err(|err| CliError::context("blaze top: cannot render terminal frame", err))?;
             out.write_all(cx, frame_buf.as_bytes())?;
@@ -581,10 +581,10 @@ pub(crate) fn render_snapshot_tab<'f>(
     snap: &TopSnapshot,
     sort: TopSort,
     alloc: Alloc<'f>,
-) -> Result<Guarded<'f, String>, CliError> {
+) -> Result<String, CliError> {
     let value = build_snapshot_value(snap, sort, alloc);
-    let mut text = guard(String::new(), alloc);
-    bstd::tab::write_into(&value, &mut text.0, bstd::tab::WriteOptions::PRETTY, alloc)
+    let mut text = String::new();
+    bstd::tab::write_into(&value, &mut text, bstd::tab::WriteOptions::PRETTY, alloc)
         .map_err(|err| CliError::context("blaze top: failed to encode blaze-tab snapshot", err))?;
     Ok(text)
 }
@@ -594,13 +594,13 @@ pub(crate) fn render_snapshot_json<'f>(
     snap: &TopSnapshot,
     sort: TopSort,
     alloc: Alloc<'f>,
-) -> Result<Guarded<'f, String>, CliError> {
+) -> Result<String, CliError> {
     let value = build_snapshot_value(snap, sort, alloc);
     let text = {
         bstd::json::to_string_planted(&value, bstd::json::WriteOptions::COMPACT, blaze_own::planted::NoPlant, alloc)
             .map_err(|err| CliError::context("blaze top: failed to encode JSON snapshot", err))?
     };
-    Ok(guard(text, alloc))
+    Ok(text)
 }
 
 #[cfg(test)]

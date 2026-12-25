@@ -711,13 +711,13 @@ impl Cfg for CrateCfg<'_> {
 
 /// One source text and the modules the names pass assigned to its blocks.
 /// In an expansion the wrapper block is the caller's fragment.
-struct BlockText<'n, M = Buffer<'n, Option<ScopeItemKey>>> {
-    nested: Nested<'n>,
+struct BlockText<M> {
+    nested: Nested,
     modules: M,
     head: Option<ScopeItemKey>,
 }
 
-impl<M: core::ops::Deref<Target = [Option<ScopeItemKey>]>> BlockText<'_, M> {
+impl<M: core::ops::Deref<Target = [Option<ScopeItemKey>]>> BlockText<M> {
     fn call_key(&self, krate: CrateItemKey, start: u32) -> Option<ScopeItemKey> {
         let calls = &self.nested.calls;
         let (owner, ordinal) = if let Some(i) = calls.iter()
@@ -757,8 +757,8 @@ struct BodyScopes<'s, 'n> {
     scope: Scoped<'n, 'n>,
     held: Option<crate::scope::OwnerScope<'n, 'n>>,
     krate: &'n blaze_scope::resolve::CrateNames<'n>,
-    hand: Option<BlockText<'n, &'s [Option<ScopeItemKey>]>>,
-    expanded: core::cell::RefCell<Buffer<'n, BlockText<'n>>>,
+    hand: Option<BlockText<&'s [Option<ScopeItemKey>]>>,
+    expanded: core::cell::RefCell<Buffer<'n, BlockText<Buffer<'n, Option<ScopeItemKey>>>>>,
 }
 
 impl<'n> BodyScopes<'_, 'n> {
@@ -801,7 +801,7 @@ impl<'n> BodyScopes<'_, 'n> {
     /// block keys once, using the names pass's wrapping and ordinal convention.
     fn append(
         &self,
-        expanded: &mut Buffer<'n, BlockText<'n>>,
+        expanded: &mut Buffer<'n, BlockText<Buffer<'n, Option<ScopeItemKey>>>>,
         source: &str,
         at: CallAt,
     ) -> Result<(), &'static str> {
@@ -5624,7 +5624,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
             format_args!("expansion in {:?} at {range:?} (column): {why:?}", owner.name), alloc,
         )))?;
         let stored = self.bump.alloc_slice_copy(&bytes);
-        bytes.drop_with(alloc);
+        drop(bytes);
         let (column, _) = OriginsRef::open(stored).map_err(|why| BootstrapError::Front(fmt_msg(
             format_args!("expansion in {:?} at {range:?} (decode): {why:?}", owner.name), alloc,
         )))?;
@@ -6275,7 +6275,7 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
                             &body_view, self, &mut infer, &hints, extras, infer_arena.alloc(),
                         ).map(|(outcome, report)| {
                             let alloc = infer_arena.alloc();
-                            let guard = blaze_own::LinearGuard::new(report, move |report| report.drop_with(alloc));
+                            let guard = report;
                             (outcome, Some(guard))
                         })
                     };
@@ -6337,14 +6337,14 @@ impl<'s, 'n> BootstrapWorld<'s, 'n> {
                             }
                             callbacks::check(
                                 self, &body_view, &body_tys, &mut c, &specs,
-                                report.as_deref(), phase, infer_arena.alloc(),
+                                report.as_ref(), phase, infer_arena.alloc(),
                             )?;
                             let mut kept = c.copy_in(self.alloc).map_err(|err| BootstrapError::Typeck(fmt_msg(
                                 format_args!("keeping checked types for `{display_name}`: {err:?}"), self.alloc,
                             )))?;
                             // Retain the permutation before resetting inference storage.
                             // AIR reorders operands and CTFE reorders register reads.
-                            let arguments = match report.as_deref() {
+                            let arguments = match report.as_ref() {
                                 Some(plan) if c.diags.is_empty() => {
                                     arguments::lower(self, &body_view, &mut kept, plan, self.alloc)
                                         .map_err(|why| BootstrapError::Typeck(fmt_msg(

@@ -1119,7 +1119,7 @@ impl OwnedFileItems {
         }));
         let owned = Self(blocks);
         if let Err(error) = FileItemsView::read(owned.as_bytes()) {
-            owned.drop_with(alloc);
+            drop(owned);
             return Err(error);
         }
         Ok(owned)
@@ -1162,13 +1162,6 @@ impl<'a> FileItemsView<'a> {
             own_flags: root.own_flags,
             flags: root.flags,
         }
-    }
-}
-
-impl DropWith<Alloc<'_>> for OwnedFileItems {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self(blocks) = self;
-        blocks.drop_with(alloc);
     }
 }
 

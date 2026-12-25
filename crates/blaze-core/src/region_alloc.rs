@@ -93,7 +93,7 @@ impl RegionAlloc {
 
     pub(crate) fn release<T>(&self, column: &mut cap::VecIdx<T, usize>) {
         let erased = Erased::new(self);
-        replace_linear(column, cap::VecIdx::new()).drop_with(erased.handle());
+        drop(core::mem::replace(column, cap::VecIdx::new()));
     }
 }
 

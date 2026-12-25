@@ -120,33 +120,33 @@ pub(crate) fn sig_scratch<'a>(
     inputs: &[Pass],
     ptr_facts: &[u8],
     ret: Pass,
-    alloc: blaze_own::Alloc<'a>,
+    _alloc: blaze_own::Alloc<'a>,
 ) -> (
-    crate::guarded::Guarded<'a, blaze_own::cap::Vec<Param>>,
-    crate::guarded::Guarded<'a, blaze_own::cap::Vec<Param>>,
+    blaze_own::cap::Vec<Param>,
+    blaze_own::cap::Vec<Param>,
 ) {
     {
-        let mut params = crate::guarded::guard(blaze_own::cap::Vec::with_capacity(inputs.len() + 1), alloc);
-        let mut rets = crate::guarded::guard(blaze_own::cap::Vec::with_capacity(4), alloc);
+        let mut params = blaze_own::cap::Vec::with_capacity(inputs.len() + 1);
+        let mut rets = blaze_own::cap::Vec::with_capacity(4);
         let memory = |kind, size, align| Param { kind, facts: Facts { size, align, ..Param::of(Ty::PTR).facts }, ..Param::of(Ty::PTR) };
         let ptr_with_facts = |ext, bits| Param { ext, facts: Facts { bits, ..Param::of(Ty::PTR).facts }, ..Param::of(Ty::PTR) };
         match ret {
             Pass::Ignore => {}
-            Pass::Ref => params.0.push(Param::of(Ty::PTR)),
-            Pass::Memory { size, align } => params.0.push(memory(ParamKind::Sret, size, align)),
-            Pass::Scalar { ty, ext, .. } => rets.0.push(Param { ext, ..Param::of(ty) }),
+            Pass::Ref => params.push(Param::of(Ty::PTR)),
+            Pass::Memory { size, align } => params.push(memory(ParamKind::Sret, size, align)),
+            Pass::Scalar { ty, ext, .. } => rets.push(Param { ext, ..Param::of(ty) }),
             Pass::Wide { metadata } => {
-                rets.0.push(Param::of(Ty::PTR));
-                rets.0.push(Param::of(metadata));
+                rets.push(Param::of(Ty::PTR));
+                rets.push(Param::of(metadata));
             }
             Pass::Words { size } => {
                 for _ in 0..Pass::word_count(size) {
-                    rets.0.push(Param::of(Ty::I64));
+                    rets.push(Param::of(Ty::I64));
                 }
             }
             Pass::Hfa { ty, count } => {
                 for _ in 0..count {
-                    rets.0.push(Param::of(ty));
+                    rets.push(Param::of(ty));
                 }
             }
         }
@@ -156,35 +156,35 @@ pub(crate) fn sig_scratch<'a>(
                 Pass::Ignore => {}
                 Pass::Ref => {
                     if bits != 0 {
-                        params.0.push(ptr_with_facts(Ext::None, bits));
+                        params.push(ptr_with_facts(Ext::None, bits));
                     } else {
-                        params.0.push(Param::of(Ty::PTR));
+                        params.push(Param::of(Ty::PTR));
                     }
                 }
-                Pass::Memory { size, align } => params.0.push(memory(ParamKind::Byval, size, align)),
+                Pass::Memory { size, align } => params.push(memory(ParamKind::Byval, size, align)),
                 Pass::Scalar { ty, ext, .. } => {
                     if ty == Ty::PTR && bits != 0 {
-                        params.0.push(ptr_with_facts(ext, bits));
+                        params.push(ptr_with_facts(ext, bits));
                     } else {
-                        params.0.push(Param { ext, ..Param::of(ty) });
+                        params.push(Param { ext, ..Param::of(ty) });
                     }
                 }
                 Pass::Wide { metadata } => {
                     if bits != 0 {
-                        params.0.push(ptr_with_facts(Ext::None, bits));
+                        params.push(ptr_with_facts(Ext::None, bits));
                     } else {
-                        params.0.push(Param::of(Ty::PTR));
+                        params.push(Param::of(Ty::PTR));
                     }
-                    params.0.push(Param::of(metadata));
+                    params.push(Param::of(metadata));
                 }
                 Pass::Words { size } => {
                     for _ in 0..Pass::word_count(size) {
-                        params.0.push(Param::of(Ty::I64));
+                        params.push(Param::of(Ty::I64));
                     }
                 }
                 Pass::Hfa { ty, count } => {
                     for _ in 0..count {
-                        params.0.push(Param::of(ty));
+                        params.push(Param::of(ty));
                     }
                 }
             }
@@ -219,7 +219,7 @@ mod tests {
         let (params, rets) = sig_scratch(&inputs, &facts, Pass::Ignore, alloc);
         let ptr_facts = |bits| Param { facts: Facts { bits, ..Param::of(Ty::PTR).facts }, ..Param::of(Ty::PTR) };
         assert_eq!(
-            params.0.as_slice(),
+            params.as_slice(),
             &[
                 Param::of(Ty::F32),
                 ptr_facts(ro_slice),
@@ -230,7 +230,7 @@ mod tests {
                 Param::of(Ty::PTR),
             ],
         );
-        assert!(rets.0.is_empty());
+        assert!(rets.is_empty());
 
         // An aggregate `Pass::Ref` return inserts a plain hidden result pointer at index 0 while
         // keeping input pointer facts aligned with their shifted positions.
@@ -241,14 +241,14 @@ mod tests {
             alloc,
         );
         assert_eq!(
-            sret_params.0.as_slice(),
+            sret_params.as_slice(),
             &[Param::of(Ty::PTR), ptr_facts(mut_ref), Param::of(Ty::I64)],
         );
-        assert!(sret_rets.0.is_empty());
+        assert!(sret_rets.is_empty());
 
         // Omitted facts leave even the data pointer unannotated.
         let (plain_params, _) = sig_scratch(&inputs, &[], Pass::Ignore, alloc);
-        assert_eq!(plain_params.0.get(1), Some(&Param::of(Ty::PTR)));
+        assert_eq!(plain_params.get(1), Some(&Param::of(Ty::PTR)));
     }
 
     #[test]
@@ -261,10 +261,10 @@ mod tests {
 
         let (params, rets) = sig_scratch(&[ptr, ptr, rect], &[], rect, alloc);
         assert_eq!(
-            params.0.as_slice(),
+            params.as_slice(),
             &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::F64), Param::of(Ty::F64), Param::of(Ty::F64), Param::of(Ty::F64)],
         );
-        assert_eq!(rets.0.as_slice(), &[Param::of(Ty::F64); 4]);
+        assert_eq!(rets.as_slice(), &[Param::of(Ty::F64); 4]);
 
         // Two CGRects fit in v0..v7; a third CGRect starts at NSRN == 8 with 8-byte lanes (exact).
         assert!(super::check_c_hfa_args(&[rect, rect]).is_ok());

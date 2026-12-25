@@ -39,7 +39,7 @@ mod test_support {
     use core::fmt::Debug;
 
     #[track_caller]
-    pub(crate) fn must_some<#[blaze::linear] T>(value: Option<T>) -> T {
+    pub(crate) fn must_some<T>(value: Option<T>) -> T {
         match value {
             Some(value) => value,
             None => panic!("expected Some, got None"),
@@ -47,7 +47,7 @@ mod test_support {
     }
 
     #[track_caller]
-    pub(crate) fn must_ok<#[blaze::linear] T, #[blaze::linear] E: Debug>(result: Result<T, E>) -> T {
+    pub(crate) fn must_ok<T, E: Debug>(result: Result<T, E>) -> T {
         match result {
             Ok(value) => value,
             Err(error) => panic!("expected Ok, got Err({error:?})"),
@@ -55,7 +55,7 @@ mod test_support {
     }
 
     #[track_caller]
-    pub(crate) fn must_err<#[blaze::linear] T: Debug, #[blaze::linear] E>(result: Result<T, E>) -> E {
+    pub(crate) fn must_err<T: Debug, E>(result: Result<T, E>) -> E {
         match result {
             Err(error) => error,
             Ok(value) => panic!("expected Err, got Ok({value:?})"),
@@ -67,7 +67,7 @@ mod test_support {
 pub const FLAG_WORKSPACE: &str = "--workspace";
 
 /// Populate an empty slot without discarding an existing linear payload.
-fn fill_missing<T>(#[blaze::consumes] slot: &mut Option<T>, init: impl FnOnce() -> T) -> &mut T {
+fn fill_missing<T>( slot: &mut Option<T>, init: impl FnOnce() -> T) -> &mut T {
     slot.get_or_insert_with(init)
 }
 
@@ -121,15 +121,6 @@ impl fmt::Debug for FlagSpec {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for FlagSpec {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.long.drop_with(alloc);
-        self.short.drop_with(alloc);
-        self.value_hint.drop_with(alloc);
-        self.description.drop_with(alloc);
-    }
-}
-
 /// One CLI subcommand parsed from `--help`, fish completions, or manual specs.
 #[derive(PartialEq, Eq)]
 pub struct SubcommandSpec {
@@ -155,13 +146,6 @@ impl fmt::Debug for SubcommandSpec {
             .field("name", &self.name.as_str())
             .field("description", &self.description.as_str())
             .finish()
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for SubcommandSpec {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.description.drop_with(alloc);
     }
 }
 
@@ -200,9 +184,9 @@ impl Eq for CliSpec<'_> {}
 
 impl Drop for CliSpec<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.command, String::new()).drop_with(self.alloc);
-        replace_linear(&mut self.flags, Vec::new()).drop_with_alloc_elems(self.alloc);
-        replace_linear(&mut self.subcommands, Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(core::mem::replace(&mut self.command, String::new()));
+        drop(core::mem::replace(&mut self.flags, Vec::new()));
+        drop(core::mem::replace(&mut self.subcommands, Vec::new()));
     }
 }
 

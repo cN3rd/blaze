@@ -51,17 +51,17 @@ fn flood_blocks<'id>(
 fn frame_escape_blocks<'a>(view: &View<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<'a, bool> {
     // Any incomplete traversal disables implicit tail calls for the entire function.
     BrandedAlloc::scope(alloc, |cx| {
-        let mut reachable = LinearGuard::new(BrandedVec::from_elem_in(cx, false, view.blocks()), |v| v.free(cx));
-        let mut work = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
+        let mut reachable = BrandedVec::from_elem_in(cx, false, view.blocks());
+        let mut work = BrandedVec::new();
         *reachable.first_mut()? = true;
         work.push(cx, 0);
         flood_blocks(view, &mut reachable, &mut work, cx)?;
 
         // Index only provenance-preserving uses. Each edge is visited at most once, even for
         // loop-carried block arguments or a definition laid out after its uses.
-        let mut taint = LinearGuard::new(BrandedVec::from_elem_in(cx, false, view.len()), |v| v.free(cx));
-        let mut head = LinearGuard::new(BrandedVec::from_elem_in(cx, usize::MAX, view.len()), |v| v.free(cx));
-        let mut edges = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
+        let mut taint = BrandedVec::from_elem_in(cx, false, view.len());
+        let mut head = BrandedVec::from_elem_in(cx, usize::MAX, view.len());
+        let mut edges = BrandedVec::new();
         let mut link = |from: usize, to: usize| {
             let slot = head.get_mut(from)?;
             let next = edges.len();

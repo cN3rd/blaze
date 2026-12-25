@@ -1,7 +1,6 @@
 //! Offline workspace unit-graph assembly, deterministic Kahn topological sorting, binary target
 //! selection, and `--print-closure` formatting.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt::Write as _;
 
@@ -258,11 +257,8 @@ pub fn topo_sort<'a>(
 fn cycle_error<'a>(graph: &UnitGraph<'_>, alloc: Alloc<'a>) -> BootstrapError<'a> {
     // Visit each dependency once. An unfinished unit is either on the current
     // path or already blocked. Reaching either blocks the entire active path.
-    let mut resolved = LinearGuard::new(
-        cap::Vec::<Option<bool>>::from_iter(core::iter::repeat_n(None, graph.units.len())),
-        move |v| v.drop_with(alloc),
-    );
-    let mut path = LinearGuard::new(cap::Vec::<(usize, usize)>::new(), move |v| v.drop_with(alloc));
+    let mut resolved = cap::Vec::<Option<bool>>::from_iter(core::iter::repeat_n(None, graph.units.len()));
+    let mut path = cap::Vec::<(usize, usize)>::new();
     let invalid = |i: usize| BootstrapError::UnitGraph(fmt_msg(
         format_args!("unknown unit u{i} while identifying a cycle"), alloc,
     ));
@@ -320,7 +316,7 @@ pub fn select_target_bin<'a>(
     bin: Option<&str>,
     alloc: Alloc<'a>,
 ) -> Result<UnitId, BootstrapError<'a>> {
-    let mut matches = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+    let mut matches = cap::Vec::new();
     for (idx, unit) in graph.units.iter().enumerate() {
         if unit.for_host {
             continue;
@@ -1415,8 +1411,8 @@ fn crate_digest<'a>(
     bump: Bump<'a>,
 ) -> Result<StageDigest, BootstrapError<'a>> {
     let mut hash = StageHasher::crate_sources(name, manifest_bytes);
-    let mut files = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| drop(v));
-    let mut pending = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| drop(v));
+    let mut files = cap::Vec::<&'a str>::new();
+    let mut pending = cap::Vec::<&'a str>::new();
     let build = joined(dir, "build.rs", bump);
     if fs.file_exists(build)? {
         files.push(build);
@@ -1444,7 +1440,7 @@ fn crate_digest<'a>(
     files.dedup();
     for &file in files.iter() {
         if file.contains('\\') {
-            let mut text = LinearGuard::new(cap::String::new(), |s| drop(s));
+            let mut text = cap::String::new();
             for ch in file.chars() {
                 text.push(if ch == '\\' { '/' } else { ch });
             }
@@ -1485,8 +1481,8 @@ fn stage_crates<'a>(
             return Err(invalid_manifest("Cargo.toml", bump));
         }
     }
-    let mut pending = LinearGuard::new(cap::Vec::<(&'a str, &'a str)>::new(), |v| drop(v));
-    let mut edges = LinearGuard::new(cap::Vec::<(&'a str, &'a str)>::new(), |v| drop(v));
+    let mut pending = cap::Vec::<(&'a str, &'a str)>::new();
+    let mut edges = cap::Vec::<(&'a str, &'a str)>::new();
     for spec in SPECS {
         for &name in spec.root_crates {
             let &dir = indexed.get(name).ok_or_else(|| BootstrapError::Layout(fmt_msg(
@@ -1541,8 +1537,8 @@ pub fn compute_cli_stage_envs<'a>(
     let manifest_digest = manifests.finalize();
     let crates = stage_crates(fs, workspace, bump)?;
     let mut drivers: StageMap<'a, &'a str, StageDigest> = StageMap::new_in(bump);
-    let mut vars = LinearGuard::new(cap::Vec::<(&'a str, &'a str)>::new(), |v| drop(v));
-    let mut pending = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| drop(v));
+    let mut vars = cap::Vec::<(&'a str, &'a str)>::new();
+    let mut pending = cap::Vec::<&'a str>::new();
     vars.push(("BLAZE_STAGE_SCHEMA", "1"));
     for spec in SPECS {
         let mut hash = StageHasher::stage(spec.domain_tag, spec.name, &manifest_digest.0);

@@ -318,12 +318,6 @@ impl<'a> ComptimeStructBuilder<'a> {
     }
 }
 
-impl DropWith<Alloc<'_>> for ComptimeStructBuilder<'_> {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.fields.drop_with(alloc);
-    }
-}
-
 /// Unit variants retain their explicit discriminants and declaration order.
 pub struct ComptimeEnumBuilder<'a> {
     name: &'a str,
@@ -344,12 +338,6 @@ impl<'a> ComptimeEnumBuilder<'a> {
 
     pub fn desc(&self) -> EnumDesc<'_> {
         EnumDesc::with_repr(self.name, self.repr, self.variants.as_slice())
-    }
-}
-
-impl DropWith<Alloc<'_>> for ComptimeEnumBuilder<'_> {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.variants.drop_with(alloc);
     }
 }
 
@@ -676,7 +664,7 @@ impl ComptimeTypeEvaluator {
         if args.len() > limits.fuel {
             return Err(UnifiedEvalError::Evaluation(ComptimeTypeError::FuelExhausted));
         }
-        let mut values = LinearGuard::new(Vec::new(), move |v: Vec<ConstVal<'a>>| v.drop_with(alloc));
+        let mut values = Vec::new();
         for (index, &arg) in args.iter().enumerate() {
             let unsupported = UnifiedEvalError::UnsupportedArgument { index };
             let concrete = if let UnifiedComptimeArg::Linear(expr) = arg {
@@ -781,7 +769,7 @@ impl ComptimeTypeEvaluator {
             }
             ComptimeTypeExpr::BuildStruct { repr, fields } => {
                 check_fields(fields.len())?;
-                let mut builder = LinearGuard::new(ComptimeStructBuilder::new(repr), move |b| b.drop_with(alloc));
+                let mut builder = ComptimeStructBuilder::new(repr);
                 for &(name, vis, field) in fields {
                     let ty = self.eval_expr(frame, args, field, limits, depth + 1, alloc)?;
                     builder.push_field(FieldDesc::new(name, ty, vis))?;
@@ -791,7 +779,7 @@ impl ComptimeTypeEvaluator {
             ComptimeTypeExpr::BuildEnum { name, repr, variants } => {
                 check_variants(repr, variants.len())?;
                 limits.spend(variants.len())?;
-                let mut builder = LinearGuard::new(ComptimeEnumBuilder::new(name, repr), move |b| b.drop_with(alloc));
+                let mut builder = ComptimeEnumBuilder::new(name, repr);
                 for &(name_index, index) in variants {
                     let ConstVal::Str(name) = arg(name_index)? else {
                         return Err(ComptimeTypeError::ExpectedString { index: name_index });
@@ -887,14 +875,6 @@ impl Default for ComptimeTypeEvaluator {
     }
 }
 
-impl DropWith<Alloc<'_>> for ComptimeTypeEvaluator {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.arena.drop_with(alloc);
-        self.records.drop_with(alloc);
-        self.enum_records.drop_with(alloc);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{ConstExprError, UnifiedComptimeArg, UnifiedEvalError, eval_normalized_const_expr, is_comptime_evaluator};
@@ -987,7 +967,7 @@ mod tests {
         let wide = TargetLayout::new(PtrBytes::B8);
         let value = i128::from(u32::MAX) + 1;
         {
-            let mut eval = LinearGuard::new(ComptimeTypeEvaluator::new(), move |e: ComptimeTypeEvaluator| e.drop_with(alloc));
+            let mut eval = ComptimeTypeEvaluator::new();
             let function = TypeKey::of_named("app::Sized");
             let body = ComptimeTypeExpr::Struct(StructDesc::rust(&[]));
             let limits = ComptimeTypeLimits::default();
@@ -1025,17 +1005,16 @@ mod tests {
         let mut host = HostBodyAdapter::new(&bodies);
         let mut hook = ConstevalTypeHook { host: &mut host };
         {
-            let mut resolver = LinearGuard::new(tc::ComptimeTypeResolver::with_builtins(alloc)?,
-                move |r: tc::ComptimeTypeResolver| r.drop_with(alloc));
+            let mut resolver = tc::ComptimeTypeResolver::with_builtins(alloc)?;
             let byte = resolver.arena.prim(PrimType::U8, alloc)?;
             let word = resolver.arena.prim(PrimType::U32, alloc)?;
             let args = [ConstVal::Type(byte), ConstVal::Type(word)];
             let key = comptime_invocation_key(function, &resolver.arena, &args);
             for (alias, hit) in [("Pair", false), ("PairAgain", true)] {
-                let result = LinearGuard::new(resolver.eval_comptime_fn_call(
+                let result = resolver.eval_comptime_fn_call(
                     &mut hook, function, &args, Default::default(), Edition::Edition2024, Extensions::ALL_BLAZE, alias,
                     alloc,
-                )?, move |r: tc::ResolvedNominalComptimeType| r.drop_with(alloc));
+                )?;
                 assert_eq!(result.cache_hit, hit);
                 assert_eq!(resolver.nominal_types().lookup(key), Some(result.synth_id));
                 let tc::ResolvedComptimeType::Struct(pair) = &result.resolved else { panic!("expected Pair") };
@@ -1052,7 +1031,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let a = TypeKey::of_named("app::A");
         let b = TypeKey::of_named("app::B");
-        let mut arena = LinearGuard::new(ComptimeTypeArena::new(), move |a: ComptimeTypeArena| a.drop_with(alloc));
+        let mut arena = ComptimeTypeArena::new();
         let key = comptime_invocation_key(a, &arena, &[]);
         for callee in [a, b] {
             let rows = [
@@ -1088,7 +1067,7 @@ mod tests {
         let max = Const(ConstVal::Int(i128::MAX));
         let args = [ConstVal::Bool(false), ConstVal::Int(1), ConstVal::Bool(true)];
         let fields = [("x", Arg(2), FieldVis::Pub)];
-        let mut arena = LinearGuard::new(ComptimeTypeArena::new(), move |a: ComptimeTypeArena| a.drop_with(alloc));
+        let mut arena = ComptimeTypeArena::new();
         for (body, error) in [
             (AirTypeExpr::Call { function: missing, args: &[] }, Failure::UnknownFunction(missing)),
             (Add(&max, &one), Failure::IntOverflow),
@@ -1151,7 +1130,7 @@ mod tests {
         let local_fields = [("value", FieldVis::Pub, ComptimeTypeExpr::Arg(0))];
         let body = ComptimeTypeExpr::BuildStruct { repr: StructRepr::C, fields: &local_fields };
         {
-            let mut eval = LinearGuard::new(ComptimeTypeEvaluator::new(), move |e: ComptimeTypeEvaluator| e.drop_with(alloc));
+            let mut eval = ComptimeTypeEvaluator::new();
             let byte = eval.arena.prim(PrimType::U8, alloc)?;
             let args = [ConstVal::Type(byte)];
             // One caller argument, one struct expression and one field expression.
@@ -1179,7 +1158,7 @@ mod tests {
             assert_eq!(entry.fuel_cost(), 2);
             assert_eq!(entry.depth_cost(), 2);
 
-            let mut other = LinearGuard::new(ComptimeTypeArena::new(), move |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut other = ComptimeTypeArena::new();
             let other_byte = other.prim(PrimType::U8, alloc)?;
             assert_eq!(other.prim(PrimType::U32, alloc)?, wrapped);
             let other_args = [ConstVal::Type(other_byte)];
@@ -1206,8 +1185,8 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let function = TypeKey::of_named("app::select");
         {
-            let mut eval = LinearGuard::new(ComptimeTypeEvaluator::new(), move |e: ComptimeTypeEvaluator| e.drop_with(alloc));
-            let mut other = LinearGuard::new(ComptimeTypeArena::new(), move |a: ComptimeTypeArena| a.drop_with(alloc));
+            let mut eval = ComptimeTypeEvaluator::new();
+            let mut other = ComptimeTypeArena::new();
             let byte = eval.arena.prim(PrimType::U8, alloc)?;
             let _word = other.prim(PrimType::U32, alloc)?;
             let other_byte = other.prim(PrimType::U8, alloc)?;
@@ -1277,7 +1256,7 @@ mod tests {
             assert_eq!(eval.record_cache_hits(), 32);
             assert_eq!(eval.arena.cache_hits(), 33);
             assert_eq!(eval.arena.cache_misses(), 32);
-            eval.drop_with(alloc);
+            drop(eval);
         }
         Ok(())
     }
@@ -1343,7 +1322,7 @@ mod tests {
             assert_eq!(eval.get_record(s1.record_key), Some(s1));
             assert_eq!(eval.get_record(s2.record_key), Some(s2));
 
-            eval.drop_with(alloc);
+            drop(eval);
         }
         Ok(())
     }
@@ -1377,9 +1356,9 @@ mod tests {
             assert_eq!(eval.arena().synthesized_enum_variants(entry).last().map(|v| v.discriminant), Some(7));
             assert_eq!(eval.record_cache_hits(), 2);
             assert_eq!(eval.record_count(), 2);
-            fields.drop_with(alloc);
-            variants.drop_with(alloc);
-            eval.drop_with(alloc);
+            drop(fields);
+            drop(variants);
+            drop(eval);
         }
         Ok(())
     }
@@ -1404,8 +1383,8 @@ mod tests {
             let changed = [EnumVariantDesc::unit("Ready", 4)];
             let third = right.eval_enum_desc_with_key(f, &[b], EnumDesc::repr_u8("State", &changed), alloc)?;
             assert_ne!(first.record_key, third.record_key);
-            left.drop_with(alloc);
-            right.drop_with(alloc);
+            drop(left);
+            drop(right);
         }
         Ok(())
     }
@@ -1427,7 +1406,7 @@ mod tests {
             assert_eq!(eval.eval_key_of(outer, alloc),
                 Err(TypeSynthesisError::ConflictingTypeKey { key: keys.enum_key.as_type_key() }));
             assert_eq!(eval.record_cache_hits(), 0);
-            eval.drop_with(alloc);
+            drop(eval);
         }
         Ok(())
     }
@@ -1462,7 +1441,7 @@ mod tests {
                     Err(TypeSynthesisError::DuplicateVariant { .. })));
             }
             assert_eq!(eval.record_count(), 0);
-            eval.drop_with(alloc);
+            drop(eval);
         }
         Ok(())
     }
@@ -1487,7 +1466,7 @@ mod tests {
             limits.max_depth = 1;
             assert_eq!(eval.eval_type_fn(f, &args, body, limits, alloc),
                 Err(ComptimeTypeError::DepthExceeded { max_depth: 1 }));
-            eval.drop_with(alloc);
+            drop(eval);
         }
         Ok(())
     }
@@ -1514,7 +1493,7 @@ mod tests {
             assert_ne!(eval.eval_type_fn(f, &args, body, limits, alloc)?, first);
             assert_eq!(eval.arena.synthesized_enum_count(), 2);
             assert_eq!(eval.arena.synthesized_count(), 1);
-            eval.drop_with(alloc);
+            drop(eval);
         }
         Ok(())
     }
@@ -1555,7 +1534,7 @@ mod tests {
                     Err(ComptimeTypeError::InvalidDiscriminant { index: 2, value }));
             }
             assert_eq!(eval.record_count(), 2);
-            eval.drop_with(alloc);
+            drop(eval);
         }
         Ok(())
     }
@@ -1588,7 +1567,7 @@ mod tests {
             assert_eq!(keys.variant_count, 2);
             assert_eq!(keys.record_key, comptime_type_record_key(key_of_fn_key(), &[eval.type_key(ty, 0)?]));
             assert!(eval.eval_key_of(ty, alloc)?.cache_hit);
-            eval.drop_with(alloc);
+            drop(eval);
         }
         Ok(())
     }

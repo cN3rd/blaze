@@ -93,7 +93,7 @@ pub(super) enum Plant {
 pub(super) fn write_scope(rows: &[ScopeEntry<&str>], plant: Plant) -> std::vec::Vec<u8, Alloc<'static>> {
     let heap = blaze_own::testing::heap().alloc();
     { 
-        let mut out = LinearGuard::new(ScopeBuilder::new(key(200)), |scope| scope.drop_with(heap));
+        let mut out = ScopeBuilder::new(key(200));
         out.bindings.extend_from_slice(rows);
         out.marks.extend_from_slice(&[TextualMark { child: key(202), len: 1 }, TextualMark { child: key(201), len: 0 }]);
         match out.write_sorted(matches!(plant, Plant::None), heap) {
@@ -164,7 +164,7 @@ fn site(tape: &Tape) -> UseSite {
 /// A drawn scope with every list filled: bindings, an error of each shape, textual
 /// definitions, marks, traits and expanded `#[macro_export]`s.
 fn full_scope<'alloc>(tape: &Tape, alloc: Alloc<'alloc>) -> ScopeBuilder<'alloc, &'static str> {
-    let mut out = LinearGuard::new(ScopeBuilder::new(key(200)), |builder| builder.drop_with(alloc));
+    let mut out = ScopeBuilder::new(key(200));
     out.bindings.extend_from_slice(&bindings(tape));
     for _ in 0..tape.below(6, "errors") {
         let (ns, name_) = (SPACES[tape.index(SPACES.len(), "ns")], name(tape));
@@ -200,7 +200,7 @@ fn full_scope<'alloc>(tape: &Tape, alloc: Alloc<'alloc>) -> ScopeBuilder<'alloc,
     if tape.coin("an expanded export") {
         out.macro_exports.push(TextualDef { name: name(tape), def: key(130), expansion: 1, shapes: shapes(tape) });
     }
-    LinearGuard::dismiss(out)
+    out
 }
 
 /// The round trip: a scope's record decodes to the scope (its lists sorted as the record
@@ -209,15 +209,15 @@ fn full_scope<'alloc>(tape: &Tape, alloc: Alloc<'alloc>) -> ScopeBuilder<'alloc,
 fn a_scope_round_trips_through_its_record() {
     let heap = blaze_own::testing::heap().alloc();
     blaze_sim::check(Config::cases(300), |tape| { let alloc = heap;
-        let mut scope = LinearGuard::new(full_scope(tape, alloc), |scope| scope.drop_with(heap));
+        let mut scope = full_scope(tape, alloc);
         let bytes = scope.write(heap).map_err(|error| Broke::Oracle(error.to_string()))?;
         let buffer = Aligned::copy_from(&bytes);
         let view = ScopeView::read(&buffer).map_err(|error| Broke::Oracle(error.to_string()))?;
-        let back = LinearGuard::new(ScopeBuilder::from(&view, alloc), |builder| builder.drop_with(heap));
+        let back = ScopeBuilder::from(&view, alloc);
         scope.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
         scope.marks.sort_unstable_by_key(|m| m.child);
-        if *back != *scope {
-            return Err(Broke::Oracle(format!("read back otherwise:\n wrote {:?}\n read {:?}", &*scope, &*back)));
+        if back != scope {
+            return Err(Broke::Oracle(format!("read back otherwise:\n wrote {:?}\n read {:?}", &scope, &back)));
         }
         let again = back.write(heap).map_err(|error| Broke::Oracle(error.to_string()))?;
         match again == bytes {
@@ -263,7 +263,7 @@ fn module_decls_round_trip_in_source_order() {
             1 => Rename::To(name(tape)),
             _ => Rename::Underscore,
         };
-        let mut decls = LinearGuard::new(DeclsBuilder::new(), |decls| decls.drop_with(heap));
+        let mut decls = DeclsBuilder::new();
         for _ in 0..tape.below(4, "items") {
             let ns = SPACES[tape.index(SPACES.len(), "ns")];
             decls.items.push(DeclaredItem { name: name(tape), ns, def: def(tape), vis: written(tape) });
@@ -314,9 +314,9 @@ fn module_decls_round_trip_in_source_order() {
         let bytes = decls.write(key(200), &info, heap).map_err(|error| Broke::Oracle(error.to_string()))?;
         let buffer = Aligned::copy_from(&bytes);
         let view = ModuleDeclsView::read(&buffer).map_err(|error| Broke::Oracle(error.to_string()))?;
-        let back = LinearGuard::new(DeclsBuilder::from(&view, alloc), |builder| builder.drop_with(heap));
-        if view.module() != key(200) || view.info() != info || *back != *decls {
-            return Err(Broke::Oracle(format!("read back otherwise:\n wrote {:?}\n read {:?}", &*decls, &*back)));
+        let back = DeclsBuilder::from(&view, alloc);
+        if view.module() != key(200) || view.info() != info || back != decls {
+            return Err(Broke::Oracle(format!("read back otherwise:\n wrote {:?}\n read {:?}", &decls, &back)));
         }
         match back.write(key(200), &view.info(), heap) {
             Ok(again) if again == bytes => Ok(()),
@@ -343,7 +343,7 @@ fn a_crate_root_reads_back_sorted_and_refuses_two_crates_of_one_name() -> Result
     let core = Dep { name: "core", krate: CrateItemKey(ContentId([7; 32])), root: key(7) };
     let alloc_dep = Dep { name: "alloc", krate: CrateItemKey(ContentId([8; 32])), root: key(8) };
     let build = |deps: [Dep<&'static str>; 2]| { 
-        let mut out = LinearGuard::new(CrateRootBuilder::new(head, heap), move |root| root.drop_with(heap));
+        let mut out = CrateRootBuilder::new(head, heap);
         for dep in deps {
             out.extern_prelude.push((dep.name, dep.root));
             out.deps.push(dep);
@@ -374,12 +374,12 @@ fn a_crate_root_reads_back_sorted_and_refuses_two_crates_of_one_name() -> Result
         // The root's `#![feature(..)]` names, sorted and once each, found by name.
         assert!(view.features().eq(["default_field_values", "never_type"]));
         assert!(view.has_feature("default_field_values") && !view.has_feature("let_chains"));
-        let back = LinearGuard::new(CrateRootBuilder::from(&view, alloc), |builder| builder.drop_with(heap));
+        let back = CrateRootBuilder::from(&view, alloc);
         assert_eq!(back.write(heap)?, bytes, "the decoded root writes other bytes");
 
         // Replacing a prelude retains only the new entries.
         {
-            let mut root = LinearGuard::new(CrateRootBuilder::new(head, heap), |root| root.drop_with(heap));
+            let mut root = CrateRootBuilder::new(head, heap);
             root.features.push("never_type");
             root.macro_use.push_only(key(7), ["a"]);
             root.macro_use = crate::MacroUsePrelude::new(heap);
@@ -389,7 +389,7 @@ fn a_crate_root_reads_back_sorted_and_refuses_two_crates_of_one_name() -> Result
             assert_eq!(root.macro_use.get(1).map(|entry| entry.allows("c")), Some(false));
         }
 
-        let mut twice = LinearGuard::new(CrateRootBuilder::new(head, heap), |root| root.drop_with(heap));
+        let mut twice = CrateRootBuilder::new(head, heap);
         twice.extern_prelude.extend_from_slice(&[("core", key(7)), ("core", key(8))]);
         assert!(matches!(twice.write(heap).err(), Some(BuildError::Twice { .. })));
     }

@@ -1636,7 +1636,7 @@ impl NativeWaveCache {
                 };
                 Ok::<_, core::convert::Infallible>(match scanned {
                     Ok(rows) => Ok(OwnArc::from_slice_in(rows.as_slice(), shared)),
-                    Err(e) => Err(blaze_own::String::from_str_in(e.0.as_str(), shared)),
+                    Err(e) => Err(blaze_own::String::from_str_in(e.as_str(), shared)),
                 })
             })
             .map_err(|error| {
@@ -4066,7 +4066,7 @@ const MAX_PROC_MACRO_NAMES: usize = 65_536;
 const MAX_PROC_MACRO_MACROS_BYTES: usize = 8 * 1024 * 1024;
 
 /// Only a catalog measured from the borrowed exports can reach the staging transaction.
-struct MacroCatalog(crate::guarded::Guarded<'static, blaze_own::cap::String>);
+struct MacroCatalog(blaze_own::cap::String);
 
 impl MacroCatalog {
     fn encode(entries: &[blaze_scope::task::ProcHarnessEntry<'_>], alloc: Alloc<'static>) -> Result<Self, SelfCompileError> {
@@ -4084,7 +4084,7 @@ impl MacroCatalog {
         let bytes = MAX_PROC_MACRO_MACROS_BYTES - budget.0;
         let text = { <blaze_own::cap::String as blaze_own::cap::TryAlloc>::try_reserved(bytes) }
             .map_err(|why| SelfCompileError::StoreError(std::format!("allocating proc-macro catalog: {why:?}")))?;
-        let mut text = crate::guarded::guard(text, alloc);
+        let mut text = text;
         Self::write(entries, &mut text)?;
         Ok(Self(text))
     }
@@ -4160,8 +4160,8 @@ fn scan_host_feature_rows<'a, 'tc>(
     arena: &'a Arena,
     alloc: Alloc<'a>,
 ) -> Result<
-    crate::guarded::Scratch<'a, blaze_build_script::probe::Row>,
-    crate::guarded::Guarded<'a, blaze_own::cap::String>,
+    crate::guarded::Scratch<blaze_build_script::probe::Row>,
+    blaze_own::cap::String,
 > {
     use blaze_build_script::probe_ask::{Needs, feature_rows};
     use blaze_scope::lib_features::{LibFeatures, LibFeaturesOpts};
@@ -4572,15 +4572,15 @@ fn compile_unit_to_native(
     // Collect `root_unit` + transitive host dependency closure in deterministic sorted order (Rule 25).
     let (unit_order, unit_to_pos) = { let alloc = resolve_alloc;
         let mut unit_order = crate::guarded::Scratch::new(alloc);
-        let mut unit_to_pos = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), resolve_alloc);
+        let mut unit_to_pos = blaze_own::cap::BTreeMap::new();
         let mut stack = crate::guarded::Scratch::new(alloc);
         stack.push(root_unit);
         while let Some(uid) = stack.pop() {
-            if unit_to_pos.0.contains_key(&uid) {
+            if unit_to_pos.contains_key(&uid) {
                 continue;
             }
             let pos = unit_order.len();
-            unit_to_pos.0.insert(uid, pos);
+            unit_to_pos.insert(uid, pos);
             unit_order.push(uid);
             let Some(u) = graph.units.get(uid.index()) else {
                 continue;
@@ -4721,7 +4721,7 @@ fn compile_unit_to_native(
         slot,
         root_unit,
         unit_order.as_slice(),
-        &unit_to_pos.0,
+        &unit_to_pos,
         pm_hook.as_ref(),
         &dep_pm_keys_by_unit,
         mode,
@@ -4782,7 +4782,7 @@ struct NativeUnitKeyInputs<'i, 'g, 'l> {
 fn compute_native_unit_keys<'a>(
     inputs: &NativeUnitKeyInputs<'_, '_, '_>,
     alloc: Alloc<'a>,
-) -> Result<(crate::guarded::Scratch<'a, CrateItemKey>, crate::guarded::Scratch<'a, bool>), SelfCompileError> {
+) -> Result<(crate::guarded::Scratch<CrateItemKey>, crate::guarded::Scratch<bool>), SelfCompileError> {
     let NativeUnitKeyInputs {
         host_triple,
         tc_id,
@@ -5854,7 +5854,7 @@ fn native_module_link_order<'a>(
     unit_order: &[UnitId],
     unit_to_pos: &blaze_own::cap::BTreeMap<UnitId, usize>,
     alloc: Alloc<'a>,
-) -> crate::guarded::Scratch<'a, usize> {
+) -> crate::guarded::Scratch<usize> {
     {
         let n = unit_order.len();
         let mut seen = crate::guarded::Scratch::with_capacity(n, alloc);
@@ -5907,16 +5907,16 @@ type NativeCrateRow = ([u8; 8], CrateItemKey, bool, bool, u16);
 
 /// Pure host keys are identical in both modes. Mode-sensitive records use the
 /// requesting mode's overlay, including immutable registry dependencies.
-struct NativeToolchainBodyIds<'a> {
+struct NativeToolchainBodyIds {
     /// Sorted by 8-byte crate prefix:
     /// `(prefix, crate_key, is_shareable, is_strict_toolchain, shareable_slot)`.
-    crates: crate::guarded::Scratch<'a, NativeCrateRow>,
+    crates: crate::guarded::Scratch<NativeCrateRow>,
     /// Shareable dep crate keys indexed by `shareable_slot` (`0..shareable_keys.len()`).
-    shareable_keys: crate::guarded::Scratch<'a, CrateItemKey>,
+    shareable_keys: crate::guarded::Scratch<CrateItemKey>,
     /// Transitive dependency reachability bitset over `0..shareable_keys.len()`:
     /// bit `dep_slot` is set in row `src_slot` iff `src_slot` equals or transitively depends on
     /// `dep_slot`. Flat `[num_shareable * reach_words]` slab, one word per 64 slots rounded up.
-    shareable_reach: crate::guarded::Scratch<'a, u64>,
+    shareable_reach: crate::guarded::Scratch<u64>,
     reach_words: usize,
     mode: CompileMode,
     tc_id: ToolchainId,
@@ -5936,7 +5936,7 @@ struct NativeBodyIdsConfig<'c> {
     mode: CompileMode,
 }
 
-impl<'a> NativeToolchainBodyIds<'a> {
+impl<'a> NativeToolchainBodyIds {
     #[cfg(test)]
     fn new(
         keys: &[CrateItemKey],
@@ -6109,7 +6109,7 @@ impl<'a> NativeToolchainBodyIds<'a> {
     }
 }
 
-impl BodyIds for NativeToolchainBodyIds<'_> {
+impl BodyIds for NativeToolchainBodyIds {
     fn body_check(&self, item: ItemKey) -> Option<BodyId<'_>> {
         if let Some((crate_key, true, _, _)) = self.crate_row(item) {
             let mut h = blaze_ids::Hasher::new(NATIVE_TC_BODY_DOMAIN);
@@ -6236,21 +6236,21 @@ fn classify_entry_shard(
     owner: ItemKey,
     owner_name: &[u8],
     entry: &[u8],
-    ids: &NativeToolchainBodyIds<'_>,
+    ids: &NativeToolchainBodyIds,
 ) -> Option<CodeShard> {
     use blaze_ladder::code_records::reads::ReadKind;
     use blaze_ladder::symbols::{tls_symbol, witness_call_context};
     use blaze_tier::record::DeclaredKind;
 
-    struct Classifier<'a, 'b> {
-        ids: &'a NativeToolchainBodyIds<'b>,
+    struct Classifier<'a> {
+        ids: &'a NativeToolchainBodyIds,
         touched_slots: [u16; 32],
         touched_len: usize,
         overflowed_slots: bool,
         all_shareable: bool,
         contextual: bool,
     }
-    impl Classifier<'_, '_> {
+    impl Classifier<'_> {
         fn visit(&mut self, item: ItemKey) {
             if !self.all_shareable {
                 return;
@@ -6409,20 +6409,20 @@ enum Publication {
 /// and immutable crates.io host-dependency entries), pinning shared hits into `frame` so
 /// [`CodeStore::get`] returns `&[u8]` with zero `unsafe`.
 struct WaveCodeStore<'s, 'a> {
-    local: MemoryStore<'static>,
+    local: MemoryStore,
     toolchain: &'s SharedNativeCodeCache,
     overlay: &'s SharedNativeCodeCache,
-    ids: &'s NativeToolchainBodyIds<'a>,
+    ids: &'s NativeToolchainBodyIds,
     pinned: RefCell<Map<CodeKey, &'a [u8], FixedState, Alloc<'a>>>,
     frame: &'a Frame,
     publication: Publication,
-    owner_name: crate::guarded::Guarded<'static, blaze_own::cap::Vec<u8>>,
+    owner_name: blaze_own::cap::Vec<u8>,
 }
 
 impl<'s, 'a> WaveCodeStore<'s, 'a> {
     fn new(
         wave: &'s NativeWaveCache,
-        ids: &'s NativeToolchainBodyIds<'a>,
+        ids: &'s NativeToolchainBodyIds,
         frame: &'a Frame,
         alloc: Alloc<'a>,
         heap_alloc: Alloc<'static>,
@@ -6435,7 +6435,7 @@ impl<'s, 'a> WaveCodeStore<'s, 'a> {
             pinned: RefCell::new(Map::new(MapOpts { hasher: FixedState, alloc, capacity: None })),
             frame,
             publication: Publication::Idle,
-            owner_name: crate::guarded::guard(blaze_own::cap::Vec::new(), heap_alloc),
+            owner_name: blaze_own::cap::Vec::new(),
         }
     }
 
@@ -6444,8 +6444,8 @@ impl<'s, 'a> WaveCodeStore<'s, 'a> {
     fn set_next_put_owner(&mut self, owner: ItemKey, name: &[u8], poly: Option<&PolyCanonicalArtifact>) {
         self.publication = if poly.is_some() { Publication::Poly(owner) } else { Publication::Ordinary(owner) };
         { 
-            self.owner_name.0.clear();
-            self.owner_name.0.extend_from_slice(name);
+            self.owner_name.clear();
+            self.owner_name.extend_from_slice(name);
         }
     }
 
@@ -6484,7 +6484,7 @@ impl CodeStore for WaveCodeStore<'_, '_> {
                 return Ok(());
             }
             Publication::Ordinary(owner) if class == CodeClass::Toolchain => {
-                classify_entry_shard(owner, self.owner_name.0.as_slice(), bytes, self.ids)
+                classify_entry_shard(owner, self.owner_name.as_slice(), bytes, self.ids)
             }
             Publication::Ordinary(_) | Publication::Idle | Publication::Pointer(..) => None,
         };
@@ -6668,7 +6668,7 @@ impl ExportRunner for NativeExportRunner<'_> {
     }
 }
 
-fn entry_of_roots(roots: &Roots<'_>) -> Entry {
+fn entry_of_roots(roots: &Roots) -> Entry {
     if let Some(shim) = roots.shim() {
         return Entry::LangStart { lang_start: shim.lang_start.symbol, main: shim.main.symbol };
     }
@@ -6682,7 +6682,7 @@ fn entry_of_roots(roots: &Roots<'_>) -> Entry {
 fn encode_bare_instance<'a>(
     item: ItemKey,
     alloc: Alloc<'a>,
-) -> Result<(CodeSymbol, crate::guarded::Scratch<'a, u8>), SelfCompileError> {
+) -> Result<(CodeSymbol, crate::guarded::Scratch<u8>), SelfCompileError> {
     {
         let mut name = crate::guarded::Scratch::with_capacity(20, alloc);
         encode_instance_into(item, List::EMPTY, PTys::EMPTY, &mut name, alloc)
@@ -7380,12 +7380,12 @@ enum WalkRowResult<'a> {
 struct NativeSelfWalkHost<'w, 's, 'r, 'a> {
     walk: &'w mut Walk<'static>,
     records: &'r Records<'r>,
-    ids: &'s NativeToolchainBodyIds<'a>,
+    ids: &'s NativeToolchainBodyIds,
     codes: &'w mut WaveCodeStore<'s, 'a>,
     builder: &'w Builder,
     maker: &'w mut crate::code_pool::SerialMaker<'r, SelfCompileGrant, SharedTyping<AlwaysCheck>>,
     shared_front: &'w SharedLazyFrontHandle,
-    scratch: &'w mut WalkScratch<'static>,
+    scratch: &'w mut WalkScratch,
     done: usize,
     pending: OwnVec<Option<Pending>, SharedAlloc<'static>>,
     results: OwnVec<Option<WalkRowResult<'a>>, SharedAlloc<'static>>,
@@ -7504,7 +7504,7 @@ impl crate::code_pool::BatchWalkHost<SelfCompileGrant, ()> for NativeSelfWalkHos
 
     fn run_serial_row(&mut self, row: usize) -> Result<(), SelfCompileError> {
         let Some((pending, _)) = self.begin(row)? else { return Ok(()) };
-        let mut entry = blaze_ladder::body_ids::EntryBuffer::new(blaze_own::cap::Vec::new(), self.heap.alloc());
+        let mut entry = blaze_ladder::body_ids::EntryBuffer::new();
         let result = self.maker.make_order(pending.order(), &SelfCompileGrant, self.walk.name(row), &mut entry)
             .map(|()| OwnVec::from_slice_in(entry.as_slice(), self.shared))
             .map_err(|why| SelfCompileError::Failed(std::format!("native compile row {row}: {why}")));
@@ -8458,7 +8458,7 @@ use crate::own_process::TestValue;
         assert!(!script_deps_error("example", DepsDigestError::InvalidPackage(LockId(1))).is_hole());
     }
 
-    fn static_entry<'a>(byte: u8, outside: Option<&str>, alloc: Alloc<'a>) -> Scratch<'a, u8> {
+    fn static_entry<'a>(byte: u8, outside: Option<&str>, alloc: Alloc<'a>) -> Scratch<u8> {
         use blaze_ladder::code_records::statics;
         let mut datum = blaze_code::datum::Datum::new_in(super::DatumPlace::ReadOnly, 3, alloc);
         {
@@ -8514,7 +8514,7 @@ use crate::own_process::TestValue;
         out
     }
 
-    fn wrap_as_code_entry<'a>(record_bytes: &[u8], alloc: Alloc<'a>) -> Scratch<'a, u8> {
+    fn wrap_as_code_entry<'a>(record_bytes: &[u8], alloc: Alloc<'a>) -> Scratch<u8> {
         wrap_as_code_entry_with_reads(record_bytes, &[], alloc)
     }
 
@@ -8522,7 +8522,7 @@ use crate::own_process::TestValue;
         record_bytes: &[u8],
         read_items: &[ItemKey],
         alloc: Alloc<'a>,
-    ) -> Scratch<'a, u8> {
+    ) -> Scratch<u8> {
         entry_with_reads(record_bytes, blaze_ladder::code_records::reads::ReadKind::Repr, read_items, alloc)
     }
 
@@ -8531,7 +8531,7 @@ use crate::own_process::TestValue;
         kind: blaze_ladder::code_records::reads::ReadKind,
         read_items: &[ItemKey],
         alloc: Alloc<'a>,
-    ) -> Scratch<'a, u8> {
+    ) -> Scratch<u8> {
         use blaze_ladder::code_records::reads::ReadKind;
 
         let Some(kind_byte) = (u8::MIN..=u8::MAX).find(|&byte| ReadKind::of(byte) == Some(kind)) else {
@@ -8608,7 +8608,7 @@ use crate::own_process::TestValue;
                 "override {sym} must stay mode-local",
             );
         }
-        let lookup = |ids: &NativeToolchainBodyIds<'_>| {
+        let lookup = |ids: &NativeToolchainBodyIds| {
             blaze_ladder::body_ids::record_key(
                 symbol,
                 &ids.body_check(item).must("std body"),
@@ -9137,16 +9137,16 @@ use crate::own_process::TestValue;
         let graph = host_graph(units, alloc);
         let unit_order = [UnitId(0), UnitId(1), UnitId(3), UnitId(2)];
         let unit_to_pos = {
-            let mut positions = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
+            let mut positions = blaze_own::cap::BTreeMap::new();
             for (pos, &uid) in unit_order.iter().enumerate() {
-                positions.0.insert(uid, pos);
+                positions.insert(uid, pos);
             }
             positions
         };
-        let order = super::native_module_link_order(&graph, &unit_order, &unit_to_pos.0, alloc);
+        let order = super::native_module_link_order(&graph, &unit_order, &unit_to_pos, alloc);
         assert_eq!(order.len(), 4);
         let pos_of = |uid: UnitId| {
-            let p = *unit_to_pos.0.get(&uid).must("unit position");
+            let p = *unit_to_pos.get(&uid).must("unit position");
             order.iter().position(|&x| x == p).must("present in link order")
         };
         assert_eq!(pos_of(UnitId(0)), 0, "root must come first");
@@ -10223,9 +10223,9 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
         let members = [(pkg_id("local_helper"), "crates/local_helper", blaze_world::PathKind::Member)];
         let keys_for = |unit_order: &[UnitId], output: &[u8]| {
             let positions = {
-                let mut m = crate::guarded::guard(blaze_own::cap::BTreeMap::new(), alloc);
+                let mut m = blaze_own::cap::BTreeMap::new();
                 for (pos, &uid) in unit_order.iter().enumerate() {
-                    m.0.insert(uid, pos);
+                    m.insert(uid, pos);
                 }
                 m
             };
@@ -10240,7 +10240,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
                     lock: &lock,
                     members: &members,
                     unit_order,
-                    unit_to_pos: &positions.0,
+                    unit_to_pos: &positions,
                     dep_script_bytes: &scripts,
                 },
                 alloc,

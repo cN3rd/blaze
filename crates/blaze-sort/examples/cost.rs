@@ -115,9 +115,9 @@ fn buffer<T: Copy>(
     // `dyn`, not `impl`: the guard's type must not capture the iterator, whose closure may
     // borrow the caller's generator for as long as the buffer lives.
     items: &mut dyn Iterator<Item = T>,
-) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + use<T>> {
+) -> Vec<T> {
     // A later allocation or sort can panic while earlier buffers are still live.
-    let mut data = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut data = Vec::new();
     {
         data.extend(items);
     }

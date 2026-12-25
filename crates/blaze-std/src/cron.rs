@@ -256,7 +256,7 @@ impl Schedule {
         let mut cursor = after;
         for _ in 0..count {
             let next = self.next_after(cursor)?;
-            out.try_push(next).map_err(|refused| CronError::Alloc(refused.why))?;
+            out.push(next);
             cursor = next;
         }
         Ok(out)

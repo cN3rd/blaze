@@ -26,7 +26,6 @@ pub enum Status {
 
 /// One row of the read list: a file read (by content), a path looked for and absent, a folder
 /// listed (by the digest of its sorted names).
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub enum Seen {
     Read { path: String, digest: ContentId },
@@ -35,7 +34,7 @@ pub enum Seen {
 }
 
 impl Seen {
-    pub(crate) fn with_path(&self, #[blaze::consumes] path: String) -> Self {
+    pub(crate) fn with_path(&self,  path: String) -> Self {
         match self {
             Self::Read { digest, .. } => Self::Read { path, digest: *digest },
             Self::Miss { .. } => Self::Miss { path },
@@ -74,17 +73,7 @@ impl fmt::Debug for Seen {
     }
 }
 
-impl DropWith<Alloc<'_>> for Seen {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        match self {
-            Self::Read { path, .. } | Self::Miss { path } | Self::List { path, .. } => path.drop_with(alloc),
-        }
-    }
-}
-
 /// A file the program left in a writable folder: its bytes, or `None` when it removed it.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct Written {
     pub path: String,
@@ -97,18 +86,7 @@ impl fmt::Debug for Written {
     }
 }
 
-impl DropWith<Alloc<'_>> for Written {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.path.drop_with(alloc);
-        if let Some(bytes) = self.bytes {
-            bytes.drop_with(alloc);
-        }
-    }
-}
-
 /// The sandbox's answer to one request.
-#[blaze::linear]
 #[derive(Debug, PartialEq, Eq)]
 pub struct SpawnAnswer {
     pub status: Status,
@@ -120,18 +98,7 @@ pub struct SpawnAnswer {
     pub seen: Vec<Seen>,
 }
 
-impl DropWith<Alloc<'_>> for SpawnAnswer {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.stdout.drop_with(alloc);
-        self.stderr.drop_with(alloc);
-        self.written.drop_with_alloc_elems(alloc);
-        self.seen.drop_with_alloc_elems(alloc);
-    }
-}
-
 /// Why an answer was not made. Each names the path it refused.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub enum AnswerError {
     /// Two written files have one path.
@@ -166,15 +133,6 @@ impl fmt::Debug for AnswerError {
 
 impl core::error::Error for AnswerError {}
 
-impl DropWith<Alloc<'_>> for AnswerError {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        match self {
-            Self::WrittenTwice { path } | Self::SeenTwice { path } | Self::Path { path } => path.drop_with(alloc),
-        }
-    }
-}
-
 fn strictly_sorted_written(written: &[Written]) -> bool {
     written.iter().zip(written.iter().skip(1)).all(|(a, b)| a.path < b.path)
 }
@@ -189,43 +147,40 @@ impl SpawnAnswer {
     /// refused).
     pub fn new(
         status: Status,
-        #[blaze::consumes] stdout: Vec<u8>,
-        #[blaze::consumes] stderr: Vec<u8>,
-        #[blaze::consumes] written: Vec<Written>,
-        #[blaze::consumes] seen: Vec<Seen>,
+         stdout: Vec<u8>,
+         stderr: Vec<u8>,
+         written: Vec<Written>,
+         seen: Vec<Seen>,
         alloc: Alloc<'_>,
     ) -> Result<SpawnAnswer, AnswerError> {
-        let mut answer = LinearGuard::new(
-            Self { status, stdout, stderr, written, seen },
-            |value| value.drop_with(alloc),
-        );
+        let mut answer = Self { status, stdout, stderr, written, seen };
         let written = &mut answer.written;
         if let Some(file) = written.iter_mut().find(|file| !guest_path_ok(&file.path)) {
-            let path = blaze_own::replace_linear(&mut file.path, String::new());
+            let path = core::mem::replace(&mut file.path, String::new());
             return Err(AnswerError::Path { path });
         }
         written.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         let mut files = written.iter_mut().peekable();
         while let Some(file) = files.next() {
             if files.peek().is_some_and(|next| file.path == next.path) {
-                let path = blaze_own::replace_linear(&mut file.path, String::new());
+                let path = core::mem::replace(&mut file.path, String::new());
                 return Err(AnswerError::WrittenTwice { path });
             }
         }
         let seen = &mut answer.seen;
         seen.sort_unstable_by(|a, b| a.order(b));
         // Equal keys are adjacent. After removing exact repeats, any tie is a conflict.
-        seen.dedup_with(|row| row.drop_with(alloc));
+        seen.dedup();
         let mut rows = seen.iter_mut().peekable();
         while let Some(row) = rows.next() {
             if rows.peek().is_some_and(|next| row.order(next) == Ordering::Equal) {
                 let path = match row {
                     Seen::Read { path, .. } | Seen::Miss { path } | Seen::List { path, .. } => path,
                 };
-                return Err(AnswerError::SeenTwice { path: blaze_own::replace_linear(path, String::new()) });
+                return Err(AnswerError::SeenTwice { path: core::mem::replace(path, String::new()) });
             }
         }
-        Ok(LinearGuard::dismiss(answer))
+        Ok(answer)
     }
 
     /// The one encoding: the layout word, then every field in declared order.
@@ -286,16 +241,13 @@ impl SpawnAnswer {
         };
         let stdout = take.bytes()?;
         let stderr = take.bytes()?;
-        let mut answer = LinearGuard::new(
-            Self {
-                status,
-                stdout: Vec::new(),
-                stderr: Vec::new(),
-                written: Vec::new(),
-                seen: Vec::new(),
-            },
-            |value| value.drop_with(alloc),
-        );
+        let mut answer = Self {
+            status,
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            written: Vec::new(),
+            seen: Vec::new(),
+        };
         answer.stdout.try_extend_from_slice(stdout).map_err(Malformed::Allocation)?;
         answer.stderr.try_extend_from_slice(stderr).map_err(Malformed::Allocation)?;
         take.record_list(&mut answer.written, |take| {
@@ -305,15 +257,12 @@ impl SpawnAnswer {
                 1 => Some(take.bytes()?),
                 2..=u8::MAX => return Err(Malformed::NotCanonical { field: "written" }),
             };
-            let path = LinearGuard::new(
-                blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?,
-                |text| text.drop_with(alloc),
-            );
+            let path = blaze_own::cap::try_to_owned(path).map_err(Malformed::Allocation)?;
             let bytes = match bytes {
                 Some(data) => Some(blaze_own::cap::try_to_vec(data).map_err(Malformed::Allocation)?),
                 None => None,
             };
-            Ok(Written { path: LinearGuard::dismiss(path), bytes })
+            Ok(Written { path: path, bytes })
         })?;
         take.record_list(&mut answer.seen, |take| {
             let kind = take.u8()?;
@@ -335,7 +284,7 @@ impl SpawnAnswer {
         if !strictly_sorted_seen(&answer.seen) {
             return Err(Malformed::Unsorted { field: "seen" });
         }
-        Ok(LinearGuard::dismiss(answer))
+        Ok(answer)
     }
 
     /// The answer's digest: its encoding under the domain `"blaze v2 spawn answer 1"`.

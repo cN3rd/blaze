@@ -454,7 +454,7 @@ impl<T, A: Allocator + Copy> Router<T, A> {
         // Phase 1: Validate pattern syntax completely before mutating the trie.
         let erased = Erased::new(self.alloc);
         let scratch = erased.handle();
-        let mut parsed = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(scratch));
+        let mut parsed = cap::Vec::new();
         ({  parse_pattern(pattern, &mut parsed) })?;
 
         // Phase 2: Read-only conflict and duplicate validation along any existing prefix.
@@ -525,9 +525,7 @@ impl<T, A: Allocator + Copy> Router<T, A> {
 
         // Phase 3: Ensure root node exists, walk/create path, and bind handler.
         if self.nodes.is_empty() {
-            self.nodes
-                .try_push(Node::new_in(self.alloc))
-                .map_err(|r| RouterError::Alloc(r.why))?;
+            self.nodes.push(Node::new_in(self.alloc));
         }
 
         let mut cur_idx = 0usize;
@@ -552,13 +550,9 @@ impl<T, A: Allocator + Copy> Router<T, A> {
                         Err(insert_pos) => {
                             let seg_owned = String::try_from_str_in(lit, self.alloc)?;
                             let new_idx = self.nodes.len();
-                            self.nodes
-                                .try_push(Node::new_in(self.alloc))
-                                .map_err(|r| RouterError::Alloc(r.why))?;
+                            self.nodes.push(Node::new_in(self.alloc));
                             if let Some(node) = self.nodes.get_mut(cur_idx) {
-                                node.statics
-                                    .try_push(StaticEdge { segment: seg_owned, child: new_idx })
-                                    .map_err(|r| RouterError::Alloc(r.why))?;
+                                node.statics.push(StaticEdge { segment: seg_owned, child: new_idx });
                                 if let Some(tail) = node.statics.as_mut_slice().get_mut(insert_pos..)
                                 {
                                     tail.rotate_right(1);
@@ -583,9 +577,7 @@ impl<T, A: Allocator + Copy> Router<T, A> {
                         None => {
                             let name_owned = String::try_from_str_in(name, self.alloc)?;
                             let new_idx = self.nodes.len();
-                            self.nodes
-                                .try_push(Node::new_in(self.alloc))
-                                .map_err(|r| RouterError::Alloc(r.why))?;
+                            self.nodes.push(Node::new_in(self.alloc));
                             if let Some(node) = self.nodes.get_mut(cur_idx) {
                                 node.param = Some(ParamEdge { name: name_owned, child: new_idx });
                             }
@@ -608,9 +600,7 @@ impl<T, A: Allocator + Copy> Router<T, A> {
                         None => {
                             let name_owned = String::try_from_str_in(name, self.alloc)?;
                             let new_idx = self.nodes.len();
-                            self.nodes
-                                .try_push(Node::new_in(self.alloc))
-                                .map_err(|r| RouterError::Alloc(r.why))?;
+                            self.nodes.push(Node::new_in(self.alloc));
                             if let Some(node) = self.nodes.get_mut(cur_idx) {
                                 node.wildcard =
                                     Some(WildcardEdge { name: name_owned, child: new_idx });
@@ -623,9 +613,7 @@ impl<T, A: Allocator + Copy> Router<T, A> {
         }
 
         let handler_idx = self.handlers.len();
-        self.handlers
-            .try_push(handler)
-            .map_err(|r| RouterError::Alloc(r.why))?;
+        self.handlers.push(handler);
 
         let mut added = 0usize;
         if let Some(node) = self.nodes.get_mut(cur_idx) {
@@ -677,7 +665,7 @@ impl<T, A: Allocator + Copy> Router<T, A> {
 
         let erased = Erased::new(alloc);
         let scratch = erased.handle();
-        let mut stack = LinearGuard::new(cap::Vec::<SearchFrame<'p>>::new(), move |v| v.drop_with(scratch));
+        let mut stack = cap::Vec::<SearchFrame<'p>>::new();
         let mut params: Vec<(&'r str, &'p str), A> = Vec::new_in(alloc);
         stack.push(SearchFrame {
                 node_idx: 0,
@@ -713,9 +701,7 @@ impl<T, A: Allocator + Copy> Router<T, A> {
                         if let Some(wc_node) = self.nodes.get(wc.child) {
                             if !wc_node.methods.is_empty() {
                                 if wc_node.methods.contains(method) {
-                                    params
-                                        .try_push((wc.name.as_str(), ""))
-                                        .map_err(|r| r.why)?;
+                                    params.push((wc.name.as_str(), ""));
                                 }
                                 return Ok(finish_node(wc_node, &self.handlers, method, params));
                             }
@@ -762,9 +748,7 @@ impl<T, A: Allocator + Copy> Router<T, A> {
                         BranchAction::Param => {
                             if !seg.is_empty() {
                                 if let Some(ref p_edge) = node.param {
-                                    params
-                                        .try_push((p_edge.name.as_str(), seg))
-                                        .map_err(|r| r.why)?;
+                                    params.push((p_edge.name.as_str(), seg));
                                     stack.push(SearchFrame {
                                             node_idx: p_edge.child,
                                             tail: next_tail,
@@ -779,9 +763,7 @@ impl<T, A: Allocator + Copy> Router<T, A> {
                                 if let Some(wc_node) = self.nodes.get(wc_edge.child) {
                                     if !wc_node.methods.is_empty() {
                                         if wc_node.methods.contains(method) {
-                                            params
-                                                .try_push((wc_edge.name.as_str(), rest))
-                                                .map_err(|r| r.why)?;
+                                            params.push((wc_edge.name.as_str(), rest));
                                         }
                                         return Ok(finish_node(wc_node, &self.handlers, method, params));
                                     }
@@ -1203,7 +1185,7 @@ mod tests {
         let trimmed = clean.strip_prefix('/')?;
         let erased = Erased::new(alloc);
         let scratch = erased.handle();
-        let mut pat_segs = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(scratch));
+        let mut pat_segs = cap::Vec::new();
         let parsed = {  parse_pattern(pattern, &mut pat_segs) };
         if parsed.is_err() {
             return None;

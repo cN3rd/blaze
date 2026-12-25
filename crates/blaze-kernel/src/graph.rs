@@ -246,7 +246,6 @@ pub type NodeColumns = (DefHash, NodeKind, Qty, u32, u32, u32);
 ///
 /// Must be explicitly freed via [`KernelGraph::free`] or [`DropWith::drop_with`] using the
 /// matching `&BrandedAlloc<'id, A>`.
-#[blaze::linear]
 pub struct KernelGraph<'id> {
     nodes: Soa<NodeColumns>,
     children: Lists<NodeIdx<'id>>,
@@ -475,20 +474,13 @@ impl<'id> KernelGraph<'id> {
     }
 
     /// Frees all backing slabs back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
-        self.by_hash.drop_with(erased.handle());
-        self.payloads.drop_with(erased.handle());
-        self.children.drop_with(erased.handle());
-        self.nodes.drop_with(erased.handle());
+        drop(self.by_hash);
+        drop(self.payloads);
+        drop(self.children);
+        drop(self.nodes);
     }
 }
 
-impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for KernelGraph<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.free(alloc);
-    }
-}

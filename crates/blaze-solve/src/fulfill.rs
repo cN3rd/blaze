@@ -85,13 +85,13 @@ pub struct Fulfill<'a, S: Strategy> {
 
 impl<S: Strategy> Drop for Fulfill<'_, S> {
     fn drop(&mut self) {
-        replace_linear(&mut self.goal, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.stamp, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.ready, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.queued, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.wait_entries, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.work, CapVec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.vars, CapVec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.goal, CapVec::new()));
+        drop(core::mem::replace(&mut self.stamp, CapVec::new()));
+        drop(core::mem::replace(&mut self.ready, CapVec::new()));
+        drop(core::mem::replace(&mut self.queued, CapVec::new()));
+        drop(core::mem::replace(&mut self.wait_entries, CapVec::new()));
+        drop(core::mem::replace(&mut self.work, CapVec::new()));
+        drop(core::mem::replace(&mut self.vars, CapVec::new()));
     }
 }
 

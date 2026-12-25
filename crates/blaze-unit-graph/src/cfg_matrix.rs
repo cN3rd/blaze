@@ -154,7 +154,7 @@ impl OwnedCfgAtom {
         let mut atom = Scoped::new(Self { name, value: None }, alloc);
         if let Some(value) = spec.value {
             let value = blaze_own::cap::try_to_owned(value)?;
-            blaze_own::replace_linear(&mut atom.value, Some(value)).drop_with(alloc);
+            drop(core::mem::replace(&mut atom.value, Some(value)));
         }
         Ok(atom.into_inner())
     }
@@ -194,14 +194,6 @@ impl fmt::Debug for OwnedCfgAtom {
             Some(v) => write!(f, "{} = {:?}", self.name.as_str(), v.as_str()),
             None => f.write_str(self.name.as_str()),
         }
-    }
-}
-
-impl DropWith<Alloc<'_>> for OwnedCfgAtom {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { name, value } = self;
-        let _value = Scoped::new(value, alloc);
-        name.drop_with(alloc);
     }
 }
 
@@ -287,14 +279,6 @@ impl fmt::Debug for CfgSlice {
     }
 }
 
-impl DropWith<Alloc<'_>> for CfgSlice {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { atoms, covered_branches } = self;
-        let _covered = Scratch { values: covered_branches, alloc };
-        atoms.drop_with_alloc_elems(alloc);
-    }
-}
-
 /// A `#[cfg(...)]` branch proven unsatisfiable (dead) under the crate's constraints.
 pub struct UnreachableCfg {
     /// Index into `constraints.branches`.
@@ -320,12 +304,6 @@ impl fmt::Debug for UnreachableCfg {
     }
 }
 
-impl DropWith<Alloc<'_>> for UnreachableCfg {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.expr.drop_with(alloc);
-    }
-}
-
 /// Planned minimal covering set of reachable `cfg` slices plus detected dead `#[cfg(...)]` arms.
 pub struct CfgMatrixPlan {
     /// Reachable covering `cfg` slices in deterministic canonical order.
@@ -340,7 +318,7 @@ impl CfgMatrixPlan {
     /// Releases all allocations owned by this plan using the ambient `alloc` capability.
     pub fn free(self, alloc: Alloc<'_>)
     {
-        self.drop_with(alloc);
+        drop(self);
     }
 
     /// Returns `true` iff branch `branch_index` is covered by at least one slice in `self.slices`.
@@ -369,14 +347,6 @@ impl fmt::Debug for CfgMatrixPlan {
             .field("unreachable_cfgs", &self.unreachable_cfgs.as_slice())
             .field("pruned_count", &self.pruned_count)
             .finish()
-    }
-}
-
-impl DropWith<Alloc<'_>> for CfgMatrixPlan {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { slices, unreachable_cfgs, pruned_count: _ } = self;
-        let _dead = Elements(unreachable_cfgs, alloc);
-        slices.drop_with_alloc_elems(alloc);
     }
 }
 
@@ -609,14 +579,6 @@ impl Cnf {
     }
 }
 
-impl DropWith<Alloc<'_>> for Cnf {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { num_vars: _, lits, offs, trivially_unsat: _ } = self;
-        let _offs = Scratch { values: offs, alloc };
-        lits.drop_with(alloc);
-    }
-}
-
 enum SatOutcome<'a> {
     Sat(Scratch<'a, u8>),
     Unsat,
@@ -663,21 +625,6 @@ struct SolverScratch {
     trail: CapVec<Lit>,
     trail_lim: CapVec<usize>,
     learnt: CapVec<Lit>,
-}
-
-impl DropWith<Alloc<'_>> for SolverScratch {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { lits, offs, vals, levels, reasons, seen, trail, trail_lim, learnt } = self;
-        let _lits = Scratch { values: lits, alloc };
-        let _offs = Scratch { values: offs, alloc };
-        let _vals = Scratch { values: vals, alloc };
-        let _levels = Scratch { values: levels, alloc };
-        let _reasons = Scratch { values: reasons, alloc };
-        let _seen = Scratch { values: seen, alloc };
-        let _trail = Scratch { values: trail, alloc };
-        let _trail_lim = Scratch { values: trail_lim, alloc };
-        learnt.drop_with(alloc);
-    }
 }
 
 fn solve_with_scratch<'a>(
@@ -928,19 +875,19 @@ fn atom_position(atoms: &[OwnedCfgAtom], spec: CfgAtomSpec<'_>) -> Result<usize,
 }
 
 // Unlike Scratch, these vectors also own each element's nested allocations.
-struct Elements<'a, T: DropWith<Alloc<'a>>>(CapVec<T>, Alloc<'a>);
+struct Elements<'a, T>(CapVec<T>, Alloc<'a>);
 
-impl<'a, T: DropWith<Alloc<'a>>> Drop for Elements<'a, T> {
+impl<'a, T> Drop for Elements<'a, T> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.0, CapVec::new()).drop_with_alloc_elems(self.1);
+        drop(core::mem::replace(&mut self.0, CapVec::new()));
     }
 }
 
 // A refusal returns its input, but a panic in vector growth does not. Keep
 // ownership until reserve has made the transfer allocation-free.
-fn push_owned<'a, T: DropWith<Alloc<'a>>>(
+fn push_owned<'a, T>(
     out: &mut CapVec<T>,
-    #[blaze::consumes] value: T,
+     value: T,
     alloc: Alloc<'a>,
 ) -> Result<(), CfgMatrixError>
 {
@@ -1283,11 +1230,11 @@ fn collect_universe(
     order.as_mut_slice().sort_unstable_by(|&a, &b| raw.as_slice().get(a).cmp(&raw.as_slice().get(b)));
     for &index in order.as_slice() {
         let slot = raw.get_mut(index).ok_or(CfgMatrixError::SolverInvariant)?;
-        let Some(atom) = blaze_own::take_option(slot) else {
+        let Some(atom) = Option::take(slot) else {
             return Err(CfgMatrixError::SolverInvariant);
         };
         if universe.as_slice().last() == Some(&atom) {
-            atom.drop_with(alloc);
+            drop(atom);
         } else {
             push_owned(universe, atom, alloc)?;
         }
@@ -1309,21 +1256,6 @@ struct MatrixScratch {
     cube: CapVec<Lit>,
     keep: CapVec<u8>,
     slices: CapVec<CfgSlice>,
-}
-
-impl DropWith<Alloc<'_>> for MatrixScratch {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { cnf, group_vars, branch_vals, obligations, covered, raw_models, cube, keep, slices } = self;
-        let _cnf = Scoped::new(cnf, alloc);
-        let _groups = Scratch { values: group_vars, alloc };
-        let _branches = Scratch { values: branch_vals, alloc };
-        let _obligations = Scratch { values: obligations, alloc };
-        let _covered = Scratch { values: covered, alloc };
-        let _models = Elements(raw_models, alloc);
-        let _cube = Scratch { values: cube, alloc };
-        let _keep = Scratch { values: keep, alloc };
-        slices.drop_with_alloc_elems(alloc);
-    }
 }
 
 fn plan_universe<'a>(
@@ -1444,7 +1376,7 @@ fn fill_plan(
     // Keep the base model as the default slice only when there are no obligations.
     if ob_count != 0 {
         let Some(base) = raw_models.pop() else { return Err(CfgMatrixError::SolverInvariant) };
-        base.drop_with(alloc);
+        drop(base);
         for (seed_idx, &seed_lit) in obligations.as_slice().iter().enumerate() {
             if *covered.as_slice().get(seed_idx).ok_or(CfgMatrixError::SolverInvariant)? != 0 {
                 continue;
@@ -1489,7 +1421,7 @@ fn fill_plan(
                 cube.push(cand_lit);
                 match solve_cnf(cnf, cube.as_slice(), &mut fuel, alloc)? {
                     SatOutcome::Sat(new_model) => {
-                        blaze_own::replace_linear(best_model, new_model.into_inner()).drop_with(alloc);
+                        drop(core::mem::replace(best_model, new_model.into_inner()));
                     }
                     SatOutcome::Unsat => {
                         if cube.pop() != Some(cand_lit) {

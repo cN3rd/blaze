@@ -1,6 +1,6 @@
 //! Automatic `DropWith<C>` elaboration BUILD AND RUN tests.
 //!
-//! Proves end-to-end live native execution (Stage A AIR -> Stage B AIR -> machine code -> run) of `#[blaze::linear]`
+//! Proves end-to-end live native execution (Stage A AIR -> Stage B AIR -> machine code -> run) of ``
 //! values implementing `#[blaze::drop_with] trait DropWith<C>` across:
 //! - normal scope exit & reverse drop order
 //! - early `return` (auto-dropped on early exit, not double-dropped on explicit consume)
@@ -121,8 +121,7 @@ impl<T, E> Try for Res<T, E> {
 
 #[blaze::drop_with]
 pub trait DropWith<C>: Sized {
-    #[blaze::consumes]
-    fn drop_with(self, cx: C);
+        fn drop_with(self, cx: C);
 }
 
 pub struct Ctx {
@@ -136,21 +135,18 @@ impl Ctx {
     }
 }
 
-#[blaze::linear]
 pub struct Buf {
     pub id: u32,
 }
 
 impl<'a> DropWith<&'a Ctx> for Buf {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a Ctx) {
+        fn drop_with(self, cx: &'a Ctx) {
         let Buf { id } = self;
         cx.drops.set(cx.drops.get() + 1);
         cx.order.set(cx.order.get() * 10 + id);
     }
 }
 
-#[blaze::consumes]
 fn consume_without_ctx(b: Buf) -> u32 {
     let Buf { id } = b;
     id
@@ -160,14 +156,12 @@ pub struct MutCtx {
     pub drops: u32,
 }
 
-#[blaze::linear]
 pub struct MutBuf {
     pub id: u32,
 }
 
 impl<'a> DropWith<&'a mut MutCtx> for MutBuf {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a mut MutCtx) {
+        fn drop_with(self, cx: &'a mut MutCtx) {
         let MutBuf { id: _ } = self;
         cx.drops += 1;
     }
@@ -353,14 +347,12 @@ impl HeapB {
     pub fn new() -> Self { Self { drops: Counter::new(), sum: Counter::new() } }
 }
 
-#[blaze::linear]
 pub struct DualBuf {
     pub id: u32,
 }
 
 impl<'a> DropWith<&'a HeapA> for DualBuf {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a HeapA) {
+        fn drop_with(self, cx: &'a HeapA) {
         let DualBuf { id } = self;
         cx.drops.set(cx.drops.get() + 1);
         cx.sum.set(cx.sum.get() + id);
@@ -368,8 +360,7 @@ impl<'a> DropWith<&'a HeapA> for DualBuf {
 }
 
 impl<'a> DropWith<&'a HeapB> for DualBuf {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a HeapB) {
+        fn drop_with(self, cx: &'a HeapB) {
         let DualBuf { id } = self;
         cx.drops.set(cx.drops.get() + 1);
         cx.sum.set(cx.sum.get() + id * 10);
@@ -419,15 +410,12 @@ pub extern "C" fn main() -> i32 {
         r#"
 pub struct HeapA { pub drops: Counter }
 pub struct HeapB { pub drops: Counter }
-#[blaze::linear]
 pub struct DualBuf { pub id: u32 }
 impl<'a> DropWith<&'a HeapA> for DualBuf {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a HeapA) { let DualBuf { id: _ } = self; cx.drops.set(cx.drops.get() + 1); }
+        fn drop_with(self, cx: &'a HeapA) { let DualBuf { id: _ } = self; cx.drops.set(cx.drops.get() + 1); }
 }
 impl<'a> DropWith<&'a HeapB> for DualBuf {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a HeapB) { let DualBuf { id: _ } = self; cx.drops.set(cx.drops.get() + 1); }
+        fn drop_with(self, cx: &'a HeapB) { let DualBuf { id: _ } = self; cx.drops.set(cx.drops.get() + 1); }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn main() -> i32 {
@@ -477,23 +465,20 @@ impl Drop for NeedsDropPayload {
     }
 }
 
-#[blaze::linear]
 pub struct VecLike<T> {
     pub id: u32,
     pub payload: T,
 }
 
 impl<'a, T> DropWith<&'a BumpArena> for VecLike<T> {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a BumpArena) {
+        fn drop_with(self, cx: &'a BumpArena) {
         let VecLike { id: _, payload: _ } = self;
         cx.dw_calls.set(cx.dw_calls.get() + 1);
     }
 }
 
 impl<'a, T> DropWith<&'a Ctx> for VecLike<T> {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a Ctx) {
+        fn drop_with(self, cx: &'a Ctx) {
         let VecLike { id: _, payload: _ } = self;
         cx.drops.set(cx.drops.get() + 1);
     }
@@ -564,7 +549,6 @@ pub struct Outer {
     pub tag: u32,
 }
 
-#[blaze::consumes]
 fn consume_ast(ast: Ast) -> u32 {
     let Ast { a, b, c, d } = ast;
     let Buf { id: ia } = a;
@@ -849,14 +833,12 @@ impl TrackCtx {
     }
 }
 
-#[blaze::linear]
 pub struct Elem {
     pub id: u32,
 }
 
 impl<'a> DropWith<&'a TrackCtx> for Elem {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a TrackCtx) {
+        fn drop_with(self, cx: &'a TrackCtx) {
         let Elem { id } = self;
         let prev = cx.drops.get();
         if prev == 0 {
@@ -873,8 +855,7 @@ union RawTo512Elem {
     arr: ManuallyDrop<[Elem; 512]>,
 }
 
-// Parametric `#[blaze::linear] #[blaze::holds]` container with `DropWith<&TrackCtx>`.
-#[blaze::linear]
+// Parametric `#[blaze::holds]` container with `DropWith<&TrackCtx>`.
 #[blaze::holds]
 pub struct MiniVec<T> {
     pub tag: u32,
@@ -883,16 +864,14 @@ pub struct MiniVec<T> {
 }
 
 impl<'a, T: DropWith<&'a TrackCtx>> DropWith<&'a TrackCtx> for MiniVec<T> {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a TrackCtx) {
+        fn drop_with(self, cx: &'a TrackCtx) {
         let MiniVec { tag, ptr: _, len: _ } = self;
         cx.vec_drops.set(cx.vec_drops.get() + tag);
     }
 }
 
-// Parametric `#[blaze::linear]` wrapper without a direct `DropWith` impl:
+// Parametric `` wrapper without a direct `DropWith` impl:
 // lifted `adt_is_linear` decomposes its owned `inner: T` when `T` satisfies `DropWith`!
-#[blaze::linear]
 pub struct LinearWrap<T> {
     pub inner: T,
     pub meta: u32,
@@ -979,7 +958,6 @@ struct ManuallyDrop<T> {
     value: T,
 }
 
-#[blaze::linear]
 struct MiniList {
     a: Buf,
     b: Buf,
@@ -993,16 +971,14 @@ impl MiniList {
     const fn mk(id: u32) -> Buf {
         Buf { id }
     }
-    // `#[blaze::consumes]` method with `(self, cx)` that moves `self.a` and `self.b` into calls.
-    #[blaze::consumes]
-    fn free(self, cx: &Ctx) {
-        self.a.drop_with(cx);
-        self.b.drop_with(cx);
+    // `` method with `(self, cx)` that moves `self.a` and `self.b` into calls.
+        fn free(self, cx: &Ctx) {
+        self.drop(a);
+        self.drop(b);
     }
-    // `#[blaze::consumes]` method modifying `self` in place without moving `self` out
+    // `` method modifying `self` in place without moving `self` out
     // (matches `cap::VecIdx::free_elements_with`).
-    #[blaze::consumes]
-    fn free_in_place(mut self, cx: &Ctx) {
+        fn free_in_place(mut self, cx: &Ctx) {
         self.a.id = 0;
         self.b.id = 0;
         cx.drops.set(cx.drops.get() + 10);
@@ -1010,8 +986,7 @@ impl MiniList {
 }
 
 impl<'a> DropWith<&'a Ctx> for MiniList {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a Ctx) {
+        fn drop_with(self, cx: &'a Ctx) {
         // Direct call moving `self` without destructuring first (matches `cap::VecIdx::drop_with`).
         self.free(cx);
     }
@@ -1024,7 +999,7 @@ struct Guard<'a> {
     cx: &'a Ctx,
 }
 impl<'a> Guard<'a> {
-    fn new(#[blaze::consumes] v: Buf, cx: &'a Ctx) -> Self {
+    fn new(v: Buf, cx: &'a Ctx) -> Self {
         Self { val: ManuallyDrop { value: v }, cx }
     }
 }
@@ -1049,14 +1024,14 @@ pub extern "C" fn main() -> i32 {
     let list2 = MiniList::new();
     list2.free_in_place(&cx);
     let list3 = MiniList::new();
-    list3.drop_with(&cx);
+    drop(list3);
     match forward_res(Res::Ok(Buf { id: 5 })) {
-        Res::Ok(b) => b.drop_with(&cx),
+        Res::Ok(b) => drop(b),
         Res::Err(_) => return 91,
     }
     match forward_res(Res::Err(7)) {
         Res::Ok(b) => {
-            b.drop_with(&cx);
+            drop(b);
             return 92;
         }
         Res::Err(e) => {
@@ -1202,7 +1177,6 @@ pub trait DropWith<C>: Sized {
 
 pub struct Ctx { pub drops: Counter }
 
-#[blaze::linear]
 pub struct Buf { pub id: u32 }
 
 impl<'a> DropWith<&'a Ctx> for Buf {

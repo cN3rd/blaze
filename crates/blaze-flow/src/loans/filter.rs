@@ -110,10 +110,7 @@ pub(super) fn candidates<A: Allocator + Copy>(
     // Single SoA slab for all per-origin scratch columns: `(seen, visit_epoch, dead_at, flags)`.
     let erased = Erased::new(alloc);
     let cap = erased.handle();
-    let mut origin_state = LinearGuard::new(
-        { let alloc = cap; Soa::from_elem((usize::MAX, 0u64, u32::MAX, 0u8), count, alloc) },
-        move |s| s.drop_with(cap),
-    );
+    let mut origin_state = { let alloc = cap; Soa::from_elem((usize::MAX, 0u64, u32::MAX, 0u8), count, alloc) };
     let (seen, visit_epoch, dead_at, origin_flags) = origin_state.columns_mut();
     let mut walk = Walk { stack: ScratchVec::with_capacity_in(count, alloc) };
 

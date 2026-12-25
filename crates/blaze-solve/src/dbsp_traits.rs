@@ -82,7 +82,6 @@ pub enum TraitDbspPlant {
 
 /// Compact canonical DBSP Z-set backed by a strictly sorted `(K, weight)` vector with no
 /// zero-weight entries and no duplicate keys.
-#[blaze::linear]
 pub struct ZSet<K> {
     entries: Vec<(K, ZWeight)>,
 }
@@ -167,12 +166,12 @@ impl<K: Copy + Ord> ZSet<K> {
 
     /// Exact Z-set negation `-self` in `O(|self|)` time.
     pub fn negate(&self, alloc: Alloc<'_>) -> Result<Self, TraitDbspError> {
-        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(self.len().min(4096)), alloc);
+        let mut out = Vec::<(K, ZWeight)>::with_capacity(self.len().min(4096));
         for &(key, weight) in self.as_slice() {
             let neg = weight.checked_neg().ok_or(TraitDbspError::WeightOverflow)?;
-            out.0.push((key, neg));
+            out.push((key, neg));
         }
-        Ok(Self { entries: LinearGuard::dismiss(out).0 })
+        Ok(Self { entries: out })
     }
 
     /// DBSP integration operator `I`: `self <- self + delta`.
@@ -184,7 +183,7 @@ impl<K: Copy + Ord> ZSet<K> {
             return Ok(());
         }
         let merged = self.add(delta, alloc)?;
-        replace_linear(self, merged).drop_with(alloc);
+        drop(core::mem::replace(self, merged));
         Ok(())
     }
 
@@ -212,19 +211,19 @@ impl<K: Copy + Ord> ZSet<K> {
         rhs_sign: i64,
         alloc: Alloc<'_>,
     ) -> Result<Self, TraitDbspError> {
-        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(lhs.len().saturating_add(rhs.len()).min(4096)), alloc);
+        let mut out = Vec::<(K, ZWeight)>::with_capacity(lhs.len().saturating_add(rhs.len()).min(4096));
         let (mut left, mut right) = (lhs, rhs);
         while let (Some((&(lk, lw), ls)), Some((&(rk, rw), rs))) = (left.split_first(), right.split_first()) {
             match lk.cmp(&rk) {
                 Ordering::Less => {
-                    out.0.push((lk, lw));
+                    out.push((lk, lw));
                     left = ls;
                 }
                 Ordering::Greater => {
                     let sum = rhs_sign * i64::from(rw);
                     let w = narrow_weight(i128::from(sum))?;
                     if w != 0 {
-                        out.0.push((rk, w));
+                        out.push((rk, w));
                     }
                     right = rs;
                 }
@@ -232,7 +231,7 @@ impl<K: Copy + Ord> ZSet<K> {
                     let sum = i64::from(lw) + rhs_sign * i64::from(rw);
                     let w = narrow_weight(i128::from(sum))?;
                     if w != 0 {
-                        out.0.push((lk, w));
+                        out.push((lk, w));
                     }
                     left = ls;
                     right = rs;
@@ -240,36 +239,36 @@ impl<K: Copy + Ord> ZSet<K> {
             }
         }
         for &entry in left {
-            out.0.push(entry);
+            out.push(entry);
         }
         for &(rk, rw) in right {
             let sum = rhs_sign * i64::from(rw);
             let w = narrow_weight(i128::from(sum))?;
             if w != 0 {
-                out.0.push((rk, w));
+                out.push((rk, w));
             }
         }
-        Ok(Self { entries: LinearGuard::dismiss(out).0 })
+        Ok(Self { entries: out })
     }
 
     fn from_wide_unsorted(
         build: impl FnOnce(&mut Vec<(K, i128)>),
         alloc: Alloc<'_>,
     ) -> Result<Self, TraitDbspError> {
-        let mut wide = guard(Vec::<(K, i128)>::new(), alloc);
-        build(&mut wide.0);
-        wide.0.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        let Some((&(mut cur_key, mut acc), rest)) = wide.0.as_slice().split_first() else {
+        let mut wide = Vec::<(K, i128)>::new();
+        build(&mut wide);
+        wide.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let Some((&(mut cur_key, mut acc), rest)) = wide.as_slice().split_first() else {
             return Ok(Self::new());
         };
-        let mut out = guard(Vec::<(K, ZWeight)>::with_capacity(wide.0.len().min(4096)), alloc);
+        let mut out = Vec::<(K, ZWeight)>::with_capacity(wide.len().min(4096));
         for &(key, weight) in rest {
             if key == cur_key {
                 acc = acc.checked_add(weight).ok_or(TraitDbspError::WeightOverflow)?;
             } else {
                 if acc != 0 {
                     let w = narrow_weight(acc)?;
-                    out.0.push((cur_key, w));
+                    out.push((cur_key, w));
                 }
                 cur_key = key;
                 acc = weight;
@@ -277,9 +276,9 @@ impl<K: Copy + Ord> ZSet<K> {
         }
         if acc != 0 {
             let w = narrow_weight(acc)?;
-            out.0.push((cur_key, w));
+            out.push((cur_key, w));
         }
-        Ok(Self { entries: LinearGuard::dismiss(out).0 })
+        Ok(Self { entries: out })
     }
 }
 
@@ -294,14 +293,6 @@ impl<K: Eq> Eq for ZSet<K> {}
 impl<K: fmt::Debug> fmt::Debug for ZSet<K> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(self.entries.as_slice().iter()).finish()
-    }
-}
-
-impl<'a, K> DropWith<Alloc<'a>> for ZSet<K> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { entries } = self;
-        entries.drop_with(alloc);
     }
 }
 
@@ -672,7 +663,6 @@ impl<'a> SuperTraitDelta<'a> {
 }
 
 /// Causal report returned by every incremental delta transaction.
-#[blaze::linear]
 pub struct DeltaReport {
     /// Exact count of cached active goals invalidated and re-evaluated by this delta.
     pub goals_recomputed: usize,
@@ -703,15 +693,6 @@ impl fmt::Debug for DeltaReport {
             .field("coherence_conflicts", &self.coherence_conflicts.as_slice())
             .field("dirty_answers", &self.dirty_answers.as_slice())
             .finish()
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for DeltaReport {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { coherence_conflicts, dirty_answers, .. } = self;
-        coherence_conflicts.drop_with(alloc);
-        dirty_answers.drop_with(alloc);
     }
 }
 
@@ -805,7 +786,6 @@ enum LocalMatch {
     Ambiguous,
 }
 
-#[blaze::linear]
 struct TraitImplBucket<'storage> {
     by_head: OrderMap<SelfHeadKey, Guarded<'storage, OrderMap<ImplId, ImplEntry>>>,
     int_heads: OrderSet<SelfHeadKey>,
@@ -883,16 +863,6 @@ impl<'storage> TraitImplBucket<'storage> {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for TraitImplBucket<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { by_head, int_heads, float_heads } = self;
-        by_head.drop_with(alloc);
-        int_heads.drop_with(alloc);
-        float_heads.drop_with(alloc);
-    }
-}
-
 /// Incremental DBSP differential trait & coherence solver.
 ///
 /// Maintains four synchronized indexed relations:
@@ -905,7 +875,6 @@ impl<'a> DropWith<Alloc<'a>> for TraitImplBucket<'_> {
 /// `head_conflicts`) so adding, editing, or removing an impl touches only the overlapping buckets
 /// and affected goals. Transactions must use the original storage allocator. Goal registration
 /// and teardown reuse the allocator bound on the first mutation.
-#[blaze::linear]
 pub struct IncrementalTraitSolver<'storage> {
     // ImplTable + exact integrated Z-set weights.
     impl_weights: OrderMap<ImplEntry, ZWeight>,
@@ -1465,13 +1434,13 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         // Both endpoints must be live before indexing a conflict by its head.
         let _previous: Option<_> = self.active_impls.insert(entry.impl_id, entry, alloc);
         let flags = self.trait_meta_of(entry.trait_id).flags;
-        let mut discovered = guard(Vec::<CoherenceConflict>::new(), alloc);
+        let mut discovered = Vec::<CoherenceConflict>::new();
         update_bucket(&mut self.impl_table, entry.trait_id, OrderMap::new, |classes| {
             update_bucket(classes, impl_class(entry), TraitImplBucket::new, |rows| rows.insert(entry, alloc), alloc);
-            Self::collect_conflicts(classes, entry, flags, coherent, false, &mut discovered.0);
+            Self::collect_conflicts(classes, entry, flags, coherent, false, &mut discovered);
         },
         alloc);
-        for &conflict in discovered.0.as_slice() {
+        for &conflict in discovered.as_slice() {
             self.record_conflict(conflict, alloc);
         }
     }
@@ -1533,15 +1502,15 @@ impl<'storage> IncrementalTraitSolver<'storage> {
         };
         let flags = self.trait_meta_of(trait_id).flags;
         let coherent = self.is_trait_coherent(trait_id, alloc);
-        let mut discovered = guard(Vec::<CoherenceConflict>::new(), alloc);
+        let mut discovered = Vec::<CoherenceConflict>::new();
         for rows in classes.0.values() {
             for by_id in rows.0.by_head.values() {
                 for &entry in by_id.0.values() {
-                    Self::collect_conflicts(&classes.0, entry, flags, coherent, true, &mut discovered.0);
+                    Self::collect_conflicts(&classes.0, entry, flags, coherent, true, &mut discovered);
                 }
             }
         }
-        for &conflict in discovered.0.as_slice() {
+        for &conflict in discovered.as_slice() {
             self.record_conflict(conflict, alloc);
         }
     }
@@ -1681,7 +1650,7 @@ impl<'storage> IncrementalTraitSolver<'storage> {
             report.0.coherence_conflicts.push(conflict);
         }
         report.0.coherence_conflicts.as_mut_slice().sort_unstable();
-        LinearGuard::dismiss(report).0
+        report.0
     }
 
     fn local_match(&self, trait_id: TraitId, self_head: SelfHeadKey) -> LocalMatch {
@@ -1796,43 +1765,6 @@ fn record_touched_impl(
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for IncrementalTraitSolver<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let alloc = self.trait_meta.as_ref().map_or(alloc, |meta| meta.1);
-        let Self {
-            impl_weights,
-            active_impls,
-            impl_table,
-            super_weights,
-            supers_of,
-            subs_of,
-            trait_meta,
-            active_goals,
-            goal_deps,
-            trait_goals,
-            conflicts,
-            impl_conflicts,
-            trait_conflicts,
-            head_conflicts,
-        } = self;
-        impl_weights.drop_with(alloc);
-        active_impls.drop_with(alloc);
-        impl_table.drop_with(alloc);
-        super_weights.drop_with(alloc);
-        supers_of.drop_with(alloc);
-        subs_of.drop_with(alloc);
-        drop(trait_meta);
-        active_goals.drop_with(alloc);
-        goal_deps.drop_with(alloc);
-        trait_goals.drop_with(alloc);
-        conflicts.drop_with(alloc);
-        impl_conflicts.drop_with(alloc);
-        trait_conflicts.drop_with(alloc);
-        head_conflicts.drop_with(alloc);
-    }
-}
-
 #[cfg(test)]
 mod delta_tests {
     use super::{
@@ -1861,8 +1793,7 @@ mod delta_tests {
                 Def(9), Def(1), SelfHeadKey(Shape::Bool), ImplPolarity::Positive, ImplFlags(0), 1,
             );
             let low = ImplEntry { impl_id: Def(2), trait_id: Def(3), ..high };
-            solver.0.apply_impl_delta(ImplDelta::from_slice(&[(high, 1), (low, 1)]), alloc)?
-                .drop_with(alloc);
+            drop(solver.0.apply_impl_delta(ImplDelta::from_slice(&[(high, 1), (low, 1)]), alloc)?);
             let edits = [
                 (ImplEntry { header_digest: 2, ..high }, 1),
                 (ImplEntry { header_digest: 3, ..high }, 1),
@@ -1871,7 +1802,7 @@ mod delta_tests {
             match solver.0.apply_impl_delta(ImplDelta::from_slice(&edits), alloc) {
                 Err(error) => assert_eq!(error, TraitDbspError::ConflictingImplId { impl_id: Def(2) }),
                 Ok(report) => {
-                    report.drop_with(alloc);
+                    drop(report);
                     panic!("duplicate IDs accepted");
                 }
             }
@@ -1897,8 +1828,7 @@ mod delta_tests {
             let first = GoalKey::new(9, tr, head);
             let second = GoalKey::new(8, tr, head);
             solver.0.register_goal(first, alloc);
-            solver.0.apply_impl_delta(ImplDelta::from_slice(&[(exact, 1), (blanket, 1), (other, 1)]), alloc)?
-                .drop_with(alloc);
+            drop(solver.0.apply_impl_delta(ImplDelta::from_slice(&[(exact, 1), (blanket, 1), (other, 1)]), alloc)?);
             assert_eq!(solver.0.register_goal(second, alloc), SolveOutcome::Ambiguous);
             assert_eq!(solver.0.coherence_conflicts().len(), 2);
             assert!(!solver.0.head_conflicts.contains_key(&(tr, SelfHeadKey::BLANKET)));
@@ -1910,7 +1840,7 @@ mod delta_tests {
             assert_eq!(report.0.dirty_answers.len(), 2);
             assert_eq!(report.0.dirty_answers.as_slice()[0].goal, second);
             assert_eq!(solver.0.cached_answer(first), Some(SolveOutcome::Proven { impl_id: Def(2) }));
-            solver.0.register_trait(TraitMeta::new(tr, TraitFlags(0)), alloc)?.drop_with(alloc);
+            drop(solver.0.register_trait(TraitMeta::new(tr, TraitFlags(0)), alloc)?);
             let report = guard(
                 solver.0.apply_impl_delta(ImplDelta::from_slice(&[(exact, -1)]), alloc)?,
                 alloc,
@@ -1918,8 +1848,7 @@ mod delta_tests {
             assert!(report.0.coherence_conflicts.is_empty());
             assert_eq!(solver.0.coherence_conflicts().len(), 1);
             assert_eq!(report.0.dirty_answers.len(), 2);
-            solver.0.apply_impl_delta(ImplDelta::from_slice(&[(blanket, -1), (other, -1)]), alloc)?
-                .drop_with(alloc);
+            drop(solver.0.apply_impl_delta(ImplDelta::from_slice(&[(blanket, -1), (other, -1)]), alloc)?);
             assert!(solver.0.head_conflicts.is_empty());
             assert_eq!(solver.0.cached_answer(second), Some(SolveOutcome::Unsatisfied));
         }

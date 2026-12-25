@@ -605,8 +605,8 @@ impl<A: Allocator + Copy> InternPool<A> {
             })?;
         }
         let alloc = self.alloc.handle();
-        let mut storage = guard(Vec::<u32>::new(), alloc);
-        let table = &mut storage.0;
+        let mut storage = Vec::<u32>::new();
+        let table = &mut storage;
         ({ table.try_resize(capacity, 0) })?;
         let mut i = 0;
         while i < count {
@@ -740,11 +740,11 @@ impl<A: Allocator + Copy> InternPool<A> {
         let scratch = Erased::new(*self.alloc.inner());
         let alloc = scratch.handle();
         {
-            let mut ids = guard(Vec::with_capacity(src.len()), alloc);
+            let mut ids = Vec::with_capacity(src.len());
             for &ty in src {
-                ids.0.push(self.intern_ty_from_tys(tys, ty));
+                ids.push(self.intern_ty_from_tys(tys, ty));
             }
-            self.intern_ty_list(ids.0.as_slice())
+            self.intern_ty_list(ids.as_slice())
         }
     }
 

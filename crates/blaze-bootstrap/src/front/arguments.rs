@@ -192,13 +192,13 @@ fn project<'a>(
         *ranges.get_mut(order.call.ix()).ok_or_else(invalid)? = Range { start, end: u32::MAX };
     }
     let lowered = lower_air(&BodyView { expr_ranges: &ranges, ..body })?;
-    let mut air = LinearGuard::new(lowered, |value| value.drop_with(alloc));
+    let mut air = lowered;
     let view = air.body.verify().map_err(BuildError::AirBody)?.view();
 
     // AirBody is immutable once verified. Copy the verified columns into a
     // builder without changing any type, loan, block or instruction index.
-    let mut builder = LinearGuard::new(AirBodyBuilder::new(PortableTys::new()), |b| b.drop_with(alloc));
-    let b = &mut *builder;
+    let mut builder = AirBodyBuilder::new(PortableTys::new());
+    let b = &mut builder;
     b.metadata = view.metadata;
     b.flags = view.flags;
     b.origins = view.origins;
@@ -258,10 +258,10 @@ fn project<'a>(
             *dest = *source.get(index).ok_or_else(invalid)?;
         }
     }
-    let projected = LinearGuard::dismiss(builder).finish();
-    blaze_own::replace_linear(&mut air.body, projected).drop_with(alloc);
+    let projected = builder.finish();
+    drop(core::mem::replace(&mut air.body, projected));
     air.body.check().map_err(BuildError::AirBody)?;
-    Ok(LinearGuard::dismiss(air))
+    Ok(air)
 }
 
 pub(super) fn lower_checked_to_air<'a>(
@@ -278,14 +278,14 @@ pub(super) fn lower_checked_to_air<'a>(
 
 fn finish<'a>(
     entry: &CheckedBodyEntry<'_>,
-    #[blaze::consumes] air: LoweredAir<Alloc<'a>>,
+     air: LoweredAir<Alloc<'a>>,
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
     alloc: Alloc<'a>,
 ) -> Result<Built<Alloc<'a>>, BuildError> {
     use blaze_typeck::typed_body::{StmtKind, SuspendKind};
 
-    let air = LinearGuard::new(air, |value| value.drop_with(alloc));
+    let air = air;
     // Match DirectStage::verify before Stage B loses the suspension's source.
     // Verified statements are in block order and project restored their spans.
     if entry.checked.suspends {

@@ -41,7 +41,7 @@ pub fn read<R: Read + ?Sized>(r: &mut R, alloc: H) -> io::Result<Option<(u8, imp
     let (t, len) = frame::check(&h).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     // A peer can send a valid header and then stall. Grow only as the body arrives.
     let grant = alloc.local();
-    let mut payload = LinearGuard::new(cap::Vec::new(), move |bytes: cap::Vec<u8>| bytes.drop_with(grant));
+    let mut payload = cap::Vec::new();
     while payload.len() < len {
         let start = payload.len();
         let remaining = len.checked_sub(start).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "frame length underflow"))?;

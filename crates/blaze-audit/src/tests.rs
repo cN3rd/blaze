@@ -306,17 +306,17 @@ fn an_advisory_reads_back_what_it_renders() {
     assert_eq!(read.patched, [">= 1.2.4"]);
     let rendered = read.render();
     let again = read_advisory("crates/foo/RUSTSEC-2026-0101.md", rendered.as_bytes()).unwrap();
-    assert_eq!(*again, *read);
+    assert_eq!(again, read);
     assert_eq!(again.render(), rendered, "a render is a fixed point");
 
     let informational = read_advisory("crates/bar/RUSTSEC-2025-0007.md", UNMAINTAINED_ADVISORY.as_bytes()).unwrap();
     let again = read_advisory("crates/bar/RUSTSEC-2025-0007.md", informational.render().as_bytes()).unwrap();
-    assert_eq!(*again, *informational);
+    assert_eq!(again, informational);
 }
 
 fn refused(file: &str, text: &str) -> String {
     match read_advisory(file, text.as_bytes()) {
-        Ok(it) => panic!("`{file}` was read: {:?}", *it),
+        Ok(it) => panic!("`{file}` was read: {:?}", it),
         Err(why) => why.to_string(),
     }
 }
@@ -511,10 +511,10 @@ fn fork_on_disk(tree: Result<Option<Digest>, String>) -> Fixed {
     Fixed(BTreeMap::from([((FORK.to_owned(), COMMIT.to_owned()), tree)]))
 }
 
-type Guarded<T> = LinearGuard<T, fn(T)>;
+type Guarded<T> = T;
 
-fn guarded<T: DropWith<Alloc<'static>>>(#[blaze::consumes] value: T) -> Guarded<T> {
-    LinearGuard::new(value, |it: T| it.drop_with(heap().alloc()))
+fn guarded<T>( value: T) -> Guarded<T> {
+    value
 }
 
 fn pinned_fork(tree: Digest) -> Guarded<SourcePins> {
@@ -732,7 +732,7 @@ fn an_acceptance_needs_a_reason_and_an_expiry() {
     let parse = |accept: &str| {
         let table = toml_value(&format!("accept = [{accept}]\n"));
         { let alloc = heap().alloc();
-            Settings::parse(Some(&table), alloc).map(|it| it.drop_with(heap().alloc())).map_err(|it| it.to_string())
+            Settings::parse(Some(&table), alloc).map(|it| drop(it)).map_err(|it| it.to_string())
         }
     };
     let said = parse("{ id = \"RUSTSEC-2026-0101\", reason = \" \", until = \"2027-01-01\" }").unwrap_err();
@@ -754,14 +754,14 @@ fn check(
     pins: &SourcePins,
     settings: &Settings,
     trees: &mut dyn Trees,
-) -> Guarded<SourceResults> {
+) -> SourceResults {
     let results = { let alloc = heap().alloc();
         crate::source::check(lock, outside, pins, settings, trees, alloc)
     };
-    guarded(results)
+    results
 }
 
-fn sources(pins: &SourcePins, trees: &mut Fixed) -> Guarded<SourceResults> {
+fn sources(pins: &SourcePins, trees: &mut Fixed) -> SourceResults {
     check(&lock_of(&[0, 1, 2, 3, 4]), &[], pins, &guarded(Settings::default()), trees)
 }
 
@@ -810,7 +810,7 @@ fn digest_equality_covers_the_algorithm_and_every_byte() {
 
 #[test]
 fn a_git_source_without_its_tree_pinned_is_refused() {
-    let (refused, _) = &*sources(&guarded(SourcePins::default()), &mut fork_on_disk(Ok(Some(tree_of("fork")))));
+    let (refused, _) = &sources(&guarded(SourcePins::default()), &mut fork_on_disk(Ok(Some(tree_of("fork")))));
     assert_eq!(refused.len(), 1);
     let said = refused[0].to_string();
     assert!(matches!(refused[0], PinRefused::Missing { .. }));
@@ -821,14 +821,14 @@ fn a_git_source_without_its_tree_pinned_is_refused() {
 
 #[test]
 fn a_git_tree_that_is_not_its_pin_is_refused_naming_both() {
-    let (refused, _) = &*sources(&pinned_fork(tree_of("fork")), &mut fork_on_disk(Ok(Some(tree_of("another")))));
+    let (refused, _) = &sources(&pinned_fork(tree_of("fork")), &mut fork_on_disk(Ok(Some(tree_of("another")))));
     let said = refused[0].to_string();
     assert!(said.contains(&tree_of("fork").to_string()) && said.contains(&tree_of("another").to_string()), "{said}");
 }
 
 #[test]
 fn a_git_tree_that_is_its_pin_is_accepted() {
-    let (refused, passed) = &*sources(&pinned_fork(tree_of("fork")), &mut fork_on_disk(Ok(Some(tree_of("fork")))));
+    let (refused, passed) = &sources(&pinned_fork(tree_of("fork")), &mut fork_on_disk(Ok(Some(tree_of("fork")))));
     assert!(refused.is_empty());
     assert!(matches!(&passed[..], [crate::source::Pinned::Git { verified: true, .. }]));
 }
@@ -916,7 +916,7 @@ fn a_tree_whose_symlink_escapes_is_refused() {
     assert_eq!(with_marks, digest(&inside[..2], Algo::Blake3).unwrap(), "a .git and a fetcher's mark are not hashed");
 
     let why = digest(&files, Algo::Blake3).unwrap_err().to_string();
-    let (refused, _) = &*sources(&pinned_fork(tree_of("fork")), &mut fork_on_disk(Err(why)));
+    let (refused, _) = &sources(&pinned_fork(tree_of("fork")), &mut fork_on_disk(Err(why)));
     assert!(matches!(&refused[0], PinRefused::Tree { why, .. } if why.contains("outside the tree")), "{refused:?}");
 }
 
@@ -929,7 +929,7 @@ fn git_pins_distinguish_whole_ids_even_with_the_same_sha1_prefix() {
         assert_eq!(require_git(&pins, "forked", FORK, commit), Ok(&tree));
         let lock = read_lock(&format!("version = 4\n{}", blocks()[4].replace(COMMIT, commit)));
         let mut trees = Fixed(BTreeMap::from([((FORK.to_owned(), commit.to_owned()), Ok(Some(tree)))]));
-        let (refused, passed) = &*check(&lock, &[], &pins, &guarded(Settings::default()), &mut trees);
+        let (refused, passed) = &check(&lock, &[], &pins, &guarded(Settings::default()), &mut trees);
         assert!(refused.is_empty());
         assert!(matches!(&passed[..], [crate::source::Pinned::Git { verified: true, .. }]));
     }
@@ -960,7 +960,7 @@ fn reporting_a_directly_supplied_bad_pin_does_not_slice_through_a_character() {
     let alloc = heap().alloc();
     for (new, old) in [(&pins, &empty), (&empty, &pins)] {
         let moves = { new.moves(old, alloc) }.expect("render pin moves");
-        let lines = LinearGuard::new(moves, |v: CapVec<String>| v.drop_with(alloc));
+        let lines = moves;
         assert!(matches!(lines.as_slice(), [line] if line.contains(commit)));
     }
 }
@@ -988,11 +988,11 @@ fn an_outside_path_is_refused_unless_allowed() {
     let outside = [OutsidePath { package: "local".to_owned(), path: "/elsewhere/local".to_owned() }];
     let lock = lock_of(&[0, 1, 2, 3, 4]);
     let pins = pinned_fork(tree_of("fork"));
-    let (refused, _) = &*check(&lock, &outside, &pins, &guarded(Settings::default()), &mut fork_on_disk(Ok(None)));
+    let (refused, _) = &check(&lock, &outside, &pins, &guarded(Settings::default()), &mut fork_on_disk(Ok(None)));
     assert!(matches!(&refused[..], [PinRefused::OutsidePath { package, .. }] if package == "local"), "{refused:?}");
     let table = toml_value("allow-unpinned-paths = [\"local\"]");
     let allowed = guarded({ let alloc = heap().alloc(); Settings::parse(Some(&table), alloc).unwrap() });
-    let (refused, _) = &*check(&lock, &outside, &pins, &allowed, &mut fork_on_disk(Ok(None)));
+    let (refused, _) = &check(&lock, &outside, &pins, &allowed, &mut fork_on_disk(Ok(None)));
     assert!(refused.is_empty());
 }
 
@@ -1000,13 +1000,13 @@ fn an_outside_path_is_refused_unless_allowed() {
 fn a_registry_package_without_a_checksum_is_refused() {
     let text = "version = 4\n\n[[package]]\nname = \"foo\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
     let mut lock = read_lock(text);
-    let (refused, _) = &*check(&lock, &[], &guarded(SourcePins::default()), &guarded(Settings::default()), &mut fork_on_disk(Ok(None)));
+    let (refused, _) = &check(&lock, &[], &guarded(SourcePins::default()), &guarded(Settings::default()), &mut fork_on_disk(Ok(None)));
     assert!(matches!(&refused[..], [PinRefused::NoChecksum { package, .. }] if package == "foo"), "{refused:?}");
     // Public package fields can also be populated directly. Apply the lock reader's rule there too.
     lock.packages[0].checksum = blaze_manifest::lock::Checksum::Sha256(
         blaze_own::String::from_str_in(&"A".repeat(64), blaze_own::testing::heap().alloc())
     );
-    let (refused, _) = &*check(&lock, &[], &guarded(SourcePins::default()), &guarded(Settings::default()), &mut fork_on_disk(Ok(None)));
+    let (refused, _) = &check(&lock, &[], &guarded(SourcePins::default()), &guarded(Settings::default()), &mut fork_on_disk(Ok(None)));
     assert!(matches!(&refused[..], [PinRefused::NoChecksum { .. }]));
 }
 
@@ -1051,7 +1051,7 @@ fn pins_read_back_what_they_render_and_refuse_sha1() {
         again.parse_advisories(doc.root().get("advisories").unwrap(), &bad).unwrap();
     })
     .unwrap();
-    assert_eq!(*again, *pins);
+    assert_eq!(again, pins);
     let mut twice = String::new();
     again.render(&mut twice);
     assert_eq!(twice, text, "a render is a fixed point");

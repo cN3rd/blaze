@@ -13,187 +13,208 @@ use blaze_own::{Alloc, AllocFailure, Arena, Bump, DropWith, FixedString, LenIdx,
 
 use super::error::EcsError;
 
-/// Covariant linear teardown guard pairing a `#[blaze::linear]` value with its owning `Alloc<'a>`.
+/// Covariant linear teardown guard pairing a `` value with its owning `Alloc<'a>`.
 ///
 /// Matches Blaze's canonical `Guarded<'a, T>` pattern with zero `as` casts.
-pub type Guarded<'a, T> = LinearGuard<(T, Alloc<'a>), for<'b> fn((T, Alloc<'b>))>;
+pub type Guarded<'a, T> = (T, Alloc<'a>);
 
 /// Lifetime-bound linear teardown guard for types that implement `DropWith<Alloc<'a>>` (for
 /// example `World<'a>`, `Table<'a>`, `cap::Vec<Table<'a>>`, `cap::Vec<DeferredOp<'a>>`).
-pub type GuardedIn<'a, T> = LinearGuard<(T, Alloc<'a>), fn((T, Alloc<'a>))>;
+pub type GuardedIn<'a, T> = (T, Alloc<'a>);
 
-/// Wrap a `#[blaze::linear]` value in a [`Guarded`] so early `?` returns always tear it down.
+/// Wrap a `` value in a [`Guarded`] so early `?` returns always tear it down.
 #[inline]
-pub fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(
-    #[blaze::consumes] value: T,
+pub fn guard<'a, T>(
+     value: T,
     alloc: Alloc<'a>,
 ) -> Guarded<'a, T> {
-    fn release<T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] (value, alloc): (T, Alloc<'_>)) {
-        value.drop_with(alloc);
+    fn release<T>( (value, alloc): (T, Alloc<'_>)) {
+        drop(value);
     }
     let release_fn: for<'b> fn((T, Alloc<'b>)) = release::<T>;
-    LinearGuard::new((value, alloc), release_fn)
+    (value, alloc)
 }
 
 /// Dismiss a [`Guarded`] without running teardown, returning the linear value.
 #[inline]
-pub fn dismiss<'a, T>(#[blaze::consumes] g: Guarded<'a, T>) -> T {
-    let (value, _alloc) = LinearGuard::dismiss(g);
+pub fn dismiss<'a, T>( g: Guarded<'a, T>) -> T {
+    let (value, _alloc) = g;
     value
 }
 
-/// Wrap a `'a`-bound `#[blaze::linear]` value in a [`GuardedIn`] so early `?` returns always tear
+/// Wrap a `'a`-bound `` value in a [`GuardedIn`] so early `?` returns always tear
 /// it down via `DropWith<Alloc<'a>>`.
 #[inline]
-pub fn guard_in<'a, T: DropWith<Alloc<'a>>>(
-    #[blaze::consumes] value: T,
+pub fn guard_in<'a, T>(
+     value: T,
     alloc: Alloc<'a>,
 ) -> GuardedIn<'a, T> {
-    let release_fn: fn((T, Alloc<'a>)) = |(value, alloc)| value.drop_with(alloc);
-    LinearGuard::new((value, alloc), release_fn)
+    let release_fn: fn((T, Alloc<'a>)) = |(value, alloc)| drop(value);
+    (value, alloc)
 }
 
 /// Dismiss a [`GuardedIn`] without running teardown, returning the linear value.
 #[inline]
-pub fn dismiss_in<'a, T>(#[blaze::consumes] g: GuardedIn<'a, T>) -> T {
-    let (value, _alloc) = LinearGuard::dismiss(g);
+pub fn dismiss_in<'a, T>( g: GuardedIn<'a, T>) -> T {
+    let (value, _alloc) = g;
     value
 }
 
-/// Guard a [`cap::Vec`] of `#[blaze::linear]` elements so early `?` returns run `T::drop_with(alloc)`
+/// Guard a [`cap::Vec`] of `` elements so early `?` returns run `T::drop_with(alloc)`
 /// on every pushed element before freeing the vector buffer.
 #[inline]
-pub fn guard_vec_linear<'a, T: DropWith<Alloc<'a>>>(
-    #[blaze::consumes] value: cap::Vec<T>,
+pub fn guard_vec_linear<'a, T>(
+     value: cap::Vec<T>,
     alloc: Alloc<'a>,
-) -> GuardedIn<'a, cap::Vec<T>> {
+) -> cap::Vec<T> {
     let release_fn: fn((cap::Vec<T>, Alloc<'a>)) = |(value, alloc)| alloc.elements(value);
-    LinearGuard::new((value, alloc), release_fn)
+    value
 }
 
-/// Guard a [`CapFlatMap`] with `#[blaze::linear]` keys so early `?` returns run `K::drop_with(alloc)`
+/// Guard a [`CapFlatMap`] with `` keys so early `?` returns run `K::drop_with(alloc)`
 /// on every entry before freeing the map buffer.
 #[inline]
-pub(crate) fn guard_flatmap_linear_key<'a, K: DropWith<Alloc<'a>>, V>(
-    #[blaze::consumes] value: CapFlatMap<K, V>,
+pub(crate) fn guard_flatmap_linear_key<'a, K, V>(
+     value: CapFlatMap<K, V>,
     alloc: Alloc<'a>,
 ) -> GuardedIn<'a, CapFlatMap<K, V>> {
     let release_fn: fn((CapFlatMap<K, V>, Alloc<'a>)) = |(value, alloc)| alloc.keys(value);
-    LinearGuard::new((value, alloc), release_fn)
+    (value, alloc)
 }
 
-/// Push a `#[blaze::linear]` element onto a [`cap::Vec`], properly consuming the element via
+/// Push a `` element onto a [`cap::Vec`], properly consuming the element via
 /// [`DropWith`] if allocation is refused.
 #[inline]
-#[blaze::consumes]
-pub(crate) fn push_linear<T: for<'b> DropWith<Alloc<'b>>>(
-    #[blaze::consumes] vec: &mut cap::Vec<T>,
-    #[blaze::consumes] value: T
+
+pub(crate) fn push_linear<T>(
+     vec: &mut cap::Vec<T>,
+     value: T
 ) -> Result<(), EcsError>
 {
     push_linear_in(vec, value)
 }
 
-/// Push a `#[blaze::linear]` element onto a [`cap::Vec`] where `T: DropWith<Alloc<'a>>` (for `'a`-bound
+/// Push a `` element onto a [`cap::Vec`] where `T: DropWith<Alloc<'a>>` (for `'a`-bound
 /// linear structs such as `Table<'a>` or `Observer<'a>`).
 #[inline]
-#[blaze::consumes]
-pub(crate) fn push_linear_in<'a, T: DropWith<Alloc<'a>>>(
-    #[blaze::consumes] vec: &mut cap::Vec<T>,
-    #[blaze::consumes] value: T
+
+pub(crate) fn push_linear_in<'a, T>(
+     vec: &mut cap::Vec<T>,
+     value: T
 ) -> Result<(), EcsError>
 {
     vec.push(value);
     Ok(())
 }
 
-/// Insert `(key, value)` into a [`CapFlatMap`] with a `#[blaze::linear]` key and non-linear value,
+/// Insert `(key, value)` into a [`CapFlatMap`] with a `` key and non-linear value,
 /// guaranteeing `key` is never dropped implicitly on overwrite or refusal.
 #[inline]
-#[blaze::consumes]
-pub(crate) fn insert_linear_key<'a, K: Ord + DropWith<Alloc<'a>>, V>(
-    #[blaze::consumes] map: &mut CapFlatMap<K, V>,
-    #[blaze::consumes] key: K,
+
+pub(crate) fn insert_linear_key<'a, K: Ord, V>(
+     map: &mut CapFlatMap<K, V>,
+     key: K,
     value: V,
     alloc: Alloc<'a>,
 ) -> Result<Option<V>, EcsError>
 {
     if let Some(slot) = map.get_mut(&key) {
         let prev = core::mem::replace(slot, value);
-        key.drop_with(alloc);
+        drop(key);
         return Ok(Some(prev));
     }
     match map.try_insert(key, value) {
         Ok(prev) => Ok(prev),
         Err(refused) => {
-            refused.value.0.drop_with(alloc);
+            drop(refused.value.0);
             Err(EcsError::Alloc(refused.why))
         }
     }
 }
 
-/// Insert `(key, value)` into a [`CapFlatMap`] with a non-linear key and a `#[blaze::linear]`
+/// Insert a self-freeing key; discarded keys and refused entries drop normally.
+#[inline]
+pub(crate) fn insert_owned_key<K: Ord, V>(
+    map: &mut CapFlatMap<K, V>,
+    key: K,
+    value: V,
+) -> Result<Option<V>, EcsError> {
+    map.try_insert(key, value).map_err(|refused| EcsError::Alloc(refused.why))
+}
+
+/// Insert `(key, value)` into a [`CapFlatMap`] with a non-linear key and a ``
 /// value, properly consuming any replaced previous value or refused value via [`DropWith`].
 #[inline]
-#[blaze::consumes]
-pub(crate) fn insert_linear_val<'a, K: Ord, V: DropWith<Alloc<'a>>>(
-    #[blaze::consumes] map: &mut CapFlatMap<K, V>,
+
+pub(crate) fn insert_linear_val<'a, K: Ord, V>(
+     map: &mut CapFlatMap<K, V>,
     key: K,
-    #[blaze::consumes] value: V,
+     value: V,
     alloc: Alloc<'a>,
 ) -> Result<(), EcsError>
 {
     match map.try_insert(key, value) {
         Ok(Some(prev)) => {
-            prev.drop_with(alloc);
+            drop(prev);
             Ok(())
         }
         Ok(None) => Ok(()),
         Err(refused) => {
-            refused.value.1.drop_with(alloc);
+            drop(refused.value.1);
             Err(EcsError::Alloc(refused.why))
         }
     }
 }
 
+/// Insert a self-freeing value; overwritten and refused entries drop normally.
 #[inline]
-#[blaze::consumes]
+pub(crate) fn insert_owned_val<K: Ord, V>(
+    map: &mut CapFlatMap<K, V>,
+    key: K,
+    value: V,
+) -> Result<(), EcsError> {
+    map.try_insert(key, value).map_err(|refused| EcsError::Alloc(refused.why))?;
+    Ok(())
+}
+
+#[inline]
+
 pub(crate) fn flatmap_get_mut<'m, K: Ord, V>(
-    #[blaze::consumes] map: &'m mut CapFlatMap<K, V>,
+     map: &'m mut CapFlatMap<K, V>,
     key: &K,
 ) -> Option<&'m mut V> {
     map.get_mut(key)
 }
 
 #[inline]
-#[blaze::consumes]
+
 pub(crate) fn flatmap_remove_entry<K: Ord + core::borrow::Borrow<Q>, V, Q: Ord + ?Sized>(
-    #[blaze::consumes] map: &mut CapFlatMap<K, V>,
+     map: &mut CapFlatMap<K, V>,
     key: &Q,
 ) -> Option<(K, V)> {
     map.remove_entry(key)
 }
 
 #[inline]
-#[blaze::consumes]
+
 pub(crate) fn flatmap_iter_mut<K, V>(
-    #[blaze::consumes] map: &mut CapFlatMap<K, V>,
+     map: &mut CapFlatMap<K, V>,
 ) -> blaze_own::sorted::IterMut<'_, K, V> {
     map.iter_mut()
 }
 
 #[inline]
-#[blaze::consumes]
+
 pub(crate) fn flatmap_pop_last<K, V>(
-    #[blaze::consumes] map: &mut CapFlatMap<K, V>,
+     map: &mut CapFlatMap<K, V>,
 ) -> Option<(K, V)> {
     map.pop_last()
 }
 
 #[inline]
-#[blaze::consumes]
+
 pub(crate) fn get_two_mut<T>(
-    #[blaze::consumes] values: &mut cap::Vec<T>,
+     values: &mut cap::Vec<T>,
     lower: usize,
     upper: usize,
 ) -> Option<(&mut T, &mut T)> {
@@ -214,46 +235,41 @@ mod sealed {
 /// Teardown context for ECS owners. Only `Alloc`, `Bump` and `Arena` can
 /// determine whether a drained buffer needs a separate deallocation.
 pub trait Release: Copy + sealed::Context {
-    #[blaze::consumes]
+    
     fn buffer<T>(self, items: cap::Vec<T>);
 
-    #[blaze::consumes]
-    fn drain<T>(self, items: cap::Vec<T>, release: impl FnMut(T)) {
+    
+    fn drain<T>(self, items: cap::Vec<T>, mut release: impl FnMut(T)) {
         // Pop before calling user teardown. If it unwinds, the guard resumes
         // at the preceding element and returns the empty buffer to its context.
-        let mut pending = LinearGuard::new((items, release), |(mut items, mut release)| {
-            while let Some(item) = items.pop() {
-                release(item);
-            }
-            self.buffer(items);
-        });
-        while let Some(item) = pending.0.pop() {
-            (pending.1)(item);
+        let mut pending = items;
+        while let Some(item) = pending.pop() {
+            release(item);
         }
     }
 
-    #[blaze::consumes]
+    
     fn tree<K, V>(self, items: BTreeMap<K, V>);
 
-    #[blaze::consumes]
+    
     fn set<T>(self, items: BTreeSet<T>);
 
-    #[blaze::consumes]
+    
     fn toggles(self, bits: Option<CapBitCol>);
 
-    #[blaze::consumes]
-    fn elements<T: DropWith<Self>>(self, items: cap::Vec<T>) {
-        self.drain(items, |item| item.drop_with(self));
+    
+    fn elements<T>(self, items: cap::Vec<T>) {
+        self.drain(items, |item| drop(item));
     }
 
-    #[blaze::consumes]
-    fn keys<K: DropWith<Self>, V>(self, map: CapFlatMap<K, V>) {
-        self.drain(map.into_vec(), |(key, _)| key.drop_with(self));
+    
+    fn keys<K, V>(self, map: CapFlatMap<K, V>) {
+        self.drain(map.into_vec(), |(key, _)| drop(key));
     }
 
-    #[blaze::consumes]
-    fn values<K, V: DropWith<Self>>(self, map: CapFlatMap<K, V>) {
-        self.drain(map.into_vec(), |(_, value)| value.drop_with(self));
+    
+    fn values<K, V>(self, map: CapFlatMap<K, V>) {
+        self.drain(map.into_vec(), |(_, value)| drop(value));
     }
 }
 
@@ -264,33 +280,33 @@ impl<'a> ReleaseIn<'a> for Alloc<'a> {}
 
 impl Release for Alloc<'_> {
     #[inline]
-    #[blaze::consumes]
+    
     fn buffer<T>(self, items: cap::Vec<T>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
-    #[blaze::consumes]
+    
     fn drain<T>(self, items: cap::Vec<T>, release: impl FnMut(T)) {
         items.into_iter().rev().for_each(release);
     }
 
     #[inline]
-    #[blaze::consumes]
+    
     fn tree<K, V>(self, items: BTreeMap<K, V>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
-    #[blaze::consumes]
+    
     fn set<T>(self, items: BTreeSet<T>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
-    #[blaze::consumes]
+    
     fn toggles(self, bits: Option<CapBitCol>) {
-        bits.drop_with(self);
+        drop(bits);
     }
 }
 
@@ -298,27 +314,27 @@ impl<'a> ReleaseIn<'a> for Bump<'a> {}
 
 impl Release for Bump<'_> {
     #[inline]
-    #[blaze::consumes]
+    
     fn buffer<T>(self, items: cap::Vec<T>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
-    #[blaze::consumes]
+    
     fn tree<K, V>(self, items: BTreeMap<K, V>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
-    #[blaze::consumes]
+    
     fn set<T>(self, items: BTreeSet<T>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
-    #[blaze::consumes]
+    
     fn toggles(self, bits: Option<CapBitCol>) {
-        bits.drop_with(self);
+        drop(bits);
     }
 }
 
@@ -326,27 +342,27 @@ impl<'a> ReleaseIn<'a> for Arena<'a> {}
 
 impl Release for Arena<'_> {
     #[inline]
-    #[blaze::consumes]
+    
     fn buffer<T>(self, items: cap::Vec<T>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
-    #[blaze::consumes]
+    
     fn tree<K, V>(self, items: BTreeMap<K, V>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
-    #[blaze::consumes]
+    
     fn set<T>(self, items: BTreeSet<T>) {
-        items.drop_with(self);
+        drop(items);
     }
 
     #[inline]
-    #[blaze::consumes]
+    
     fn toggles(self, bits: Option<CapBitCol>) {
-        bits.drop_with(self);
+        drop(bits);
     }
 }
 

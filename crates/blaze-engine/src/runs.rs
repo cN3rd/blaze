@@ -140,15 +140,13 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
         }
         // A comparison or allocation can unwind. Until the run is installed,
         // get() needs the original write order for its reverse scan.
-        let mut tail = LinearGuard::new(self.tail.as_mut_slice(), |entries: &mut [(K, u32, V)]| {
-            entries.sort_unstable_by_key(|entry| entry.1);
-        });
+        let mut tail = self.tail.as_mut_slice();
         tail.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
-        let unique = newest_by(&**tail, |entry| entry.0).count();
+        let unique = newest_by(&*tail, |entry| entry.0).count();
         let cap = self.alloc.local();
         let mut run = guard_column({  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(unique) }?, cap);
         self.allocations = self.allocations.saturating_add(1);
-        for newest in newest_by(&**tail, |entry| entry.0) {
+        for newest in newest_by(&*tail, |entry| entry.0) {
             {  run.push((newest.0, newest.2)) };
         }
         // Keep the old runs installed through every fallible merge. Removing
@@ -174,11 +172,11 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
                     drop(retired);
                 }
             }
-            self.runs.push(LinearGuard::dismiss(run));
+            self.runs.push(run);
         }
         self.allocations = self.allocations.saturating_add(u64::from(self.runs.capacity() != had));
         self.seals = self.seals.saturating_add(1);
-        LinearGuard::dismiss(tail);
+        tail;
         self.tail.clear();
         if self.tail.capacity().saturating_mul(size_of::<(K, u32, V)>()) > TAIL_RETAIN_BYTES {
             {  self.tail.clear(); self.tail.shrink_to_fit() };
@@ -233,7 +231,7 @@ impl<'a, K: Ord + Copy, V: Copy> Runs<'a, K, V> {
             let older = guard_column(older, cap);
             run = guard_column(merged(&older, &run, cap)?, cap);
         }
-        Ok(LinearGuard::dismiss(run))
+        Ok(run)
     }
 
     /// What the table holds and has cost so far.
@@ -263,7 +261,7 @@ pub(crate) fn merged<K: Ord + Copy, V: Copy>(
 ) -> Result<CapVec<(K, V)>, AllocFailure> {
     let mut out = try_guarded_column(older.len().saturating_add(newer.len()), cap)?;
     merge_each(older, newer, |entry| {  out.push(entry) });
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 fn merge_each<K: Ord + Copy, V: Copy>(older: &[(K, V)], newer: &[(K, V)], mut emit: impl FnMut((K, V))) {

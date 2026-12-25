@@ -512,7 +512,7 @@ impl<'io, 'a, 'b, 'h, B: DirectFsBackend> blaze_machine::Handler<FsRequest<'io, 
 {
     type Error = DirectFsHandlerError;
 
-    fn discard(&mut self, #[blaze::consumes] request: FsRequest<'io, 'a>) -> Result<(), Self::Error> {
+    fn discard(&mut self,  request: FsRequest<'io, 'a>) -> Result<(), Self::Error> {
         use blaze_machine::Handler as _;
 
         match request {
@@ -551,15 +551,15 @@ impl<'io, 'a, 'b, 'h, B: DirectFsBackend> blaze_machine::Handler<FsRequest<'io, 
         blaze_machine::Handler::<OpenWrite<'io>>::finish_run(self.handler)
     }
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: FsRequest<'io, 'a>,
-        #[blaze::consumes] deliver: impl FnOnce(blaze_machine::Perform<FsAnswer<'io, 'a, '_>>) -> Out,
+         request: FsRequest<'io, 'a>,
+         deliver: impl FnOnce(blaze_machine::Perform<FsAnswer<'io, 'a, '_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         use blaze_machine::{Handler as _, Perform};
 
-        fn forward<#[blaze::linear] Answer, #[blaze::linear] Wrapped>(
-            #[blaze::consumes] outcome: Perform<Answer>,
+        fn forward<Answer, Wrapped>(
+             outcome: Perform<Answer>,
             wrap: impl FnOnce(Answer) -> Wrapped,
         ) -> Perform<Wrapped> {
             match outcome {

@@ -157,7 +157,7 @@ struct Merging<'a> {
 impl Drop for Merging<'_> {
     fn drop(&mut self) {
         let alloc = *self.loaded.allocator();
-        replace_linear(&mut self.carry, cap::Vec::new()).drop_with(alloc);
+        drop(core::mem::replace(&mut self.carry, cap::Vec::new()));
         shard::clear_entries(&mut self.loaded);
     }
 }
@@ -171,7 +171,7 @@ struct Upload<'a> {
 
 impl Drop for Upload<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.etags, cap::Vec::new()).drop_with(*self.id.allocator());
+        drop(core::mem::replace(&mut self.etags, cap::Vec::new()));
     }
 }
 
@@ -216,11 +216,11 @@ pub struct Push<'p, 'a> {
 
 impl Drop for Push<'_, '_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.segs, cap::Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.entries, cap::Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.bundles, cap::Vec::new()).into_iter().rev().for_each(|(_, manifest)| manifest.drop_with(self.alloc));
-        replace_linear(&mut self.queue, cap::VecDeque::new()).drop_with(self.alloc);
-        replace_linear(&mut self.runs, cap::Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.segs, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.entries, cap::Vec::new()));
+        core::mem::replace(&mut self.bundles, cap::Vec::new()).into_iter().rev().for_each(|(_, manifest)| drop(manifest));
+        drop(core::mem::replace(&mut self.queue, cap::VecDeque::new()));
+        drop(core::mem::replace(&mut self.runs, cap::Vec::new()));
     }
 }
 
@@ -242,9 +242,9 @@ impl<'p, 'a> Push<'p, 'a> {
         list.allows(&keys_object, &signer.public(), Roles::BUILD, now_s)?;
         list.allows(&keys_object, &signer.public(), Roles::ROOT, now_s)?;
 
-        let mut segs = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut segs = cap::Vec::new();
         segs.try_reserve_exact(segments.len()).map_err(blaze_own::AllocFailure::from).map_err(Failure::Allocation)?;
-        let mut entries = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut entries = cap::Vec::new();
         for (i, bytes) in segments.iter().copied().enumerate() {
             let mut object = FixedString::<48>::new();
             write!(object, "segment {i} of this push")
@@ -279,18 +279,16 @@ impl<'p, 'a> Push<'p, 'a> {
                 }
             }
         }
-        let mut sample = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut sample = cap::Vec::new();
         sample.extend(entries.iter().map(|it| it.key).filter(|&[lo, hi, ..]| {
             u32::from(u16::from_le_bytes([lo, hi])) % 1024 < sample_per_1024
         }));
 
         let mut by_digest = BTreeMap::new_in(alloc);
         for seg in segs.iter() {
-            by_digest.try_insert(seg.at.digest(), seg.at).map_err(|failure| Failure::Allocation(failure.why))?;
+            by_digest.insert(seg.at.digest(), seg.at);
         }
-        let mut outs = LinearGuard::new(cap::Vec::<(Bundle<'a>, cap::Vec<u8>)>::new(), |v| {
-            v.into_iter().rev().for_each(|(_, manifest)| manifest.drop_with(alloc));
-        });
+        let mut outs = cap::Vec::<(Bundle<'a>, cap::Vec<u8>)>::new();
         outs.try_reserve_exact(bundles.len()).map_err(blaze_own::AllocFailure::from).map_err(Failure::Allocation)?;
         for out in bundles {
             let object = out.id.object(namespace)?;
@@ -327,9 +325,9 @@ impl<'p, 'a> Push<'p, 'a> {
             tier,
             key_list,
             key_serial: list.serial,
-            segs: LinearGuard::dismiss(segs),
-            entries: LinearGuard::dismiss(entries),
-            bundles: LinearGuard::dismiss(outs),
+            segs: segs,
+            entries: entries,
+            bundles: outs,
             cas,
             now_s,
             trusted,
@@ -419,7 +417,7 @@ impl<'p, 'a> Push<'p, 'a> {
             Doing::Finish(i) => {
                 let name = self.seg_object(i)?;
                 let Upload { id: upload, etags, .. } = self.uploads.get(&i).ok_or_else(|| refused(&name, None, Why::Malformed("missing multipart upload")))?;
-                let mut parts = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+                let mut parts = cap::Vec::new();
                 parts.try_reserve_exact(etags.len()).map_err(blaze_own::AllocFailure::from).map_err(Failure::Allocation)?;
                 for (n, etag) in (1..=u32::MAX).zip(etags.iter()) {
                     let etag = etag.as_ref().ok_or_else(|| refused(&name, None, Why::Malformed("missing multipart etag")))?;
@@ -427,7 +425,7 @@ impl<'p, 'a> Push<'p, 'a> {
                     parts.push((n, copied));
                 }
                 let upload = upload.try_clone_in(alloc).map_err(Failure::Allocation)?;
-                let parts = Payload::seal(LinearGuard::dismiss(parts), alloc);
+                let parts = Payload::seal(parts, alloc);
                 Op::Finish { name, upload, parts, cond: Cond::Absent }
             }
             Doing::PutStatement(i) => {
@@ -541,7 +539,7 @@ impl<'p, 'a> Push<'p, 'a> {
                     // The bucket may own a different allocator. Pair these slots with
                     // the upload ID, whose allocator remains available to Upload::drop.
                     let etags = {  blaze_own::cap::try_from_elem(None, crate::index(parts)).map_err(Failure::Allocation)? };
-                    self.uploads.try_insert(i, Upload { id: upload, etags, remaining: parts }).map_err(|failure| Failure::Allocation(failure.why))?;
+                    self.uploads.insert(i, Upload { id: upload, etags, remaining: parts });
                     for n in 1..=parts {
                         self.enqueue(Doing::Part(i, n))?;
                     }
@@ -720,10 +718,10 @@ impl<'p, 'a> Push<'p, 'a> {
         let (generation, alloc) = (self.generation, self.alloc);
         let m = self.merging.as_mut().ok_or(Failure::Misused(Misuse::ShardWithoutMerge))?;
         if m.i == m.older.shards().len() {
-            let carry = LinearGuard::new(replace_linear(&mut m.carry, cap::Vec::new()), |v| v.drop_with(alloc));
+            let carry = core::mem::replace(&mut m.carry, cap::Vec::new());
             let mut shards = mem::replace(&mut m.out, Vec::new_in(alloc));
             if !carry.is_empty() {
-                shards.try_push(self.put_shard(now, out, generation, &carry)?).map_err(|failure| Failure::Allocation(failure.why))?;
+                shards.push(self.put_shard(now, out, generation, &carry)?);
             }
             let merged = Bounded::new(shards).and_then(|shards| Run::from_bounded(generation, shards)).map_err(|why| refused(&self.root_object, None, why))?;
             // The two runs merged (newest first) become the one.
@@ -739,7 +737,7 @@ impl<'p, 'a> Push<'p, 'a> {
         let older = *m.older.shards().get(m.i)
             .ok_or_else(|| refused(&self.root_object, None, Why::Malformed("invalid older shard index")))?;
         let (lo, hi) = ((m.i != 0).then_some(older.first), m.older.covers(m.i).1);
-        let mut wanted = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut wanted = cap::Vec::new();
         // A shard this client already checked (a merge before its root lost) is taken from the
         // cache, its check carried, never fetched and checked again (decision 18).
         let cache = &self.cache;
@@ -773,13 +771,13 @@ impl<'p, 'a> Push<'p, 'a> {
         }
         let older_entries = m.loaded.remove(&(true, older.digest))
             .ok_or_else(|| refused(&self.root_object, None, Why::Malformed("missing older merge shard")))?;
-        let older_entries = LinearGuard::new(older_entries, |v| v.drop_with(alloc));
+        let older_entries = older_entries;
         if let Some(limit) = hi {
             if older_entries.last().is_some_and(|it| it.key >= limit) {
                 return Err(refused(&self.root_object, None, Why::Malformed("overlapping older shards")));
             }
         }
-        let mut newer_entries = LinearGuard::new(cap::Vec::<Entry>::new(), |v| v.drop_with(alloc));
+        let mut newer_entries = cap::Vec::<Entry>::new();
         for (j, shard) in (first..end).zip(newer) {
             let key = (false, shard.digest);
             let entries = m.loaded.get(&key)
@@ -796,7 +794,7 @@ impl<'p, 'a> Push<'p, 'a> {
                 .ok_or_else(|| refused(&self.root_object, None, Why::Malformed("invalid merge entry range")))?).map_err(Failure::Allocation)?;
             if hi.map_or(true, |upper| next.is_some_and(|k| k <= upper)) {
                 if let Some(done) = m.loaded.remove(&key) {
-                    done.drop_with(alloc);
+                    drop(done);
                 }
             }
         }
@@ -835,11 +833,11 @@ impl<'p, 'a> Push<'p, 'a> {
             let tail = m.carry.as_slice().get(full_len..)
                 .ok_or_else(|| refused(&self.root_object, None, Why::Malformed("invalid merge tail")))?;
             let tail = { blaze_own::cap::try_to_vec(tail).map_err(Failure::Allocation)? };
-            let mut full = LinearGuard::new(replace_linear(&mut m.carry, tail), |v| v.drop_with(alloc));
+            let mut full = core::mem::replace(&mut m.carry, tail);
             full.truncate(full_len);
             for part in shard::cut(&full) {
                 let shard = self.put_shard(now, out, generation, part)?;
-                self.merging.as_mut().ok_or(Failure::Misused(Misuse::ShardWithoutMerge))?.out.try_push(shard).map_err(|failure| Failure::Allocation(failure.why))?;
+                self.merging.as_mut().ok_or(Failure::Misused(Misuse::ShardWithoutMerge))?.out.push(shard);
             }
         }
         Ok(())
@@ -858,12 +856,12 @@ impl<'p, 'a> Push<'p, 'a> {
                     self.phase = Phase::Shards;
                     if !self.entries.is_empty() {
                         let alloc = self.alloc;
-                        let entries = LinearGuard::new(replace_linear(&mut self.entries, cap::Vec::new()), |v| v.drop_with(alloc));
+                        let entries = core::mem::replace(&mut self.entries, cap::Vec::new());
                         let mut shards = Vec::new_in(self.alloc);
                         for part in shard::cut(&entries) {
-                            shards.try_push(self.put_shard(now, out, self.generation, part)?).map_err(|failure| Failure::Allocation(failure.why))?;
+                            shards.push(self.put_shard(now, out, self.generation, part)?);
                         }
-                        replace_linear(&mut self.entries, LinearGuard::dismiss(entries)).drop_with(alloc);
+                        drop(core::mem::replace(&mut self.entries, entries));
                         self.new_run = Some(Bounded::new(shards).and_then(|shards| Run::from_bounded(self.generation, shards)).map_err(|why| refused(&self.root_object, None, why))?);
                     }
                     for i in 0..self.bundles.len() {
@@ -871,7 +869,7 @@ impl<'p, 'a> Push<'p, 'a> {
                             .ok_or_else(|| refused(&self.root_object, None, Why::Malformed("missing sketch bundle")))?;
                         let name = name::bundle_sketch(self.namespace, &self.toolchain, &bundle::sketch_id(manifest))?;
                         let alloc = self.alloc;
-                        let mut keys = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+                        let mut keys = cap::Vec::new();
                         keys.extend(bundle.segments.iter().map(|it| it.digest().0.0));
                         keys.sort_unstable();
                         keys.dedup();

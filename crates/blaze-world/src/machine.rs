@@ -27,7 +27,6 @@ use blaze_machine::{
 use blaze_own::Share;
 
 /// Typed linear request union emitted by [`StoredFileFetchMachine`].
-#[blaze::linear]
 #[derive(Debug)]
 pub enum StoredFileFetchReq<'io, 'a> {
     OpenRead(OpenRead<'io>),
@@ -352,13 +351,13 @@ impl<'io, 'a, 'b, B: DirectFsBackend> Handler<StoredFileFetchReq<'io, 'a>>
 {
     type Error = DirectFsHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: StoredFileFetchReq<'io, 'a>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<StoredFileFetchAns<'io, 'a>>) -> Out,
+         request: StoredFileFetchReq<'io, 'a>,
+         deliver: impl FnOnce(Perform<StoredFileFetchAns<'io, 'a>>) -> Out,
     ) -> Result<Out, Self::Error> {
         #[inline]
-        fn pass<#[blaze::linear] T>(v: T) -> T {
+        fn pass<T>(v: T) -> T {
             v
         }
         let ans = match request {

@@ -156,7 +156,7 @@ fn with_plan<R>(folder: &Folder, exe: &str, system: &[&str], body: impl FnOnce(&
     })
     .unwrap();
     let plan = Plan::new(PlanOpts { spec: &spec, system, files: &NoPackages, alloc: heap() }, blaze_own::planted::NoPlant).unwrap();
-    let plan = LinearGuard::new(plan, |p| p.drop_with(heap()));
+    let plan = plan;
     body(&spec, &plan)
 }
 
@@ -237,11 +237,11 @@ fn run_shipped(folder: &Folder, program: &str, args: &[&str], env: &[(&str, &str
     })
     .unwrap_or_else(|error| panic!("{program}: the spec was refused: {error}"));
     let confinement = super::confinement(&spec, &NoPackages, heap()).unwrap();
-    let confinement = LinearGuard::new(confinement, |v| v.drop_with(heap()));
+    let confinement = confinement;
     let confinement = String::from_utf8_lossy(&confinement).into_owned();
     let hermetic = super::Hermetic::new(super::HermeticCapOpts { spawner, clock });
     let ran = match hermetic.run(&cx, &spec, &NoPackages, heap()) {
-        Ok(ran) => LinearGuard::new(ran, |run| run.drop_with(heap())),
+        Ok(ran) => ran,
         Err(error) => panic!("{program}: the run was refused: {error}; it was to run under:\n{confinement}"),
     };
     let stdout = String::from_utf8_lossy(&ran.stdout).into_owned();
@@ -320,7 +320,7 @@ blaze_sim::kind_test! {
         let err = match hermetic.run(&cx, &burn_spec, &NoPackages, heap()) {
             Err(error) => error,
             Ok(run) => {
-                run.drop_with(heap());
+                drop(run);
                 panic!("CPU-burning child must hit budget");
             }
         };
@@ -354,7 +354,7 @@ blaze_sim::kind_test! {
         let ran = hermetic
             .run(&cx, &rapid_spec, &NoPackages, heap())
             .unwrap_or_else(|error| panic!("rapid child exit must not fail metering: {error}"));
-        let ran = LinearGuard::new(ran, |run| run.drop_with(heap()));
+        let ran = LinearGuard::new(ran, |run| drop(run));
         assert_eq!(ran.exit, crate::procs::Exit::Exited(0));
     }
 }
@@ -394,7 +394,7 @@ blaze_sim::kind_test! {
         let exe = this_binary();
         with_plan(&folder, &exe, &super::landlock::SYSTEM, |spec, plan| {
             let prepared = super::landlock::prepare(plan, spec.budget(), false).unwrap();
-            let text = LinearGuard::new(super::confinement(spec, &NoPackages, heap()).unwrap(), |v| v.drop_with(heap()));
+            let text = super::confinement(spec, &NoPackages, heap()).unwrap();
             let rendered = String::from_utf8_lossy(&text).into_owned();
             let attempt = |path: &str| {
                 let mut command = Command::new(&exe);

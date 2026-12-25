@@ -123,7 +123,6 @@ struct ProofEdge {
 
 /// E-Graph with union-find, hashconsing, worklist congruence closure, and proof-forest
 /// explanation generation (zero stored allocators).
-#[blaze::linear]
 pub struct EGraph {
     nodes: CompactVec<ConcreteNode>,
     uf_parent: CompactVec<u32>,
@@ -481,24 +480,21 @@ impl EGraph {
 
         // Export the term DAG prefix in topological order (since concrete node children always
         // have smaller IDs than their parents, `0..total` is already topologically sorted!).
-        let mut terms = LinearGuard::new(
-            <CompactVec::<EqTermNode> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from)?,
-            |v| v.drop_with(alloc),
-        );
+        let mut terms = <CompactVec::<EqTermNode> as blaze_own::cap::TryAlloc>::try_reserved(total).map_err(blaze_own::AllocFailure::from)?;
         for node in self.nodes.as_slice() {
             terms.push(EqTermNode { op: node.op, arity: node.arity, args: node.args });
         }
 
-        let mut steps = LinearGuard::new(CompactVec::<EqStep>::new(), |v| v.drop_with(alloc));
-        let mut memo = LinearGuard::new(Map::<(u32, u32), u32>::new(), |m| m.drop_with(alloc));
+        let mut steps = CompactVec::<EqStep>::new();
+        let mut memo = Map::<(u32, u32), u32>::new();
         let _root_step = self.emit_eq_path(lhs, rhs, 0, &mut steps, &mut memo, alloc)?;
 
         let digest = compute_eq_proof_digest(lhs, rhs, terms.as_slice(), steps.as_slice());
         Ok(Some(EqualityProof {
             lhs_term: lhs,
             rhs_term: rhs,
-            terms: LinearGuard::dismiss(terms),
-            steps: LinearGuard::dismiss(steps),
+            terms: terms,
+            steps: steps,
             digest,
         }))
     }
@@ -508,7 +504,7 @@ impl EGraph {
         from: u32,
         to: u32,
         depth: usize,
-        steps: &mut LinearGuard<CompactVec<EqStep>, impl FnOnce(CompactVec<EqStep>)>,
+        steps: &mut CompactVec<EqStep>,
         memo: &mut Map<(u32, u32), u32>,
         alloc: Alloc<'_>,
     ) -> Result<u32, EgglogError> {
@@ -523,7 +519,7 @@ impl EGraph {
 
         // Collect ancestor chains of `from` and `to` in the proof spanning tree to locate LCA.
         let mut path_a =
-            LinearGuard::new(CompactVec::<(u32, ProofEdge)>::new(), |v| v.drop_with(alloc));
+            CompactVec::<(u32, ProofEdge)>::new();
         let mut cur = from;
         loop {
             let idx = usize::try_from(cur)?;
@@ -539,7 +535,7 @@ impl EGraph {
         let root_a = cur;
 
         let mut path_b =
-            LinearGuard::new(CompactVec::<(u32, ProofEdge)>::new(), |v| v.drop_with(alloc));
+            CompactVec::<(u32, ProofEdge)>::new();
         cur = to;
         loop {
             let idx = usize::try_from(cur)?;
@@ -595,7 +591,7 @@ impl EGraph {
         want_rhs: u32,
         reason: ProofReason,
         depth: usize,
-        steps: &mut LinearGuard<CompactVec<EqStep>, impl FnOnce(CompactVec<EqStep>)>,
+        steps: &mut CompactVec<EqStep>,
         memo: &mut Map<(u32, u32), u32>,
         alloc: Alloc<'_>,
     ) -> Result<u32, EgglogError> {
@@ -654,7 +650,7 @@ impl EGraph {
     fn chain_trans(
         acc: Option<u32>,
         next: u32,
-        steps: &mut LinearGuard<CompactVec<EqStep>, impl FnOnce(CompactVec<EqStep>)>
+        steps: &mut CompactVec<EqStep>
     ) -> Result<u32, EgglogError> {
         match acc {
             None => Ok(next),
@@ -667,7 +663,7 @@ impl EGraph {
     }
 
     /// Frees all e-graph buffers back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         drop(self.rebuild_worklist);
         drop(self.use_next);
@@ -679,14 +675,6 @@ impl EGraph {
         drop(self.class_size);
         drop(self.uf_parent);
         drop(self.nodes);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for EGraph {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
     }
 }
 
@@ -733,7 +721,6 @@ pub enum EgglogQuery {
 
 /// Fused Egglog engine combining [`EGraph`] congruence closure with a seminaive indexed
 /// hash-join Horn-clause evaluator with zero stored allocators.
-#[blaze::linear]
 pub struct EgglogEngine {
     egraph: EGraph,
     facts: CompactVec<Fact>,
@@ -1032,11 +1019,8 @@ impl EgglogEngine {
             let delta_min_id = u32::try_from(self.delta_start)?;
 
             let mut delta_rel_head =
-                LinearGuard::new(Map::<RelationId, u32>::new(), |m| m.drop_with(alloc));
-            let mut delta_rel_next = LinearGuard::new(
-                <CompactVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(delta.len()).map_err(blaze_own::AllocFailure::from)?,
-                |v| v.drop_with(alloc),
-            );
+                Map::<RelationId, u32>::new();
+            let mut delta_rel_next = <CompactVec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(delta.len()).map_err(blaze_own::AllocFailure::from)?;
             for (pos, fact) in delta.iter().enumerate() {
                 let rel = fact.rel;
                 let prev = delta_rel_head.get(&rel).copied().unwrap_or(SENTINEL);
@@ -1049,9 +1033,9 @@ impl EgglogEngine {
 
             // Collect newly derived facts & equality merges before mutating indices.
             let mut pending_facts =
-                LinearGuard::new(CompactVec::<(Fact, FactDeriv)>::new(), |v| v.drop_with(alloc));
+                CompactVec::<(Fact, FactDeriv)>::new();
             let mut pending_eqs =
-                LinearGuard::new(CompactVec::<(u32, u32, RuleId)>::new(), |v| v.drop_with(alloc));
+                CompactVec::<(u32, u32, RuleId)>::new();
 
             // 1. Evaluate Horn clauses semi-naively over `delta_rel_head`.
             for &clause in self.rules.as_slice() {
@@ -1182,10 +1166,7 @@ impl EgglogEngine {
         env: &[Option<u32>; MAX_RULE_VARS],
         premises: &mut [u32; MAX_BODY_ATOMS],
         join_steps: &mut u64,
-        out: &mut LinearGuard<
-            CompactVec<(Fact, FactDeriv)>,
-            impl FnOnce(CompactVec<(Fact, FactDeriv)>),
-        >,
+        out: &mut CompactVec<(Fact, FactDeriv)>,
         alloc: Alloc<'_>,
     ) -> Result<(), EgglogError> {
         let body_n = usize::from(clause.body_len).min(MAX_BODY_ATOMS);
@@ -1269,10 +1250,7 @@ impl EgglogEngine {
         atom_idx: usize,
         env: &[Option<u32>; MAX_RULE_VARS],
         join_steps: &mut u64,
-        out: &mut LinearGuard<
-            CompactVec<(u32, u32, RuleId)>,
-            impl FnOnce(CompactVec<(u32, u32, RuleId)>),
-        >,
+        out: &mut CompactVec<(u32, u32, RuleId)>,
         alloc: Alloc<'_>,
     ) -> Result<(), EgglogError> {
         let body_n = usize::from(rule.body_len).min(MAX_BODY_ATOMS);
@@ -1378,9 +1356,9 @@ impl EgglogEngine {
             return Ok(None);
         };
 
-        let mut steps = LinearGuard::new(CompactVec::<ProofStep>::new(), |v| v.drop_with(alloc));
-        let mut emitted = LinearGuard::new(Map::<u32, u32>::new(), |m| m.drop_with(alloc));
-        let mut stack = LinearGuard::new(CompactVec::<(u32, bool)>::new(), |v| v.drop_with(alloc));
+        let mut steps = CompactVec::<ProofStep>::new();
+        let mut emitted = Map::<u32, u32>::new();
+        let mut stack = CompactVec::<(u32, bool)>::new();
         stack.push((root_fid, false));
 
         while let Some((fid, expanded)) = stack.pop() {
@@ -1423,13 +1401,13 @@ impl EgglogEngine {
         let digest = compute_proof_tree_digest(target, steps.as_slice());
         Ok(Some(ProofTree {
             goal: target,
-            steps: LinearGuard::dismiss(steps),
+            steps: steps,
             digest,
         }))
     }
 
     /// Frees all engine buffers back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         drop(self.axioms);
         self.rule_ids.free(alloc);
@@ -1446,14 +1424,6 @@ impl EgglogEngine {
         drop(self.derivs);
         drop(self.facts);
         self.egraph.free(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for EgglogEngine {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
     }
 }
 

@@ -133,7 +133,6 @@ impl Net {
 }
 
 /// A bound UDP socket, finished with [`Datagrams::close`]. Linear (see the module's doc).
-#[blaze::linear]
 #[must_use = "a UDP socket is finished with close(cx)"]
 pub struct Datagrams {
     socket: Socket,
@@ -299,7 +298,7 @@ impl Datagrams {
 
     /// The socket unbound: each receive in flight on it ends, and the driver's word that it
     /// is unbound, or why not, op [`NetOp::Close`]. The one way a `Datagrams` ends.
-    #[blaze::consumes]
+    
     pub fn close(mut self, cx: &Cx) -> Result<(), NetError> {
         self.unfinished.finished();
         let sock = self.socket.sock;

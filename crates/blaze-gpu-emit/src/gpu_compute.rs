@@ -317,20 +317,12 @@ impl VerifiedGraph {
 
 /// Structured compute DAG with stable node IDs and allocator-free headers.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct ComputeGraph {
     nodes: Vec<ComputeNode>,
     outputs: Vec<ComputeNodeId>,
     dead: Vec<bool>,
     mutation_error: Option<ComputeGraphError>,
     tiles: Vec<(ComputeNodeId, CuteTileAnnotation)>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for ComputeGraph {
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        {  self.free() }
-    }
 }
 
 impl ComputeGraph {
@@ -347,7 +339,7 @@ impl ComputeGraph {
     }
 
     /// Releases the graph and all parallel node and output buffers.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.nodes);
         drop(self.outputs);
@@ -1394,19 +1386,10 @@ pub struct LoopletSimplifyStats {
 
 /// Zero-stored-allocator Finch 8-Looplet IR program supporting algebraic simplification,
 /// closed-form constant-run reduction, and sparse/dense co-iteration intersection.
-#[blaze::linear]
 pub struct LoopletProgram {
     nodes: CompactVec<LoopletNode>,
     root: Option<LoopletId>,
     stats: LoopletSimplifyStats,
-}
-
-impl<'a> DropWith<Alloc<'a>> for LoopletProgram {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        {  self.free() }
-    }
 }
 
 impl Default for LoopletProgram {
@@ -1418,7 +1401,7 @@ impl Default for LoopletProgram {
 
 impl LoopletProgram {
     /// Frees the node buffer in its original allocator.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.nodes);
     }

@@ -102,7 +102,7 @@ type ErrorPath<'a> = (ThinStr, Alloc<'a>);
 /// Why a crate's files could not be read for its sysroot: the file (its path in the pack) the
 /// refusal is in, and why (its `line` is in that file).
 pub struct CrateRefused<'t, 'a> {
-    file: LinearGuard<ErrorPath<'a>, for<'b> fn(ErrorPath<'b>)>,
+    file: ErrorPath<'a>,
     pub why: ImpliedRefused<'t>,
 }
 
@@ -730,11 +730,11 @@ pub fn crate_facts<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, c
 
 fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: Cfg<'_>, alloc: Alloc<'a>) -> Result<RootFacts, CrateRefused<'t, 'a>>
 {
-    fn release_path(#[blaze::consumes] (file, alloc): ErrorPath<'_>) {
-        file.drop_with(alloc);
+    fn release_path( (file, alloc): ErrorPath<'_>) {
+        drop(file);
     }
     let owned_refusal = |file: ThinStr, why: ImpliedRefused<'t>| {
-        CrateRefused { file: LinearGuard::new((file, alloc), release_path), why }
+        CrateRefused { file: (file, alloc), why }
     };
     // Keep the path even if indexing it failed for lack of memory.
     let refused = |file: &ThinStr, why: ImpliedRefused<'t>| {
@@ -743,27 +743,27 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
     // Each file: its pack path, whether its own module's children sit beside it (a root, a
     // `mod.rs`, or a file a `#[path]` loads: rustc's owned directory) or under its stem, and
     // whether the `mod` that loads it is live (`Unknown` under a profile's atom).
-    let release = move |v: Vec<Found<'t>>| v.into_iter().rev().for_each(|f| f.path.drop_with(alloc));
-    let mut files = LinearGuard::new(Vec::new(), release);
-    let mut found = LinearGuard::new(Vec::new(), release);
+    let release = move |v: Vec<Found<'t>>| v.into_iter().rev().for_each(|f| drop(f.path));
+    let mut files = Vec::new();
+    let mut found = Vec::new();
     // The queue and the index share each path. Preserve first-discovery order for diagnostics.
     // A file reached both as `mod x;` and by `#[path = "x.rs"]` has
     // different children in those contexts, even though the bytes coincide.
     let release_index = move |mut paths: BTreeSet<ThinStr>| {
         {
             while let Some(path) = paths.pop_first() {
-                path.drop_with(alloc);
+                drop(path);
             }
         }
-        paths.drop_with(alloc);
+        drop(paths);
     };
-    let mut owned_paths = LinearGuard::new(BTreeSet::new(), release_index);
-    let mut stem_paths = LinearGuard::new(BTreeSet::new(), release_index);
+    let mut owned_paths = BTreeSet::new();
+    let mut stem_paths = BTreeSet::new();
     let root = ThinStr::try_from_str(root, alloc).map_err(|err| owned_refusal(ThinStr::empty(), scan_alloc(err, 1)))?;
     files.push(Found { path: root, owned: true, live: Holds::Yes });
     let mut unique_files = 1;
     let mut facts = RootFacts { sysroot: ImplicitSysroot::Std, extern_core: false, extern_alloc: false, extern_std: false };
-    let mut dir = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
+    let mut dir = Vec::new();
     let mut next = 0;
     while let Some(entry) = files.get(next) {
         let at = next;
@@ -798,7 +798,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
         scan_file(text, start, cfg, entry.live, parent, &mut dir, &read, &mut facts, &mut found, alloc).map_err(|why| refused(current, why))?;
         found.reverse();
         while let Some(file) = found.pop() {
-            let file = LinearGuard::new(file, move |f: Found<'t>| f.path.drop_with(alloc));
+            let file = file;
             let (seen, other) = if file.owned { (&mut owned_paths, &stem_paths) } else { (&mut stem_paths, &owned_paths) };
             if seen.contains(file.path.as_str()) {
                 continue;
@@ -811,7 +811,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
                 unique_files += 1;
             }
             remember(seen, &file.path, alloc).map_err(|why| refused(&file.path, why))?;
-            files.push(LinearGuard::dismiss(file));
+            files.push(file);
         }
     }
     Ok(facts)
@@ -819,10 +819,7 @@ fn scan_crate<'t, 'a>(root: &str, read: impl Fn(&str) -> Option<&'t str>, cfg: C
 
 /// Only called for new paths. A rejected insert returns ownership of the shared handle.
 fn remember(seen: &mut BTreeSet<ThinStr>, path: &ThinStr, alloc: Alloc<'_>) -> Result<(), ImpliedRefused<'static>> {
-    if let Err(err) = seen.try_insert(path.share()) {
-        err.value.drop_with(alloc);
-        return Err(scan_alloc(err.why, 1));
-    }
+    seen.insert(path.share());
     Ok(())
 }
 
@@ -895,7 +892,7 @@ fn scan_file<'t>(
     alloc: Alloc<'_>,
 ) -> Result<(), ImpliedRefused<'t>> {
     let mut lx = Lexer { text, at: start, end: text.len() };
-    let mut braces = LinearGuard::new(Vec::new(), move |v: Vec<Brace<'t>>| v.drop_with(alloc));
+    let mut braces = Vec::<Brace<'t>>::new();
     // The file's own module: `No` under a `#![cfg]` that does not hold.
     let mut file_live = loaded;
     // The outer attributes read since the last item or statement ended: whether their `cfg`s
@@ -916,8 +913,8 @@ fn scan_file<'t>(
     // `(` and `[` open inside the innermost brace.
     let mut group = 0usize;
     let mut inline = 0usize;
-    let mut candidate = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
-    let mut path_buf = LinearGuard::new(Vec::new(), move |v: Vec<u8>| v.drop_with(alloc));
+    let mut candidate = Vec::new();
+    let mut path_buf = Vec::new();
     while let Some((tok, at)) = lx.next()? {
         // Count only on refusal. Counting on every module would rescan each prefix.
         let line = || line_of(text, at);
@@ -1256,8 +1253,8 @@ pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>
     #[derive(Clone, Copy)]
     enum State { New, Visiting, Done }
     {
-        let mut states = LinearGuard::new(blaze_own::cap::try_from_elem(State::New, deps.len())?, move |v: Vec<State>| v.drop_with(alloc));
-        let mut stack = LinearGuard::new(Vec::new(), move |v: Vec<(usize, usize)>| v.drop_with(alloc));
+        let mut states = blaze_own::cap::try_from_elem(State::New, deps.len())?;
+        let mut stack = Vec::new();
         for root in 0..deps.len() {
             let Some(state) = states.get_mut(root) else { return Ok(Some(root)) };
             if matches!(*state, State::Done) {
@@ -1397,7 +1394,7 @@ use super::*;
             }
             source.push_str("]");
             assert_eq!(root_facts(source.as_str(), MAC), Err(ImpliedRefused::TooDeep { line: 1 }));
-            source.drop_with(alloc);
+            drop(source);
         }
     }
 

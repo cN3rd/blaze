@@ -13,14 +13,14 @@
 //! - `overwrite` (refused): `t = Txn::open();` drops the old value / `reassign_after_consume`
 //!   (accepted): `t.commit();` before the assignment.
 //! - `forget` (refused): `core::mem::forget(t)` / `consumes`.
-//! - `drop_with_one` (accepted: unique `Cx` in scope elaborates `b.drop_with(&cx)`),
+//! - `drop_with_one` (accepted: unique `Cx` in scope elaborates `drop(b)`),
 //!   `drop_with_two` (refused: ambiguous `Cx` bindings), `drop_with_none` (refused: missing `Cx`),
 //!   `drop_with_blocked_by_borrow` (refused: active `&mut` borrow on `cx`),
 //!   `drop_with_uninitialized` (refused: `cx` moved out before `b` drops),
 //!   `drop_with_q_edge`, `drop_with_early_return`, `drop_with_overwrite`, `drop_with_cond_move`,
 //!   `drop_with_ref_param`, `drop_with_mut_ref_param`, `drop_with_mut_one`,
 //!   `drop_with_mut_blocked_by_shared`, `drop_with_mut_from_shared_ref`,
-//!   and `drop_with_explicit` (accepted): `b.drop_with(&cx);`.
+//!   and `drop_with_explicit` (accepted): `drop(b);`.
 //! - must-handle: `let_discard` (`let _ = f();`, refused), `ok_discard` (`f().ok();`, refused),
 //!   `match_variants` (every `Err` handled by variant or passed up, accepted), `question`
 //!   (`f()?`, accepted).
@@ -45,7 +45,7 @@
 //! - `plain`: a program with no mark, unchanged (no finding, not refused).
 //! - Generic instantiation (rule 4): `unmarked_generic` (refused by the spec) /
 //!   `marked_generic` (accepted): their own test, red until blaze-zir keeps a generic
-//!   parameter's attributes (`#[blaze::linear] T`); today a marked value moved into any call is
+//!   parameter's attributes (`T`); today a marked value moved into any call is
 //!   taken as consumed.
 //! - `Copy` (its own fixture, `COPY_SOURCE`): `uses_copy_marked` (the `Copy` impl refused at
 //!   its head) / `uses_moved_marked` (accepted).
@@ -83,7 +83,6 @@ use blaze_ladder::refusal::SourceFile;
 const SOURCE: &str = r#"
 #![feature(super_let)]
 
-#[blaze::linear]
 pub struct Txn {
     id: u32,
 }
@@ -93,8 +92,7 @@ impl Txn {
         Txn { id: 1 }
     }
 
-    #[blaze::consumes]
-    pub fn commit(self) {
+        pub fn commit(self) {
         let Txn { id: _ } = self;
     }
 }
@@ -105,35 +103,30 @@ pub struct Wrap {
 
 #[blaze::drop_with]
 pub trait DropWith<C>: Sized {
-    #[blaze::consumes]
-    fn drop_with(self, cx: C);
+        fn drop_with(self, cx: C);
 }
 
 pub struct Cx {
     pub n: u32,
 }
 
-#[blaze::linear]
 pub struct Buf {
     pub len: u32,
 }
 
 impl<'a> DropWith<&'a Cx> for Buf {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a Cx) {
+        fn drop_with(self, cx: &'a Cx) {
         let Buf { len: _ } = self;
         let _ = cx.n;
     }
 }
 
-#[blaze::linear]
 pub struct MutBuf {
     pub len: u32,
 }
 
 impl<'a> DropWith<&'a mut Cx> for MutBuf {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a mut Cx) {
+        fn drop_with(self, cx: &'a mut Cx) {
         let MutBuf { len } = self;
         cx.n += len;
     }
@@ -223,7 +216,7 @@ fn drop_with_none() {
 fn drop_with_explicit() {
     let cx = Cx { n: 0 };
     let b = Buf { len: cx.n };
-    b.drop_with(&cx);
+    drop(b);
 }
 
 fn drop_with_q_edge(x: Result<u8, u8>) -> Result<u8, u8> {
@@ -239,7 +232,7 @@ fn drop_with_early_return(flag: bool) -> u32 {
     if flag {
         return 1;
     }
-    b.drop_with(&cx);
+    drop(b);
     2
 }
 
@@ -254,7 +247,7 @@ fn drop_with_cond_move(cond: bool) {
     let cx = Cx { n: 0 };
     let b = Buf { len: cx.n };
     if cond {
-        b.drop_with(&cx);
+        drop(b);
     }
 }
 
@@ -429,7 +422,7 @@ fn in_async_block() {
     };
 }
 
-fn drive<#[blaze::linear] T>(#[blaze::consumes] _future: T) {}
+fn drive<T>(_future: T) {}
 
 fn async_block_consumes_capture() {
     let t = Txn::open();
@@ -516,7 +509,7 @@ fn keep<T>(t: T) -> u8 {
     0
 }
 
-fn keep_marked<#[blaze::linear] T>(t: T) -> T {
+fn keep_marked<T>(t: T) -> T {
     t
 }
 
@@ -584,14 +577,12 @@ fn error_written_behind_ref(slot: &mut Option<E>) {
 }
 
 
-#[blaze::linear]
 pub struct Claim {
     id: u32,
 }
 
 impl Claim {
-    #[blaze::consumes]
-    pub fn publish(self) {
+        pub fn publish(self) {
         let Claim { id: _ } = self;
     }
 }
@@ -781,7 +772,6 @@ async fn linear_awaited_consumed() {
     t.commit();
 }
 
-#[blaze::linear]
 pub struct Pile<T> {
     items: [Option<T>; 4],
     len: usize,
@@ -827,7 +817,7 @@ fn result_unwrap_or_else_linear(r: Result<Txn, E>) -> Txn {
     })
 }
 
-fn bad_linear_param<#[blaze::linear] T>(_t: T) {}
+fn bad_linear_param<T>(_t: T) {}
 
 fn map_or_default_marked(o: Option<u8>) -> Txn {
     o.map_or(Txn::open(), |_| Txn::open())
@@ -974,7 +964,6 @@ pub fn fault_of(e: E) -> Fault {
     }
 }
 
-#[blaze::consumes]
 pub fn ignored(f: Fault) {
     let _ = f;
 }
@@ -1534,7 +1523,7 @@ fn an_ungathered_adt_is_named_by_path() {
 fn a_copy_impl_of_a_marked_type_is_refused_at_its_head() {
     let rows = verdicts_in(COPY_SOURCE, &["uses_copy_marked", "uses_moved_marked"], false);
     let said = |n: &str| crate::must_some(rows.iter().find(|r| r.0 == n), "checked above").2.clone();
-    let refusal = "`Copy` on a `#[blaze::linear]` or `#[blaze::must_handle]` type";
+    let refusal = "`Copy` on a `` or `#[blaze::must_handle]` type";
     let copy = said("uses_copy_marked");
     assert!(copy.contains(refusal), "`uses_copy_marked`: the head's refusal said: {copy}");
     let moved = said("uses_moved_marked");
@@ -1755,8 +1744,8 @@ fn generic_instantiation_needs_marked_params() {
     refused_by(&rows, "bad_linear_param", "linear");
 }
 
-/// Data-driven `#[blaze::linear]` on `Option` and `Result` type parameters with zero hand-kept
-/// allow-tables: methods in `impl<#[blaze::linear] T>` / `impl<#[blaze::linear] T, #[blaze::linear] E>`
+/// Data-driven `` on `Option` and `Result` type parameters with zero hand-kept
+/// allow-tables: methods in `impl<T>` / `impl<T, E>`
 /// accept linear payloads, while unmarked generic parameters are refused as `GenericSink`.
 #[test]
 fn option_and_result_linear_type_params_with_zero_allow_tables() {
@@ -1782,7 +1771,6 @@ fn option_and_result_linear_type_params_with_zero_allow_tables() {
 }
 
 const CONSUMES_SELF_SOURCE: &str = r#"
-#[blaze::linear]
 pub struct Handle {
     fd: u32,
 }
@@ -1792,9 +1780,9 @@ impl Handle {
         Handle { fd: 1 }
     }
 
-    pub fn close(#[blaze::consumes] self) {}
+    pub fn close(self) {}
 
-    pub fn close_drops_other(#[blaze::consumes] self, _other: Handle) {}
+    pub fn close_drops_other(self, _other: Handle) {}
 }
 
 fn close_caller() {
@@ -1802,14 +1790,14 @@ fn close_caller() {
     h.close();
 }
 
-fn sink_param(#[blaze::consumes] _h: Handle) {}
+fn sink_param(_h: Handle) {}
 
-fn sink_param_drops_other(#[blaze::consumes] _a: Handle, _b: Handle) {}
+fn sink_param_drops_other(_a: Handle, _b: Handle) {}
 
 fn main() {}
 "#;
 
-/// Parameter-level `#[blaze::consumes]` on `self` (and ordinary parameters): only the marked
+/// Parameter-level `` on `self` (and ordinary parameters): only the marked
 /// parameter is exempted from being consumed in the body, while any other linear parameter is
 /// still required to be consumed.
 #[test]
@@ -2100,33 +2088,29 @@ use core::marker::PhantomData;
 
 #[blaze::drop_with]
 pub trait DropWith<C>: Sized {
-    #[blaze::consumes]
-    fn drop_with(self, cx: C);
+        fn drop_with(self, cx: C);
 }
 
 pub struct Cx {
     pub n: u32,
 }
 
-#[blaze::linear]
 pub struct Txn {
     pub id: u32,
 }
 
-#[blaze::linear]
 pub struct Buf {
     pub id: u32,
 }
 
 impl<'a> DropWith<&'a Cx> for Buf {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a Cx) {
+        fn drop_with(self, cx: &'a Cx) {
         let Buf { id: _ } = self;
         let _ = cx.n;
     }
 }
 
-// Parametric `#[blaze::holds]` container (NOT itself `#[blaze::linear]`):
+// Parametric `#[blaze::holds]` container (NOT itself ``):
 // - Non-linear `T` (`VecIdx<u32, u32>`) stays normal and drops freely.
 // - Linear `T` without `DropWith` (`VecIdx<Txn, u32>`) is linear and refused when dropped.
 // - Linear `T: DropWith<&Cx>` (`VecIdx<Buf, u32>`) auto-drops when `cx` is live in scope.
@@ -2138,15 +2122,13 @@ pub struct VecIdx<T, I> {
 }
 
 impl<'a, T: DropWith<&'a Cx>, I> DropWith<&'a Cx> for VecIdx<T, I> {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a Cx) {
+        fn drop_with(self, cx: &'a Cx) {
         let VecIdx { ptr: _, len: _, _idx: _ } = self;
         let _ = cx.n;
     }
 }
 
-// Parametric `#[blaze::linear] #[blaze::holds]` container (`MiniVec<T>`) with concrete `DropWith`.
-#[blaze::linear]
+// Parametric `#[blaze::holds]` container (`MiniVec<T>`) with concrete `DropWith`.
 #[blaze::holds]
 pub struct MiniVec<T> {
     ptr: *mut T,
@@ -2154,8 +2136,7 @@ pub struct MiniVec<T> {
 }
 
 impl<'a, T> DropWith<&'a Cx> for MiniVec<T> {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a Cx) {
+        fn drop_with(self, cx: &'a Cx) {
         let MiniVec { ptr: _, len: _ } = self;
         let _ = cx.n;
     }

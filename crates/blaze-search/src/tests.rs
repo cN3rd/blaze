@@ -15,9 +15,9 @@ fn heap() -> Alloc<'static> {
     blaze_own::testing::heap().alloc()
 }
 
-fn collect_tokens(text: &str) -> LinearGuard<cap::Vec<cap::String>, impl FnOnce(cap::Vec<cap::String>)> {
+fn collect_tokens(text: &str) -> cap::Vec<cap::String> {
     let a = heap();
-    let mut out = LinearGuard::new(cap::Vec::<cap::String>::new(), move |v| v.drop_with_alloc_elems(a));
+    let mut out = cap::Vec::<cap::String>::new();
     for_each_token(text, |tok, _, _, _| { 
         out.push(cap::String::from(tok));
     });
@@ -140,7 +140,7 @@ fn allocation_refusal_preserves_document_ids_and_old_postings() {
                 assert_eq!(engine.doc_by_uri(original.uri), Some(id));
                 let old = engine.search(a, &SearchQuery::simple("original", 0));
                 assert!(matches!(old.hits.as_slice(), [hit] if hit.namespace.as_str() == "old"));
-                old.drop_with(a);
+                drop(old);
                 assert_eq!(engine.upsert_doc(replacement), Ok(id));
                 Err(err)
             }
@@ -160,7 +160,7 @@ fn empty_search_and_zero_limit_preserve_match_metadata() {
     let mut report = String::new_in(a);
     let Ok(()) = empty.format_explain(&mut report) else { panic!("write empty report") };
     assert_eq!(report.as_str(), "matched=0 returned=0 elapsed_us=7\n");
-    empty.drop_with(a);
+    drop(empty);
 
     let Ok(_) = engine.upsert_doc(DocInput {
         uri: "file://router",
@@ -174,7 +174,7 @@ fn empty_search_and_zero_limit_preserve_match_metadata() {
     assert_eq!(limited.total_matched, 1);
     let Some(facet) = limited.facets.top_namespaces.first() else { panic!("namespace before truncation") };
     assert_eq!((facet.label.as_str(), facet.count), ("core", 1));
-    limited.drop_with(a);
+    drop(limited);
 }
 
 #[test]
@@ -256,7 +256,7 @@ fn multi_branch_cross_language_llm_rrf_without_translating_corpus() {
     // Verify script facets capture both Latin (en + es) and Kana (ja)
     assert!(resp.facets.top_scripts.iter().any(|f| f.label.as_str() == "latin" && f.count == 2));
     assert!(resp.facets.top_scripts.iter().any(|f| f.label.as_str() == "kana" && f.count == 1));
-    resp.drop_with(a);
+    drop(resp);
 }
 
 #[test]
@@ -342,8 +342,8 @@ fn oov_invented_word_with_navboost_and_cochange_beats_static_competitor() {
     assert!(top.breakdown.navboost_vote > 0.0);
     assert!(top.breakdown.frecency > 0.0);
     assert!(top.breakdown.graph_authority > after.hits[1].breakdown.graph_authority);
-    after.drop_with(a);
-    before.drop_with(a);
+    drop(after);
+    drop(before);
 }
 
 #[test]
@@ -429,8 +429,8 @@ fn pagerank_hub_beats_isolated_duplicate_and_ppr_biases_neighborhood() {
     }
     g.add_cochange_group(&huge_commit, 1.0);
     assert_eq!(g.edge_count(), MAX_COCHANGE_GROUP * (MAX_COCHANGE_GROUP - 1));
-    ppr_resp.drop_with(a);
-    global_resp.drop_with(a);
+    drop(ppr_resp);
+    drop(global_resp);
 }
 
 #[test]
@@ -678,9 +678,9 @@ fn heterogeneous_entities_filters_upsert_external_rrf_and_llm_formatters() {
     }
     let mut sink = HeaderOnly { complete: false };
     assert_eq!(resp.format_explain(&mut sink), Err(core::fmt::Error));
-    boosted.drop_with(a);
-    only_msg.drop_with(a);
-    resp.drop_with(a);
+    drop(boosted);
+    drop(only_msg);
+    drop(resp);
 }
 
 #[test]
@@ -868,8 +868,8 @@ fn external_ranking_counts_one_valid_rank_per_document() {
         assert_eq!(hit.breakdown, reference.breakdown);
         assert!(hit.score.is_finite());
     }
-    actual.drop_with(output);
-    expected.drop_with(output);
+    drop(actual);
+    drop(expected);
 }
 
 #[test]
@@ -900,7 +900,7 @@ fn extreme_fusion_keeps_finite_scores_and_stable_id_ties_after_upsert() {
         assert_eq!(hit.breakdown.recency, 0.0);
         assert_eq!(hit.matched_terms.len(), 2);
     }
-    response.drop_with(output);
+    drop(response);
 }
 
 #[test]
@@ -987,9 +987,9 @@ fn repeated_multiscript_queries_keep_stable_scores_and_offsets() {
     });
     assert_eq!(han_span, Some(("café שלום ".len(), text.len())));
     assert_eq!(ScriptKind::classify_char('\u{31350}'), ScriptKind::Han);
-    actual.drop_with(a);
-    expected.drop_with(a);
+    drop(actual);
+    drop(expected);
     let empty = engine.search(a, &SearchQuery::simple(" \t\n\u{3000}", 0));
     assert_eq!(empty.total_matched, 0);
-    empty.drop_with(a);
+    drop(empty);
 }

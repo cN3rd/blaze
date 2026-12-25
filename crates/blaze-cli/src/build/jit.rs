@@ -281,7 +281,7 @@ impl crate::engine_check::EarlyJit {
             );
             // A ground entry never participates in generic poly-code reuse.
             let order = blaze_ladder::body_ids::Order { tabled: item, kind: RowKind::Instance, checked_body_digest: None };
-            let mut bytes = EntryBuffer::new(blaze_own::cap::Vec::new(), heap.alloc());
+            let mut bytes = EntryBuffer::new();
             match maker.make_order(order, &proof, name, &mut bytes) {
                 Ok(()) => {
                     let mut owned = Vec::with_capacity_in(bytes.len(), heap.shared());
@@ -329,16 +329,16 @@ impl crate::engine_check::EarlyJit {
 /// Intentionally neither `Copy` nor `Clone`: consuming `self` in [`JitRootBudget::commit_boot_only`]
 /// or via a walk checkpoint makes double-writing `jit_today` impossible at compile time and returns
 /// [`JitRootsCommitted`] as proof before launcher emission.
-pub(super) struct JitRootBudget<'a> {
+pub(super) struct JitRootBudget {
     today: crate::start_list::Today,
-    extra_keys: crate::guarded::Scratch<'a, blaze_cas::Key>,
+    extra_keys: crate::guarded::Scratch<blaze_cas::Key>,
 }
 
 /// Proof token returned once [`JitRootBudget`] has rooted JIT boot tables.
 pub(super) struct JitRootsCommitted(());
 
-impl<'a> JitRootBudget<'a> {
-    pub(super) fn new(today: crate::start_list::Today, extra_keys: crate::guarded::Scratch<'a, blaze_cas::Key>) -> Self {
+impl<'a> JitRootBudget {
+    pub(super) fn new(today: crate::start_list::Today, extra_keys: crate::guarded::Scratch<blaze_cas::Key>) -> Self {
         Self { today, extra_keys }
     }
 
@@ -546,7 +546,7 @@ const JIT_BUILD_PGO_WARMUP_BUDGET: blaze_run::pgo_warmup::WarmupBudget = blaze_r
 pub(super) fn plan_jit_build_pgo_warmup<'a>(
     pgo_bytes: &[u8],
     alloc: Alloc<'a>,
-) -> Result<GuardedVec<'a, blaze_run::pgo_warmup::WarmupCandidate>, crate::pgo_store::PgoStoreError> {
+) -> Result<GuardedVec<blaze_run::pgo_warmup::WarmupCandidate>, crate::pgo_store::PgoStoreError> {
     let hot_map = crate::pgo_store::hot_symbols_in(pgo_bytes, alloc)
         .map_err(crate::pgo_store::PgoStoreError::Decode)?;
     if hot_map.is_empty() {
@@ -620,7 +620,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
     seen: &TreesSeen,
     jit_boot_shape: blaze_ids::ContentId,
     builder: blaze_ladder::code_records::Builder,
-    budget: JitRootBudget<'_>,
+    budget: JitRootBudget,
     bundle: Option<(super::BundleScope, &mut Vec<u8, Alloc<'_>>)>,
     hot_filter: Option<&super::bundle_hot::HotBundlePolicy>,
     failure_policy: crate::code_pool::FailurePolicy,
@@ -901,7 +901,7 @@ fn run_bounded_pgo_prewarm<'f, 'm, 'i>(
     seen: &TreesSeen,
     jit_boot_shape: blaze_ids::ContentId,
     builder: blaze_ladder::code_records::Builder,
-    mut budget: JitRootBudget<'_>,
+    mut budget: JitRootBudget,
     launcher: Option<&[u8; 32]>,
     merged_profile: Option<&[u8]>,
     candidates: &[blaze_run::pgo_warmup::WarmupCandidate],
@@ -1044,7 +1044,7 @@ fn run_bounded_pgo_prewarm<'f, 'm, 'i>(
     let mut pending_body_ir_puts = Vec::new_in(heap.shared());
 
     let walk_began = phases.now();
-    let mut serial_made_buf = EntryBuffer::new(blaze_own::cap::Vec::new(), heap.alloc());
+    let mut serial_made_buf = EntryBuffer::new();
     let mut row = 0usize;
     let mut steps = 0usize;
     let mut compiled = 0usize;
@@ -1263,9 +1263,7 @@ fn launcher_miss_reports_manifest_changes() {
     assert_eq!(launcher_miss(Some(b"version=2\ncert=abc"), expected), Some("build_jit_manifest_changed"));
 }
 
-// The prefetch worker transfers the buffer with the allocator that owns it.
-type LauncherBuffer = (blaze_own::cap::Vec<u8>, SharedAlloc<'static>);
-type SharedLauncher = blaze_own::LinearGuard<LauncherBuffer, fn(LauncherBuffer)>;
+type SharedLauncher = crate::guarded::Scratch<u8>;
 
 /// Keep the hashed snapshot alive through patching, signing and output verification.
 struct PrefetchedJitLauncher {
@@ -1396,10 +1394,7 @@ fn prepare_jit_launcher_geometry(
             ))?;
         fresh
     };
-    let (bytes, _) = bytes.into_inner().dismiss();
-    let launcher: SharedLauncher = blaze_own::LinearGuard::new((bytes, shared), |(bytes, owner)| {
-        blaze_own::DropWith::drop_with(bytes, owner.local());
-    });
+    let launcher: SharedLauncher = bytes;
     Ok(PrefetchedJitLauncher {
         blaze_exe: String::from_str_in(&blaze_exe, shared),
         launcher_path: String::from_str_in(launcher_path.as_str(), shared),
@@ -1944,11 +1939,11 @@ pub(super) fn build_jit_program<'f>(
                     launcher_digest: geom.launcher_digest,
                 };
                 let encoded = { manifest.encode(alloc) };
-                let manifest_text = &encoded.0;
+                let manifest_text = &encoded;
 
                 #[cfg(target_os = "macos")]
-                let owner = launcher.1.local();
-                let launcher_bytes = &mut launcher.0;
+                let owner = heap.alloc();
+                let launcher_bytes = &mut launcher;
                 let slot_offset = usize::try_from(geom.slot_off).map_err(|why| box_err(ExportCliError::JitLauncher {
                     shown: owned_fmt(format_args!("launcher slot offset {}: {why}", geom.slot_off), frame, heap.alloc()),
                 }, heap))?;
@@ -2046,7 +2041,7 @@ pub(super) fn build_jit_program<'f>(
                     launcher_digest,
                 };
                 let encoded = { manifest.encode(alloc) };
-                let manifest_text = &encoded.0;
+                let manifest_text = &encoded;
                 let slot_offset = crate::launcher_stub::find_stub_slot(launcher_bytes.as_slice()).map_err(|why| {
                     box_err(
                         ExportCliError::JitLauncher {

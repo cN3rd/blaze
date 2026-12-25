@@ -65,17 +65,14 @@ impl Surface {
     /// SAFETY: if non-null, `raw` is a live IOSurfaceRef whose +1 reference the caller gives up.
     #[must_use]
     pub unsafe fn from_owned(raw: *mut c_void) -> Option<Self> {
-        let owned = LinearGuard::new(NonNull::new(raw)?, |surface| {
-            // SAFETY: the caller transferred a +1 reference, released here on rejection.
-            unsafe { CFRelease(surface.as_ptr()) };
-        });
+        let owned = NonNull::new(raw)?;
         // SAFETY: the retained surface has immutable dimensions throughout its lifetime.
         let (w, h) = unsafe { (IOSurfaceGetWidth(raw), IOSurfaceGetHeight(raw)) };
         if w.checked_mul(h)? > MAX_FRAME_PIXELS {
             return None;
         }
         match (u32::try_from(w), u32::try_from(h)) {
-            (Ok(w), Ok(h)) => Some(Self { raw: LinearGuard::dismiss(owned), size: (w, h) }),
+            (Ok(w), Ok(h)) => Some(Self { raw: owned, size: (w, h) }),
             (Err(_), _) | (Ok(_), Err(_)) => None,
         }
     }

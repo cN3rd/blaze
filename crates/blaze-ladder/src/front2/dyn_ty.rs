@@ -291,7 +291,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             at += 1;
             kids.get(at - 1).copied().ok_or_else(|| Why::Program("a trait object's argument types are not all made".into(), r))
         };
-        let mut preds: OwnedVec<'_, PTy> = OwnedVec::new_in(tys.alloc());
+        let mut preds: OwnedVec<'_, PTy> = Vec::new();
         let mut principal: Option<(LibKey, List)> = None;
         for &b in v.rows(bounds)? {
             let Some((p, seg)) = dyn_bound(v, lf::Bound::decode(b)?, r)? else { continue };
@@ -391,16 +391,16 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             return Err(Why::Unsupported("return type notation (`Tr(..)`)", r));
         }
         let alloc = tys.alloc();
-        let mut given: OwnedVec<'_, PTy> = OwnedVec::new_in(alloc);
-        let mut binds: OwnedVec<'_, (Name, PTy)> = OwnedVec::new_in(alloc);
+        let mut given: OwnedVec<'_, PTy> = Vec::new();
+        let mut binds: OwnedVec<'_, (Name, PTy)> = Vec::new();
         let mut at = 0usize;
         if last.parenthesized {
-            let mut inputs: OwnedVec<'_, PTy> = OwnedVec::new_in(alloc);
+            let mut inputs: OwnedVec<'_, PTy> = Vec::new();
             for &row in v.rows(last.args)? {
                 match lf::GenericArg::decode(row)? {
                     lf::GenericArg::Type(_) => {
                         let ty = args.get(at).copied().ok_or_else(|| Why::Program("a trait object's argument types are not all made".into(), r))?;
-                        inputs.push_in(ty);
+                        inputs.push(ty);
                         at += 1;
                     }
                     lf::GenericArg::Lifetime(_) | lf::GenericArg::Const(_) | lf::GenericArg::AssocType { .. }
@@ -410,7 +410,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 }
             }
             let l = intern_list(tys, &inputs)?;
-            given.push_in(intern(tys, PNode::Tuple(l))?);
+            given.push(intern(tys, PNode::Tuple(l))?);
             let output = match last.ty {
                 Some(_) => {
                     let ty = args.get(at).copied().ok_or_else(|| Why::Program("a trait object's return type is not made".into(), r))?;
@@ -419,18 +419,18 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 }
                 None => intern(tys, PNode::Tuple(List::EMPTY))?,
             };
-            binds.push_in((Name::of("Output"), output));
+            binds.push((Name::of("Output"), output));
         } else if last.has_args {
             for &row in v.rows(last.args)? {
                 match lf::GenericArg::decode(row)? {
                     lf::GenericArg::Type(_) | lf::GenericArg::Const(_) => {
                         let ty = args.get(at).copied().ok_or_else(|| Why::Program("a trait object's argument types are not all made".into(), r))?;
-                        given.push_in(ty);
+                        given.push(ty);
                         at += 1;
                     }
                     lf::GenericArg::AssocType { name, args: a_args, .. } if a_args.len == 0 => {
                         let ty = args.get(at).copied().ok_or_else(|| Why::Program("a trait object's associated type binding is not made".into(), r))?;
-                        binds.push_in((Name(v.name(name)?), ty));
+                        binds.push((Name(v.name(name)?), ty));
                         at += 1;
                     }
                     lf::GenericArg::Lifetime(_) => {}
@@ -446,12 +446,12 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         if at != args.len() {
             return Err(Why::Program("a trait object's argument types are not all read".into(), r));
         }
-        given.extend_from_slice_in(extra_given);
+        given.extend_from_slice(extra_given);
         let erased = intern(tys, PNode::Param(u32::MAX))?;
         let target = if is_alias { Bounded::Alias(found_key) } else { Bounded::Trait(found_key) };
         let shown = v.text_at(v.path_range(p)?)?;
         let mut principal: Option<(LibKey, List)> = None;
-        let mut preds: OwnedVec<'_, PTy> = OwnedVec::new_in(alloc);
+        let mut preds: OwnedVec<'_, PTy> = Vec::new();
         self.add_dyn_bound(tys, target, &given, &binds, erased, r, shown, r, &mut principal, &mut preds)?;
         self.finish_dyn(tys, principal, &mut preds, erased, real_kids, r)
     }
@@ -478,8 +478,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         // owner's checker key, its arguments `Self` first): one trait and its bindings, or
         // what a trait alias stands for (the unstable book, `trait_alias`: `dyn Alias` is
         // the object of its right-hand side, each trait's dyn-compatibility its own).
-        let mut traits: OwnedVec<'_, (LibKey, List)> = OwnedVec::new_in(alloc);
-        let mut projs: OwnedVec<'_, (ItemKey, Name, List, PTy)> = OwnedVec::new_in(alloc);
+        let mut traits: OwnedVec<'_, (LibKey, List)> = Vec::new();
+        let mut projs: OwnedVec<'_, (ItemKey, Name, List, PTy)> = Vec::new();
         match target {
             Bounded::Trait(key) => {
                 let (key, args) = self.trait_args(tys, key, pr, erased, given)?;
@@ -488,21 +488,21 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 }
                 for &(name, term) in binds {
                     let (owner, oargs) = self.assoc_owner(tys, key, args, name, pr, shown)?.ok_or_else(|| Why::AssocNotFound(shown.into(), pr))?;
-                    projs.push_in((self.heads.checker(owner), name, oargs, term));
+                    projs.push((self.heads.checker(owner), name, oargs, term));
                 }
-                traits.push_in((key, args));
+                traits.push((key, args));
             }
             Bounded::Alias(alias) => {
                 let filled = self.alias_args_with_defaults(tys, alias, given, erased, pr)?;
-                let mut clauses: OwnedVec<'_, PClause> = OwnedVec::new_in(alloc);
+                let mut clauses: OwnedVec<'_, PClause> = Vec::new();
                 self.alias_clauses(tys, alias, pr, erased, &filled, &mut clauses)?;
                 let head = self.heads.trait_alias(alias).ok_or(Why::Need(alias))?;
-                let mut sargs: OwnedVec<'_, PTy> = OwnedVec::with_capacity_in(filled.len() + 1, alloc);
-                sargs.push_in(erased);
-                sargs.extend_from_slice_in(&filled);
+                let mut sargs: OwnedVec<'_, PTy> = Vec::with_capacity(filled.len() + 1);
+                sargs.push(erased);
+                sargs.extend_from_slice(&filled);
                 for &(k, l) in &head.traits {
                     let PClause::Trait { args, .. } = subst_clause(tys, PClause::Trait { trait_: self.heads.checker(k), args: l }, &sargs)? else { continue };
-                    traits.push_in((k, args));
+                    traits.push((k, args));
                 }
                 for c in clauses {
                     let (args, proj) = match c {
@@ -522,7 +522,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         return Err(Why::Unsupported("a trait alias in a trait object whose clauses bound a type other than `Self`", pr));
                     }
                     if let Some((owner, name, term)) = proj {
-                        projs.push_in((owner, name, args, term));
+                        projs.push((owner, name, args, term));
                     }
                 }
                 if !binds.is_empty() {
@@ -541,7 +541,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                     };
                     for &(name, term) in binds {
                         let (owner, oargs) = self.assoc_owner(tys, p_key, p_args, name, pr, shown)?.ok_or_else(|| Why::AssocNotFound(shown.into(), pr))?;
-                        projs.push_in((self.heads.checker(owner), name, oargs, term));
+                        projs.push((self.heads.checker(owner), name, oargs, term));
                     }
                 }
             }
@@ -551,7 +551,7 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                 if tys.view().list(args).map_err(|_| Why::Program("a list outside the table".into(), pr))?.len() != 1 {
                     return Err(Why::Program("an auto trait in a trait object takes no arguments".into(), pr));
                 }
-                preds.push_in(intern(tys, PNode::ExAuto(self.heads.checker(key)))?);
+                preds.push(intern(tys, PNode::ExAuto(self.heads.checker(key)))?);
                 continue;
             }
             if let Some((prev, _)) = *principal {
@@ -559,11 +559,11 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
             }
             *principal = Some((key, args));
             let rest = after_self(tys, args, erased, pr)?;
-            preds.push_in(intern(tys, PNode::ExTrait(self.heads.checker(key), rest))?);
+            preds.push(intern(tys, PNode::ExTrait(self.heads.checker(key), rest))?);
         }
         for (owner, name, oargs, term) in projs {
             let rest = after_self(tys, oargs, erased, pr)?;
-            preds.push_in(intern(tys, PNode::ExProj { trait_: owner, name, args: rest, term })?);
+            preds.push(intern(tys, PNode::ExProj { trait_: owner, name, args: rest, term })?);
         }
         Ok(())
     }
@@ -587,21 +587,21 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
         if let Some((p_key, p_args)) = principal {
             const MOST_SUPERS: usize = 256;
             let alloc = tys.alloc();
-            let mut todo: OwnedVec<'_, (LibKey, List)> = OwnedVec::new_in(alloc);
-            let mut seen: OwnedVec<'_, (LibKey, List)> = OwnedVec::new_in(alloc);
-            todo.push_in((p_key, p_args));
+            let mut todo: OwnedVec<'_, (LibKey, List)> = Vec::new();
+            let mut seen: OwnedVec<'_, (LibKey, List)> = Vec::new();
+            todo.push((p_key, p_args));
             for _ in 0..MOST_SUPERS {
                 let Some((t, a)) = todo.pop() else { break };
                 if seen.contains(&(t, a)) {
                     continue;
                 }
-                seen.push_in((t, a));
+                seen.push((t, a));
                 let given_slice = tys.view().list(a).map_err(|_| Why::Program("a list outside the table".into(), r))?;
-                let mut given = OwnedVec::with_capacity_in(given_slice.len(), alloc);
-                given.extend_from_slice_in(given_slice);
+                let mut given = Vec::with_capacity(given_slice.len());
+                given.extend_from_slice(given_slice);
                 let sps_slice = self.heads.trait_super_projs(t).ok_or(Why::Need(t))?;
-                let mut sps = OwnedVec::with_capacity_in(sps_slice.len(), alloc);
-                sps.extend_from_slice_in(sps_slice);
+                let mut sps = Vec::with_capacity(sps_slice.len());
+                sps.extend_from_slice(sps_slice);
                 for sp in sps {
                     let PClause::Projection { trait_: owner, name, args: oargs, term } =
                         subst_clause(tys, PClause::Projection { trait_: sp.trait_, name: sp.name, args: sp.args, term: sp.term }, &given)?
@@ -609,8 +609,8 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                         continue;
                     };
                     let ol = tys.view().list(oargs).map_err(|_| Why::Program("a list outside the table".into(), r))?;
-                    let mut rest_v = OwnedVec::with_capacity_in(ol.len().saturating_sub(1), alloc);
-                    rest_v.extend_from_slice_in(ol.get(1..).unwrap_or(&[]));
+                    let mut rest_v = Vec::with_capacity(ol.len().saturating_sub(1));
+                    rest_v.extend_from_slice(ol.get(1..).unwrap_or(&[]));
                     if mentions(tys, &rest_v, erased, r)? || mentions(tys, &[term], erased, r)? {
                         continue;
                     }
@@ -621,21 +621,21 @@ impl<'b, 'n, H: Heads, S: NamesSource<'n>> Builder<'b, H, S> {
                             || real_kids.is_some_and(|rk| unshadow_pty_eq(tys.view(), x, ex, rk))
                     });
                     if !covered {
-                        preds.push_in(ex);
+                        preds.push(ex);
                     }
                 }
                 let supers_slice = self.heads.trait_supers(t).ok_or(Why::Need(t))?;
-                let mut supers = OwnedVec::with_capacity_in(supers_slice.len(), alloc);
-                supers.extend_from_slice_in(supers_slice);
+                let mut supers = Vec::with_capacity(supers_slice.len());
+                supers.extend_from_slice(supers_slice);
                 for (st, sargs) in supers {
                     let written_slice = tys.view().list(sargs).map_err(|_| Why::Program("a list outside the table".into(), r))?;
-                    let mut written = OwnedVec::with_capacity_in(written_slice.len(), alloc);
-                    written.extend_from_slice_in(written_slice);
-                    let mut out = OwnedVec::with_capacity_in(written.len(), alloc);
+                    let mut written = Vec::with_capacity(written_slice.len());
+                    written.extend_from_slice(written_slice);
+                    let mut out = Vec::with_capacity(written.len());
                     for &w in &written {
-                        out.push_in(subst(tys, w, &given)?);
+                        out.push(subst(tys, w, &given)?);
                     }
-                    todo.push_in((st, intern_list(tys, &out)?));
+                    todo.push((st, intern_list(tys, &out)?));
                 }
             }
             if !todo.is_empty() {

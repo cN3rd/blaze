@@ -259,10 +259,8 @@ mod air_coop_bridge_tests {
         let erased = Erased::new(&alloc_raw);
         let alloc = erased.handle();
         {
-            let mut module = LinearGuard::new(AirGpuModule::new(), move |m: AirGpuModule| {
-                m.drop_with(alloc)
-            });
-            let m = &mut *module;
+            let mut module = AirGpuModule::new();
+            let m = &mut module;
             let root = m.create_region(
                 RegionKind::FuncRoot,
                 &[
@@ -387,7 +385,7 @@ mod air_coop_bridge_tests {
             let Ok(msl) = lower_air_to_msl41_coop_chain(m, &ver, 0, None, alloc) else {
                 panic!("GPU AIR lowers via emit_msl41_coop_matmul_chain");
             };
-            let msl = LinearGuard::new(msl, move |s: String| s.drop_with(alloc));
+            let msl = msl;
             let s = msl.as_str();
             assert!(s.contains("-std=metal4.1"));
             assert!(s.contains("is_compatible_as_left_input"));

@@ -44,7 +44,6 @@
 //!   eh_out.rs, which builds the file's ONE `__eh_frame` and ONE `__unwind_info` / `.eh_frame_hdr`
 //!   from the Rust rows and these ([`crate::eh_out::Outside`]).
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -179,7 +178,6 @@ pub(crate) struct Sect {
 /// The image merged for Mach-O: where its blocks are, what the loader fixes in them, the import
 /// rows and libraries they add, their sections. The executable writer (macho.rs `write_native`)
 /// copies `bytes` and writes the rest.
-#[blaze::linear]
 pub struct Merged<'i> {
     /// Image address + `shift` = executable image offset.
     pub shift: u64,
@@ -209,12 +207,12 @@ pub struct Merged<'i> {
 
 impl Merged<'_> {
     /// Releases the merge tables and every library name in the active allocator.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         drop(self.fixups);
         drop(self.direct);
         drop(self.imports);
-        self.libraries.drop_with_alloc_elems(alloc);
+        drop(self.libraries);
         drop(self.code);
         drop(self.data);
     }
@@ -290,7 +288,6 @@ pub(crate) struct ElfImport<'i> {
 /// The image merged for ELF arm64: where its two loads sit, its relative and dynamic
 /// relocations, its imports, `DT_NEEDED` sonames, optional `DT_INIT_ARRAY`, and optional C TLS
 /// template. The executable writer (`elf::write_native`) copies `bytes` and writes the rest.
-#[blaze::linear]
 pub struct MergedElf<'i> {
     /// Image address + `shift` = executable image offset.
     pub shift: u64,
@@ -321,13 +318,13 @@ pub struct MergedElf<'i> {
 
 impl MergedElf<'_> {
     /// Releases the merge tables and every library name in the active allocator.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         drop(self.direct);
         drop(self.imports);
         drop(self.relative);
         drop(self.other);
-        self.libraries.drop_with_alloc_elems(alloc);
+        drop(self.libraries);
     }
 
     /// The image's external import symbols.
@@ -368,8 +365,8 @@ pub fn libraries(image: &Image<'_>, alloc: Alloc<'_>) -> Result<Vec<String>, Mer
         NativePlatform::MacosArm64 => &[macho::LIB_SYSTEM],
         NativePlatform::LinuxArm64 | NativePlatform::LinuxX86_64 => &[elf::LIBC, elf::LIBM, elf::LIBGCC_S],
     };
-    let mut seen = LinearGuard::new(Map::<&str, ()>::new(), |m| m.free(alloc));
-    let mut paths = LinearGuard::new(Vec::<String>::new(), |v| v.drop_with_alloc_elems(alloc));
+    let mut seen = Map::<&str, ()>::new();
+    let mut paths = Vec::<String>::new();
     for (k, library) in image.libraries.iter().enumerate() {
         if library.platform() != image.platform {
             return Err(MergeError::Library { library: u32_of_usize(k, "a library index")? });
@@ -379,10 +376,10 @@ pub fn libraries(image: &Image<'_>, alloc: Alloc<'_>) -> Result<Vec<String>, Mer
             continue;
         }
         paths.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?;
-        let path = LinearGuard::new(blaze_own::cap::try_to_owned(install).map_err(MergeError::Alloc)?, |s| drop(s));
-        paths.push(LinearGuard::dismiss(path));
+        let path = blaze_own::cap::try_to_owned(install).map_err(MergeError::Alloc)?;
+        paths.push(path);
     }
-    Ok(LinearGuard::dismiss(paths))
+    Ok(paths)
 }
 
 fn check_exports(exports: &[CExport<'_>]) -> Result<(), MergeError> {
@@ -521,12 +518,12 @@ fn resolve_words(
     strip_underscore: bool,
     alloc: Alloc<'_>,
 ) -> Result<Vec<u64>, MergeError> {
-    let mut word_at = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.words.len()).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?, |v| drop(v));
+    let mut word_at = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.words.len()).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?;
     // Placement order is unrelated to export order. Index only exported symbols and
     // keep their first placement, as in the single-word lookup.
     let multiple = image.words.len() > 1;
     let capacity = if multiple { exports.len() } else { 0 };
-    let mut homes = LinearGuard::new(Map::<Symbol, Option<u64>>::try_with_capacity(capacity, alloc).map_err(MergeError::Alloc)?, |m| m.free(alloc));
+    let mut homes = Map::<Symbol, Option<u64>>::try_with_capacity(capacity, alloc).map_err(MergeError::Alloc)?;
     if multiple {
         for export in exports {
             let _ = homes.try_put(export.symbol, None, alloc).map_err(|e| MergeError::Alloc(e.why))?;
@@ -554,7 +551,7 @@ fn resolve_words(
         };
         word_at.push(at.ok_or(missing)?);
     }
-    Ok(LinearGuard::dismiss(word_at))
+    Ok(word_at)
 }
 
 fn resolve_direct(
@@ -563,7 +560,7 @@ fn resolve_direct(
     shift: u64,
     add_underscore: bool
 ) -> Result<Vec<(u32, u64)>, MergeError> {
-    let mut direct = LinearGuard::new(Vec::new(), |v| drop(v));
+    let mut direct = Vec::new();
     for (k, import) in laid.imports.iter().enumerate() {
         let raw = import.name.as_bytes();
         let verbatim = raw.strip_prefix(&[blaze_native::resolve::VERBATIM]);
@@ -585,7 +582,7 @@ fn resolve_direct(
             direct.push((u32_of_usize(k, "a program import row")?, at));
         }
     }
-    Ok(LinearGuard::dismiss(direct))
+    Ok(direct)
 }
 
 /// Places a macOS `image` after `laid` and turns its fixups, words, imports and regions into the
@@ -598,7 +595,7 @@ pub fn merge<'i>(
     libraries: Vec<String>,
     alloc: Alloc<'_>,
 ) -> Result<Merged<'i>, MergeError> {
-    let libraries = LinearGuard::new(libraries, |v| v.drop_with_alloc_elems(alloc));
+    let libraries = libraries;
     if image.platform != NativePlatform::MacosArm64 {
         return Err(MergeError::Platform);
     }
@@ -611,10 +608,10 @@ pub fn merge<'i>(
     let shift = blocks.shift;
 
     // Each word's Rust function, by name (Mach-O names carry the platform's `_`).
-    let word_at = LinearGuard::new(resolve_words(laid, image, exports, true, alloc)?, |v| drop(v));
+    let word_at = resolve_words(laid, image, exports, true, alloc)?;
 
     // Import rows: one per distinct (import, addend), in that order.
-    let mut rows = LinearGuard::new(Vec::new(), |v| drop(v));
+    let mut rows = Vec::new();
     for f in image.fixups.iter() {
         if let NativeFix::Import { index, addend } = f.to {
             rows.push((index, addend));
@@ -624,11 +621,11 @@ pub fn merge<'i>(
     crate::layout::dedup_by(&mut rows, |a, b| a == b);
     // The program's imports the image defines: bound to the definition, moved (`exports` of
     // the image are sorted by their mangled name).
-    let direct = LinearGuard::new(resolve_direct(laid, image, shift, true)?, |v| drop(v));
+    let direct = resolve_direct(laid, image, shift, true)?;
     let unbound = laid.imports.len().checked_sub(direct.len())
         .ok_or(MergeError::Shape { what: "more direct bindings than program imports", at: shift })?;
     let first_row = u32_of_usize(unbound, "a chained import base")?;
-    let mut imports = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(rows.len()).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?, |v| drop(v));
+    let mut imports = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(rows.len()).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?;
     for &(index, addend) in rows.iter() {
         let idx = usize_of_u32(index, "an import index of the native image")?;
         let row = image.imports.get(idx).ok_or(MergeError::TooLarge { what: "an import index of the native image", len: u64::from(index) })?;
@@ -639,7 +636,7 @@ pub fn merge<'i>(
     let (words_at, _, _) = region(Region::Words)?;
     let count = image.fixups.len().checked_add(image.words.len())
         .ok_or(MergeError::TooLarge { what: "native fixup count", len: u64::MAX })?;
-    let mut fixups = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?, |v| drop(v));
+    let mut fixups = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?;
     // An executable image offset as a chained rebase's 36-bit target, refused where it is made.
     let target36 = |offset: u64| macho::Target36::new(offset).ok_or(MergeError::TooLarge { what: macho::REBASE_TOO_FAR, len: offset });
     for f in image.fixups.iter() {
@@ -686,8 +683,8 @@ pub fn merge<'i>(
     }
 
     // The sections, at executable offsets; empty regions have none.
-    let mut code = LinearGuard::new(Vec::new(), |v| drop(v));
-    let mut data = LinearGuard::new(Vec::new(), |v| drop(v));
+    let mut code = Vec::new();
+    let mut data = Vec::new();
     for (r, name, flags, zero) in CODE_PARTS {
         let (at, len, align_log2) = region(r)?;
         if len > 0 {
@@ -714,12 +711,12 @@ pub fn merge<'i>(
         data_at: blocks.data_at,
         file_end: blocks.file_end,
         end: blocks.end,
-        fixups: LinearGuard::dismiss(fixups),
-        direct: LinearGuard::dismiss(direct),
-        imports: LinearGuard::dismiss(imports),
-        libraries: LinearGuard::dismiss(libraries),
-        code: LinearGuard::dismiss(code),
-        data: LinearGuard::dismiss(data),
+        fixups: fixups,
+        direct: direct,
+        imports: imports,
+        libraries: libraries,
+        code: code,
+        data: data,
         thread_vars,
     })
 }
@@ -734,7 +731,7 @@ pub fn merge_elf<'i>(
     libraries: Vec<String>,
     alloc: Alloc<'_>,
 ) -> Result<MergedElf<'i>, MergeError> {
-    let libraries = LinearGuard::new(libraries, |v| v.drop_with_alloc_elems(alloc));
+    let libraries = libraries;
     if !image.platform.is_linux() {
         return Err(MergeError::Platform);
     }
@@ -815,9 +812,9 @@ pub fn merge_elf<'i>(
     };
 
     // ELF C names carry no leading underscore.
-    let word_at = LinearGuard::new(resolve_words(laid, image, exports, false, alloc)?, |v| drop(v));
-    let direct = LinearGuard::new(resolve_direct(laid, image, shift, false)?, |v| drop(v));
-    let mut imports = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.imports.len()).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?, |v| drop(v));
+    let word_at = resolve_words(laid, image, exports, false, alloc)?;
+    let direct = resolve_direct(laid, image, shift, false)?;
+    let mut imports = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(image.imports.len()).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?;
     for imp in image.imports.iter() {
         imports.push(ElfImport { name: imp.name, weak: imp.weak });
     }
@@ -825,8 +822,8 @@ pub fn merge_elf<'i>(
     let words_reg = region(Region::Words)?;
     let count = image.fixups.len().checked_add(image.words.len())
         .ok_or(MergeError::TooLarge { what: "native fixup count", len: u64::MAX })?;
-    let mut relative = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?, |v| drop(v));
-    let mut other = LinearGuard::new(Vec::new(), |v| drop(v));
+    let mut relative = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from).map_err(MergeError::Alloc)?;
+    let mut other = Vec::new();
     for f in image.fixups.iter() {
         if f.at % 8 != 0 || f.at < got_at || checked_offset(f.at, 8, "a native fixup end")? > init_end {
             return Err(MergeError::Shape { what: "a fixup outside writable file bytes, or not 8-aligned", at: f.at });
@@ -913,11 +910,11 @@ pub fn merge_elf<'i>(
         data_at: blocks.data_at,
         file_end: blocks.file_end,
         end: blocks.end,
-        direct: LinearGuard::dismiss(direct),
-        imports: LinearGuard::dismiss(imports),
-        relative: LinearGuard::dismiss(relative),
-        other: LinearGuard::dismiss(other),
-        libraries: LinearGuard::dismiss(libraries),
+        direct: direct,
+        imports: imports,
+        relative: relative,
+        other: other,
+        libraries: libraries,
         inits,
         tls,
         static_tls,
@@ -1099,8 +1096,8 @@ use blaze_code::record::Symbol;
         use crate::native_dylib::{DylibError, write};
         let alloc = alloc();
         {
-            let mut img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
-            let mut out = LinearGuard::new(Vec::new(), |v| drop(v));
+            let mut img = image(false);
+            let mut out = Vec::new();
             let id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
             img.inits = u32::MAX;
             assert!(matches!(write(&img, id, &mut out, alloc),
@@ -1121,8 +1118,8 @@ use blaze_code::record::Symbol;
     fn native_regions_must_be_unique_and_stay_aligned() {
         let alloc = alloc();
         {
-            let mut img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
-            let program = LinearGuard::new(laid(&[]), |v| v.free());
+            let mut img = image(false);
+            let program = laid(&[]);
             assert!(super::place_blocks(&program, &img, PAGE).is_ok());
             // The GOT at 0x8000 moves to 0x14000.
             img.regions[4].align_log2 = 15;
@@ -1144,7 +1141,7 @@ use blaze_code::record::Symbol;
         use blaze_native::image::TlsReloc;
         let alloc = alloc();
         {
-            let mut img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
+            let mut img = image(false);
             img.platform = NativePlatform::LinuxX86_64;
             img.words[0] = b"rust_six";
             img.regions[4].len = 16; // GOT import followed by TPREL.
@@ -1152,7 +1149,7 @@ use blaze_code::record::Symbol;
             img.regions[11].at = 0xC048;
             img.regions[11].len = 8;
             img.tls.push(TlsReloc::TpRel { got_at: 0x8008, offset: 8 });
-            let program = LinearGuard::new(laid(&[(Symbol::of_name("rust_six"), 0x5000)]), |v| v.free());
+            let program = laid(&[(Symbol::of_name("rust_six"), 0x5000)]);
             super::merge_elf(&program, &img, &exports(), Vec::new(), alloc)?.free(alloc);
             img.tls[0] = TlsReloc::TpRel { got_at: 0x8008, offset: 9 };
             assert_eq!(super::merge_elf(&program, &img, &exports(), Vec::new(), alloc).map(|m| m.free(alloc)).err(),
@@ -1165,15 +1162,15 @@ use blaze_code::record::Symbol;
     fn native_words_follow_word_order_and_first_placement() -> Result<(), MergeError> {
         let alloc = alloc();
         {
-            let mut img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
+            let mut img = image(false);
             img.words.push(b"_rust_two");
             let six = Symbol::of_name("rust_six");
             let two = Symbol::of_name("rust_two");
             let names = [CExport { name: b"rust_six", symbol: six }, CExport { name: b"rust_two", symbol: two }];
-            let program = LinearGuard::new(laid(&[(two, 0x4100), (six, 0x5000), (two, 0x5100)]), |v| v.free());
-            let words = LinearGuard::new(super::resolve_words(&program, &img, &names, true, alloc)?, |v| drop(v));
+            let program = laid(&[(two, 0x4100), (six, 0x5000), (two, 0x5100)]);
+            let words = super::resolve_words(&program, &img, &names, true, alloc)?;
             assert_eq!(&words[..], &[0x5000, 0x4100]);
-            let partial = LinearGuard::new(laid(&[(six, 0x5000)]), |v| v.free());
+            let partial = laid(&[(six, 0x5000)]);
             assert_eq!(super::resolve_words(&partial, &img, &names, true, alloc).map(drop).err(),
                 Some(MergeError::RustWordMissing { word: 1 }));
         }
@@ -1184,10 +1181,10 @@ use blaze_code::record::Symbol;
     fn word_becomes_direct_address() -> Result<(), MergeError> {
         let alloc = alloc();
         {
-            let img = LinearGuard::new(image(true), |i| i.drop_with(alloc));
-            let program = LinearGuard::new(laid(&[(Symbol::of_name("rust_six"), 0x5000)]), |v| v.free());
+            let img = image(true);
+            let program = laid(&[(Symbol::of_name("rust_six"), 0x5000)]);
             let libs = super::libraries(&img, alloc)?;
-            let m = LinearGuard::new(merge(&program, &img, &exports(), libs, alloc)?, |v| v.free(alloc));
+            let m = merge(&program, &img, &exports(), libs, alloc)?;
             assert_eq!(m.shift, SHIFT);
             let find = |at: u64| m.fixups.iter().find(|f| f.0 == at).map(|f| f.1);
             assert_eq!(find(0xC030 + SHIFT), Chain::untagged(0x5000), "word 0's cell is the Rust function's address");
@@ -1204,10 +1201,10 @@ use blaze_code::record::Symbol;
     fn merged_program_has_init_and_import() -> Result<(), MergeError> {
         let alloc = alloc();
         {
-            let img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
-            let program = LinearGuard::new(laid(&[(Symbol::of_name("rust_six"), 0x5000)]), |v| v.free());
+            let img = image(false);
+            let program = laid(&[(Symbol::of_name("rust_six"), 0x5000)]);
             let libs = super::libraries(&img, alloc)?;
-            let m = LinearGuard::new(merge(&program, &img, &exports(), libs, alloc)?, |v| v.free(alloc));
+            let m = merge(&program, &img, &exports(), libs, alloc)?;
             let init = m.data.iter().find(|s| s.name == "__mod_init_func").ok_or(MergeError::NoRegion { region: Region::Inits })?;
             assert_eq!((init.at, init.len, init.flags), (0xC038 + SHIFT, 8, 0x9));
             assert_eq!(m.imports.len(), 2);
@@ -1227,8 +1224,8 @@ use blaze_code::record::Symbol;
     fn two_exports_of_one_name_refused() -> Result<(), MergeError> {
         let alloc = alloc();
         {
-            let img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
-            let program = LinearGuard::new(laid(&[]), |v| v.free());
+            let img = image(false);
+            let program = laid(&[]);
             let two = [
                 CExport { name: b"rust_six", symbol: Symbol::of_name("a::rust_six") },
                 CExport { name: b"rust_six", symbol: Symbol::of_name("b::rust_six") },
@@ -1247,12 +1244,12 @@ use blaze_code::record::Symbol;
     fn program_import_the_image_defines_is_direct() -> Result<(), MergeError> {
         let alloc = alloc();
         {
-            let img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
+            let img = image(false);
             let with = |name: &'static str| {
-                let mut program = LinearGuard::new(laid(&[(Symbol::of_name("rust_six"), 0x5000)]), |v| v.free());
+                let mut program = laid(&[(Symbol::of_name("rust_six"), 0x5000)]);
                 program.imports.push(crate::layout::Import { symbol: Symbol::of_name(name), name, weak: false });
                 let libs = super::libraries(&img, alloc)?;
-                let m = LinearGuard::new(merge(&program, &img, &exports(), libs, alloc)?, |v| v.free(alloc));
+                let m = merge(&program, &img, &exports(), libs, alloc)?;
                 let first = m.fixups.iter().find(|f| f.0 == 0x8000 + SHIFT).map(|f| f.1);
                 Ok::<_, MergeError>((m.direct.len(), m.direct.first().copied(), first, m.bound(program.imports.len())))
             };
@@ -1272,8 +1269,8 @@ use blaze_code::record::Symbol;
     fn native_eh_pointer_must_fit_the_copied_region() {
         let alloc = alloc();
         {
-            let mut img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
-            let program = LinearGuard::new(laid(&[]), |v| v.free());
+            let mut img = image(false);
+            let program = laid(&[]);
             // The copied region is 0x4008..0x4028. Even the following terminator is off limits.
             for (at, width) in [(0x4007, 4), (0x4024, 8), (0x4028, 4), (0x4018, 2)] {
                 img.eh_pointers[0].at = at;
@@ -1299,10 +1296,10 @@ use blaze_code::record::Symbol;
     fn native_rows_join_the_one_unwind_info() -> crate::TestResult {
         let alloc = alloc();
         {
-            let img = LinearGuard::new(image(false), |i| i.drop_with(alloc));
-            let program = LinearGuard::new(laid(&[]), |v| v.free());
+            let img = image(false);
+            let program = laid(&[]);
             let outside = Outside { image: &img, shift: SHIFT };
-            let eh = LinearGuard::new(eh_sections_with(&program, &[], None, Platform::MacosArm64, Some(&outside))?, |v| v.free());
+            let eh = eh_sections_with(&program, &[], None, Platform::MacosArm64, Some(&outside))?;
             let u = &eh.unwind_info;
             assert_eq!(u32_at(u, 16), 1, "one personality, the image's");
             let personality_at = usize::try_from(u32_at(u, 12))?;
@@ -1329,7 +1326,7 @@ use blaze_code::record::Symbol;
             assert_eq!(i128::from(field) + i128::from(pc_begin), i128::from(0x4004 + SHIFT), "pc_begin reaches the moved function");
 
             // Control: the image's rows dropped.
-            let bare = LinearGuard::new(eh_sections_with(&program, &[], None, Platform::MacosArm64, None)?, |v| v.free());
+            let bare = eh_sections_with(&program, &[], None, Platform::MacosArm64, None)?;
             let b = &bare.unwind_info;
             assert_eq!(u32_at(b, 16), 0, "control: no personality");
             let mut covered = 0;

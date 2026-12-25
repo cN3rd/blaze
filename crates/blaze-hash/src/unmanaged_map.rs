@@ -1,12 +1,14 @@
 //! [`UnmanagedMap`]: zero-stored-allocator branded linear SwissTable (`24 B` with zero-sized
-//! hasher) tied to a [`BrandedAlloc<'id, A>`](blaze_own::BrandedAlloc) and freed via
-//! [`DropWith`](blaze_own::DropWith) (`docs/plan/design/drop-with.md`, Rule 11).
+//! hasher), allocated in the global heap and released by `Drop`.
 //!
 //! Uses [`crate::raw`]'s allocator-free SwissTable core (`allocate`, `deallocate`, `fill`,
 //! `removal`, `growth_plan`, `rehash`, `Live`) so probes, load factor, and slot order match
 //! [`crate::Map`] and [`crate::FrameMap`] identically, while storing zero allocator handle and
-//! freeing replaced/dropped slabs back to the branded allocator.
+//! freeing replaced/dropped slabs in the global heap.
 
+extern crate alloc;
+
+use alloc::alloc::Global;
 use core::{
     alloc::Allocator,
     fmt,
@@ -27,21 +29,19 @@ use crate::{
 /// Zero-stored-allocator branded linear hash map of `K` to `V` hashed by `S` (`24 B` with
 /// zero-sized `S` such as [`FixedState`] or [`crate::BuildKeyHasher`]).
 ///
-/// Mutating operations that may allocate take `&BrandedAlloc<'id, A>`; tear down via
-/// [`UnmanagedMap::free`] or [`DropWith::drop_with`] to drop live entries and free the slab.
+/// Mutating operations retain their branded capability argument; storage is released in `Drop`.
 ///
 /// Invariants: `groups` is 0 (`ctrl` dangling, nothing allocated, `items == 0`,
 /// `growth_left == 0`) or a power of two whose `limit` fits `u32`; `ctrl` points to a block
-/// allocated via `raw::allocate::<(K, V), _>` in the `'id`-branded allocator; a slot is
+/// allocated via `raw::allocate::<(K, V), _>` in `Global`; a slot is
 /// initialized iff its control tag is live; `items + growth_left + dead == limit(groups)`.
-#[blaze::linear]
 pub struct UnmanagedMap<'id, K, V, S = FixedState> {
     table: Compact<K, V, S, false>,
     _brand: Brand<'id>,
 }
 
 // SAFETY: moving transfers exclusive ownership of the Send entries and hasher.
-// No allocator moves with them. Freeing the slab requires the matching branded handle.
+// No allocator moves with them; the slab is freed in Global.
 unsafe impl<K: Send, V: Send, S: Send> Send for UnmanagedMap<'_, K, V, S> {}
 // SAFETY: shared access only reads tags and borrows Sync entries and the Sync hasher.
 unsafe impl<K: Sync, V: Sync, S: Sync> Sync for UnmanagedMap<'_, K, V, S> {}
@@ -138,30 +138,30 @@ impl<'id, K, V, S> UnmanagedMap<'id, K, V, S> {
         self.iter().map(|(_, v)| v)
     }
 
-    /// Drops every live entry and frees the backing slab in `alloc`.
-    #[blaze::consumes]
-    pub fn free<A: Allocator>(mut self, alloc: &BrandedAlloc<'id, A>) {
-        // Guard guarantees the slab is freed even if an entry's `Drop` panics.
-        let ctrl = self.table.ctrl;
-        let groups = self.table.groups_usize();
-        let _slab = DropGuard::new((ctrl, groups), |(c, g)| {
-            // SAFETY: clear finishes or unwinds before this guard runs. The brand
-            // selects the original allocator for the consumed slab (zero groups is a no-op).
-            unsafe { raw::deallocate::<(K, V), A>(c, g, alloc.alloc()) };
-        });
-        self.clear();
-        self.table.ctrl = NonNull::dangling();
-        self.table.groups = 0;
-        self.table.growth_left = 0;
+    /// Drops every live entry and frees the backing slab.
+    
+    pub fn free<A: Allocator>(self, _alloc: &BrandedAlloc<'id, A>) {
+        drop(self);
     }
 }
 
-impl<'a, 'id, K, V, S, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>>
-    for UnmanagedMap<'id, K, V, S>
-{
-    #[inline]
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.free(alloc);
+impl<K, V, S> Drop for UnmanagedMap<'_, K, V, S> {
+    fn drop(&mut self) {
+        let ctrl = mem::replace(&mut self.table.ctrl, NonNull::dangling());
+        let groups = mem::replace(&mut self.table.groups, 0);
+        let items = mem::replace(&mut self.table.items, 0);
+        let _slab = DropGuard::new((ctrl, groups), |(c, g)| {
+            // SAFETY: the table owns its Global allocation until all entries finish dropping.
+            unsafe { raw::deallocate::<(K, V), _>(c, crate::cap::u32_usize(g), &Global) };
+        });
+        // SAFETY: the saved count and tags identify precisely the initialized entries.
+        unsafe {
+            crate::cap::drop_live_entries::<K, V>(
+                ctrl,
+                crate::cap::u32_usize(groups),
+                crate::cap::u32_usize(items),
+            )
+        };
     }
 }
 
@@ -247,7 +247,7 @@ impl<'id, K: Eq, V, S: KeyHash<K>> UnmanagedMap<'id, K, V, S> {
     #[inline(never)]
     fn try_resize<A: Allocator>(
         &mut self,
-        alloc: &BrandedAlloc<'id, A>,
+        _alloc: &BrandedAlloc<'id, A>,
         capacity: usize,
     ) -> Result<(), AllocFailure> {
         let overflow = AllocFailure::CapacityOverflow {
@@ -263,14 +263,14 @@ impl<'id, K: Eq, V, S: KeyHash<K>> UnmanagedMap<'id, K, V, S> {
             return Err(overflow);
         };
         let growth_left = crate::cap::group_limit(groups32)?.checked_sub(self.table.items).ok_or(overflow)?;
-        let (ctrl, slots) = raw::allocate::<(K, V), _>(alloc.alloc(), groups)?;
+        let (ctrl, slots) = raw::allocate::<(K, V), _>(&Global, groups)?;
         // SAFETY: this block was just allocated for these groups of pairs.
         debug_assert_eq!(slots, unsafe { crate::cap::slots_of::<(K, V)>(ctrl, groups) });
         // If `hash_of` panics during rehash, `self` still owns every entry and the fresh slab
         // owns nothing, so free the fresh slab on unwind.
         let fresh_guard = DropGuard::new((ctrl, groups), |(c, g)| {
-            // SAFETY: fresh block allocated above in `alloc`, owns no live values on panic.
-            unsafe { raw::deallocate::<(K, V), A>(c, g, alloc.alloc()) };
+            // SAFETY: fresh block allocated above in Global, owns no live values on panic.
+            unsafe { raw::deallocate::<(K, V), _>(c, g, &Global) };
         });
         // SAFETY: `self.table.parts()` holds `self.len()` live values; fresh block has `limit(groups) >= capacity > len`
         // and does not overlap `self`.
@@ -290,8 +290,8 @@ impl<'id, K: Eq, V, S: KeyHash<K>> UnmanagedMap<'id, K, V, S> {
         self.table.groups = groups32;
         self.table.growth_left = growth_left;
         // SAFETY: the saved pointer and group count describe the old slab in this
-        // branded allocator (or zero groups). The new slab now owns every entry.
-        unsafe { raw::deallocate::<(K, V), A>(old_ctrl, old_groups, alloc.alloc()) };
+        // Global heap (or zero groups). The new slab now owns every entry.
+        unsafe { raw::deallocate::<(K, V), _>(old_ctrl, old_groups, &Global) };
         Ok(())
     }
 
@@ -381,6 +381,7 @@ impl<K, V> FusedIterator for Iter<'_, K, V> {}
 
 #[cfg(test)]
 mod tests {
+    use core::cell::Cell;
     use core::mem::size_of;
 
     use blaze_own::testing::Counting;
@@ -389,6 +390,59 @@ mod tests {
     use crate::BuildKeyHasher;
 
     use super::UnmanagedMap;
+
+    struct DropTrack<'a>(&'a Cell<usize>);
+
+    impl Drop for DropTrack<'_> {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    struct PanickingDrop<'a> {
+        drops: &'a Cell<usize>,
+        panic: bool,
+    }
+
+    impl Drop for PanickingDrop<'_> {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+            assert!(!self.panic, "deliberate destructor panic");
+        }
+    }
+
+    #[test]
+    fn unmanaged_map_releases_all_entries_on_destructor_panic() {
+        let drops = Cell::new(0);
+        let counting = Counting::new(blaze_own::testing::heap().alloc());
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            BrandedAlloc::scope(&counting, |alloc| {
+                let mut map = UnmanagedMap::<u32, PanickingDrop<'_>>::new();
+                for key in 0..8 {
+                    map.insert(alloc, key, PanickingDrop { drops: &drops, panic: key == 3 });
+                }
+            });
+        }));
+        assert!(result.is_err());
+        assert_eq!(drops.get(), 8);
+        counting.assert_empty();
+    }
+
+    #[test]
+    fn unmanaged_map_implicit_drop_and_clear_drop_entries_once() {
+        let drops = Cell::new(0);
+        let counting = Counting::new(blaze_own::testing::heap().alloc());
+        BrandedAlloc::scope(&counting, |alloc| {
+            let mut map = UnmanagedMap::<u32, DropTrack<'_>>::new();
+            map.insert(alloc, 1, DropTrack(&drops));
+            map.insert(alloc, 2, DropTrack(&drops));
+            map.clear();
+            assert_eq!(drops.get(), 2);
+            map.insert(alloc, 3, DropTrack(&drops));
+        });
+        assert_eq!(drops.get(), 3);
+        counting.assert_empty();
+    }
 
     #[test]
     fn unmanaged_map_size_is_24_bytes_and_zero_leak_on_counting() {
@@ -433,7 +487,7 @@ mod tests {
             *value = 100;
             assert_eq!(map.get(&k), Some(&100));
 
-            map.drop_with(alloc);
+            drop(map);
         });
         counting.assert_empty();
     }

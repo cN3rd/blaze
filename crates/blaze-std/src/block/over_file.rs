@@ -44,7 +44,6 @@ use crate::{
 
 /// A file standing in for a block device. Linear, as its file is: finished with
 /// [`OverFile::close`] or [`OverFile::close_unsynced`].
-#[blaze::linear]
 #[must_use = "a block device over a file is finished with close(cx) or close_unsynced()"]
 pub struct OverFile {
     file: File<ReadWrite>,
@@ -110,7 +109,7 @@ impl OverFile {
     }
 
     /// The device finished, every write flushed.
-    #[blaze::consumes]
+    
     pub fn close(self, cx: &Cx) -> Result<(), BlockKind> {
         let OverFile { file, facts: _ } = self;
         file.close_synced(cx).map(|_| ()).map_err(BlockKind::Fs)
@@ -118,7 +117,7 @@ impl OverFile {
 
     /// The device finished with nothing flushed: what a crash keeps of its writes since the
     /// last flush is the device's.
-    #[blaze::consumes]
+    
     pub fn close_unsynced(self) {
         let OverFile { file, facts: _ } = self;
         let _written = file.close_unsynced(Unsynced::No);

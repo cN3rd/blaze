@@ -85,7 +85,7 @@ impl<'a> TextOutput<'a> {
 
     pub(crate) fn finish(mut self) -> Result<cap::String, AllocFailure> {
         self.status?;
-        Ok(replace_linear(&mut self.text, cap::String::new()))
+        Ok(core::mem::replace(&mut self.text, cap::String::new()))
     }
 }
 
@@ -99,6 +99,6 @@ impl Put for TextOutput<'_> {
 
 impl Drop for TextOutput<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.text, cap::String::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.text, cap::String::new()));
     }
 }

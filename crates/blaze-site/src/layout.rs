@@ -5,7 +5,7 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::cap::{BrandedVec, Vec};
-use blaze_own::{BrandedAlloc, DropWith, Erased, LinearGuard, String as OwnString, replace_linear};
+use blaze_own::{BrandedAlloc, LinearGuard, String as OwnString, replace_linear};
 use blaze_ui::slug::SlugFontTable;
 use blaze_ui::types::Rect;
 
@@ -117,20 +117,6 @@ pub struct PageLayout<A: Allocator + Copy> {
     pub(crate) notes: Vec<NoteRect<A>>,
 }
 
-impl<A: Allocator + Copy> Drop for PageLayout<A> {
-    fn drop(&mut self) {
-        let storage = Erased::new(self.alloc);
-        let alloc = storage.handle();
-        replace_linear(&mut self.shapes, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.pics, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.glyphs, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.chars, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.links, Vec::new()).drop_with_alloc_elems(alloc);
-        replace_linear(&mut self.parts, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.notes, Vec::new()).drop_with(alloc);
-    }
-}
-
 impl<A: Allocator + Copy> PageLayout<A> {
     pub fn empty_in(alloc: A) -> Self {
         Self {
@@ -168,17 +154,6 @@ pub struct TipLayout<A: Allocator + Copy> {
     pub(crate) pics: Vec<Pic>,
     pub(crate) glyphs: Vec<PlacedGlyph>,
     pub(crate) link_rects: Vec<(u32, Rect)>,
-}
-
-impl<A: Allocator + Copy> Drop for TipLayout<A> {
-    fn drop(&mut self) {
-        let storage = Erased::new(self.alloc);
-        let alloc = storage.handle();
-        replace_linear(&mut self.shapes, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.pics, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.glyphs, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.link_rects, Vec::new()).drop_with(alloc);
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -256,8 +231,8 @@ fn measure_boxes<A: Allocator + Copy>(
     ctx: LayoutCtx<'_, A>,
     words: &[Word<A>],
     alloc: A,
-) -> Result<LinearGuard<Vec<WordBox>, impl FnOnce(Vec<WordBox>)>, SiteError> {
-    let mut out = LinearGuard::new(Vec::new(), move |v| drop(v));
+) -> Result<Vec<WordBox>, SiteError> {
+    let mut out = Vec::new();
     { 
         out.try_reserve_exact(words.len().min(crate::MAX_INITIAL_CAPACITY)).map_err(blaze_own::AllocFailure::from)?;
         for (i, w) in words.iter().enumerate() {
@@ -738,7 +713,7 @@ fn layout_flex<A: Allocator + Copy>(
     let alloc = out.page.alloc;
     BrandedAlloc::scope(alloc, |cx| {
         // Group consecutive words sharing a link
-        let mut groups = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
+        let mut groups = BrandedVec::new();
         let mut i = 0usize;
         while i < words.len() {
             let mut j = i + 1;
@@ -760,7 +735,7 @@ fn layout_flex<A: Allocator + Copy>(
             below: f32,
         }
 
-        let mut items = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
+        let mut items = BrandedVec::new();
         for &(gs, ge) in groups.as_slice() {
             let slice = words.get(gs..ge).unwrap_or(&[]);
             let mut bs = measure_boxes(out.ctx, slice, alloc)?;
@@ -772,7 +747,7 @@ fn layout_flex<A: Allocator + Copy>(
         }
 
         // Partition into rows
-        let mut row_ranges = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
+        let mut row_ranges = BrandedVec::new();
         let mut rs = 0usize;
         let mut rx = 0.0f32;
         for (idx, it) in items.as_slice().iter().enumerate() {
@@ -1122,7 +1097,7 @@ fn layout_item_list<A: Allocator + Copy>(
         Exit { level: u8 },
     }
     BrandedAlloc::scope(alloc, |cx| {
-        let mut stack = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
+        let mut stack = BrandedVec::new();
         let mut ri = roots.len();
         while ri > 0 {
             ri -= 1;
@@ -1361,9 +1336,9 @@ pub fn layout_tip<A: Allocator + Copy + 'static>(
         alloc,
         w,
         h,
-        shapes: replace_linear(&mut out.page.shapes, Vec::new()),
-        pics: replace_linear(&mut out.page.pics, Vec::new()),
-        glyphs: replace_linear(&mut out.page.glyphs, Vec::new()),
+        shapes: core::mem::replace(&mut out.page.shapes, Vec::new()),
+        pics: core::mem::replace(&mut out.page.pics, Vec::new()),
+        glyphs: core::mem::replace(&mut out.page.glyphs, Vec::new()),
         link_rects: Vec::new(),
     };
     for (lid, list) in out.page.links.as_slice().iter().enumerate() {
@@ -1383,8 +1358,8 @@ pub fn find_matches<A: Allocator + Copy>(
     layout: &PageLayout<A>,
     query: &str,
     alloc: A,
-) -> Result<LinearGuard<Vec<CharRange>, impl FnOnce(Vec<CharRange>)>, SiteError> {
-    let mut out = LinearGuard::new(Vec::new(), move |v: Vec<CharRange>| v.drop_with(Erased::new(alloc).handle()));
+) -> Result<Vec<CharRange>, SiteError> {
+    let mut out = Vec::new();
     visit_matches(layout, query, alloc, |range| {
         Ok(out.push(range))
     })?;
@@ -1408,8 +1383,8 @@ pub(crate) fn visit_matches<A: Allocator + Copy>(
             return Ok(());
         }
 
-        let mut flat_chars = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
-        let mut owner = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
+        let mut flat_chars = BrandedVec::new();
+        let mut owner = BrandedVec::new();
         for (i, c) in layout.chars.as_slice().iter().enumerate() {
             if i > 0 && c.before.is_some() {
                 flat_chars.try_push(cx, ' ').map_err(|r| SiteError::Alloc(r.why))?;
@@ -1427,7 +1402,7 @@ pub(crate) fn visit_matches<A: Allocator + Copy>(
             }
         }
 
-        let mut needle = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
+        let mut needle = BrandedVec::new();
         for ch in q_low.as_str().chars() {
             needle.try_push(cx, ch).map_err(|r| SiteError::Alloc(r.why))?;
         }

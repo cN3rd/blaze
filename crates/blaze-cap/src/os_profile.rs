@@ -287,7 +287,6 @@ pub struct LandlockNetPortRule {
 /// `enforce_builtin_denies` rule is explicitly recorded in `strict_deny_paths` and
 /// `requires_mount_ns_masking` so the Tier-2 Linux driver can apply mount-namespace / seccomp
 /// masking rather than silently dropping deny rules (Rule 3: `no-fallback`).
-#[blaze::linear]
 pub struct LandlockPlan<'id> {
     pub abi_version: u32,
     pub handled_access_fs: u64,
@@ -320,19 +319,13 @@ impl<'id> LandlockPlan<'id> {
     }
 
     /// Frees all rule vectors in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let _strict_deny_paths = crate::Scoped::new(self.strict_deny_paths, handle);
-        let _net_port_rules = crate::Scoped::new(self.net_port_rules, handle);
-        let _path_rules = crate::Scoped::new(self.path_rules, handle);
-    }
-}
-
-impl<'id, 'a, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for LandlockPlan<'id> {
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.free(alloc);
+        let _strict_deny_paths = self.strict_deny_paths;
+        let _net_port_rules = self.net_port_rules;
+        let _path_rules = self.path_rules;
     }
 }
 
@@ -433,10 +426,10 @@ fn collect_rules<T: Copy + Ord>(
     rules: impl Iterator<Item = Result<T, CapError>>,
     alloc: Alloc<'_>,
 ) -> Result<(), CapError> {
-    let mut seen = crate::Scoped::new(BTreeSet::new(), alloc);
+    let mut seen = BTreeSet::new();
     for rule in rules {
         let rule = rule?;
-        if seen.try_insert(rule).map_err(|r| CapError::Alloc(r.why))? {
+        if seen.insert(rule) {
             out.push(rule);
         }
     }

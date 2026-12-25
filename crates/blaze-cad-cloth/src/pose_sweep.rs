@@ -139,18 +139,10 @@ pub struct MotionSweepSummary {
 }
 
 /// Aggregate report returned by [`pose_sweep_check`].
-#[blaze::linear]
 pub struct PoseSweepReport {
     pub summaries: Vec<MotionSweepSummary>,
     pub first_failure: Option<PoseSweepHit>,
     pub passed: bool,
-}
-
-impl DropWith<Alloc<'_>> for PoseSweepReport {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.summaries.drop_with(alloc);
-    }
 }
 
 /// Pose `body_glb` using an arbitrary ordered slice of world-space pivot [`JointRot`]s.

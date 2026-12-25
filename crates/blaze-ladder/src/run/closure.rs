@@ -34,19 +34,19 @@ use crate::seam::FrontEnd as _;
 ///   falls below `steal_low_water` while `queued > 0`, it steals from the **front** (oldest
 ///   unrelated `tabled` cluster) of the deepest non-empty queue, breaking ties deterministically by
 ///   lowest worker index (Rule 25).
-pub struct AffinityScheduler<'a, J> {
+pub struct AffinityScheduler<J> {
     active_workers: usize,
     per_worker_cap: usize,
     steal_low_water: usize,
-    worker_in_flight: Covariant<'a, Vec<usize>>,
-    worker_queues: Covariant<'a, Vec<Covariant<'a, VecDeque<(ItemKey, J)>>>>,
+    worker_in_flight: Vec<usize>,
+    worker_queues: Vec<VecDeque<(ItemKey, J)>>,
     in_flight: usize,
     queued: usize,
     steals: u64,
     allow_steal: bool,
 }
 
-impl<'a, J> AffinityScheduler<'a, J> {
+impl<'a, J> AffinityScheduler<J> {
     /// Creates a scheduler for `active_workers` (clamped to `>= 1`), with at most
     /// `per_worker_cap` (clamped to `>= 1`) jobs in flight per worker and stealing triggered
     /// whenever a worker has fewer than `steal_low_water` jobs in flight.
@@ -55,12 +55,12 @@ impl<'a, J> AffinityScheduler<'a, J> {
         let per_worker_cap = per_worker_cap.max(1);
         let steal_low_water = steal_low_water.clamp(1, per_worker_cap);
         let worker_in_flight = {
-            Covariant::new(Vec::from_iter(core::iter::repeat_n(0, active_workers)), alloc)
+            Vec::from_iter(core::iter::repeat_n(0, active_workers))
         };
         let worker_queues = {
-            let mut queues = Covariant::new(Vec::with_capacity(active_workers), alloc);
+            let mut queues = Vec::with_capacity(active_workers);
             for _ in 0..active_workers {
-                queues.push(Covariant::new(VecDeque::new(), alloc));
+                queues.push(VecDeque::new());
             }
             queues
         };
@@ -151,7 +151,7 @@ impl<'a, J> AffinityScheduler<'a, J> {
             self.in_flight += 1;
             return Some((home, job));
         }
-        let alloc = self.worker_queues.get().1;
+        let alloc = Alloc::global();
         let queue = self.worker_queues.as_mut_slice().get_mut(home)?;
         queue.push_back((tabled, job), alloc);
         self.queued += 1;

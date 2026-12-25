@@ -240,7 +240,6 @@ impl fmt::Debug for AuthCredential {
 /// Can ONLY be minted by [`AuthGate::verify_and_mint`] and is consumed by value by privileged
 /// operations such as [`delete_org`].
 #[must_use = "AuthProof<R> is a linear authorization proof that must be consumed"]
-#[blaze::linear]
 pub struct AuthProof<R: Role> {
     subject_id: SubjectId,
     tenant_id: TenantId,
@@ -283,7 +282,7 @@ impl<R: Role> AuthProof<R> {
 impl AuthProof<SuperAdmin> {
     /// Monotonically attenuate a `SuperAdmin` proof down to `Admin` (consumes `self`).
     #[inline]
-    #[blaze::consumes]
+    
     pub fn attenuate_to_admin(self) -> AuthProof<Admin> {
         AuthProof {
             subject_id: self.subject_id,
@@ -299,7 +298,7 @@ impl AuthProof<SuperAdmin> {
 impl AuthProof<Admin> {
     /// Monotonically attenuate an `Admin` proof down to `Editor` (consumes `self`).
     #[inline]
-    #[blaze::consumes]
+    
     pub fn attenuate_to_editor(self) -> AuthProof<Editor> {
         AuthProof {
             subject_id: self.subject_id,
@@ -313,7 +312,7 @@ impl AuthProof<Admin> {
 
     /// Monotonically attenuate an `Admin` proof down to `Viewer` (consumes `self`).
     #[inline]
-    #[blaze::consumes]
+    
     pub fn attenuate_to_viewer(self) -> AuthProof<Viewer> {
         AuthProof {
             subject_id: self.subject_id,
@@ -513,7 +512,7 @@ pub struct OrgDeletionReceipt {
 /// Calling `delete_org` without an [`AuthProof<Admin>`], with an `AuthProof<Viewer>`, or twice
 /// with the same `AuthProof<Admin>` is rejected at compile time.
 pub fn delete_org(
-    #[blaze::consumes] proof: AuthProof<Admin>,
+     proof: AuthProof<Admin>,
     org_id: OrgId,
     now_tick: u64,
 ) -> Result<OrgDeletionReceipt, AuthError> {
@@ -570,7 +569,6 @@ impl core::error::Error for NonceError {}
 ///
 /// Consumed by value in [`seal_once`], making cryptographic nonce reuse a compile-time error.
 #[must_use = "FreshNonce<N> must be consumed by a single sealing operation"]
-#[blaze::linear]
 pub struct FreshNonce<const N: usize> {
     bytes: [u8; N],
     sequence: u64,
@@ -585,7 +583,7 @@ impl<const N: usize> FreshNonce<N> {
     }
 
     #[inline]
-    #[blaze::consumes]
+    
     fn consume_bytes(mut self) -> [u8; N] {
         let out = self.bytes;
         zeroize_bytes(&mut self.bytes);

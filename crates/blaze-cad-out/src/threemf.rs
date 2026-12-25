@@ -178,7 +178,7 @@ pub fn threemf<'a>(
 
     let mut model_xml = Vec::new();
     if let Err(error) = build_model_xml(parts, opts.title, opts.unit, opts.scratch, &mut model_xml) {
-        model_xml.drop_with(opts.scratch);
+        drop(model_xml);
         return Err(error);
     }
 
@@ -189,7 +189,7 @@ pub fn threemf<'a>(
     ];
 
     let archive = write_deterministic_zip(&entries, opts.compression, opts.max_bytes, opts.alloc, opts.scratch);
-    model_xml.drop_with(opts.scratch);
+    drop(model_xml);
     archive
 }
 
@@ -478,7 +478,7 @@ fn write_deterministic_zip<'a>(
     }
 
     check_cap(out.len(), max_bytes)?;
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 #[inline]

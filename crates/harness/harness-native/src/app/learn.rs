@@ -76,7 +76,7 @@ impl Saved {
 
 impl Drop for Saved {
     fn drop(&mut self) {
-        replace_linear(&mut self.courses, cap::Vec::new()).drop_with(self.a.local());
+        drop(core::mem::replace(&mut self.courses, cap::Vec::new()));
     }
 }
 
@@ -496,13 +496,13 @@ impl App {
                 let Some(outline) = c.lesson(lesson) else { return };
                 let shaky = with alloc = heap { l.saved.progress.shaky(c) };
                 shaky.and_then(|checks| {
-                    let checks = LinearGuard::new(checks, |v| v.drop_with(heap));
+                    let checks = checks;
                     with alloc = heap { tutor::steps(c, outline, &checks) }
                 })
             }
         };
         let prompt = match prompt {
-            Ok(text) => LinearGuard::new(text, |s| s.drop_with(heap)),
+            Ok(text) => text,
             Err(why) => {
                 l.want = None;
                 l.note = format!("Preparing the tutor prompt: {why}");
@@ -537,7 +537,7 @@ impl App {
         let Some(c) = l.course(course) else { return };
         let heap = l.saved.a.local();
         let due = match with alloc = heap { l.saved.progress.due(c, today()) } {
-            Ok(checks) => LinearGuard::new(checks, |v| v.drop_with(heap)),
+            Ok(checks) => checks,
             Err(why) => {
                 l.note = format!("Preparing the review queue: {why}");
                 return;

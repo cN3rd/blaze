@@ -167,19 +167,11 @@ impl ExprArchetype {
 
 /// Contiguous CSR archetype table (`Buckets<ExprId>`) plus packed `Lit` payload column for
 /// homogeneous batch sweeps over a body's `Expr` table.
-#[blaze::linear]
 pub(crate) struct ExprBuckets {
     offsets: [u32; ExprArchetype::COUNT + 1],
     entries: Vec<ExprId>,
     /// Packed `Lit` payloads parallel to `self.of(ExprArchetype::Lit)` (Enum-SoA payload column).
     lit_payloads: Vec<Lit>,
-}
-
-impl DropWith<Alloc<'_>> for ExprBuckets {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.entries.drop_with(alloc);
-        self.lit_payloads.drop_with(alloc);
-    }
 }
 
 impl ExprBuckets {
@@ -224,8 +216,8 @@ impl ExprBuckets {
         }
         Ok(crate::zir::Guarded::new(Self {
             offsets,
-            entries: LinearGuard::dismiss(entries),
-            lit_payloads: LinearGuard::dismiss(lit_payloads),
+            entries: entries,
+            lit_payloads: lit_payloads,
         }, alloc))
     }
 

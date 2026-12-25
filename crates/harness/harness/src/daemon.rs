@@ -338,7 +338,7 @@ impl Session {
         }
         let term = self.term.lock();
         match term.text_in(self.heap.alloc()) {
-            Ok(t) => LinearGuard::new(t, |s: cap::String| s.drop_with(self.heap.alloc())).as_str().to_owned(),
+            Ok(t) => t.as_str().to_owned(),
             // The screen is a reply's field: the reason in its place, so the asker sees why.
             Err(e) => format!("harnessd: the screen could not be read: {}", blaze_text::Shown(&e)),
         }
@@ -1748,7 +1748,7 @@ async fn send_events(w: &mut tokio::net::unix::OwnedWriteHalf, frames: &[u8], ev
 /// A chat's history to an attach, about 256 KB of frames at a time.
 async fn send_history(w: &mut tokio::net::unix::OwnedWriteHalf, history: &[Arc<[u8]>], events: bool, a: H) -> Result<()> {
     let bytes = with alloc = a.local() { cap::Vec::try_with_capacity(256 * 1024) }?;
-    let mut buf = LinearGuard::new(bytes, move |v: cap::Vec<u8>| v.drop_with(a.local()));
+    let mut buf = bytes;
     for f in history {
         with alloc = a.local() { buf.try_extend_from_slice(f) }?;
         if buf.len() >= 256 * 1024 {

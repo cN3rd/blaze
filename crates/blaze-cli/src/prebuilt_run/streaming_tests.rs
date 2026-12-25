@@ -296,30 +296,27 @@ fn bzst01_hands_off_verified_spine_before_a_gated_cold_range() {
     let mut transport = HttpStreamTransport::new(&clock, heap);
 
     BrandedAlloc::scope(heap.alloc(), |alloc| {
-        let bundle = LinearGuard::new(
-            PgoSpinePlanner::pack(
-                &PgoSpinePackSpec {
-                    package: "tool",
-                    bin: "tool",
-                    target: host_target_triple(),
-                    slots: &[
-                        SlotPayload { slot_id: 0, bytes: &[0; 64], shared_dep: false },
-                        SlotPayload { slot_id: 1, bytes: &[1; 64], shared_dep: false },
-                        SlotPayload { slot_id: 2, bytes: &[2; 64], shared_dep: false },
-                    ],
-                    profiles: &[
-                        PgoStartupProfile { slot_id: 0, startup_rank: Some(1), hot_entry_count: 2 },
-                        PgoStartupProfile { slot_id: 1, startup_rank: Some(0), hot_entry_count: 4 },
-                    ],
-                    cap_manifest_digest: blaze_ids::b3::hash(b"test capability manifest"),
-                    attestation_digest: blaze_ids::b3::hash(b"test attestation"),
-                    max_chunk_bytes: 64,
-                },
-                alloc,
-            ).map_err(|why| stream_error_to_cli(&StreamDriverError::Stream(why)))
-                .expect("pack PGO-ordered BZST01"),
-            |bundle| bundle.free(alloc),
-        );
+        let bundle = PgoSpinePlanner::pack(
+            &PgoSpinePackSpec {
+                package: "tool",
+                bin: "tool",
+                target: host_target_triple(),
+                slots: &[
+                    SlotPayload { slot_id: 0, bytes: &[0; 64], shared_dep: false },
+                    SlotPayload { slot_id: 1, bytes: &[1; 64], shared_dep: false },
+                    SlotPayload { slot_id: 2, bytes: &[2; 64], shared_dep: false },
+                ],
+                profiles: &[
+                    PgoStartupProfile { slot_id: 0, startup_rank: Some(1), hot_entry_count: 2 },
+                    PgoStartupProfile { slot_id: 1, startup_rank: Some(0), hot_entry_count: 4 },
+                ],
+                cap_manifest_digest: blaze_ids::b3::hash(b"test capability manifest"),
+                attestation_digest: blaze_ids::b3::hash(b"test attestation"),
+                max_chunk_bytes: 64,
+            },
+            alloc,
+        ).map_err(|why| stream_error_to_cli(&StreamDriverError::Stream(why)))
+            .expect("pack PGO-ordered BZST01");
         let payload: Arc<[u8]> = Arc::from(bundle.payload_bytes());
         assert_eq!(&payload[..64], &[1; 64]);
         let gate = Arc::new(Gate::default());
@@ -341,13 +338,10 @@ fn bzst01_hands_off_verified_spine_before_a_gated_cold_range() {
             }
         });
         let url = std::format!("http://{}/tool.bzst01.bin", origin.address);
-        let mut driver = LinearGuard::new(
-            StreamExecDriver::start_from_header(
-                bundle.header_bytes(), &url, Some((bundle.package(), bundle.bin(), bundle.target())), PeerStats::default_origin_cdn(),
-                &[], &mut store, alloc,
-            ).map_err(|why| stream_error_to_cli(&why)).expect("start live BZST01 driver"),
-            |driver| driver.free(alloc),
-        );
+        let mut driver = StreamExecDriver::start_from_header(
+            bundle.header_bytes(), &url, Some((bundle.package(), bundle.bin(), bundle.target())), PeerStats::default_origin_cdn(),
+            &[], &mut store, alloc,
+        ).map_err(|why| stream_error_to_cli(&why)).expect("start live BZST01 driver");
         run_bzst01_streaming_package(
             &mut driver, &mut transport, &mut store, alloc,
             |ready, driver, transport, store, now_us| {

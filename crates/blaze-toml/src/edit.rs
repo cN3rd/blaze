@@ -110,7 +110,7 @@ impl<B: core::alloc::AllocatorClone> Drop for Edit<'_, '_, '_, B> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
         let owner = erased.handle();
-        replace_linear(&mut self.splices, Vec::new()).into_iter().rev().for_each(|splice| splice.text.drop_with(owner));
+        core::mem::replace(&mut self.splices, Vec::new()).into_iter().rev().for_each(|splice| drop(splice.text));
     }
 }
 
@@ -146,10 +146,10 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
 
     fn text_of<V: Allocator>(&self, value: &Value<V>, at: usize, scratch: Alloc<'_>) -> Result<cap::String, EditError<B>> {
         { 
-            let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
+            let mut text = cap::String::new();
             inline(value, &mut TextSink(&mut text, scratch), &[], self.alloc.clone())
                 .map_err(|error| EditError { at, what: EditWhat::Value(error) })?;
-            Ok(LinearGuard::dismiss(text))
+            Ok(text)
         }
     }
 
@@ -159,7 +159,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
         splices: &mut Vec<Splice>,
         at: usize,
         end: usize,
-        #[blaze::consumes] text: cap::String,
+         text: cap::String,
         assignment: Option<(core::ops::Range<usize>, u32)>,
     ) -> Result<(), EditError<B>> {
         let seq = splices.len();
@@ -206,7 +206,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
         { 
-            let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
+            let mut text = cap::String::new();
             match table.origin() {
                 Origin::Header => {
                     let at = crate::doc::widen(crate::doc::low(table.payload()));
@@ -222,7 +222,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
                         .map_err(|error| EditError { at, what: EditWhat::Value(error) })?;
                     text.push('\n');
                     let header = if table.id == 0 { NONE } else { narrow(span.start) };
-                    Self::splice(&mut self.splices, at, at, LinearGuard::dismiss(text), Some((written_key, header)))?;
+                    Self::splice(&mut self.splices, at, at, text, Some((written_key, header)))?;
                 }
                 Origin::Inline => {
                     // After the last value written in it: before a trailing comma, a comment or
@@ -257,7 +257,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
                     if last == 0 && !bare {
                         text.push_str(self.doc.text().get(at..end).ok_or_else(invalid)?);
                     }
-                    Self::splice(&mut self.splices, at, end, LinearGuard::dismiss(text), Some((written_key, NONE)))?;
+                    Self::splice(&mut self.splices, at, end, text, Some((written_key, NONE)))?;
                 }
                 origin @ (Origin::Value | Origin::Implicit | Origin::Dotted) => {
                     return Err(EditError { at: span.start, what: EditWhat::NotEditable { origin } });
@@ -290,18 +290,18 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
         { 
-            let item = LinearGuard::new(self.text_of(value, span.start, scratch)?, |s| s.drop_with(scratch));
+            let item = self.text_of(value, span.start, scratch)?;
             let source = self.doc.text();
             let bytes = source.as_bytes();
             let invalid = || EditError::<B> { at: span.start, what: EditWhat::NotEditable { origin: Origin::Value } };
             let Some(last) = len.checked_sub(1).and_then(|i| array.at(i)) else {
-                let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
+                let mut text = cap::String::new();
                 let close = span.end.checked_sub(1).ok_or_else(invalid)?;
                 if source.get(span.start + 1..close).ok_or_else(invalid)?.trim().is_empty() {
                     text.push('[');
                     text.push_str(item.as_str());
                     text.push(']');
-                    Self::splice(&mut self.splices, span.start, span.end, LinearGuard::dismiss(text), None)?;
+                    Self::splice(&mut self.splices, span.start, span.end, text, None)?;
                 } else {
                     let mut before_close = close;
                     while before_close > span.start + 1 && bytes.get(before_close - 1).copied().is_some_and(blank) {
@@ -310,7 +310,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
                     text.push_str(item.as_str());
                     text.push('\n');
                     text.push_str(source.get(before_close..span.end).ok_or_else(invalid)?);
-                    Self::splice(&mut self.splices, before_close, span.end, LinearGuard::dismiss(text), None)?;
+                    Self::splice(&mut self.splices, before_close, span.end, text, None)?;
                 }
                 return Ok(());
             };
@@ -320,7 +320,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
             let line_start = line_start(bytes, model).ok_or_else(invalid)?;
             let indent = source.get(line_start..model).ok_or_else(invalid)?;
             let multi = line_start > span.start && indent.bytes().all(blank);
-            let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
+            let mut text = cap::String::new();
             if index < len {
                 text.push_str(item.as_str());
                 match multi {
@@ -330,7 +330,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
                     }
                     false => text.push_str(", "),
                 }
-                Self::splice(&mut self.splices, model, model, LinearGuard::dismiss(text), None)?;
+                Self::splice(&mut self.splices, model, model, text, None)?;
                 return Ok(());
             }
             let end = last.span().end;
@@ -345,7 +345,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
                     }
                     text.push_str(item.as_str());
                     text.push(',');
-                    Self::splice(&mut self.splices, comma + 1, comma + 1, LinearGuard::dismiss(text), None)?;
+                    Self::splice(&mut self.splices, comma + 1, comma + 1, text, None)?;
                 }
                 None => {
                     text.push(',');
@@ -357,7 +357,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
                         false => text.push(' '),
                     }
                     text.push_str(item.as_str());
-                    Self::splice(&mut self.splices, end, end, LinearGuard::dismiss(text), None)?;
+                    Self::splice(&mut self.splices, end, end, text, None)?;
                 }
             }
             Ok(())
@@ -414,7 +414,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
         { 
-            let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(scratch));
+            let mut text = cap::String::new();
             if let Some(comma) = comma_after(bytes, end) {
                 // TOML 1.1 also allows comments before the separator.
                 let gap = self.doc.text().get(end..comma).ok_or_else(invalid)?;
@@ -426,7 +426,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
                 while bytes.get(until).copied().is_some_and(blank) {
                     until += 1;
                 }
-                Self::splice(&mut self.splices, start, until, LinearGuard::dismiss(text), None)?;
+                Self::splice(&mut self.splices, start, until, text, None)?;
             } else if high(table.payload()) != 0 {
                 let before = widen(high(table.payload()));
                 // The last written, with no comma after: the comma before it goes, and what
@@ -434,7 +434,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
                 let comma = comma_after(bytes.get(..start).ok_or_else(invalid)?, before).ok_or_else(invalid)?;
                 let kept = self.doc.text().get(comma + 1..start).ok_or_else(invalid)?.trim_end_matches([' ', '\t']);
                 text.push_str(kept);
-                Self::splice(&mut self.splices, comma, end, LinearGuard::dismiss(text), None)?;
+                Self::splice(&mut self.splices, comma, end, text, None)?;
             } else {
                 // The only one: `{}` in the table's place, unless a comment stands in it too.
                 let span = table.span();
@@ -445,13 +445,13 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
                 match alone {
                     true => {
                         text.push_str("{}");
-                        Self::splice(&mut self.splices, span.start, span.end, LinearGuard::dismiss(text), None)?;
+                        Self::splice(&mut self.splices, span.start, span.end, text, None)?;
                     }
                     false => {
                         // Keep the comment but claim the close so an insertion at `end`
                         // cannot add a comma after the removed entry.
                         text.push_str(source.get(end..span.end).ok_or_else(invalid)?);
-                        Self::splice(&mut self.splices, start, span.end, LinearGuard::dismiss(text), None)?;
+                        Self::splice(&mut self.splices, start, span.end, text, None)?;
                     }
                 }
             }
@@ -471,7 +471,7 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
         let erased = Erased::new(&self.alloc);
         let scratch = erased.handle();
         { 
-            let mut ranges = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
+            let mut ranges = Vec::new();
             loop {
                 let row = nodes.get(widen(at)).ok_or_else(invalid)?;
                 let (kind, origin) = (*row.kind, *row.origin);
@@ -537,12 +537,12 @@ impl<'d, 't, 'id, B: core::alloc::AllocatorClone> Edit<'d, 't, 'id, B> {
         let scratch = erased.handle();
         { 
             // Sort references so Edit retains every linear text for teardown.
-            let mut ordered = LinearGuard::new(Vec::<&Splice>::new(), |v| v.drop_with(scratch));
+            let mut ordered = Vec::<&Splice>::new();
             for splice in self.splices.as_slice() {
                 ordered.push(splice);
             }
             ordered.as_mut_slice().sort_unstable_by_key(|s| (s.span.start, s.seq));
-            let mut keys = LinearGuard::new(Vec::new(), |v| v.drop_with(scratch));
+            let mut keys = Vec::new();
             let mut done = 0;
             let mut previous = 0..0;
             for &splice in ordered.as_slice() {

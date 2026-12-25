@@ -99,7 +99,7 @@ pub struct SearchList<'a> {
 
 impl Drop for SearchList<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.text, String::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.text, String::new()));
         self.dirs.clear(); self.dirs.shrink_to_fit();
     }
 }
@@ -185,14 +185,14 @@ pub struct FrontError {
 /// A C front end, a machine on D170 C5's shape.
 pub trait CFrontEnd<'a> {
     /// Advance in place. The caller retains the machine even on a failed step.
-    fn step(#[blaze::consumes] &mut self, now: u64, input: FrontInput<'_>) -> Result<(), FrontError>;
+    fn step( &mut self, now: u64, input: FrontInput<'_>) -> Result<(), FrontError>;
     /// The ask out, if any: borrowed from the front end, unchanged until it is stepped.
     fn next_effect(&self) -> Option<FrontEffect<'_>>;
     /// When it must next be stepped (with [`FrontInput::Tick`]) whatever happens.
     fn next_deadline(&self) -> Option<u64>;
     fn state(&self) -> FrontState;
     /// Consume the machine, handing over its model once [`FrontState::Done`].
-    fn finish(#[blaze::consumes] self) -> Result<DeclsBuilder<'a>, FrontError>;
+    fn finish( self) -> Result<DeclsBuilder<'a>, FrontError>;
 }
 
 /// The target facts the record carries.

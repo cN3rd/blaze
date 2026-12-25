@@ -6,7 +6,7 @@ use crate::scratch::Guarded;
 use parser::{Extensions, SyntaxKind, VerificationEnabled};
 
 pub(crate) fn item_tokens<'t>(
-    words: &'t [u32], fragments: bool, extensions: Extensions, scratch: &'t mut Guarded<'_, Vec<u32>>,
+    words: &'t [u32], fragments: bool, extensions: Extensions, scratch: &'t mut Vec<u32>,
 ) -> parser::Tokens<'t> {
     metatype_tokens(parser::Tokens::new(words, fragments), words, fragments, extensions, false, scratch)
 }
@@ -21,7 +21,7 @@ pub(crate) fn metatype_tokens<'t>(
     fragments: bool,
     extensions: Extensions,
     in_comptime: bool,
-    scratch: &'t mut Guarded<'_, Vec<u32>>,
+    scratch: &'t mut Vec<u32>,
 ) -> parser::Tokens<'t> {
     use SyntaxKind::{
         ASYNC_KW, BANG, BREAK_KW, COLON, COMMA, COMPTIME_KW, CONST_KW, ELSE_KW, EOF, EQ,

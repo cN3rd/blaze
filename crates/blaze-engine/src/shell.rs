@@ -201,7 +201,7 @@ impl<'a> Job<'a> {
         let (ran, out, learned) = match self.end {
             End::Ran { ran, out, learned } => (ran, out, learned),
             End::Panicked => {
-                panicked.try_push(name).map_err(|refused| refused.why)?;
+                panicked.push(name);
                 let (ran, out) = fault(alloc);
                 (ran, out, Learned::nothing(alloc))
             }
@@ -252,7 +252,7 @@ where
     Engine<'a, S, L, R>: Sync,
 {
     let mut actions = guard_column(CapVec::new(), alloc.local());
-    let mut jobs = LinearGuard::new(CapVec::new(), |v: CapVec<Job<'a>>| v.drop_with(alloc.local()));
+    let mut jobs = CapVec::new();
     let mut panicked: SVec<'a, Name> = Vec::new_in(alloc);
     let mut clock = pool.now();
     let mut stepped = {  ready.step(clock, Event::Start, &mut actions)? };

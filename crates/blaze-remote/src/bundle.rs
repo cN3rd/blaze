@@ -81,7 +81,7 @@ pub(crate) fn checked_segments<'a>(segments: Vec<SegmentRef, Alloc<'a>>, alloc: 
     let segments = Bounded::new(segments)?;
     let mut named = BTreeSet::new_in(alloc);
     for segment in &segments {
-        if !named.try_insert(segment.digest()).map_err(|failure| Why::Allocation(failure.why))? {
+        if !named.insert(segment.digest()) {
             return Err(Why::Malformed("a bundle names one segment twice"));
         }
     }
@@ -118,7 +118,7 @@ impl<'a> Bundle<'a> {
 
     #[cfg(feature = "sign")]
     fn encode_manifest(&self, signer: &Signer, sketch: bool, alloc: Alloc<'_>) -> Result<cap::Vec<u8>, Why> {
-        let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut out = cap::Vec::new();
         {
             out.try_reserve_exact(HEADER + self.segments.len() * ROW + 96).map_err(blaze_own::AllocFailure::from).map_err(Why::Allocation)?;
             out.extend_from_slice(b"BLRB");
@@ -139,7 +139,7 @@ impl<'a> Bundle<'a> {
             let signature = signer.sign(DOMAIN, &out, alloc);
             out.extend_from_slice(&signature);
         }
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     /// The manifest in `bytes`, its signature checked under the key it names, and its

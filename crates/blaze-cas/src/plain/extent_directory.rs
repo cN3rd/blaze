@@ -120,7 +120,7 @@ impl<A: Allocator + Clone> ExtentDirectory<A> {
                 if keys.get(slot) != Some(&key) {
                     return None;
                 }
-                keys.remove_swap(slot);
+                keys.swap_remove(slot);
                 if let Some(moved) = keys.get(slot) {
                     self.by_key.get_mut(&moved.0.0)?.1 = slot;
                 }

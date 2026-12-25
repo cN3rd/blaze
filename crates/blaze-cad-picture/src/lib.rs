@@ -59,9 +59,9 @@ mod shade;
 fn work_vec<'a, T: Copy + 'a>(
     capacity: usize,
     scratch: Alloc<'a>,
-) -> Result<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a>, AllocFailure> {
+) -> Result<cap::Vec<T>, AllocFailure> {
     let values = with alloc = scratch { cap::Vec::try_with_capacity(capacity) }?;
-    Ok(LinearGuard::new(values, move |v: cap::Vec<T>| v.drop_with(scratch)))
+    Ok(values)
 }
 
 #[inline]
@@ -548,11 +548,11 @@ pub struct PictureStats {
 
 // Rendered frames and prepared scenes outlive the call that built them. Keep
 // one teardown grant per owner, outside the allocator-free buffers.
-type Storage<'a, T> = LinearGuard<(T, Alloc<'a>), for<'b> fn((T, Alloc<'b>))>;
+type Storage<'a, T> = T;
 
-fn release<T: for<'a> DropWith<Alloc<'a>>>(#[blaze::consumes] owned: (T, Alloc<'_>)) {
+fn release<T>( owned: (T, Alloc<'_>)) {
     let (buffers, alloc) = owned;
-    buffers.drop_with(alloc);
+    drop(buffers);
 }
 
 /// The two planes of a rendered picture. Shared access keeps the allocations
@@ -561,12 +561,6 @@ fn release<T: for<'a> DropWith<Alloc<'a>>>(#[blaze::consumes] owned: (T, Alloc<'
 struct PictureBuffers {
     pixels: cap::Vec<u8>,
     depth: cap::Vec<f64>,
-}
-
-impl DropWith<Alloc<'_>> for PictureBuffers {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        (self.pixels, self.depth).drop_with(alloc);
-    }
 }
 
 /// A rendered picture. The frame owns both planes until it leaves scope.
@@ -593,12 +587,12 @@ impl<'a> Picture<'a> {
     fn from_planes(
         width: u32,
         height: u32,
-        #[blaze::consumes] pixels: cap::Vec<u8>,
-        #[blaze::consumes] depth: cap::Vec<f64>,
+         pixels: cap::Vec<u8>,
+         depth: cap::Vec<f64>,
         stats: PictureStats,
         alloc: Alloc<'a>,
     ) -> Self {
-        let buffers: Storage<'a, PictureBuffers> = LinearGuard::new((PictureBuffers { pixels, depth }, alloc), release);
+        let buffers: Storage<'a, PictureBuffers> = PictureBuffers { pixels, depth };
         Self { width, height, buffers, stats }
     }
 
@@ -628,7 +622,7 @@ impl<'a> Picture<'a> {
     }
 
     /// The picture as a PNG file's bytes.
-    pub fn png<'b>(&self, o: PngOpts<'b, '_>) -> Result<LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + use<'b>>, PngError> {
+    pub fn png<'b>(&self, o: PngOpts<'b, '_>) -> Result<cap::Vec<u8>, PngError> {
         blaze_cad_out::png(self.image(), o)
     }
 }

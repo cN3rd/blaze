@@ -383,8 +383,7 @@ impl<'a, A: Allocator> ZipReader<'a, A> {
                 return Err(ZipError::Truncated);
             }
 
-            entries
-                .try_push(CdEntry {
+            entries.push(CdEntry {
                     meta: EntryMeta {
                         name,
                         compression,
@@ -394,8 +393,7 @@ impl<'a, A: Allocator> ZipReader<'a, A> {
                         is_dir,
                     },
                     local_header_offset,
-                })
-                .map_err(|refused| ZipError::Alloc(refused.why))?;
+                });
 
             cursor = next_cursor;
         }
@@ -746,8 +744,7 @@ impl<A: Allocator + Copy> ZipWriter<A> {
         }
         self.buf.try_extend_from_slice(payload).map_err(ZipError::Alloc)?;
 
-        self.entries
-            .try_push(WrittenEntry {
+        self.entries.push(WrittenEntry {
                 name_offset,
                 name_len: full_name_len,
                 compression,
@@ -756,8 +753,7 @@ impl<A: Allocator + Copy> ZipWriter<A> {
                 uncompressed_size,
                 local_header_offset,
                 is_dir,
-            })
-            .map_err(|refused| ZipError::Alloc(refused.why))?;
+            });
 
         Ok(())
     }

@@ -8,7 +8,6 @@
 //! give the value asserted. Each passes with the harness's `ok` line and prints nothing else.
 
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use super::{root, world};
 use crate::{
@@ -584,14 +583,8 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     use blaze_own::{DropWith, LinearGuard};
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
-    let xct = LinearGuard::new(
-        { let alloc = scratch; xchacha.encrypt_in([3u8; 24], b"ad", b"hi", alloc) }.expect("xseal"),
-        move |v| v.drop_with(scratch),
-    );
-    let opened = LinearGuard::new(
-        { let alloc = scratch; xchacha.decrypt_in([3u8; 24], b"ad", xct.as_slice(), alloc) }.expect("xopen"),
-        move |v| v.drop_with(scratch),
-    );
+    let xct = { let alloc = scratch; xchacha.encrypt_in([3u8; 24], b"ad", b"hi", alloc) }.expect("xseal");
+    let opened = { let alloc = scratch; xchacha.decrypt_in([3u8; 24], b"ad", xct.as_slice(), alloc) }.expect("xopen");
     assert_eq!(opened.as_slice(), b"hi");
 
     let mut router = crate::router::Router::new_in(alloc);
@@ -607,7 +600,7 @@ fn batteries_are_exposed_and_work_in_a_frame() {
         assert!(matches!(sub_val, Some(crate::data::Value::Text(s)) if s.as_str() == "u1"));
     }
 
-    let mut dns_pkt = LinearGuard::new(crate::cap::Vec::<u8>::new(), move |v| v.drop_with(scratch));
+    let mut dns_pkt = crate::cap::Vec::<u8>::new();
     ({ 
         crate::dns::encode_query_into(0x1234, "example.com", crate::dns::RecordType::A, true, &mut dns_pkt)
     }).expect("dns enc");
@@ -677,50 +670,48 @@ fn unified_using_alloc_soa_table_and_columnar_primitives_round_trip() -> Result<
             acc
         });
         assert_eq!(sum, 303);
-        tsoa.drop_with(handle);
+        drop(tsoa);
 
         let mut plain_soa = Soa::<Point>::new();
         let p0 = match plain_soa.try_push(Point { x: 10, y: 20 }, alloc) {
             Ok(id) => id,
             Err(err) => {
-                plain_soa.drop_with(handle);
+                drop(plain_soa);
                 return Err(err);
             }
         };
         assert_eq!(plain_soa.get_row_copy(p0).map(|p| (p.x, p.y)), Some((10, 20)));
-        plain_soa.drop_with(handle);
+        drop(plain_soa);
 
         let mut table = Table::<Point>::new();
         let r0 = table.push(Point { x: 7, y: 9 });
         assert_eq!((table[r0].x, table[r0].y), (7, 9));
-        table.drop_with(handle);
+        drop(table);
 
         let mut lists = Lists::<u16>::new();
         lists.push_slice(&[4, 5, 6], alloc);
         assert_eq!(lists.row(0), &[4, 5, 6]);
-        lists.drop_with(handle);
+        drop(lists);
 
         let buckets = Buckets::<u32, 2>::from_tagged_slice(&[(1, 88), (0, 11)], alloc);
         assert_eq!((buckets.bucket(0), buckets.bucket(1)), (&[11][..], &[88][..]));
-        buckets.drop_with(handle);
+        drop(buckets);
 
         let mut bits = BitCol::new();
         bits.push(true, alloc);
         bits.push(false, alloc);
         bits.push(true, alloc);
         assert_eq!(bits.count_ones(), 2);
-        bits.drop_with(handle);
+        drop(bits);
 
         let mut tags = SmallTagCol::<4>::new();
         tags.push(15, alloc);
         assert_eq!(tags.get(0), Some(15));
-        tags.drop_with(handle);
+        drop(tags);
 
         let s = String::from("ok=1");
         assert_eq!(s.as_str(), "ok=1");
-        let mut v = LinearGuard::new(Vec::<String>::new(), move |vec: Vec<String>| {
-            vec.drop_with_alloc_elems(handle);
-        });
+        let mut v = Vec::<String>::new();
         v.push(s);
         assert_eq!(v[0].as_str(), "ok=1");
         drop(v);

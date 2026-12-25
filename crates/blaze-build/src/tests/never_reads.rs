@@ -37,7 +37,7 @@ fn a_read_of_never_coerced_ends_the_block() {
     let mut b = BodyBuf::new();
     let p = b.bind("p");
     { 
-        b.params.0.push(p);
+        b.params.push(p);
     }
     let p_e = b.local(p);
     let star = b.e(Expr::Unary { op: blaze_typeck::UnOp::Deref, operand: p_e });
@@ -59,7 +59,7 @@ fn dead_wide_ref_reborrow_preserves_none_instead_of_thin_scalar() {
     let mut b = BodyBuf::new();
     let c = b.bind("c");
     { 
-        b.params.0.push(c);
+        b.params.push(c);
     }
 
     // `return 7;`
@@ -71,7 +71,7 @@ fn dead_wide_ref_reborrow_preserves_none_instead_of_thin_scalar() {
     let c_e = b.local(c);
     let hi = b.e(Expr::Lit(Lit::Str));
     { 
-        b.strs.0.push((hi, "hi"));
+        b.strs.push((hi, "hi"));
     }
     let zero = b.int(0, Some(IntSuffix::Int(IntTy::I32)));
     let ret0 = b.e(Expr::Return { value: Some(zero) });

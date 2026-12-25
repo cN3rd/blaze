@@ -1,6 +1,6 @@
 //! Glitch-free push-pull fine-grained reactivity (`Signal<T>`, `Memo<T>`, `EffectId`) and
 //! DBSP-style O(log N)-per-delta incremental collection helpers (`IncrementalCount`,
-//! `IncrementalFilter`) — zero `<A: Allocator>`, `using alloc: Alloc<'_>`, `#[blaze::linear]`.
+//! `IncrementalFilter`) — zero `<A: Allocator>`, `using alloc: Alloc<'_>`, ``.
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;
@@ -142,7 +142,6 @@ impl<'a, F: FnMut(&mut ReadCx<'_, 'a>)> AnyEffectFn<'a> for TypedEffectFn<F> {
     }
 }
 
-#[blaze::linear]
 struct ReactiveNode<'a> {
     kind: NodeKind,
     state: Cell<DirtyState>,
@@ -153,19 +152,6 @@ struct ReactiveNode<'a> {
     cell: Option<OwnBox<dyn AnyValueCell + 'a, Alloc<'a>>>,
     memo_fn: Option<OwnBox<dyn AnyMemoCompute<'a> + 'a, Alloc<'a>>>,
     effect_fn: Option<OwnBox<dyn AnyEffectFn<'a> + 'a, Alloc<'a>>>,
-}
-
-impl<'a, C: crate::guarded::ReleaseIn<'a>> DropWith<C> for ReactiveNode<'a> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { cell, memo_fn, effect_fn, deps, subs, .. } = self;
-        drop(cell);
-        drop(memo_fn);
-        drop(effect_fn);
-        cx.buffer(deps);
-        cx.set(subs);
-    }
 }
 
 /// Tracked read context handed to `Memo` compute functions and `Effect` reactive holes.
@@ -221,7 +207,6 @@ impl<'r, 'a> ReadCx<'r, 'a> {
 }
 
 /// Glitch-free push-pull reactive dependency graph with zero `<A: Allocator>` generics.
-#[blaze::linear]
 pub struct ReactiveGraph<'a> {
     nodes: cap::Vec<ReactiveNode<'a>>,
     epoch: u64,
@@ -452,9 +437,9 @@ impl<'a> ReactiveGraph<'a> {
     pub fn dispose(&mut self, id: NodeId, alloc: Alloc<'_>) {
         self.mark_subscribers(id);
         let idx = u32_to_usize(id.0);
-        let mut old_deps = guard(cap::Vec::<(NodeId, u64)>::new(), alloc);
+        let mut old_deps = cap::Vec::<(NodeId, u64)>::new();
         if let Some(node) = self.nodes.get_mut(idx) {
-            swap_linear(&mut old_deps.0, &mut node.deps);
+            core::mem::swap(&mut old_deps, &mut node.deps);
             node.subs.clear();
             node.cell = None;
             node.memo_fn = None;
@@ -462,7 +447,7 @@ impl<'a> ReactiveGraph<'a> {
             node.kind = NodeKind::Disposed;
             node.state.set(DirtyState::Clean);
         }
-        for &(dep, _) in old_deps.0.as_slice() {
+        for &(dep, _) in old_deps.as_slice() {
             if let Some(dn) = self.nodes.get_mut(u32_to_usize(dep.0)) {
                 dn.subs.remove(&id);
             }
@@ -694,33 +679,30 @@ impl<'a> ReactiveGraph<'a> {
         self.deps_scratch.dedup();
         // Install new edges before removing any old ones. On refusal,
         // undo only additions made by this attempt.
-        let mut kept = guard(cap::Vec::<(NodeId, u64)>::new(), alloc);
+        let mut kept = cap::Vec::<(NodeId, u64)>::new();
         if let Some(node) = self.nodes.get_mut(idx) {
-            swap_linear(&mut kept.0, &mut node.deps);
+            core::mem::swap(&mut kept, &mut node.deps);
         }
         let mut failure = None;
         for &(dep, _) in self.deps_scratch.as_slice() {
-            if kept.0.as_slice().binary_search_by_key(&dep, |p| p.0).is_err() {
+            if kept.as_slice().binary_search_by_key(&dep, |p| p.0).is_err() {
                 if let Some(dn) = self.nodes.get_mut(u32_to_usize(dep.0)) {
-                    if let Err(r) = dn.subs.try_insert(nid) {
-                        failure = Some(EcsError::Alloc(r.why));
-                        break;
-                    }
+                    dn.subs.insert(nid);
                 }
             }
         }
         if failure.is_none() {
-            swap_linear(&mut kept.0, &mut self.deps_scratch);
+            core::mem::swap(&mut kept, &mut self.deps_scratch);
         }
         for &(dep, _) in self.deps_scratch.as_slice() {
-            if kept.0.as_slice().binary_search_by_key(&dep, |p| p.0).is_err() {
+            if kept.as_slice().binary_search_by_key(&dep, |p| p.0).is_err() {
                 if let Some(dn) = self.nodes.get_mut(u32_to_usize(dep.0)) {
                     dn.subs.remove(&nid);
                 }
             }
         }
         if let Some(node) = self.nodes.get_mut(idx) {
-            swap_linear(&mut kept.0, &mut node.deps);
+            core::mem::swap(&mut kept, &mut node.deps);
         }
         match failure {
             Some(err) => Err(err),
@@ -730,23 +712,9 @@ impl<'a> ReactiveGraph<'a> {
 
     /// Free all reactive nodes and scratch buffers via `using alloc: Alloc<'a>`.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'a>) {
-        self.drop_with(alloc);
-    }
-}
-
-impl<'a, C: crate::guarded::ReleaseIn<'a>> DropWith<C> for ReactiveGraph<'a> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { nodes, pending_effects, pending_memos, eval_stack, push_stack, deps_scratch, .. } = self;
-        cx.elements(nodes);
-        cx.buffer(pending_effects);
-        cx.buffer(pending_memos);
-        cx.buffer(eval_stack);
-        cx.buffer(push_stack);
-        cx.buffer(deps_scratch);
+        drop(self);
     }
 }
 
@@ -755,7 +723,6 @@ impl<'a, C: crate::guarded::ReleaseIn<'a>> DropWith<C> for ReactiveGraph<'a> {
 // =============================================================================
 
 /// O(log N)-per-delta incremental predicate counter backed by a [`Signal<usize>`].
-#[blaze::linear]
 pub struct IncrementalCount<K: Ord + Copy> {
     flags: BTreeMap<K, bool>,
     count: usize,
@@ -800,7 +767,7 @@ impl<K: Ord + Copy> IncrementalCount<K> {
         if prev == matches && prev_opt.is_some() {
             return Ok(false);
         }
-        let _ = self.flags.try_insert(key, matches).map_err(|r| EcsError::Alloc(r.why))?;
+        let _ = self.flags.insert(key, matches);
         match (prev, matches) {
             (false, true) => self.count = self.count.saturating_add(1),
             (true, false) => self.count = self.count.saturating_sub(1),
@@ -831,23 +798,13 @@ impl<K: Ord + Copy> IncrementalCount<K> {
 
     /// Free the backing buffers with the active allocator.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
-    }
-}
-
-impl<C: crate::guarded::Release, K: Ord + Copy> DropWith<C> for IncrementalCount<K> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { flags, .. } = self;
-        cx.tree(flags);
+        drop(self);
     }
 }
 
 /// O(log N)-per-delta incremental filtered key list.
-#[blaze::linear]
 pub struct IncrementalFilter<K: Ord + Copy> {
     pos_by_key: BTreeMap<K, usize>,
     matched: cap::Vec<K>,
@@ -899,7 +856,7 @@ impl<K: Ord + Copy> IncrementalFilter<K> {
         if matches {
             let pos = self.matched.len();
             self.matched.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-            let _ = self.pos_by_key.try_insert(key, pos).map_err(|r| EcsError::Alloc(r.why))?;
+            let _ = self.pos_by_key.insert(key, pos);
             self.matched.push(key);
         } else {
             let Some(pos) = self.pos_by_key.remove(&key) else {
@@ -917,18 +874,9 @@ impl<K: Ord + Copy> IncrementalFilter<K> {
 
     /// Free the backing buffers with the active allocator.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
+        drop(self);
     }
 }
 
-impl<C: crate::guarded::Release, K: Ord + Copy> DropWith<C> for IncrementalFilter<K> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { pos_by_key, matched, .. } = self;
-        cx.tree(pos_by_key);
-        cx.buffer(matched);
-    }
-}

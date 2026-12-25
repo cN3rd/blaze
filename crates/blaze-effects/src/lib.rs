@@ -34,11 +34,11 @@
 use blaze_own::{Alloc, DropWith, LinearGuard};
 
 /// Release temporary columns on every exit, including a suspended scan or solve.
-fn guard<'a, T: DropWith<Alloc<'a>>>(
-    #[blaze::consumes] value: T,
-    alloc: Alloc<'a>,
-) -> LinearGuard<T, impl FnOnce(T)> {
-    LinearGuard::new(value, move |value| value.drop_with(alloc))
+fn guard<T>(
+     value: T,
+    _alloc: Alloc<'_>,
+) -> T {
+    value
 }
 
 pub mod check;

@@ -196,7 +196,7 @@ fn add_paths(counts: &mut [u128], id: u32, paths: u128) -> Result<(), VerifyErro
 fn counts<'a>(
     n: u32,
     alloc: Alloc<'a>,
-) -> Result<LinearGuard<Vec<u128>, impl FnOnce(Vec<u128>) + 'a>, VerifyError> {
+) -> Result<Vec<u128>, VerifyError> {
     let mut values = crate::scratch_vec(alloc);
     let len = index(n)?;
     ({ values.try_resize(len, 0) }).map_err(|_| VerifyError::AllocFailure)?;
@@ -228,7 +228,7 @@ fn variable_paths<'a>(
     ir: &VerifyIr<'_>,
     pred: PredId,
     alloc: Alloc<'a>,
-) -> Result<LinearGuard<Vec<u128>, impl FnOnce(Vec<u128>) + 'a>, VerifyError> {
+) -> Result<Vec<u128>, VerifyError> {
     let mut preds = counts(ir.pred_count(), alloc)?;
     let mut exprs = counts(ir.expr_count(), alloc)?;
     let mut vars = counts(ir.var_count(), alloc)?;

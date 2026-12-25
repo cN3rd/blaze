@@ -895,24 +895,6 @@ struct GraphBuffers<'a> {
     grid_values: Vec<f64>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for GraphBuffers<'a> {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.by_digest.drop_with(alloc);
-        self.profile_by_digest.drop_with(alloc);
-        self.names.drop_with(alloc);
-        self.grids.drop_with(alloc);
-        self.nodes.drop_with(alloc);
-        self.profiles.drop_with(alloc);
-        self.segs.drop_with(alloc);
-        self.stations.drop_with(alloc);
-        self.spline_spans.drop_with(alloc);
-        self.guided_lofts.drop_with(alloc);
-        self.var_fields.drop_with(alloc);
-        self.radius_stops.drop_with(alloc);
-        self.grid_values.drop_with(alloc);
-    }
-}
-
 impl<'a> Graph<'a, NoPlant> {
     /// An empty graph.
     pub fn new(opts: GraphOpts<'a>) -> Graph<'a, NoPlant> {
@@ -944,10 +926,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
         Graph {
             limits: opts.limits,
             plant,
-            buffers: blaze_own::LinearGuard::new(buffers, |buffers| {
-                let alloc = buffers.alloc;
-                buffers.drop_with(alloc);
-            }),
+            buffers: buffers,
         }
     }
 
@@ -2144,7 +2123,7 @@ impl<'a, P: Planted<CadPlant>> Graph<'a, P> {
                 };
                 {  next.push(id) };
             }
-            blaze_own::swap_linear(layer, &mut next);
+            core::mem::swap(layer, &mut next);
         }
         let id = *layer.first().ok_or(CadError::Foreign { id: u32::MAX })?;
         if let Some(n) = name {

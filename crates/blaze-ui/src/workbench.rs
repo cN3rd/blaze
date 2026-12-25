@@ -9,7 +9,6 @@
 //!   `(Inspects, target)` on the Inspector pane so you can inspect and live-edit the UI's own
 //!   relational ECS entities at 120 FPS.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt::Write as _;
@@ -60,7 +59,6 @@ const ACT_TREE_ROW_BASE: u32 = 10_000;
 const ACT_VLIST_ROW_BASE: u32 = 20_000;
 
 /// Live self-hosting Blaze UI + ECS Workbench application.
-#[blaze::linear]
 pub struct WorkbenchApp<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> {
     pub ui: UiContext<'a, A>,
     pub inspected: Entity,
@@ -113,19 +111,6 @@ pub struct WorkbenchApp<'a, A: Allocator + Copy + 'static + core::alloc::Allocat
 fn bind_lab_row<A: Allocator>(idx: usize, label: &mut OwnString<A>, sub: &mut OwnString<A>) {
     blaze_own::text::format_into(label, format_args!("Row #{idx:06} · ECS Signal Entity"));
     sub.push_str(if idx % 3 == 0 { "unread" } else { "read" });
-}
-
-impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> DropWith<Alloc<'a>> for WorkbenchApp<'a, A> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { lab_unread, ui, storage, tree_entities, graph_nodes, events_scratch, .. } = self;
-        let buffers = Erased::new(storage);
-        tree_entities.drop_with(buffers.handle());
-        graph_nodes.drop_with(buffers.handle());
-        events_scratch.drop_with(buffers.handle());
-        lab_unread.drop_with(alloc);
-        ui.drop_with(alloc);
-    }
 }
 
 impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> WorkbenchApp<'a, A> {
@@ -198,14 +183,14 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> WorkbenchA
 
         // 4. Pane 3: Shader IR & Generated WGSL Preview
         // Reuse the shader buffer, leaving the preview source in it last.
-        let mut shader = guard(String::new(), alloc);
+        let mut shader = String::new();
         let mut measure = |emit: fn(&mut dyn core::fmt::Write) -> core::fmt::Result| -> Result<usize, UiError> {
-            shader.0.clear();
-            let mut writer = CapStringWriter::new(&mut shader.0, alloc);
+            shader.clear();
+            let mut writer = CapStringWriter::new(&mut shader, alloc);
             let result = emit(&mut writer);
             writer.finish()?;
             result?;
-            Ok(shader.0.len())
+            Ok(shader.len())
         };
         let sdf_msl_bytes = measure(emit_ui_sdf_msl)?;
         let glyph_wgsl_bytes = measure(emit_ui_glyph_wgsl)?;
@@ -237,7 +222,7 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> WorkbenchA
             alloc,
         )?;
         let _ = ui.spawn_label(shader_lines_box, "WgslHead", "Generated WGSL (ui_sdf_vs + ui_sdf_fs):", true, alloc)?;
-        for (idx, line) in shader.0.as_str().lines().take(34).enumerate() {
+        for (idx, line) in shader.as_str().lines().take(34).enumerate() {
             let mut nm = FixedString::<8>::new();
             write!(nm, "WgslL{idx}")?;
             let _ = ui.spawn_label(shader_lines_box, nm.as_str(), line, false, alloc)?;
@@ -830,8 +815,8 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> WorkbenchA
         self.ui.clear_children(self.hierarchy_list, alloc)?;
         self.tree_entities.clear();
 
-        let mut filter = guard(String::new(), alloc);
-        let filter_lower = &mut filter.0;
+        let mut filter = String::new();
+        let filter_lower = &mut filter;
         if let Some(st) = self.ui.world.get::<TextInputState<A>>(self.search_input)? {
             for ch in st.text.as_str().chars() {
                 for lc in ch.to_lowercase() {
@@ -843,8 +828,8 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> WorkbenchA
 
         // Collect key root subtrees to display without listing generated tree rows themselves!
         let buffers = Erased::new(self.storage);
-        let mut guarded_stack = guard(Vec::<(Entity, u16)>::new(), alloc);
-        let stack = &mut guarded_stack.0;
+        let mut guarded_stack = Vec::<(Entity, u16)>::new();
+        let stack = &mut guarded_stack;
         if let Some(dock_root) = self.ui.dock.root {
             stack.push((dock_root, 0));
         }
@@ -868,8 +853,8 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> WorkbenchA
         }
 
         let mut rows_added: usize = 0;
-        let mut scratch = guard(String::new(), alloc);
-        let lower_scratch = &mut scratch.0;
+        let mut scratch = String::new();
+        let lower_scratch = &mut scratch;
         let mut row_name = FixedString::<16>::new();
 
         while let Some((ent, depth)) = stack.pop() {
@@ -887,8 +872,8 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> WorkbenchA
                 .get::<WidgetKind>(ent)?
                 .map_or("Prefab", |k| k.as_str());
 
-            let children = guard(self.ui.world.children_of(ent, alloc)?, alloc);
-            let children = children.0.as_slice();
+            let children = self.ui.world.children_of(ent, alloc)?;
+            let children = children.as_slice();
             let has_children = !children.is_empty();
 
             let matches_filter = if !has_filter {
@@ -953,8 +938,8 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> WorkbenchA
             return Ok(());
         }
 
-        let mut scratch = guard(blaze_own::cap::try_to_owned(self.ui.world.entity_name(target).unwrap_or("Entity"))?, alloc);
-        let buf = &mut scratch.0;
+        let mut scratch = blaze_own::cap::try_to_owned(self.ui.world.entity_name(target).unwrap_or("Entity"))?;
+        let buf = &mut scratch;
         let kind_str = self
             .ui
             .world
@@ -989,8 +974,8 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> WorkbenchA
 
         // Inherited `IsA` style prefab relation
         buf.clear();
-        let isa_targets = guard(self.ui.world.targets_of(target, self.ui.world.is_a(), alloc)?, alloc);
-        let isa_targets = isa_targets.0.as_slice();
+        let isa_targets = self.ui.world.targets_of(target, self.ui.world.is_a(), alloc)?;
+        let isa_targets = isa_targets.as_slice();
         if let Some(&pf) = isa_targets.first() {
             let pn = self.ui.world.entity_name(pf).unwrap_or("Prefab");
             write_text(buf, format_args!("{pn} (live cascade)"), alloc)?;
@@ -1003,8 +988,8 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> WorkbenchA
 
         // DockedIn relation (if dock tab)
         let dock_rel = self.ui.world.relation_entity::<DockedIn>(alloc)?;
-        let docked = guard(self.ui.world.targets_of(target, dock_rel, alloc)?, alloc);
-        let docked = docked.0.as_slice();
+        let docked = self.ui.world.targets_of(target, dock_rel, alloc)?;
+        let docked = docked.as_slice();
         if let Some(&leaf) = docked.first() {
             buf.clear();
             let ln = self.ui.world.entity_name(leaf).unwrap_or("DockLeaf");
@@ -1224,15 +1209,15 @@ impl<'a, A: Allocator + Copy + 'static + core::alloc::AllocatorClone> WorkbenchA
                     tmp.line(x0, y0, x1, y1, 1.5, theme.fire_dim)?;
                 }
             }
-            let isas = guard(self.ui.world.targets_of(ent, isa_rel, alloc)?, alloc);
-            let isas = isas.0.as_slice();
+            let isas = self.ui.world.targets_of(ent, isa_rel, alloc)?;
+            let isas = isas.as_slice();
             for &pf_t in isas {
                 if let Some(&(_, x1, y1, _)) = node_slice.iter().find(|&&(e, _, _, _)| e == pf_t) {
                     tmp.line(x0, y0, x1, y1, 1.2, theme.blue.with_alpha(0.55))?;
                 }
             }
-            let insps = guard(self.ui.world.targets_of(ent, inspects_rel, alloc)?, alloc);
-            let insps = insps.0.as_slice();
+            let insps = self.ui.world.targets_of(ent, inspects_rel, alloc)?;
+            let insps = insps.as_slice();
             for &it in insps {
                 if let Some(&(_, x1, y1, _)) = node_slice.iter().find(|&&(e, _, _, _)| e == it) {
                     tmp.line(x0, y0, x1, y1, 2.0, theme.violet)?;

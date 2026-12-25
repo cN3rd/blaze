@@ -284,16 +284,16 @@ impl Repo {
             let Some(dir) = self.dir_for(scope) else {
                 continue;
             };
-            let mut slot_indices = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            let mut parsed_paths = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+            let mut slot_indices = Vec::new();
+            let mut parsed_paths = Vec::new();
             collect_paths(paths, scope, &mut slot_indices, &mut parsed_paths, alloc);
             if parsed_paths.is_empty() {
                 continue;
             }
             // Batch stat first so missing optional files (MERGE_HEAD, rebase-*, etc.) are skipped cleanly.
             let looks = dir.looks(cx, parsed_paths.iter())?;
-            let mut present_slots = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            let mut present_paths = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+            let mut present_slots = Vec::new();
+            let mut present_paths = Vec::new();
             for (k, p) in parsed_paths.iter().enumerate() {
                 if looks.get(k).map(|l| l.kind) == Some(EntryKind::File) {
                     present_slots.push(slot_indices[k]);
@@ -303,9 +303,7 @@ impl Repo {
             if present_paths.is_empty() {
                 continue;
             }
-            let mut bufs = LinearGuard::new(
-                Vec::with_capacity(present_paths.len()), move |v| v.drop_with(alloc),
-            );
+            let mut bufs = Vec::with_capacity(present_paths.len());
             for _ in 0..present_paths.len() {
                 bufs.push(Bytes::new_in(scratch, "bstd::git"));
             }
@@ -333,8 +331,8 @@ impl Repo {
             let Some(dir) = self.dir_for(scope) else {
                 continue;
             };
-            let mut slot_indices = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            let mut parsed_paths = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+            let mut slot_indices = Vec::new();
+            let mut parsed_paths = Vec::new();
             collect_paths(paths, scope, &mut slot_indices, &mut parsed_paths, alloc);
             if parsed_paths.is_empty() {
                 continue;
@@ -374,8 +372,8 @@ impl Repo {
             let Some(base) = self.dir_for(scope) else {
                 continue;
             };
-            let mut slots = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            let mut owned_paths = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+            let mut slots = Vec::new();
+            let mut owned_paths = Vec::new();
             for (i, sp) in dirs.iter().enumerate() {
                 if sp.scope != scope {
                     continue;
@@ -391,9 +389,7 @@ impl Repo {
             if slots.is_empty() {
                 continue;
             }
-            let mut refs = LinearGuard::new(
-                Vec::with_capacity(owned_paths.len()), move |v| v.drop_with(alloc),
-            );
+            let mut refs = Vec::with_capacity(owned_paths.len());
             for opt in owned_paths.iter() {
                 refs.push(opt.as_ref());
             }
@@ -435,8 +431,8 @@ impl Repo {
             let Some(dir) = self.dir_for(scope) else {
                 continue;
             };
-            let mut slot_indices = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            let mut parsed_paths = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+            let mut slot_indices = Vec::new();
+            let mut parsed_paths = Vec::new();
             collect_paths(paths, scope, &mut slot_indices, &mut parsed_paths, alloc);
             if parsed_paths.is_empty() {
                 continue;

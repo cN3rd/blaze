@@ -690,9 +690,7 @@ impl Painter {
                     None => {
                         let alloc = self.alloc;
                         let owned = with alloc = alloc { first.text_in() };
-                        first_owned = blaze_own::LinearGuard::new(owned, move |s: blaze_own::cap::String| {
-                            blaze_own::DropWith::drop_with(s, alloc);
-                        });
+                        first_owned = owned;
                         &first_owned
                     }
                 };

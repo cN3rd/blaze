@@ -165,12 +165,10 @@ impl<A: Allocator + Copy> Drop for EGraph<A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
         { 
-            let _constants = replace_linear(&mut self.const_val, Vec::new());
-            let _parents = replace_linear(&mut self.parent, Vec::new());
+            let _constants = core::mem::replace(&mut self.const_val, Vec::new());
+            let _parents = core::mem::replace(&mut self.parent, Vec::new());
             // Unvisited classes still need per-list cleanup if deallocation unwinds.
-            let mut classes = LinearGuard::new(replace_linear(&mut self.classes, Vec::new()), |v| {
-                v.drop_with_alloc_elems(storage.handle());
-            });
+            let mut classes = core::mem::replace(&mut self.classes, Vec::new());
             while let Some(nodes) = classes.pop() {
                 drop(nodes);
             }
@@ -328,19 +326,19 @@ impl<A: Allocator + Copy> EGraph<A> {
             // Keep the minimum representative but move only the smaller node list.
             // Hashconsing already guarantees unique raw nodes across classes.
             let Some(slot) = self.classes.get_mut(merge_idx) else { return false };
-            let mut src = replace_linear(slot, Vec::new());
+            let mut src = core::mem::replace(slot, Vec::new());
             let Some(dst) = self.classes.get_mut(keep_idx) else {
                 return false;
             };
             if dst.len() < src.len() {
-                swap_linear(dst, &mut src);
+                core::mem::swap(dst, &mut src);
             }
             dst.extend_from_slice(src.as_slice());
             src.clear();
             let Some(slot) = self.classes.get_mut(merge_idx) else {
                 return false;
             };
-            let _placeholder = replace_linear(slot, src);
+            let _placeholder = core::mem::replace(slot, src);
             true
         }
     }
@@ -386,7 +384,7 @@ impl<A: Allocator + Copy> EGraph<A> {
                     }
                 }
                 if let Some(slot) = self.classes.get_mut(cid) {
-                    swap_linear(slot, &mut dedup);
+                    core::mem::swap(slot, &mut dedup);
                 }
             }
             for &(a, b) in merges.iter() {

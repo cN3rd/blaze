@@ -137,8 +137,8 @@ pub(crate) fn emit_record_sourced<'a>(
         Some(owned) => owned.view(),
     };
     let mut out = Code::new_in(alloc);
-    let mut guarded_form = LinearGuard::new(Form::new_in(alloc), Form::free);
-    let form = &mut *guarded_form;
+    let mut guarded_form = Form::new_in(alloc);
+    let form = &mut guarded_form;
     pass::run(
         func,
         &[],

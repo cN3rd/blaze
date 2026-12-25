@@ -53,7 +53,6 @@ impl fmt::Display for NoSandbox {
 }
 
 /// Why a spawn got no answer. Every variant names the program first.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub enum SpawnRefused {
     /// No sandbox runs here; the program is not run natively.
@@ -101,23 +100,6 @@ impl fmt::Debug for SpawnRefused {
 }
 
 impl core::error::Error for SpawnRefused {}
-
-impl DropWith<Alloc<'_>> for SpawnRefused {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        match self {
-            Self::NoSandbox { program, .. } | Self::Deadline { program, .. } => program.drop_with(alloc),
-            Self::Refused { program, what } => {
-                program.drop_with(alloc);
-                what.drop_with(alloc);
-            }
-            Self::Helper { program, last_line, .. } => {
-                program.drop_with(alloc);
-                last_line.drop_with(alloc);
-            }
-        }
-    }
-}
 
 /// The strategy when no sandbox runs: every spawn is refused, naming the program and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

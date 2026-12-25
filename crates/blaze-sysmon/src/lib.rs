@@ -54,13 +54,6 @@ pub struct RawGpuSample {
     pub vram_alloc_bytes: u64,
 }
 
-impl<'a> DropWith<Alloc<'a>> for RawGpuSample {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.model.drop_with(alloc);
-    }
-}
-
 impl RawGpuSample {
     /// An empty zeroed GPU sample.
     pub fn empty() -> Self {
@@ -167,16 +160,6 @@ pub struct RawProcess {
     pub start_time_secs: u64,
 }
 
-impl<'a> DropWith<Alloc<'a>> for RawProcess {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.cwd.drop_with(alloc);
-        self.exe_path.drop_with(alloc);
-        self.app_bundle_path.drop_with(alloc);
-    }
-}
-
 /// One complete raw system snapshot passed into [`SysMonEngine::ingest`].
 pub struct RawSnapshot {
     pub timestamp_ns: u64,
@@ -187,15 +170,6 @@ pub struct RawSnapshot {
     pub processes: Vec<RawProcess>,
     pub load_avg: [f32; 3],
     pub uptime_secs: u64,
-}
-
-impl<'a> DropWith<Alloc<'a>> for RawSnapshot {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.cores.drop_with(alloc);
-        self.gpu.drop_with(alloc);
-        self.processes.drop_with_alloc_elems(alloc);
-    }
 }
 
 /// Active sort column for process rows.
@@ -344,17 +318,6 @@ pub struct ProcessRow {
     pub start_time_secs: u64,
 }
 
-impl<'a> DropWith<Alloc<'a>> for ProcessRow {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.tree_prefix.drop_with(alloc);
-        self.name.drop_with(alloc);
-        self.cwd.drop_with(alloc);
-        self.exe_path.drop_with(alloc);
-        self.app_bundle_path.drop_with(alloc);
-    }
-}
-
 #[blaze::pure]
 fn app_stem(component: &str) -> Option<&str> {
     match component.rsplit_once('.') {
@@ -482,21 +445,6 @@ pub struct FolderProcEntry {
     pub origin_chain: String,
 }
 
-impl<'a> DropWith<Alloc<'a>> for FolderProcEntry {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.parent_name.drop_with(alloc);
-        self.cwd.drop_with(alloc);
-        self.rel_dir.drop_with(alloc);
-        self.exe_path.drop_with(alloc);
-        self.app_bundle_path.drop_with(alloc);
-        self.origin_app_name.drop_with(alloc);
-        self.origin_app_bundle_path.drop_with(alloc);
-        self.origin_chain.drop_with(alloc);
-    }
-}
-
 /// Summary of all live running processes scoped to a folder (including subfolders & descendants).
 #[derive(PartialEq)]
 pub struct FolderProcSummary {
@@ -507,15 +455,6 @@ pub struct FolderProcSummary {
     pub total_mem_bytes: u64,
     pub is_hot: bool,
     pub primary_name: String,
-}
-
-impl<'a> DropWith<Alloc<'a>> for FolderProcSummary {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.folder.drop_with(alloc);
-        self.entries.drop_with_alloc_elems(alloc);
-        self.primary_name.drop_with(alloc);
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -544,20 +483,10 @@ struct ComputedProc {
     start_time_secs: u64,
 }
 
-impl<'a> DropWith<Alloc<'a>> for ComputedProc {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.cwd.drop_with(alloc);
-        self.exe_path.drop_with(alloc);
-        self.app_bundle_path.drop_with(alloc);
-    }
-}
-
 /// Pure sans-IO system & process monitor state machine.
 pub struct SysMonEngine<'a> {
     // The shell stores the engine in ordinary containers with no ambient allocator.
-    owner: LinearGuard<(MonitorState, Alloc<'a>), for<'b> fn((MonitorState, Alloc<'b>))>,
+    owner: (MonitorState, Alloc<'a>),
 }
 
 struct MonitorState {
@@ -622,7 +551,7 @@ impl<'a> SysMonEngine<'a> {
             computed_procs: Vec::new(),
             rows: Vec::new(),
         };
-        Self { owner: LinearGuard::new((state, alloc), release_monitor) }
+        Self { owner: (state, alloc) }
     }
 
     /// Ingests a new raw system snapshot, updating deltas, history rings, and rendered rows.
@@ -633,7 +562,7 @@ impl<'a> SysMonEngine<'a> {
     /// Ignore repeated or stale timestamps so they cannot replace the delta baseline.
     /// For duplicate PIDs the first observation supplies both counters and display data.
     /// Construct the snapshot with the same allocator used for this engine.
-    pub fn ingest(&mut self, #[blaze::consumes] snap: RawSnapshot) {
+    pub fn ingest(&mut self,  snap: RawSnapshot) {
         { let alloc = self.owner.1; self.owner.0.apply_snapshot(snap, alloc) }
     }
 
@@ -641,7 +570,7 @@ impl<'a> SysMonEngine<'a> {
     /// switching to a new column defaults to ascending for `Pid`/`Name` and descending for
     /// `Cpu`/`Gpu`/`Mem`.
     pub fn set_sort(&mut self, col: SortColumn) {
-        let (state, alloc) = &mut *self.owner;
+        let (state, alloc) = &mut self.owner;
         if state.sort == col {
             state.ascending = !state.ascending;
         } else {
@@ -653,7 +582,7 @@ impl<'a> SysMonEngine<'a> {
 
     /// Toggles between process tree mode and flat list mode, rebuilding rows immediately.
     pub fn toggle_tree_mode(&mut self) {
-        let (state, alloc) = &mut *self.owner;
+        let (state, alloc) = &mut self.owner;
         state.tree_mode = !state.tree_mode;
         state.rebuild_rows(*alloc);
     }
@@ -665,7 +594,7 @@ impl<'a> SysMonEngine<'a> {
 
     /// Toggles collapse state for `pid` in tree mode, rebuilding rows immediately.
     pub fn toggle_collapse(&mut self, pid: u32) {
-        let (state, alloc) = &mut *self.owner;
+        let (state, alloc) = &mut self.owner;
         { let alloc = *alloc;
             if !state.collapsed.remove(&pid) {
                 state.collapsed.insert(pid);
@@ -676,7 +605,7 @@ impl<'a> SysMonEngine<'a> {
 
     /// Updates the case-insensitive filter query and rebuilds rows immediately.
     pub fn set_filter(&mut self, query: &str) {
-        let (state, alloc) = &mut *self.owner;
+        let (state, alloc) = &mut self.owner;
         { 
             state.filter.clear();
             state.filter.push_str(query);
@@ -1013,9 +942,9 @@ impl<'a> SysMonEngine<'a> {
             });
         }
 
-        panes_in_folder.drop_with(alloc);
-        pane_by_pid.drop_with(alloc);
-        by_pid.drop_with(alloc);
+        drop(panes_in_folder);
+        drop(pane_by_pid);
+        drop(by_pid);
 
         sort_entries(entries.as_mut_slice(), |a, b| {
             b.is_hot
@@ -1054,24 +983,24 @@ impl<'a> SysMonEngine<'a> {
 }
 
 // Slice sorting permutes the owners and never discards one.
-fn sort_entries<T>(#[blaze::consumes] rows: &mut [T], compare: impl FnMut(&T, &T) -> Ordering) {
+fn sort_entries<T>( rows: &mut [T], compare: impl FnMut(&T, &T) -> Ordering) {
     rows.sort_unstable_by(compare);
 }
 
-fn release_monitor(#[blaze::consumes] (state, alloc): (MonitorState, Alloc<'_>)) {
-    state.prev_procs.drop_with(alloc);
-    state.rows.drop_with_alloc_elems(alloc);
-    state.computed_procs.drop_with_alloc_elems(alloc);
-    state.gpu.drop_with(alloc);
-    state.core_utils.drop_with(alloc);
-    state.prev_cores.drop_with(alloc);
-    state.collapsed.drop_with(alloc);
-    state.filter.drop_with(alloc);
+fn release_monitor( (state, alloc): (MonitorState, Alloc<'_>)) {
+    drop(state.prev_procs);
+    drop(state.rows);
+    drop(state.computed_procs);
+    drop(state.gpu);
+    drop(state.core_utils);
+    drop(state.prev_cores);
+    drop(state.collapsed);
+    drop(state.filter);
 }
 
 impl MonitorState {
-    fn apply_snapshot(&mut self, #[blaze::consumes] snap: RawSnapshot, alloc: Alloc<'_>) {
-        let mut snap = LinearGuard::new(snap, |s| s.drop_with(alloc));
+    fn apply_snapshot(&mut self,  snap: RawSnapshot, alloc: Alloc<'_>) {
+        let mut snap = snap;
         if (self.paused && self.sample_count > 0)
             || self.prev_timestamp_ns.is_some_and(|prev| snap.timestamp_ns <= prev)
         {
@@ -1080,7 +1009,7 @@ impl MonitorState {
 
         // Keep both owners guarded until all allocations for the new baseline
         // have succeeded. Reverse insertion makes the first PID win.
-        let mut next_prev_procs = LinearGuard::new(BTreeMap::new(), |map| map.drop_with(alloc));
+        let mut next_prev_procs = BTreeMap::new();
         for (first_index, proc) in snap.processes.as_mut_slice().iter_mut().enumerate().rev() {
             next_prev_procs.insert(proc.pid, PrevProcCounters {
                 first_index,
@@ -1093,7 +1022,7 @@ impl MonitorState {
             if proc.app_bundle_path.is_none() {
                 if let Some(bundle) = extract_app_bundle_path(proc.exe_path.as_str()) {
                     let path = core::convert::identity::<&str>(bundle).into();
-                    replace_linear(&mut proc.app_bundle_path, Some(path)).drop_with(alloc);
+                    drop(core::mem::replace(&mut proc.app_bundle_path, Some(path)));
                 }
             }
         }
@@ -1101,7 +1030,7 @@ impl MonitorState {
         self.computed_procs.reserve(additional);
         let additional = snap.cores.len().saturating_sub(self.core_utils.len());
         self.core_utils.reserve(additional);
-        let mut snap = LinearGuard::dismiss(snap);
+        let mut snap = snap;
 
         // 1. Per-core and aggregate CPU delta utilization.
         self.core_utils.clear();
@@ -1130,7 +1059,7 @@ impl MonitorState {
             }
             self.total_cpu_pct = 0.0;
         }
-        replace_linear(&mut self.prev_cores, snap.cores).drop_with(alloc);
+        drop(core::mem::replace(&mut self.prev_cores, snap.cores));
 
         // 2. Per-process CPU %, GPU %, and disk bytes/sec deltas.
         let dt_ns = self
@@ -1138,7 +1067,7 @@ impl MonitorState {
             .map(|prev| snap.timestamp_ns.saturating_sub(prev))
             .unwrap_or(0);
         while let Some(proc) = self.computed_procs.pop() {
-            proc.drop_with(alloc);
+            drop(proc);
         }
 
         let mut total_threads: u32 = 0;
@@ -1147,7 +1076,7 @@ impl MonitorState {
             if duplicates && next_prev_procs.get(&proc.pid)
                 .is_some_and(|p| p.first_index != snap.processes.len())
             {
-                proc.drop_with(alloc);
+                drop(proc);
                 continue;
             }
             total_threads = total_threads.saturating_add(proc.threads);
@@ -1193,17 +1122,17 @@ impl MonitorState {
             });
         }
 
-        snap.processes.drop_with(alloc);
+        drop(snap.processes);
         // Canonical traversal makes cycle breaks and floating-point rollups
         // independent of the host's process enumeration order.
         sort_entries(self.computed_procs.as_mut_slice(), |a, b| a.pid.cmp(&b.pid));
-        replace_linear(&mut self.prev_procs, LinearGuard::dismiss(next_prev_procs)).drop_with(alloc);
+        drop(core::mem::replace(&mut self.prev_procs, next_prev_procs));
         self.prev_timestamp_ns = Some(snap.timestamp_ns);
         self.wall_time_secs = snap.wall_time_secs;
         self.process_count = self.computed_procs.len();
         self.thread_count = total_threads;
         self.mem = snap.mem;
-        replace_linear(&mut self.gpu, snap.gpu).drop_with(alloc);
+        drop(core::mem::replace(&mut self.gpu, snap.gpu));
         self.load_avg = snap.load_avg.map(|load| {
             if load.is_finite() && load > 0.0 { load } else { 0.0 }
         });
@@ -1228,7 +1157,7 @@ impl MonitorState {
 
     fn rebuild_rows(&mut self, alloc: Alloc<'_>) {
         while let Some(row) = self.rows.pop() {
-            row.drop_with(alloc);
+            drop(row);
         }
         let n = self.computed_procs.len();
         if n == 0 {
@@ -1306,7 +1235,7 @@ impl MonitorState {
                 start_time_secs: proc.start_time_secs,
             });
         }
-        matching.drop_with(alloc);
+        drop(matching);
     }
 
     fn rebuild_tree_rows(&mut self, alloc: Alloc<'_>) {
@@ -1331,7 +1260,7 @@ impl MonitorState {
             };
             parent_idx.push(parent);
         }
-        pid_to_idx.drop_with(alloc);
+        drop(pid_to_idx);
 
         // 3. Break any multi-node parent cycles defensively so the graph is a strict forest.
         // state: 0 = unvisited, 1 = on current path, 2 = verified acyclic.
@@ -1369,7 +1298,7 @@ impl MonitorState {
         }
 
         path.clear();
-        state.drop_with(alloc);
+        drop(state);
 
         // 4. Build parent -> children adjacency lists and roots list.
         let mut children: Vec<Vec<usize>> = Vec::with_capacity(initial);
@@ -1404,7 +1333,7 @@ impl MonitorState {
                 }
             }
         }
-        path.drop_with(alloc);
+        drop(path);
 
         // 6. Bottom-up rollup of subtree CPU, GPU, memory, disk, threads, descendant counts, and filter visibility.
         #[derive(Clone, Copy)]
@@ -1449,8 +1378,8 @@ impl MonitorState {
             }
         }
 
-        order.drop_with(alloc);
-        parent_idx.drop_with(alloc);
+        drop(order);
+        drop(parent_idx);
 
         // 7. Filter roots and child lists to visible nodes, and sort each sibling list by subtree values.
         let sort = self.sort;
@@ -1587,10 +1516,10 @@ impl MonitorState {
                 }
             }
         }
-        stack.drop_with(alloc);
-        roots.drop_with(alloc);
-        children.drop_with_alloc_elems(alloc);
-        totals.drop_with(alloc);
+        drop(stack);
+        drop(roots);
+        drop(children);
+        drop(totals);
     }
 }
 
@@ -1811,7 +1740,7 @@ mod tests {
         assert_eq!(engine.gpu().model.as_str(), "Apple M4 Max");
         let copy = { engine.gpu().clone_in() };
         assert!(copy == *engine.gpu());
-        copy.drop_with(alloc);
+        drop(copy);
         assert_eq!(engine.process_count(), 1);
         assert_eq!(engine.thread_count(), 4);
         assert_eq!(engine.load_avg(), [1.5, 1.2, 0.9]);
@@ -2544,7 +2473,7 @@ mod tests {
         assert_eq!(summary.total_mem_bytes, 200 + 400 + 300 + 1000);
         assert!((summary.total_cpu_pct - 18.0).abs() < 1e-3);
         assert!(!summary.is_hot);
-        summary.drop_with(alloc);
+        drop(summary);
     }
 
     #[test]
@@ -2735,7 +2664,7 @@ mod tests {
         let pane1_root = summary.entries.iter().find(|e| e.pid == 501).unwrap();
         assert!(!pane1_root.via_descendant);
         assert_eq!(pane1_root.shell_pane, Some(pane1));
-        summary.drop_with(alloc);
+        drop(summary);
     }
 
     #[test]
@@ -2820,9 +2749,9 @@ mod tests {
         assert!(empty.entries.is_empty());
         assert!(!empty.is_hot);
         assert_eq!(empty.primary_name.as_str(), "");
-        empty.drop_with(alloc);
-        ordered.drop_with(alloc);
-        cum.drop_with(alloc);
+        drop(empty);
+        drop(ordered);
+        drop(cum);
     }
 
     #[test]
@@ -2899,8 +2828,8 @@ mod tests {
         assert_eq!(summary2.entries.len(), 1);
         assert_eq!(summary2.entries[0].uptime_secs, 0);
         assert_eq!(summary2.entries[0].parent_name.as_str(), "");
-        summary2.drop_with(alloc);
-        summary.drop_with(alloc);
+        drop(summary2);
+        drop(summary);
     }
 
     #[test]
@@ -3084,7 +3013,7 @@ mod tests {
             engine.toggle_tree_mode();
             let summary = { engine.folder_processes_in("/work", 99, &[], alloc) };
             assert_eq!(summary.entries.len(), 1);
-            summary.drop_with(alloc);
+            drop(summary);
         }
         counting.assert_empty();
     }
@@ -3341,6 +3270,6 @@ mod tests {
             Some("/Applications/BlazeShell.app")
         );
         assert_eq!(claude.origin_chain.as_str(), "blaze-shell › zsh");
-        summary.drop_with(alloc);
+        drop(summary);
     }
 }

@@ -1842,12 +1842,9 @@ impl<'a> MFunc<'a> {
         // Single-slab per-block scratch: `(fallthrough, pred_count -> pred_cursor, seen_stamp)`.
         // `seen_stamp` deduplicates each block's successors in O(1) per edge (no O(S^2) `.contains()`
         // on large jump-table/switch blocks).
-        let mut blk_scratch = LinearGuard::new(
-            { let alloc = scratch;
-                cap::Soa::<(u32, u32, u32)>::from_elem((u32::MAX, 0, u32::MAX), num_blocks, alloc)
-            },
-            |columns| columns.drop_with(scratch),
-        );
+        let mut blk_scratch = { let alloc = scratch;
+            cap::Soa::<(u32, u32, u32)>::from_elem((u32::MAX, 0, u32::MAX), num_blocks, alloc)
+        };
         let (fallthrough, pred_cursor, seen_stamp) = blk_scratch.columns_mut();
         for pair in self.block_order.windows(2) {
             if let [cur, next] = *pair {

@@ -6,7 +6,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
 use core::alloc::Allocator;
@@ -24,7 +23,7 @@ use blaze_own::{String as DataString, Vec as DataVec};
 /// without dropping any element.
 #[inline]
 pub(crate) fn sort_linear_by<T, F: FnMut(&T, &T) -> Ordering>(
-    #[blaze::consumes] slice: &mut [T],
+     slice: &mut [T],
     compare: F,
 ) {
     slice.sort_unstable_by(compare);
@@ -67,7 +66,6 @@ impl OutputFormat {
 }
 
 /// Metadata for a single workspace crate (zero stored allocator).
-#[blaze::linear]
 pub struct CrateRecord {
     pub name: CompactString,
     pub path: CompactString,
@@ -129,20 +127,12 @@ impl CrateRecord {
         self.deps.iter().any(|d| d.as_str() == dep_name)
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         drop(self.name);
         drop(self.path);
         drop(self.edition);
-        self.deps.drop_with_alloc_elems(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for CrateRecord {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.free(alloc)
+        drop(self.deps);
     }
 }
 
@@ -162,7 +152,6 @@ impl fmt::Debug for CrateRecord {
 
 /// Indexed workspace package graph with deterministic topological ordering and BLAKE3 fingerprint
 /// (zero stored allocator).
-#[blaze::linear]
 pub struct WorkspaceCatalog {
     crates: CompactVec<CrateRecord>,
     /// Deterministic topological order (dependencies before dependents; alphabetical tie-break).
@@ -366,21 +355,13 @@ impl WorkspaceCatalog {
         }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.crates.drop_with_alloc_elems(alloc);
+        drop(self.crates);
         drop(self.topo_order);
         drop(self.topo_rank);
         drop(self.ws_deps_count);
-        self.dependents.drop_with_alloc_elems(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for WorkspaceCatalog {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.free(alloc)
+        drop(self.dependents);
     }
 }
 
@@ -405,7 +386,6 @@ fn compute_catalog_fingerprint(crates: &[CrateRecord]) -> [u8; 32] {
 
 /// First-class typed set of workspace crates in deterministic topological order (zero stored
 /// allocator).
-#[blaze::linear]
 pub struct CrateSet {
     /// Deduplicated catalog indices ordered by `WorkspaceCatalog::topo_rank`.
     indices: CompactVec<usize>,
@@ -749,17 +729,9 @@ impl CrateSet {
         TableValue::new(columns, rows)
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.indices);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for CrateSet {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.free()
     }
 }
 
@@ -1004,11 +976,11 @@ pub fn tarjan_sccs_table(
         rows.push(row);
     }
 
-    components.drop_with_alloc_elems(alloc);
+    drop(components);
     drop(dfs_stack);
     drop(tarjan_stack);
     drop(nodes);
-    adj.drop_with_alloc_elems(alloc);
+    drop(adj);
     drop(in_subset);
 
     TableValue::new(columns, rows)
@@ -1050,7 +1022,6 @@ pub fn edges_table(
 // ---------------------------------------------------------------------------
 
 /// Typed scalar or string-list cell inside a [`TableValue`].
-#[blaze::linear]
 pub enum CellValue {
     Null,
     Bool(bool),
@@ -1170,21 +1141,13 @@ impl CellValue {
         }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         match self {
             Self::Null | Self::Bool(_) | Self::Int(_) | Self::Float(_) => {}
             Self::Text(s) => drop(s),
-            Self::List(items) => items.drop_with_alloc_elems(alloc),
+            Self::List(items) => drop(items),
         }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for CellValue {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.free(alloc)
     }
 }
 
@@ -1224,7 +1187,6 @@ impl fmt::Debug for CellValue {
 /// First-class typed columnar table returned by `.inspect()`, `.table()`, `.sccs()`, `.edges()`,
 /// `store.usage(...)`, `runs.last()`, `runs.spans()`, `runs.kpis()`, `runs.ab(...)`, and action
 /// batch reports.
-#[blaze::linear]
 pub struct TableValue {
     pub columns: CompactVec<CompactString>,
     pub rows: CompactVec<CompactVec<CellValue>>,
@@ -1374,7 +1336,7 @@ impl TableValue {
     pub fn clone_in(&self) -> Self {
         let mut out = self.clone_rows_in();
         if let Some(old) =
-            replace_linear(&mut out.tty_view, self.tty_view.as_ref().map(|v| CompactString::from(v.as_str())))
+            core::mem::replace(&mut out.tty_view, self.tty_view.as_ref().map(|v| CompactString::from(v.as_str())))
         {
             drop(old);
         }
@@ -1428,7 +1390,7 @@ impl TableValue {
     pub fn take_rows(&mut self, limit: usize, alloc: Alloc<'_>) {
         while self.rows.len() > limit {
             if let Some(row) = self.rows.pop() {
-                row.drop_with_alloc_elems(alloc);
+                drop(row);
             }
         }
     }
@@ -1533,7 +1495,7 @@ impl TableValue {
             if !names.insert(c.as_str()) {
                 // Equal left names would overwrite one another in TAB row maps.
                 drop(names);
-                columns.drop_with_alloc_elems(alloc);
+                drop(columns);
                 return None;
             }
             columns.push(CompactString::from(c.as_str()));
@@ -1587,7 +1549,7 @@ impl TableValue {
             Ok(prefix) => prefix,
             Err(_) => {
                 drop(right);
-                columns.drop_with_alloc_elems(alloc);
+                drop(columns);
                 return None;
             }
         };
@@ -1613,7 +1575,7 @@ impl TableValue {
                 drop(ranges);
                 drop(prefix);
                 drop(right);
-                columns.drop_with_alloc_elems(alloc);
+                drop(columns);
                 return None;
             };
             let start = right.partition_point(|(key, _, _)| *key < lk);
@@ -1627,7 +1589,7 @@ impl TableValue {
                 drop(ranges);
                 drop(prefix);
                 drop(right);
-                columns.drop_with_alloc_elems(alloc);
+                drop(columns);
                 return None;
             }
             budget -= cost;
@@ -1778,7 +1740,7 @@ impl TableValue {
         }
 
         while let Some(row) = formatted_rows.pop() {
-            row.drop_with_alloc_elems(alloc);
+            drop(row);
         }
         drop(formatted_rows);
         drop(widths);
@@ -1800,24 +1762,16 @@ impl TableValue {
         }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.columns.drop_with_alloc_elems(alloc);
+        drop(self.columns);
         let mut rows = self.rows;
         while let Some(row) = rows.pop() {
-            row.drop_with_alloc_elems(alloc);
+            drop(row);
         }
         drop(rows);
-        self.tty_view.drop_with(alloc);
-        self.plan_steps.drop_with_alloc_elems(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for TableValue {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.free(alloc)
+        drop(self.tty_view);
+        drop(self.plan_steps);
     }
 }
 
@@ -2012,7 +1966,7 @@ pub fn parse_cargo_toml_crate_record(
 
     drop(seen);
     let Some(pkg_name) = name else {
-        deps.drop_with_alloc_elems(alloc);
+        drop(deps);
         return None;
     };
 

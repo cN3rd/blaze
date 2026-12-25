@@ -61,7 +61,7 @@ pub(crate) enum KeptPar<'a> {
 pub(crate) fn encode<'a>(
     key: Option<CallKey>,
     moved: bool,
-    asked: &blaze_expand::kept::Asked<'_>,
+    asked: &blaze_expand::kept::Asked,
     asked_fits: bool,
     expansion: &Expansion<'_>,
     def: &MacroDefinition<'_>,
@@ -287,7 +287,7 @@ impl<'k, 'a> KeptExpansions<'k, 'a> {
     /// This solve's set, in `alloc`: every expansion it found again or made, sorted by key, so
     /// the bytes are the same whatever order the fill's threads expanded in (rule 25). Two
     /// expansions under one key with different bytes are refused ([`KeptError::TwoValues`]).
-    pub fn record<'b>(&self, alloc: Alloc<'b>) -> Result<blaze_expand::GuardedVec<'b, u8>, KeptError> {
+    pub fn record<'b>(&self, alloc: Alloc<'b>) -> Result<blaze_expand::GuardedVec<u8>, KeptError> {
         let pending = self.now.lock();
         let list = pending.as_ref().map_err(|error| *error)?;
         let mut entries: GuardedVec<'b, (CallKey, SetSource<'_>)> = GuardedVec::with_capacity_in(list.len(), alloc);

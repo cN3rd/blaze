@@ -26,7 +26,7 @@ impl<'t, 'a> FeatureNames<'t, 'a> {
 
     /// Transfer storage and its matching teardown capability together to the caller.
     pub fn into_parts(mut self) -> (Vec<&'t str>, Alloc<'a>) {
-        (replace_linear(&mut self.0, Vec::new()), self.1)
+        (core::mem::replace(&mut self.0, Vec::new()), self.1)
     }
 }
 
@@ -55,7 +55,7 @@ pub struct GuardedString<'a>(String, Alloc<'a>);
 impl Drop for GuardedString<'_> {
     #[inline]
     fn drop(&mut self) {
-        replace_linear(&mut self.0, String::new()).drop_with(self.1);
+        drop(core::mem::replace(&mut self.0, String::new()));
     }
 }
 

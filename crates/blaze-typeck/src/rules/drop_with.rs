@@ -1,7 +1,7 @@
 //! Unique-binding lexical scope resolver for `DropWith<C>` (`docs/plan/design/drop-with.md`,
 //! section 1):
 //!
-//! When a `#[blaze::linear]` type implements `DropWith<C>`, every implicit drop point in MIR
+//! When a `` type implements `DropWith<C>`, every implicit drop point in MIR
 //! (scope exit, `return`, `?`, `break`, `continue`, overwrite, unwind landing pads) resolves
 //! teardown against all live lexical bindings in enclosing scopes with zero hidden storage and
 //! zero fallback/tie-breaking heuristics (Rule 3: `no-fallback`):

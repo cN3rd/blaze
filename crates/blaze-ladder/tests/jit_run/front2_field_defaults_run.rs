@@ -1793,7 +1793,7 @@ pub extern \"C\" fn main() -> i32 {
     {
         let check_frame = Frame::new(blaze_mem::tag::Tag::Infer).must("check frame");
         let mut world = ProjectWorld::new(&names, &check_frame, &files, alloc).must("project world");
-        let mut fn_items = Covariant::new(CapVec::new(), alloc);
+        let mut fn_items = CapVec::new();
         (&names).each_item(0, &mut |item, _| {
             if (&names).kind_of_item(item) == Some(blaze_surface::ItemKind::Function) {
                 fn_items.push(item);
@@ -2280,7 +2280,7 @@ pub extern \"C\" fn main() -> i32 {
     let heap = blaze_own::testing::heap();
     let alloc = heap.alloc();
     let text = {
-        let mut text = Covariant::new(CapString::with_capacity(RECORDS_HEAD.len() + body.len()), alloc);
+        let mut text = CapString::with_capacity(RECORDS_HEAD.len() + body.len());
         text.push_str(RECORDS_HEAD);
         text.push_str(body);
         text
@@ -2480,7 +2480,7 @@ fn for_fields_rejects_bad_call_site_and_unbounded_body_at_definition_time() {
         let heap = blaze_own::testing::heap();
         let alloc = heap.alloc();
         let src = {
-            let mut src = Covariant::new(CapString::with_capacity(RECORDS_HEAD.len() + body_src.len()), alloc);
+            let mut src = CapString::with_capacity(RECORDS_HEAD.len() + body_src.len());
             src.push_str(RECORDS_HEAD);
             src.push_str(body_src);
             src
@@ -2743,7 +2743,7 @@ pub extern \"C\" fn main() -> i32 {
     {
         let check_frame = Frame::new(blaze_mem::tag::Tag::Infer).must("check frame");
         let mut world = ProjectWorld::new(&names, &check_frame, &files, alloc).must("project world");
-        let mut fn_items = Covariant::new(CapVec::new(), alloc);
+        let mut fn_items = CapVec::new();
         (&names).each_item(0, &mut |item, _| {
             if (&names).kind_of_item(item) == Some(blaze_surface::ItemKind::Function) {
                 fn_items.push(item);
@@ -3298,8 +3298,8 @@ pub extern "C" fn main() -> i32 {
     {
         let check_frame = Frame::new(blaze_mem::tag::Tag::Infer).must("check frame");
         let mut world = ProjectWorld::new(&names, &check_frame, &files, alloc).must("project world");
-        let mut fn_items = Covariant::new(CapVec::new(), alloc);
-        let mut impl_items = Covariant::new(CapVec::new(), alloc);
+        let mut fn_items = CapVec::new();
+        let mut impl_items = CapVec::new();
         (&names).each_item(0, &mut |item, _| {
             let kind = (&names).kind_of_item(item);
             if kind == Some(blaze_surface::ItemKind::Function) {
@@ -3321,7 +3321,7 @@ pub extern "C" fn main() -> i32 {
             encoded_records.entry(checker_of(item), alloc).or_insert(bytes);
         }
         for &imp in &impl_items {
-            let mut member_names = Covariant::new(CapVec::new(), alloc);
+            let mut member_names = CapVec::new();
             (&names).each_member(imp, &mut |m| {
                 if let (blaze_surface::ItemKind::Function, Some(n)) = (m.kind, m.name) {
                     member_names.push(n);

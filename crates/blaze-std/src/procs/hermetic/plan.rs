@@ -77,18 +77,9 @@ pub struct PlanOpts<'a, 's> {
 }
 
 /// The plan.
-#[blaze::linear]
 pub struct Plan {
     text: Vec<u8>,
     rows: Vec<(usize, usize, bool, Access, Why)>,
-}
-
-impl DropWith<Alloc<'_>> for Plan {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.text.drop_with(alloc);
-        self.rows.drop_with(alloc);
-    }
 }
 
 impl Plan {
@@ -98,7 +89,7 @@ impl Plan {
 
     fn build<P: Planted<HermeticPlant>>(opts: PlanOpts<'_, '_>, plant: P, alloc: Alloc<'_>) -> Result<Plan, Fault> {
         let spec = opts.spec;
-        let mut plan = LinearGuard::new(Plan { text: Vec::new(), rows: Vec::new() }, move |plan| plan.drop_with(alloc));
+        let mut plan = Plan { text: Vec::new(), rows: Vec::new() };
         if let Program::Stored { path, .. } = spec.program() {
             plan.push(&[path.as_bytes()], false, Access::Exec, Why::Program)?;
         }
@@ -140,7 +131,7 @@ impl Plan {
         if plant.has(HermeticPlant::HoleInPlan) {
             plan.push(&[b"/"], true, Access::Read, Why::System)?;
         }
-        Ok(LinearGuard::dismiss(plan))
+        Ok(plan)
     }
 
     fn push(&mut self, parts: &[&[u8]], subtree: bool, access: Access, why: Why) -> Result<(), Fault> {

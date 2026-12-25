@@ -70,14 +70,11 @@ impl<'a> Cache<'a> {
         self.block_tick = self.block_tick.wrapping_add(1);
         let tick = self.block_tick;
         let fresh = (tick, key.0, key.1);
-        self.block_lru.try_insert(fresh).map_err(|error| error.why)?;
-        match self.block_last_use.try_insert(key, tick) {
-            Ok(Some(prev)) if prev != tick => { self.block_lru.remove(&(prev, key.0, key.1)); }
-            Ok(Some(_) | None) => {}
-            Err(error) => {
-                self.block_lru.remove(&fresh);
-                return Err(error.why);
-            }
+        self.block_lru.insert(fresh);
+        if let Some(prev) = self.block_last_use.insert(key, tick)
+            && prev != tick
+        {
+            self.block_lru.remove(&(prev, key.0, key.1));
         }
         Ok(())
     }
@@ -94,7 +91,7 @@ impl<'a> Cache<'a> {
             self.block_lru.remove(&(tick, shard, i));
             self.block_last_use.remove(&(shard, i));
             if let Some(entries) = self.blocks.remove(&(shard, i)) {
-                entries.drop_with(self.block_alloc());
+                drop(entries);
             }
         }
     }
@@ -103,11 +100,11 @@ impl<'a> Cache<'a> {
         *self.blocks.allocator()
     }
 
-    pub(crate) fn keep_block(&mut self, shard: ContentId, i: usize, #[blaze::consumes] entries: cap::Vec<Entry>) -> Result<(), blaze_own::AllocFailure> {
+    pub(crate) fn keep_block(&mut self, shard: ContentId, i: usize,  entries: cap::Vec<Entry>) -> Result<(), blaze_own::AllocFailure> {
         shard::keep_entries(&mut self.blocks, (shard, i), entries)?;
         if let Err(error) = self.touch_block((shard, i)) {
             if let Some(block) = self.blocks.remove(&(shard, i)) {
-                block.drop_with(self.block_alloc());
+                drop(block);
             }
             if let Some(tick) = self.block_last_use.remove(&(shard, i)) {
                 self.block_lru.remove(&(tick, shard, i));
@@ -120,17 +117,17 @@ impl<'a> Cache<'a> {
     /// Keeps a block a merge checked, while fewer than [`BLOCKS_CACHED`] are held: a merge
     /// walks whole runs, and past the bound a block is let go (and, if needed again, checked
     /// again, counted), never held without limit.
-    pub(crate) fn keep_merged_block(&mut self, shard: ContentId, i: usize, #[blaze::consumes] entries: cap::Vec<Entry>) -> Result<(), blaze_own::AllocFailure> {
+    pub(crate) fn keep_merged_block(&mut self, shard: ContentId, i: usize,  entries: cap::Vec<Entry>) -> Result<(), blaze_own::AllocFailure> {
         if self.blocks.len() < BLOCKS_CACHED {
             self.keep_block(shard, i, entries)?;
         } else {
-            entries.drop_with(self.block_alloc());
+            drop(entries);
         }
         Ok(())
     }
 
     pub(crate) fn keep_head(&mut self, shard: ContentId, namespace: Namespace, generation: u64, head: Head<'a>) -> Result<(), blaze_own::AllocFailure> {
-        self.heads.try_insert(shard, (namespace, generation, head)).map_err(|error| error.why)?;
+        self.heads.insert(shard, (namespace, generation, head));
         Ok(())
     }
 
@@ -143,13 +140,13 @@ impl<'a> Cache<'a> {
         if count > shard::SHARD_MOST {
             return Ok(None);
         }
-        let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut out = cap::Vec::new();
         out.try_reserve_exact(count)?;
         for i in 0..head.blocks().len() {
             let Some(block) = self.block(&shard.digest, i) else { return Ok(None) };
             out.try_extend_from_slice(block)?;
         }
-        Ok(Some(LinearGuard::dismiss(out)))
+        Ok(Some(out))
     }
 
     pub(crate) fn head(&self, shard: &ShardRef, namespace: Namespace, expected_generation: Option<u64>) -> Option<&Head<'a>> {
@@ -192,7 +189,7 @@ pub struct Answer<'a> {
 
 impl Drop for Answer<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.found, cap::Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.found, cap::Vec::new()));
     }
 }
 
@@ -241,7 +238,7 @@ pub struct Find<'a> {
 
 impl Drop for Find<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.keys, cap::Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.keys, cap::Vec::new()));
     }
 }
 
@@ -399,14 +396,14 @@ impl<'a> Find<'a> {
                         }
                         for shard in run.shards() {
                             let identity = (run.generation, shard.first, shard.count);
-                            if let Some(previous) = self.generation_of.try_insert(shard.digest, identity).map_err(|error| error.why)? {
+                            if let Some(previous) = self.generation_of.insert(shard.digest, identity) {
                                 if previous != identity {
                                     return Err(Refusal::new(&self.root_object, None, Why::Malformed("inconsistent references to one shard")).into());
                                 }
                             }
                         }
                     }
-                    cache.roots.try_insert(self.namespace.0, seen.clone()).map_err(|error| error.why)?;
+                    cache.roots.insert(self.namespace.0, seen.clone());
                     self.phase = Phase::Heads;
                     let mut wanted: BTreeMap<ContentId, ShardRef, Alloc<'a>> = BTreeMap::new_in(alloc);
                     for key in self.open_keys(seen, cache) {
@@ -416,7 +413,7 @@ impl<'a> Find<'a> {
                                     Refusal::new(&self.root_object, None, Why::Malformed("shard index outside run"))
                                 })?;
                                 if !cache.heads.contains_key(&shard.digest) {
-                                    wanted.try_insert(shard.digest, shard).map_err(|error| error.why)?;
+                                    wanted.insert(shard.digest, shard);
                                 }
                             }
                         }
@@ -445,12 +442,11 @@ impl<'a> Find<'a> {
                             })?;
                             let Some(b) = head.block_of(&key) else { continue };
                             if !cache.blocks.contains_key(&(shard.digest, b)) {
-                                wanted.try_get_or_insert_with(&shard.digest, |digest| (*digest, (shard, BTreeSet::new_in(alloc))))
-                                    .map_err(|error| error.why)?.1.try_insert(b).map_err(|error| error.why)?;
+                                wanted.get_or_insert_with(&shard.digest, |digest| (*digest, (shard, BTreeSet::new_in(alloc)))).1.insert(b);
                             }
                         }
                     }
-                    let mut asks = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+                    let mut asks = cap::Vec::new();
                     for (digest, (shard, blocks)) in wanted {
                         let head = &cache.heads.get(&digest)
                             .ok_or_else(|| Refusal::new(&self.root_object, None, Why::Malformed("missing cached shard head")))?.2;
@@ -487,10 +483,10 @@ impl<'a> Find<'a> {
     fn answer(&self, seen: &RootSeen<'a>, cache: &mut Cache<'a>) -> Result<Answer<'a>, Failure<'a>> {
         let alloc = self.alloc;
         // Detach from the negative cache before updating block recency.
-        let mut open = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut open = cap::Vec::new();
         open.extend(self.open_keys(seen, cache));
-        let mut found = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        let mut absent = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut found = cap::Vec::new();
+        let mut absent = cap::Vec::new();
         for &key in open.as_slice() {
             let mut hit = None;
             for run in &seen.root.runs {
@@ -530,15 +526,14 @@ impl<'a> Find<'a> {
                 }
             }
         }
-        let cached = cache.absent.try_get_or_insert_with(&self.namespace.0, |key| (*key, (seen.digest, BTreeSet::new_in(alloc))))
-            .map_err(|error| error.why)?;
+        let cached = cache.absent.get_or_insert_with(&self.namespace.0, |key| (*key, (seen.digest, BTreeSet::new_in(alloc))));
         if cached.0 != seen.digest {
             *cached = (seen.digest, BTreeSet::new_in(alloc));
         }
         for &key in absent.iter() {
-            cached.1.try_insert(key).map_err(|error| error.why)?;
+            cached.1.insert(key);
         }
-        Ok(Answer { root: Some(seen.clone()), found: LinearGuard::dismiss(found), alloc })
+        Ok(Answer { root: Some(seen.clone()), found: found, alloc })
     }
 
     /// One step, over the caller's key lists, cache and ledger: the machine's step with what it

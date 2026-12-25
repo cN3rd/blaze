@@ -106,17 +106,17 @@ pub struct TokensBuilder<'b> {
 // All columns are arena-backed and Copy. Consume them just as DropWith<Arena> does.
 impl Drop for TokensBuilder<'_> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.words, CompactVec::new()));
-        drop(replace_linear(&mut self.lexeme_of, CompactVec::new()));
-        drop(replace_linear(&mut self.ctxs, CompactVec::new()));
-        drop(replace_linear(&mut self.origin_values, CompactVec::new()));
-        drop(replace_linear(&mut self.origin_tags, CompactVec::new()));
-        drop(replace_linear(&mut self.joined, CompactVec::new()));
-        drop(replace_linear(&mut self.lexeme_ends, CompactVec::new()));
-        drop(replace_linear(&mut self.lexeme_bytes, CompactVec::new()));
-        drop(replace_linear(&mut self.chain, CompactVec::new()));
-        drop(replace_linear(&mut self.nodes, CompactVec::new()));
-        drop(replace_linear(&mut self.groups, CompactVec::new()));
+        drop(core::mem::replace(&mut self.words, CompactVec::new()));
+        drop(core::mem::replace(&mut self.lexeme_of, CompactVec::new()));
+        drop(core::mem::replace(&mut self.ctxs, CompactVec::new()));
+        drop(core::mem::replace(&mut self.origin_values, CompactVec::new()));
+        drop(core::mem::replace(&mut self.origin_tags, CompactVec::new()));
+        drop(core::mem::replace(&mut self.joined, CompactVec::new()));
+        drop(core::mem::replace(&mut self.lexeme_ends, CompactVec::new()));
+        drop(core::mem::replace(&mut self.lexeme_bytes, CompactVec::new()));
+        drop(core::mem::replace(&mut self.chain, CompactVec::new()));
+        drop(core::mem::replace(&mut self.nodes, CompactVec::new()));
+        drop(core::mem::replace(&mut self.groups, CompactVec::new()));
     }
 }
 
@@ -132,12 +132,9 @@ fn append_column<T: Copy>(
         let required = column.len().checked_add(values.len())
             .ok_or(BuildError::TooLarge { what: "token column length" })?;
         let doubled = capacity.saturating_mul(2).min(crate::form::at(u32::MAX));
-        let mut next = LinearGuard::new(
-            CompactVec::with_capacity(required.max(doubled)),
-            |v: CompactVec<T>| drop(v),
-        );
+        let mut next = CompactVec::with_capacity(required.max(doubled));
         next.extend_from_slice(column.as_slice());
-        drop(replace_linear(column, LinearGuard::dismiss(next)));
+        drop(core::mem::replace(column, next));
     }
     column.extend_from_slice(values);
     Ok(())

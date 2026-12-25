@@ -215,7 +215,7 @@ pub(crate) fn zir_is_syntactically_valid_with(
         let no_body_errs = outline.errors_with_bodies(alloc).errors().is_empty();
         no_top_errs && no_body_errs
     };
-    zir.drop_with(alloc);
+    drop(zir);
     valid
 }
 
@@ -289,7 +289,7 @@ pub(crate) fn extract_zir_items_with(
             });
         }
     }
-    zir.drop_with(alloc);
+    drop(zir);
     (items, file_attrs)
 }
 

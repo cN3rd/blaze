@@ -81,22 +81,11 @@ pub(crate) enum Binding {
 }
 
 /// The bindings of one match: each binder's root node, or [`NONE`].
-#[blaze::linear]
 pub(crate) struct Bindings {
     pub(crate) roots: Vec<u32>,
     pub(crate) nodes: Vec<Binding>,
     pub(crate) fragments: Vec<Fragment>,
     pub(crate) children: Vec<u32>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Bindings {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let _children = guard(self.children, alloc);
-        let _fragments = guard(self.fragments, alloc);
-        let _nodes = guard(self.nodes, alloc);
-        let _roots = guard(self.roots, alloc);
-    }
 }
 
 impl Bindings {
@@ -146,8 +135,8 @@ impl Bindings {
     /// How many values a node binds.
     fn bound(&self, binding: Binding, alloc: Alloc<'_>) -> Result<usize, Bound> {
         let Binding::Nested { start, len } = binding else { return Ok(1) };
-        let mut storage = guard(Vec::<(u32, u32, u32)>::new(), alloc);
-        let stack = &mut storage.0;
+        let mut storage = Vec::<(u32, u32, u32)>::new();
+        let stack = &mut storage;
         push_match(stack, (start, 0, len))?;
         let mut total = 0usize;
         while let Some((s, idx, n)) = stack.last_mut() {
@@ -207,7 +196,7 @@ pub(crate) enum MatchError {
 impl MatchError {
     /// A later syntax error cannot resolve a choice at the first token. Recovery
     /// can consume a bad first token too, so use the first error's position.
-    pub(super) fn started(self, kind: Frag, view: &View<'_, '_>, src: Level) -> bool {
+    pub(super) fn started(self, kind: Frag, view: &View<'_>, src: Level) -> bool {
         if src.is_empty() {
             return false;
         }
@@ -339,7 +328,6 @@ enum Build {
 }
 
 /// The matcher's lists, kept across the arms of a call.
-#[blaze::linear]
 pub(crate) struct Buffers {
     cur_items: Vec<Pos>,
     next_items: Vec<Pos>,
@@ -357,28 +345,6 @@ pub(crate) struct Buffers {
     touched: Vec<Vec<u32>>,
     lists: Vec<List>,
     links: Vec<Link>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Buffers {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let _links = guard(self.links, alloc);
-        let _lists = guard(self.lists, alloc);
-        let _touched = super::Elements(self.touched, alloc);
-        let _slots = guard(self.slots, alloc);
-        let _order = guard(self.order, alloc);
-        let _stack = guard(self.stack, alloc);
-        let _metas = guard(self.metas, alloc);
-        let _fragments = guard(self.fragments, alloc);
-        let _iterations = guard(self.iterations, alloc);
-        let _entries = guard(self.entries, alloc);
-        let _ups = guard(self.ups, alloc);
-        let _error_items = guard(self.error_items, alloc);
-        let _eof_items = guard(self.eof_items, alloc);
-        let _bb_items = guard(self.bb_items, alloc);
-        let _next_items = guard(self.next_items, alloc);
-        let _cur_items = guard(self.cur_items, alloc);
-    }
 }
 
 impl Buffers {
@@ -615,7 +581,7 @@ impl Buffers {
 pub(crate) fn match_<'f>(
     engine: &mut Engine<'_, '_, 'f>,
     arm: &Arm,
-    view: &mut View<'_, 'f>,
+    view: &mut View<'_>,
     a: &mut Buffers,
     res: &mut Match<'f>,
     track: Option<&mut Tracker>,
@@ -634,7 +600,7 @@ pub(crate) fn match_<'f>(
 }
 
 /// The origin of the tree at the start of `level`, or the call site.
-pub(super) fn token_at(view: &View<'_, '_>, src: Level) -> At {
+pub(super) fn token_at(view: &View<'_>, src: Level) -> At {
     match src.is_empty() {
         true => SITE,
         false => view.origin(src.at),
@@ -644,7 +610,7 @@ pub(super) fn token_at(view: &View<'_, '_>, src: Level) -> At {
 /// An inherited visibility can consume zero tokens, but still competes with
 /// another position before a comma, identifier or type. Commit it first,
 /// then match its successor against the same token in the next step.
-pub(super) fn pending_vis(kind: Frag, view: &View<'_, '_>, src: Level) -> bool {
+pub(super) fn pending_vis(kind: Frag, view: &View<'_>, src: Level) -> bool {
     if kind != Frag::Vis || src.is_empty() {
         return false;
     }
@@ -672,7 +638,7 @@ fn push_position(items: &mut Vec<Pos>, errors: &mut Vec<Pos>, item: Pos) -> Resu
 fn match_loop_inner<'f>(
     engine: &mut Engine<'_, '_, 'f>,
     _arm: &Arm,
-    view: &mut View<'_, 'f>,
+    view: &mut View<'_>,
     src: Level,
     res: &mut Match<'f>,
     a: &mut Buffers,
@@ -882,7 +848,7 @@ fn match_loop_inner<'f>(
 fn match_loop<'f>(
     engine: &mut Engine<'_, '_, 'f>,
     arm: &Arm,
-    view: &mut View<'_, 'f>,
+    view: &mut View<'_>,
     a: &mut Buffers,
     res: &mut Match<'f>,
     mut track: Option<&mut Tracker>
@@ -969,7 +935,7 @@ fn match_loop<'f>(
                 track.bump(1);
             }
             // match_loop_inner drains the current positions before advancing.
-            blaze_own::swap_linear(&mut a.cur_items, &mut a.next_items);
+            core::mem::swap(&mut a.cur_items, &mut a.next_items);
         } else {
             let mut item = a.bb_items.pop().ok_or(Bound::Invalid)?;
             let Loc::Var { binder, .. } = engine.program.locs.get(wide(item.dot)).copied().ok_or(Bound::Invalid)? else {
@@ -995,11 +961,11 @@ fn match_loop<'f>(
 /// Takes a fragment of `kind` at `src`: its value and the first error.
 pub(super) fn match_meta_var<'f>(
     engine: &mut Engine<'_, '_, 'f>,
-    view: &mut View<'_, 'f>,
+    view: &mut View<'_>,
     kind: Frag,
     src: &mut Level,
 ) -> Result<(Fragment, Option<MatchError>), Bound> {
-    let parsed = |engine: &mut Engine<'_, '_, 'f>, view: &mut View<'_, 'f>, src: &mut Level, entry| {
+    let parsed = |engine: &mut Engine<'_, '_, 'f>, view: &mut View<'_>, src: &mut Level, entry| {
         let start = src.at;
         let (end, error, joins) = view.try_parse_fragment(engine, entry, *src)?;
         src.at = end;
@@ -1079,7 +1045,7 @@ pub(super) fn match_meta_var<'f>(
 }
 
 /// Takes the next tree of `src`, which must be a leaf.
-fn expect_leaf(view: &View<'_, '_>, src: &mut Level) -> Option<u32> {
+fn expect_leaf(view: &View<'_>, src: &mut Level) -> Option<u32> {
     if src.is_empty() {
         return None;
     }
@@ -1092,7 +1058,7 @@ fn expect_leaf(view: &View<'_, '_>, src: &mut Level) -> Option<u32> {
 }
 
 /// An identifier (not `_`, unless `underscore`).
-pub(crate) fn expect_ident(view: &View<'_, '_>, src: &mut Level, underscore: bool) -> Option<u32> {
+pub(crate) fn expect_ident(view: &View<'_>, src: &mut Level, underscore: bool) -> Option<u32> {
     let at = expect_leaf(view, src)?;
     match view.kind(at) {
         TokenKind::Ident { .. } if underscore || view.bytes(at) != b"_" => Some(at),
@@ -1102,7 +1068,7 @@ pub(crate) fn expect_ident(view: &View<'_, '_>, src: &mut Level, underscore: boo
 }
 
 /// A literal leaf, or `true` or `false`.
-fn expect_literal(view: &View<'_, '_>, src: &mut Level) -> Option<u32> {
+fn expect_literal(view: &View<'_>, src: &mut Level) -> Option<u32> {
     let at = expect_leaf(view, src)?;
     match view.kind(at) {
         TokenKind::Literal { .. } => Some(at),
@@ -1112,7 +1078,7 @@ fn expect_literal(view: &View<'_, '_>, src: &mut Level) -> Option<u32> {
 }
 
 /// A sign can occur inside a forwarded literal or before one (`-$l`), once in all.
-fn expect_literal_fragment(view: &View<'_, '_>, src: &mut Level) -> Option<Fragment> {
+fn expect_literal_fragment(view: &View<'_>, src: &mut Level) -> Option<Fragment> {
     let start = src.at;
     let mut inner = *src;
     let mut negative = eat_char(view, &mut inner, '-');
@@ -1144,7 +1110,7 @@ fn expect_literal_fragment(view: &View<'_, '_>, src: &mut Level) -> Option<Fragm
 }
 
 /// `'name`: the name's index.
-fn expect_lifetime(view: &View<'_, '_>, src: &mut Level) -> Option<u32> {
+fn expect_lifetime(view: &View<'_>, src: &mut Level) -> Option<u32> {
     if !view.lifetime_at(src.at, src.end) {
         return None;
     }
@@ -1153,7 +1119,7 @@ fn expect_lifetime(view: &View<'_, '_>, src: &mut Level) -> Option<u32> {
 }
 
 /// One token tree: a lifetime, glued punctuation, or any other tree.
-pub(super) fn expect_tt(view: &View<'_, '_>, src: &mut Level) -> bool {
+pub(super) fn expect_tt(view: &View<'_>, src: &mut Level) -> bool {
     if src.is_empty() {
         return false;
     }
@@ -1171,7 +1137,7 @@ pub(super) fn expect_tt(view: &View<'_, '_>, src: &mut Level) -> bool {
 }
 
 /// Takes the next token if it is the punctuation `c`.
-fn eat_char(view: &View<'_, '_>, src: &mut Level, c: char) -> bool {
+fn eat_char(view: &View<'_>, src: &mut Level, c: char) -> bool {
     let found = !src.is_empty() && view.char(src.at) == Some(c);
     if found {
         src.at += 1;
@@ -1181,7 +1147,7 @@ fn eat_char(view: &View<'_, '_>, src: &mut Level, c: char) -> bool {
 
 /// Literal bytes concatenate the body and suffix, so their boundary is significant.
 pub(super) fn same_literal(
-    view: &View<'_, '_>,
+    view: &View<'_>,
     at: u32,
     def: super::Def<'_>,
     lhs: super::DefTok,
@@ -1198,7 +1164,7 @@ pub(super) fn same_literal(
 }
 
 /// Whether `src` starts with the separator: where the input goes on after it.
-pub(super) fn expect_separator(view: &View<'_, '_>, def: super::Def<'_>, src: Level, sep: Sep) -> Option<u32> {
+pub(super) fn expect_separator(view: &View<'_>, def: super::Def<'_>, src: Level, sep: Sep) -> Option<u32> {
     let mut fork = src;
     let ok = match sep {
         Sep::Ident(lhs) => same_name(view, expect_ident(view, &mut fork, true)?, def, lhs),
@@ -1218,7 +1184,7 @@ pub(super) fn expect_separator(view: &View<'_, '_>, def: super::Def<'_>, src: Le
 }
 
 /// The spelling of an identifier excludes its raw prefix. Compare that bit separately.
-pub(super) fn same_name(view: &View<'_, '_>, at: u32, def: super::Def<'_>, name: super::DefTok) -> bool {
+pub(super) fn same_name(view: &View<'_>, at: u32, def: super::Def<'_>, name: super::DefTok) -> bool {
     match (view.kind(at), def.kind(name)) {
         (TokenKind::Ident { raw, .. }, TokenKind::Ident { raw: want, .. }) => {
             raw == want && Ident(view.text(at)) == Ident(def.text(name))

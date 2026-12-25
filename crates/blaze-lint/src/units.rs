@@ -33,19 +33,9 @@ pub const HOLE_MARK_LEN: u32 = crate::low_u32(HOLE_MARK.len());
 /// the marks' places in it (own-relative, in order). What its key hashes and its pass reads.
 pub type OwnUnit<'a> = LintOutput<'a, UnitText>;
 
-#[blaze::linear]
 pub struct UnitText {
     pub text: String,
     pub holes: Vec<Span>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for UnitText {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { text, holes } = self;
-        text.drop_with(alloc);
-        holes.drop_with(alloc);
-    }
 }
 
 impl OwnUnit<'_> {
@@ -192,9 +182,9 @@ impl<'a> Units<'a> {
     fn try_with_capacity(items: usize, alloc: Alloc<'a>) -> Result<Self, LintError> {
         let units = items.checked_add(1).ok_or(LintError::TooMany)?;
         Ok(Self {
-            list: LintOutput::keep(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(units).map_err(blaze_own::AllocFailure::from)?, alloc),
-            holes: LintOutput::keep(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(items).map_err(blaze_own::AllocFailure::from)?, alloc),
-            children: LintOutput::keep(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(items).map_err(blaze_own::AllocFailure::from)?, alloc),
+            list: LintOutput::keep_std(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(units).map_err(blaze_own::AllocFailure::from)?, alloc),
+            holes: LintOutput::keep_std(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(items).map_err(blaze_own::AllocFailure::from)?, alloc),
+            children: LintOutput::keep_std(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(items).map_err(blaze_own::AllocFailure::from)?, alloc),
         })
     }
 

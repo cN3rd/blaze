@@ -52,7 +52,7 @@ const CALLEE_SYM: CodeSymbol = CodeSymbol([0xB2; 32]);
 const CALLEE2_SYM: CodeSymbol = CodeSymbol([0xC3; 32]);
 const CHECKPOINT_NAME: &str = "blaze_test_hot_checkpoint";
 
-fn encode_const_fn(val: u16, alloc: Alloc<'static>) -> (RecordId, Guarded<'static, cap::Vec<u8>>) {
+fn encode_const_fn(val: u16, alloc: Alloc<'static>) -> (RecordId, cap::Vec<u8>) {
     let mut r = Emitted::new_in(alloc);
     for inst in [movz_w0(val), RET] {
         r.code.extend_from_slice(&inst.to_le_bytes());
@@ -63,7 +63,7 @@ fn encode_const_fn(val: u16, alloc: Alloc<'static>) -> (RecordId, Guarded<'stati
     (id, bytes)
 }
 
-fn encode_entry_fn(alloc: Alloc<'static>) -> (RecordId, Guarded<'static, cap::Vec<u8>>) {
+fn encode_entry_fn(alloc: Alloc<'static>) -> (RecordId, cap::Vec<u8>) {
     let mut r = Emitted::new_in(alloc);
     let callee_target = r.target(Target { space: Space::Func, symbol: CALLEE_SYM });
     let cp_target = r.outside(CHECKPOINT_NAME);
@@ -104,7 +104,7 @@ fn encode_entry_fn(alloc: Alloc<'static>) -> (RecordId, Guarded<'static, cap::Ve
 }
 
 struct MemStore {
-    records: super::HashIndexMap<'static, Guarded<'static, cap::Vec<u8>>>,
+    records: super::HashIndexMap<'static, cap::Vec<u8>>,
 }
 
 // SAFETY: both fixtures finish inserting before sharing. Shared lookups only
@@ -116,7 +116,7 @@ impl RecordSource for MemStore {
     fn bytes(&self, id: RecordId) -> Result<&[u8], RunModeError> {
         self.records
             .get(&id.0)
-            .map(|v| v.get().0.as_slice())
+            .map(|v| v.as_slice())
             .ok_or(RunModeError::Missing { record: id, errno: 2 })
     }
 }
@@ -193,17 +193,17 @@ fn write_all_fd(fd: i32, mut bytes: &[u8]) {
     }
 }
 
-fn recv_one_frame<'a>(fd: i32, inbox: &mut Guarded<'a, cap::Vec<u8>>) -> Guarded<'a, cap::Vec<u8>> {
+fn recv_one_frame(fd: i32, inbox: &mut cap::Vec<u8>) -> cap::Vec<u8> {
     let alloc = inbox.get().1;
     let f = blaze_sys::Fd::new(fd);
     let mut tmp = [0u8; 4096];
     let timeout = blaze_sys::Timespec::from_duration(Duration::from_secs(5));
     loop {
         if let Some((item, took)) = split(inbox.as_slice()).expect("split frame") {
-            let owned = guard({ <[_]>::to_vec(item) }, alloc);
+            let owned = <[_]>::to_vec(item);
             let remaining = inbox.as_slice().len() - took;
             inbox.as_mut_slice().copy_within(took.., 0);
-            inbox.get_mut().0.truncate(remaining);
+            inbox.truncate(remaining);
             return owned;
         }
         let mut pfd = [blaze_sys::posix::io::PollFd::new(f, blaze_sys::posix::io::PollEvents::IN)];
@@ -211,7 +211,7 @@ fn recv_one_frame<'a>(fd: i32, inbox: &mut Guarded<'a, cap::Vec<u8>>) -> Guarded
         assert!(ready > 0, "timed out waiting for child wire frame");
         let n = blaze_sys::posix::io::read(f, &mut tmp).expect("read parent");
         assert!(n > 0, "child closed socket unexpectedly");
-        inbox.get_mut().0.extend_from_slice(&tmp[..n]);
+        inbox.extend_from_slice(&tmp[..n]);
     }
 }
 
@@ -269,23 +269,23 @@ fn live_same_pid_hot_patch_swaps_v1_to_v2_refuses_sig_mismatch_and_updates_blob(
 
         // Pre-declare entry (slot 0) and callee (slot 1), register callee's FnSigHash, and
         // publish entry + callee v1!
-        let mut init = guard(cap::Vec::new(), alloc);
+        let mut init = cap::Vec::new();
         let decls = [
             Declared { symbol: WireSymbol(ENTRY_SYM.0), slot: Slot(0) },
             Declared { symbol: WireSymbol(CALLEE_SYM.0), slot: Slot(1) },
         ];
-        Down::Declare { pairs: List::of(&decls) }.encode(1, &mut (&mut init.get_mut().0, alloc)).expect("enc declare");
+        Down::Declare { pairs: List::of(&decls) }.encode(1, &mut (&mut init, alloc)).expect("enc declare");
         let sigs = [SlotSig { slot: Slot(1), sig_hash: sig_v1 }];
-        Down::SlotSig { pairs: List::of(&sigs) }.encode(2, &mut (&mut init.get_mut().0, alloc)).expect("enc sig");
+        Down::SlotSig { pairs: List::of(&sigs) }.encode(2, &mut (&mut init, alloc)).expect("enc sig");
         Down::Publish { slot: Slot(1), tier: Tier::Zero, record: v1_id }
-            .encode(3, &mut (&mut init.get_mut().0, alloc))
+            .encode(3, &mut (&mut init, alloc))
             .expect("enc pub callee v1");
         Down::Publish { slot: Slot(0), tier: Tier::Zero, record: entry_id }
-            .encode(4, &mut (&mut init.get_mut().0, alloc))
+            .encode(4, &mut (&mut init, alloc))
             .expect("enc pub entry");
         write_all_fd(parent_raw, init.as_slice());
 
-        let mut inbox = guard(cap::Vec::new(), alloc);
+        let mut inbox = cap::Vec::new();
 
         // Wait until live guest reaches checkpoint 1 after calling `callee()` -> must return v1 (11)!
         let pid_stage1 = {
@@ -300,10 +300,10 @@ fn live_same_pid_hot_patch_swaps_v1_to_v2_refuses_sig_mismatch_and_updates_blob(
         };
 
         // Send `Down::PatchSlot` to swap callee v1 -> v2 (42) with matching FnSigHash while alive!
-        let mut patch1 = guard(cap::Vec::new(), alloc);
+        let mut patch1 = cap::Vec::new();
         let binds1 = [PatchBind { slot: Slot(1), record: v2_id, sig_hash: sig_v1 }];
         Down::PatchSlot { txn: Txn(1), binds: List::of(&binds1), together: false }
-            .encode(10, &mut (&mut patch1.get_mut().0, alloc))
+            .encode(10, &mut (&mut patch1, alloc))
             .expect("enc patch1");
         write_all_fd(parent_raw, patch1.as_slice());
 
@@ -338,10 +338,10 @@ fn live_same_pid_hot_patch_swaps_v1_to_v2_refuses_sig_mismatch_and_updates_blob(
         }
 
         // Now send `Down::PatchSlot` with MISMATCHED FnSigHash (`v3 = 99`) -> must REFUSE loudly!
-        let mut patch_bad = guard(cap::Vec::new(), alloc);
+        let mut patch_bad = cap::Vec::new();
         let binds_bad = [PatchBind { slot: Slot(1), record: v3_id, sig_hash: sig_bad }];
         Down::PatchSlot { txn: Txn(2), binds: List::of(&binds_bad), together: false }
-            .encode(11, &mut (&mut patch_bad.get_mut().0, alloc))
+            .encode(11, &mut (&mut patch_bad, alloc))
             .expect("enc bad patch");
         write_all_fd(parent_raw, patch_bad.as_slice());
 
@@ -361,9 +361,9 @@ fn live_same_pid_hot_patch_swaps_v1_to_v2_refuses_sig_mismatch_and_updates_blob(
         );
 
         // Also send `Down::UpdateBlob` to live-swap a GPU shader/comptime blob!
-        let mut blob_msg = guard(cap::Vec::new(), alloc);
+        let mut blob_msg = cap::Vec::new();
         Down::UpdateBlob { asset_id: 9001, bytes: b"live_shader_v2" }
-            .encode(12, &mut (&mut blob_msg.get_mut().0, alloc))
+            .encode(12, &mut (&mut blob_msg, alloc))
             .expect("enc blob");
         write_all_fd(parent_raw, blob_msg.as_slice());
         let blob_item = recv_one_frame(parent_raw, &mut inbox);
@@ -444,15 +444,15 @@ fn transactional_together_gate_retreats_opt_inliner_and_pins_retired_pages() {
     let body = mem.reserve(8, usize::try_from(crate::arch::GATE_ALIGN).expect("gate alignment")).expect("aligned body");
     assert!(matches!(mem.commit_gate(body), Err(RunModeError::DataPast { at, len: 8 }) if at == body));
     assert!(matches!(mem.write(body, &[1; 8]), Err(RunModeError::DataPast { at, len: 8 }) if at == body));
-    let mut entries = guard(cap::Vec::new(), alloc);
-    let gate = { mem.install_gate(&[(body, body)], &mut entries.get_mut().0, alloc) };
+    let mut entries = cap::Vec::new();
+    let gate = { mem.install_gate(&[(body, body)], &mut entries, alloc) };
     let gate = gate.expect("gate");
     assert!(mem.commit_gate(entries.as_slice()[0]).is_err());
     assert!(mem.write(gate, &[1; 8]).is_err());
     mem.commit_gate(gate).expect("first commit");
     assert!(mem.commit_gate(gate).is_err());
     let mut mode = RunMode::new(alloc);
-    let mut acts = guard(cap::Vec::new(), alloc);
+    let mut acts = cap::Vec::new();
 
     let _entry = mode.start(ENTRY_SYM, &mut acts).expect("start");
     for act in acts.as_slice().iter() {
@@ -460,29 +460,29 @@ fn transactional_together_gate_retreats_opt_inliner_and_pins_retired_pages() {
             mem.stub(slot).expect("stub");
         }
     }
-    acts.get_mut().0.clear();
+    acts.clear();
 
     let sig_a = FnSigHash([0x11; 32]);
     let sig_b = FnSigHash([0x22; 32]);
-    let mut wire = guard(cap::Vec::new(), alloc);
+    let mut wire = cap::Vec::new();
     let decls = [
         Declared { symbol: WireSymbol(ENTRY_SYM.0), slot: Slot(0) },
         Declared { symbol: WireSymbol(CALLEE_SYM.0), slot: Slot(1) },
         Declared { symbol: WireSymbol(CALLEE2_SYM.0), slot: Slot(2) },
     ];
-    Down::Declare { pairs: List::of(&decls) }.encode(1, &mut (&mut wire.get_mut().0, alloc)).unwrap();
+    Down::Declare { pairs: List::of(&decls) }.encode(1, &mut (&mut wire, alloc)).unwrap();
     let sigs = [
         SlotSig { slot: Slot(1), sig_hash: sig_a },
         SlotSig { slot: Slot(2), sig_hash: sig_b },
     ];
-    Down::SlotSig { pairs: List::of(&sigs) }.encode(2, &mut (&mut wire.get_mut().0, alloc)).unwrap();
-    Down::Publish { slot: Slot(0), tier: Tier::Zero, record: caller_fast }.encode(3, &mut (&mut wire.get_mut().0, alloc)).unwrap();
-    Down::Publish { slot: Slot(1), tier: Tier::Zero, record: a_v1 }.encode(4, &mut (&mut wire.get_mut().0, alloc)).unwrap();
-    Down::Publish { slot: Slot(2), tier: Tier::Zero, record: b_v1 }.encode(5, &mut (&mut wire.get_mut().0, alloc)).unwrap();
+    Down::SlotSig { pairs: List::of(&sigs) }.encode(2, &mut (&mut wire, alloc)).unwrap();
+    Down::Publish { slot: Slot(0), tier: Tier::Zero, record: caller_fast }.encode(3, &mut (&mut wire, alloc)).unwrap();
+    Down::Publish { slot: Slot(1), tier: Tier::Zero, record: a_v1 }.encode(4, &mut (&mut wire, alloc)).unwrap();
+    Down::Publish { slot: Slot(2), tier: Tier::Zero, record: b_v1 }.encode(5, &mut (&mut wire, alloc)).unwrap();
     // Promote caller (slot 0) to opt having inlined callee A (slot 1)!
     let inlined = [Slot(1)];
     Down::Promote { slot: Slot(0), record: caller_opt, inlined: List::of(&inlined), values: &[] }
-        .encode(6, &mut (&mut wire.get_mut().0, alloc))
+        .encode(6, &mut (&mut wire, alloc))
         .unwrap();
 
     mode.on(Event::Frame(wire.as_slice()), &mut acts).expect("init frame");
@@ -496,7 +496,7 @@ fn transactional_together_gate_retreats_opt_inliner_and_pins_retired_pages() {
         }
         next += 1;
     }
-    acts.get_mut().0.clear();
+    acts.clear();
     mode.sent();
 
     let call_thunk = |memory: &NativeMemory<'_, TestBind>, slot: SlotId| -> i32 {
@@ -515,13 +515,13 @@ fn transactional_together_gate_retreats_opt_inliner_and_pins_retired_pages() {
     assert_eq!(call_thunk(&mem, SlotId(2)), 20, "callee B is v1 (20)");
 
     // Transactional multi-function hot-patch (`together: true`) swapping A -> 100 and B -> 200!
-    wire.get_mut().0.clear();
+    wire.clear();
     let binds = [
         PatchBind { slot: Slot(1), record: a_v2, sig_hash: sig_a },
         PatchBind { slot: Slot(2), record: b_v2, sig_hash: sig_b },
     ];
     Down::PatchSlot { txn: Txn(9), binds: List::of(&binds), together: true }
-        .encode(7, &mut (&mut wire.get_mut().0, alloc))
+        .encode(7, &mut (&mut wire, alloc))
         .unwrap();
     mode.on(Event::Frame(wire.as_slice()), &mut acts).expect("patch frame");
     assert_eq!(acts.as_slice(), &[Act::HotPatch]);

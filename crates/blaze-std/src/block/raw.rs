@@ -122,7 +122,6 @@ impl RawFacts {
 }
 
 /// A raw block device. Linear, as its file is.
-#[blaze::linear]
 #[must_use = "a raw block device is finished with close(cx) or close_unsynced()"]
 pub struct RawDevice {
     file: File<ReadWrite>,
@@ -151,14 +150,14 @@ impl RawDevice {
     }
 
     /// The device finished, every write flushed.
-    #[blaze::consumes]
+    
     pub fn close(self, cx: &Cx) -> Result<(), BlockKind> {
         let RawDevice { file, facts: _ } = self;
         file.close_synced(cx).map(|_| ()).map_err(BlockKind::Fs)
     }
 
     /// The device finished with nothing flushed.
-    #[blaze::consumes]
+    
     pub fn close_unsynced(self) {
         let RawDevice { file, facts: _ } = self;
         let _written = file.close_unsynced(Unsynced::No);

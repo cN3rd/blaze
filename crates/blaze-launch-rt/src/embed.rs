@@ -107,7 +107,7 @@ impl<'a> BootImage<'a> {
         code: &mut sys::Code,
         data: usize,
         alloc: blaze_own::Alloc<'s>,
-    ) -> Result<Guarded<'s, cap::Vec<core::ops::Range<usize>>>, SysError> {
+    ) -> Result<cap::Vec<core::ops::Range<usize>>, SysError> {
         let view = self.view();
         let start = idx(view.header.geometry.area_start);
         let invalid = |at, len| SysError {
@@ -116,7 +116,7 @@ impl<'a> BootImage<'a> {
         let exec_len = idx(view.header.code_exec_len);
         let exec_end = start.checked_add(exec_len).ok_or_else(|| invalid(start, exec_len))?;
         let area = view.area_bytes();
-        let mut dirty = guard(cap::Vec::new(), alloc);
+        let mut dirty = cap::Vec::new();
         let mut copy = |code: &mut sys::Code, lo: usize, hi: usize| -> Result<(), SysError> {
             if lo < hi {
                 let len = hi - lo;
@@ -126,7 +126,7 @@ impl<'a> BootImage<'a> {
                     .ok_or_else(|| invalid(lo, len))?;
                 code.copy_raw(lo, bytes)?;
                 if lo < exec_end {
-                    dirty.get_mut().0.push(lo..hi.min(exec_end));
+                    dirty.push(lo..hi.min(exec_end));
                 }
             }
             Ok(())
@@ -988,7 +988,7 @@ impl EmbeddedRuntime {
 
         // 2. Resolve deduplicated external symbols explicitly via `resolver`.
         let outside_count = view.outside_count();
-        let mut outside_addrs = guard({ cap::Vec::with_capacity(outside_count) }, alloc);
+        let mut outside_addrs = { cap::Vec::with_capacity(outside_count) };
         for i in 0..outside_count {
             let entry = view.outside_entry(i).map_err(EmbedError::Bzex)?;
             let name = view
@@ -1003,7 +1003,7 @@ impl EmbeddedRuntime {
                 .map_err(|_| EmbedError::Bzex(BzexError::Overflow { what: "outside index" }))?;
             let word_off = usize::from_ne_bytes(geom.outside_word_off(index).to_ne_bytes());
             driver.code_mut().store(word_off, addr).map_err(EmbedError::Sys)?;
-            outside_addrs.get_mut().0.push(addr);
+            outside_addrs.push(addr);
         }
 
         image.rebase(driver.code_mut(), data_base, outside_addrs.as_slice(), |off, delta| {
@@ -1088,8 +1088,8 @@ impl EmbeddedRuntime {
         mut opts: EmbedOpts,
     ) -> Result<Self, EmbedError> {
         let alloc = opts.alloc.local();
-        let mut storage = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        let bytes = &mut storage.get_mut().0;
+        let mut storage = blaze_own::cap::Vec::new();
+        let bytes = &mut storage;
         let found = { store.read_record(root_id, bytes) }.map_err(EmbedError::Store)?;
         if !found {
             return Err(EmbedError::RecordNotFound { id: root_id });
@@ -1413,7 +1413,7 @@ impl EmbeddedRuntime {
             tier: Tier,
         }
         let alloc = self.placed_slots.alloc();
-        let mut prepared = guard({ cap::Vec::with_capacity(items.len()) }, alloc);
+        let mut prepared = { cap::Vec::with_capacity(items.len()) };
         for item in items {
             let row = match item.payload {
                 ReloadPayload::RawCode { id, code, align } => {
@@ -1474,7 +1474,7 @@ impl EmbeddedRuntime {
                     }
                 }
             };
-            prepared.get_mut().0.push(row);
+            prepared.push(row);
         }
 
         // Assign one slot per symbol before declaring any. A failed edit leaves
@@ -1486,7 +1486,7 @@ impl EmbeddedRuntime {
         };
         let mut next = driver.declared_slots() - self.spare_slots;
         let prepared = prepared.as_slice();
-        let mut target_slots = guard({ cap::Vec::with_capacity(prepared.len()) }, alloc);
+        let mut target_slots = { cap::Vec::with_capacity(prepared.len()) };
         let mut newly_declared = BTreeMap::new();
         for p in prepared {
             let slot = if let Some(&existing) = self.by_symbol.get(&p.symbol) {
@@ -1501,7 +1501,7 @@ impl EmbeddedRuntime {
                 })?;
                 slot
             };
-            target_slots.get_mut().0.push(slot);
+            target_slots.push(slot);
         }
         let declared = driver.declared_slots();
         if next > declared {
@@ -1535,7 +1535,7 @@ impl EmbeddedRuntime {
 
         // Preparation and slot assignment each preserve input order.
         let target_slots = target_slots.as_slice();
-        let mut binds = guard({ cap::Vec::with_capacity(prepared.len()) }, alloc);
+        let mut binds = { cap::Vec::with_capacity(prepared.len()) };
         for ((p, &slot), item) in prepared.iter().zip(target_slots).zip(items) {
             let refs = match item.payload {
                 ReloadPayload::RawCode { .. } => List::of(&[]),
@@ -1550,7 +1550,7 @@ impl EmbeddedRuntime {
                 align: p.align,
                 refs,
             };
-            binds.get_mut().0.push(bind);
+            binds.push(bind);
         }
 
         let txn = Txn(self.next_txn);
@@ -1734,7 +1734,7 @@ mod tests {
 
     /// Builds a valid, BLAKE3-verified `BZEX01` image containing multiple exported functions and
     /// one external symbol (`host_bias`) rebased into `relro`.
-    fn build_test_bzex(funcs: &[(&str, &[u8])], outside_name: &str) -> GuardedVec<'static, u8> {
+    fn build_test_bzex(funcs: &[(&str, &[u8])], outside_name: &str) -> GuardedVec<u8> {
         let alloc = blaze_own::testing::heap().alloc();
         let page = crate::sys::page().expect("host page size");
         let geom = Geometry::for_page_size(page).expect("host geometry");
@@ -1793,7 +1793,7 @@ mod tests {
         assert_eq!(buf.as_slice().len(), crate::bzex::TABLE_START);
         buf.resize(crate::bzex::HEADER_LEN, 0);
 
-        let pad8 = |out: &mut GuardedVec<'_, u8>| {
+        let pad8 = |out: &mut GuardedVec<u8>| {
             let padded = out.as_slice().len().next_multiple_of(8);
             out.resize(padded, 0);
         };
@@ -2013,8 +2013,8 @@ mod tests {
                 fixups: List::of(&[]),
                 unwind: None,
             };
-            let mut bytes = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-            record.encode(&mut (&mut bytes.get_mut().0, alloc));
+            let mut bytes = blaze_own::cap::Vec::new();
+            record.encode(&mut (&mut bytes, alloc));
             let id = RecordId(blaze_blake3::hash(bytes.as_slice()));
             let caller = ReloadItem::launch_record("caller", id, bytes.as_slice(), &[1], Tier::Zero);
             rt.records_mut().data_bytes = usize::MAX;
@@ -2154,8 +2154,8 @@ mod tests {
             fixups: List::of(&[]),
             unwind: None,
         };
-        let mut encoded_rec = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        rec.encode(&mut (&mut encoded_rec.get_mut().0, alloc));
+        let mut encoded_rec = blaze_own::cap::Vec::new();
+        rec.encode(&mut (&mut encoded_rec, alloc));
         let rec_id = RecordId(blaze_blake3::hash(encoded_rec.as_slice()));
 
         // Tampered BZEX01 stored under the untampered digest.

@@ -57,7 +57,7 @@ pub fn plan_pgo_warmup<'a>(
     already_placed: &dyn Fn(&[u8; 32]) -> bool,
     budget: WarmupBudget,
     alloc: Alloc<'a>,
-) -> GuardedVec<'a, WarmupCandidate> {
+) -> GuardedVec<WarmupCandidate> {
     {
         #[cfg(test)]
         let planned = plan_pgo_warmup_impl(weights, already_placed, budget, WarmupPlant::None, alloc);
@@ -74,7 +74,7 @@ pub fn plan_pgo_warmup_planted<'a>(
     budget: WarmupBudget,
     alloc: Alloc<'a>,
     plant: WarmupPlant,
-) -> GuardedVec<'a, WarmupCandidate> {
+) -> GuardedVec<WarmupCandidate> {
     plan_pgo_warmup_impl(weights, already_placed, budget, plant, alloc)
 }
 
@@ -84,7 +84,7 @@ fn plan_pgo_warmup_impl<'a>(
     budget: WarmupBudget,
     #[cfg(test)] plant: WarmupPlant,
     alloc: Alloc<'a>,
-) -> GuardedVec<'a, WarmupCandidate> {
+) -> GuardedVec<WarmupCandidate> {
     #[cfg(test)]
     let ignore_cap = plant == WarmupPlant::IgnoreCap;
     #[cfg(not(test))]
@@ -196,8 +196,8 @@ mod tests {
         weights: &[([u8; 32], u64)],
         placed: &BTreeSet<[u8; 32]>,
         budget: WarmupBudget,
-    ) -> GuardedVec<'static, WarmupCandidate> {
-        let mut expected: GuardedVec<'static, WarmupCandidate> = weights
+    ) -> GuardedVec<WarmupCandidate> {
+        let mut expected: GuardedVec<WarmupCandidate> = weights
             .iter()
             .copied()
             .filter(|&(symbol, weight)| weight >= budget.min_weight && !placed.contains(&symbol))
@@ -220,7 +220,7 @@ mod tests {
         let max_frontier_steps = must_ok(usize::try_from(tape.range(1..64, "max_frontier_steps")), "small");
         let budget = WarmupBudget { max_jobs, max_frontier_steps, min_weight, opt_threshold };
 
-        let mut weights: GuardedVec<'static, ([u8; 32], u64)> = GuardedVec::with_capacity_in(count, blaze_own::testing::heap().alloc());
+        let mut weights: GuardedVec<([u8; 32], u64)> = GuardedVec::with_capacity_in(count, blaze_own::testing::heap().alloc());
         let mut placed: BTreeSet<[u8; 32]> = BTreeSet::new();
         for _ in 0..count {
             let b0 = must_ok(u8::try_from(tape.below(24, "sym_b0")), "small");
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn warmup_retains_only_two_batches_even_when_the_hottest_arrive_last() {
-        let weights: GuardedVec<'static, _> = (0..4096u64).map(|weight| (sym(0), weight)).collect();
+        let weights: GuardedVec<_> = (0..4096u64).map(|weight| (sym(0), weight)).collect();
         let budget = WarmupBudget { max_jobs: 8, max_frontier_steps: 8, min_weight: 0, opt_threshold: 4092 };
         let counting = blaze_own::testing::Counting::new(blaze_own::testing::heap().alloc());
         let erased = blaze_own::Erased::new(&counting);

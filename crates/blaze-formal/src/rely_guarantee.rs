@@ -182,19 +182,13 @@ pub fn verify_rely_guarantee_planted<'id, A: Allocator>(
     if thread_count == 0 {
         return Err(RgError::Domain(FormalError::DimensionMismatch { lhs: 0, rhs: 1 }));
     }
-    let init_oct = LinearGuard::new(
-        build_state_oct(n, program.init, alloc).map_err(RgError::Domain)?,
-        move |o: Octagon<'id>| o.drop_with(alloc),
-    );
+    let init_oct = build_state_oct(n, program.init, alloc).map_err(RgError::Domain)?;
 
     // 1. Check mutual compatibility: forall i != j: guarantee_i <= rely_j.
     // Only test builds can mint a deliberately invalid negative control.
     if !cfg!(test) || !plant.has(FormalPlant::SkipRelyGuaranteeInclusion) {
         for (i, ti) in program.threads.iter().enumerate() {
-            let gi = LinearGuard::new(
-                build_relation_oct(n, two_n, ti.guarantee, alloc).map_err(RgError::Domain)?,
-                move |o: Octagon<'id>| o.drop_with(alloc),
-            );
+            let gi = build_relation_oct(n, two_n, ti.guarantee, alloc).map_err(RgError::Domain)?;
             // A closed guarantee entails a conjunction exactly when it entails
             // every conjunct. Avoid re-closing each rely for every other thread.
             for (j, tj) in program.threads.iter().enumerate() {
@@ -224,22 +218,10 @@ pub fn verify_rely_guarantee_planted<'id, A: Allocator>(
     for (t_idx, thread) in program.threads.iter().enumerate() {
         let tid = diagnostic_id(t_idx)?;
 
-        let pre_oct = LinearGuard::new(
-            build_state_oct(n, thread.pre, alloc).map_err(RgError::Domain)?,
-            move |o: Octagon<'id>| o.drop_with(alloc),
-        );
-        let post_oct = LinearGuard::new(
-            build_state_oct(n, thread.post, alloc).map_err(RgError::Domain)?,
-            move |o: Octagon<'id>| o.drop_with(alloc),
-        );
-        let rely_oct = LinearGuard::new(
-            build_relation_oct(n, two_n, thread.rely, alloc).map_err(RgError::Domain)?,
-            move |o: Octagon<'id>| o.drop_with(alloc),
-        );
-        let guar_oct = LinearGuard::new(
-            build_relation_oct(n, two_n, thread.guarantee, alloc).map_err(RgError::Domain)?,
-            move |o: Octagon<'id>| o.drop_with(alloc),
-        );
+        let pre_oct = build_state_oct(n, thread.pre, alloc).map_err(RgError::Domain)?;
+        let post_oct = build_state_oct(n, thread.post, alloc).map_err(RgError::Domain)?;
+        let rely_oct = build_relation_oct(n, two_n, thread.rely, alloc).map_err(RgError::Domain)?;
+        let guar_oct = build_relation_oct(n, two_n, thread.guarantee, alloc).map_err(RgError::Domain)?;
 
         // 2a. Global init entails P_i.
         if init_oct.is_bottom() || !init_oct.leq_integer(&pre_oct).map_err(RgError::Domain)? {
@@ -255,16 +237,10 @@ pub fn verify_rely_guarantee_planted<'id, A: Allocator>(
         }
 
         // 2c. Symbolic execution of each atomic step, proving guarantee + stabilizing under rely.
-        let mut cur = LinearGuard::new(
-            pre_oct.clone_in(alloc).map_err(RgError::Domain)?,
-            move |o: Octagon<'id>| o.drop_with(alloc),
-        );
+        let mut cur = pre_oct.clone_in(alloc).map_err(RgError::Domain)?;
         for (s_idx, step) in thread.steps.iter().enumerate() {
             let step_id = diagnostic_id(s_idx)?;
-            let step_rel = LinearGuard::new(
-                build_step_relation(&cur, step, n, two_n, alloc).map_err(RgError::Domain)?,
-                move |o: Octagon<'id>| o.drop_with(alloc),
-            );
+            let step_rel = build_step_relation(&cur, step, n, two_n, alloc).map_err(RgError::Domain)?;
 
             // A disabled step cannot witness a guarantee or count as verified.
             if step_rel.is_bottom() || !step_rel.leq_integer(&guar_oct).map_err(RgError::Domain)? {
@@ -274,8 +250,8 @@ pub fn verify_rely_guarantee_planted<'id, A: Allocator>(
             let raw_next = project_post(&step_rel, n, alloc).map_err(RgError::Domain)?;
             let stable_next =
                 stabilize_under_rely(raw_next, &rely_oct, n, alloc).map_err(RgError::Domain)?;
-            let old = blaze_own::replace_linear(&mut *cur, stable_next);
-            old.drop_with(alloc);
+            let old = core::mem::replace(&mut cur, stable_next);
+            drop(old);
 
             total_steps = total_steps.checked_add(1).ok_or(RgError::Domain(FormalError::SizeOverflow))?;
         }
@@ -302,7 +278,7 @@ fn build_state_oct<'id, A: Allocator>(
     let mut oct = Octagon::top(n, alloc)?;
     for &c in constraints {
         if let Err(error) = oct.add_constraint(c) {
-            oct.drop_with(alloc);
+            drop(oct);
             return Err(error);
         }
     }
@@ -365,7 +341,7 @@ fn build_relation_oct<'id, A: Allocator>(
             RelationAtom::Difference { lhs, rhs, bound } => oct.add_diff(lhs, rhs, bound),
         });
         if let Err(error) = added {
-            oct.drop_with(alloc);
+            drop(oct);
             return Err(error);
         }
     }
@@ -452,7 +428,7 @@ fn project_post<'id, A: Allocator>(
 ) -> Result<Octagon<'id>, FormalError> {
     let mut out = Octagon::top(n, alloc)?;
     if let Err(error) = out.intersect_block(0, rel, n, n) {
-        out.drop_with(alloc);
+        drop(out);
         return Err(error);
     }
     out.close();
@@ -466,9 +442,7 @@ fn interference_post<'id, A: Allocator>(
     n: u16,
     alloc: &BrandedAlloc<'id, A>,
 ) -> Result<Octagon<'id>, FormalError> {
-    let mut rel = LinearGuard::new(rely.clone_in(alloc)?, move |o: Octagon<'id>| {
-        o.drop_with(alloc);
-    });
+    let mut rel = rely.clone_in(alloc)?;
     rel.intersect_block(0, state, 0, n)?;
     rel.close();
     project_post(&rel, n, alloc)
@@ -483,7 +457,7 @@ fn is_stable<'id, A: Allocator>(
 ) -> Result<bool, FormalError> {
     let post = interference_post(assertion, rely, n, alloc)?;
     let stable = post.leq_integer(assertion);
-    post.drop_with(alloc);
+    drop(post);
     stable
 }
 
@@ -495,9 +469,7 @@ fn build_step_relation<'id, A: Allocator>(
     two_n: u16,
     alloc: &BrandedAlloc<'id, A>,
 ) -> Result<Octagon<'id>, FormalError> {
-    let mut rel = LinearGuard::new(Octagon::top(two_n, alloc)?, move |o: Octagon<'id>| {
-        o.drop_with(alloc);
-    });
+    let mut rel = Octagon::top(two_n, alloc)?;
     rel.intersect_block(0, cur, 0, n)?;
     for &g in step.guard {
         check_constraint_range(g, n)?;
@@ -518,7 +490,7 @@ fn build_step_relation<'id, A: Allocator>(
         rel.assign(shift_assign(upd, n)?)?;
     }
     rel.close();
-    Ok(LinearGuard::dismiss(rel))
+    Ok(rel)
 }
 
 /// Computes a stable over-approximation of `state` under `rely` using widening so
@@ -529,18 +501,13 @@ fn stabilize_under_rely<'id, A: Allocator>(
     n: u16,
     alloc: &BrandedAlloc<'id, A>,
 ) -> Result<Octagon<'id>, FormalError> {
-    let mut cur = LinearGuard::new(state, move |o: Octagon<'id>| {
-        o.drop_with(alloc);
-    });
+    let mut cur = state;
     let mut iter = 0u32;
     while iter < MAX_STABILIZE_ITERS {
-        let post = LinearGuard::new(
-            interference_post(&cur, rely, n, alloc)?,
-            move |o: Octagon<'id>| o.drop_with(alloc),
-        );
+        let post = interference_post(&cur, rely, n, alloc)?;
         if post.leq_integer(&cur)? {
             cur.close();
-            return Ok(LinearGuard::dismiss(cur));
+            return Ok(cur);
         }
         // Widening already contains both arguments. Keep its left operand
         // raw so closure cannot restore a previously discarded bound.
@@ -549,8 +516,8 @@ fn stabilize_under_rely<'id, A: Allocator>(
         } else {
             cur.join(&post, alloc)?
         };
-        let old = blaze_own::replace_linear(&mut *cur, next);
-        old.drop_with(alloc);
+        let old = core::mem::replace(&mut cur, next);
+        drop(old);
         iter += 1;
     }
     Err(FormalError::LimitExceeded { limit: MAX_STABILIZE_ITERS })

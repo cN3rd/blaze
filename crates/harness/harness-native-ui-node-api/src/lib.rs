@@ -214,7 +214,7 @@ hyperion_api_layouts::api_layouts! {
 /// order (entity id), which is the order a script declares them in.
 #[must_use]
 pub fn children_in<'a>(e: EntityView<'a>) -> CapVec<EntityView<'a>> using alloc: Alloc<'_> {
-    let mut kids = LinearGuard::new(CapVec::new(), |v: CapVec<EntityView<'a>>| v.drop_with(alloc));
+    let mut kids = CapVec::new();
     e.each_child(|c| {
         if c.has(Node::id()) {
             with alloc = alloc { kids.push(c); }
@@ -224,7 +224,7 @@ pub fn children_in<'a>(e: EntityView<'a>) -> CapVec<EntityView<'a>> using alloc:
         // Entity ids are unique, so the unstable sort gives the stable one's order.
         kids.sort_unstable_by_key(|c| c.id().0);
     }
-    LinearGuard::dismiss(kids)
+    kids
 }
 
 /// [`children_in`] into Rust's `Vec`, kept until its callers (harness-native-ui-draw, harness-native-ui-view) hand an

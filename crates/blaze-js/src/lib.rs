@@ -39,17 +39,16 @@ use blaze_text::{Put, Show, Writes};
 use parser::SyntaxKind;
 
 /// Keep scratch buffers and partial results alive until the pass exits, including on error.
-fn scoped<'a, T: DropWith<Alloc<'a>>>(
-    #[blaze::consumes] value: T,
-    alloc: Alloc<'a>,
-) -> LinearGuard<T, impl FnOnce(T)> {
-    LinearGuard::new(value, move |value| value.drop_with(alloc))
+fn scoped<T>(
+     value: T,
+    _alloc: Alloc<'_>,
+) -> T {
+    value
 }
 
-/// A refused insertion returns ownership of the nested buffers to the caller.
-fn push_owned<'a, T: DropWith<Alloc<'a>>>(
+fn push_owned<'a, T>(
     dst: &mut Vec<T>,
-    #[blaze::consumes] value: T
+     value: T
 ) -> Result<(), JsEmitError> {
     dst.push(value);
     Ok(())
@@ -122,22 +121,11 @@ pub enum EdgeBindingKind {
 
 /// One Cloudflare Worker `Env` capability binding lowered from a `using (...)` clause.
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub struct EnvBinding {
     pub name: String,
     pub rust_type: String,
     pub ts_type: String,
     pub kind: EdgeBindingKind,
-}
-
-impl<'a> DropWith<Alloc<'a>> for EnvBinding {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { name, rust_type, ts_type, .. } = self;
-        name.drop_with(alloc);
-        rust_type.drop_with(alloc);
-        ts_type.drop_with(alloc);
-    }
 }
 
 /// Resource bounds enforced on every compilation pass (Rule 18: bounded-progress).
@@ -189,23 +177,12 @@ impl JsCompileOpts {
 }
 
 /// Deterministic output of compiling Blaze Rust source into ES2024 JS + TypeScript `.d.ts`.
-#[blaze::linear]
 pub struct JsEmitOutput {
     pub js: String,
     pub dts: String,
     pub exported_env_bindings: Vec<EnvBinding>,
     pub is_async_worker: bool,
     pub digest: JsDigest,
-}
-
-impl<'a> DropWith<Alloc<'a>> for JsEmitOutput {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { js, dts, exported_env_bindings, .. } = self;
-        js.drop_with(alloc);
-        dts.drop_with(alloc);
-        exported_env_bindings.drop_with_alloc_elems(alloc);
-    }
 }
 
 /// Fail-closed typed error returned by [`compile_source_to_js`] (Rule 3, Rule 19).
@@ -316,7 +293,7 @@ impl Show for JsEmitError {
 
 /// Compiles Blaze Rust source code into clean, deterministic ES2024 JavaScript + TypeScript
 /// `.d.ts` declarations using Blaze's own parser. Consume the returned output with
-/// `output.drop_with(alloc)` using the same allocator that compiled it.
+/// `drop(output)` using the same allocator that compiled it.
 pub fn compile_source_to_js(
     source: &str,
     opts: JsCompileOpts,
@@ -329,16 +306,16 @@ pub fn compile_source_to_js(
     let safe = safety::verify_safe_for_js(&cst)?;
     let mut module = scoped(analysis::ModuleInfo::analyze(&safe, limits, alloc)?, alloc);
 
-    let js = scoped(emit_js::emit_js(&cst, &module, limits, alloc)?, alloc);
-    let dts = scoped(emit_dts::emit_dts(&cst, &module, limits, alloc)?, alloc);
+    let js = emit_js::emit_js(&cst, &module, limits, alloc)?;
+    let dts = emit_dts::emit_dts(&cst, &module, limits, alloc)?;
     cst.check_reads()?;
 
     let digest = compute_output_digest(js.as_str(), dts.as_str());
 
     Ok(JsEmitOutput {
-        js: LinearGuard::dismiss(js),
-        dts: LinearGuard::dismiss(dts),
-        exported_env_bindings: replace_linear(&mut module.env_bindings, Vec::new()),
+        js: js,
+        dts: dts,
+        exported_env_bindings: core::mem::replace(&mut module.env_bindings, Vec::new()),
         is_async_worker: module.is_async_worker,
         digest,
     })

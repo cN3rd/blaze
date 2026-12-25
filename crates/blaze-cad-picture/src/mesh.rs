@@ -730,7 +730,7 @@ pub fn finish_pbr_frame<'a>(
 fn finish_frame<'a>(
     hdr: &mut [[f64; 3]],
     gbuf: &[GBufferPixel],
-    depth: LinearGuard<cap::Vec<f64>, impl FnOnce(cap::Vec<f64>)>,
+    depth: cap::Vec<f64>,
     width: u32,
     height: u32,
     pbr: &PbrOpts,
@@ -766,7 +766,7 @@ fn finish_frame<'a>(
         alloc,
         scratch,
     )?;
-    Ok(Picture::from_planes(width, height, pixels, LinearGuard::dismiss(depth), stats, alloc))
+    Ok(Picture::from_planes(width, height, pixels, depth, stats, alloc))
 }
 
 /// [`render_mesh_scene`] with a planted bug, for the test controls.
@@ -1027,16 +1027,6 @@ struct SceneBuffers {
     pixels: cap::Vec<u8>,
 }
 
-impl DropWith<Alloc<'_>> for SceneBuffers {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.nodes.drop_with(alloc);
-        self.tris.drop_with(alloc);
-        self.inv_xforms.drop_with(alloc);
-        self.maps.drop_with(alloc);
-        self.pixels.drop_with(alloc);
-    }
-}
-
 struct MeshBvh<'s> {
     buffers: crate::Storage<'s, SceneBuffers>,
     scene_bounds: Aabb3,
@@ -1106,7 +1096,7 @@ fn build_bvh<'s>(
         maps: cap::Vec::new(),
         pixels: cap::Vec::new(),
     };
-    let mut buffers: crate::Storage<'s, SceneBuffers> = LinearGuard::new((scene, scratch), crate::release);
+    let mut buffers: crate::Storage<'s, SceneBuffers> = scene;
     let SceneBuffers { nodes, tris, inv_xforms, .. } = &mut buffers.0;
     with alloc = scratch { inv_xforms.try_reserve_exact(parts.len()) }?;
     for part in parts {

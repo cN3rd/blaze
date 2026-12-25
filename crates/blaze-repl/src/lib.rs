@@ -25,7 +25,6 @@
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
 use core::alloc::Allocator;
@@ -135,7 +134,6 @@ impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for ReplEdit
 }
 
 /// Typed staging error returned by [`ReplSession::stage`] (zero stored allocator).
-#[blaze::linear]
 pub enum ReplError {
     /// A multi-line cell still needs input before it can be staged.
     Incomplete,
@@ -146,20 +144,12 @@ pub enum ReplError {
 }
 
 impl ReplError {
-    #[blaze::consumes]
+    
     pub fn free(self) {
         match self {
             Self::Incomplete | Self::SessionLimit => {}
             Self::UnknownMetaCommand(cmd) => drop(cmd),
         }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for ReplError {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        {  self.free() }
     }
 }
 
@@ -191,7 +181,6 @@ impl fmt::Debug for ReplError {
 
 /// Zero-stored-allocator diagnostic record matching [`blaze_api::Diagnostic`] wire schema byte-for-byte.
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub struct EvalDiagnostic {
     pub severity: DiagnosticSeverity,
     pub code: Option<CompactString>,
@@ -214,19 +203,11 @@ impl EvalDiagnostic {
         }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.code.drop_with(alloc);
+        drop(self.code);
         drop(self.message);
-        self.file.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for EvalDiagnostic {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        drop(self.file);
     }
 }
 
@@ -268,7 +249,6 @@ impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for EvalDiag
 ///
 /// Stores **zero allocators** (`CompactString` + `CompactVec<EvalDiagnostic>`).
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub struct EvalResponse {
     pub ok: bool,
     pub turn: u64,
@@ -292,20 +272,9 @@ impl EvalResponse {
     }
 
     /// The MCP tool still supplies a branded allocator at this boundary.
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'_, A>) {
-        self.drop_with(Erased::new(alloc.alloc()).handle());
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for EvalResponse {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.value.drop_with(alloc);
-        self.stdout.drop_with(alloc);
-        self.stderr.drop_with(alloc);
-        self.diagnostics.drop_with_alloc_elems(alloc);
+        drop(self);
     }
 }
 
@@ -361,9 +330,7 @@ fn decode_eval_response<'a>(
     alloc: Alloc<'a>,
 ) -> Result<EvalResponse, ShapeError<Alloc<'a>>> {
     // Unknown fields can still invalidate the response after the callback.
-    let mut diagnostics = LinearGuard::new(CompactVec::<EvalDiagnostic>::new(), |v| {
-        v.drop_with_alloc_elems(alloc)
-    });
+    let mut diagnostics = CompactVec::<EvalDiagnostic>::new();
     let (ok, turn, value, stdout, stderr, wall_ms) = cursor.fields(|f| {
         let ok: bool = f.take("ok")?;
         let turn: u64 = f.take("turn")?;
@@ -390,7 +357,7 @@ fn decode_eval_response<'a>(
         value: value.map(|s| CompactString::from(s)),
         stdout: CompactString::from(stdout),
         stderr: CompactString::from(stderr),
-        diagnostics: LinearGuard::dismiss(diagnostics),
+        diagnostics: diagnostics,
         wall_ms,
     })
 }

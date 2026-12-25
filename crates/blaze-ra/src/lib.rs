@@ -44,7 +44,7 @@ impl<'a, T> ScratchVecGuard<'a, T> {
     }
 
     pub fn into_vec(mut self) -> blaze_own::cap::Vec<T> {
-        blaze_own::replace_linear(&mut self.0, blaze_own::cap::Vec::new())
+        core::mem::replace(&mut self.0, blaze_own::cap::Vec::new())
     }
 }
 
@@ -55,7 +55,7 @@ impl<T> Drop for ScratchVecGuard<'_, T> {
 }
 
 pub fn guard_scratch<'a, T>(
-    #[blaze::consumes] vec: blaze_own::cap::Vec<T>,
+     vec: blaze_own::cap::Vec<T>,
     alloc: blaze_own::Alloc<'a>,
 ) -> ScratchVecGuard<'a, T> {
     ScratchVecGuard(vec, alloc)
@@ -63,7 +63,7 @@ pub fn guard_scratch<'a, T>(
 
 /// Keeps capability-owned scratch alive until its last use, including error paths.
 pub fn scratch_vec<'a, T>(
-    #[blaze::consumes] vec: blaze_own::cap::Vec<T>,
+     vec: blaze_own::cap::Vec<T>,
     alloc: blaze_own::Alloc<'a>,
 ) -> ScratchVecGuard<'a, T>
 {

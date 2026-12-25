@@ -2654,7 +2654,7 @@ fn eliminate_impl<A: Allocator + Copy>(
     let mut eliminated = 0u32;
 
     BrandedAlloc::scope(alloc, |balloc| -> Result<(), SimplifyError> {
-        let value_info = LinearGuard::new(ValueInfo::analyze(view, balloc), |v| v.free(balloc));
+        let value_info = ValueInfo::analyze(view, balloc);
         let mut scopes = FactScopes {
             active: ActiveFacts::new(len, alloc, wave_alloc),
             edge_intersect_fact,

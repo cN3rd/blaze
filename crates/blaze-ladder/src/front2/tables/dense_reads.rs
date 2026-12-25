@@ -17,15 +17,15 @@ const INLINE_WORDS: usize = 4;
 
 /// A stretch assigns these ordinals injectively to certified cells. Spill words
 /// enter the reset list on their first zero-to-nonzero transition only.
-pub(super) struct CoarseBitset<'a> {
+pub(super) struct CoarseBitset {
     inline: [u64; INLINE_WORDS],
-    spill: Covariant<'a, Vec<u64>>,
-    touched: Covariant<'a, Vec<u32>>,
+    spill: Vec<u64>,
+    touched: Vec<u32>,
 }
 
-impl<'a> CoarseBitset<'a> {
+impl<'a> CoarseBitset {
     fn new(alloc: Alloc<'a>) -> Self {
-        Self { inline: [0; INLINE_WORDS], spill: Covariant::new(Vec::new(), alloc), touched: Covariant::new(Vec::new(), alloc) }
+        Self { inline: [0; INLINE_WORDS], spill: Vec::new(), touched: Vec::new() }
     }
 
     /// Returns true for a repeat.
@@ -74,21 +74,21 @@ const GENERATION: u32 = 1 << 20;
 const _: () = assert!(MOST_READS == blaze_own::blaze_int::idx(GENERATION));
 const INDEX_MASK: u32 = GENERATION - 1;
 
-pub(super) struct DenseReadIndex<'a, K> {
+pub(super) struct DenseReadIndex<K> {
     inline: Option<[K; INLINE_KEYS]>,
     small: usize,
-    keys: Covariant<'a, Vec<K>>,
-    slots: Covariant<'a, Vec<u32>>,
+    keys: Vec<K>,
+    slots: Vec<u32>,
     epoch: u32,
 }
 
-impl<'a, K: Copy + Eq + Hash> DenseReadIndex<'a, K> {
+impl<'a, K: Copy + Eq + Hash> DenseReadIndex<K> {
     pub(super) fn new(alloc: Alloc<'a>) -> Self {
         Self {
             inline: None,
             small: 0,
-            keys: Covariant::new(Vec::new(), alloc),
-            slots: Covariant::new(Vec::new(), alloc),
+            keys: Vec::new(),
+            slots: Vec::new(),
             epoch: GENERATION,
         }
     }
@@ -211,13 +211,13 @@ const RETAIN_BYTES: u64 = 2 << 20;
 
 /// Construct with the worker heap when reusing across entries. The lifetime is
 /// solely that of the allocator. No entry, item, or stretch references are stored.
-pub struct BodyReadScratch<'a> {
-    pub(super) seen: DenseReadIndex<'a, ReadKey>,
-    pub(super) mapped: DenseReadIndex<'a, TableRead>,
-    pub(super) coarse: CoarseBitset<'a>,
+pub struct BodyReadScratch {
+    pub(super) seen: DenseReadIndex<ReadKey>,
+    pub(super) mapped: DenseReadIndex<TableRead>,
+    pub(super) coarse: CoarseBitset,
 }
 
-impl<'a> BodyReadScratch<'a> {
+impl<'a> BodyReadScratch {
     pub fn new(alloc: Alloc<'a>) -> Self {
         Self {
             seen: DenseReadIndex::new(alloc),
@@ -233,7 +233,7 @@ impl<'a> BodyReadScratch<'a> {
 
     pub fn reset(&mut self) {
         if self.bytes() > RETAIN_BYTES {
-            *self = Self::new(self.seen.keys.get().1);
+            *self = Self::new(Alloc::global());
             return;
         }
         self.seen.clear();

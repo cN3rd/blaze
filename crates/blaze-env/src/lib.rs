@@ -190,6 +190,6 @@ impl<T: Copy> Default for ArenaGuard<'_, T> {
 
 impl<T: Copy> Drop for ArenaGuard<'_, T> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.rows, CompactVec::new()));
+        drop(core::mem::replace(&mut self.rows, CompactVec::new()));
     }
 }

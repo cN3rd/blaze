@@ -1789,7 +1789,7 @@ pub extern "C" fn __rust_enable_lse() {}
         let mut store = blaze_ladder::code_records::MemoryStore::new_in(a);
         let mut maker = blaze_ladder::run::make_one::Maker::new(names_rec, Some(main_key), &builder, a);
         let mut walk = blaze_ladder::body_ids::Walk::new_in(a);
-        let mut main_name = blaze_ladder::body_ids::EntryBuffer::new(blaze_own::cap::Vec::new(), a);
+        let mut main_name = blaze_ladder::body_ids::EntryBuffer::new();
         { let alloc = a;
             blaze_ladder::symbols::encode_instance_into(main_key, List::EMPTY, ground.view(), &mut main_name, alloc).must("encode main");
         }
@@ -1801,8 +1801,8 @@ pub extern "C" fn __rust_enable_lse() {}
 
         let main_sym = walk.symbol(main_row);
         let init_sym = walk.symbol(init_row);
-        let mut exported_fns = Covariant::new(CapVec::<blaze_export::RecordFunction<'_>>::new(), a);
-        let mut exported_data = Covariant::new(CapVec::<blaze_export::Data<'_>>::new(), a);
+        let mut exported_fns = CapVec::<blaze_export::RecordFunction<'_>>::new();
+        let mut exported_data = CapVec::<blaze_export::Data<'_>>::new();
         for r in 0..walk.len() {
             let key = walk.key(r).unwrap_or_else(|| panic!("row {r} missing code key"));
             let entry_bytes = blaze_ladder::code_records::entry_of(&store, key).must("read store").must("entry bytes");
@@ -1817,7 +1817,7 @@ pub extern "C" fn __rust_enable_lse() {}
                 blaze_ladder::body_ids::RowKind::Static => {
                     let se = blaze_ladder::code_records::statics::StaticEntryView::read(entry_bytes).must("static entry");
                     let dv = se.datum;
-                    let mut words = Covariant::new(CapVec::<blaze_export::DataWord>::new(), a);
+                    let mut words = CapVec::<blaze_export::DataWord>::new();
                     for wi in 0..dv.words() {
                         let w = dv.word(wi);
                         let target = if w.target == u32::MAX {
@@ -1868,7 +1868,7 @@ pub extern "C" fn __rust_enable_lse() {}
             symbol_names: &[],
             producer: None,
         };
-        let mut elf_bytes = Covariant::new(CapVec::new(), a);
+        let mut elf_bytes = CapVec::new();
         blaze_export::export_records_par_into_sink_with_slots(
             &program_in,
             &[],

@@ -161,13 +161,13 @@ use scratch::VecGuard;
 /// Read-only owner for results whose callers need automatic cleanup. One grant
 /// releases the entire result. Shared access keeps its buffers on that grant.
 pub struct Owned<'a, T> {
-    storage: LinearGuard<(T, Alloc<'a>), fn((T, Alloc<'a>))>,
+    storage: T,
 }
 
-impl<'a, T: DropWith<Alloc<'a>>> Owned<'a, T> {
-    pub(crate) fn new(#[blaze::consumes] value: T, alloc: Alloc<'a>) -> Self {
-        let release: fn((T, Alloc<'a>)) = |(value, grant)| value.drop_with(grant);
-        Self { storage: LinearGuard::new((value, alloc), release) }
+impl<'a, T> Owned<'a, T> {
+    pub(crate) fn new( value: T, alloc: Alloc<'a>) -> Self {
+        let release: fn((T, Alloc<'a>)) = |(value, grant)| drop(value);
+        Self { storage: value }
     }
 }
 
@@ -208,7 +208,7 @@ mod scratch {
             with alloc = self.alloc { self.values.try_reserve(additional) }
         }
 
-        pub(super) fn try_push(&mut self, #[blaze::consumes] value: T) -> Result<(), Refused<T>> {
+        pub(super) fn try_push(&mut self,  value: T) -> Result<(), Refused<T>> {
             with alloc = self.alloc { self.values.try_push(value) }
         }
 
@@ -228,7 +228,7 @@ mod scratch {
         }
 
         pub(super) fn into_vec(mut self) -> Vec<T> {
-            replace_linear(&mut self.values, Vec::new())
+            core::mem::replace(&mut self.values, Vec::new())
         }
 
         pub(super) fn as_slice(&self) -> &[T] {
@@ -242,7 +242,7 @@ mod scratch {
 
     impl<T> Drop for VecGuard<'_, T> {
         fn drop(&mut self) {
-            replace_linear(&mut self.values, Vec::new()).drop_with(self.alloc);
+            drop(core::mem::replace(&mut self.values, Vec::new()));
         }
     }
 }
@@ -642,10 +642,10 @@ impl Drop for Model<'_> {
     fn drop(&mut self) {
         // Snapshot restoration rebuilds the name sets with this same grant.
         let alloc = self.alloc;
-        replace_linear(&mut self.names, BTreeSet::new()).drop_with(alloc);
-        replace_linear(&mut self.feature_names, BTreeSet::new()).drop_with(alloc);
-        replace_linear(&mut self.parts, Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.features, Vec::new()).drop_with(alloc);
+        drop(core::mem::replace(&mut self.names, BTreeSet::new()));
+        drop(core::mem::replace(&mut self.feature_names, BTreeSet::new()));
+        drop(core::mem::replace(&mut self.parts, Vec::new()));
+        drop(core::mem::replace(&mut self.features, Vec::new()));
     }
 }
 
@@ -810,8 +810,8 @@ impl<'a> Model<'a> {
             return Err(ModelError::TooManyParts { most: self.most_parts });
         }
         let alloc = self.alloc;
-        let mut names = LinearGuard::new(BTreeSet::new(), |set| set.drop_with(alloc));
-        let mut feature_names = LinearGuard::new(BTreeSet::new(), |set| set.drop_with(alloc));
+        let mut names = BTreeSet::new();
+        let mut feature_names = BTreeSet::new();
         for (i, part) in parts.iter().enumerate() {
             if usize::try_from(part.solid.id().index()).map_or(true, |idx| idx >= self.graph.len())
                 || part.parent.is_some_and(|p| usize::try_from(p.0).map_or(true, |idx| idx >= i))
@@ -851,8 +851,8 @@ impl<'a> Model<'a> {
             self.features.clear();
             self.features.try_extend_from_slice(features).map_err(allocation("the model's critical features"))?;
         }
-        replace_linear(&mut self.names, LinearGuard::dismiss(names)).drop_with(alloc);
-        replace_linear(&mut self.feature_names, LinearGuard::dismiss(feature_names)).drop_with(alloc);
+        drop(replace_linear(&mut self.names, names));
+        drop(replace_linear(&mut self.feature_names, feature_names));
         Ok(())
     }
 }

@@ -215,7 +215,7 @@ mod tests {
             assert_eq!(pack.textures().orm.pixels.len(), 16 * 16 * 4);
             let hdr = [[2.0; 3]; 16];
             let pixels = post_process_hdr(&hdr, 4, 4, PostProcessOpts::DEFAULT, alloc, alloc)?;
-            pixels.drop_with(alloc);
+            drop(pixels);
             Ok(())
         }) {
             Ok(events) => events,
@@ -245,7 +245,7 @@ mod tests {
         let render = |opts| match post_process_hdr(&hdr, 32, 32, opts, h, h) {
             Ok(pixels) => {
                 let frame = <[u8; 32 * 32 * 4]>::try_from(pixels.as_slice());
-                pixels.drop_with(h);
+                drop(pixels);
                 let Ok(frame) = frame else { panic!("expected a 32 × 32 RGBA frame") };
                 frame
             }

@@ -190,7 +190,7 @@ impl OptEvidence {
 /// Explicit contracts for a program invocation, including all state it can observe or mutate.
 ///
 /// Unknown is deliberately distinct from false. These are metadata contracts, not enforcement
-/// of `using`, `#[blaze::linear]`, regions, `machine`, or `#[blaze::sans_io]`. No contract is
+/// of `using`, ``, regions, `machine`, or `#[blaze::sans_io]`. No contract is
 /// inferred from the by-value calling convention, an empty capability list, or `Pure`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ProgramOptFacts {

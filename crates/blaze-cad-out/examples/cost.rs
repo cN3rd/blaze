@@ -16,11 +16,11 @@ fn picture<'a>(
     side: u32,
     noise: bool,
     alloc: Alloc<'a>,
-) -> Result<LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'a>, Box<dyn std::error::Error>> {
+) -> Result<cap::Vec<u8>, Box<dyn std::error::Error>> {
     let width = usize::try_from(side)?;
     let bytes = width.checked_mul(width).and_then(|n| n.checked_mul(4)).ok_or("RGBA image size overflow")?;
     let pixels = with alloc = alloc { cap::Vec::try_with_capacity(bytes) }?;
-    let mut px = LinearGuard::new(pixels, move |v: cap::Vec<u8>| v.drop_with(alloc));
+    let mut px = pixels;
     let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
     let c = f64::from(side) / 2.0;
     for y in 0..side {

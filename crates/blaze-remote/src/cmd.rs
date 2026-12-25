@@ -510,8 +510,8 @@ fn push<'a>(root: &'a Path, env: Env<'_>, json: &str, now_s: u64, connect: Conne
     let (report, counts, other) = {
         let core = driven.core();
         let mut other = 0usize;
-        let mut segments = LinearGuard::new(cap::Vec::<&[u8]>::new(), |v| v.drop_with(alloc));
-        let mut digests = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut segments = cap::Vec::<&[u8]>::new();
+        let mut digests = cap::Vec::new();
         for (id, _) in core.segments() {
             let Some((seg, bytes)) = core.segment(id) else {
                 return Err(CmdError::SegmentNotFound { id });
@@ -614,7 +614,7 @@ struct SignInput<'a> {
 
 impl<'a> FromValue<Alloc<'a>> for SignInput<'a> {
     fn from_value(c: &Cursor<'_, '_, Alloc<'a>>) -> Result<SignInput<'a>, ShapeError<Alloc<'a>>> {
-        let mut keys = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(*c.alloc()));
+        let mut keys = cap::Vec::new();
         let (namespace, serial, issued, out) = c.fields(|f| {
             let namespace = f.take("namespace")?;
             let serial = f.take("serial")?;
@@ -622,7 +622,7 @@ impl<'a> FromValue<Alloc<'a>> for SignInput<'a> {
             read_form_list(&f.cursor("keys")?, &mut keys)?;
             Ok::<_, ShapeError<Alloc<'a>>>((namespace, serial, issued, f.take("out")?))
         })?;
-        Ok(SignInput { namespace, serial, issued, keys: LinearGuard::dismiss(keys), out })
+        Ok(SignInput { namespace, serial, issued, keys: keys, out })
     }
 }
 
@@ -638,7 +638,7 @@ struct KeyInput<'a> {
 impl Drop for KeyInput<'_> {
     fn drop(&mut self) {
         // The key and list were decoded by the same cursor.
-        blaze_own::replace_linear(&mut self.roles, cap::Vec::new()).drop_with(*self.key.allocator());
+        drop(core::mem::replace(&mut self.roles, cap::Vec::new()));
     }
 }
 
@@ -646,14 +646,14 @@ impl<'a> FromValue<Alloc<'a>> for KeyInput<'a> {
     fn from_value(c: &Cursor<'_, '_, Alloc<'a>>) -> Result<KeyInput<'a>, ShapeError<Alloc<'a>>> {
         c.fields(|f| {
             let key = f.take("key")?;
-            let mut roles = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(*c.alloc()));
+            let mut roles = cap::Vec::new();
             read_form_list(&f.cursor("roles")?, &mut roles)?;
             Ok(KeyInput {
                 key,
                 from: f.take("from")?,
                 until: f.take("until")?,
                 revoked: f.take_opt("revoked")?.unwrap_or(false),
-                roles: LinearGuard::dismiss(roles),
+                roles: roles,
             })
         })
     }
@@ -730,7 +730,7 @@ fn keys_sign<'a>(env: Env<'_>, json: &str, alloc: Alloc<'a>) -> Result<String<Al
     use core::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let input: SignInput<'a> = read_json(json.as_bytes(), alloc).map_err(CmdError::SignInput)?;
-    let entries = LinearGuard::new(input.keys, |v| v.drop_with(alloc));
+    let entries = input.keys;
     let Some(anchor) = anchor_seed(env)? else {
         return Err(not_configured("the anchor seed (BLAZE_CACHE_ANCHOR_SEED)", alloc));
     };
@@ -750,7 +750,7 @@ fn keys_sign<'a>(env: Env<'_>, json: &str, alloc: Alloc<'a>) -> Result<String<Al
         let Some(key) = PublicKey::from_hex(&it.key) else {
             return Err(CmdError::NotAKey { text: it.key.clone() });
         };
-        if !unique.try_insert(key).map_err(|err| Failure::Allocation(err.why))? {
+        if !unique.insert(key) {
             return Err(CmdError::KeyList { namespace: input.namespace.clone(), why: Why::Malformed("duplicate builder key") });
         }
         let mut roles = Roles(0);
@@ -765,7 +765,7 @@ fn keys_sign<'a>(env: Env<'_>, json: &str, alloc: Alloc<'a>) -> Result<String<Al
         if it.from > it.until {
             return Err(CmdError::FromAfterUntil { key, from: it.from, until: it.until });
         }
-        keys.try_push(KeyEntry { key, roles, revoked: it.revoked, from: it.from, until: it.until }).map_err(|err| Failure::Allocation(err.why))?;
+        keys.push(KeyEntry { key, roles, revoked: it.revoked, from: it.from, until: it.until });
     }
     let keys = Bounded::new(keys).map_err(|why| CmdError::KeyList { namespace: input.namespace.clone(), why })?;
     let list = KeyList { namespace, serial: input.serial, issued: input.issued, keys };
@@ -808,8 +808,8 @@ pub const EXPIRES_SOON_S: u64 = 30 * 86_400;
 
 /// The doctor's rows, in `alloc`: the settings, what can leave the machine, the anchors, and
 /// the key list's validity for this machine's signing key at `now_s`. Contacts nothing.
-pub fn doctor<'a>(root: &'a Path, env: Env<'_>, now_s: u64, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<Row<'a>>, impl FnOnce(cap::Vec<Row<'a>>) + use<'a>>, blaze_own::AllocFailure> {
-    let mut rows = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+pub fn doctor<'a>(root: &'a Path, env: Env<'_>, now_s: u64, alloc: Alloc<'a>) -> Result<cap::Vec<Row<'a>>, blaze_own::AllocFailure> {
+    let mut rows = cap::Vec::new();
     let add = |rows: &mut cap::Vec<Row<'a>>, row| rows.push(row);
     let row = |what, verdict, said: String<Alloc<'a>>, fix: Option<&'static str>| Row { what, verdict, said, fix };
     let settings = match Settings::read(root, env, alloc) {
@@ -940,7 +940,7 @@ pub fn install_store_bundle<SA: core::alloc::Allocator + Clone + core::alloc::Al
         let dst = batch.get_or_insert_with(|| blaze_cas::plain::Batch::new(ns));
         for (key, tag, payload) in verified.iter() {
             if let Err(err) = dst.put(blaze_cas::Key(key), tag, payload) {
-                if let Some(prev) = blaze_own::replace_linear(&mut put_err, Some(err)) {
+                if let Some(prev) = core::mem::replace(&mut put_err, Some(err)) {
                     match prev {
                         blaze_cas::plain::PutError::Mismatch(_)
                         | blaze_cas::plain::PutError::TooLong { .. }

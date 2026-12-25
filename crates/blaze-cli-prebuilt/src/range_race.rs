@@ -170,10 +170,7 @@ mod live {
         let https_only = url.starts_with("https://");
         let driver = transport.range_race.driver(https_only, alloc, shared)?;
         let mut pending = PendingRace { driver, flights: [None; 2] };
-        let mut race = LinearGuard::new(
-            SpeculativeRaceCoordinator::new(DeltaSyncLimits::SHIPPED),
-            |race: SpeculativeRaceCoordinator| race.drop_with(alloc),
-        );
+        let mut race = SpeculativeRaceCoordinator::new(DeltaSyncLimits::SHIPPED);
         let mut by_id = blaze_own::BTreeMap::new_in(shared);
         race.register_source(ORIGIN, RaceTransport::CloudflareR2Http3, PeerStats::default_origin_cdn())
             .map_err(race_error)?;
@@ -202,10 +199,7 @@ mod live {
         let mut last_error = StreamDriverError::TransportFailed;
         let deadline = STREAM_HTTP_TIMEOUT.saturating_add(STREAM_HTTP_WAIT_SLACK);
         loop {
-            let actions = LinearGuard::new(
-                race.drain_actions(),
-                |actions: CapVec<RaceAction>| actions.drop_with(alloc),
-            );
+            let actions = race.drain_actions();
             for action in actions.as_slice() {
                 if let RaceAction::DispatchFetch {
                     source_id, req_id, transport, digest, byte_offset, byte_len, ..
@@ -344,7 +338,7 @@ mod live {
                 pending.cancel(req_id);
             }
         }
-        actions.drop_with(alloc);
+        drop(actions);
     }
 
     fn race_error(error: RaceError) -> StreamDriverError {

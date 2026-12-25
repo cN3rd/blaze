@@ -445,7 +445,7 @@ pub fn extract_comptime_for_blocks<'a>(
         return CapVec::new();
     }
     let Some(body) = view.item_body_range.get(idx) else { return CapVec::new() };
-    let mut out = crate::scratch::guard(CapVec::<ZirComptimeForBlock<'a>>::new(), alloc);
+    let mut out = CapVec::<ZirComptimeForBlock<'a>>::new();
     for inst in body.start..body.end {
         let Ok(i) = usize::try_from(inst) else { return CapVec::new() };
         let Some(&tag) = view.tags.get(i) else { break };
@@ -505,7 +505,7 @@ pub fn extract_comptime_for_blocks<'a>(
             token_range: toks,
         });
     }
-    out.into_inner()
+    out
 }
 
 // ExpandedAssocList keeps the declaration text but has no modifier column.
@@ -593,7 +593,7 @@ pub fn extract_comptime_for_template_items<'a>(
     let Some(end) = root.checked_add(width).filter(|&n| n <= view.tags.len()) else {
         return CapVec::new();
     };
-    let mut out = crate::scratch::guard(CapVec::<ZirComptimeForTemplateItem<'a>>::new(), alloc);
+    let mut out = CapVec::<ZirComptimeForTemplateItem<'a>>::new();
     let mut cursor = root + 1;
     let outline = view.outline();
     while cursor < end {
@@ -646,7 +646,7 @@ pub fn extract_comptime_for_template_items<'a>(
             body_snippet,
         });
     }
-    out.into_inner()
+    out
 }
 
 /// Reads the auxiliary detail string recorded by [`synthesize_struct_slab`] (field type spelling
@@ -729,7 +729,7 @@ pub fn extract_explicit_impl_items<'a>(
     let Ok(storage) = <CapVec::<RangeU32> as blaze_own::cap::TryAlloc>::try_reserved(for_blocks.len()) else {
         return CapVec::new();
     };
-    let mut ranges = crate::scratch::guard(storage, alloc);
+    let mut ranges = storage;
     for block in for_blocks {
         ranges.push(block.token_range);
     }
@@ -748,7 +748,7 @@ pub fn extract_explicit_impl_items<'a>(
         .filter(|&n| n <= view.item_kind.len()) else {
         return CapVec::new();
     };
-    let mut out = crate::scratch::guard(CapVec::<ExistingAssocItem<'a>>::new(), alloc);
+    let mut out = CapVec::<ExistingAssocItem<'a>>::new();
     for i in first..end {
         if view.item_parent.get(i) != Some(&impl_item.0) {
             continue;
@@ -771,7 +771,7 @@ pub fn extract_explicit_impl_items<'a>(
         }
     }
     drop(ranges);
-    out.into_inner()
+    out
 }
 
 fn push_zir_name_with_detail(
@@ -948,9 +948,9 @@ mod tests {
             );
             let view = file.view();
             assert!(view.verification.is_enabled());
-            let blocks = guard(extract_comptime_for_blocks(view, ItemIdx(0), alloc), alloc);
+            let blocks = extract_comptime_for_blocks(view, ItemIdx(0), alloc);
             let [block] = blocks.as_slice() else { return Err("expected one loop") };
-            let items = guard(extract_comptime_for_template_items(view, *block, alloc), alloc);
+            let items = extract_comptime_for_template_items(view, *block, alloc);
             let [item] = items.as_slice() else { return Err("expected one template") };
             let template = AssocItemTemplate {
                 kind: item.kind,

@@ -297,19 +297,19 @@ fn encode_in<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSectio
     }
     let tables = &names.tables;
     // By key: the strings' order is the items' key order, whatever the map's.
-    let mut items = guard(Vec::with_capacity(tables.texts.len()), alloc);
-    items.0.extend(tables.texts.keys().copied());
-    items.0.sort_unstable();
+    let mut items = Vec::with_capacity(tables.texts.len());
+    items.extend(tables.texts.keys().copied());
+    items.sort_unstable();
 
     let mut strings = RecordBytes::new_in(alloc);
-    let mut found = guard(Vec::new(), alloc);
+    let mut found = Vec::new();
     let mut refused = GuardedVec::new_in(alloc);
     let mut duplicated = GuardedVec::new_in(alloc);
-    for key in items.0.iter() {
+    for key in items.iter() {
         let mark = strings.len();
         match test_of(names, *key, &mut strings, alloc) {
             Ok(Some((test, twice))) => {
-                found.0.push(test);
+                found.push(test);
                 if twice {
                     duplicated.push(*key);
                 }
@@ -325,14 +325,14 @@ fn encode_in<'b>(names: &CrateNames<'_>, alloc: Alloc<'b>) -> Result<TestsSectio
 
     // Check the complete string pool before adding any offset and length in the sort.
     let strings_len = u32_of(strings.len(), "the strings")?;
-    let rows_end = found.0.len().checked_mul(ROW).and_then(|n| n.checked_add(HEADER))
+    let rows_end = found.len().checked_mul(ROW).and_then(|n| n.checked_add(HEADER))
         .ok_or(TestsRecordError::TooBig { what: "the rows" })?;
     let padded = rows_end.checked_add(strings.len()).and_then(crate::names_record::padded_end)
         .filter(|&n| isize::try_from(n).is_ok())
         .ok_or(TestsRecordError::TooBig { what: "the padded record" })?;
     let of = |s: (u32, u32)| &strings[idx(s.0)..idx(s.0) + idx(s.1)];
-    found.0.sort_unstable_by(|a, b| of(a.path).cmp(of(b.path)).then(a.key.cmp(&b.key)));
-    let found = found.0.as_slice();
+    found.sort_unstable_by(|a, b| of(a.path).cmp(of(b.path)).then(a.key.cmp(&b.key)));
+    let found = found.as_slice();
 
     let mut out = RecordBytes::new_in(alloc);
     out.extend_from_slice(&MAGIC);
@@ -371,8 +371,8 @@ fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes<'_>, 
         let mut twice = false;
         let mut flags = 0u32;
         let (mut expected, mut reason) = ((0u32, 0u32), (0u32, 0u32));
-        let mut pending = guard(Vec::new(), alloc);
-        let stack = &mut pending.0;
+        let mut pending = Vec::new();
+        let stack = &mut pending;
         for attr in outline.attrs(entry).iter() {
             if attr.kind == AttrKind::Doc {
                 continue;

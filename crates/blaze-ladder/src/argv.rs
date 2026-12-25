@@ -44,12 +44,12 @@ pub struct Argv<'a> {
     /// `1 + rest.len()`, checked to fit (invariant 4).
     argc: i32,
     alloc: Alloc<'a>,
-    buffers: RefCell<Buffers<'a>>,
+    buffers: RefCell<Buffers>,
 }
 
-struct Buffers<'a> {
-    text: Covariant<'a, Vec<u8>>,
-    pointers: Covariant<'a, Vec<*const u8>>,
+struct Buffers {
+    text: Vec<u8>,
+    pointers: Vec<*const u8>,
 }
 
 /// C's `argc` and `argv` of an [`Argv`]: two machine words, as an entry is called with them.
@@ -72,7 +72,7 @@ pub struct CArgsGuard<'a> {
 enum CStorage<'a> {
     // Mapping the borrow to the pointer vector keeps the entire RefCell locked.
     Reused(RefMut<'a, Vec<*const u8>>),
-    Independent(Buffers<'a>),
+    Independent(Buffers),
 }
 
 impl Deref for CArgsGuard<'_> {
@@ -133,8 +133,8 @@ impl<'a> Argv<'a> {
         }
         // Reserve both buffers up front so sequential invocations never grow them.
         {
-            let text = Covariant::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(bytes).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?, alloc);
-            let pointers = Covariant::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count + 1).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?, alloc);
+            let text = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(bytes).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?;
+            let pointers = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(count + 1).map_err(blaze_own::AllocFailure::from).map_err(ArgvError::Alloc)?;
             Ok(Argv { name, rest, argc, alloc, buffers: RefCell::new(Buffers { text, pointers }) })
         }
     }
@@ -168,12 +168,12 @@ impl<'a> Argv<'a> {
         let mut storage = match self.buffers.try_borrow_mut() {
             Ok(mut buffers) => {
                 self.refill(&mut buffers);
-                CStorage::Reused(RefMut::map(buffers, |b| &mut *b.pointers))
+                CStorage::Reused(RefMut::map(buffers, |b| &mut b.pointers))
             }
             Err(_) => {
                 let mut buffers = Buffers {
-                    text: Covariant::new(Vec::new(), self.alloc),
-                    pointers: Covariant::new(Vec::new(), self.alloc),
+                    text: Vec::new(),
+                    pointers: Vec::new(),
                 };
                 self.refill(&mut buffers);
                 CStorage::Independent(buffers)
@@ -188,7 +188,7 @@ impl<'a> Argv<'a> {
         CArgsGuard { args, _storage: storage }
     }
 
-    fn refill(&self, buffers: &mut Buffers<'_>) {
+    fn refill(&self, buffers: &mut Buffers) {
         let Buffers { text, pointers } = buffers;
         { 
             text.clear();

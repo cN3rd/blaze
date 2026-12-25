@@ -592,24 +592,24 @@ pub trait Device {
     /// Its name, for errors.
     fn name(&self) -> &FileName;
     /// `into` filled from `at`.
-    fn read(#[blaze::consumes] &mut self, cx: &Cx, at: Lba, into: &mut [u8]) -> Result<(), BlockKind>;
+    fn read( &mut self, cx: &Cx, at: Lba, into: &mut [u8]) -> Result<(), BlockKind>;
     /// `bytes` written at `at` as durably as `durable` says; `atomic`: the caller asked that a
     /// crash not tear it (checked against the facts by [`Block`]).
-    fn write(#[blaze::consumes] &mut self, cx: &Cx, at: Lba, bytes: &[u8], durable: Durable, atomic: bool) -> Result<(), BlockKind>;
+    fn write( &mut self, cx: &Cx, at: Lba, bytes: &[u8], durable: Durable, atomic: bool) -> Result<(), BlockKind>;
     /// Every write that completed before this durable once it returns.
-    fn flush(#[blaze::consumes] &mut self, cx: &Cx) -> Result<(), BlockKind>;
+    fn flush( &mut self, cx: &Cx) -> Result<(), BlockKind>;
     /// `len` blocks at `at` given back to the device.
-    fn discard(#[blaze::consumes] &mut self, cx: &Cx, at: Lba, len: Blocks) -> Result<(), BlockKind>;
+    fn discard( &mut self, cx: &Cx, at: Lba, len: Blocks) -> Result<(), BlockKind>;
 }
 
 /// The block grant: a device, its facts, and the plant seam.
-pub struct Block<#[blaze::linear] D: Device, P: Planted<BlockPlant>> {
+pub struct Block<D: Device, P: Planted<BlockPlant>> {
     device: D,
     facts: DeviceFacts,
     plant: P,
 }
 
-impl<#[blaze::linear] D: Device, P: Planted<BlockPlant>> Block<D, P> {
+impl<D: Device, P: Planted<BlockPlant>> Block<D, P> {
     /// The grant over `device`.
     pub fn new(device: D, plant: P) -> Block<D, P> {
         let facts = device.facts();
@@ -622,7 +622,7 @@ impl<#[blaze::linear] D: Device, P: Planted<BlockPlant>> Block<D, P> {
     }
 
     /// The device itself, given back.
-    #[blaze::consumes]
+    
     pub fn into_device(self) -> D {
         self.device
     }

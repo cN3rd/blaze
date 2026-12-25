@@ -112,12 +112,12 @@ pub(crate) fn cite_keys<'a>(
 /// and typed relations.
 pub fn build_site_world<'a>(alloc: Alloc<'a>) -> Result<SiteWorld<'a>, SiteGenError>
 {
-    fn release_world<'a>(#[blaze::consumes] (world, alloc): (World<'a>, Alloc<'a>)) {
-        world.drop_with(alloc);
+    fn release_world<'a>( (world, alloc): (World<'a>, Alloc<'a>)) {
+        drop(world);
     }
     let release_fn: fn((World<'a>, Alloc<'a>)) = release_world;
-    let mut guarded = LinearGuard::new((World::new(alloc)?, alloc), release_fn);
-    let w = &mut guarded.0;
+    let mut guarded = World::new(alloc)?;
+    let w = &mut guarded;
 
     // Register copyable components so `Page` / `Rfc` prefab instantiation copies them cleanly.
     let _ = w.register_copy::<PageTag>(alloc)?;
@@ -255,7 +255,7 @@ pub fn build_site_world<'a>(alloc: Alloc<'a>) -> Result<SiteWorld<'a>, SiteGenEr
     w.set(page_404, Description { text: "Page not found." }, alloc)?;
     add_block(w, page_404, Block::Paragraph("Nothing here. [Back to blaze](/)."), alloc)?;
 
-    let (world, _alloc) = LinearGuard::dismiss(guarded);
+    let world = guarded;
     Ok(SiteWorld {
         world,
         site_root,

@@ -255,25 +255,25 @@ impl<'c, 'a: 'c> WaitsOn<'c, 'a> {
     /// Whether `name` looked up in `module` waits: the module, or one its globs reach in this
     /// crate, is a failed crate's or is marked. The least crate name of all that are found.
     fn module_waits(&self, module: ItemKey, name: &'a str, alloc: Alloc<'_>) -> Option<&'c str> {
-        let mut stack = guard(Vec::new(), alloc);
-        let mut seen = guard(Vec::new(), alloc);
-        stack.0.push(module);
+        let mut stack = Vec::new();
+        let mut seen = Vec::new();
+        stack.push(module);
         let mut found: Option<&'c str> = None;
-        while let Some(m) = stack.0.pop() {
-            if seen.0.contains(&m) {
+        while let Some(m) = stack.pop() {
+            if seen.contains(&m) {
                 continue;
             }
-            if seen.0.len() == MOST_GLOB_STEPS {
+            if seen.len() == MOST_GLOB_STEPS {
                 return None;
             }
-            seen.0.push(m);
+            seen.push(m);
             let here = self.failed_of(m).map(|dep| dep.name).or_else(|| self.whole.get(&m).copied()).or_else(|| self.named.get(&(m, name)).copied());
             if let Some(krate) = here {
                 found = Some(found.map_or(krate, |least| least.min(krate)));
                 continue;
             }
             if let Some(r) = self.names.done.get(&m) {
-                stack.0.extend(r.scope.0.globs.iter().map(|edge| edge.source.key));
+                stack.extend(r.scope.0.globs.iter().map(|edge| edge.source.key));
             }
         }
         found

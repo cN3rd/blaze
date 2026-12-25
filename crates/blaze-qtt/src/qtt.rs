@@ -5,7 +5,7 @@
 //!   0 runtime instructions. Any flow from a `Zero`-multiplicity binding into a runtime value,
 //!   runtime branch condition, runtime return value, runtime call argument, or runtime memory
 //!   store is rejected with [`QttError::GhostLeakToRuntime`].
-//! - **`One` (`1`, `#[blaze::linear]`):** verified consumed **exactly once** along every control-flow
+//! - **`One` (`1`, ``):** verified consumed **exactly once** along every control-flow
 //!   path. Branch joins (`if`/`else` and `match`) enforce identical linear consumption across all
 //!   non-diverging arms, rejecting drops ([`QttError::LinearDropped`]), duplications
 //!   ([`QttError::LinearDuplicated`]), and asymmetric arm consumption
@@ -36,7 +36,7 @@ pub struct BindingId(pub u16);
 pub enum Qty {
     /// `0` — erased ghost / proof witness (0 runtime bytes, 0 runtime instructions).
     Zero,
-    /// `1` — linear `#[blaze::linear]` resource (consumed exactly once on every path).
+    /// `1` — linear `` resource (consumed exactly once on every path).
     One,
     /// `ω` — unrestricted runtime value (usable 0, 1, or many times; `0 * ω = 0` in proofs).
     Many,
@@ -171,12 +171,12 @@ pub enum QttError {
         /// The runtime sink where the leak occurred.
         site: LeakSite,
     },
-    /// A `Qty::One` (`#[blaze::linear]`) binding exited scope without being consumed.
+    /// A `Qty::One` (``) binding exited scope without being consumed.
     LinearDropped {
         /// The linear binding that was dropped unused.
         binding: BindingId,
     },
-    /// A `Qty::One` (`#[blaze::linear]`) binding was consumed more than once on one path.
+    /// A `Qty::One` (``) binding was consumed more than once on one path.
     LinearDuplicated {
         /// The linear binding that was used multiple times.
         binding: BindingId,

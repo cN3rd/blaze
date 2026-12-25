@@ -221,7 +221,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let args = self.mk_list(&[self_ty, idx_ty])?;
             if self.ty.may_hold(Goal::Trait { trait_: tr, args }, &mut self.reads)? {
                 self.register_trait(tr, args, Cause::Expr(e))?;
-                self.index_mut.try_push(e).map_err(|r| table_alloc(r.why))?;
+                self.index_mut.push(e);
             } else {
                 self.diag(DiagCode::IndexNotMut, At::Expr(e), About::found(self_ty));
             }

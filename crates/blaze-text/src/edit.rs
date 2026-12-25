@@ -53,7 +53,7 @@ fn distance_chars_in<A: Allocator>(
     BrandedAlloc::scope(alloc, |cx| {
         let chars = |text: &str| {
             let buf = BrandedVec::try_with_capacity_in(cx, text.len())?;
-            let mut out = LinearGuard::new(buf, |v| v.free(cx));
+            let mut out = buf;
             for (at, ch) in text.char_indices() {
                 if lower == Lower::AsWritten {
                     out.try_push(cx, ch).map_err(|e| e.why)?;
@@ -119,7 +119,7 @@ fn distance_in<T: PartialEq, A: Allocator>(
         additional: usize::MAX,
     })?;
     let buf = BrandedVec::try_from_elem_in(cx, usize::MAX, cells)?;
-    let mut guard = LinearGuard::new(buf, |v| v.free(cx));
+    let mut guard = buf;
     let rows = guard.as_mut_slice();
     let (mut prev_prev, mut prev, mut current) = (0, width, 2 * width);
     for (j, cell) in rows[prev..prev + width].iter_mut().enumerate() {

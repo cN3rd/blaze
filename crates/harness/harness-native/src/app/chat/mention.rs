@@ -274,7 +274,7 @@ pub(in crate::app) struct Mention {
     nav: Nav,
     shut: Option<usize>,
     /// Each place previewed while the menu is open, by its path as offered, read once (cleared when it closes).
-    previews: Option<LinearGuard<PreviewCache, fn(PreviewCache)>>,
+    previews: Option<PreviewCache>,
 }
 
 // One allocator for every cached preview. Closing the menu and dropping the chat
@@ -284,7 +284,7 @@ type PreviewCache = (HashMap<String, Preview>, Alloc<'static>);
 fn drop_previews((previews, alloc): PreviewCache) {
     for preview in previews.into_values() {
         if let Preview::Peeked(value) = preview {
-            value.drop_with(alloc);
+            drop(value);
         }
     }
 }
@@ -341,7 +341,7 @@ fn read_preview(path: &str, lines: usize, cols: usize, entries: usize) -> Previe
                     cut.push(c);
                 }
             }
-            t.drop_with(alloc);
+            drop(t);
             Preview::Peeked(super::peek::Peeked::Text(cut))
         }
         other @ (super::peek::Peeked::Folder { .. } | super::peek::Peeked::Note(_)) => Preview::Peeked(other),
@@ -485,7 +485,7 @@ impl App {
                 let (lines, cols, entries) = (fit(look.line), usize::try_from(look.cols).unwrap_or(usize::MAX), fit(look.entry));
                 let cache = m.previews.get_or_insert_with(|| {
                     let release: fn(PreviewCache) = drop_previews;
-                    LinearGuard::new((HashMap::new(), self.alloc), release)
+                    HashMap::new()
                 });
                 let alloc = cache.1;
                 Some(&*cache.0.entry(p.path.clone()).or_insert_with(|| {

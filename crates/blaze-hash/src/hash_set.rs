@@ -203,7 +203,7 @@ impl<T: Eq, S: KeyHash<T>, A: Allocator> Set<T, S, A> {
         match self.0.try_slot_for(hash, &value) {
             Ok(Some(index)) => {
                 let slot = bucket_mut(&mut self.0.table, index);
-                Ok(Some(blaze_own::replace_linear(&mut slot.0, value)))
+                Ok(Some(core::mem::replace(&mut slot.0, value)))
             }
             Ok(None) => {
                 self.0.table.insert_unique(hash, (value, ()), by_key(&self.0.hasher));

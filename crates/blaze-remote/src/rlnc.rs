@@ -314,9 +314,9 @@ pub struct Decoder<'a> {
 
 impl Drop for Decoder<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.scratch, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.data, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.rows, Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.scratch, Vec::new()));
+        drop(core::mem::replace(&mut self.data, Vec::new()));
+        drop(core::mem::replace(&mut self.rows, Vec::new()));
     }
 }
 
@@ -338,16 +338,16 @@ impl<'a> Decoder<'a> {
             return Err(Error::Capacity);
         }
         {
-            let rows = LinearGuard::new(zeroed(rows)?, |v| v.drop_with(alloc));
-            let data = LinearGuard::new(zeroed(data)?, |v| v.drop_with(alloc));
+            let rows = zeroed(rows)?;
+            let data = zeroed(data)?;
             let scratch = zeroed(scratch)?;
             Ok(Self {
                 shape,
                 rank: 0,
                 mixed: false,
                 alloc,
-                rows: LinearGuard::dismiss(rows),
-                data: LinearGuard::dismiss(data),
+                rows: rows,
+                data: data,
                 scratch,
             })
         }
@@ -668,14 +668,14 @@ use super::{Coefficients, Decoder, Encoder, Error, Packet, PacketBuffer, Progres
         let alloc = alloc();
         let mut iblt = IbltEncoder::new(&[[42; 32]], alloc).unwrap();
         let symbols = 256;
-        let mut source = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut source = cap::Vec::new();
         for _ in 0..symbols {
             source.push(iblt.next_symbol().unwrap());
         }
         let mut batch = Vec::new_in(alloc);
         encode_batch(&source, &mut batch).unwrap();
         assert_eq!(batch.len(), batch_len(symbols).unwrap());
-        let mut encoded = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
+        let mut encoded = cap::Vec::<u8>::new();
         encode_frame(&batch, |chunk| { encoded.try_extend_from_slice(chunk) }).unwrap();
         assert_eq!(encoded.len(), frame_len(symbols).unwrap());
         // This frame spans multiple generations. Damage an interior packet of the first.

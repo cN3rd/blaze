@@ -14,7 +14,7 @@
 //!
 //! [`Boot`] encodes this startup boundary in the type system:
 //!
-//! - [`Boot`] is `#[blaze::linear]`, `#[blaze::capability]`, `!Copy`, `!Send`, and `!Sync`.
+//! - [`Boot`] is ``, `#[blaze::capability]`, `!Copy`, `!Send`, and `!Sync`.
 //! - It is acquired once at process entry via [`Boot::acquire_before_threads`] before any
 //!   secondary thread exists.
 //! - While holding `&mut Boot`, callers may safely mutate the environment, plan or execute
@@ -760,10 +760,9 @@ impl Default for BootMachine {
 /// making [`Boot::set_env`], [`Boot::unset_env`], [`Boot::plan_daemonize`], [`Boot::daemonize`],
 /// and [`Boot::fork_zygote`] 100% safe to invoke.
 ///
-/// `Boot` is `#[blaze::linear]`: it must be consumed by [`Boot::finish_boot`],
+/// `Boot` is ``: it must be consumed by [`Boot::finish_boot`],
 /// [`Boot::into_runtime_token`], [`Boot::execute_daemonize`], or [`Boot::daemonize`]. Under
 /// `rustc` debug builds, dropping a `Boot` unconsumed triggers the crate's [`Unfinished`] check.
-#[blaze::linear]
 #[blaze::capability]
 #[must_use = "Boot is a linear startup capability; consume it with finish_boot(), into_runtime_token(), or daemonize()"]
 pub struct Boot {
@@ -856,7 +855,7 @@ impl Boot {
     ///   `self` into [`DaemonTransition::SpawnedParent`]. If spawning fails, `self` is returned
     ///   alongside the error so the caller can still finish or handle cleanup without leaking a
     ///   linear value.
-    #[blaze::consumes]
+    
     pub fn execute_daemonize(
         self,
         driver: &mut impl BootDriver,
@@ -876,7 +875,7 @@ impl Boot {
     }
 
     /// Plans and executes `POSIX_SPAWN_SETSID` daemonization in a single linear step.
-    #[blaze::consumes]
+    
     pub fn daemonize<'a>(
         self,
         driver: &mut impl BootDriver,
@@ -914,7 +913,7 @@ impl Boot {
     }
 
     /// Linearly consumes `Boot`, permanently ending the single-threaded startup phase.
-    #[blaze::consumes]
+    
     #[blaze::nopanic]
     #[blaze::noalloc]
     #[blaze::nonblocking]
@@ -925,7 +924,7 @@ impl Boot {
 
     /// Linearly consumes `Boot`, permanently ending the single-threaded startup phase and minting
     /// a [`RuntimeStarted`] proof token for multi-threaded runtime initialization.
-    #[blaze::consumes]
+    
     #[blaze::nopanic]
     #[blaze::noalloc]
     #[blaze::nonblocking]

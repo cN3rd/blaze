@@ -233,7 +233,7 @@ impl<'a> Table<'a> {
         name: &str,
         validator: Validator<'_>,
         alloc: Alloc<'a>,
-    ) -> Result<LinearGuard<CapVec<u8>, impl FnOnce(CapVec<u8>) + use<'a>>, Bad> {
+    ) -> Result<CapVec<u8>, Bad> {
         let (kind, validator) = match validator {
             Validator::None => (VALIDATOR_NONE, None),
             Validator::Etag(text) => (VALIDATOR_ETAG, Some(text)),
@@ -267,10 +267,7 @@ impl<'a> Table<'a> {
             len: total,
             most: usize::MAX.widen_to::<u64>(),
         })?;
-        let mut out = LinearGuard::new(
-            { <CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }.map_err(blaze_own::AllocFailure::from).map_err(Bad::Alloc)?,
-            move |bytes| bytes.drop_with(alloc),
-        );
+        let mut out = { <CapVec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }.map_err(blaze_own::AllocFailure::from).map_err(Bad::Alloc)?;
         // The size calculation above covers every append, including the two extra strings.
         out.extend_from_slice(&MAGIC);
         out.push(FORMAT);

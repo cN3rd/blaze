@@ -271,7 +271,7 @@ impl BottomError {
     /// The refusal as the driver's completion error, its words kept: the one way a bottom's
     /// refusal is answered to a caller that waits on a [`Done`] (`refuse`). It takes the error,
     /// so the refusal is handed on, not dropped after its words were read.
-    #[blaze::consumes]
+    
     pub fn into_io(self) -> IoError {
         // alloc: an error's message.
         IoError(self.to_string())
@@ -420,13 +420,6 @@ struct Flip {
     waiters: cap::Vec<(Tag, Done)>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for Flip {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.waiters.drop_with(alloc);
-    }
-}
-
 /// The most an [`OverBlock`] held at once ([`OverBlock::high_water`]).
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub struct HighWater {
@@ -456,7 +449,7 @@ struct BlockRows<A: Allocator + core::alloc::AllocatorClone> {
 }
 
 impl<A: Allocator + Copy + core::alloc::AllocatorClone> BlockRows<A> {
-    fn new(alloc: A, #[blaze::consumes] trusted_free: Option<cap::Vec<Run>>) -> Self {
+    fn new(alloc: A,  trusted_free: Option<cap::Vec<Run>>) -> Self {
         Self {
             alloc,
             files: cap::Vec::new(),
@@ -495,14 +488,14 @@ impl<A: Allocator + core::alloc::AllocatorClone> Drop for BlockRows<A> {
     fn drop(&mut self) {
         let owner = Erased::new(&self.alloc);
         let alloc = owner.handle();
-        replace_linear(&mut self.files, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.reserved, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.dropped, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.stale_free, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.trusted_free, None).drop_with(alloc);
-        replace_linear(&mut self.ops, cap::Vec::new()).drop_with(alloc);
-        replace_linear(&mut self.op_by_tag, Map::new()).drop_with(alloc);
-        replace_linear(&mut self.flips, cap::Vec::new()).drop_with_alloc_elems(alloc);
+        drop(core::mem::replace(&mut self.files, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.reserved, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.dropped, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.stale_free, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.trusted_free, None));
+        drop(core::mem::replace(&mut self.ops, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.op_by_tag, Map::new()));
+        drop(core::mem::replace(&mut self.flips, cap::Vec::new()));
     }
 }
 
@@ -837,7 +830,7 @@ impl<D: Driver, A: Allocator + Copy + core::alloc::AllocatorClone, P: Planted<Bo
     /// The plant writes the preceding snapshot, retaining this one for the next flip.
     fn snapshot_free(&mut self) -> cap::Vec<Run> {
         let now = self.free_runs();
-        replace_linear(&mut self.rows.stale_free, now)
+        core::mem::replace(&mut self.rows.stale_free, now)
     }
 
     // ---- the superblock ----

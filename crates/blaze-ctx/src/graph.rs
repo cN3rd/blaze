@@ -183,13 +183,13 @@ pub(crate) fn build_edges<'a, 'nodes>(
         }
     }
 
-    doc_ids.drop_with(alloc);
-    crate_ids.drop_with(alloc);
+    drop(doc_ids);
+    drop(crate_ids);
     let mut edges = Scratch::with_capacity(seen.len().min(crate::tree::MAX_CACHE_RESERVE));
     for &(from, to, kind) in seen.iter() {
         edges.push(GraphEdge { from: Text::from_str(from), to: Text::from_str(to), kind });
     }
-    seen.drop_with(alloc);
+    drop(seen);
     edges
 }
 
@@ -261,8 +261,8 @@ pub fn expand_1hop<'a, 'edges>(
         while let Some((node_id, (score, edge_kind, via))) = best.pop_first() {
             out.push(ExpandedNeighbor { node_id: Text::from_str(node_id), score, edge_kind, via });
         }
-        best.drop_with(alloc);
-        seed_scores.drop_with(alloc);
+        drop(best);
+        drop(seed_scores);
         out.as_mut_slice().sort_unstable_by(|a, b| {
             b.score
                 .total_cmp(&a.score)

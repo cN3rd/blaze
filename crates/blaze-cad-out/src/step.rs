@@ -308,7 +308,7 @@ fn write_step<'a>(shapes: &[StepNamedShape<'_>], opts: &StepOpts<'a, '_, '_>) ->
     if len_u64 > opts.max_bytes {
         return Err(StepError::TooLarge { bytes: len_u64, most: opts.max_bytes });
     }
-    Ok(LinearGuard::dismiss(bytes))
+    Ok(bytes)
 }
 
 struct StepWriter<'b, 'a> {

@@ -149,7 +149,7 @@ fn table() -> Table<Alloc<'static>> {
 fn named(table: Table<Alloc<'static>>, name: &str) -> Row<Alloc<'static>> {
     let mut rows = table.rows;
     let at = rows.iter().position(|row| row.name.as_str() == name).unwrap_or_else(|| panic!("the {name} row"));
-    rows.remove_swap(at)
+    rows.swap_remove(at)
 }
 
 fn row() -> Row<Alloc<'static>> {

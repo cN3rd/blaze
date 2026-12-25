@@ -131,7 +131,6 @@ fn split_bit(a: &[u8; 40], b: &[u8; 40]) -> Result<u16, HeatError> {
 
 /// Reusable, allocator-branded scratch tree. Branch bits strictly increase
 /// down each path, bounding all traversals by the 320-bit rank width.
-#[blaze::linear]
 pub struct WeightedPatriciaTree<'id> {
     root: Option<u32>,
     _brand: Brand<'id>,
@@ -151,7 +150,7 @@ impl<'id> WeightedPatriciaTree<'id> {
         weights: impl IntoIterator<Item = WeightedSymbol>,
         alloc: &BrandedAlloc<'id, A>,
     ) -> Result<Self, HeatError> {
-        let mut tree = LinearGuard::new(Self::new(alloc.brand()), |tree| tree.free(alloc));
+        let mut tree = Self::new(alloc.brand());
         let mut previous = None;
         for item in weights {
             if item.weight == 0 {
@@ -163,7 +162,7 @@ impl<'id> WeightedPatriciaTree<'id> {
             previous = Some(item.symbol);
             {  tree.insert_unique(item)?; }
         }
-        Ok(LinearGuard::dismiss(tree))
+        Ok(tree)
     }
 
     fn branch(&self, node: u32) -> Option<&Branch> {
@@ -352,13 +351,10 @@ impl<'id> WeightedPatriciaTree<'id> {
             None
         } else {
             let handle = alloc;
-            let mut scratch = LinearGuard::new(
-                { 
-                    blaze_own::cap::try_from_elem([0u8; 32], selected_count)
-                        .map_err(HeatError::Allocation)?
-                },
-                |buf| buf.drop_with(handle),
-            );
+            let mut scratch = { 
+                blaze_own::cap::try_from_elem([0u8; 32], selected_count)
+                    .map_err(HeatError::Allocation)?
+            };
             self.write_prefix(scratch.as_mut_slice())?;
             scratch.as_mut_slice().sort_unstable();
             let keys = { let alloc = handle;
@@ -380,18 +376,11 @@ impl<'id> WeightedPatriciaTree<'id> {
         Ok(ParetoHotSet { symbols, alloc, stats })
     }
 
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
-        self.branches.drop_with(erased.handle());
-        self.leaves.drop_with(erased.handle());
-    }
-}
-
-impl<'id, A: Allocator> DropWith<&BrandedAlloc<'id, A>> for WeightedPatriciaTree<'id> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: &BrandedAlloc<'id, A>) {
-        self.free(alloc);
+        drop(self.branches);
+        drop(self.leaves);
     }
 }
 
@@ -406,8 +395,8 @@ pub struct ParetoHotSet<'a> {
 
 impl Drop for ParetoHotSet<'_> {
     fn drop(&mut self) {
-        if let Some(symbols) = replace_linear(&mut self.symbols, None) {
-            symbols.drop_with(self.alloc);
+        if let Some(symbols) = core::mem::replace(&mut self.symbols, None) {
+            drop(symbols);
         }
     }
 }
@@ -421,10 +410,7 @@ impl<'a> ParetoHotSet<'a> {
         alloc: Alloc<'a>,
     ) -> Result<Self, HeatError> {
         BrandedAlloc::scope(alloc, |scratch| {
-            let tree = LinearGuard::new(
-                WeightedPatriciaTree::from_canonical_weights(weights, scratch)?,
-                |tree| tree.free(scratch),
-            );
+            let tree = WeightedPatriciaTree::from_canonical_weights(weights, scratch)?;
             tree.select_pareto(config, alloc)
         })
     }

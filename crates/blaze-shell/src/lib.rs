@@ -329,7 +329,7 @@ fn capture_command(
 
 /// Stable sorting preserves every owner, even if the comparator panics.
 fn sort_owned_rows<T>(
-    #[blaze::consumes] rows: &mut [T],
+     rows: &mut [T],
     compare: impl FnMut(&T, &T) -> core::cmp::Ordering,
 ) {
     rows.sort_by(compare);

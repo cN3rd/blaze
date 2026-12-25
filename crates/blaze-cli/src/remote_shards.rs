@@ -97,7 +97,7 @@ mod directory {
         Ok(bytes)
     }
 
-    fn store_error(action: impl core::fmt::Display, #[blaze::consumes] why: LentError) -> Error {
+    fn store_error(action: impl core::fmt::Display,  why: LentError) -> Error {
         Error::Local(format!("{action}: {why}"))
     }
 

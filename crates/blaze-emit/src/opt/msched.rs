@@ -614,7 +614,7 @@ fn analyze_loop_recurrences<'a>(
 
     BrandedAlloc::scope(alloc, |cx| {
         // Map each `MBlock` index to its position in `block_order`.
-        let mut order_pos = LinearGuard::new(BrandedVec::from_elem_in(cx, usize::MAX, n_blocks), |v| v.free(cx));
+        let mut order_pos = BrandedVec::from_elem_in(cx, usize::MAX, n_blocks);
         for (pos, &blk) in func.block_order.iter().enumerate() {
             let b = to_idx(blk.0);
             if b < n_blocks && at(&order_pos, b, usize::MAX) == usize::MAX {
@@ -626,9 +626,9 @@ fn analyze_loop_recurrences<'a>(
         //    Chain each header's latches in exact FIFO order via `header_backedge_ends[h]` `(head, tail)`
         //    so loop-body collection is O(|headers| + |backedges|) instead of O(|headers| * |backedges|).
         //    Delay all three buffers until the first backedge, then reserve once for the function.
-        let mut header_backedge_ends = LinearGuard::new(BrandedVec::<(usize, usize)>::new(), |v| v.free(cx));
-        let mut backedges = LinearGuard::new(BrandedVec::<(usize, usize)>::new(), |v| v.free(cx));
-        let mut headers = LinearGuard::new(BrandedVec::<usize>::new(), |v| v.free(cx));
+        let mut header_backedge_ends = BrandedVec::<(usize, usize)>::new();
+        let mut backedges = BrandedVec::<(usize, usize)>::new();
+        let mut headers = BrandedVec::<usize>::new();
 
         for &blk in func.block_order.iter() {
             let b = to_idx(blk.0);
@@ -673,29 +673,29 @@ fn analyze_loop_recurrences<'a>(
         // Reusable per-loop scratch buffers hoisted outside `headers` so mega-functions with
         // hundreds of loop headers never accumulate bump-arena allocations or scan all function
         // vregs per loop.
-        let mut block_to_slot = LinearGuard::new(BrandedVec::from_elem_in(cx, usize::MAX, n_blocks), |v| v.free(cx));
-        let mut worklist = LinearGuard::new(BrandedVec::<usize>::with_capacity_in(cx, n_blocks), |v| v.free(cx));
+        let mut block_to_slot = BrandedVec::from_elem_in(cx, usize::MAX, n_blocks);
+        let mut worklist = BrandedVec::<usize>::with_capacity_in(cx, n_blocks);
         let mut needed = HybridRegSet::new(num_vwords, alloc);
         let mut consumed_later = HybridRegSet::new(num_vwords, alloc);
-        let mut copy_add_srcs = LinearGuard::new(BrandedVec::<MReg>::new(), |v| v.free(cx));
-        let mut copy_kill_dsts = LinearGuard::new(BrandedVec::<MReg>::new(), |v| v.free(cx));
-        let mut vreg_to_local = LinearGuard::new(BrandedVec::from_elem_in(cx, u32::MAX, num_vregs), |v| v.free(cx));
-        let mut local_to_vreg = LinearGuard::new(BrandedVec::<u32>::new(), |v| v.free(cx));
-        let mut loop_blocks = LinearGuard::new(BrandedVec::<usize>::with_capacity_in(cx, n_blocks), |v| v.free(cx));
+        let mut copy_add_srcs = BrandedVec::<MReg>::new();
+        let mut copy_kill_dsts = BrandedVec::<MReg>::new();
+        let mut vreg_to_local = BrandedVec::from_elem_in(cx, u32::MAX, num_vregs);
+        let mut local_to_vreg = BrandedVec::<u32>::new();
+        let mut loop_blocks = BrandedVec::<usize>::with_capacity_in(cx, n_blocks);
         // Every visited block belongs to a loop, so summary_ready also supplies in_loop_block.
-        let mut blk_masks = LinearGuard::new(BrandedVec::from_elem_in(cx, BlockMasks::default(), n_blocks), |v| v.free(cx));
-        let mut blk_up_v_range = LinearGuard::new(BrandedVec::from_elem_in(cx, (0, 0), n_blocks), |v| v.free(cx));
-        let mut blk_def_v_range = LinearGuard::new(BrandedVec::from_elem_in(cx, (0, 0), n_blocks), |v| v.free(cx));
-        let mut blk_up_v_data = LinearGuard::new(BrandedVec::<u32>::new(), |v| v.free(cx));
-        let mut blk_def_v_data = LinearGuard::new(BrandedVec::<u32>::new(), |v| v.free(cx));
-        let mut effect_start = LinearGuard::new(BrandedVec::from_elem_in(cx, 0, n_blocks), |v| v.free(cx));
-        let mut effects = LinearGuard::new(BrandedVec::<RegEffects>::new(), |v| v.free(cx));
-        let mut up_stamp = LinearGuard::new(BrandedVec::from_elem_in(cx, usize::MAX, num_vregs), |v| v.free(cx));
-        let mut def_stamp = LinearGuard::new(BrandedVec::from_elem_in(cx, usize::MAX, num_vregs), |v| v.free(cx));
-        let mut live_in_gpr = LinearGuard::new(BrandedVec::<u32>::with_capacity_in(cx, n_blocks), |v| v.free(cx));
-        let mut live_in_fp = LinearGuard::new(BrandedVec::<u32>::with_capacity_in(cx, n_blocks), |v| v.free(cx));
-        let mut def_v = LinearGuard::new(BrandedVec::<u64>::new(), |v| v.free(cx));
-        let mut live_in_v = LinearGuard::new(BrandedVec::<u64>::new(), |v| v.free(cx));
+        let mut blk_masks = BrandedVec::from_elem_in(cx, BlockMasks::default(), n_blocks);
+        let mut blk_up_v_range = BrandedVec::from_elem_in(cx, (0, 0), n_blocks);
+        let mut blk_def_v_range = BrandedVec::from_elem_in(cx, (0, 0), n_blocks);
+        let mut blk_up_v_data = BrandedVec::<u32>::new();
+        let mut blk_def_v_data = BrandedVec::<u32>::new();
+        let mut effect_start = BrandedVec::from_elem_in(cx, 0, n_blocks);
+        let mut effects = BrandedVec::<RegEffects>::new();
+        let mut up_stamp = BrandedVec::from_elem_in(cx, usize::MAX, num_vregs);
+        let mut def_stamp = BrandedVec::from_elem_in(cx, usize::MAX, num_vregs);
+        let mut live_in_gpr = BrandedVec::<u32>::with_capacity_in(cx, n_blocks);
+        let mut live_in_fp = BrandedVec::<u32>::with_capacity_in(cx, n_blocks);
+        let mut def_v = BrandedVec::<u64>::new();
+        let mut live_in_v = BrandedVec::<u64>::new();
 
         let mut recurrences_boosted = 0u32;
         for &h in headers.iter() {

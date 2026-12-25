@@ -4,7 +4,7 @@
 //! for each program by name ([`StepTools::program`]); a name the set does not hold is
 //! [`NotInSet`], the error a machine without the tool gives (`sh: cmake: command not found`),
 //! with the package and the step (rule 19), never a search of the machine's `PATH`.
-//! [`StepTools`] is linear (`#[blaze::linear]`): the step ends it with [`StepTools::finish`],
+//! [`StepTools`] is linear (``): the step ends it with [`StepTools::finish`],
 //! whose [`ToolsPart`] goes into the step's key. The part holds the set's digest exactly when a
 //! program was taken, and what came from the machine with it ([`FromMachine`]); a step that
 //! took none holds nothing, so a set's new digest reruns every step that ran one of its
@@ -31,7 +31,6 @@ pub struct SetDigest(pub [u8; 32]);
 
 /// One platform's base tool set, built and pinned. Its programs are sorted, each once, so two
 /// files that list one set in different orders give equal sets.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct BaseSet<'t> {
     platform: Platform,
@@ -40,13 +39,6 @@ pub struct BaseSet<'t> {
     archive: &'t str,
     programs: Vec<&'t str>,
     answers: Answers<'t>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for BaseSet<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.programs.drop_with(alloc);
-    }
 }
 
 /// Why there is no set to run with.
@@ -152,11 +144,11 @@ impl fmt::Display for WrongMachine<'_> {
 impl core::error::Error for WrongMachine<'_> {}
 
 fn concat(parts: &[&str], alloc: Alloc<'_>) -> Result<String, AllocFailure> {
-    let mut out = guard(String::new(), alloc);
+    let mut out = String::new();
     for part in parts {
         Ok::<_, blaze_own::AllocFailure>(out.push_str(part))?;
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 impl<'t> BaseSet<'t> {
@@ -189,7 +181,7 @@ impl<'t> BaseSet<'t> {
                 return Err(invalid(value, PinsWhy::BadName));
             }
         }
-        let programs = guard(row.programs(alloc).map_err(BaseSetError::Memory)?, alloc);
+        let programs = row.programs(alloc).map_err(BaseSetError::Memory)?;
         for (&program, &next) in programs.iter().zip(programs.iter().skip(1)) {
             if program == next {
                 return Err(BaseSetError::TwoPrograms { platform, program });
@@ -200,7 +192,7 @@ impl<'t> BaseSet<'t> {
             digest: SetDigest(digest),
             size,
             archive: row.archive,
-            programs: LinearGuard::dismiss(programs),
+            programs: programs,
             answers: row.answers,
         })
     }
@@ -302,7 +294,6 @@ impl<'s> Program<'s> {
 /// A step's use of the set: the only giver of a [`Program`], ended by [`StepTools::finish`]
 /// (whose part the step's key takes) or [`StepTools::failed`] (a step that kept nothing). It is
 /// linear: a step cannot let it go without saying which.
-#[blaze::linear]
 #[must_use = "a step that took the base tool set ends it with finish(), whose part its key takes, or failed()"]
 #[derive(Debug)]
 pub struct StepTools<'s, 't> {
@@ -344,7 +335,7 @@ impl<'s> StepTools<'s, '_> {
     }
 
     /// The step is done and keeps its record: the part its key takes.
-    #[blaze::consumes]
+    
     pub fn finish(self) -> ToolsPart {
         let StepTools { set, os, ran, sdk } = self;
         // In tag order (FromMachine::tag): the SDK, then the system libraries.
@@ -370,7 +361,7 @@ impl<'s> StepTools<'s, '_> {
     }
 
     /// The step failed and keeps no record, so no key is made for it.
-    #[blaze::consumes]
+    
     pub fn failed(self) {
         let StepTools { .. } = self;
     }

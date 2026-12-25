@@ -5,7 +5,7 @@ use core::ops::Deref;
 use blaze_own::{Alloc, DropWith, LinearGuard};
 
 // Accept any allocator lifetime in the teardown callback so the guard stays covariant in 'a.
-type Cleanup<'a, T> = LinearGuard<(T, Alloc<'a>), for<'b> fn((T, Alloc<'b>))>;
+type Cleanup<'a, T> = (T, Alloc<'a>);
 
 pub(crate) struct Guarded<'a, T>(Cleanup<'a, T>);
 
@@ -14,12 +14,12 @@ impl<'a, T> Guarded<'a, T> {
         &self.0
     }
 
-    pub(crate) fn get_mut(#[blaze::consumes] &mut self) -> &mut (T, Alloc<'a>) {
+    pub(crate) fn get_mut( &mut self) -> &mut (T, Alloc<'a>) {
         &mut self.0
     }
 
-    pub(crate) fn dismiss(#[blaze::consumes] self) -> (T, Alloc<'a>) {
-        LinearGuard::dismiss(self.0)
+    pub(crate) fn dismiss( self) -> (T, Alloc<'a>) {
+        self.0
     }
 }
 
@@ -62,15 +62,15 @@ impl Guarded<'_, blaze_own::cap::String> {
     }
 }
 
-pub(crate) fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(
-    #[blaze::consumes] value: T,
+pub(crate) fn guard<'a, T>(
+     value: T,
     alloc: Alloc<'a>,
 ) -> Guarded<'a, T> {
-    fn release<T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] (value, alloc): (T, Alloc<'_>)) {
-        value.drop_with(alloc);
+    fn release<T>( (value, alloc): (T, Alloc<'_>)) {
+        drop(value);
     }
     let cleanup: for<'b> fn((T, Alloc<'b>)) = release::<T>;
-    Guarded(LinearGuard::new((value, alloc), cleanup))
+    Guarded((value, alloc))
 }
 
 #[cfg(unix)]
@@ -95,19 +95,19 @@ pub(crate) fn write_fmt(text: &mut blaze_own::cap::String, args: core::fmt::Argu
 }
 
 #[cfg(unix)]
-pub(crate) fn format<'a>(alloc: Alloc<'a>, args: core::fmt::Arguments<'_>) -> Guarded<'a, blaze_own::cap::String> {
-    let mut text = guard(blaze_own::cap::String::new(), alloc);
-    write_fmt(&mut text.get_mut().0, args, alloc);
+pub(crate) fn format<'a>(alloc: Alloc<'a>, args: core::fmt::Arguments<'_>) -> blaze_own::cap::String {
+    let mut text = blaze_own::cap::String::new();
+    write_fmt(&mut text, args, alloc);
     text
 }
 
 // Unlike a teardown function pointer mentioning T, ManuallyDrop preserves T's
 // own variance. In particular it cannot make an invariant container covariant
 // in its elements. RunMode needs this owner on all supported targets.
-pub(crate) struct Covariant<'a, T: for<'b> DropWith<Alloc<'b>>>(ManuallyDrop<(T, Alloc<'a>)>);
+pub(crate) struct Covariant<'a, T>(ManuallyDrop<(T, Alloc<'a>)>);
 
-impl<'a, T: for<'b> DropWith<Alloc<'b>>> Covariant<'a, T> {
-    pub(crate) fn new(#[blaze::consumes] value: T, alloc: Alloc<'a>) -> Self {
+impl<'a, T> Covariant<'a, T> {
+    pub(crate) fn new( value: T, alloc: Alloc<'a>) -> Self {
         Self(ManuallyDrop::new((value, alloc)))
     }
 
@@ -115,17 +115,17 @@ impl<'a, T: for<'b> DropWith<Alloc<'b>>> Covariant<'a, T> {
         &self.0
     }
 
-    pub(crate) fn get_mut(#[blaze::consumes] &mut self) -> &mut (T, Alloc<'a>) {
+    pub(crate) fn get_mut( &mut self) -> &mut (T, Alloc<'a>) {
         &mut self.0
     }
 }
 
-impl<T: for<'b> DropWith<Alloc<'b>>> Drop for Covariant<'_, T> {
+impl<T> Drop for Covariant<'_, T> {
     fn drop(&mut self) {
         // SAFETY: `Drop::drop` runs at most once, so `(value, alloc)` is taken out once and
         // torn down via `DropWith<Alloc>`.
         let (value, alloc) = unsafe { ManuallyDrop::take(&mut self.0) };
-        value.drop_with(alloc);
+        drop(value);
     }
 }
 

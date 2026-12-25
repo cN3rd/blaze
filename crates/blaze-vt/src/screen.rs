@@ -96,9 +96,9 @@ pub struct StyleSet<'a> {
 
 impl Drop for StyleSet<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.entries, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.free, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.table, Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.entries, Vec::new()));
+        drop(core::mem::replace(&mut self.free, Vec::new()));
+        drop(core::mem::replace(&mut self.table, Vec::new()));
     }
 }
 
@@ -156,14 +156,14 @@ impl<'a> StyleSet<'a> {
     fn rehash(&mut self, size: usize) -> Result<(), AllocFailure> {
         let alloc = self.alloc;
         let table = with alloc = alloc { Vec::try_with_capacity(size)? };
-        let mut table = LinearGuard::new(table, move |v| v.drop_with(alloc));
+        let mut table = table;
         with alloc = alloc { table.try_resize(size, 0u16)?; };
         for (id, entry) in (1..=u16::MAX).zip(self.entries.iter().skip(1)) {
             if entry.refs > 0 {
                 Self::place(&mut table, id, &entry.style);
             }
         }
-        replace_linear(&mut self.table, LinearGuard::dismiss(table)).drop_with(alloc);
+        drop(core::mem::replace(&mut self.table, LinearGuard::dismiss(table)));
         Ok(())
     }
 
@@ -293,9 +293,9 @@ pub struct ExtTable<'a> {
 
 impl Drop for ExtTable<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.entries, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.free, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.cps, Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.entries, Vec::new()));
+        drop(core::mem::replace(&mut self.free, Vec::new()));
+        drop(core::mem::replace(&mut self.cps, Vec::new()));
     }
 }
 
@@ -413,7 +413,7 @@ impl<'a> ExtTable<'a> {
     fn compact_now(&mut self) -> Result<(), AllocFailure> {
         let alloc = self.alloc;
         let cps = with alloc = alloc { Vec::try_with_capacity(self.cps.len().saturating_sub(self.dead))? };
-        let mut cps = LinearGuard::new(cps, move |v| v.drop_with(alloc));
+        let mut cps = cps;
         for e in self.entries.iter().filter(|e| e.cap != 0) {
             let len = usize::from(e.len);
             let span = self.cps.get(e.start..e.start.saturating_add(len))
@@ -431,7 +431,7 @@ impl<'a> ExtTable<'a> {
             e.cap = e.len;
             start += usize::from(e.len);
         }
-        replace_linear(&mut self.cps, LinearGuard::dismiss(cps)).drop_with(alloc);
+        drop(replace_linear(&mut self.cps, cps));
         self.dead = 0;
         Ok(())
     }
@@ -451,12 +451,6 @@ struct Link {
     refs: u32,
 }
 
-impl DropWith<Alloc<'_>> for Link {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        (self.uri, self.explicit).drop_with(alloc);
-    }
-}
-
 /// Hyperlinks, held by the cells in them and the cursor while one is open.
 pub struct LinkTable<'a> {
     alloc: Alloc<'a>,
@@ -468,8 +462,8 @@ pub struct LinkTable<'a> {
 
 impl Drop for LinkTable<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.links, Vec::new()).drop_with_each(self.alloc, self.alloc);
-        replace_linear(&mut self.free, Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.links, Vec::new()));
+        drop(core::mem::replace(&mut self.free, Vec::new()));
     }
 }
 
@@ -528,10 +522,7 @@ impl<'a> LinkTable<'a> {
         };
         let alloc = self.alloc;
         let uri = with alloc = alloc { Vec::try_from_slice(uri)? };
-        let mut link = LinearGuard::new(
-            Link { uri, explicit: None, implicit, refs: 1 },
-            move |link| link.drop_with(alloc),
-        );
+        let mut link = Link { uri, explicit: None, implicit, refs: 1 };
         if let Some(v) = id {
             link.explicit = Some(with alloc = alloc { Vec::try_from_slice(v)? });
         }
@@ -541,7 +532,7 @@ impl<'a> LinkTable<'a> {
                 if slot.is_some() {
                     return Err(Refused::Ext);
                 }
-                *slot = Some(LinearGuard::dismiss(link));
+                *slot = Some(link);
                 i
             }
             None => {
@@ -551,7 +542,7 @@ impl<'a> LinkTable<'a> {
                 with alloc = alloc {
                     self.free.try_reserve(self.links.len())?;
                     self.links.try_reserve(1)?;
-                    self.links.push(Some(LinearGuard::dismiss(link)));
+                    self.links.push(Some(link));
                 };
                 index
             }
@@ -576,7 +567,7 @@ impl<'a> LinkTable<'a> {
         l.refs -= 1;
         if l.refs == 0 {
             self.payload_bytes -= l.uri.len() + l.explicit.as_ref().map_or(0, |v| v.len());
-            slot.take().drop_with(self.alloc);
+            drop(slot.take());
             with alloc = self.alloc { self.free.push(id); };
         }
     }
@@ -891,7 +882,7 @@ struct TrackedPins<'a> {
 
 impl Drop for TrackedPins<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.items, Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.items, Vec::new()));
     }
 }
 
@@ -1682,7 +1673,7 @@ impl<'a, P: Planted<VtPlant>> Screen<'a, P> {
         }
         // The cursor, the saved cursor, then the tracked pins.
         let alloc = self.alloc;
-        let mut pins = LinearGuard::new(Vec::<Pin>::new(), move |v| v.drop_with(alloc));
+        let mut pins = Vec::<Pin>::new();
         let reserve = with alloc = alloc { pins.try_reserve(2 + self.pins.items.len()) };
         if let Err(f) = reserve {
             self.note(Refused::Alloc(f));
@@ -1926,8 +1917,8 @@ impl<'a, P: Planted<VtPlant>> Screen<'a, P> {
         };
         let alloc = self.alloc;
         let pins = with alloc = alloc { Vec::try_from_slice(original)? };
-        let mut pins = LinearGuard::new(pins, move |v| v.drop_with(alloc));
-        let mut dropped = LinearGuard::new(Vec::<Cell>::new(), move |v| v.drop_with(alloc));
+        let mut pins = pins;
+        let mut dropped = Vec::<Cell>::new();
         let mut discard = |cell: Cell| -> Result<(), AllocFailure> {
             if cell.style_id() != 0 || cell.ext() != 0 {
                 with alloc = alloc { dropped.try_push(cell).map_err(|r| r.why)?; };

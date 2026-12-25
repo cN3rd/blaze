@@ -608,7 +608,7 @@ fn read_c_unit<'a>(
     if defines.len() > 1 {
         BrandedAlloc::scope(alloc, |cx| {
             let names = BrandedVec::with_capacity_in(cx, defines.len().min(crate::MAX_INITIAL_CAPACITY));
-            let mut names = LinearGuard::new(names, |v| v.free(cx));
+            let mut names = names;
             for (index, define) in defines.iter().enumerate() {
                 names.push(cx, (define.name.as_str(), index));
             }

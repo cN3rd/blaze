@@ -126,7 +126,7 @@ impl<'d, 'p: 'd> Scoped<'d, 'p> {
     where
         'd: 'a,
     {
-        let mut segments = LinearGuard::new(Vec::new(), move |v: Vec<&str>| { drop(v) });
+        let mut segments = Vec::new();
         segments.extend(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
         let absolute = path.trim_start().starts_with(':');
         let Some(&first) = segments.first() else { return Err(NoMacro::NotAPath) };

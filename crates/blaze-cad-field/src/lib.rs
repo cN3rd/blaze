@@ -68,16 +68,16 @@ fn narrow(value: f64) -> f32 {
 }
 
 /// An owner releases a group of columns with one allocator, including on early return.
-type Buffers<T> = LinearGuard<T, fn(T)>;
+type Buffers<T> = T;
 
 /// Work buffers never own linear elements. The guard covers early exits from field walks.
-fn work_vec<'a, T: Copy + 'a>(capacity: usize, alloc: Alloc<'a>) -> Result<LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + 'a>, blaze_own::AllocFailure>
+fn work_vec<T: Copy>(capacity: usize, _alloc: Alloc<'_>) -> Result<Vec<T>, blaze_own::AllocFailure>
 {
     // Bound the initial reservation in bytes, including for elements wider
     // than grid samples and for callers that raise Limits.
     const MAX_BYTES: usize = 1 << 30;
     let capacity = capacity.min(MAX_BYTES / core::mem::size_of::<T>().max(1));
-    Ok(LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity)?, move |v: Vec<T>| v.drop_with(alloc)))
+    Ok(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity)?)
 }
 
 mod error;

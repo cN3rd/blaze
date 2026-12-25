@@ -23,7 +23,7 @@ use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, AllocFailure, DropWith, cap::Vec};
 
 // A failed push returns the still-owned element, outside the guarded vector.
-fn push_owned<'a, T: DropWith<Alloc<'a>>>(out: &mut Vec<T>, #[blaze::consumes] value: T) -> Result<(), AllocFailure>
+fn push_owned<'a, T>(out: &mut Vec<T>,  value: T) -> Result<(), AllocFailure>
 {
     Ok(out.push(value))
 }

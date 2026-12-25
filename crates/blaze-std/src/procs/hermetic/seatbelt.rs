@@ -115,7 +115,7 @@ impl Confiner for Seatbelt {
         let profile = profile(plan, alloc)?;
         // The NUL ends the C string sandbox-exec is given; the argument is the text before it.
         let text = core::str::from_utf8(&profile[..profile.len() - 1]).map_err(|_| Fault::PathRefused { at: 0 })?;
-        let mut args = LinearGuard::new(Vec::new(), move |v: Vec<&str>| v.drop_with(alloc));
+        let mut args = Vec::new();
         // No `--`: the working start was `sandbox-exec -p <profile> <program> <args>`, and the
         // program is an absolute path (the plan checks it), never read as an option.
         for arg in ["-p", text, path] {

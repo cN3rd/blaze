@@ -15,7 +15,6 @@
 //! tracked call: equal record bytes, caller placed at 2:5 then 5:5
 //! ```
 
-use blaze_own::cap::StringCompat;
 use crate::test_support::{must_err_msg, must_ok, must_ok_msg, must_some};
 use blaze_code::place::At;
 use blaze_code::record::{OWN_CODE, PositionField, PositionPart, PositionRow, Space, Symbol, Target};
@@ -52,9 +51,7 @@ impl core::fmt::Write for SymbolWriter<'_> {
 /// The symbol the tests give `of`: the hash of its `Debug` text.
 fn symbol(of: Outside) -> Symbol {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut text = blaze_own::LinearGuard::new(String::new(), |text| {
-        drop(text);
-    });
+    let mut text = String::new();
     must_ok_msg(core::fmt::write(&mut SymbolWriter { text: &mut text, alloc }, format_args!("{of:?}")), "format symbol");
     Symbol::of_name(text.as_str())
 }
@@ -231,9 +228,7 @@ fn moving_the_untracked_caller_preserves_the_record() {
         encode(&sealed)
     };
     let alloc = Alloc::global();
-    let mut moved = blaze_own::LinearGuard::new(String::new(), |text| {
-        drop(text);
-    });
+    let mut moved = String::new();
     moved.push_str("\n\n\n");
     moved.push_str(CALLER);
     let bytes = build(CALLER);

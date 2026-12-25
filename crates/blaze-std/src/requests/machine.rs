@@ -852,10 +852,9 @@ impl core::error::Error for NetExchangeError {}
 /// Real [`blaze_machine::Handler`]`<`[`HttpStepReq`]`>` adapter driving [`HttpExchangeMachine`]
 /// directly over a [`crate::net::Conn`] and [`crate::cx::Cx`] with zero duplicate HTTP framing.
 ///
-/// Linear (`#[blaze::linear]`): owns the open [`crate::net::Conn`] until [`HttpStepReq::Close`]
+/// Linear (``): owns the open [`crate::net::Conn`] until [`HttpStepReq::Close`]
 /// consumes it via [`crate::net::Conn::finish`], and must be finalized with
 /// [`NetHttpHandler::finish`] so an abandoned machine can never leak its connection.
-#[blaze::linear]
 #[must_use = "a NetHttpHandler owns a linear Conn and must be finalized with finish()"]
 pub struct NetHttpHandler<'cx, 'w> {
     cx: &'cx crate::cx::Cx,
@@ -905,7 +904,7 @@ impl<'cx, 'w> NetHttpHandler<'cx, 'w> {
 
     /// Consumes this linear handler, closing the underlying [`crate::net::Conn`] if the machine
     /// terminated without emitting [`HttpStepReq::Close`].
-    #[blaze::consumes]
+    
     pub fn finish(self) -> Result<(), crate::net::NetError> {
         let Self { cx, conn, .. } = self;
         match conn {
@@ -923,10 +922,10 @@ impl<'cx, 'w> NetHttpHandler<'cx, 'w> {
 impl blaze_machine::Handler<HttpStepReq> for NetHttpHandler<'_, '_> {
     type Error = NetHttpHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: HttpStepReq,
-        #[blaze::consumes] deliver: impl FnOnce(blaze_machine::Perform<HttpStepAns<'_>>) -> Out,
+         request: HttpStepReq,
+         deliver: impl FnOnce(blaze_machine::Perform<HttpStepAns<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         use blaze_machine::{GraceBudget, Perform};
 
@@ -1036,7 +1035,7 @@ impl blaze_machine::Handler<HttpStepReq> for NetHttpHandler<'_, '_> {
                         got: conn,
                     });
                 }
-                let Some(net_conn) = blaze_own::take_option(&mut self.conn) else {
+                let Some(net_conn) = Option::take(&mut self.conn) else {
                     return Err(NetHttpHandlerError::AlreadyClosed { conn });
                 };
                 self.closed = true;
@@ -1094,10 +1093,10 @@ impl<'cx, 'c> BorrowedConnHttpHandler<'cx, 'c> {
 impl blaze_machine::Handler<HttpStepReq> for BorrowedConnHttpHandler<'_, '_> {
     type Error = NetHttpHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: HttpStepReq,
-        #[blaze::consumes] deliver: impl FnOnce(blaze_machine::Perform<HttpStepAns<'_>>) -> Out,
+         request: HttpStepReq,
+         deliver: impl FnOnce(blaze_machine::Perform<HttpStepAns<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         use blaze_machine::Perform;
 
@@ -1662,10 +1661,10 @@ mod tests {
         impl Handler<HttpStepReq> for ChunkedScratchHandler {
             type Error = ();
 
-            fn perform<#[blaze::linear] Out>(
+            fn perform<Out>(
                 &mut self,
-                #[blaze::consumes] request: HttpStepReq,
-                #[blaze::consumes] deliver: impl FnOnce(Perform<HttpStepAns<'_>>) -> Out,
+                 request: HttpStepReq,
+                 deliver: impl FnOnce(Perform<HttpStepAns<'_>>) -> Out,
             ) -> Result<Out, Self::Error> {
                 match request {
                     HttpStepReq::Send { len, .. } => {

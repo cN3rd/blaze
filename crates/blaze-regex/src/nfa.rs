@@ -72,8 +72,8 @@ impl<A: Allocator> core::fmt::Debug for Nfa<A> {
 
 impl<A: Allocator> Drop for Nfa<A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.states, Vec::new()));
-        drop(replace_linear(&mut self.ranges, Vec::new()));
+        drop(core::mem::replace(&mut self.states, Vec::new()));
+        drop(core::mem::replace(&mut self.ranges, Vec::new()));
     }
 }
 
@@ -557,9 +557,9 @@ struct ThreadList<S: Allocator> {
 
 impl<S: Allocator> Drop for ThreadList<S> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.states, Vec::new()));
-        drop(replace_linear(&mut self.slots, Vec::new()));
-        drop(replace_linear(&mut self.visited, Vec::new()));
+        drop(core::mem::replace(&mut self.states, Vec::new()));
+        drop(core::mem::replace(&mut self.slots, Vec::new()));
+        drop(core::mem::replace(&mut self.visited, Vec::new()));
     }
 }
 
@@ -640,10 +640,10 @@ pub(crate) struct PikeVmScratch<S: Allocator> {
 
 impl<S: Allocator> Drop for PikeVmScratch<S> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.work_slots, Vec::new()));
-        drop(replace_linear(&mut self.best_slots, Vec::new()));
-        drop(replace_linear(&mut self.eps_stack, Vec::new()));
-        drop(replace_linear(&mut self.failed, Vec::new()));
+        drop(core::mem::replace(&mut self.work_slots, Vec::new()));
+        drop(core::mem::replace(&mut self.best_slots, Vec::new()));
+        drop(core::mem::replace(&mut self.eps_stack, Vec::new()));
+        drop(core::mem::replace(&mut self.failed, Vec::new()));
     }
 }
 
@@ -783,11 +783,11 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
     limits.most_states = limits.most_states
         .min(crate::MAX_STATES)
         .min(crate::MAX_THREAD_SLOTS / slots_per_thread);
-    let mut states = LinearGuard::new(Vec::<Inst>::new(), move |v| drop(v));
-    let mut frames = LinearGuard::new(Vec::<CompileFrame>::new(), move |v| drop(v));
-    let mut results = LinearGuard::new(Vec::<StateId>::new(), move |v| drop(v));
+    let mut states = Vec::<Inst>::new();
+    let mut frames = Vec::<CompileFrame>::new();
+    let mut results = Vec::<StateId>::new();
     let invalid = RegexError::new(0, RegexErrorKind::InvalidQuantifier);
-    let mut plan = LinearGuard::new(Vec::<NodePlan>::new(), move |v| drop(v));
+    let mut plan = Vec::<NodePlan>::new();
     plan_nodes(ast, &mut plan, plant)?;
     let root = index_of(ast.root.0, invalid)?;
     let size = plan.get(root).ok_or(invalid)?.states.checked_add(3);
@@ -1077,7 +1077,7 @@ pub(crate) fn compile_ast<A: Allocator + Copy>(
     Ok(Nfa {
         storage,
         ranges: blaze_own::cap::try_to_vec(ast.ranges.as_slice()).map_err(RegexError::alloc)?,
-        states: LinearGuard::dismiss(states),
+        states: states,
         start,
         num_groups: ast.num_groups,
     })

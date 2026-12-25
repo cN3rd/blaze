@@ -876,56 +876,29 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
 
     // Round-level plan state.
     let mut block_plan = super::scratch_filled(blocks, NONE, wave_alloc);
-    let mut plans = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<PlanMeta>| {  drop(v) },
-    );
-    let mut plan_fields = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(i32, Ty)>| {  drop(v) },
-    );
+    let mut plans = { blaze_own::cap::Vec::new() };
+    let mut plan_fields = { blaze_own::cap::Vec::new() };
     let mut drop_inst = super::scratch_filled(n, false, wave_alloc);
     let mut load_to_new_param = super::scratch_filled(n, NONE, wave_alloc);
     let mut claimed_blocks = super::scratch_filled(blocks, false, wave_alloc);
     let mut claimed_slots = super::scratch_filled(nslots, false, wave_alloc);
 
     // Reusable per-candidate scratch buffers (epoch-stamped so clearing is O(1)).
-    let mut incoming_slot_offs = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u32, i128)>| {  drop(v) },
-    );
+    let mut incoming_slot_offs = { blaze_own::cap::Vec::new() };
     let mut derived_epoch: GuardedVec<'_, u32> = super::scratch_filled(n, 0u32, wave_alloc);
     let mut derived_val: GuardedVec<'_, i128> = super::scratch_filled(n, 0i128, wave_alloc);
     let mut derived_epoch_cur: u32 = 0;
-    let mut bfs_work = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-    );
-    let mut phi_loads = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u32, i128, Ty)>| {  drop(v) },
-    );
-    let mut phi_ptr_adds = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-    );
+    let mut bfs_work = { blaze_own::cap::Vec::new() };
+    let mut phi_loads = { blaze_own::cap::Vec::new() };
+    let mut phi_ptr_adds = { blaze_own::cap::Vec::new() };
     let mut unique_fields: GuardedVec<'_, (i128, u16)> = super::scratch_vec(0, wave_alloc);
     let mut in_set_epoch: GuardedVec<'_, u32> = super::scratch_filled(nslots, 0u32, wave_alloc);
     let mut in_epoch: u32 = 0;
-    let mut in_slots = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-    );
+    let mut in_slots = { blaze_own::cap::Vec::new() };
     let mut slot_accesses: GuardedVec<'_, (u32, i128, u16)> = super::scratch_vec(0, wave_alloc);
     let mut nonzeroable = super::scratch_vec(0, wave_alloc);
-    let mut slot_zerosets = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u32, i128, i128)>| {  drop(v) },
-    );
-    let mut copy_partners = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u32, i128, u32, i128, i128)>| {  drop(v) },
-    );
+    let mut slot_zerosets = { blaze_own::cap::Vec::new() };
+    let mut copy_partners = { blaze_own::cap::Vec::new() };
 
     for m_idx in 1..blocks {
         let m = to_u32(m_idx);
@@ -1384,10 +1357,7 @@ fn promote_slot_addr_phis_round<A: Allocator + Copy>(
     // `Op::Load`s right before each incoming predecessor's terminator.
     let mut out = Out::rewrite(view, alloc, wave_alloc);
     let mut map = super::scratch_filled(n + plan_fields.len(), NONE, wave_alloc);
-    let mut edge_loads = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<u32>| {  drop(v) },
-    );
+    let mut edge_loads = { blaze_own::cap::Vec::new() };
 
     for b in 0..blocks {
         out.func.block_starts.push(to_u32(out.func.ops.len()));
@@ -2090,10 +2060,7 @@ fn find<'a, A: Allocator + Copy>(w: Walk<'_, 'a>, cfg: &Cfg<'_, A>, wave_alloc: 
     // Propagate scalar field layouts bidirectionally across slot-to-slot `Copy` accesses.
     if any_copy {
         let mut converged = false;
-        let mut new_fields = blaze_own::LinearGuard::new(
-            { blaze_own::cap::Vec::new() },
-            move |v: blaze_own::cap::Vec<(u32, i128, u16)>| {  drop(v) },
-        );
+        let mut new_fields = { blaze_own::cap::Vec::new() };
         'rounds: for _ in 0..MAX_COPY_PROP_ROUNDS {
             propagate_kept_copies(&mut kept, &copy_roots);
             new_fields.clear();
@@ -2575,24 +2542,15 @@ fn place<'a, A: Allocator + Copy>(view: &View<'_>, cfg: &Cfg<'_, A>, found: &mut
     // Pruned iterated dominance frontier. Only definitions feeding live edges become
     // roots. Deepest first, each root claims its part of the live CFG once per field.
     use core::cmp::Reverse;
-    let mut roots = blaze_own::LinearGuard::new(
-        blaze_own::cap::Heap4::new(),
-        move |q: blaze_own::cap::Heap4<(Reverse<u32>, u32)>| {  q.free() },
-    );
+    let mut roots = blaze_own::cap::Heap4::new();
     let mut def_mark = super::scratch_filled(blocks, NONE, wave_alloc);
     // (field, first live outgoing edge). Index the live edges as we walk backwards
     // so a wide switch doesn't scan all its dead arms again for each field. Each
     // live-in block is popped once, so these indices fit the CFG's u32 edge space.
     let mut live = super::scratch_filled(blocks, (NONE, NONE), wave_alloc);
-    let mut edges = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u32, u32)>| {  drop(v) },
-    );
+    let mut edges = { blaze_own::cap::Vec::new() };
     let (mut work_mark, mut phi_mark) = (super::scratch_filled(blocks, NONE, wave_alloc), super::scratch_filled(blocks, NONE, wave_alloc));
-    let mut work = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<_>| {  drop(v) },
-    );
+    let mut work = { blaze_own::cap::Vec::new() };
     let mut placed: GuardedVec<'_, (u32, u32)> = super::scratch_vec(0, wave_alloc);
     let (mut d, mut u) = (0, 0);
     for f in 0..to_u32(nfields) {
@@ -2770,19 +2728,13 @@ fn rename<'a, A: Allocator + Copy>(
         generation: super::scratch_filled(found.slot_fields.len(), 0, wave_alloc),
         undo: super::scratch_vec(0, wave_alloc),
     };
-    let mut copy_snap = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u32, Def)>| {  drop(v) },
-    );
+    let mut copy_snap = { blaze_own::cap::Vec::new() };
     let mut load_def = super::scratch_filled(found.accesses.len(), Def::Undef, wave_alloc);
     let mut edge_args = super::scratch_vec(0, wave_alloc);
     let mut edge_at = super::scratch_filled(blocks, NONE, wave_alloc);
     let mut writebacks = super::scratch_vec(0, wave_alloc);
     // (block, undo length at its entry, its next child).
-    let mut stack = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u32, usize, u32)>| {  drop(v) },
-    );
+    let mut stack = { blaze_own::cap::Vec::new() };
     let mut enter = if blocks > 0 { Some(0u32) } else { None };
     loop {
         if let Some(b) = enter.take() {
@@ -3530,18 +3482,9 @@ fn emit<A: Allocator + Copy>(
     let mut map = super::scratch_filled(n + phis.field.len(), NONE, wave_alloc);
     // Per input value: the value a replaced load stands for, to follow before `map`.
     let mut redirect = super::scratch_filled(n, NONE, wave_alloc);
-    let mut cache = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u16, u32)>| {  drop(v) },
-    );
-    let mut zero_cache = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u16, u32)>| {  drop(v) },
-    );
-    let mut extras = blaze_own::LinearGuard::new(
-        { blaze_own::cap::Vec::new() },
-        move |v: blaze_own::cap::Vec<(u32, bool)>| {  drop(v) },
-    );
+    let mut cache = { blaze_own::cap::Vec::new() };
+    let mut zero_cache = { blaze_own::cap::Vec::new() };
+    let mut extras = { blaze_own::cap::Vec::new() };
     for b in 0..to_u32(blocks) {
         out.func.block_starts.push(to_u32(out.func.ops.len()));
         out.func.block_kinds.push(view.block_kinds.get(to_idx(b)).copied().ok_or_else(|| layout_error(0))?);
@@ -4325,18 +4268,9 @@ use super::scalar_replace;
         b.set_signature(sig);
 
         let entry = b.create_block(BlockKind::Normal);
-        let mut lefts = blaze_own::LinearGuard::new(
-            {  blaze_own::cap::Vec::with_capacity(STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| {  drop(v) },
-        );
-        let mut rights = blaze_own::LinearGuard::new(
-            {  blaze_own::cap::Vec::with_capacity(STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| {  drop(v) },
-        );
-        let mut merges = blaze_own::LinearGuard::new(
-            {  blaze_own::cap::Vec::with_capacity(STAGES) },
-            move |v: blaze_own::cap::Vec<Block>| {  drop(v) },
-        );
+        let mut lefts = {  blaze_own::cap::Vec::with_capacity(STAGES) };
+        let mut rights = {  blaze_own::cap::Vec::with_capacity(STAGES) };
+        let mut merges = {  blaze_own::cap::Vec::with_capacity(STAGES) };
         for _ in 0..STAGES {
             {  lefts.push(b.create_block(BlockKind::Normal)) };
             {  rights.push(b.create_block(BlockKind::Normal)) };

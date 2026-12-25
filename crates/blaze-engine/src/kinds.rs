@@ -591,11 +591,7 @@ impl<'r, 'a> Recorded<'r, 'a> {
     /// still the host's list).
     pub fn read_made(&self, id: CellId, digest: ContentId) -> Result<(), Refusal> {
         let mut log = self.log.borrow_mut();
-        if let Err(refused) = log.reads.try_push((id, digest)) {
-            let refusal = Refusal::Allocation { name: self.reader, error: refused.why };
-            log.refusal = Some(refusal);
-            return Err(refusal);
-        }
+        log.reads.push((id, digest));
         Ok(())
     }
 

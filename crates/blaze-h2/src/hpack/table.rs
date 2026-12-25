@@ -152,7 +152,7 @@ pub struct Table<'a> {
 
 impl Drop for Table<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.entries, VecDeque::new()).drop_with(self.bytes.alloc());
+        drop(core::mem::replace(&mut self.entries, VecDeque::new()));
     }
 }
 

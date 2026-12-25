@@ -418,7 +418,7 @@ pub fn blueprint<'a>(
     if len_u64 > opts.max_bytes {
         return Err(BlueprintError::TooLarge { bytes: len_u64, most: opts.max_bytes });
     }
-    Ok(LinearGuard::dismiss(bytes))
+    Ok(bytes)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -769,7 +769,7 @@ mod tests {
         let base = crate::guard(draw(4), heap());
         let extra = draw(5);
         let identical = base.as_slice() == extra.as_slice();
-        extra.drop_with(heap());
+        drop(extra);
         assert!(identical, "unused vertex changed the blueprint");
     }
 }

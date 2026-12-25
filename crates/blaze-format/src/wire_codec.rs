@@ -544,7 +544,7 @@ fn encode_frame(
         if body.len() < best_len {
             *best_method = method;
             *best_flags = flags;
-            swap_linear(best_body, body);
+            core::mem::swap(best_body, body);
         }
         body.clear();
     };

@@ -476,7 +476,7 @@ impl<'n> NamesSource<'n> for DecodeLangSource<'n> {
     fn std_is(self, _krate: usize) -> Option<blaze_unit_graph::StdIs> { None }
     fn root_attrs(self, _krate: usize) -> Option<blaze_scope::graph::RootAttrs> { None }
     fn has_feature(self, _krate: usize, _name: &str) -> Option<bool> { None }
-    fn linked<'a>(self, _roots: &[usize], _alloc: Alloc<'a>) -> Option<Result<super::super::linked::Linked<'a>, super::super::linked::RootsError>> { None }
+    fn linked<'a>(self, _roots: &[usize], _alloc: Alloc<'a>) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
     fn sysroot_std(self) -> Option<Option<usize>> { None }
     fn may_write_incoherent(self, _krate: usize) -> Option<bool> { None }
     fn walk(self, module: ItemKey, _ns: blaze_surface::Namespace, _written: blaze_scope::names::Written<'_, &str>) -> Result<blaze_scope::names::Resolved, blaze_scope::names::PathError> {
@@ -590,7 +590,7 @@ impl StretchFront {
         }
         langs.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()).then_with(|| a.1.cmp(&b.1)));
         // IndexIn already rejected equal names with distinct keys.
-        langs.dedup_with(drop);
+        langs.dedup();
         Ok(Self { index, langs, pointers, reads })
     }
 
@@ -1170,21 +1170,21 @@ pub struct BodyOut<'a> {
     pub done: Done<'a>,
     pub made: SVec<'a, Made<'a>>,
     /// The verdict's canonical bytes: `done.out` is their digest.
-    pub bytes: Covariant<'a, CapVec<u8>>,
+    pub bytes: CapVec<u8>,
     /// The recorder's list (sorted, each once), before it is named as cells.
-    pub reads: Covariant<'a, CapVec<TableRead>>,
+    pub reads: CapVec<TableRead>,
     /// The head read of each head the body's own store held after the check, with the head's
     /// checker key (sorted): what the read-list control compares `reads` against.
-    pub held: Covariant<'a, CapVec<(TableRead, u128)>>,
+    pub held: CapVec<(TableRead, u128)>,
     /// What the verdict says, as `check` prints it from today's path (front2 said.rs, the one
     /// home of a refusal's words and cause): each type diagnostic, typed lint finding and
     /// borrow finding with its item-relative range, then the reason a body was not checked.
-    pub said: Covariant<'a, CapVec<Said<'a>>>,
+    pub said: CapVec<Said>,
     /// The shared goals the body's check took (blaze-solve share.rs `GoalHit`: the goal's key
     /// and its read digest), in the order taken: the one read each hit is. TODAY each hit's
     /// own reads are in `reads` too (share.rs, "A HIT IS ONE READ"); the engine names a goal
     /// as a cell of its own once goals are records.
-    pub goal_hits: Covariant<'a, CapVec<blaze_solve::share::GoalHit>>,
+    pub goal_hits: CapVec<blaze_solve::share::GoalHit>,
     /// The reads the body's recorder was offered and kept (recorder.rs [`ReadTally`](super::recorder::ReadTally)):
     /// the Bodies stage's reads line.
     pub read_tally: super::recorder::ReadTally,
@@ -1206,14 +1206,14 @@ pub struct BodyChecked<'a, 'w> {
     /// The type, lint and borrow findings (`Done::findings`).
     pub findings: u32,
     /// Each cell the body read with the digest [`Make`] gave, sorted by cell and each once.
-    pub cells: Covariant<'w, CapVec<(CellId, ContentId)>>,
+    pub cells: CapVec<(CellId, ContentId)>,
     pub made: SVec<'a, Made<'a>>,
     /// As [`BodyOut`]'s fields of the same names.
-    pub bytes: Covariant<'w, CapVec<u8>>,
-    pub reads: Covariant<'w, CapVec<TableRead>>,
-    pub held: Covariant<'w, CapVec<(TableRead, u128)>>,
-    pub said: Covariant<'w, CapVec<Said<'w>>>,
-    pub goal_hits: Covariant<'w, CapVec<blaze_solve::share::GoalHit>>,
+    pub bytes: CapVec<u8>,
+    pub reads: CapVec<TableRead>,
+    pub held: CapVec<(TableRead, u128)>,
+    pub said: CapVec<Said>,
+    pub goal_hits: CapVec<blaze_solve::share::GoalHit>,
     pub read_tally: super::recorder::ReadTally,
     /// What the check's working lists took in `work` ([`WorkBytes`]).
     pub work: WorkBytes,
@@ -1261,19 +1261,19 @@ impl<'a, 'w> BodyChecked<'a, 'w> {
 
 /// One line of a body's verdict ([`BodyOut::said`]): `start..end` is item-relative (rule 71).
 #[derive(Debug)]
-pub struct Said<'a> {
+pub struct Said {
     /// Path below the task's root, e.g. `mid::inner`. The root's own lines have no prefix.
-    pub within: Option<Covariant<'a, CapString>>,
-    pub what: SaidWhat<'a>,
+    pub within: Option<CapString>,
+    pub what: SaidWhat,
     pub start: u32,
     pub end: u32,
     /// The finding's words; for a body not checked, the words after `body `<name>`: `.
-    pub words: Covariant<'a, CapString>,
+    pub words: CapString,
 }
 
 /// Which line a [`Said`] is.
 #[derive(Debug)]
-pub enum SaidWhat<'a> {
+pub enum SaidWhat {
     /// A type error, by its code.
     Type { code: &'static str },
     /// A typed lint's finding, by the lint's name (blaze-lint `Rule::from_name`).
@@ -1282,7 +1282,7 @@ pub enum SaidWhat<'a> {
     Borrow { code: &'static str },
     /// The body was not checked: refused or past a gap, grouped under `cause` (said.rs). A
     /// failed macro call's expansion (body_types.rs `failed_calls`) is not split out yet.
-    NotChecked { cause: Covariant<'a, CapString> },
+    NotChecked { cause: CapString },
     /// The borrow check was refused (not for want of clean types).
     BorrowsNotChecked,
 }
@@ -1322,18 +1322,18 @@ pub struct BodyReads<'w> {
     pub out: ContentId,
     pub failed: bool,
     pub findings: u32,
-    pub reads: Covariant<'w, CapVec<TableRead>>,
-    pub said: Covariant<'w, CapVec<Said<'w>>>,
+    pub reads: CapVec<TableRead>,
+    pub said: CapVec<Said>,
     pub read_tally: super::recorder::ReadTally,
     pub work: WorkBytes,
     /// The defining texts of the constants the body's evaluator read (project.rs
     /// `record_const_texts`): each is a read the engine places beside `reads`.
-    pub const_texts: Covariant<'static, CapVec<TableRead>>,
+    pub const_texts: CapVec<TableRead>,
     /// The library key of each fn, const and static declared in a body the check reached (`each_from` past the
     /// root, at any depth), in the order reached: bodies this check checked that are no outline
     /// entry of their own, so the caller lists them in its covers (blaze-cli engine_bodies.rs,
     /// work.rs `covered`) and a call of one finds its row. Empty for `Coverage::RootOnly`.
-    pub locals: Covariant<'w, CapVec<ItemKey>>,
+    pub locals: CapVec<ItemKey>,
     /// The ROOT body's checked record (blaze-typeck checked_record.rs, D163 R1), in `work`:
     /// `Some` for a root whose types are clean, whatever its borrows say (`keeps_typed`; front2
     /// borrows.rs `check_borrows_in` encodes it): the caller puts it as it is, under the body's
@@ -1344,9 +1344,9 @@ pub struct BodyReads<'w> {
     /// for it. The run's census sums this flag over its bodies (the engine's Bodies stage, which
     /// reads `BodyReads`), so a tempo run says how many such gaps it has.
     pub typed_stalled: bool,
-    bytes: Covariant<'w, CapVec<u8>>,
-    held: Covariant<'w, CapVec<(TableRead, u128)>>,
-    goal_hits: Covariant<'w, CapVec<blaze_solve::share::GoalHit>>,
+    bytes: CapVec<u8>,
+    held: CapVec<(TableRead, u128)>,
+    goal_hits: CapVec<blaze_solve::share::GoalHit>,
     /// What the one ask counted in the body's store (front2 asks.rs; zero under `Again`).
     asked: blaze_ask::Counts,
 }
@@ -1374,7 +1374,7 @@ pub fn check_body_item<'n, 'w>(
     work: Alloc<'w>,
     recorder: &mut Recorder<'w>,
     keyer: Option<&dyn ReadKeyer>,
-    encoding: &mut Covariant<'w, CapString>,
+    encoding: &mut CapString,
     stretch_store: Option<&mut StretchStore<'n>>,
 ) -> Result<BodyReads<'w>, TaskError> {
     record_body_observed(tables, task, frame, work, recorder, keyer, Coverage::WithLocals, ReadReport::Entry(encoding), stretch_store)
@@ -1384,7 +1384,7 @@ pub fn check_body_item<'n, 'w>(
 fn check_split<'n, 'a, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, work: Alloc<'w>, out: SharedAlloc<'a>, coverage: Coverage) -> Result<BodyChecked<'a, 'w>, TaskError> {
     let BodyReads { out: digest, failed, findings, reads, bytes, held, said, goal_hits, read_tally, work: mut work_bytes, typed, .. } = record_body(tables, task, frame, work, coverage, true)?;
     let mut made = SVec::new_in(out);
-    let mut cells = {  Covariant::new(CapVec::with_capacity(reads.len()), work) };
+    let mut cells = {  CapVec::with_capacity(reads.len()) };
     for read in &reads {
         let Some(id) = cell_id(tables, *read)? else { continue };
         let saw = make.make(&id, &mut made).map_err(TaskError::Make)?;
@@ -1402,10 +1402,10 @@ fn record_body<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n
     record_body_observed(tables, task, frame, work, &mut recorder, None, coverage, report, None)
 }
 
-enum ReadReport<'a, 'w> {
+enum ReadReport<'a> {
     Sorted,
     Distinct,
-    Entry(&'a mut Covariant<'w, CapString>),
+    Entry(&'a mut CapString),
 }
 
 fn record_body_observed<'n, 'w>(
@@ -1416,7 +1416,7 @@ fn record_body_observed<'n, 'w>(
     recorder: &mut Recorder<'w>,
     keyer: Option<&dyn ReadKeyer>,
     coverage: Coverage,
-    report: ReadReport<'_, 'w>,
+    report: ReadReport<'_>,
     stretch_store: Option<&mut StretchStore<'n>>,
 ) -> Result<BodyReads<'w>, TaskError> {
     // D161 step 3's oracle over EVERY body any test checks (`--features asks-oracle`): the body
@@ -1570,17 +1570,17 @@ pub fn compare_asks<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFra
         out: ContentId([0; 32]),
         failed: true,
         findings: 0,
-        reads: Covariant::new(CapVec::new(), work),
-        said: Covariant::new(CapVec::new(), work),
+        reads: CapVec::new(),
+        said: CapVec::new(),
         read_tally: Default::default(),
         work: Default::default(),
-        const_texts: Covariant::new(CapVec::new(), frame.alloc),
-        locals: Covariant::new(CapVec::new(), work),
+        const_texts: CapVec::new(),
+        locals: CapVec::new(),
         typed: None,
         typed_stalled: false,
-        bytes: Covariant::new(CapVec::new(), work),
-        held: Covariant::new(CapVec::new(), work),
-        goal_hits: Covariant::new(CapVec::new(), work),
+        bytes: CapVec::new(),
+        held: CapVec::new(),
+        goal_hits: CapVec::new(),
         asked: blaze_ask::Counts::default(),
     };
     let body = task.planned.name;
@@ -1590,8 +1590,8 @@ pub fn compare_asks<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFra
         }
         // Both refused: equal when they refuse with one text (`TaskError` has no `Eq`).
         (Err(a), Err(o)) => {
-            let mut at = Covariant::new(CapString::new(), work);
-            let mut ot = Covariant::new(CapString::new(), work);
+            let mut at = CapString::new();
+            let mut ot = CapString::new();
             let shown = write!(at, "{a}").is_ok() && write!(ot, "{o}").is_ok();
             if shown && at.as_str() == ot.as_str() { Ok(()) } else { Err(AsksDiffer { body, again: empty(), once: empty(), errors: (Some(a), Some(o)) }) }
         }
@@ -1791,8 +1791,8 @@ pub fn compare_repeats<'n, 'w>(tables: Tables<'_, 'n>, task: &Task, frame: &Body
             }
         }
         (Err(a), Err(o)) => {
-            let mut at = Covariant::new(CapString::new(), work);
-            let mut ot = Covariant::new(CapString::new(), work);
+            let mut at = CapString::new();
+            let mut ot = CapString::new();
             if write!(at, "{a}").is_ok() && write!(ot, "{o}").is_ok() && at.as_str() == ot.as_str() {
                 return Ok(Default::default());
             }
@@ -2041,7 +2041,7 @@ fn record_body_as<'n, 'w>(
     recorder: &mut Recorder<'w>,
     keyer: Option<&dyn ReadKeyer>,
     coverage: Coverage,
-    report: ReadReport<'_, 'w>,
+    report: ReadReport<'_>,
     asks: super::super::asks::AsksMet,
     stretch_store: Option<&mut StretchStore<'n>>,
 ) -> Result<BodyReads<'w>, TaskError> {
@@ -2067,7 +2067,7 @@ fn record_body_as<'n, 'w>(
     let mut guard = body_world(view, &observed, bulk_tables_cache, name, own, frame, asks, alloc, stretch_store)?;
     drop(setup);
     let root = Listed { body, at: None, entry: None };
-    let mut goal_hits = Covariant::new(CapVec::new(), alloc);
+    let mut goal_hits = CapVec::new();
     let mut seed_error = None;
     let check = |w: &mut ProjectWorld<'n, Tables<'_, 'n>>, b| {
         recorder.checking(Some("the body's type and borrow check"));
@@ -2100,7 +2100,7 @@ fn record_body_as<'n, 'w>(
             #[cfg(test)]
             Coverage::RootOnly => {
                 let mut check = check;
-                let mut one = Covariant::new(CapVec::new(), alloc);
+                let mut one = CapVec::new();
                 one.push(Reached { listed: root, within: None, got: check(&mut *world, body) });
                 one
             }
@@ -2158,14 +2158,14 @@ struct CollectedBody<'w> {
     digest: ContentId,
     failed: bool,
     findings: u32,
-    bytes: Covariant<'w, CapVec<u8>>,
-    const_texts: Covariant<'static, CapVec<TableRead>>,
-    locals: Covariant<'w, CapVec<ItemKey>>,
+    bytes: CapVec<u8>,
+    const_texts: CapVec<TableRead>,
+    locals: CapVec<ItemKey>,
     // Move the checked_record encoder's buffer through to the caller without copying.
     typed: Option<crate::front2::project::CheckedBytes<'w>>,
     typed_stalled: bool,
-    held: Covariant<'w, CapVec<(TableRead, u128)>>,
-    said: Covariant<'w, CapVec<Said<'w>>>,
+    held: CapVec<(TableRead, u128)>,
+    said: CapVec<Said>,
     asked: blaze_ask::Counts,
     verdict_capacity: usize,
     held_bytes: u64,
@@ -2184,8 +2184,8 @@ fn collect_body_reads<'v, 'n, 'w>(
     observed: &'v ObservedReads<'_, 'w, '_, 'n, '_>,
     view: Tables<'v, 'n>,
     mut guard: BodyWorldGuard<'v, 'n, 'w, '_>,
-    mut reached: Covariant<'w, CapVec<Reached<'n, (BodyVerdict<'w>, BorrowVerdict<'w>)>>>,
-    report: ReadReport<'_, 'w>,
+    mut reached: CapVec<Reached<'n, (BodyVerdict<'w>, BorrowVerdict)>>,
+    report: ReadReport<'_>,
 ) -> Result<CollectedBody<'w>, TaskError> {
     let recorder = observed.recorder;
     let Some(world) = guard.world.as_mut() else {
@@ -2194,21 +2194,21 @@ fn collect_body_reads<'v, 'n, 'w>(
     // Each fn declared in a reached body: checked here, so covered by this check. A local is
     // always written `Free` (every_body.rs `each_from`); the root is the one with no `within`.
     recorder.checking(Some("the body's local function key list"));
-    let mut locals: Covariant<'w, CapVec<ItemKey>> = { Covariant::new(CapVec::with_capacity(reached.len().saturating_sub(1)), alloc) };
+    let mut locals: CapVec<ItemKey> = { CapVec::with_capacity(reached.len().saturating_sub(1)) };
     for one in reached.iter().filter(|one| one.within.is_some()) {
         if let BodyRef::Free(key) = one.listed.body {
             locals.push(key);
         }
     }
     let reading = Cost::enter(frame.cost, Part::Reads);
-    let mut owned_bytes = Covariant::new(CapString::new(), alloc);
+    let mut owned_bytes = CapString::new();
     let sorted_report = matches!(report, ReadReport::Sorted);
     let bytes = match report {
         ReadReport::Entry(encoding) => encoding,
         ReadReport::Distinct | ReadReport::Sorted => &mut owned_bytes,
     };
     bytes.clear();
-    let mut said = Covariant::new(CapVec::new(), alloc);
+    let mut said = CapVec::new();
     let mut failed = false;
     let mut findings = 0u32;
     // Deduplicate `facts.rows` by `(row.fact.key, is_impl_or_opaque)` before `fact_read` /
@@ -2263,11 +2263,11 @@ fn collect_body_reads<'v, 'n, 'w>(
     // THE CONTROL'S INSTRUMENT: the cell of each head the body's own store holds, beside the
     // read list (tests: every one must be in it; the store makes a head only when asked).
     recorder.checking(Some("the body's held head list"));
-    let mut held_keys = Covariant::new(CapVec::new(), alloc);
+    let mut held_keys = CapVec::new();
     if sorted_report {
         world.each_held_head(&mut |k| { held_keys.push(k) });
     }
-    let mut held: Covariant<'w, CapVec<(TableRead, u128)>> = { Covariant::new(CapVec::with_capacity(held_keys.len()), alloc) };
+    let mut held: CapVec<(TableRead, u128)> = { CapVec::with_capacity(held_keys.len()) };
     for &k in held_keys.iter() {
         if let Some(read) = fact_read(view.records(), &world.front.keys, FactKind::Head, k, None, alloc)? {
             held.push((read, k));
@@ -2277,7 +2277,7 @@ fn collect_body_reads<'v, 'n, 'w>(
     recorder.checking(Some("the body's constant definition reads"));
     let world_const_texts = world.take_const_texts().map_err(TaskError::Full)?;
     let const_texts = { 
-        Covariant::new(<[_]>::to_vec(world_const_texts.as_slice()), frame.alloc)
+        <[_]>::to_vec(world_const_texts.as_slice())
     };
     drop(world_const_texts);
     let asked = *world.store.asked.borrow();
@@ -2289,9 +2289,9 @@ fn collect_body_reads<'v, 'n, 'w>(
     // The root's verdict bytes, then each local fn's (a root with no local fn keeps its bytes).
     let digest = ContentId::of(OUT_DOMAIN, bytes.as_bytes());
     let verdict_capacity = bytes.capacity();
-    let bytes = Covariant::new(replace_linear(&mut *owned_bytes, CapString::new()).into_bytes(), alloc);
+    let bytes = core::mem::replace(&mut owned_bytes, CapString::new()).into_bytes();
     let held_bytes = byte_size(held_keys.capacity(), core::mem::size_of::<u128>()) + byte_size(held.capacity(), core::mem::size_of::<(TableRead, u128)>());
-    let said_bytes = byte_size(said.capacity(), core::mem::size_of::<Said<'_>>())
+    let said_bytes = byte_size(said.capacity(), core::mem::size_of::<Said>())
         + said.iter().map(|s| byte_size(s.words.capacity(), 1) + s.within.as_ref().map_or(0, |w| byte_size(w.capacity(), 1)) + if let SaidWhat::NotChecked { cause } = &s.what { byte_size(cause.capacity(), 1) } else { 0 }).sum::<u64>();
     drop(held_keys);
     drop(reading);
@@ -2330,11 +2330,11 @@ fn local_path<'n, 'a, T>(
     owners: &mut Option<Covariant<'a, CapMap<ItemKey, usize>>>,
     within: Option<(BodyRef<'n>, &'n str)>,
     alloc: Alloc<'a>,
-) -> Result<Option<Covariant<'a, CapString>>, TaskError> {
+) -> Result<Option<CapString>, TaskError> {
     let Some((mut parent, leaf)) = within else { return Ok(None) };
     let root = reached.first().ok_or(TaskError::Write)?.listed.body;
     if parent == root {
-        return Ok(Some(Covariant::new(CapString::from(leaf), alloc)));
+        return Ok(Some(CapString::from(leaf)));
     }
     // Only nested diagnostics need an index. Build it once so sibling paths never
     // rescan the reached list looking for the same parent.
@@ -2347,7 +2347,7 @@ fn local_path<'n, 'a, T>(
         }
         owners
     });
-    let mut names = crate::guarded::guard(CapVec::new(), alloc);
+    let mut names = CapVec::new();
     let mut before = reached.len();
     while parent != root {
         let BodyRef::Free(key) = parent else { return Err(TaskError::Write) };
@@ -2357,11 +2357,11 @@ fn local_path<'n, 'a, T>(
         }
         before = index;
         let (outer, name) = reached.get(index).and_then(|row| row.within).ok_or(TaskError::Write)?;
-        names.0.push(name);
+        names.push(name);
         parent = outer;
     }
-    let mut path = Covariant::new(CapString::new(), alloc);
-    for name in names.0.iter().rev() {
+    let mut path = CapString::new();
+    for name in names.iter().rev() {
         path.push_str(name);
         path.push_str("::");
     }
@@ -2371,15 +2371,15 @@ fn local_path<'n, 'a, T>(
 
 /// Append one verdict's lines in print order without an intermediate list.
 fn append_said<'n, 'a>(
-    said: &mut Covariant<'a, CapVec<Said<'a>>>,
+    said: &mut CapVec<Said>,
     verdict: &BodyVerdict<'_>,
-    borrows: &BorrowVerdict<'_>,
+    borrows: &BorrowVerdict,
     names: &'n Records<'n>,
     keys: &Keys,
-    mut local_path: impl FnMut() -> Result<Option<Covariant<'a, CapString>>, TaskError>,
+    mut local_path: impl FnMut() -> Result<Option<CapString>, TaskError>,
 ) -> Result<(), TaskError> {
-    let alloc = said.get().1;
-    let text = |s: &str| { Covariant::new(CapString::from(s), alloc) };
+    let alloc = blaze_own::Alloc::global();
+    let text = |s: &str| { CapString::from(s) };
     let first = said.len();
     let mut push = |what, start, end, words| -> Result<(), TaskError> {
         let within = if said.len() == first {
@@ -2425,7 +2425,7 @@ fn append_said<'n, 'a>(
     }
     if let Some(refused) = borrows.refused.as_ref().filter(|refused| !matches!(refused, BorrowRefused::Untyped(_))) {
         let (start, end) = refused.range().unwrap_or((0, 0));
-        let mut words = Covariant::new(CapString::new(), alloc);
+        let mut words = CapString::new();
         match refused {
             BorrowRefused::Bound(bound @ blaze_flow::Bound::TierTwo { function, .. }) =>
                 write!(words, "{}", bound.in_function(ItemShown::of(names, keys, *function))),
@@ -2458,13 +2458,13 @@ pub enum Facts {
 }
 
 /// A body's verdict and borrow verdict as canonical bytes: what a body result's `out` digests.
-pub fn verdict_bytes<'a>(verdict: &BodyVerdict<'_>, borrows: &BorrowVerdict<'_>, facts: Facts, alloc: Alloc<'a>) -> Result<Covariant<'a, CapVec<u8>>, TaskError> {
-    let mut text = Covariant::new(CapString::new(), alloc);
+pub fn verdict_bytes<'a>(verdict: &BodyVerdict<'_>, borrows: &BorrowVerdict, facts: Facts, alloc: Alloc<'a>) -> Result<CapVec<u8>, TaskError> {
+    let mut text = CapString::new();
     write_verdict(&mut text, verdict, borrows, facts)?;
-    Ok(Covariant::new(replace_linear(&mut *text, CapString::new()).into_bytes(), alloc))
+    Ok(core::mem::replace(&mut text, CapString::new()).into_bytes())
 }
 
-fn write_verdict(text: &mut Covariant<'_, CapString>, verdict: &BodyVerdict<'_>, borrows: &BorrowVerdict<'_>, facts: Facts) -> Result<(), TaskError> {
+fn write_verdict(text: &mut CapString, verdict: &BodyVerdict<'_>, borrows: &BorrowVerdict, facts: Facts) -> Result<(), TaskError> {
     write!(text, "diagnostics {:?}\nfindings {:?}\ngaps {:?}\nrefused {:?}\nborrows {:?}\n", verdict.diagnostics, verdict.findings, verdict.gaps, verdict.refused, borrows).map_err(|_| TaskError::Write)?;
     if facts == Facts::Digest {
         write!(text, "reads {:?}\n", verdict.reads).map_err(|_| TaskError::Write)?;
@@ -2764,7 +2764,7 @@ pub fn keep_checked<'a>(
     subst: &mut blaze_build::Subst<'_, '_>,
     adts: &dyn blaze_build::Adts,
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, CapVec<u8>>, blaze_build::BuildError> {
+) -> Result<CapVec<u8>, blaze_build::BuildError> {
     super::super::borrows::lower_and_encode_air(view, checked, sig, subst, adts, alloc)
 }
 
@@ -2776,7 +2776,7 @@ pub fn keep_frontend_body<'a, P: crate::seam::FrontEnd>(
     subst: &mut blaze_build::Subst<'_, '_>,
     adts: &dyn blaze_build::Adts,
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, CapVec<u8>>, blaze_build::BuildError> {
+) -> Result<CapVec<u8>, blaze_build::BuildError> {
     let function = program.function(row).ok_or(blaze_build::BuildError::Malformed {
         what: "missing checked function row for AIR",
     })?;
@@ -2819,7 +2819,7 @@ mod read_id_tests {
         let frame = BodyFrame { frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
         let heads = cells(records);
         let mut entry = Recorder::new(RecorderOpts { alloc: a() });
-        let mut encoding = Covariant::new(CapString::new(), a());
+        let mut encoding = CapString::new();
         let mut union = std::collections::BTreeSet::new();
         for label in ["left", "right"] {
             let key = crate::must_some(heads.iter().map(|want| want.key()).find(|&key| records.name_of(key) == Some(label)), "fixture function");
@@ -2952,12 +2952,12 @@ pub fn gamma_err() -> u16 {
         let seed: &'static _ = body_frame.alloc(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame)));
         let heads = cells(records);
         let names = ["base", "alpha", "beta_with_local", "gamma_err"];
-        let mut tasks: OwnedVec<'static, (&str, Task)> = OwnedVec::new_in(a());
+        let mut tasks: OwnedVec<'static, (&str, Task)> = Vec::new();
         for label in names {
             let Some(key) = heads.iter().map(|want| want.key()).find(|&key| records.name_of(key) == Some(label)) else {
                 panic!("missing fixture function {label}");
             };
-            tasks.push_in((
+            tasks.push((
                 label,
                 Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) },
             ));
@@ -2976,15 +2976,15 @@ pub fn gamma_err() -> u16 {
             let erased = blaze_own::Erased::new(&*scratch);
             let w = erased.handle();
             let mut rec = Recorder::new(RecorderOpts { alloc: w });
-            let mut enc = Covariant::new(CapString::new(), w);
+            let mut enc = CapString::new();
             let got = match check_body_item(tables, task, frame, w, &mut rec, None, &mut enc, reuse) {
                 Ok(got) => got,
                 Err(error) => panic!("fixture body check failed: {error}"),
             };
-            let mut reads = OwnedVec::from_slice_in(got.reads.as_slice(), a());
+            let mut reads = <[_]>::to_vec(got.reads.as_slice());
             reads.sort_unstable();
-            let locals = OwnedVec::from_slice_in(got.locals.as_slice(), a());
-            let typed = got.typed.as_ref().map(|b| OwnedVec::from_slice_in(b.as_slice(), a()));
+            let locals = <[_]>::to_vec(got.locals.as_slice());
+            let typed = got.typed.as_ref().map(|b| <[_]>::to_vec(b.as_slice()));
             (got.out, got.failed, got.findings, reads, locals, typed)
         }
         let frame = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(seed), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
@@ -2992,9 +2992,9 @@ pub fn gamma_err() -> u16 {
         let Ok(mut scratch) = blaze_mem::Frame::with_reserve(32 << 20, blaze_mem::Tag::Diagnostics) else {
             panic!("test scratch frame reservation failed");
         };
-        let mut fresh_results = OwnedVec::new_in(a());
+        let mut fresh_results = Vec::new();
         for &(label, ref task) in tasks.iter() {
-            fresh_results.push_in((label, check_once(records, &unused, &frame, task, &mut scratch, None)));
+            fresh_results.push((label, check_once(records, &unused, &frame, task, &mut scratch, None)));
         }
 
         // Forward reuse across all 4 bodies (including one with a body-local fn).
@@ -3086,12 +3086,12 @@ pub fn gamma_err() -> u16 {
             let erased = blaze_own::Erased::new(&*scratch);
             let w = erased.handle();
             let mut rec = Recorder::new(RecorderOpts { alloc: w });
-            let mut enc = Covariant::new(CapString::new(), w);
+            let mut enc = CapString::new();
             let got = match check_body_item(tables, task, frame, w, &mut rec, None, &mut enc, reuse) {
                 Ok(got) => got,
                 Err(error) => panic!("check failed: {error}"),
             };
-            let mut reads = OwnedVec::from_slice_in(got.reads.as_slice(), a());
+            let mut reads = <[_]>::to_vec(got.reads.as_slice());
             reads.sort_unstable();
             (got.out, reads)
         }
@@ -3205,12 +3205,12 @@ pub fn body_diag() -> u16 {
         let table_set = fixture_impl_tables(records, body_frame);
         let heads = cells(records);
         let names = ["via_sub", "mk_opaque", "body_wrap", "body_enum", "body_with_inner", "body_opaque", "body_diag"];
-        let mut tasks: OwnedVec<'static, (&str, Task)> = OwnedVec::new_in(a());
+        let mut tasks: OwnedVec<'static, (&str, Task)> = Vec::new();
         for label in names {
             let Some(key) = heads.iter().map(|want| want.key()).find(|&key| records.name_of(key) == Some(label)) else {
                 panic!("missing fixture function {label}");
             };
-            tasks.push_in((
+            tasks.push((
                 label,
                 Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) },
             ));
@@ -3243,15 +3243,15 @@ pub fn body_diag() -> u16 {
                 Some(shared) => Recorder::with_shared_bindings(RecorderOpts { alloc: w }, shared),
                 None => Recorder::new(RecorderOpts { alloc: w }),
             };
-            let mut enc = Covariant::new(CapString::new(), w);
+            let mut enc = CapString::new();
             let got = match check_body_item(tables, task, frame, w, &mut rec, None, &mut enc, reuse) {
                 Ok(got) => got,
                 Err(error) => panic!("fixture body check failed: {error}"),
             };
-            let mut reads = OwnedVec::from_slice_in(got.reads.as_slice(), a());
+            let mut reads = <[_]>::to_vec(got.reads.as_slice());
             reads.sort_unstable();
-            let locals = OwnedVec::from_slice_in(got.locals.as_slice(), a());
-            let typed = got.typed.as_ref().map(|b| OwnedVec::from_slice_in(b.as_slice(), a()));
+            let locals = <[_]>::to_vec(got.locals.as_slice());
+            let typed = got.typed.as_ref().map(|b| <[_]>::to_vec(b.as_slice()));
             (got.out, got.failed, got.findings, reads, locals, typed)
         }
 
@@ -3269,28 +3269,28 @@ pub fn body_diag() -> u16 {
 
             // Exact set equality for impl-table cells, crate-root probes, and incoherent-crate
             // reads (never covered by `Head` reads; rule 21).
-            let mut got_impls: OwnedVec<'static, TableRead> = OwnedVec::new_in(a());
-            let mut exp_impls: OwnedVec<'static, TableRead> = OwnedVec::new_in(a());
-            let mut got_roots: OwnedVec<'static, TableRead> = OwnedVec::new_in(a());
-            let mut exp_roots: OwnedVec<'static, TableRead> = OwnedVec::new_in(a());
-            let mut got_incoherent: OwnedVec<'static, TableRead> = OwnedVec::new_in(a());
-            let mut exp_incoherent: OwnedVec<'static, TableRead> = OwnedVec::new_in(a());
+            let mut got_impls: OwnedVec<'static, TableRead> = Vec::new();
+            let mut exp_impls: OwnedVec<'static, TableRead> = Vec::new();
+            let mut got_roots: OwnedVec<'static, TableRead> = Vec::new();
+            let mut exp_roots: OwnedVec<'static, TableRead> = Vec::new();
+            let mut got_incoherent: OwnedVec<'static, TableRead> = Vec::new();
+            let mut exp_incoherent: OwnedVec<'static, TableRead> = Vec::new();
             for &r in got {
                 if matches!(r, TableRead::Impls { .. }) {
-                    got_impls.push_in(r);
+                    got_impls.push(r);
                 } else if matches!(r, TableRead::Names(NameCell::Root { .. })) {
-                    got_roots.push_in(r);
+                    got_roots.push(r);
                 } else if matches!(r, TableRead::Names(NameCell::Incoherent { .. })) {
-                    got_incoherent.push_in(r);
+                    got_incoherent.push(r);
                 }
             }
             for &r in expected {
                 if matches!(r, TableRead::Impls { .. }) {
-                    exp_impls.push_in(r);
+                    exp_impls.push(r);
                 } else if matches!(r, TableRead::Names(NameCell::Root { .. })) {
-                    exp_roots.push_in(r);
+                    exp_roots.push(r);
                 } else if matches!(r, TableRead::Names(NameCell::Incoherent { .. })) {
-                    exp_incoherent.push_in(r);
+                    exp_incoherent.push(r);
                 }
             }
             assert_eq!(got_impls, exp_impls, "{context}: TableRead::Impls set mismatch under StretchStore reuse");
@@ -3329,9 +3329,9 @@ pub fn body_diag() -> u16 {
         }
 
         for (mode, impls) in [("unindexed", None), ("table_set", Some(table_set))] {
-            let mut fresh = OwnedVec::new_in(a());
+            let mut fresh = Vec::new();
             for &(label, ref task) in tasks.iter() {
-                fresh.push_in((label, run_one(records, impls, &unused, &frame, task, &mut scratch, None, None)));
+                fresh.push((label, run_one(records, impls, &unused, &frame, task, &mut scratch, None, None)));
             }
             let shared_fwd_bindings = SharedBindingKeys::new(a());
             let Ok(mut fwd_store) = StretchStore::new(StretchStoreOpts { reserve: 64 << 20, cap: 16 << 20, keep: 1 << 20, alloc: a() }) else {
@@ -3436,12 +3436,12 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
         let table_set = fixture_impl_tables(records, body_frame);
         let heads = cells(records);
         let names = ["body_wide_any", "body_narrow_only", "body_incoherent_prim", "body_inherent_and_all"];
-        let mut tasks: OwnedVec<'static, (&str, ItemKey, Task)> = OwnedVec::new_in(a());
+        let mut tasks: OwnedVec<'static, (&str, ItemKey, Task)> = Vec::new();
         for label in names {
             let Some(key) = heads.iter().map(|want| want.key()).find(|&key| records.name_of(key) == Some(label)) else {
                 panic!("missing fixture function {label}");
             };
-            tasks.push_in((
+            tasks.push((
                 label,
                 key,
                 Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) },
@@ -3453,16 +3453,16 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             OwnedVec<'static, TableRead>,
             OwnedVec<'static, TableRead>,
         ) {
-            let mut impls = OwnedVec::new_in(a());
-            let mut roots = OwnedVec::new_in(a());
-            let mut incoherent = OwnedVec::new_in(a());
+            let mut impls = Vec::new();
+            let mut roots = Vec::new();
+            let mut incoherent = Vec::new();
             for &r in reads {
                 if matches!(r, TableRead::Impls { .. }) {
-                    impls.push_in(r);
+                    impls.push(r);
                 } else if matches!(r, TableRead::Names(NameCell::Root { .. })) {
-                    roots.push_in(r);
+                    roots.push(r);
                 } else if matches!(r, TableRead::Names(NameCell::Incoherent { .. })) {
-                    incoherent.push_in(r);
+                    incoherent.push(r);
                 }
             }
             (impls, roots, incoherent)
@@ -3484,12 +3484,12 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             let erased = blaze_own::Erased::new(&*scratch);
             let w = erased.handle();
             let mut rec = Recorder::new(RecorderOpts { alloc: w });
-            let mut enc = Covariant::new(CapString::new(), w);
+            let mut enc = CapString::new();
             let got = match check_body_item(tables, task, frame, w, &mut rec, None, &mut enc, reuse) {
                 Ok(got) => got,
                 Err(error) => panic!("fixture body check failed: {error}"),
             };
-            let mut reads = OwnedVec::from_slice_in(got.reads.as_slice(), a());
+            let mut reads = <[_]>::to_vec(got.reads.as_slice());
             reads.sort_unstable();
             (got.out, got.failed, got.findings, reads)
         }
@@ -3542,10 +3542,10 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
                 Ok(facts) => facts,
                 Err(error) => panic!("body facts failed: {error:?}"),
             };
-            let mut out: OwnedVec<'static, (u128, u64, Option<u64>)> = OwnedVec::new_in(a());
+            let mut out: OwnedVec<'static, (u128, u64, Option<u64>)> = Vec::new();
             for row in facts.rows.iter() {
                 if row.fact.kind == FactKind::CrateBucket {
-                    out.push_in((row.fact.key, row.fact.detail, row.answer));
+                    out.push((row.fact.key, row.fact.detail, row.answer));
                 }
             }
             out.sort_unstable();
@@ -3564,8 +3564,8 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             panic!("test scratch frame reservation failed");
         };
 
-        let mut fresh_items = OwnedVec::new_in(a());
-        let mut fresh_bucket_facts = OwnedVec::new_in(a());
+        let mut fresh_items = Vec::new();
+        let mut fresh_bucket_facts = Vec::new();
         for &(label, key, ref task) in tasks.iter() {
             let item = run_item(records, table_set, &unused, &frame, task, &mut scratch, None);
             let (impls, roots, incoherent) = split_bucket_reads(&item.3);
@@ -3576,8 +3576,8 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             }
             let bf = crate_bucket_facts(records, table_set, body_frame, seed, key, &mut scratch, None);
             assert!(!bf.is_empty(), "{label}: fixture must emit FactKind::CrateBucket rows");
-            fresh_items.push_in((label, item));
-            fresh_bucket_facts.push_in((label, bf));
+            fresh_items.push((label, item));
+            fresh_bucket_facts.push((label, bf));
         }
 
         // Forward and reversed StretchStore runs: assert exact equality of verdict out,
@@ -3667,7 +3667,7 @@ pub fn entry(x: u8) -> u8 {
         let shared = blaze_own::testing::heap().shared();
 
         let fresh = crate::must_ok(StretchFront::new(tables, a(), shared), "fresh StretchFront");
-        let mut encoded = OwnedVec::new_in(a());
+        let mut encoded = Vec::new();
         crate::must_ok(fresh.encode_into(&mut encoded), "encode BSF1");
         assert!(encoded.starts_with(STRETCH_FRONT_MAGIC));
 
@@ -3682,7 +3682,7 @@ pub fn entry(x: u8) -> u8 {
         assert_eq!(decoded.pointers(), fresh.pointers());
         assert_eq!(decoded.reads(), fresh.reads());
 
-        let mut reencoded = OwnedVec::new_in(a());
+        let mut reencoded = Vec::new();
         crate::must_ok(decoded.encode_into(&mut reencoded), "re-encode BSF1");
         assert_eq!(reencoded.as_slice(), encoded.as_slice(), "BSF1 encoding must be deterministic");
 
@@ -3695,15 +3695,15 @@ pub fn entry(x: u8) -> u8 {
         };
         let fresh_ref: &'static StretchFront = body_frame.alloc(fresh);
         let decoded_ref: &'static StretchFront = body_frame.alloc(decoded);
-        let mut results = OwnedVec::with_capacity_in(3, a());
+        let mut results = Vec::with_capacity(3);
         for front in [None, Some(fresh_ref), Some(decoded_ref)] {
             let bf = BodyFrame { frame: body_frame, alloc: a(), plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front, body_scopes: None };
             let mut rec = Recorder::new(RecorderOpts { alloc: a() });
-            let mut enc = Covariant::new(CapString::new(), a());
+            let mut enc = CapString::new();
             let got = crate::must_ok(check_body_item(tables, &task, &bf, a(), &mut rec, None, &mut enc, None), "check entry");
-            let mut reads = OwnedVec::from_slice_in(got.reads.as_slice(), a());
+            let mut reads = <[_]>::to_vec(got.reads.as_slice());
             reads.sort_unstable();
-            results.push_in((got.out, got.failed, got.findings, reads));
+            results.push((got.out, got.failed, got.findings, reads));
         }
         assert_eq!(results[2], results[1], "decoded StretchFront must match fresh StretchFront");
         assert_eq!(results[2], results[0], "decoded StretchFront must match uncached check");
@@ -3713,13 +3713,13 @@ pub fn entry(x: u8) -> u8 {
     #[test]
     fn previous_stretch_front_magic_bsf0_is_rejected() {
         let shared = blaze_own::testing::heap().shared();
-        let mut bytes = OwnedVec::new_in(a());
-        bytes.extend_from_slice_in(b"BSF0");
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"BSF0");
         // Minimal valid payload tail (empty scope, empty langs, 4 absent pointers, empty reads).
-        bytes.extend_from_slice_in(&0u32.to_le_bytes());
-        bytes.extend_from_slice_in(&0u32.to_le_bytes());
-        bytes.extend_from_slice_in(&[0u8; 4]);
-        bytes.extend_from_slice_in(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&[0u8; 4]);
+        bytes.extend_from_slice(&0u32.to_le_bytes());
         let err = crate::must_some(StretchFront::decode(&bytes, shared).err(), "BSF0 must be rejected");
         assert_eq!(err, StretchFrontError::Magic { found: *b"BSF0" });
     }
@@ -3737,8 +3737,8 @@ pub fn entry(x: u8) -> u8 {
         let c8 = |b: u8| [b; 8];
         let c16 = |b: u8| [b; 16];
 
-        let mut all_reads = OwnedVec::new_in(a());
-        all_reads.extend_from_slice_in(&[
+        let mut all_reads = Vec::new();
+        all_reads.extend_from_slice(&[
             TableRead::Names(NameCell::Binding { module: k(1), name: CellKey(c16(2)) }),
             TableRead::Names(NameCell::Module { module: k(3) }),
             TableRead::Names(NameCell::Root { krate: c8(4) }),
@@ -3772,17 +3772,17 @@ pub fn entry(x: u8) -> u8 {
         all_reads.dedup();
 
         // Build a synthetic BSF1 payload covering all Pointer::Unknown reasons & all TableRead tags.
-        let mut raw = OwnedVec::new_in(a());
-        raw.extend_from_slice_in(STRETCH_FRONT_MAGIC);
-        raw.extend_from_slice_in(&2u32.to_le_bytes()); // scope = [0, 3]
-        raw.extend_from_slice_in(&0u32.to_le_bytes());
-        raw.extend_from_slice_in(&3u32.to_le_bytes());
-        raw.extend_from_slice_in(&2u32.to_le_bytes()); // langs = [("owned_box", k(30)), ("sized", k(31))]
+        let mut raw = Vec::new();
+        raw.extend_from_slice(STRETCH_FRONT_MAGIC);
+        raw.extend_from_slice(&2u32.to_le_bytes()); // scope = [0, 3]
+        raw.extend_from_slice(&0u32.to_le_bytes());
+        raw.extend_from_slice(&3u32.to_le_bytes());
+        raw.extend_from_slice(&2u32.to_le_bytes()); // langs = [("owned_box", k(30)), ("sized", k(31))]
         for (name, key) in [("owned_box", k(30)), ("sized", k(31))] {
             let name_len = crate::must_ok(u32::try_from(name.len()), "lang name len fits u32");
-            raw.extend_from_slice_in(&name_len.to_le_bytes());
-            raw.extend_from_slice_in(name.as_bytes());
-            raw.extend_from_slice_in(&key.0.0);
+            raw.extend_from_slice(&name_len.to_le_bytes());
+            raw.extend_from_slice(name.as_bytes());
+            raw.extend_from_slice(&key.0.0);
         }
         // Pointers: At, Absent, Unknown(0), Unknown(3)
         let pointers = Pointers {
@@ -3796,7 +3796,7 @@ pub fn entry(x: u8) -> u8 {
         crate::must_ok(encode_pointer(pointers.arc, &mut raw), "encode arc");
         crate::must_ok(encode_pointer(pointers.pin, &mut raw), "encode pin");
         let reads_len = crate::must_ok(u32::try_from(all_reads.len()), "reads len fits u32");
-        raw.extend_from_slice_in(&reads_len.to_le_bytes());
+        raw.extend_from_slice(&reads_len.to_le_bytes());
         for &read in all_reads.iter() {
             encode_table_read(read, &mut raw);
         }
@@ -3808,7 +3808,7 @@ pub fn entry(x: u8) -> u8 {
         assert_eq!(decoded.pointers(), pointers);
         assert_eq!(decoded.reads(), all_reads.as_slice());
 
-        let mut reencoded = OwnedVec::new_in(a());
+        let mut reencoded = Vec::new();
         crate::must_ok(decoded.encode_into(&mut reencoded), "re-encode synthetic BSF1");
         assert_eq!(reencoded.as_slice(), raw.as_slice());
 
@@ -3817,33 +3817,33 @@ pub fn entry(x: u8) -> u8 {
         assert!(matches!(StretchFront::decode(&raw[..3], shared), Err(StretchFrontError::Short { .. })));
 
         // Trailing bytes rejected.
-        let mut trailing = OwnedVec::new_in(a());
-        trailing.extend_from_slice_in(&raw);
-        trailing.push_in(0);
+        let mut trailing = Vec::new();
+        trailing.extend_from_slice(&raw);
+        trailing.push(0);
         assert_eq!(StretchFront::decode(&trailing, shared).err(), Some(StretchFrontError::Trailing { extra: 1 }));
 
         // Unsorted scope rejected.
-        let mut bad_scope = OwnedVec::new_in(a());
-        bad_scope.extend_from_slice_in(STRETCH_FRONT_MAGIC);
-        bad_scope.extend_from_slice_in(&2u32.to_le_bytes());
-        bad_scope.extend_from_slice_in(&3u32.to_le_bytes());
-        bad_scope.extend_from_slice_in(&1u32.to_le_bytes());
+        let mut bad_scope = Vec::new();
+        bad_scope.extend_from_slice(STRETCH_FRONT_MAGIC);
+        bad_scope.extend_from_slice(&2u32.to_le_bytes());
+        bad_scope.extend_from_slice(&3u32.to_le_bytes());
+        bad_scope.extend_from_slice(&1u32.to_le_bytes());
         assert_eq!(StretchFront::decode(&bad_scope, shared).err(), Some(StretchFrontError::UnsortedScope { at: 1 }));
 
         // Non-empty langs with empty scope rejected.
-        let mut empty_scope = OwnedVec::new_in(a());
-        empty_scope.extend_from_slice_in(STRETCH_FRONT_MAGIC);
-        empty_scope.extend_from_slice_in(&0u32.to_le_bytes());
-        empty_scope.extend_from_slice_in(&1u32.to_le_bytes());
+        let mut empty_scope = Vec::new();
+        empty_scope.extend_from_slice(STRETCH_FRONT_MAGIC);
+        empty_scope.extend_from_slice(&0u32.to_le_bytes());
+        empty_scope.extend_from_slice(&1u32.to_le_bytes());
         assert_eq!(StretchFront::decode(&empty_scope, shared).err(), Some(StretchFrontError::ScopeEmptyWithLangs { langs: 1 }));
 
         // Unknown pointer tag rejected.
-        let mut bad_ptr = OwnedVec::new_in(a());
-        bad_ptr.extend_from_slice_in(STRETCH_FRONT_MAGIC);
-        bad_ptr.extend_from_slice_in(&0u32.to_le_bytes());
-        bad_ptr.extend_from_slice_in(&0u32.to_le_bytes());
-        bad_ptr.extend_from_slice_in(&[99u8, 0, 0, 0]);
-        bad_ptr.extend_from_slice_in(&0u32.to_le_bytes());
+        let mut bad_ptr = Vec::new();
+        bad_ptr.extend_from_slice(STRETCH_FRONT_MAGIC);
+        bad_ptr.extend_from_slice(&0u32.to_le_bytes());
+        bad_ptr.extend_from_slice(&0u32.to_le_bytes());
+        bad_ptr.extend_from_slice(&[99u8, 0, 0, 0]);
+        bad_ptr.extend_from_slice(&0u32.to_le_bytes());
         assert_eq!(StretchFront::decode(&bad_ptr, shared).err(), Some(StretchFrontError::PointerTag { tag: 99 }));
     }
 
@@ -4013,11 +4013,11 @@ pub mod inner {
         let fn_member_digest_inputs = |records: &'static Records<'static>, owner: ItemKey| {
             let items = crate::must_some(records.items_record(0), "app items record");
             let members = crate::must_some(crate::must_ok(items.members(owner), "members ok"), "impl has members");
-            let mut out = OwnedVec::new_in(a());
+            let mut out = Vec::new();
             for row in members.iter() {
                 let row = crate::must_ok(row, "member row");
                 if row.kind == ItemKind::Function {
-                    out.push_in((row.key, row.name, row.kind, row.body_holds_items, row.written_by, row.text.map(|s| s.at)));
+                    out.push((row.key, row.name, row.kind, row.body_holds_items, row.written_by, row.text.map(|s| s.at)));
                 }
             }
             out
@@ -4055,9 +4055,9 @@ pub mod inner {
             let mut keys = Keys::new_in(a());
             store.ensure(tables, &mut keys, want).unwrap_or_else(|e| panic!("ensure {want:?}: {e}"));
             let bytes = export(records, &keys, &mut store, want, Plant::None, a()).unwrap_or_else(|e| panic!("export {want:?}: {e}"));
-            let frozen = OwnedVec::from_slice_in(bytes.as_slice(), a());
+            let frozen = <[_]>::to_vec(bytes.as_slice());
             let impl_vis = store.impls.get(&checker_of(want.key())).map(|h| {
-                let vis = OwnedVec::from_slice_in(&h.fn_vis, a());
+                let vis = <[_]>::to_vec(&h.fn_vis);
                 vis
             });
             let reads = crate::must_ok(rec.finish(), "within cap");
@@ -4190,10 +4190,10 @@ pub fn body_4(x: u8) -> u8 {
         let seed: &'static _ = body_frame.alloc(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame)));
         let heads = cells(records);
         let labels = ["body_1", "body_2", "body_3", "body_4"];
-        let mut tasks: OwnedVec<'static, (&str, Task)> = OwnedVec::new_in(a());
+        let mut tasks: OwnedVec<'static, (&str, Task)> = Vec::new();
         for label in labels {
             let key = crate::must_some(heads.iter().map(|w| w.key()).find(|&k| records.name_of(k) == Some(label)), "fixture body");
-            tasks.push_in((
+            tasks.push((
                 label,
                 Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) },
             ));
@@ -4209,21 +4209,21 @@ pub fn body_4(x: u8) -> u8 {
             let erased = blaze_own::Erased::new(&*scratch);
             let w = erased.handle();
             let mut rec = Recorder::new(RecorderOpts { alloc: w });
-            let mut enc = Covariant::new(CapString::new(), w);
+            let mut enc = CapString::new();
             let got = crate::must_ok(check_body_item(tables, task, &frame, w, &mut rec, None, &mut enc, reuse), "body check");
-            let mut reads = OwnedVec::from_slice_in(got.reads.as_slice(), a());
+            let mut reads = <[_]>::to_vec(got.reads.as_slice());
             reads.sort_unstable();
-            let locals = OwnedVec::from_slice_in(got.locals.as_slice(), a());
+            let locals = <[_]>::to_vec(got.locals.as_slice());
             (got.out, got.failed, got.findings, reads, locals)
         };
 
         // Pre-warm fresh uncached results (also warms `seed` for every body head).
-        let mut fresh = OwnedVec::new_in(a());
+        let mut fresh = Vec::new();
         for &(label, ref task) in tasks.iter() {
             let res = run_one(task, &mut scratch, None);
             assert!(!res.1, "{label} must check cleanly");
             assert!(!res.4.is_empty(), "{label} must exercise local items in Locals::keep");
-            fresh.push_in((label, res));
+            fresh.push((label, res));
         }
 
         // Reuse across all 4 bodies with local items: verify 0-byte growth of `body_frame`
@@ -4250,7 +4250,7 @@ pub fn body_4(x: u8) -> u8 {
         // Also exercise `BodyArena` deallocation on a real `Heap` allocator (non-bump).
         let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
         let mut rec = Recorder::new(RecorderOpts { alloc: a() });
-        let mut enc = Covariant::new(CapString::new(), a());
+        let mut enc = CapString::new();
         let heap_got = crate::must_ok(check_body_item(tables, &tasks[0].1, &frame, a(), &mut rec, None, &mut enc, None), "heap body check");
         assert_eq!(heap_got.out, fresh[0].1.0);
     }
@@ -4292,7 +4292,7 @@ pub fn body_4(x: u8) -> u8 {
         obs.binding(module, ns, "muted");
         assert!(rec.recorded_prefix().is_empty());
         assert!(rec.mod_blooms().is_empty());
-        let mut deps = Covariant::new(CapVec::new(), a());
+        let mut deps = CapVec::new();
         rec.collect_semantic_deps([7; 8], &mut deps);
         assert!(deps.is_empty());
         obs.asking(None);
@@ -4383,15 +4383,15 @@ pub fn body_4(x: u8) -> u8 {
         let rec_plain = Recorder::new(RecorderOpts { alloc: a() });
         let obs = ObservedReads::new(&rec_cached, tables, Some(&keyer), None, a());
 
-        let mut item_keys = OwnedVec::new_in(a());
-        item_keys.push_in(ItemKey(ContentId([0; 32])));
+        let mut item_keys = Vec::new();
+        item_keys.push(ItemKey(ContentId([0; 32])));
         for i in 1..20u8 {
-            item_keys.push_in(ItemKey(ContentId([i; 32])));
+            item_keys.push(ItemKey(ContentId([i; 32])));
         }
-        let mut impl_pairs = OwnedVec::new_in(a());
-        impl_pairs.push_in(([0u8; 16], [0u8; 16]));
+        let mut impl_pairs = Vec::new();
+        impl_pairs.push(([0u8; 16], [0u8; 16]));
         for i in 1..20u8 {
-            impl_pairs.push_in(([i; 16], [i.wrapping_mul(3); 16]));
+            impl_pairs.push(([i; 16], [i.wrapping_mul(3); 16]));
         }
         for round in 0..5u8 {
             for &k in item_keys.iter() {
@@ -4444,7 +4444,7 @@ pub fn body_4(x: u8) -> u8 {
             o.read(r_item);
             o.read_once_hint(r_impl);
             if rec.is_muted() {
-                let mut deps = Covariant::new(CapVec::new(), a());
+                let mut deps = CapVec::new();
                 rec.collect_semantic_deps([7; 8], &mut deps);
                 assert!(deps.is_empty());
             }
@@ -4503,7 +4503,7 @@ pub fn body_4(x: u8) -> u8 {
         ];
         // Two consecutive `ObservedReads` (simulating 2 items in one outline entry) on one Recorder.
         let mut total_ext_offers = 0u64;
-        let mut all_ext_reads = Covariant::new(CapVec::new(), a());
+        let mut all_ext_reads = CapVec::new();
         for item_idx in 0..2 {
             let obs_ext = ObservedReads::new(&rec_ext, tables, Some(&keyer_ext), None, a());
             for _ in 0..4 {
@@ -4559,8 +4559,8 @@ pub fn body_4(x: u8) -> u8 {
     fn fixture_impl_tables(records: &'static Records<'static>, frame: &'static blaze_mem::Frame) -> &'static crate::front2::buckets::TableSet<'static> {
         let mut table_set = crate::front2::buckets::TableSet::new(a());
         for krate in 0..records.crate_count() {
-            let mut rows = OwnedVec::new_in(a());
-            assert!(NamesSource::each_impl_row(records, krate, &mut |r| rows.push_in(r)));
+            let mut rows = Vec::new();
+            assert!(NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r)));
             let Ok(written) = crate::front2::buckets::write_impl_tables(records, krate, &rows, a()) else {
                 panic!("fixture impl tables failed for crate {krate}");
             };
@@ -4725,7 +4725,7 @@ fn main() {}
                 })
                 .unwrap_or_else(|| panic!("missing fixture body {name}"))
         };
-        let old = |types: &crate::front2::project::BodyVerdict<'_>, borrows: &crate::front2::borrows::BorrowVerdict<'_>| types.is_clean() && borrows.findings.is_empty() && borrows.refused.is_none();
+        let old = |types: &crate::front2::project::BodyVerdict<'_>, borrows: &crate::front2::borrows::BorrowVerdict| types.is_clean() && borrows.findings.is_empty() && borrows.refused.is_none();
 
         let (types, borrows) = world.check_borrows(body("calls_soft_refused"), alloc);
         assert!(types.is_clean(), "calls_soft_refused: types whole: {types:?}");

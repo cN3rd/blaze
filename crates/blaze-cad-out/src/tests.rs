@@ -71,8 +71,8 @@ pub(super) fn heap() -> Alloc<'static> {
 }
 
 // Free even an unexpected success before an error assertion fails.
-pub(super) fn discard<T: DropWith<Alloc<'static>>, E>(result: Result<T, E>) -> Result<(), E> {
-    result.map(|value| value.drop_with(heap()))
+pub(super) fn discard<T, E>(result: Result<T, E>) -> Result<(), E> {
+    result.map(|value| drop(value))
 }
 
 fn harness(e: impl fmt::Debug) -> Broken<OutBroken> {
@@ -1370,7 +1370,7 @@ fn glb_case(tape: &Tape, plant: GlbPlant) -> Result<(), Broken<OutBroken>> {
         let parsed = parse(&first).map_err(|why| Broken::Oracle(OutBroken::Invalid { why }))?;
         let second = glb_planted(scene, glb_opts(encoding, up), plant).map_err(harness)?;
         let differs = first.as_slice() != second.as_slice();
-        second.drop_with(heap());
+        drop(second);
         if differs {
             return Err(Broken::Oracle(OutBroken::NotDeterministic { what: "two exports of one scene" }));
         }
@@ -1508,18 +1508,11 @@ const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 /// constant of the format every PNG ends in.
 const IEND: [u8; 12] = [0x00, 0x00, 0x00, 0x00, b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82];
 
-#[blaze::linear]
 struct Decoded {
     width: u32,
     height: u32,
     colour: u8,
     pixels: cap::Vec<u8>,
-}
-
-impl DropWith<Alloc<'_>> for Decoded {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.pixels.drop_with(alloc);
-    }
 }
 
 fn be32(b: &[u8], i: usize) -> u32 {
@@ -1634,7 +1627,7 @@ fn decode_png_oracle(file: &[u8]) -> Result<Decoded, OutBroken> {
             pixels[y * stride + x] = raw[y * (stride + 1) + 1 + x].wrapping_add(predicted);
         }
     }
-    Ok(Decoded { width, height, colour, pixels: LinearGuard::dismiss(pixels) })
+    Ok(Decoded { width, height, colour, pixels: pixels })
 }
 
 /// A 2×2 grey image whose second row the encoder filters with Paeth only when Paeth's tie is
@@ -1663,7 +1656,7 @@ fn png_case(tape: &Tape, plant: PngPlant) -> Result<(), Broken<OutBroken>> {
     let file = crate::guard(png_planted(image, opts, plant).map_err(harness)?, heap());
     let again = png_planted(image, opts, plant).map_err(harness)?;
     let differs = file.as_slice() != again.as_slice();
-    again.drop_with(heap());
+    drop(again);
     if differs {
         return Err(Broken::Oracle(OutBroken::NotDeterministic { what: "two encodings of one image" }));
     }
@@ -1934,7 +1927,7 @@ fn stl_case(tape: &Tape, plant: StlPlant) -> Result<(), Broken<OutBroken>> {
     let first = crate::guard(stl_planted(&verified, opts, plant).map_err(harness)?, heap());
     let second = stl_planted(&verified, opts, plant).map_err(harness)?;
     let differs = first.as_slice() != second.as_slice();
-    second.drop_with(heap());
+    drop(second);
     if differs {
         return Err(Broken::Oracle(OutBroken::NotDeterministic { what: "two STL exports of one mesh" }));
     }
@@ -1985,7 +1978,7 @@ fn obj_vertex_colour_is_never_used_as_a_homogeneous_weight() {
     let weighted = b"v 1 0 0 0.5\nv 0 1 0\nv 0 0 1\nf 1 2 3\n";
     let loaded = checked(read_obj(weighted, opts), "weighted vertex");
     let first = loaded.positions.first().copied();
-    loaded.drop_with(heap());
+    drop(loaded);
     assert_eq!(first, Some([2.0, 0.0, 0.0]));
 }
 
@@ -2324,7 +2317,7 @@ fn sample_grid(nx: u32, ny: u32, origin: [f64; 2], step: f64, f: impl Fn(f64, f6
             checked(with alloc = heap() { values.try_push(f(x, y)) }.map_err(|r| r.why), "sample grid");
         }
     }
-    LinearGuard::dismiss(values)
+    values
 }
 
 enum SvgScenario {
@@ -2420,7 +2413,7 @@ fn svg_case(tape: &Tape, plant: SvgPlant) -> Result<(), Broken<OutBroken>> {
     let first = crate::guard(svg_planted(&grid, opts, plant).map_err(harness)?, heap());
     let second = svg_planted(&grid, opts, plant).map_err(harness)?;
     let differs = first.as_slice() != second.as_slice();
-    second.drop_with(heap());
+    drop(second);
     if differs {
         return Err(Broken::Oracle(OutBroken::NotDeterministic { what: "two SVG exports of one grid" }));
     }
@@ -2950,7 +2943,7 @@ fn glb_textured_writes_uvs_tangents_embedded_pngs_and_round_trips_through_read_g
             let first = crate::guard(checked(glb_textured(&scene, &tex_pack, glb_opts(encoding, up)), "glb_textured"), heap());
             let second = checked(glb_textured(&scene, &tex_pack, glb_opts(encoding, up)), "glb_textured deterministic");
             let identical = first.as_slice() == second.as_slice();
-            second.drop_with(heap());
+            drop(second);
             assert!(identical, "textured GLB must be byte-deterministic");
 
             // Validate against independent glTF 2.0 parser.
@@ -3107,7 +3100,7 @@ fn glb_emits_uvs_tangents_colors_textures_pbr_extensions_and_sockets() {
     let a = crate::guard(checked(glb(&scene, glb_opts(Encoding::Float, Up::Z)), "textured glb"), heap());
     let b = checked(glb(&scene, glb_opts(Encoding::Float, Up::Z)), "deterministic glb");
     let identical = a.as_slice() == b.as_slice();
-    b.drop_with(heap());
+    drop(b);
     assert!(identical, "textured GLB must be byte-for-byte deterministic");
 
     let parsed = checked(parse(&a), "valid glTF 2.0");
@@ -3180,7 +3173,7 @@ fn flecs_v42_prefab_emits_hierarchy_materials_sockets_and_catches_planted_bugs()
     let a = crate::guard(checked(flecs_prefab(&scene, opts), "flecs prefab"), heap());
     let b = checked(flecs_prefab(&scene, opts), "deterministic flecs prefab");
     let identical = a.as_slice() == b.as_slice();
-    b.drop_with(heap());
+    drop(b);
     assert!(identical, "Flecs prefab must be byte-for-byte deterministic");
     let text = checked(core::str::from_utf8(&a), "valid UTF-8");
     assert!(text.contains("@tree ChildOf"), "Flecs 4.2 prefab must carry @tree ChildOf");

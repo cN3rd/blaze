@@ -83,7 +83,7 @@ impl<'a, K: Ord> FileEdits<'a, K> {
     fn set(&mut self, key: K, record: impl FnOnce() -> Option<CapVec<u8>>) {
         let alloc = self.entries.allocator().local();
         let slot = self.entries.entry(key).or_default();
-        blaze_own::brand::replace_linear(slot, record()).drop_with(alloc);
+        drop(blaze_own::brand::replace_linear(slot, record()));
     }
 }
 
@@ -91,7 +91,7 @@ impl<K: Ord> Drop for FileEdits<'_, K> {
     fn drop(&mut self) {
         let alloc = self.entries.allocator().local();
         for slot in self.entries.values_mut() {
-            blaze_own::take_option(slot).drop_with(alloc);
+            drop(Option::take(slot));
         }
     }
 }
@@ -102,7 +102,7 @@ fn file_record<'a>(
     replacement: Option<usize>,
     old_members: &[u8],
     alloc: SharedAlloc<'a>,
-) -> Result<LinearGuard<CapVec<u8>, impl FnOnce(CapVec<u8>)>, PagesError> {
+) -> Result<CapVec<u8>, PagesError> {
     let overflow = || PagesError::Total { page: content_page_of(file, bits), field: "file members" };
     let count = replacement.unwrap_or(old_members.len() / bep7::FILE_MEMBER_V7);
     let wire_count = PagesError::wire_u32(content_page_of(file, bits), "file members", count)?.to_le_bytes();
@@ -1183,8 +1183,7 @@ fn read_owed(r: &mut Rd<'_>, root: &mut Root<'_>) -> Result<(), PagesError> {
     for _ in 0..r.count(OWED_TASK)? {
         let name = r.name()?;
         ordered(&mut prev, name, r.at - NAME, "owed tasks directory")?;
-        let _old = root.owed_tasks.try_insert(name, Planned { name, phase: r.phase()?, source: r.id()?, file: r.name()? })
-            .map_err(|e| PagesError::allocation(ROOT_PAGE, "owed tasks", e.why))?;
+        let _old = root.owed_tasks.insert(name, Planned { name, phase: r.phase()?, source: r.id()?, file: r.name()? });
     }
     let mut prev = None;
     for _ in 0..r.count(OWED_CELL)? {
@@ -1194,8 +1193,7 @@ fn read_owed(r: &mut Rd<'_>, root: &mut Root<'_>) -> Result<(), PagesError> {
         if moved > root.serial {
             return Err(PagesError::Total { page: ROOT_PAGE, field: "future generation" });
         }
-        let _old = root.owed_cells.try_insert(id, moved)
-            .map_err(|e| PagesError::allocation(ROOT_PAGE, "owed cells", e.why))?;
+        let _old = root.owed_cells.insert(id, moved);
     }
     if r.at != r.bytes.len() {
         return Err(PagesError::Trailing {
@@ -1238,8 +1236,7 @@ pub(super) fn read_flat_directory<'a>(
             1 => Some(r.id()?),
             tag => return Err(r.tag(tag)),
         };
-        let _old = root.files.try_insert(name, value)
-            .map_err(|e| PagesError::allocation(ROOT_PAGE, "file directory", e.why))?;
+        let _old = root.files.insert(name, value);
     }
     prev = None;
     for _ in 0..r.count(FILE_PLACE)? {
@@ -1254,22 +1251,19 @@ pub(super) fn read_flat_directory<'a>(
                 at: u32::try_from(at).unwrap_or(u32::MAX),
             });
         }
-        let _old = root.places.try_insert(file, place)
-            .map_err(|e| PagesError::allocation(ROOT_PAGE, "file places", e.why))?;
+        let _old = root.places.insert(file, place);
     }
     prev = None;
     for _ in 0..r.count(NAME)? {
         let n = r.name()?;
         ordered(&mut prev, n, r.at - NAME, "units directory")?;
-        root.units.try_push(n)
-            .map_err(|e| PagesError::allocation(ROOT_PAGE, "units", e.why))?;
+        root.units.push(n);
     }
     prev = None;
     for _ in 0..r.count(NAME + 4)? {
         let n = r.name()?;
         ordered(&mut prev, n, r.at - NAME, "findings directory")?;
-        let _old = root.findings.try_insert(n, r.u32()?)
-            .map_err(|e| PagesError::allocation(ROOT_PAGE, "findings", e.why))?;
+        let _old = root.findings.insert(n, r.u32()?);
     }
     read_owed(&mut r, &mut root)?;
     Ok(root)
@@ -1327,8 +1321,7 @@ pub(super) fn read_radix_directory<'a, 'g>(
                 1 => Some(sr.id()?),
                 tag => return Err(sr.tag(tag)),
             };
-            let _old = root.files.try_insert(name, value)
-                .map_err(|e| PagesError::allocation(ROOT_PAGE, "file directory", e.why))?;
+            let _old = root.files.insert(name, value);
         }
         if sr.at != sr.bytes.len() {
             return Err(PagesError::Trailing {
@@ -1358,8 +1351,7 @@ pub(super) fn read_radix_directory<'a, 'g>(
                     at: u32::try_from(at).unwrap_or(u32::MAX),
                 });
             }
-            let _old = root.places.try_insert(file, place)
-                .map_err(|e| PagesError::allocation(ROOT_PAGE, "file places", e.why))?;
+            let _old = root.places.insert(file, place);
         }
         if pr.at != pr.bytes.len() {
             return Err(PagesError::Trailing {
@@ -1380,15 +1372,13 @@ pub(super) fn read_radix_directory<'a, 'g>(
         for _ in 0..sr.count(NAME)? {
             let n = sr.name()?;
             ordered(&mut prev, n, sr.at - NAME, "units directory")?;
-            root.units.try_push(n)
-                .map_err(|e| PagesError::allocation(ROOT_PAGE, "units", e.why))?;
+            root.units.push(n);
         }
         prev = None;
         for _ in 0..sr.count(NAME + 4)? {
             let n = sr.name()?;
             ordered(&mut prev, n, sr.at - NAME, "findings directory")?;
-            let _old = root.findings.try_insert(n, sr.u32()?)
-                .map_err(|e| PagesError::allocation(ROOT_PAGE, "findings", e.why))?;
+            let _old = root.findings.insert(n, sr.u32()?);
         }
         if sr.at != sr.bytes.len() {
             return Err(PagesError::Trailing {
@@ -1547,7 +1537,7 @@ fn collect_old_entries<'a, 'p>(
     old_pages: &[&'p VerifiedPage<'p>],
     section: usize,
     alloc: SharedAlloc<'a>,
-) -> Result<impl core::ops::Deref<Target = CapVec<(CellId, &'p VerifiedPage<'p>, &'p [u8])>>, PagesError> {
+) -> Result<CapVec<(CellId, &'p VerifiedPage<'p>, &'p [u8])>, PagesError> {
     let mut out = guarded_column(0, alloc.local());
     for &page in old_pages {
         for bytes in page.entries(section) {
@@ -1576,9 +1566,9 @@ struct ReaderColumns<T: Copy> {
 }
 
 impl<T: Copy> ReaderColumns<T> {
-    fn guarded(alloc: Alloc<'_>) -> LinearGuard<Self, impl FnOnce(Self)> {
+    fn guarded(alloc: Alloc<'_>) -> Self {
         let value = Self { values: CapVec::new(), blooms: CapVec::new() };
-        LinearGuard::new(value, move |v: Self| (v.values, v.blooms).drop_with(alloc))
+        value
     }
 
     fn append(&mut self, id: CellId, values: &[T], blooms: &[ModBloom]) -> Option<MergedReaderSpan> {
@@ -1619,7 +1609,7 @@ struct CompactReaderScratch {
 }
 
 impl CompactReaderScratch {
-    fn guarded(alloc: Alloc<'_>) -> LinearGuard<Self, impl FnOnce(Self)> {
+    fn guarded(alloc: Alloc<'_>) -> Self {
         let value = Self {
             edit_ids: CapVec::new(),
             bloom_overrides: CapVec::new(),
@@ -1627,13 +1617,7 @@ impl CompactReaderScratch {
             out_ids: CapVec::new(),
             out_blooms: CapVec::new(),
         };
-        LinearGuard::new(value, move |v: Self| {
-            v.edit_ids.drop_with(alloc);
-            v.bloom_overrides.drop_with(alloc);
-            v.fallback_old_ids.drop_with(alloc);
-            v.out_ids.drop_with(alloc);
-            v.out_blooms.drop_with(alloc);
-        })
+        value
     }
 }
 
@@ -2065,7 +2049,7 @@ where
             }
         }
         root.files.insert(file, all_stand.then(|| file_digest(&record)));
-        file_updates.set(named(file), || Some(LinearGuard::dismiss(record)));
+        file_updates.set(named(file), || Some(record));
     }
     root.places.extend(kept.places.iter().map(|(&name, &place)| (name, place)));
     let planned = &root.files;
@@ -3220,7 +3204,7 @@ fn file_changes<'w, 'm, 'a>(
             && last.files.contains_key(&file)
             && base.is_some_and(|p| p.file_members_match_flat(file, members, None));
         if !unchanged {
-            delta.set_file(file, || Some(LinearGuard::dismiss(record)));
+            delta.set_file(file, || Some(record));
         }
     }
     Ok(())
@@ -3483,8 +3467,7 @@ where
                 else { PagesError::Base { serial: last.serial } }
             })?;
             if let Some(value) = stamp {
-                let _old = promoted.try_insert(id, Some(value))
-                    .map_err(|e| PagesError::allocation(ROOT_PAGE, "first reader cell", e.why))?;
+                let _old = promoted.insert(id, Some(value));
             }
         }
     }

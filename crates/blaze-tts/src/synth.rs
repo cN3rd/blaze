@@ -799,7 +799,6 @@ pub struct SynthOpts {
 
 /// Zero-stored-allocator synthesized audio track (`24,000 Hz` mono `f32`).
 #[derive(Debug)]
-#[blaze::linear]
 pub struct AudioTrack {
     pub sample_rate_hz: u32,
     pub samples: CompactVec<f32>,
@@ -846,16 +845,9 @@ impl AudioTrack {
     }
 
     /// Releases the sample buffer back into `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.samples);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for AudioTrack {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.free()
     }
 }
 
@@ -895,7 +887,7 @@ pub fn synthesize_frames(
     }
 
     let samples = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_samples).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
-    let mut samples = LinearGuard::new(samples, |v| v.drop_with(alloc));
+    let mut samples = samples;
 
     let fs = u32_to_f32(SAMPLE_RATE_HZ);
     let master_gain = f32_clamp(opts.master_gain, 0.1, 2.0);
@@ -1017,7 +1009,7 @@ pub fn synthesize_frames(
 
     Ok(AudioTrack {
         sample_rate_hz: SAMPLE_RATE_HZ,
-        samples: LinearGuard::dismiss(samples),
+        samples: samples,
     })
 }
 
@@ -1038,7 +1030,7 @@ pub fn synthesize_sustained_phoneme(
         });
     }
     let frames = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
-    let mut frames = LinearGuard::new(frames, |v| v.drop_with(alloc));
+    let mut frames = frames;
     let denom = usize_to_f32(n);
     for i in 0..n {
         let progress = (usize_to_f32(i) + 0.5) / denom;

@@ -255,7 +255,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             None => return Err(CheckError::Malformed(Malformed::TailCallee(first)).into()),
         };
         let mut calls = crate::scratch_vec(self.alloc);
-        blaze_own::swap_linear(&mut *calls, &mut self.deferred.value_mut().tail_calls);
+        core::mem::swap(&mut calls, &mut self.deferred.value_mut().tail_calls);
         for c in calls.iter() {
             let code = if c.abi != own_abi {
                 DiagCode::BecomeAbi
@@ -268,7 +268,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let found = self.sig_as_fn_ptr(c.inputs, c.output, c.abi)?;
             self.diag(code, At::Expr(c.at), About::types(expected, found));
         }
-        blaze_own::swap_linear(&mut *calls, &mut self.deferred.value_mut().tail_calls);
+        core::mem::swap(&mut calls, &mut self.deferred.value_mut().tail_calls);
         Ok(())
     }
 

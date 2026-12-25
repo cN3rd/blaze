@@ -235,9 +235,7 @@ pub fn parse_cookie_header_in<'a, A: Allocator + Copy>(
         if cookies.len() >= limits.most_cookies {
             return Err(CookieError::TooManyCookies);
         }
-        if let Err(refused) = cookies.try_push(Cookie { name, value }) {
-            return Err(CookieError::Alloc(refused.why));
-        }
+        cookies.push(Cookie { name, value });
     }
 
     Ok(cookies)

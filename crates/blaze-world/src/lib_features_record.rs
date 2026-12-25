@@ -140,7 +140,7 @@ impl FeatureRecords for FeatureMemory<'_> {
             Entry::Vacant(slot) => {
                 // Tree growth can unwind. Commit the bytes only once the slot exists.
                 let mut incoming = crate::Scoped::new({ <[_]>::to_vec(bytes) }, alloc);
-                blaze_own::swap_linear(slot.insert(Vec::new()), &mut *incoming);
+                core::mem::swap(slot.insert(Vec::new()), &mut *incoming);
                 Ok(())
             }
             Entry::Occupied(slot) if slot.get().as_slice() == bytes => Ok(()),

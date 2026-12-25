@@ -220,7 +220,7 @@ fn niche_fixture(answer_niche: bool) -> Fixture<NicheData> {
     };
     let state = StateShape::of(&layout);
     let niche = answer_niche.then(|| crate::niche_of(&layout));
-    layout.drop_with(Alloc::global());
+    drop(layout);
     let mut option_types = PortableTys::new_in(Alloc::global());
     let param = fixture_ok(option_types.intern(PNode::Param(0)), "intern type");
     let option_fields = [blaze_typeck::Field { name: blaze_typeck::Name(0), ty: param }];

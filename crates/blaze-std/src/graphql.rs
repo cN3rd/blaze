@@ -751,16 +751,6 @@ impl<'a> GqlSchema<'a> {
     }
 }
 
-impl DropWith<Alloc<'_>> for GqlSchema<'_> {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.types.drop_with(alloc);
-        self.fields.drop_with(alloc);
-        self.args.drop_with(alloc);
-        self.enum_values.drop_with(alloc);
-        self.type_refs.drop_with(alloc);
-    }
-}
-
 /// Flat, zero-stored-allocator GraphQL operation parsed by [`parse_query`].
 pub struct GqlQuery<'a> {
     operation: GqlOperationKind,
@@ -874,18 +864,6 @@ impl<'a> GqlQuery<'a> {
     #[inline]
     pub fn find_variable(&self, name: &str) -> Option<&GqlVarDef<'a>> {
         self.variables.as_slice().iter().find(|v| v.name == name)
-    }
-}
-
-impl DropWith<Alloc<'_>> for GqlQuery<'_> {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.variables.drop_with(alloc);
-        self.selections.drop_with(alloc);
-        self.call_args.drop_with(alloc);
-        self.directives.drop_with(alloc);
-        self.values.drop_with(alloc);
-        self.object_fields.drop_with(alloc);
-        self.type_refs.drop_with(alloc);
     }
 }
 
@@ -1420,9 +1398,7 @@ fn push_type_node<'a>(
 /// Parses and validates a GraphQL SDL schema (`type`, `input`, `enum`, `scalar`, `schema`).
 pub fn parse_schema<'a>(sdl: &'a str, alloc: Alloc<'_>) -> Result<GqlSchema<'a>, GqlError> {
     let mut lex = Lexer::new(sdl)?;
-    let mut schema = LinearGuard::new(GqlSchema::empty(), move |s: GqlSchema<'a>| {
-        s.drop_with(alloc);
-    });
+    let mut schema = GqlSchema::empty();
 
     while lex.peek()?.kind != TokKind::Eof {
         lex.skip_optional_description()?;
@@ -1498,7 +1474,7 @@ pub fn parse_schema<'a>(sdl: &'a str, alloc: Alloc<'_>) -> Result<GqlSchema<'a>,
 
     validate_schema(&schema)?;
     schema.schema_key = schema.compute_schema_key();
-    Ok(LinearGuard::dismiss(schema))
+    Ok(schema)
 }
 
 fn ensure_unique_type(schema: &GqlSchema<'_>, name: &str, line: u32) -> Result<(), GqlError> {
@@ -1859,9 +1835,7 @@ fn validate_schema(schema: &GqlSchema<'_>) -> Result<(), GqlError> {
 /// Parses a GraphQL operation (`query`, `mutation`, `subscription`, or shorthand `{ ... }`).
 pub fn parse_query<'a>(src: &'a str, alloc: Alloc<'_>) -> Result<GqlQuery<'a>, GqlError> {
     let mut lex = Lexer::new(src)?;
-    let mut query = LinearGuard::new(GqlQuery::empty(), move |q: GqlQuery<'a>| {
-        q.drop_with(alloc);
-    });
+    let mut query = GqlQuery::empty();
     let mut total_selections = 0usize;
 
     let first = lex.peek()?;
@@ -1926,7 +1900,7 @@ pub fn parse_query<'a>(src: &'a str, alloc: Alloc<'_>) -> Result<GqlQuery<'a>, G
         });
     }
 
-    Ok(LinearGuard::dismiss(query))
+    Ok(query)
 }
 
 fn parse_variable_defs<'a>(
@@ -1991,10 +1965,7 @@ fn parse_selection_set<'a>(
         return Err(GqlError::NestingTooDeep { max: MAX_NESTING_DEPTH, line: open_line });
     }
 
-    let mut local = LinearGuard::new(
-        CapVec::<GqlSelection<'a>>::new(),
-        move |v: CapVec<GqlSelection<'a>>| { drop(v) },
-    );
+    let mut local = CapVec::<GqlSelection<'a>>::new();
 
     while lex.peek()?.kind != TokKind::RBrace {
         if *total_selections >= MAX_SELECTIONS {
@@ -2056,10 +2027,7 @@ fn parse_selection_directives<'a>(
     query: &mut GqlQuery<'a>,
     alloc: Alloc<'_>,
 ) -> Result<SpanU32, GqlError> {
-    let mut local = LinearGuard::new(
-        CapVec::<GqlSelectionDirective>::new(),
-        move |v: CapVec<GqlSelectionDirective>| { drop(v) },
-    );
+    let mut local = CapVec::<GqlSelectionDirective>::new();
 
     while lex.peek()?.kind == TokKind::At {
         let _ = lex.next()?;
@@ -2121,10 +2089,7 @@ fn parse_call_args<'a>(
     alloc: Alloc<'_>,
 ) -> Result<SpanU32, GqlError> {
     lex.expect_punct(TokKind::LParen, "`(`")?;
-    let mut local = LinearGuard::new(
-        CapVec::<GqlCallArg<'a>>::new(),
-        move |v: CapVec<GqlCallArg<'a>>| { drop(v) },
-    );
+    let mut local = CapVec::<GqlCallArg<'a>>::new();
 
     while lex.peek()?.kind != TokKind::RParen {
         let (arg_name, arg_line) = lex.expect_name("argument name")?;
@@ -2204,10 +2169,7 @@ fn parse_value_inner<'a>(
         TokKind::Name("null") => Ok(GqlValue::Null),
         TokKind::Name(enum_val) => Ok(GqlValue::Enum(enum_val)),
         TokKind::LBracket => {
-            let mut elems = LinearGuard::new(
-                CapVec::<GqlValue<'a>>::new(),
-                move |v: CapVec<GqlValue<'a>>| { drop(v) },
-            );
+            let mut elems = CapVec::<GqlValue<'a>>::new();
             while lex.peek()?.kind != TokKind::RBracket {
                 let elem = parse_value_inner(lex, query, depth + 1, const_only, alloc)?;
                 elems.push(elem);
@@ -2219,10 +2181,7 @@ fn parse_value_inner<'a>(
             Ok(GqlValue::List(SpanU32 { start, len }))
         }
         TokKind::LBrace => {
-            let mut fields = LinearGuard::new(
-                CapVec::<GqlObjectField<'a>>::new(),
-                move |v: CapVec<GqlObjectField<'a>>| { drop(v) },
-            );
+            let mut fields = CapVec::<GqlObjectField<'a>>::new();
             while lex.peek()?.kind != TokKind::RBrace {
                 let (fname, fline) = lex.expect_name("input object field name")?;
                 if fields.as_slice().iter().any(|f| f.name == fname) {
@@ -2264,10 +2223,7 @@ pub fn validate_query<'s>(
     let root_def = resolve_root_def(schema, query)?;
 
     // 1. Validate every variable's type, default value, and non-cyclic input structure.
-    let mut active_inputs = LinearGuard::new(
-        CapVec::<&'s str>::new(),
-        move |v: CapVec<&'s str>| { drop(v) },
-    );
+    let mut active_inputs = CapVec::<&'s str>::new();
     for var in query.variables() {
         let base = base_type_in_pool(query.type_refs.as_slice(), var.ty).unwrap_or("");
         match schema.is_valid_input_named(base) {
@@ -2287,7 +2243,7 @@ pub fn validate_query<'s>(
                 });
             }
         }
-        check_input_type_acyclic(schema, base, &mut *active_inputs, 0, alloc)?;
+        check_input_type_acyclic(schema, base, &mut active_inputs, 0, alloc)?;
         if let Some(def_idx) = var.default_value_idx {
             let def_val = query.value(def_idx).ok_or(GqlError::InvalidValueIndex(def_idx))?;
             validate_value_against_pool(
@@ -2412,10 +2368,7 @@ fn validate_selection_set<'s, 'q>(
         });
     }
 
-    let mut seen_keys = LinearGuard::new(
-        CapVec::<&'q str>::new(),
-        move |v: CapVec<&'q str>| { drop(v) },
-    );
+    let mut seen_keys = CapVec::<&'q str>::new();
 
     for sel in sels {
         let response_key = sel.response_key();
@@ -2554,18 +2507,9 @@ fn synthesize_vars_struct<'s, 'q>(
     alloc: Alloc<'_>,
 ) -> Result<ComptimeType, GqlError> {
     let vars = query.variables();
-    let mut field_tys = LinearGuard::new(
-        CapVec::<ComptimeType>::new(),
-        move |v: CapVec<ComptimeType>| { drop(v) },
-    );
-    let mut field_names = LinearGuard::new(
-        CapVec::<&'q str>::new(),
-        move |v: CapVec<&'q str>| { drop(v) },
-    );
-    let mut active_inputs = LinearGuard::new(
-        CapVec::<&'s str>::new(),
-        move |v: CapVec<&'s str>| { drop(v) },
-    );
+    let mut field_tys = CapVec::<ComptimeType>::new();
+    let mut field_names = CapVec::<&'q str>::new();
+    let mut active_inputs = CapVec::<&'s str>::new();
 
     for var in vars {
         let lowered = lower_input_type_ref(
@@ -2573,7 +2517,7 @@ fn synthesize_vars_struct<'s, 'q>(
             schema,
             query.type_refs.as_slice(),
             var.ty,
-            &mut *active_inputs,
+            &mut active_inputs,
             0,
             alloc,
         )?;
@@ -2606,14 +2550,8 @@ fn synthesize_selection_struct<'s, 'q>(
         return Err(GqlError::NestingTooDeep { max: MAX_NESTING_DEPTH, line: open_line });
     }
     let sels = query.selections_of(selections_span);
-    let mut field_names = LinearGuard::new(
-        CapVec::<&'q str>::new(),
-        move |v: CapVec<&'q str>| { drop(v) },
-    );
-    let mut field_tys = LinearGuard::new(
-        CapVec::<ComptimeType>::new(),
-        move |v: CapVec<ComptimeType>| { drop(v) },
-    );
+    let mut field_names = CapVec::<&'q str>::new();
+    let mut field_tys = CapVec::<ComptimeType>::new();
 
     for sel in sels {
         let response_key = sel.response_key();
@@ -3173,14 +3111,8 @@ fn synthesize_input_object<'s>(
     alloc: Alloc<'_>,
 ) -> Result<ComptimeType, GqlError> {
     let fields = schema.fields_of(def);
-    let mut field_names = LinearGuard::new(
-        CapVec::<&'s str>::new(),
-        move |v: CapVec<&'s str>| { drop(v) },
-    );
-    let mut field_tys = LinearGuard::new(
-        CapVec::<ComptimeType>::new(),
-        move |v: CapVec<ComptimeType>| { drop(v) },
-    );
+    let mut field_names = CapVec::<&'s str>::new();
+    let mut field_tys = CapVec::<ComptimeType>::new();
 
     for f in fields {
         let fty = lower_input_type_ref(
@@ -3215,14 +3147,8 @@ fn build_struct_from_fields(
     tys: &[ComptimeType],
     alloc: Alloc<'_>,
 ) -> Result<ComptimeType, GqlError> {
-    let mut escaped_buf = LinearGuard::new(
-        CapVec::<u8>::new(),
-        move |v: CapVec<u8>| { drop(v) },
-    );
-    let mut escaped_ranges = LinearGuard::new(
-        CapVec::<Option<(usize, usize)>>::new(),
-        move |v: CapVec<Option<(usize, usize)>>| { drop(v) },
-    );
+    let mut escaped_buf = CapVec::<u8>::new();
+    let mut escaped_ranges = CapVec::<Option<(usize, usize)>>::new();
 
     for &name in names {
         if needs_raw_escape(name) {
@@ -3236,10 +3162,7 @@ fn build_struct_from_fields(
         }
     }
 
-    let mut descs = LinearGuard::new(
-        CapVec::<StructFieldDesc<'_>>::new(),
-        move |v: CapVec<StructFieldDesc<'_>>| { drop(v) },
-    );
+    let mut descs = CapVec::<StructFieldDesc<'_>>::new();
 
     for (i, (&orig_name, &ty)) in names.iter().zip(tys.iter()).enumerate() {
         let final_name = match escaped_ranges.as_slice().get(i).copied().flatten() {
@@ -3610,12 +3533,12 @@ mod tests {
                 "{ user: Option<{ id: i32, name: String, email: Option<String>, posts: Vec<{ title: String }> }> }"
             );
 
-            buf.drop_with(alloc);
-            q3.drop_with(alloc);
-            q1_dup.drop_with(alloc);
-            q1.drop_with(alloc);
-            schema.drop_with(alloc);
-            arena.drop_with(alloc);
+            drop(buf);
+            drop(q3);
+            drop(q1_dup);
+            drop(q1);
+            drop(schema);
+            drop(arena);
         }
     }
 
@@ -3678,14 +3601,14 @@ mod tests {
                 "{ renamed: { id: i32, name: String } }"
             );
 
-            buf.drop_with(alloc);
-            q_mut.drop_with(alloc);
-            q_var_def.drop_with(alloc);
-            q_singleton.drop_with(alloc);
-            q_input.drop_with(alloc);
-            q_alias.drop_with(alloc);
-            schema.drop_with(alloc);
-            arena.drop_with(alloc);
+            drop(buf);
+            drop(q_mut);
+            drop(q_var_def);
+            drop(q_singleton);
+            drop(q_input);
+            drop(q_alias);
+            drop(schema);
+            drop(arena);
         }
     }
 
@@ -3710,10 +3633,10 @@ mod tests {
                 format_to_str(&arena, synth.result_ty, &mut buf, alloc),
                 "{ a: Vec<i32>, b: Vec<Option<i32>>, c: Option<Vec<i32>>, d: Option<Vec<Option<i32>>> }"
             );
-            buf.drop_with(alloc);
-            query.drop_with(alloc);
-            schema.drop_with(alloc);
-            arena.drop_with(alloc);
+            drop(buf);
+            drop(query);
+            drop(schema);
+            drop(arena);
         }
     }
 
@@ -3738,7 +3661,7 @@ mod tests {
             // Arena stayed completely untouched on validation failure!
             assert_eq!(arena.synthesized_count(), 0);
             assert_eq!(arena.cache_misses(), 0);
-            q_unknown.drop_with(alloc);
+            drop(q_unknown);
 
             // 2. Missing required non-null argument (`id` on `Query.user`).
             let q_missing_arg = parse_query("query { user { name } }", alloc).unwrap();
@@ -3753,7 +3676,7 @@ mod tests {
                 ),
                 "unexpected error: {err:?}"
             );
-            q_missing_arg.drop_with(alloc);
+            drop(q_missing_arg);
 
             // 3. Wrong variable type (`$id: String!` passed to `id: Int!`).
             let q_bad_var = parse_query("query ($id: String!) { user(id: $id) { name } }", alloc).unwrap();
@@ -3769,7 +3692,7 @@ mod tests {
                 ),
                 "unexpected error: {err:?}"
             );
-            q_bad_var.drop_with(alloc);
+            drop(q_bad_var);
 
             // 4. Nullable variable `$id: Int` (and `$id: Int = null`) rejected for `id: Int!`.
             let q_nullable_var = parse_query("query ($id: Int) { user(id: $id) { name } }", alloc).unwrap();
@@ -3778,7 +3701,7 @@ mod tests {
                 Err(GqlError::VariableTypeMismatch { expected, found, .. })
                     if expected.kept() == "Int!" && found.kept() == "Int"
             ));
-            q_nullable_var.drop_with(alloc);
+            drop(q_nullable_var);
 
             let q_null_def =
                 parse_query("query ($id: Int = null) { user(id: $id) { name } }", alloc).unwrap();
@@ -3787,7 +3710,7 @@ mod tests {
                 Err(GqlError::VariableTypeMismatch { expected, found, .. })
                     if expected.kept() == "Int!" && found.kept() == "Int"
             ));
-            q_null_def.drop_with(alloc);
+            drop(q_null_def);
 
             // 5. Selection set on scalar (`name { sub }` and empty `name {}`).
             let q_scalar_sel =
@@ -3799,7 +3722,7 @@ mod tests {
                         && field_name.kept() == "name"
                         && field_type.kept() == "String"
             ));
-            q_scalar_sel.drop_with(alloc);
+            drop(q_scalar_sel);
 
             let q_scalar_empty =
                 parse_query("query ($id: Int!) { user(id: $id) { name {} } }", alloc).unwrap();
@@ -3807,7 +3730,7 @@ mod tests {
                 synthesize_query_types(&mut arena, &schema, &q_scalar_empty, alloc),
                 Err(GqlError::SelectionOnScalar { field_name, .. }) if field_name.kept() == "name"
             ));
-            q_scalar_empty.drop_with(alloc);
+            drop(q_scalar_empty);
 
             // 6. Missing selection set on object (`posts`) and empty selection set (`posts {}`).
             let q_missing_sel =
@@ -3819,7 +3742,7 @@ mod tests {
                         && field_name.kept() == "posts"
                         && field_type.kept() == "Post"
             ));
-            q_missing_sel.drop_with(alloc);
+            drop(q_missing_sel);
 
             let q_empty_sel =
                 parse_query("query ($id: Int!) { user(id: $id) { posts {} } }", alloc).unwrap();
@@ -3827,7 +3750,7 @@ mod tests {
                 synthesize_query_types(&mut arena, &schema, &q_empty_sel, alloc),
                 Err(GqlError::EmptySelectionSet { type_name, .. }) if type_name.kept() == "Post"
             ));
-            q_empty_sel.drop_with(alloc);
+            drop(q_empty_sel);
 
             // 7. Unknown argument, undeclared variable (including in `@skip`), duplicate response key.
             let q_unknown_arg = parse_query("query { user(id: 1, bogus: 2) { name } }", alloc).unwrap();
@@ -3835,14 +3758,14 @@ mod tests {
                 synthesize_query_types(&mut arena, &schema, &q_unknown_arg, alloc),
                 Err(GqlError::UnknownArgument { arg_name, .. }) if arg_name.kept() == "bogus"
             ));
-            q_unknown_arg.drop_with(alloc);
+            drop(q_unknown_arg);
 
             let q_undeclared_var = parse_query("query { user(id: $missing) { name } }", alloc).unwrap();
             assert!(matches!(
                 synthesize_query_types(&mut arena, &schema, &q_undeclared_var, alloc),
                 Err(GqlError::UnknownVariable { var_name, .. }) if var_name.kept() == "missing"
             ));
-            q_undeclared_var.drop_with(alloc);
+            drop(q_undeclared_var);
 
             let q_dir_undeclared =
                 parse_query("query { user(id: 1) { name @skip(if: $ghost) } }", alloc).unwrap();
@@ -3850,14 +3773,14 @@ mod tests {
                 synthesize_query_types(&mut arena, &schema, &q_dir_undeclared, alloc),
                 Err(GqlError::UnknownVariable { var_name, .. }) if var_name.kept() == "ghost"
             ));
-            q_dir_undeclared.drop_with(alloc);
+            drop(q_dir_undeclared);
 
             let q_dup_key = parse_query("query { user(id: 1) { x: name x: email } }", alloc).unwrap();
             assert!(matches!(
                 synthesize_query_types(&mut arena, &schema, &q_dup_key, alloc),
                 Err(GqlError::DuplicateResponseKey { key, .. }) if key.kept() == "x"
             ));
-            q_dup_key.drop_with(alloc);
+            drop(q_dup_key);
 
             // 8. Literal mismatches: wrong scalar, >32-bit Int overflow, invalid enum value.
             let q_bad_lit = parse_query(r#"query { user(id: "abc") { name } }"#, alloc).unwrap();
@@ -3865,14 +3788,14 @@ mod tests {
                 synthesize_query_types(&mut arena, &schema, &q_bad_lit, alloc),
                 Err(GqlError::ArgumentTypeMismatch { arg_name, .. }) if arg_name.kept() == "id"
             ));
-            q_bad_lit.drop_with(alloc);
+            drop(q_bad_lit);
 
             let q_int_overflow = parse_query("query { user(id: 2147483648) { name } }", alloc).unwrap();
             assert!(matches!(
                 synthesize_query_types(&mut arena, &schema, &q_int_overflow, alloc),
                 Err(GqlError::ArgumentTypeMismatch { arg_name, .. }) if arg_name.kept() == "id"
             ));
-            q_int_overflow.drop_with(alloc);
+            drop(q_int_overflow);
 
             let q_bad_enum =
                 parse_query("query { users(filter: { role: SUPERADMIN }) { name } }", alloc).unwrap();
@@ -3880,11 +3803,11 @@ mod tests {
                 synthesize_query_types(&mut arena, &schema, &q_bad_enum, alloc),
                 Err(GqlError::ArgumentTypeMismatch { arg_name, .. }) if arg_name.kept() == "role"
             ));
-            q_bad_enum.drop_with(alloc);
+            drop(q_bad_enum);
 
             assert_eq!(arena.synthesized_count(), 0);
-            schema.drop_with(alloc);
-            arena.drop_with(alloc);
+            drop(schema);
+            drop(arena);
         }
     }
 
@@ -3911,8 +3834,8 @@ mod tests {
             let s1 = parse_schema("type Query { f(x: Int = 1): Int }", alloc).unwrap();
             let s2 = parse_schema("type Query { f(x: Int = 2): Int }", alloc).unwrap();
             assert_ne!(s1.schema_key(), s2.schema_key());
-            s2.drop_with(alloc);
-            s1.drop_with(alloc);
+            drop(s2);
+            drop(s1);
 
             // Recursive by-value input object refused during validation without polluting arena.
             let cyc_schema =
@@ -3925,9 +3848,9 @@ mod tests {
             assert!(matches!(err, GqlError::CyclicInputType { type_name } if type_name.kept() == "Node"));
             assert_eq!(arena.synthesized_count(), 0);
 
-            cyc_query.drop_with(alloc);
-            cyc_schema.drop_with(alloc);
-            arena.drop_with(alloc);
+            drop(cyc_query);
+            drop(cyc_schema);
+            drop(arena);
         }
     }
 }

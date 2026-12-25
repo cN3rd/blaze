@@ -180,13 +180,13 @@ fn fold_cfgs(above: Option<ContentId>, view: &FileItemsView<'_>, item: Option<&I
 /// One outline's cuts: its file's own, each entry's whose chain cuts anything, and each entry's
 /// cumulative cfg-attribute chain digest (file + enclosing ancestors + entry), by the entry's
 /// first byte (what a part's `place` is: blaze-cli work.rs), sorted.
-pub struct FileCuts<'g> {
+pub struct FileCuts {
     pub own: Cut,
-    at: Scratch<'g, (u32, Cut)>,
-    cfgs: Scratch<'g, (u32, ContentId)>,
+    at: Scratch<(u32, Cut)>,
+    cfgs: Scratch<(u32, ContentId)>,
 }
 
-impl FileCuts<'_> {
+impl FileCuts {
     /// The cut of the part at `place`: the deepest entry starting there (its chain holds every
     /// enclosing entry's); [`Cut::HOLDS`] where no entry that cuts anything starts there (a
     /// data file's include, a part of an entry with no cfg).
@@ -212,12 +212,12 @@ impl FileCuts<'_> {
 /// The cuts of a decoded `FileItemsView`, lexed in `edition`, in `g`: the one home shared by
 /// outline planning and `run_ids` (verifying a missing `BodyCheck` row was plan-time
 /// cfg-cut by every reaching unit; rule 30).
-pub fn cuts_of_view<'g>(view: &FileItemsView<'_>, edition: Edition, g: Alloc<'g>) -> FileCuts<'g> {
+pub fn cuts_of_view<'g>(view: &FileItemsView<'_>, edition: Edition, g: Alloc<'g>) -> FileCuts {
     let own = own_cut(view, None, edition, g);
     let own_cfg = fold_cfgs(None, view, None);
     // Each entry's chain, in the file's order: a parent comes before its entries.
     {
-        let mut chain: Scratch<'_, (Cut, Option<ContentId>)> = Scratch::with_capacity(view.len(), g);
+        let mut chain: Scratch<(Cut, Option<ContentId>)> = Scratch::with_capacity(view.len(), g);
         let mut at = Scratch::new(g);
         let mut cfgs = Scratch::new(g);
         for entry in view.items() {

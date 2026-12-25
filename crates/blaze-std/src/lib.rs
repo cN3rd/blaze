@@ -12,7 +12,7 @@
 //!   fields and are made only from an `Io` or by narrowing one, which never widens.
 //! - Tasks are started by a context: [`cx::Cx::scope`] makes a [`task::Scope`] value and
 //!   [`task::Scope::spawn`] a [`task::Task`] ([`task`]), in the `Inline` layout.
-//! - What must be finished is linear (`#[blaze::linear]`, crates/hir-ty-linear): a
+//! - What must be finished is linear (``, crates/hir-ty-linear): a
 //!   [`task::Scope`] and its [`task::Task`]s are joined, an op in flight
 //!   ([`pending::Pending`]) is waited for or cancelled, a writable [`fs::File`] is closed, a
 //!   buffered writer ([`fs::Buffered`]) is finished and a [`net::Conn`] or [`net::Listener`]
@@ -716,7 +716,7 @@ pub mod cap {
     pub use blaze_own::cap::{
         Appender, Arc, BTreeMap, BTreeSet, BitCol, Box, BucketWriter, Buckets, ByteCursor,
         CompactString, CompactVec, FlatMap, FlatSet, Heap4, Lists, OpenRow, Packed, Rc, SharedSegs,
-        SmallString, SmallTagCol, SmallVec, Soa, String, StringCompat, StringIdx, ThinArc, ThinArcSlice,
+        SmallString, SmallTagCol, SmallVec, Soa, String, StringIdx, ThinArc, ThinArcSlice,
         ThinStr, TryAlloc, Vec, VecCompat, VecDeque, VecIdx, try_from_elem, try_to_owned, try_to_vec,
     };
     pub use blaze_own::{

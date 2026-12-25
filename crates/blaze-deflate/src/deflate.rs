@@ -195,10 +195,10 @@ pub struct PlantedDeflate<A: Allocator, P> {
 impl<A: Allocator, P> Drop for PlantedDeflate<A, P> {
     fn drop(&mut self) {
         { 
-            drop(replace_linear(&mut self.data, cap::Vec::new()));
-            drop(replace_linear(&mut self.head, cap::Vec::new()));
-            drop(replace_linear(&mut self.prev, cap::Vec::new()));
-            drop(replace_linear(&mut self.syms, cap::Vec::new()));
+            drop(core::mem::replace(&mut self.data, cap::Vec::new()));
+            drop(core::mem::replace(&mut self.head, cap::Vec::new()));
+            drop(core::mem::replace(&mut self.prev, cap::Vec::new()));
+            drop(core::mem::replace(&mut self.syms, cap::Vec::new()));
         }
     }
 }

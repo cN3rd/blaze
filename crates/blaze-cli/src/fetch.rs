@@ -673,7 +673,7 @@ enum Looked {
     /// (`local::crates_io_folder`), sorted by the names' bytes so every machine tries them in one
     /// order: each as the person knows it (`<cargo home>/registry/cache/<folder>`) with where its
     /// own name starts.
-    Open { registry: Dir<ReadOnly>, folders: crate::guarded::Scratch<'static, (blaze_own::String<Alloc<'static>>, usize)> },
+    Open { registry: Dir<ReadOnly>, folders: crate::guarded::Scratch<(blaze_own::String<Alloc<'static>>, usize)> },
 }
 
 /// Why a local cargo cache folder could not be searched (Copy so borrowing never calls `.clone()`).
@@ -698,7 +698,7 @@ enum LookedGit {
     Open {
         git: Dir<ReadOnly>,
         shown: blaze_own::String<Alloc<'static>>,
-        folders: crate::guarded::Scratch<'static, GitDbFolder>,
+        folders: crate::guarded::Scratch<GitDbFolder>,
     },
 }
 
@@ -718,14 +718,14 @@ struct GitPackEntry {
     /// Relative path `db/<folder>/objects/pack/pack-<40hex>.pack` beneath `<cargo home>/git`.
     pack_path: Path,
     /// Raw `.idx` bytes (loaded once per matching repo via `read_all_confined`).
-    idx_bytes: crate::guarded::Scratch<'static, u8>,
+    idx_bytes: crate::guarded::Scratch<u8>,
     /// Verified `.pack` file byte length from `entries_confined`.
     pack_len: u64,
 }
 
 enum GitDbOdb {
     Unreadable,
-    Ready { packs: crate::guarded::Scratch<'static, GitPackEntry> },
+    Ready { packs: crate::guarded::Scratch<GitPackEntry> },
 }
 
 impl CargoCache {

@@ -186,7 +186,7 @@ pub fn project_kept_base<'a>(
             if let Some(key) = key {
                 claims.push((file, member, key));
             }
-            members.try_push(member).map_err(|r| allocation(r.why))
+            Ok(members.push(member))
         };
         match tasks {
             Some(table) => page.file_member_keys_with_tasks(file, table).try_for_each(&mut add)?,
@@ -216,7 +216,7 @@ pub fn project_kept_base<'a>(
                     worklist.push(member);
                 }
             }
-            let _ = answer.by_file.try_insert(file, members).map_err(|r| allocation(r.why))?;
+            let _ = answer.by_file.insert(file, members);
         }
     }
 
@@ -224,7 +224,7 @@ pub fn project_kept_base<'a>(
     // tasks marked owed before `Engine::new_in`, e.g. missing-head-unit wakeups).
     for (&name, &planned) in base.owed_tasks.iter() {
         if kept_sorted.binary_search(&planned.file).is_ok() || visited.contains(&NameKey(name)) {
-            let _ = answer.owed_tasks.try_insert(name, planned).map_err(|r| allocation(r.why))?;
+            let _ = answer.owed_tasks.insert(name, planned);
             if visited.try_replace(NameKey(name)).map_err(|r| allocation(r.why))?.is_none() {
                 worklist.push(name);
             }
@@ -254,7 +254,7 @@ pub fn project_kept_base<'a>(
                 return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "projected row generation" });
             }
             if let Some(key) = page.try_record(name, tasks)? {
-                let _ = records.try_insert(name, key).map_err(|r| allocation(r.why))?;
+                let _ = records.insert(name, key);
             }
             let cause = match tasks {
                 Some(t) => page.cause_with_tasks(name, t)?,
@@ -264,14 +264,14 @@ pub fn project_kept_base<'a>(
                 if c.0 > base.serial {
                     return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "projected cause generation" });
                 }
-                let _ = causes.try_insert(name, c).map_err(|r| allocation(r.why))?;
+                let _ = causes.insert(name, c);
             }
             if row.findings > 0
                 || row.failed
                 || stored.finding(name).is_some()
                 || base.with_findings.contains(&name)
             {
-                let _ = answer.with_findings.try_insert(name).map_err(|r| allocation(r.why))?;
+                let _ = answer.with_findings.insert(name);
             }
             for &(cell, digest) in row.defines.iter() {
                 let cid = CellId { of: name, cell };
@@ -315,7 +315,7 @@ pub fn project_kept_base<'a>(
                             worklist.push(child);
                         }
                     }
-                    let _ = answer.by_file.try_insert(name, grown).map_err(|r| allocation(r.why))?;
+                    let _ = answer.by_file.insert(name, grown);
                 }
             }
             if is_gen {
@@ -326,7 +326,7 @@ pub fn project_kept_base<'a>(
                 .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "projected reads" })?;
             stats.kept_tasks = stats.kept_tasks.checked_add(1)
                 .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "kept_tasks" })?;
-            let _ = answer.rows.try_insert(name, row).map_err(|r| allocation(r.why))?;
+            let _ = answer.rows.insert(name, row);
             scan_reads_queue.push(name);
         }
 
@@ -380,7 +380,7 @@ pub fn project_kept_base<'a>(
     // pre-existing `owed_cells` defined by kept tasks.
     for (&name, &planned) in base.owed_tasks.iter() {
         if kept_rows.contains(&NameKey(name)) || answer.by_file.contains_key(&planned.file) {
-            let _ = answer.owed_tasks.try_insert(name, planned).map_err(|r| allocation(r.why))?;
+            let _ = answer.owed_tasks.insert(name, planned);
         }
     }
     for (&cid, &at) in base.owed_cells.iter() {
@@ -388,7 +388,7 @@ pub fn project_kept_base<'a>(
             return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "projected debt generation" });
         }
         if kept_rows.contains(&NameKey(cid.of)) {
-            let _ = answer.owed_cells.try_insert(cid, at).map_err(|r| allocation(r.why))?;
+            let _ = answer.owed_cells.insert(cid, at);
         }
     }
 
@@ -409,7 +409,7 @@ pub fn project_kept_base<'a>(
             *old = at.max(*old);
             return Ok(false);
         }
-        let _ = answer.owed_cells.try_insert(id, at).map_err(|r| allocation(r.why))?;
+        let _ = answer.owed_cells.insert(id, at);
         Ok(true)
     };
 
@@ -493,12 +493,12 @@ pub fn project_kept_base<'a>(
             }
         }
         if force_owe_row && !answer.owed_tasks.contains_key(&reader_name) {
-            let _ = answer.owed_tasks.try_insert(reader_name, Planned {
+            let _ = answer.owed_tasks.insert(reader_name, Planned {
                 name: reader_name,
                 phase: row.phase,
                 file: row.file,
                 source: row.source,
-            }).map_err(|r| allocation(r.why))?;
+            });
         }
     }
 

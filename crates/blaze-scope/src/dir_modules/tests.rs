@@ -20,7 +20,7 @@ fn with_root<R>(
         Bump<'static>,
     ) -> R,
 ) -> R {
-    struct Root(&'static str, Outline<'static>);
+    struct Root(&'static str, Outline);
 
     impl Files<'static> for Root {
         fn find(&self, path: &str) -> Option<u32> {
@@ -31,7 +31,7 @@ fn with_root<R>(
             self.0
         }
 
-        fn outline(&self, _file: u32) -> &Outline<'_> {
+        fn outline(&self, _file: u32) -> &Outline {
             &self.1
         }
     }

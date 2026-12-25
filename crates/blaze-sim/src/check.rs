@@ -1144,7 +1144,7 @@ fn report_not_a_function(
         origin(&first.origin),
         ended(again),
     );
-    tape_text.drop_with(alloc);
+    drop(tape_text);
     report
 }
 
@@ -1175,11 +1175,11 @@ fn report_failed(failed: &Failed, place: &str, at: &Location<'_>) -> String {
     failed_not_calm(&mut out, &failed.least);
     failed_notes(&mut out, &failed.least);
     failed_replay(&mut out, tape, failed.seed);
-    tape_text.drop_with(alloc);
+    drop(tape_text);
     if let Err(error) = crate::kept::keep_lines(&mut out, failed, &values, place, at) {
         out.push_str(&format!("\nblaze-sim: could not format the kept tape: {error}"));
     }
-    values.drop_with(alloc);
+    drop(values);
     out
 }
 

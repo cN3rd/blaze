@@ -209,44 +209,23 @@ pub fn verify_stuttering_simulation(
 
     // Charge the product before allocation. Each strict outer round removes a pair.
     charge(&mut fuel, pairs)?;
-    let mut rel = LinearGuard::new(
-        alloc_vec(pairs).map_err(StutterError::Domain)?,
-        move |v: CompactVec<bool>| v.drop_with(alloc),
-    );
+    let mut rel = alloc_vec(pairs).map_err(StutterError::Domain)?;
     for &left in impl_lts.labels {
         for &right in spec_lts.labels {
             rel.push(left == right);
         }
     }
-    let mut edges = LinearGuard::new(
-        alloc_vec(spec_lts.edges.len()).map_err(StutterError::Domain)?,
-        move |v: CompactVec<(StateId, StateId)>| v.drop_with(alloc),
-    );
+    let mut edges = alloc_vec(spec_lts.edges.len()).map_err(StutterError::Domain)?;
     edges.try_extend_from_slice(spec_lts.edges)
         .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
     edges.as_mut_slice().sort_unstable();
-    let mut seen = LinearGuard::new(
-        blaze_own::cap::try_from_elem(false, n_spec)
-            .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?,
-        move |v: CompactVec<bool>| v.drop_with(alloc),
-    );
-    let mut queue = LinearGuard::new(
-        alloc_vec(n_spec).map_err(StutterError::Domain)?,
-        move |v: CompactVec<StateId>| v.drop_with(alloc),
-    );
-    let mut nodes = LinearGuard::new(
-        blaze_own::cap::try_from_elem(RankNode::default(), n_impl)
-            .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?,
-        move |v: CompactVec<RankNode>| v.drop_with(alloc),
-    );
-    let mut dependencies = LinearGuard::new(
-        alloc_vec(impl_lts.edges.len()).map_err(StutterError::Domain)?,
-        move |v: CompactVec<(StateId, Option<NonZeroU32>)>| v.drop_with(alloc),
-    );
-    let mut ready = LinearGuard::new(
-        alloc_vec(n_impl).map_err(StutterError::Domain)?,
-        move |v: CompactVec<StateId>| v.drop_with(alloc),
-    );
+    let mut seen = blaze_own::cap::try_from_elem(false, n_spec)
+        .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
+    let mut queue = alloc_vec(n_spec).map_err(StutterError::Domain)?;
+    let mut nodes = blaze_own::cap::try_from_elem(RankNode::default(), n_impl)
+        .map_err(|_| StutterError::Domain(FormalError::AllocFailure))?;
+    let mut dependencies = alloc_vec(impl_lts.edges.len()).map_err(StutterError::Domain)?;
+    let mut ready = alloc_vec(n_impl).map_err(StutterError::Domain)?;
 
     let overflow = StutterError::Domain(FormalError::SizeOverflow);
     let max_stutter_rank = loop {

@@ -101,23 +101,23 @@ impl core::error::Error for EncError {}
 fn scratch<'a, T>(
     capacity: usize,
     alloc: Alloc<'a>,
-) -> Result<LinearGuard<Vec<T>, impl FnOnce(Vec<T>)>, EncError>
+) -> Result<Vec<T>, EncError>
 {
-    Ok(LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from)?, move |v| v.drop_with(alloc)))
+    Ok(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from)?)
 }
 
 /// Fallible writes shared by the column encoders.
 pub(crate) trait Output {
-    fn put(#[blaze::consumes] &mut self, bytes: &[u8]) -> Result<(), EncError>;
-    fn zeros(#[blaze::consumes] &mut self, n: usize, alloc: Alloc<'_>) -> Result<&mut [u8], EncError>;
+    fn put( &mut self, bytes: &[u8]) -> Result<(), EncError>;
+    fn zeros( &mut self, n: usize, alloc: Alloc<'_>) -> Result<&mut [u8], EncError>;
 }
 
 impl Output for Vec<u8> {
-    fn put(#[blaze::consumes] &mut self, bytes: &[u8]) -> Result<(), EncError> {
+    fn put( &mut self, bytes: &[u8]) -> Result<(), EncError> {
         Ok(self.try_extend_from_slice(bytes)?)
     }
 
-    fn zeros(#[blaze::consumes] &mut self, n: usize, alloc: Alloc<'_>) -> Result<&mut [u8], EncError> {
+    fn zeros( &mut self, n: usize, alloc: Alloc<'_>) -> Result<&mut [u8], EncError> {
         self.try_reserve(n).map_err(blaze_own::AllocFailure::from)?;
         let start = self.len();
         self.resize(start + n, 0);

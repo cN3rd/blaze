@@ -24,13 +24,13 @@ impl From<AllocFailure> for TreeError {
 fn compact<T: Copy>(values: &mut Vec<T>, alloc: Alloc<'_>) -> Result<(), AllocFailure> {
     if values.len() < values.capacity() {
         let tight = values.try_clone_in(alloc)?;
-        replace_linear(values, tight).drop_with(alloc);
+        drop(core::mem::replace(values, tight));
     }
     Ok(())
 }
 
 /// An allocator-backed bundle with one position per payload column.
-pub trait FactoredColumns<const N: usize>: for<'a> DropWith<Alloc<'a>> {
+pub trait FactoredColumns<const N: usize> {
     fn new() -> Self;
     fn payload_bytes(&self) -> usize;
     fn heap_bytes(&self) -> usize;
@@ -86,7 +86,6 @@ struct Skip<T, const N: usize, S = T> {
 
 /// A preorder tree with separate typed payload buffers and no per-node allocation.
 /// Use the same allocator for construction, append, compaction and teardown.
-#[blaze::linear]
 pub struct FactoredTree<E, C, const N: usize> {
     tags: Vec<u8>,
     skips: Vec<Skip<u16, N>>,
@@ -161,15 +160,6 @@ fn encode<E, C: FactoredColumns<N>, const N: usize>(
     Ok(())
 }
 
-impl<'a, E, C: FactoredColumns<N>, const N: usize> DropWith<Alloc<'a>> for FactoredTree<E, C, N> {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.tags.drop_with(alloc);
-        self.skips.drop_with(alloc);
-        self.wide_skips.drop_with(alloc);
-        self.columns.drop_with(alloc);
-    }
-}
-
 impl<E: core::reflect::Enum, C: FactoredColumns<N>, const N: usize> FactoredTree<E, C, N> {
     /// Encode a reflected enum. Each payload type must implement `FactoredField`.
     pub fn from_reflected(value: &E, alloc: Alloc<'_>) -> Result<Self, TreeError> {
@@ -186,9 +176,9 @@ impl<E: core::reflect::Enum, C: FactoredColumns<N>, const N: usize> FactoredTree
             shapes: [Shape::EMPTY; 256],
             source: PhantomData,
         };
-        let mut tree = LinearGuard::new(tree.encode_reflected(value, alloc)?, move |t| t.drop_with(alloc));
+        let mut tree = tree.encode_reflected(value, alloc)?;
         tree.shrink_to_fit()?;
-        Ok(LinearGuard::dismiss(tree))
+        Ok(tree)
     }
 }
 
@@ -215,14 +205,14 @@ impl<E, C: FactoredColumns<N>, const N: usize> FactoredTree<E, C, N> {
     }
 
     /// Append a root, consuming the old tree so a partial subtree cannot escape on error.
-    #[blaze::consumes]
+    
     pub fn encode_reflected(self, value: &E, alloc: Alloc<'_>) -> Result<Self, TreeError> {
-        let mut tree = LinearGuard::new(self, move |t| t.drop_with(alloc));
+        let mut tree = self;
         let start = tree.wide_skips.len();
         encode(value, &mut *tree)?;
         tree.wide_skips.get_mut(start..).ok_or(TreeError::MissingBranch { branch: start })?
             .sort_unstable_by_key(|entry| entry.0);
-        Ok(LinearGuard::dismiss(tree))
+        Ok(tree)
     }
 
     /// Add a scalar to its typed column while recording the variant's direct payload.
@@ -481,17 +471,9 @@ impl<E, C: FactoredColumns<N>, const N: usize>
 }
 
 /// Common expression columns, with one buffer for each of literals and names.
-#[blaze::linear]
 pub struct ExprColumns {
     literals: Vec<i64>,
     names: Vec<u32>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for ExprColumns {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.literals.drop_with(alloc);
-        self.names.drop_with(alloc);
-    }
 }
 
 impl FactoredColumns<2> for ExprColumns {

@@ -308,7 +308,7 @@ impl<'a> FreshRegions<'a> {
 /// A column is in pre-order. Consume each node's own slots before descending,
 /// carrying the resulting reference lifetime on its reconstruction frame.
 struct RegionWalk<'a, 'm> {
-    path: &'a mut BinderPath<'m>,
+    path: &'a mut BinderPath,
     params: Option<&'a mut FreshRegions<'m>>,
     root: PTy,
     slots: &'a [Region],
@@ -399,7 +399,7 @@ fn import_with_regions<'m>(
     arity: &dyn Arity,
     binders: u32,
     universe: Option<blaze_ty::Universe>,
-    path: &mut BinderPath<'m>,
+    path: &mut BinderPath,
     params: Option<&mut FreshRegions<'m>>,
 ) -> Result<Ty, CheckError> {
     let mut walk = RegionWalk { path, params, root, slots, pos: 0, budget: MOST_REGION_STEPS, arity, binders, universe };
@@ -1081,11 +1081,11 @@ pub(crate) fn header_args<'a>(
     h: &ImplHeader<'_>,
     subst: &[Ty],
     mut params: Option<&mut FreshRegions<'a>>,
-) -> Result<Guarded<'a, Column<Ty>>, CheckError> {
+) -> Result<Column<Ty>, CheckError> {
     let rest = h.types.list(h.trait_args.list())?;
-    let mut args = Guarded::new(Column::<Ty>::new(), cx.alloc());
+    let mut args = Column::<Ty>::new();
     { 
-        args.value_mut().try_reserve_exact(rest.len().min(INITIAL_CAPACITY_LIMIT) + 1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        args.try_reserve_exact(rest.len().min(INITIAL_CAPACITY_LIMIT) + 1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
     }
     let mut path = BinderPath::new(0, cx.alloc());
     let columns = crate::regions::HeaderRegions::read(h)?;
@@ -1100,7 +1100,7 @@ pub(crate) fn header_args<'a>(
             )?,
             None => import(cx, &mut NoClosures, h.types, p, subst, 0)?,
         };
-        {  args.value_mut().push(ty); }
+        {  args.push(ty); }
     }
     Ok(args)
 }
@@ -1112,7 +1112,7 @@ pub(crate) fn unify_header<'a>(
     cx: &mut InferCtxIn<'a, '_>,
     h: &ImplHeader<'_>,
     args: crate::ty::TyList,
-) -> Result<Option<(Guarded<'a, Column<Ty>>, FreshRegions<'a>)>, CheckError> {
+) -> Result<Option<(Column<Ty>, FreshRegions<'a>)>, CheckError> {
     let rest = h.types.list(h.trait_args.list())?;
     if cx.list_len(args).checked_sub(1) != Some(crate::table_index(rest.len())?) {
         return Ok(None);
@@ -1121,10 +1121,10 @@ pub(crate) fn unify_header<'a>(
     // A const parameter's argument is a const (the Reference, "Generic parameters"): each
     // generic gets a variable of the kind its header uses it as (walk AJ P1).
     let kinds = crate::impl_kinds::impl_var_kinds(h, alloc)?;
-    let mut fresh = Guarded::new(Column::<Ty>::new(), alloc);
-    fresh.value_mut().try_reserve_exact(kinds.len().min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+    let mut fresh = Column::<Ty>::new();
+    fresh.try_reserve_exact(kinds.len().min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
     for &k in kinds.iter() {
-        fresh.value_mut().push(cx.fresh(k)?);
+        fresh.push(cx.fresh(k)?);
     }
     let mut params = FreshRegions::new(cx);
     let header = header_args(cx, h, &fresh, Some(&mut params))?;
@@ -1375,13 +1375,13 @@ pub(crate) fn select_owning_owner<W: World>(
 /// every other (specialize.rs `most_specific`). The others are the selected impl's
 /// specialization ancestors (each applies wherever it does, being more general), which an
 /// item the selected impl does not define is inherited from ([`resolve_in`]).
-struct Holding<'x> {
-    impls: Guarded<'x, Column<ItemKey>>,
-    args: Guarded<'x, Column<crate::ty::TyList>>,
+struct Holding {
+    impls: Column<ItemKey>,
+    args: Column<crate::ty::TyList>,
     chosen: usize,
 }
 
-impl Holding<'_> {
+impl Holding {
     fn selected(&self, trait_: ItemKey) -> Result<(ItemKey, crate::ty::TyList), ResolveError> {
         let imp = self.impls.get(self.chosen).copied().ok_or(ResolveError::NotGround { item: trait_ })?;
         let args = self.args.get(self.chosen).copied().ok_or(ResolveError::NotGround { item: imp })?;
@@ -1400,7 +1400,7 @@ fn holding_owning<'x, W: World>(
     ground: &PortableTys<'_>,
     allow_param: bool,
     mut proof: Option<Probe>,
-) -> Result<Option<Holding<'x>>, ResolveError> {
+) -> Result<Option<Holding>, ResolveError> {
     if args.is_empty() {
         return Err(ResolveError::NotGround { item: trait_ });
     }
@@ -1418,8 +1418,8 @@ fn holding_owning<'x, W: World>(
     // Every holding impl, in selection order, with its arguments in `cx` (walk AJ P9: the
     // pinned alloc's `min_specialization` pairs, `impl<T: Display + ?Sized> ToString for T`
     // beside `impl ToString for str`, both hold at `str`).
-    let mut holding = Guarded::new(Column::<ItemKey>::new(), cx.alloc());
-    let mut holding_args = Guarded::new(Column::<crate::ty::TyList>::new(), cx.alloc());
+    let mut holding = Column::<ItemKey>::new();
+    let mut holding_args = Column::<crate::ty::TyList>::new();
     let mut candidates = crate::scratch_vec::<ItemKey>(cx.alloc());
     let mut empty = true;
     for b in impl_buckets(shape) {
@@ -1435,8 +1435,8 @@ fn holding_owning<'x, W: World>(
     for imp in unique_impls(&candidates, &[], cx.alloc()) {
         if let Some(impl_args) = try_impl(cx, reads, imp, trait_, goal_args, &mut proof)? {
             { 
-                holding.value_mut().push(imp);
-                holding_args.value_mut().push(impl_args);
+                holding.push(imp);
+                holding_args.push(impl_args);
             }
         }
     }

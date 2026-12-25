@@ -246,7 +246,7 @@ fn decide<'a, 's, W: World>(
     let record = checked.types.view();
     // Rows store IDs into both tables. Equal root nodes can still name different
     // children through the list column. Check only the reachable graph, once.
-    let mut verified = LinearGuard::new(blaze_hash::cap::Set::<PTy>::new(), |v| v.drop_with(alloc));
+    let mut verified = blaze_hash::cap::Set::<PTy>::new();
     let mut pending = crate::scratch_vec::<PTy>(alloc);
     let mut children = crate::scratch_vec::<PTy>(alloc);
     let mut remaining = MAX_TYPE_STEPS;
@@ -327,7 +327,7 @@ fn decide<'a, 's, W: World>(
                 superset_open: false,
                 in_foreign: false,
                 first_superset: None,
-                open_interiors: Guarded::new(CapVec::new(), alloc),
+                open_interiors: CapVec::new(),
                 remaining: MAX_TYPE_STEPS,
             };
             let g = import_row(row, &mut cx, &mut src, record, body.owner)?;
@@ -363,7 +363,7 @@ fn decide<'a, 's, W: World>(
                         Some(c) => export_as(&mut cx.exporter(), found_ty, c.table, Keep::Owner, 0)?,
                         None => None,
                     };
-                    out.try_push(diag).map_err(|r| table_alloc(r.why))?;
+                    out.push(diag);
                     continue;
                 }
             }
@@ -427,7 +427,7 @@ fn decide<'a, 's, W: World>(
             if let Some((block, field)) = stored {
                 fields.push((diag, block, field));
             }
-            out.try_push(diag).map_err(|r| table_alloc(r.why))?;
+            out.push(diag);
         }
     }
     drop_implied_projections(&mut out, fields, record)?;
@@ -439,7 +439,7 @@ fn decide<'a, 's, W: World>(
 fn import_row<W: World>(
     row: &Stalled,
     cx: &mut InferCtx<'_>,
-    src: &mut Exact<'_, '_, '_, '_, '_, '_, '_, '_, W>,
+    src: &mut Exact<'_, '_, '_, '_, '_, '_, '_, W>,
     record: PTys<'_>,
     owner: ItemKey,
 ) -> Result<Goal, StalledError> {
@@ -539,7 +539,7 @@ fn verify_without_superset<'a, W: World>(
         superset_open: true,
         in_foreign: false,
         first_superset: None,
-        open_interiors: Guarded::new(CapVec::new(), alloc),
+        open_interiors: CapVec::new(),
         remaining: MAX_TYPE_STEPS,
     };
     let goal2 = import_row(row, &mut cx2, &mut src, record, body.owner)?;
@@ -583,10 +583,7 @@ fn drop_implied_projections(
         return Ok(());
     }
     let alloc = *out.allocator();
-    let mut trait_head = LinearGuard::new(
-        blaze_hash::cap::Map::<(crate::ids::Range, ItemKey), usize>::new(),
-        |v| v.drop_with(alloc),
-    );
+    let mut trait_head = blaze_hash::cap::Map::<(crate::ids::Range, ItemKey), usize>::new();
     let mut trait_entries = crate::scratch_vec::<(crate::ids::List, usize)>(alloc);
     for o in out.iter() {
         if let (
@@ -716,7 +713,7 @@ impl Stalled {
                 | WhyReached::Captures { .. } | WhyReached::Interior { .. } | WhyReached::Phantom
                 | WhyReached::Hidden { .. } | WhyReached::Other { .. } => step.reached,
             };
-            c.why.try_push(WhyStep { goal, reached }).map_err(|r| table_alloc(r.why))?;
+            c.why.push(WhyStep { goal, reached });
         }
         let mut diag = self.diag;
         diag.why = Some(Why { start, len, leaf });
@@ -804,7 +801,7 @@ fn unsize_storage<W: World>(
                             superset_open: true,
                             in_foreign: false,
                             first_superset: None,
-                            open_interiors: Guarded::new(CapVec::new(), alloc),
+                            open_interiors: CapVec::new(),
                             remaining: MAX_TYPE_STEPS,
                         };
                         import(cx, &mut src, types, field, &[], 0)?
@@ -875,7 +872,7 @@ fn projection_found<W: World>(
         // also normalizes cleanly; otherwise the failure is an unmet nested trait bound (E0277),
         // not a type mismatch (E0271).
         let mut work = crate::scratch_vec::<Ty>(alloc);
-        let mut seen = LinearGuard::new(blaze_hash::cap::Set::<Ty>::new(), |v| v.drop_with(alloc));
+        let mut seen = blaze_hash::cap::Set::<Ty>::new();
         work.push(value);
         let mut steps = 0u32;
         while let Some(t) = work.pop() {
@@ -1046,7 +1043,7 @@ impl LocalWitnesses<'_, '_> {
 
 /// The import source of a stalled type: a future of this body takes its exact interior; a
 /// closure of this body its signature from the record; anything else is asked of the world.
-struct Exact<'s, 'r, 'w, 'a, 'b, 'c, 'p, 'o, W: World> {
+struct Exact<'s, 'r, 'w, 'a, 'b, 'c, 'p, W: World> {
     asked: Asked<'r, 'w, 'a, W>,
     body: &'s BodyView<'b>,
     types: PTys<'p>,
@@ -1061,12 +1058,12 @@ struct Exact<'s, 'r, 'w, 'a, 'b, 'c, 'p, 'o, W: World> {
     first_superset: Option<(ItemKey, u32)>,
     /// Memoized open interior variables per `(owner, ordinal, args)` when `superset_open` is true,
     /// so repeated occurrences of the same foreign `Superset` coroutine unify identically.
-    open_interiors: Guarded<'o, CapVec<((ItemKey, u32, TyList), Ty)>>,
+    open_interiors: CapVec<((ItemKey, u32, TyList), Ty)>,
     /// Shared across nested imports, which each have a fresh local worklist.
     remaining: usize,
 }
 
-impl<W: World> ClosureSource for Exact<'_, '_, '_, '_, '_, '_, '_, '_, W> {
+impl<W: World> ClosureSource for Exact<'_, '_, '_, '_, '_, '_, '_, W> {
     type Error = StalledError;
 
     fn closure_of(&mut self, cx: &mut InferCtxIn<'_, '_>, owner: ItemKey, ordinal: u32, args: crate::ty::TyList, depth: u32) -> Result<Ty, StalledError> {
@@ -1173,7 +1170,7 @@ impl<W: World> ClosureSource for Exact<'_, '_, '_, '_, '_, '_, '_, '_, W> {
                 } else {
                     match cx.fresh(crate::ty::VarKind::Ty) {
                         Ok(v) => {
-                            self.open_interiors.value_mut().push(((owner, ordinal, args), v));
+                            self.open_interiors.push(((owner, ordinal, args), v));
                             Ok(v)
                         }
                         Err(e) => Err(StalledError::Check(e.into())),

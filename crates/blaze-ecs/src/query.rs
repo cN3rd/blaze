@@ -21,7 +21,6 @@ pub enum QueryTerm {
 /// Declarative Flecs 4.2 query specification over components, tags, exact/wildcard/`Any` pairs,
 /// prefab filtering, `ChildOf`/`Parent` cascade ordering, `group_by` relation partitioning, and
 /// `changed_since` filtering. Zero stored allocator bytes.
-#[blaze::linear]
 pub struct QuerySpec {
     pub(crate) terms: cap::Vec<QueryTerm>,
     pub(crate) cascade_rel: Option<Entity>,
@@ -48,18 +47,18 @@ impl QuerySpec {
     }
 
     /// Require entities matching `id` (component, tag, exact pair, wildcard pair, or `Any` pair).
-    pub fn with(#[blaze::consumes] self, id: Id) -> Result<Self, EcsError>
+    pub fn with( self, id: Id) -> Result<Self, EcsError>
 {
         self.push_term(QueryTerm::With(id))
     }
 
     /// Exclude entities matching `id`.
-    pub fn without(#[blaze::consumes] self, id: Id) -> Result<Self, EcsError>
+    pub fn without( self, id: Id) -> Result<Self, EcsError>
 {
         self.push_term(QueryTerm::Without(id))
     }
 
-    fn push_term(#[blaze::consumes] mut self, term: QueryTerm) -> Result<Self, EcsError>
+    fn push_term( mut self, term: QueryTerm) -> Result<Self, EcsError>
 {
         self.terms.push(term);
         Ok(self)
@@ -67,28 +66,28 @@ impl QuerySpec {
 
     /// Require data-bearing component `cid`.
     #[inline]
-    pub fn with_component(#[blaze::consumes] self, cid: ComponentId) -> Result<Self, EcsError>
+    pub fn with_component( self, cid: ComponentId) -> Result<Self, EcsError>
 {
         self.with(Id::Component(cid))
     }
 
     /// Exclude data-bearing component `cid`.
     #[inline]
-    pub fn without_component(#[blaze::consumes] self, cid: ComponentId) -> Result<Self, EcsError>
+    pub fn without_component( self, cid: ComponentId) -> Result<Self, EcsError>
 {
         self.without(Id::Component(cid))
     }
 
     /// Require tag `tag`.
     #[inline]
-    pub fn with_tag(#[blaze::consumes] self, tag: Entity) -> Result<Self, EcsError>
+    pub fn with_tag( self, tag: Entity) -> Result<Self, EcsError>
 {
         self.with(Id::Tag(tag))
     }
 
     /// Exclude tag `tag`.
     #[inline]
-    pub fn without_tag(#[blaze::consumes] self, tag: Entity) -> Result<Self, EcsError>
+    pub fn without_tag( self, tag: Entity) -> Result<Self, EcsError>
 {
         self.without(Id::Tag(tag))
     }
@@ -96,7 +95,7 @@ impl QuerySpec {
     /// Require pair `(relation, target)` — either side may be `world.wildcard()` or `world.any()`.
     #[inline]
     pub fn with_pair(
-        #[blaze::consumes] self,
+         self,
         relation: Entity,
         target: Entity
     ) -> Result<Self, EcsError>
@@ -107,7 +106,7 @@ impl QuerySpec {
     /// Exclude pair `(relation, target)`.
     #[inline]
     pub fn without_pair(
-        #[blaze::consumes] self,
+         self,
         relation: Entity,
         target: Entity
     ) -> Result<Self, EcsError>
@@ -118,7 +117,7 @@ impl QuerySpec {
     /// Enable topological parent-before-child cascade traversal over pair relation `relation`
     /// (typically `world.child_of()`).
     #[inline]
-    pub fn cascade(#[blaze::consumes] mut self, relation: Entity) -> Self {
+    pub fn cascade( mut self, relation: Entity) -> Self {
         self.cascade_rel = Some(relation);
         self
     }
@@ -126,35 +125,35 @@ impl QuerySpec {
     /// Enable topological parent-before-child cascade traversal over Flecs 4.2 [`crate::Parent`]
     /// component storage (ordered by [`crate::ParentDepth`]).
     #[inline]
-    pub fn cascade_parent(#[blaze::consumes] mut self) -> Self {
+    pub fn cascade_parent( mut self) -> Self {
         self.cascade_parent = true;
         self
     }
 
     /// Partition query results by the target of relation `relation` (`group_by(Rel)`).
     #[inline]
-    pub fn group_by(#[blaze::consumes] mut self, relation: Entity) -> Self {
+    pub fn group_by( mut self, relation: Entity) -> Self {
         self.group_by_rel = Some(relation);
         self
     }
 
     /// Partition query results by Flecs 4.2 [`crate::Parent`] entity.
     #[inline]
-    pub fn group_by_parent(#[blaze::consumes] mut self) -> Self {
+    pub fn group_by_parent( mut self) -> Self {
         self.group_by_parent = true;
         self
     }
 
     /// Filter to rows whose component `cid` changed strictly after `since_tick`.
     #[inline]
-    pub fn changed_since(#[blaze::consumes] mut self, cid: ComponentId, since_tick: u64) -> Self {
+    pub fn changed_since( mut self, cid: ComponentId, since_tick: u64) -> Self {
         self.changed_since = Some((cid, since_tick));
         self
     }
 
     /// Control whether `Prefab`-tagged entities are included (defaults to `false`).
     #[inline]
-    pub fn include_prefabs(#[blaze::consumes] mut self, include: bool) -> Self {
+    pub fn include_prefabs( mut self, include: bool) -> Self {
         self.include_prefabs = include;
         self
     }
@@ -223,7 +222,7 @@ impl QuerySpec {
 
     /// Consume and extract the inner terms vector (for constructing a `Monitor`).
     #[inline]
-    #[blaze::consumes]
+    
     pub(crate) fn into_parts(self) -> (cap::Vec<QueryTerm>, bool) {
         let Self { terms, include_prefabs, .. } = self;
         (terms, include_prefabs)
@@ -231,23 +230,13 @@ impl QuerySpec {
 
     /// Free the backing term buffer via `using alloc: Alloc<'_>`.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
-    }
-}
-
-impl<C: crate::guarded::Release> DropWith<C> for QuerySpec {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { terms, .. } = self;
-        cx.buffer(terms);
+        drop(self);
     }
 }
 
 /// Incrementally cached archetype query for a single world (zero stored allocator bytes).
-#[blaze::linear]
 pub struct CachedQuery {
     spec: QuerySpec,
     matched_tables: cap::Vec<TableId>,
@@ -257,7 +246,7 @@ pub struct CachedQuery {
 impl CachedQuery {
     /// Construct a new cached query wrapping `spec`.
     #[inline]
-    pub const fn new(#[blaze::consumes] spec: QuerySpec) -> Self {
+    pub const fn new( spec: QuerySpec) -> Self {
         Self { spec, matched_tables: cap::Vec::new(), last_table_count: 0 }
     }
 
@@ -307,19 +296,9 @@ impl CachedQuery {
 
     /// Free backing buffers via `using alloc: Alloc<'_>`.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
-    }
-}
-
-impl<C: crate::guarded::Release> DropWith<C> for CachedQuery {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { spec, matched_tables, .. } = self;
-        spec.drop_with(cx);
-        cx.buffer(matched_tables);
+        drop(self);
     }
 }
 
@@ -335,7 +314,6 @@ pub struct QueryGroup {
 }
 
 /// CSR-packed `group_by` query result (zero nested `Vec<Vec<T>>`, zero stored allocator bytes).
-#[blaze::linear]
 pub struct GroupedEntities {
     pub groups: cap::Vec<QueryGroup>,
     pub entities: cap::Vec<Entity>,
@@ -350,18 +328,9 @@ impl GroupedEntities {
 
     /// Free all backing buffers via `using alloc: Alloc<'_>`.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
+        drop(self);
     }
 }
 
-impl<C: crate::guarded::Release> DropWith<C> for GroupedEntities {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { groups, entities, .. } = self;
-        cx.buffer(groups);
-        cx.buffer(entities);
-    }
-}

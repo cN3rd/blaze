@@ -25,7 +25,7 @@ const F64: PNode = PNode::Float(blaze_typeck::FloatTy::F64);
 fn f64_lit(b: &mut BodyBuf, x: f64) -> ExprId {
     let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F64))));
     { 
-        b.lits.0.push((e, u128::from(x.to_bits())));
+        b.lits.push((e, u128::from(x.to_bits())));
     }
     e
 }
@@ -196,7 +196,7 @@ fn an_overloaded_dereference_of_an_unsized_self_passes_the_wide_pointer() {
     w.bounds_fn();
     w.generic_func(6, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
     { 
-        w.intrinsics.0.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
+        w.intrinsics.push((ItemKey(6), Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     let u8_w = w.ty(U8);
     w.strukt(BYTES.0, "Bytes", &[("b", PNode::Slice(u8_w))]);
@@ -210,7 +210,7 @@ fn an_overloaded_dereference_of_an_unsized_self_passes_the_wide_pointer() {
     let mut c = BodyBuf::new();
     let p = c.bind("w");
     { 
-        c.params.0.push(p);
+        c.params.push(p);
     }
     let p_e = c.local(p);
     let body = c.call("transmute", &[p_e]);
@@ -290,8 +290,8 @@ fn a_volatile_store_and_load_of_an_aggregate_move_every_byte() {
     w.generic_func(VOLATILE_STORE, "volatile_store", 1, &[PNode::Ptr(Mutbl::Mut, t), PNode::Param(0)], unit);
     w.generic_func(VOLATILE_LOAD, "volatile_load", 1, &[PNode::Ptr(Mutbl::Not, t)], PNode::Param(0));
     { 
-        w.intrinsics.0.push((ItemKey(VOLATILE_STORE), Intrinsic::Table(crate::intrinsics::Which::VolatileStore)));
-        w.intrinsics.0.push((ItemKey(VOLATILE_LOAD), Intrinsic::Table(crate::intrinsics::Which::VolatileLoad)));
+        w.intrinsics.push((ItemKey(VOLATILE_STORE), Intrinsic::Table(crate::intrinsics::Which::VolatileStore)));
+        w.intrinsics.push((ItemKey(VOLATILE_LOAD), Intrinsic::Table(crate::intrinsics::Which::VolatileLoad)));
     }
     let mut b = BodyBuf::new();
     let Ok(u32_ty) = b.types.intern(PNode::Uint(UintTy::U32)) else { panic!("a type interns") };
@@ -371,11 +371,11 @@ fn switch_guarded(b: &mut BodyBuf, y: u128) -> ExprId {
     let taken = b.bin(BinOp::Mul, a_e, ten);
     let (zero1, zero2, n) = (b.pat_int(0), b.pat_int(0), plain(b, "n"));
     let (one_, n_e) = (b.int(1, None), b.local(n));
-    let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
+    let Ok(start) = u32::try_from(b.arms.len()) else { panic!("fixture fits u32") };
     { 
-        b.arms.0.push(Arm { pat: zero1, guard: Some(guard), body: taken });
-        b.arms.0.push(Arm { pat: zero2, guard: None, body: one_ });
-        b.arms.0.push(Arm { pat: n, guard: None, body: n_e });
+        b.arms.push(Arm { pat: zero1, guard: Some(guard), body: taken });
+        b.arms.push(Arm { pat: zero2, guard: None, body: one_ });
+        b.arms.push(Arm { pat: n, guard: None, body: n_e });
     }
     let scrutinee = b.int(0, SU32);
     b.e(Expr::Match { scrutinee, arms: List { start, len: 3 } })
@@ -403,10 +403,10 @@ fn tested_chain(b: &mut BodyBuf, y: u128) -> ExprId {
     let (hundred, d_e) = (b.int(100, None), b.local(d));
     let taken = b.bin(BinOp::Add, hundred, d_e);
     let (wild, two_) = (b.pat(Pat::Wild), b.int(2, None));
-    let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture fits u32") };
+    let Ok(start) = u32::try_from(b.arms.len()) else { panic!("fixture fits u32") };
     { 
-        b.arms.0.push(Arm { pat, guard: Some(chain), body: taken });
-        b.arms.0.push(Arm { pat: wild, guard: None, body: two_ });
+        b.arms.push(Arm { pat, guard: Some(chain), body: taken });
+        b.arms.push(Arm { pat: wild, guard: None, body: two_ });
     }
     let (x, y_e) = (b.int(0, SU32), b.int(y, SU32));
     let scrutinee = b.tuple(&[x, y_e]);

@@ -9,7 +9,7 @@
 //!   ([`SigGrain`], [`BodyGrain`], [`MacroGrain`]) from whole-bundle artifacts ([`BundleGrain`]).
 //!   [`BundleGrain`] deliberately does not implement [`ItemGrain`], so [`TrackedStore::put_item`]
 //!   cannot accept a bundle-grained proof.
-//! - **Linear consumption** (`#[blaze::linear]`): [`KeyProof`] is neither `Copy` nor `Clone` and
+//! - **Linear consumption** (``): [`KeyProof`] is neither `Copy` nor `Clone` and
 //!   must be consumed either by a grain-matching [`TrackedStore`] write or by an explicit
 //!   [`KeyProof::discard`] on an error or hole path.
 //! - **Explicit coarse keys** (`#[blaze::coarse_key]`): [`CoarseDigest`] marks digests that
@@ -112,9 +112,8 @@ impl CoarseDigest {
 /// was folded into [`reads_digest`](Self::reads_digest) and [`key`](Self::key).
 ///
 /// Constructible only by [`Tracked::seal`], non-`Copy` and non-`Clone`, and marked
-/// `#[blaze::linear]` so callers must consume it via [`TrackedStore::put_item`],
+/// `` so callers must consume it via [`TrackedStore::put_item`],
 /// [`TrackedStore::put_bundle`], or [`KeyProof::discard`].
-#[blaze::linear]
 #[derive(Debug)]
 pub struct KeyProof<'s, G: Grain> {
     brand: PhantomData<fn(&'s ()) -> &'s ()>,
@@ -145,7 +144,7 @@ impl<'s, G: Grain> KeyProof<'s, G> {
 
     /// Explicitly abandons this proof on an error or hole path without writing to a store.
     #[inline]
-    pub fn discard(#[blaze::consumes] self) {
+    pub fn discard( self) {
         let Self { brand: _, _grain: _, key: _, reads_digest: _, read_count: _ } = self;
     }
 }
@@ -278,7 +277,7 @@ pub trait TrackedStore {
     /// Writes an item-grained artifact, consuming its linear [`KeyProof<'s, G>`].
     fn put_item<'s, G: ItemGrain>(
         &mut self,
-        #[blaze::consumes] proof: KeyProof<'s, G>,
+         proof: KeyProof<'s, G>,
         payload: &[u8],
     ) -> Result<Put, Self::Error> {
         let key = proof.key();
@@ -290,7 +289,7 @@ pub trait TrackedStore {
     /// Writes a bundle-grained artifact, consuming its linear [`KeyProof<'s, BundleGrain>`].
     fn put_bundle<'s>(
         &mut self,
-        #[blaze::consumes] proof: KeyProof<'s, BundleGrain>,
+         proof: KeyProof<'s, BundleGrain>,
         payload: &[u8],
     ) -> Result<Put, Self::Error> {
         let key = proof.key();

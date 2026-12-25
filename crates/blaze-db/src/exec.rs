@@ -42,8 +42,8 @@ use crate::record::{
 
 // Join buckets and ORDER BY keys move into containers whose element cleanup
 // only runs ordinary Drop. Keep the allocator with each nested buffer.
-fn nested_buffer<'a, T: 'a>(alloc: Alloc<'a>) -> LinearGuard<CapVec<T>, impl FnOnce(CapVec<T>) + 'a> {
-    LinearGuard::new(CapVec::new(), move |v: CapVec<T>| v.drop_with(alloc))
+fn nested_buffer<'a, T: 'a>(alloc: Alloc<'a>) -> CapVec<T> {
+    CapVec::new()
 }
 
 /// Bound SQL parameter value (scalar or list for `IN $list`).
@@ -95,7 +95,7 @@ pub struct Row<A: Allocator> {
 impl<A: Allocator> Drop for Row<A> {
     fn drop(&mut self) {
         let owner = Erased::new(&self.alloc);
-        replace_linear(&mut self.values, CapVec::new()).drop_with(owner.handle());
+        drop(core::mem::replace(&mut self.values, CapVec::new()));
     }
 }
 
@@ -159,8 +159,8 @@ pub struct ResultSet<A: Allocator> {
 impl<A: Allocator> Drop for ResultSet<A> {
     fn drop(&mut self) {
         let owner = Erased::new(&self.alloc);
-        replace_linear(&mut self.rows, CapVec::new()).drop_with(owner.handle());
-        replace_linear(&mut self.columns, CapVec::new()).drop_with(owner.handle());
+        drop(core::mem::replace(&mut self.rows, CapVec::new()));
+        drop(core::mem::replace(&mut self.columns, CapVec::new()));
     }
 }
 
@@ -197,14 +197,14 @@ const _: () = assert!(core::mem::size_of::<RowScope<Alloc<'static>>>() == 32);
 impl<A: Allocator> Drop for ScopeTable<A> {
     fn drop(&mut self) {
         let owner = Erased::new(self.qualifier.allocator());
-        replace_linear(&mut self.col_names, CapVec::new()).drop_with(owner.handle());
+        drop(core::mem::replace(&mut self.col_names, CapVec::new()));
     }
 }
 
 impl<A: Allocator> Drop for RowScope<A> {
     fn drop(&mut self) {
         let owner = Erased::new(&self.alloc);
-        replace_linear(&mut self.tables, CapVec::new()).drop_with(owner.handle());
+        drop(core::mem::replace(&mut self.tables, CapVec::new()));
     }
 }
 
@@ -751,7 +751,7 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
             let equi = plan::extract_equi_join_with_columns(
                 join, left_quals.as_slice(), right_qual, Some(right_table), provider,
             );
-            left_quals.drop_with(alloc);
+            drop(left_quals);
             let mut right_scope = RowScope::empty(provider);
             right_scope.push_table(right_table, right_alias)?;
 
@@ -819,7 +819,7 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
                     }
                 }
             }
-            replace_linear(&mut combined_rows, next_rows).drop_with(alloc);
+            drop(core::mem::replace(&mut combined_rows, next_rows));
         }
 
         plan = access.to_plan(join_strategy);
@@ -855,9 +855,7 @@ fn exec_select<D: BlockDriver, A: Allocator + Copy, B: Allocator>(
     let mut output_items = CapVec::new();
 
     if has_aggregates {
-        let mut groups = LinearGuard::new(CapVec::new(), |v: CapVec<CapVec<usize>>| {
-            v.drop_with_alloc_elems(alloc)
-        });
+        let mut groups = CapVec::new();
         build_groups(
             &filtered_rows,
             select.group_by.as_slice(),
@@ -1622,7 +1620,7 @@ fn build_groups<A: Allocator + Copy, B: Allocator>(
     let positions: HashMap<CapVec<Value<A>>, usize, A> = HashMap::new_in(provider);
     let mut positions = ScopeGuard::new(positions, |map| {
         for key in map.into_keys() {
-            key.drop_with(alloc);
+            drop(key);
         }
     });
     let mut probe = CapVec::new();
@@ -1640,7 +1638,7 @@ fn build_groups<A: Allocator + Copy, B: Allocator>(
             positions.try_reserve(1)?;
             groups.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
             groups.push(CapVec::new());
-            let key = replace_linear(&mut probe, CapVec::new());
+            let key = core::mem::replace(&mut probe, CapVec::new());
             if positions.insert(key, next).is_some() {
                 return Err(DbError::CorruptRecord { reason: "duplicate group key" });
             }

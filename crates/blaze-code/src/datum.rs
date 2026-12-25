@@ -164,12 +164,11 @@ pub struct Datum<'a> {
     pub bytes: Vec<u8>,
     pub targets: Vec<Target>,
     pub words: Vec<Word>,
-    names: LinearGuard<Names<'a>, for<'b> fn(Names<'b>)>,
+    names: Names<'a>,
 }
 
 /// The builder indexes unique spellings by symbol. The seal writes one row per
 /// outside target, including distinct strong and weak references to the same name.
-#[blaze::linear]
 struct Names<'a> {
     index: BTreeMap<Symbol, (u32, u32)>,
     rows: Vec<(u32, u32)>,
@@ -178,18 +177,18 @@ struct Names<'a> {
 }
 
 impl<'a> Names<'a> {
-    fn new_in(alloc: Alloc<'a>) -> LinearGuard<Self, for<'b> fn(Names<'b>)> {
+    fn new_in(alloc: Alloc<'a>) -> Self {
         let names = Self { index: BTreeMap::new(), rows: Vec::new(), text: Vec::new(), alloc };
         let release: for<'b> fn(Names<'b>) = release_names;
-        LinearGuard::new(names, release)
+        names
     }
 }
 
-fn release_names(#[blaze::consumes] names: Names<'_>) {
+fn release_names( names: Names<'_>) {
     let Names { index, rows, text, alloc } = names;
-    let _text = LinearGuard::new(text, |v| v.drop_with(alloc));
-    let _rows = LinearGuard::new(rows, |v| v.drop_with(alloc));
-    index.drop_with(alloc);
+    let _text = text;
+    let _rows = rows;
+    drop(index);
 }
 
 impl Drop for Datum<'_> {
@@ -281,13 +280,13 @@ impl<'a> Datum<'a> {
         for t in targets.iter() {
             allowed(*t)?;
         }
-        let mut order = LinearGuard::new(Vec::<u32>::with_capacity(targets.len()), |v| v.drop_with(alloc));
+        let mut order = Vec::<u32>::with_capacity(targets.len());
         for i in 0..targets.len() {
             order.push(target_index(i));
         }
         order.sort_unstable_by(|&a, &b| targets[datum_index(a)].cmp(&targets[datum_index(b)]));
-        let mut renumber = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(0u32, targets.len())), |v| v.drop_with(alloc));
-        let mut sorted = LinearGuard::new(Vec::with_capacity(targets.len()), |v| v.drop_with(alloc));
+        let mut renumber = Vec::from_iter(core::iter::repeat_n(0u32, targets.len()));
+        let mut sorted = Vec::with_capacity(targets.len());
         for &old in order.iter() {
             let old = datum_index(old);
             let t = targets[old];
@@ -332,7 +331,7 @@ impl<'a> Datum<'a> {
         if matches!(place, Place::Zeroed { .. }) && !kept.rows.is_empty() {
             return Err(DatumError::ZeroedHolds);
         }
-        swap_linear(targets, &mut *sorted);
+        core::mem::swap(targets, &mut sorted);
         self.names = kept;
         Ok(SealedDatum(self))
     }

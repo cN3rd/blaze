@@ -412,12 +412,6 @@ impl<'arena> BoundsFailure<'arena> {
     }
 }
 
-impl<'arena> DropWith<&BrandedAlloc<'arena, Alloc<'_>>> for BoundsFailure<'arena> {
-    fn drop_with(self, alloc: &BrandedAlloc<'arena, Alloc<'_>>) {
-        self.free(alloc);
-    }
-}
-
 /// Prove `requires ==> (0 <= idx && idx < len)` for one access. Use
 /// [`VerifyIr::pred_true`] to rely solely on variable domains.
 /// All `ExprId` and `PredId` handles must belong to `ir`.
@@ -583,13 +577,6 @@ impl<'id> UnsafeDischargeOutcome<'id> {
     }
 }
 
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for UnsafeDischargeOutcome<'id> {
-    #[inline]
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
-    }
-}
-
 /// Writes an actionable diagnostic message into `out` if `ob.status` is
 /// [`UnsafeProofStatus::Unproven`] without storing an allocator.
 ///
@@ -666,13 +653,6 @@ impl<'id> RefinementCounterexample<'id> {
     }
 }
 
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for RefinementCounterexample<'id> {
-    #[inline]
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
-    }
-}
-
 /// Result of [`check_refinement`], storing zero allocators.
 pub enum RefinementOutcome<'id> {
     /// Proved mathematically across the entire bounded domain and sealed by [`ProofKernel`].
@@ -719,13 +699,6 @@ impl<'id> RefinementOutcome<'id> {
             RefinementOutcome::Refined { .. } | RefinementOutcome::Unknown { .. } => {}
             RefinementOutcome::Mismatch { counterexample } => counterexample.free(alloc),
         }
-    }
-}
-
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for RefinementOutcome<'id> {
-    #[inline]
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
     }
 }
 
@@ -1095,13 +1068,6 @@ impl<'id> UnsafeCachedDischarge<'id> {
             | UnsafeCachedDischarge::Unknown { .. } => {}
             UnsafeCachedDischarge::Counterexample { model, .. } => model.free(alloc),
         }
-    }
-}
-
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for UnsafeCachedDischarge<'id> {
-    #[inline]
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
     }
 }
 

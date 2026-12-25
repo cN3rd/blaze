@@ -388,7 +388,7 @@ pub fn emit_msl41_coop_chain(
     let has_softmax =
         stages.iter().any(|st| matches!(st.bridge_after, CoopBridgeOp::ScaleSoftmax { .. }));
 
-    let mut out = LinearGuard::new(String::new(), |s: String| s.drop_with(alloc));
+    let mut out = String::new();
 
     out.push_str(
         "// Generated directly by blaze-gpu-emit (Stage A AIR RVSDG -> Metal 4.1 cooperative_tensor chain, -std=metal4.1, zero shared-memory spills)\n",
@@ -525,7 +525,7 @@ pub fn emit_msl41_coop_chain(
     out.push_str(".store(t_out);\n");
     out.push_str("}\n");
 
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Emits clean structured Metal Shading Language (**MSL**) directly from verified RVSDG `module`.
@@ -700,7 +700,7 @@ fn emit_gpu(
         }
     }
 
-    let mut out = LinearGuard::new(String::new(), |s: String| s.drop_with(alloc));
+    let mut out = String::new();
 
     // Emit module header & entry signature.
     match lang {
@@ -1040,7 +1040,7 @@ fn emit_gpu(
     }
 
     let mut stack =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<EmitFrame>| v.drop_with(alloc));
+        CompactVec::new();
     stack.push(
         EmitFrame { region: root, next_node: 0, indent: 1, finish: EmitFinish::FuncRoot },
     );
@@ -1537,7 +1537,7 @@ fn emit_gpu(
         }
     }
 
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 // The reference tensor schedule keeps arithmetic in private values. Node-level CuTe
@@ -3473,7 +3473,7 @@ fn scan_used_gpu_builtins(
 ) -> Result<UsedBuiltins, LowerGpuError> {
     let mut used = UsedBuiltins::default();
     let mut stack =
-        LinearGuard::new(CompactVec::new(), |v: CompactVec<RegionId>| v.drop_with(alloc));
+        CompactVec::new();
     stack.push(root);
     while let Some(rid) = stack.pop() {
         for &v in module.region_params(rid).iter().chain(module.region_results(rid)) {
@@ -3807,7 +3807,6 @@ fn push_f32_lit(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use blaze_own::testing::{Counting, TestHeap};
     use blaze_own::{Alloc, DropWith, Erased, LinearGuard};
 
@@ -3850,11 +3849,11 @@ use blaze_own::testing::{Counting, TestHeap};
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let mut m = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
+            let mut m = AirGpuModule::new();
             let f = (AirGpuTy::F32, Uniformity::Uniform, EffectMask::PURE);
             let root = m.create_region(RegionKind::FuncRoot, &[f, f, f], alloc);
             let params = m.region_params(root);
-            let mut out = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+            let mut out = String::new();
             for (op, expected) in [(BinaryOp::Min, "fmin("), (BinaryOp::Max, "fmax(")] {
                 let kind = NodeKind::Binary { op, lhs: params[0], rhs: params[1] };
                 emit_simple_stmt(&m, &mut out, kind, &[params[2]], 0, GpuLang::Msl)?;
@@ -3898,8 +3897,8 @@ use blaze_own::testing::{Counting, TestHeap};
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let m = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
-            let mut out = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+            let m = AirGpuModule::new();
+            let mut out = String::new();
             for scope in [BarrierScope::Workgroup, BarrierScope::Subgroup] {
                 let barrier = NodeKind::Barrier { state: ValId(0), scope };
                 emit_simple_stmt(&m, &mut out, barrier, &[ValId(1)], 0, GpuLang::Msl)?;
@@ -3923,8 +3922,8 @@ use blaze_own::testing::{Counting, TestHeap};
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let m = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
-            let mut out = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+            let m = AirGpuModule::new();
+            let mut out = String::new();
             for (bits, metal, wgsl) in [
                 (0x7fc0_0001, "as_type<float>(2143289345u)", "let v0_bits = 2143289345u;"),
                 (0x7f80_0000, "as_type<float>(2139095040u)", "let v0_bits = 2139095040u;"),
@@ -3964,7 +3963,7 @@ use blaze_own::testing::{Counting, TestHeap};
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let mut m = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
+            let mut m = AirGpuModule::new();
             let spec = (AirGpuTy::I32, Uniformity::Uniform, EffectMask::PURE);
             let root = m.create_region(RegionKind::FuncRoot, &[spec, spec], alloc);
             let lhs = m.region_params(root)[0];
@@ -3975,7 +3974,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     kind, EffectMask::PURE, Uniformity::Uniform, NumericPolicy::STRICT, &[spec],
                     alloc,
                 );
-                let mut out = LinearGuard::new(super::String::new(), |v| v.drop_with(alloc));
+                let mut out = super::String::new();
                 super::emit_simple_stmt(&m, &mut out, kind, m.node_outputs(node), 0, super::GpuLang::Wgsl)?;
                 let expr = if op == BinaryOp::Shl { "(v0 << u32(v1))" } else { "(v0 >> u32(v1))" };
                 assert!(out.as_str().contains(expr));
@@ -4178,7 +4177,7 @@ use blaze_own::testing::{Counting, TestHeap};
         { let alloc = erased.handle();
 
             // 1. Matmul -> ReLU -> Matmul chained AIR pipeline.
-            let m_relu = LinearGuard::new(build_chained_tile_matmul(false, alloc), |v| v.drop_with(alloc));
+            let m_relu = build_chained_tile_matmul(false, alloc);
             let ver_relu = verify_module(&m_relu, alloc).map_err(|e| e.describe())?;
             let chain = detect_coop_matmul_chain(&m_relu, 0)
                 .ok_or("missing chained Tile matmul-bridge-matmul pipeline")?;
@@ -4186,8 +4185,8 @@ use blaze_own::testing::{Counting, TestHeap};
             assert!(chain.stages()[0].bridge_after == CoopBridgeOp::Relu);
 
             let opts41 = GpuEmitOpts::new().with_msl_version(MslTargetVersion::V4_1);
-            let msl_direct = LinearGuard::new(emit_msl41_coop_chain(&m_relu, &ver_relu, 0, opts41, alloc)
-                .map_err(|e| e.describe())?, |v| v.drop_with(alloc));
+            let msl_direct = emit_msl41_coop_chain(&m_relu, &ver_relu, 0, opts41, alloc)
+                .map_err(|e| e.describe())?;
             let msl_via_emit = emit_msl(&m_relu, &ver_relu, 0, opts41, alloc).map_err(|e| e.describe())?;
             assert_eq!(msl_direct.as_str(), msl_via_emit.as_str());
 
@@ -4225,7 +4224,7 @@ use blaze_own::testing::{Counting, TestHeap};
             drop(msl_via_emit);
 
             // A pointwise scaled exponential has no normalization or row reduction.
-            let m_attn = LinearGuard::new(build_chained_tile_matmul(true, alloc), |v| v.drop_with(alloc));
+            let m_attn = build_chained_tile_matmul(true, alloc);
             let ver_attn = verify_module(&m_attn, alloc).map_err(|e| e.describe())?;
             assert!(detect_coop_matmul_chain(&m_attn, 0).is_none());
             match emit_msl41_coop_chain(&m_attn, &ver_attn, 0, opts41, alloc) {

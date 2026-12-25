@@ -120,7 +120,7 @@ fn diagnostic(
 #[cfg(target_os = "macos")]
 impl Drop for Text {
     fn drop(&mut self) {
-        replace_linear(&mut self.value, cap::String::new()).drop_with(self.heap);
+        drop(core::mem::replace(&mut self.value, cap::String::new()));
     }
 }
 
@@ -153,7 +153,7 @@ impl<T> Scratch<T> {
 #[cfg(target_os = "macos")]
 impl<T> Drop for Scratch<T> {
     fn drop(&mut self) {
-        replace_linear(&mut self.values, cap::Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.values, cap::Vec::new()));
     }
 }
 
@@ -563,7 +563,7 @@ impl Stage {
         let mut errors = Scratch::new(self.alloc);
         let heap = self.alloc;
         let painted = with alloc = heap { harness_native_ui_draw::painted_in(w) };
-        let painted = LinearGuard::new(painted.map_err(VideoError::PaintedNodes)?, |v| v.drop_with(heap));
+        let painted = painted.map_err(VideoError::PaintedNodes)?;
         for &(id, p) in painted.iter() {
             let e = w.entity_from_id(id);
             let Some(laid) = e.try_cloned::<&Laid>() else { continue };
@@ -825,7 +825,7 @@ fn video<'a>(cx: &Cx, args: &[&'a str], grants: Grants<'_>, alloc: Alloc<'static
         Want::Audio(path) => {
             let sound = stage.sound(SR)?.ok_or(VideoError::NoSoundtrack { scene })?;
             let wav = with alloc = alloc { harness_native_blaze::sound::wav_in(SR, &sound) };
-            let wav = LinearGuard::new(wav.map_err(VideoError::Wav)?, |v| v.drop_with(alloc));
+            let wav = wav.map_err(VideoError::Wav)?;
             write_file(cx, fs, path, wav.as_slice(), alloc)?;
             say(&|o| _ = o.str("harness-video: wrote ").str(path).str(" (").float(v.seconds).str(" s at ").int(SR).str(" Hz)"))?;
             return Ok(());

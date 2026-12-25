@@ -50,13 +50,13 @@ pub struct TokenEntry {
 }
 
 /// What [`outline_token_record`] gives, in the allocator its caller names.
-pub struct TokenOutline<'a> {
-    entries: Guarded<'a, Vec<TokenEntry>>,
-    attrs: Guarded<'a, Vec<TokenRange>>,
-    errors: Guarded<'a, Vec<u32>>,
+pub struct TokenOutline {
+    entries: Vec<TokenEntry>,
+    attrs: Vec<TokenRange>,
+    errors: Vec<u32>,
 }
 
-impl<'a> TokenOutline<'a> {
+impl<'a> TokenOutline {
     /// Every entry, in token order: an entry before the entries written inside it.
     pub fn entries(&self) -> &[TokenEntry] {
         &self.entries
@@ -124,7 +124,7 @@ pub fn outline_token_record<'a>(
     tokens: Tokens<'_>,
     verification: parser::VerificationEnabled,
     alloc: Alloc<'a>,
-) -> Result<TokenOutline<'a>, TokenOutlineRefused> {
+) -> Result<TokenOutline, TokenOutlineRefused> {
     let Ok(count) = u32::try_from(tokens.len()) else {
         return Err(TokenOutlineRefused::Steps { read: 0, tokens: u32::MAX });
     };

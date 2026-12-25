@@ -34,7 +34,6 @@ use core::fmt;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::run::BYTES_HELD_MOST;
 use blaze_own::{Alloc, cap};
-use crate::guarded::{Guarded, guard};
 
 use super::{HashIndexMap, RecordSource, RunModeError, Short};
 
@@ -91,17 +90,17 @@ impl fmt::Display for SentRefused {
 }
 
 /// The record being assembled: its id, its total, its bytes so far (capacity exactly `total`).
-struct Open<'a> {
+struct Open {
     record: RecordId,
     total: u64,
-    bytes: Guarded<'a, cap::Vec<u8>>,
+    bytes: cap::Vec<u8>,
 }
 
 /// The records sent inline (module doc).
 pub(super) struct Received<'a> {
     /// Each whole record, indexed in O(1) by its BLAKE3 id: checked against it when it became whole.
-    held: HashIndexMap<'a, Guarded<'a, cap::Vec<u8>>>,
-    open: Option<Open<'a>>,
+    held: HashIndexMap<'a, cap::Vec<u8>>,
+    open: Option<Open>,
     /// Bytes held and being assembled: each record counted whole at its first part.
     counted: u64,
     /// Whether this run read a record from the store's files ([`Received::bytes_of`]).
@@ -124,7 +123,7 @@ impl<'a> Received<'a> {
     pub(super) fn assembling(&self) -> Option<RunModeError> {
         self.open.as_ref().map(|open| RunModeError::Sent {
             record: open.record,
-            why: SentRefused::Partial { got: crate::wide(open.bytes.get().0.len()), total: open.total },
+            why: SentRefused::Partial { got: crate::wide(open.bytes.len()), total: open.total },
         })
     }
 
@@ -146,10 +145,10 @@ impl<'a> Received<'a> {
             if total > BYTES_HELD_MOST - self.counted {
                 return Err(refused(SentRefused::HeldFull { total, held: self.counted }));
             }
-            let mut bytes = guard(cap::Vec::new(), self.alloc);
+            let mut bytes = cap::Vec::new();
             let capacity = usize::try_from(total).map_err(|_| refused(SentRefused::NoRoom { total }))?;
             { 
-                bytes.get_mut().0.try_reserve_exact(capacity).map_err(|_| refused(SentRefused::NoRoom { total }))?;
+                bytes.try_reserve_exact(capacity).map_err(|_| refused(SentRefused::NoRoom { total }))?;
             }
             self.counted += total;
             self.open = Some(Open { record, total, bytes });
@@ -161,14 +160,14 @@ impl<'a> Received<'a> {
         if open.total != total {
             return Err(refused(SentRefused::TotalChanged { total, was: open.total }));
         }
-        let want = crate::wide(open.bytes.get().0.len());
+        let want = crate::wide(open.bytes.len());
         if at != want {
             return Err(refused(SentRefused::OutOfOrder { at, want }));
         }
         // Within the capacity reserved: `at + part.len() <= total`, so no reallocation.
-        { open.bytes.get_mut().0.extend_from_slice(part); }
-        if let Some(whole) = self.open.take_if(|open| crate::wide(open.bytes.get().0.len()) == open.total) {
-            let got = blaze_blake3::hash(whole.bytes.get().0.as_slice());
+        { open.bytes.extend_from_slice(part); }
+        if let Some(whole) = self.open.take_if(|open| crate::wide(open.bytes.len()) == open.total) {
+            let got = blaze_blake3::hash(whole.bytes.as_slice());
             if got != record.0 {
                 return Err(refused(SentRefused::Digest { got }));
             }
@@ -181,18 +180,18 @@ impl<'a> Received<'a> {
 
     /// The bytes of a held record, checked when they became whole.
     fn held(&self, record: RecordId) -> Option<&[u8]> {
-        self.held.get(&record.0).map(|bytes| bytes.get().0.as_slice())
+        self.held.get(&record.0).map(|bytes| bytes.as_slice())
     }
 
     /// Record `record`'s bytes, read the one way this run reads: held, in a run whose records
     /// come inline (one never sent is `SentRefused::NotSent`); else from `source`, the store's
     /// files, into `scratch` (and from then on a `Bytes` is refused).
-    pub(super) fn bytes_of<'s>(&'s self, record: RecordId, source: &'s impl RecordSource, scratch: &'s mut Guarded<'_, cap::Vec<u8>>) -> Result<&'s [u8], RunModeError> {
+    pub(super) fn bytes_of<'s>(&'s self, record: RecordId, source: &'s impl RecordSource, scratch: &'s mut cap::Vec<u8>) -> Result<&'s [u8], RunModeError> {
         match self.inline() {
             true => self.held(record).ok_or(RunModeError::Sent { record, why: SentRefused::NotSent }),
             false => {
                 self.files.set(true);
-                let (bytes, alloc) = scratch.get_mut();
+                let bytes = scratch;
                 {  source.read_into(record, bytes) }
             }
         }

@@ -26,12 +26,12 @@ pub struct ItemPieces {
 ///
 /// The chain's one home is `blaze_zir::file_items::item_chain`: this is a call
 /// to it, the bytes and the domain as they were.
-pub fn item_chain(outline: &Outline<'_>, item: &Item, text: &str) -> ContentId {
+pub fn item_chain(outline: &Outline, item: &Item, text: &str) -> ContentId {
     blaze_zir::file_items::item_chain(outline, item, text)
 }
 
 /// `item`'s two digests.
-pub fn pieces_of(outline: &Outline<'_>, item: &Item, text: &str) -> ItemPieces {
+pub fn pieces_of(outline: &Outline, item: &Item, text: &str) -> ItemPieces {
     ItemPieces { chain: item_chain(outline, item, text), body: item.hash }
 }
 

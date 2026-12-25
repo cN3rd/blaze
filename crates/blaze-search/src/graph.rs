@@ -46,8 +46,8 @@ pub struct EntityGraph<A: core::alloc::AllocatorClone> {
 impl<A: core::alloc::AllocatorClone> Drop for EntityGraph<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.authority, cap::Vec::new()).drop_with(storage.handle());
-        replace_linear(&mut self.edges, cap::Vec::new()).drop_with(storage.handle());
+        drop(core::mem::replace(&mut self.authority, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.edges, cap::Vec::new()));
     }
 }
 
@@ -147,7 +147,7 @@ impl<A: core::alloc::AllocatorClone> EntityGraph<A> {
         let storage = Erased::new(&self.alloc);
         { 
             let ranks = self.compute_pagerank(count, damping, iters, eps);
-            replace_linear(&mut self.authority, ranks).drop_with(storage.handle());
+            drop(core::mem::replace(&mut self.authority, ranks));
         }
         self.authority_doc_count = Some(count);
     }
@@ -197,10 +197,7 @@ impl<A: core::alloc::AllocatorClone> EntityGraph<A> {
         let inv_n = 1.0 / n;
 
         // Repeated finite f32 weights can overflow before normalization.
-        let mut teleport = LinearGuard::new(
-            BrandedVec::from_elem_in(cx, 0.0f64, doc_count),
-            |v| v.drop_with(cx),
-        );
+        let mut teleport = BrandedVec::from_elem_in(cx, 0.0f64, doc_count);
         let mut seed_sum = 0.0f64;
         for &(doc_id, w) in seeds {
             if w.is_finite() && w > 0.0 {
@@ -222,10 +219,7 @@ impl<A: core::alloc::AllocatorClone> EntityGraph<A> {
         }
 
         // Compute outgoing weight sum per document.
-        let mut out_sum = LinearGuard::new(
-            BrandedVec::from_elem_in(cx, 0.0f64, doc_count),
-            |v| v.drop_with(cx),
-        );
+        let mut out_sum = BrandedVec::from_elem_in(cx, 0.0f64, doc_count);
         for edge in self.edges.iter() {
             let s = edge.src.index();
             let t = edge.dst.index();
@@ -239,10 +233,7 @@ impl<A: core::alloc::AllocatorClone> EntityGraph<A> {
         result.fill(narrow(inv_n));
         // Round once per destination. Rounding after every parallel edge can
         // lose the entire contribution of a large group of light edges.
-        let mut next = LinearGuard::new(
-            BrandedVec::from_elem_in(cx, 0.0f64, doc_count),
-            |v| v.drop_with(cx),
-        );
+        let mut next = BrandedVec::from_elem_in(cx, 0.0f64, doc_count);
         for _ in 0..max_iters.min(MAX_RANK_ITERS) {
             let mut dangling_mass = 0.0f64;
             for (&r, &os) in result.iter().zip(out_sum.iter()) {

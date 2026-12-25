@@ -84,15 +84,6 @@ enum TableIndices {
     Usize(CapVec<usize>),
 }
 
-impl DropWith<Alloc<'_>> for TableIndices {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        match self {
-            Self::U32(indices) => indices.drop_with(alloc),
-            Self::Usize(indices) => indices.drop_with(alloc),
-        }
-    }
-}
-
 impl TableIndices {
     fn at(&self, bucket: usize) -> Option<usize> {
         match self {
@@ -117,17 +108,17 @@ impl TableIndices {
                 let mut wide = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(indices.len()).map_err(blaze_own::AllocFailure::from).map_err(TableError::Alloc)?;
                 for &index in indices.iter() {
                     let Ok(index) = usize::try_from(index) else {
-                        wide.drop_with(alloc);
+                        drop(wide);
                         return Err(TableError::Capacity);
                     };
                     wide.push(index);
                 }
                 let Some(slot) = wide.get_mut(bucket) else {
-                    wide.drop_with(alloc);
+                    drop(wide);
                     return Err(TableError::Inconsistent);
                 };
                 *slot = entry;
-                replace_linear(self, Self::Usize(wide)).drop_with(alloc);
+                drop(core::mem::replace(self, Self::Usize(wide)));
             }
             Self::Usize(indices) => *indices.get_mut(bucket).ok_or(TableError::Inconsistent)? = entry,
         }
@@ -164,7 +155,7 @@ impl<A: Allocator> Drop for Buckets<A> {
         let erased = Erased::new(&self.alloc);
         let alloc = erased.handle();
         self.ctrl.clear(); self.ctrl.shrink_to_fit();
-        replace_linear(&mut self.indices, TableIndices::U32(CapVec::new())).drop_with(alloc);
+        drop(core::mem::replace(&mut self.indices, TableIndices::U32(CapVec::new())));
         self.shifts.clear(); self.shifts.shrink_to_fit();
     }
 }
@@ -178,7 +169,7 @@ pub struct Table<K, V, A: Allocator + Clone> {
 impl<K, V, A: Allocator + Clone> Drop for Table<K, V, A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.buckets.alloc);
-        replace_linear(&mut self.entries, CapVec::new()).drop_with(erased.handle());
+        drop(core::mem::replace(&mut self.entries, CapVec::new()));
     }
 }
 
@@ -306,7 +297,7 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
                 TableIndices::Usize(_) => TableIndices::Usize(blaze_own::cap::try_from_elem(0, size).map_err(TableError::Alloc)?),
             }
         };
-        replace_linear(&mut next.indices, indices).drop_with(alloc);
+        drop(core::mem::replace(&mut next.indices, indices));
         let mask = size - 1;
         // Re-index existing entries in place without moving any `(K, V)` values.
         for (idx, (key, _)) in self.entries.iter().enumerate() {
@@ -322,8 +313,8 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
             ({ next.indices.set(bucket, idx, alloc) })?;
         }
         // Both swaps precede teardown of the old arrays.
-        swap_linear(&mut self.buckets.ctrl, &mut next.ctrl);
-        swap_linear(&mut self.buckets.indices, &mut next.indices);
+        core::mem::swap(&mut self.buckets.ctrl, &mut next.ctrl);
+        core::mem::swap(&mut self.buckets.indices, &mut next.indices);
         Ok(())
     }
 
@@ -394,13 +385,10 @@ impl<K: Hashed, V, A: Allocator + Clone> Table<K, V, A> {
     pub fn take_all(&mut self) -> impl Iterator<Item = (K, V)> + '_ {
         let erased = Erased::new(&self.buckets.alloc);
         let alloc = erased.handle();
-        replace_linear(&mut self.buckets.ctrl, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.buckets.indices, TableIndices::U32(CapVec::new())).drop_with(alloc);
+        drop(core::mem::replace(&mut self.buckets.ctrl, CapVec::new()));
+        drop(core::mem::replace(&mut self.buckets.indices, TableIndices::U32(CapVec::new())));
         let owner = &self.buckets.alloc;
-        let mut entries = LinearGuard::new(replace_linear(&mut self.entries, CapVec::new()), move |v: CapVec<(K, V)>| {
-            let erased = Erased::new(owner);
-            v.drop_with(erased.handle());
-        });
+        let mut entries = core::mem::replace(&mut self.entries, CapVec::new());
         entries.reverse();
         core::iter::from_fn(move || entries.pop())
     }
@@ -473,7 +461,7 @@ mod tests {
             let before = [indices.at(0), indices.at(1), indices.at(2)];
             let copied = indices.copy_bucket(2, 0);
             let after = indices.at(0);
-            indices.drop_with(alloc);
+            drop(indices);
             assert_eq!([first, second, third], [Ok(()); 3]);
             assert!(compact);
             assert!(widened);

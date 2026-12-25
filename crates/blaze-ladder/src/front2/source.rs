@@ -287,7 +287,7 @@ pub trait NamesSource<'n>: Copy {
     /// rule): each crate's extern prelude and each `extern crate` it writes, transitively, a
     /// proc-macro unit reached never linked. `None`: a fact of a crate's links not answered
     /// (filed in the log).
-    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::linked::Linked<'a>, super::linked::RootsError>>;
+    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::linked::Linked, super::linked::RootsError>>;
 
     /// The index of Rust's `std` among the crates (`Some(None)`: the program has none).
     fn sysroot_std(self) -> Option<Option<usize>>;
@@ -764,7 +764,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         self.crates().get(krate).map(|c| c.crate_root.as_ref().features.binary_search(&name).is_ok())
     }
 
-    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::linked::Linked<'a>, super::linked::RootsError>> {
+    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
         Some(super::linked::Linked::of(self, roots, alloc))
     }
 
@@ -872,7 +872,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         blaze_mem::frame::task(blaze_mem::Tag::Nameres, |frame| {
             let scratch = blaze_own::Erased::new(frame);
             let alloc = scratch.handle();
-            let mut keys = Covariant::new(Vec::new(), alloc);
+            let mut keys = Vec::new();
             for (lib, _, place) in self.items(krate) {
                 let (_, outline) = self.outline_at(krate, place.at).ok_or(PositionGap::NoItem)?;
                 if holds(outline.item(place.item).detail) {
@@ -1066,7 +1066,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         blaze_mem::frame::task(blaze_mem::Tag::Nameres, |frame| {
             let scratch = blaze_own::Erased::new(frame);
             let alloc = scratch.handle();
-            let mut rows = Covariant::new(Vec::new(), alloc);
+            let mut rows = Vec::new();
             rows.extend(self.items(krate).map(|(key, module, _)| (key, module)));
             rows.sort_unstable_by_key(|&(key, _)| key);
             for &(key, module) in rows.iter() {
@@ -1083,7 +1083,7 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         if c.implicit.proc_macro {
             return true;
         }
-        let mut rows = Covariant::new(Vec::new(), alloc);
+        let mut rows = Vec::new();
         for (key, _, _) in self.items(krate) {
             if self.kind_of_item(key) != Some(ItemKind::Function) {
                 continue;
@@ -1226,13 +1226,13 @@ pub const MOST_ERRORS: usize = 64;
 pub struct Log<'n> {
     /// Each crate's name, by index: what an error names.
     crate_names: &'n [&'n str],
-    errors: RefCell<Covariant<'n, Vec<SourceError<'n>>>>,
+    errors: RefCell<Vec<SourceError<'n>>>,
     dropped: Cell<u32>,
 }
 
 impl<'n> Log<'n> {
     pub fn new(crate_names: &'n [&'n str], alloc: Alloc<'n>) -> Log<'n> {
-        let errors = { Covariant::new(Vec::with_capacity(8), alloc) };
+        let errors = { Vec::with_capacity(8) };
         Log { crate_names, errors: RefCell::new(errors), dropped: Cell::new(0) }
     }
 
@@ -1259,7 +1259,7 @@ impl<'n> Log<'n> {
 
     /// The errors kept, in the order met.
     pub fn errors(&self) -> Ref<'_, Vec<SourceError<'n>>> {
-        fn entries<'r, 'src>(errors: &'r Covariant<'src, Vec<SourceError<'src>>>) -> &'r Vec<SourceError<'src>> {
+        fn entries<'r, 'src>(errors: &'r Vec<SourceError<'src>>) -> &'r Vec<SourceError<'src>> {
             errors
         }
         Ref::map(self.errors.borrow(), entries)
@@ -2351,7 +2351,7 @@ impl<'n> Records<'n> {
         let frame: &'n blaze_mem::Frame = self.frame;
         let crates: &'n [usize] = frame.alloc_slice_fill_with(count, |_| each.next().unwrap_or(usize::MAX));
         // The fact's digest: each crate asked, by key, with its answer.
-        let mut bytes = Covariant::new(Vec::new(), self.alloc);
+        let mut bytes = Vec::new();
         { 
             for krate in lang_crates.iter() {
                 if let Some(key) = self.keys.get(*krate) {
@@ -2397,7 +2397,7 @@ impl<'n> Records<'n> {
         roots: &[usize],
         alloc: Alloc<'a>,
         touch: impl Fn(usize),
-    ) -> Option<Result<super::linked::Linked<'a>, super::linked::RootsError>> {
+    ) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
         let closure = super::linked::Linked::closure(
             self.keys.len(),
             roots,
@@ -2640,7 +2640,7 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
     /// the names library's, already made) adds no link. `extern crate name as _;` binds no
     /// name, so no scope holds it: such a crate is linked only if something else names it
     /// (the end form: the items record's `extern crate` row with its target crate).
-    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::linked::Linked<'a>, super::linked::RootsError>> {
+    fn linked<'a>(self, roots: &[usize], alloc: Alloc<'a>) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
         self.linked_logged(roots, alloc, |_| {})
     }
 

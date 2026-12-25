@@ -601,7 +601,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         match ctx {
             Ctx::UnsafeFn(set) if required.is_subset_of(set) => {
                 let at = self.range_of(at);
-                self.typed_findings.try_push(TypedFinding::UnsafeOpInUnsafeFn { op, at }).map_err(|r| table_alloc(r.why))?;
+                self.typed_findings.push(TypedFinding::UnsafeOpInUnsafeFn { op, at });
             }
             Ctx::Safe | Ctx::Block(_) | Ctx::UnsafeFn(_) =>
                 self.diag(DiagCode::RequiresUnsafe, at, About::Unsafe(op)),
@@ -652,7 +652,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             Gate::Unsafe => self.refuse(ctx, At::Expr(e), UnsafeOp::TargetFeatureCall(k))?,
             Gate::FeatureBody => {
                 let at = self.range_of(At::Expr(e));
-                self.undecided.try_push(Undecided::TargetFeatureCall { callee: k, at }).map_err(|r| table_alloc(r.why))?;
+                self.undecided.push(Undecided::TargetFeatureCall { callee: k, at });
             }
         }
         Ok(())

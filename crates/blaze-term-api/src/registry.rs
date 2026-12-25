@@ -29,7 +29,7 @@ const PUA_BITMAP_WORDS: usize = PUA_SPAN / 64 + if PUA_SPAN % 64 == 0 { 0 } else
 pub struct TermRegistry<'a> {
     revision: u64,
     record_bytes: usize,
-    records: LinearGuard<RegistryRecords<'a>, for<'b> fn(RegistryRecords<'b>)>,
+    records: RegistryRecords<'a>,
 }
 
 // The registry can move through a host mutex without an ambient allocator.
@@ -135,10 +135,10 @@ impl<'a> TermRegistry<'a> {
         name: &str,
         requested_cp: Option<u32>,
         width_cells: u8,
-        #[blaze::consumes] source: SymbolSource,
+         source: SymbolSource,
         alloc: Alloc<'_>,
     ) -> Result<&SymbolRecord, ApiError> {
-        let source = LinearGuard::new(source, |s| s.drop_with(alloc));
+        let source = source;
         if !is_valid_symbol_name(name) {
             return Err(ApiError::InvalidField {
                 field: "name",
@@ -184,21 +184,21 @@ impl<'a> TermRegistry<'a> {
         let record_rev = self.next_revision()?;
         let storage = self.records.alloc;
         let name = { blaze_own::cap::try_to_owned(name) }.map_err(ApiError::Allocation)?;
-        let name = LinearGuard::new(name, |s| s.drop_with(storage));
+        let name = name;
         let source = if alloc.same(storage) {
-            LinearGuard::dismiss(source)
+            source
         } else {
             ({ source.try_clone_in(storage) }).map_err(ApiError::Allocation)?
         };
         let record = SymbolRecord {
-            name: LinearGuard::dismiss(name),
+            name: name,
             codepoint,
             width_cells,
             source,
             revision: record_rev,
         };
 
-        let record = LinearGuard::new(record, |r| r.drop_with(storage));
+        let record = record;
         let old = existing.map_or(0, |(_, s)| protocol::symbol_bytes(s, alloc));
         let bytes = self.record_bytes.checked_sub(old).ok_or_else(|| ApiError::InvalidField {
             field: "symbols", reason: core::convert::identity::<&str>("inconsistent symbol byte count").into(),
@@ -212,12 +212,12 @@ impl<'a> TermRegistry<'a> {
         let result = match existing_idx {
             Some(idx) => {
                 let slot = symbols.get_mut(idx).ok_or_else(missing)?;
-                replace_linear(slot, LinearGuard::dismiss(record)).drop_with(storage);
+                drop(core::mem::replace(slot, record));
                 &*slot
             }
             None => {
                 ({ symbols.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(ApiError::Allocation)?;
-                symbols.push(LinearGuard::dismiss(record));
+                symbols.push(record);
                 symbols.last().ok_or_else(missing)?
             }
         };
@@ -235,7 +235,7 @@ impl<'a> TermRegistry<'a> {
         let old = { protocol::symbol_bytes(record, self.records.alloc) };
         let Some(bytes) = self.record_bytes.checked_sub(old) else { return false };
         let removed = self.records.symbols.remove(idx);
-        removed.drop_with(self.records.alloc);
+        drop(removed);
         self.record_bytes = bytes;
         self.revision = revision;
         true
@@ -245,10 +245,10 @@ impl<'a> TermRegistry<'a> {
     /// Supply the allocator of `meta`. Errors also belong to that allocator.
     pub fn bind_entity(
         &mut self,
-        #[blaze::consumes] meta: EntityMeta,
+         meta: EntityMeta,
         alloc: Alloc<'_>,
     ) -> Result<&EntityMeta, ApiError> {
-        let meta = LinearGuard::new(meta, |m| m.drop_with(alloc));
+        let meta = meta;
         if meta.id.id.is_empty() {
             return Err(ApiError::InvalidField {
                 field: "id",
@@ -269,11 +269,11 @@ impl<'a> TermRegistry<'a> {
         let revision = self.next_revision()?;
         let storage = self.records.alloc;
         let stored = if alloc.same(storage) {
-            LinearGuard::dismiss(meta)
+            meta
         } else {
             ({ meta.try_clone_in(storage) }).map_err(ApiError::Allocation)?
         };
-        let mut stored = LinearGuard::new(stored, |m| m.drop_with(storage));
+        let mut stored = stored;
         ({ normalize_attrs(&mut stored.attrs, storage) }).map_err(ApiError::Allocation)?;
         stored.revision = revision;
         let old = existing.map_or(0, |(_, e)| protocol::entity_bytes(e, alloc));
@@ -289,12 +289,12 @@ impl<'a> TermRegistry<'a> {
         let result = match existing_idx {
             Some(idx) => {
                 let slot = entities.get_mut(idx).ok_or_else(missing)?;
-                replace_linear(slot, LinearGuard::dismiss(stored)).drop_with(storage);
+                drop(core::mem::replace(slot, stored));
                 &*slot
             }
             None => {
                 ({ entities.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(ApiError::Allocation)?;
-                entities.push(LinearGuard::dismiss(stored));
+                entities.push(stored);
                 entities.last().ok_or_else(missing)?
             }
         };
@@ -316,7 +316,7 @@ impl<'a> TermRegistry<'a> {
         let old = { protocol::entity_bytes(record, self.records.alloc) };
         let Some(bytes) = self.record_bytes.checked_sub(old) else { return false };
         let removed = self.records.entities.remove(idx);
-        removed.drop_with(self.records.alloc);
+        drop(removed);
         self.record_bytes = bytes;
         self.revision = revision;
         true
@@ -363,8 +363,8 @@ impl<'a> TermRegistry<'a> {
     pub(crate) fn from_validated_parts(
         alloc: Alloc<'a>,
         revision: u64,
-        #[blaze::consumes] symbols: Vec<SymbolRecord>,
-        #[blaze::consumes] entities: Vec<EntityMeta>,
+         symbols: Vec<SymbolRecord>,
+         entities: Vec<EntityMeta>,
     ) -> Result<Self, ApiError> {
         let mut reg = Self::from_parts(alloc, revision, symbols, entities);
         {
@@ -384,15 +384,15 @@ impl<'a> TermRegistry<'a> {
     fn from_parts(
         alloc: Alloc<'a>,
         revision: u64,
-        #[blaze::consumes] symbols: Vec<SymbolRecord>,
-        #[blaze::consumes] entities: Vec<EntityMeta>,
+         symbols: Vec<SymbolRecord>,
+         entities: Vec<EntityMeta>,
     ) -> Self {
-        fn release(#[blaze::consumes] records: RegistryRecords<'_>) {
-            records.symbols.drop_with_alloc_elems(records.alloc);
-            records.entities.drop_with_alloc_elems(records.alloc);
+        fn release( records: RegistryRecords<'_>) {
+            drop(records.symbols);
+            drop(records.entities);
         }
         let release: for<'b> fn(RegistryRecords<'b>) = release;
-        let records = LinearGuard::new(RegistryRecords { alloc, symbols, entities }, release);
+        let records = RegistryRecords { alloc, symbols, entities };
         Self { revision, records, record_bytes: 0 }
     }
 
@@ -453,19 +453,17 @@ fn normalize_attrs(attrs: &mut Vec<(String, String)>, alloc: Alloc<'_>) -> Resul
         return Ok(());
     }
     // Reserve before moving pairs, then drop the references before their backing buffer.
-    let output = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(attrs.len())?, |v| v.drop_with_alloc_elems(alloc));
+    let output = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(attrs.len())?;
     let order = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(attrs.len())?;
-    let mut input = LinearGuard::new(replace_linear(attrs, LinearGuard::dismiss(output)), |v| {
-        v.drop_with_alloc_elems(alloc)
-    });
-    let mut order = LinearGuard::new(order, |v| v.drop_with(alloc));
+    let mut input = core::mem::replace(attrs, output);
+    let mut order = order;
     for entry in input.iter_mut().enumerate() {
         order.push(entry);
     }
     order.sort_unstable_by(|(i, a), (j, b)| a.0.cmp(&b.0).then_with(|| j.cmp(i)));
     for (_, pair) in order.iter_mut() {
         if attrs.last().map_or(true, |last| last.0 != pair.0) {
-            attrs.push(replace_linear(*pair, (String::new(), String::new())));
+            attrs.push(core::mem::replace(*pair, (String::new(), String::new())));
         }
     }
     Ok(())

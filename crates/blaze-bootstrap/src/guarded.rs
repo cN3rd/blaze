@@ -24,7 +24,7 @@ impl<T> Drop for Buffer<'_, T> {
 
 impl<'a, T> Buffer<'a, T> {
     #[inline]
-    pub(crate) fn from_cap(#[blaze::consumes] value: Vec<T>, alloc: Alloc<'a>) -> Self {
+    pub(crate) fn from_cap( value: Vec<T>, alloc: Alloc<'a>) -> Self {
         Self(value, alloc)
     }
 
@@ -208,7 +208,7 @@ pub struct Text<'a>(String, Alloc<'a>);
 impl Drop for Text<'_> {
     #[inline]
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.0, String::new()).drop_with(self.1);
+        drop(core::mem::replace(&mut self.0, String::new()));
     }
 }
 

@@ -583,7 +583,7 @@ fn run_agx_archive_benchmark(
         emit_compute_msl(&graph, Some(&dispatch_sched), kernel_name, &mut msl_src)
             .map_err(|e| format!("AGX archive bench: emit_compute_msl failed: {e}"))
     })();
-    graph.drop_with(alloc);
+    drop(graph);
     emitted?;
 
     // Claim a fresh directory so parallel runs cannot delete or warm each other's archive.
@@ -710,7 +710,7 @@ fn run_matmul_benchmark(
     let erased = Erased::new(&arena);
     let alloc = erased.handle();
 
-    let mut graph = LinearGuard::new(ComputeGraph::new(), |g: ComputeGraph| g.drop_with(alloc));
+    let mut graph = ComputeGraph::new();
     {
         let a_id = graph.input(0, Shape::d2(m, k), ScalarTy::F16, NumericPolicy::FLASH_F32);
         let b_id = graph.input(1, Shape::d2(k, n), ScalarTy::F16, NumericPolicy::FLASH_F32);
@@ -984,7 +984,7 @@ fn run_flash_attention_benchmark(
     let erased = Erased::new(&arena);
     let alloc = erased.handle();
 
-    let mut graph = LinearGuard::new(ComputeGraph::new(), |g: ComputeGraph| g.drop_with(alloc));
+    let mut graph = ComputeGraph::new();
     let stats = {
         let qkv_shape = Shape::d2(seq_len, head_dim);
         let q_id = graph.input(0, qkv_shape, ScalarTy::F16, NumericPolicy::FLASH_F32);
@@ -1433,7 +1433,7 @@ fn run_msl41_matmul_benchmark(
         let grid = msl_dispatch_grid_for_target(&graph, Some(&sched), target, mode, 1);
         Ok((sched, grid))
     })();
-    graph.drop_with(alloc);
+    drop(graph);
     let (sched, (threadgroups, threads_per_tg)) = emitted?;
 
     {
@@ -1794,7 +1794,7 @@ fn run_msl41_flash_attn_benchmark(
     let erased = Erased::new(&arena);
     let alloc = erased.handle();
 
-    let mut graph = LinearGuard::new(ComputeGraph::new(), |g: ComputeGraph| g.drop_with(alloc));
+    let mut graph = ComputeGraph::new();
     let stats = {
         let qkv_shape = Shape::d2(seq_len, head_dim);
         let q_id = graph.input(0, qkv_shape, scalar_ty, NumericPolicy::FLASH_F32);
@@ -2051,7 +2051,7 @@ fn run_large_ane_matmul_benchmark(
     let erased = Erased::new(&arena);
     let alloc = erased.handle();
 
-    let mut graph = LinearGuard::new(ComputeGraph::new(), |g: ComputeGraph| g.drop_with(alloc));
+    let mut graph = ComputeGraph::new();
     {
         let a_id = graph.input(0, Shape::d2(m, k), ScalarTy::F16, NumericPolicy::FLASH_F32);
         let b_id = graph.input(1, Shape::d2(k, n), ScalarTy::F16, NumericPolicy::FLASH_F32);

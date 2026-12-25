@@ -49,7 +49,7 @@ fn collect_lines<'a, T>(
     mut map: impl FnMut(Token<'a>) -> T,
     alloc: Alloc<'_>,
 ) -> Result<Vec<T>, AllocFailure> {
-    let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut out = Vec::new();
     let mut start = 0;
     crate::simd::try_for_each_newline(text.as_bytes(), |newline| {
         let end = newline + 1;
@@ -63,7 +63,7 @@ fn collect_lines<'a, T>(
     if let Some(line) = text.get(start..).filter(|line| !line.is_empty()) {
         out.push(map(Token { text: line, start, end: text.len() }));
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -85,10 +85,10 @@ fn char_kind(ch: char) -> WordKind {
 
 /// Split `text` into lossless word/whitespace/punctuation [`Token`]s with byte spans.
 pub(crate) fn split_word_tokens<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<Vec<Token<'a>>, AllocFailure> {
-    let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut out = Vec::new();
     let mut iter = text.char_indices();
     let Some((mut start, first)) = iter.next() else {
-        return Ok(LinearGuard::dismiss(out));
+        return Ok(out);
     };
     let mut kind = char_kind(first);
     let mut prev_nl = first == '\n';
@@ -113,19 +113,19 @@ pub(crate) fn split_word_tokens<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<V
     if let Some(slice) = text.get(start..) {
         out.push(Token { text: slice, start, end: text.len() });
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Split `text` into single Unicode scalar [`Token`]s with byte spans.
 pub(crate) fn split_char_tokens<'a>(text: &'a str, alloc: Alloc<'_>) -> Result<Vec<Token<'a>>, AllocFailure> {
-    let mut out = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut out = Vec::new();
     for (idx, ch) in text.char_indices() {
         let end = idx + ch.len_utf8();
         if let Some(slice) = text.get(idx..end) {
             out.push(Token { text: slice, start: idx, end });
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Strip a single trailing `\n` from a line slice, returning `(body, had_lf)`.

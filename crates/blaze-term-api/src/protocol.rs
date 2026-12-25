@@ -2,7 +2,6 @@
 
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_data::{Int, Map, Value};
 use blaze_json::{BytesAs, KeyOrder, Limits, Style, WriteOptions, read_in, to_string_in};
@@ -38,7 +37,7 @@ fn read_message<'a>(raw: &[u8], alloc: Alloc<'a>) -> Result<Value<Alloc<'a>>, Ap
     let invalid = |e: blaze_json::Error| ApiError::InvalidJson(formatted(format_args!("{e}"), alloc));
     if raw.len() > MAX_UNSORTED_KEYS * 4 {
         let mut reader = Reader::new_in(raw, json_limits(), alloc).map_err(invalid)?;
-        let mut maps = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+        let mut maps = Vec::new();
         while let Some(item) = reader.next().map_err(invalid)? {
             match item.event {
                 Event::StartMap => maps.push((0usize, JsonText::new_in(alloc), true)),
@@ -78,12 +77,12 @@ fn encode_json<'a>(val: &Value<Alloc<'a>>, alloc: Alloc<'a>) -> String {
     }
 }
 
-fn encode_error(#[blaze::consumes] err: ApiError, alloc: Alloc<'_>) -> String {
+fn encode_error( err: ApiError, alloc: Alloc<'_>) -> String {
     let map = {
-        let err = LinearGuard::new(err, |e| e.drop_with(alloc));
+        let err = err;
         let mut map = Map::with_capacity_in(3, alloc);
         insert_bool(&mut map, "ok", false, alloc);
-        let message = LinearGuard::new(formatted(format_args!("{}", &*err), alloc), |s| s.drop_with(alloc));
+        let message = formatted(format_args!("{}", &err), alloc);
         insert_str(&mut map, "error", message.as_str(), alloc);
         insert_str(&mut map, "code", err.code(), alloc);
         map
@@ -377,7 +376,7 @@ fn handle_entity_unbind<'a>(
     alloc: Alloc<'a>,
 ) -> Result<(Value<Alloc<'a>>, bool), ApiError> {
     let removed = {
-        let id = LinearGuard::new(parse_entity_id_from_map(map, alloc)?, |id| id.drop_with(alloc));
+        let id = parse_entity_id_from_map(map, alloc)?;
         reg.unbind_entity(id.kind, id.id.as_str())
     };
     let mut out = Map::with_capacity_in(2, alloc);
@@ -391,7 +390,7 @@ fn handle_entity_get<'a>(
     map: &Map<Alloc<'a>>,
     alloc: Alloc<'a>,
 ) -> Result<(Value<Alloc<'a>>, bool), ApiError> {
-    let id = LinearGuard::new(parse_entity_id_from_map(map, alloc)?, |id| id.drop_with(alloc));
+    let id = parse_entity_id_from_map(map, alloc)?;
     let found = reg.entity(id.kind, id.id.as_str()).ok_or_else(|| ApiError::NotFound {
         kind: "entity",
         key: formatted(format_args!("{}:{}", id.kind.as_str(), id.id.as_str()), alloc),
@@ -496,11 +495,9 @@ pub(crate) fn decode_snapshot<'a>(
     }
 
     let symbols = <Vec::<SymbolRecord> as blaze_own::cap::TryAlloc>::try_reserved(symbols_val.len()).map_err(blaze_own::AllocFailure::from).map_err(ApiError::Allocation)?;
-    let mut symbols = LinearGuard::new(symbols, |v| {
-        v.drop_with_alloc_elems(alloc)
-    });
-    let mut names = LinearGuard::new(BTreeSet::new(), |s| s.drop_with(alloc));
-    let mut owners = LinearGuard::new(BTreeMap::new(), |m| m.drop_with(alloc));
+    let mut symbols = symbols;
+    let mut names = BTreeSet::new();
+    let mut owners = BTreeMap::new();
     for item in symbols_val.iter() {
         let Some(sym_map) = item.as_map() else {
             return Err(ApiError::InvalidField {
@@ -515,7 +512,7 @@ pub(crate) fn decode_snapshot<'a>(
                 reason: core::convert::identity::<&str>("must be 1..=96 bytes matching [a-zA-Z0-9._:-]").into(),
             });
         }
-        if !names.try_insert(name).map_err(|e| ApiError::Allocation(e.why))? {
+        if !names.insert(name) {
             return Err(ApiError::InvalidField {
                 field: "symbols",
                 reason: formatted(format_args!("duplicate symbol name `{name}`"), alloc),
@@ -525,7 +522,7 @@ pub(crate) fn decode_snapshot<'a>(
         if !(PUA_START..=PUA_END).contains(&codepoint) {
             return Err(ApiError::CodepointOutOfRange { codepoint });
         }
-        if let Some(owner) = owners.try_insert(codepoint, name).map_err(|e| ApiError::Allocation(e.why))? {
+        if let Some(owner) = owners.insert(codepoint, name) {
             return Err(ApiError::CodepointInUse {
                 codepoint,
                 owner: blaze_own::cap::try_to_owned(owner).map_err(ApiError::Allocation)?,
@@ -541,14 +538,14 @@ pub(crate) fn decode_snapshot<'a>(
                 });
             }
         };
-        let source = LinearGuard::new(parse_symbol_source(sym_map, alloc)?, |s| s.drop_with(alloc));
+        let source = parse_symbol_source(sym_map, alloc)?;
         validate_symbol_source(&source, alloc)?;
         let sym_rev = req_u64(sym_map, "revision", alloc)?;
         symbols.push(SymbolRecord {
             name: blaze_own::cap::try_to_owned(name).map_err(ApiError::Allocation)?,
             codepoint,
             width_cells,
-            source: LinearGuard::dismiss(source),
+            source: source,
             revision: sym_rev,
         });
     }
@@ -564,9 +561,7 @@ pub(crate) fn decode_snapshot<'a>(
     }
 
     let entities = <Vec::<EntityMeta> as blaze_own::cap::TryAlloc>::try_reserved(entities_val.len()).map_err(blaze_own::AllocFailure::from).map_err(ApiError::Allocation)?;
-    let mut entities = LinearGuard::new(entities, |v| {
-        v.drop_with_alloc_elems(alloc)
-    });
+    let mut entities = entities;
     for item in entities_val.iter() {
         let Some(ent_map) = item.as_map() else {
             return Err(ApiError::InvalidField {
@@ -580,10 +575,10 @@ pub(crate) fn decode_snapshot<'a>(
 
     // Borrow the complete records only after the last possible vector growth.
     {
-        let mut ids = LinearGuard::new(BTreeSet::new(), |s| s.drop_with(alloc));
+        let mut ids = BTreeSet::new();
         for entity in entities.iter() {
             let id = &entity.id;
-            if !ids.try_insert((id.kind, id.id.as_str())).map_err(|e| ApiError::Allocation(e.why))? {
+            if !ids.insert((id.kind, id.id.as_str())) {
                 return Err(ApiError::InvalidField {
                     field: "entities",
                     reason: formatted(format_args!("duplicate entity `{}:{}`", id.kind.as_str(), id.id.as_str()), alloc),
@@ -592,9 +587,9 @@ pub(crate) fn decode_snapshot<'a>(
         }
     }
 
-    let mut revisions = LinearGuard::new(BTreeSet::new(), |s| s.drop_with(alloc));
+    let mut revisions = BTreeSet::new();
     for rev in symbols.iter().map(|s| s.revision).chain(entities.iter().map(|e| e.revision)) {
-        if rev == 0 || rev > revision || !revisions.try_insert(rev).map_err(|e| ApiError::Allocation(e.why))? {
+        if rev == 0 || rev > revision || !revisions.insert(rev) {
             return Err(ApiError::InvalidField {
                 field: "revision",
                 reason: core::convert::identity::<&str>("record revisions must be unique and within 1..=registry revision").into(),
@@ -605,13 +600,13 @@ pub(crate) fn decode_snapshot<'a>(
     TermRegistry::from_validated_parts(
         alloc,
         revision,
-        LinearGuard::dismiss(symbols),
-        LinearGuard::dismiss(entities),
+        symbols,
+        entities,
     )
 }
 
 fn sorted_symbols_list<'a>(symbols: &[SymbolRecord], alloc: Alloc<'a>) -> Value<Alloc<'a>> {
-    let mut sorted = LinearGuard::new(Vec::with_capacity(symbols.len()), |v| v.drop_with(alloc));
+    let mut sorted = Vec::with_capacity(symbols.len());
     sorted.extend(symbols.iter());
     sorted.sort_unstable_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
 
@@ -627,7 +622,7 @@ fn sorted_entities_list<'a>(
     filter_kind: Option<EntityKind>,
     alloc: Alloc<'a>,
 ) -> Value<Alloc<'a>> {
-    let mut sorted = LinearGuard::new(Vec::with_capacity(entities.len()), |v| v.drop_with(alloc));
+    let mut sorted = Vec::with_capacity(entities.len());
     for ent in entities {
         if filter_kind.map_or(true, |k| ent.id.kind == k) {
             sorted.push(ent);
@@ -678,7 +673,7 @@ fn symbol_to_value<'a>(record: &SymbolRecord, alloc: Alloc<'a>) -> Value<Alloc<'
             }
             insert_u64(&mut map, "glyph_codepoint", u64::from(*codepoint), alloc);
             if let Some(rgba) = tint {
-                let color = LinearGuard::new(format_hex_color(*rgba), |s| s.drop_with(alloc));
+                let color = format_hex_color(*rgba);
                 insert_str(&mut map, "tint", color.as_str(), alloc);
             }
         }
@@ -713,7 +708,7 @@ fn entity_to_value<'a>(meta: &EntityMeta, alloc: Alloc<'a>) -> Value<Alloc<'a>> 
         insert_str(&mut map, "display_name", dn.as_str(), alloc);
     }
     if let Some(rgba) = meta.color {
-        let color = LinearGuard::new(format_hex_color(rgba), |s| s.drop_with(alloc));
+        let color = format_hex_color(rgba);
         insert_str(&mut map, "color", color.as_str(), alloc);
     }
     if let Some(badge) = &meta.badge {
@@ -750,13 +745,10 @@ fn parse_symbol_source<'a>(
             let font_data_b64 = opt_str(map, "font_data_b64", alloc)?;
             let codepoint = req_codepoint(map, "glyph_codepoint", alloc)?;
             let tint = opt_hex_color(map, "tint", alloc)?;
-            let name = LinearGuard::new(
-                font_name.map(|s| blaze_own::cap::try_to_owned(s)).transpose().map_err(ApiError::Allocation)?,
-                |s| s.drop_with(alloc),
-            );
+            let name = font_name.map(|s| blaze_own::cap::try_to_owned(s)).transpose().map_err(ApiError::Allocation)?;
             let data = font_data_b64.map(|s| blaze_own::cap::try_to_owned(s)).transpose().map_err(ApiError::Allocation)?;
             Ok(SymbolSource::FontGlyph {
-                font_name: LinearGuard::dismiss(name),
+                font_name: name,
                 font_data_b64: data,
                 codepoint,
                 tint,
@@ -797,21 +789,21 @@ fn parse_entity<'a>(
     revision: u64,
     alloc: Alloc<'a>,
 ) -> Result<EntityMeta, ApiError> {
-    let mut meta = LinearGuard::new(EntityMeta::new(parse_entity_id_from_map(map, alloc)?), |m| m.drop_with(alloc));
+    let mut meta = EntityMeta::new(parse_entity_id_from_map(map, alloc)?);
     let symbol = opt_str(map, "symbol", alloc)?;
     let display_name = opt_str(map, "display_name", alloc)?;
     let color = opt_hex_color(map, "color", alloc)?;
     let badge = opt_str(map, "badge", alloc)?;
     let hint_path = opt_str(map, "hint_path", alloc)?;
     let text = |s: Option<&str>| s.map(|s| blaze_own::cap::try_to_owned(s)).transpose().map_err(ApiError::Allocation);
-    replace_linear(&mut meta.symbol, text(symbol)?).drop_with(alloc);
-    replace_linear(&mut meta.display_name, text(display_name)?).drop_with(alloc);
-    replace_linear(&mut meta.badge, text(badge)?).drop_with(alloc);
-    replace_linear(&mut meta.hint_path, text(hint_path)?).drop_with(alloc);
-    replace_linear(&mut meta.attrs, parse_attrs_map(map, alloc)?).drop_with_alloc_elems(alloc);
+    drop(core::mem::replace(&mut meta.symbol, text(symbol)?));
+    drop(core::mem::replace(&mut meta.display_name, text(display_name)?));
+    drop(core::mem::replace(&mut meta.badge, text(badge)?));
+    drop(core::mem::replace(&mut meta.hint_path, text(hint_path)?));
+    drop(core::mem::replace(&mut meta.attrs, parse_attrs_map(map, alloc)?));
     meta.color = color;
     meta.revision = revision;
-    Ok(LinearGuard::dismiss(meta))
+    Ok(meta)
 }
 
 fn parse_attrs_map<'a>(
@@ -832,9 +824,7 @@ fn parse_attrs_map<'a>(
     };
     let reserve = attrs_map.len().min(crate::ATTR_RESERVE_LIMIT);
     let out = <Vec::<(String, String)> as blaze_own::cap::TryAlloc>::try_reserved(reserve).map_err(blaze_own::AllocFailure::from).map_err(ApiError::Allocation)?;
-    let mut out = LinearGuard::new(out, |v| {
-        v.drop_with_alloc_elems(alloc)
-    });
+    let mut out = out;
     for (k, v) in attrs_map.sorted() {
         let Some(s) = v.as_str() else {
             return Err(ApiError::InvalidField {
@@ -843,11 +833,11 @@ fn parse_attrs_map<'a>(
             });
         };
         out.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(ApiError::Allocation)?;
-        let key = LinearGuard::new(blaze_own::cap::try_to_owned(k).map_err(ApiError::Allocation)?, |k| k.drop_with(alloc));
+        let key = blaze_own::cap::try_to_owned(k).map_err(ApiError::Allocation)?;
         let value = blaze_own::cap::try_to_owned(s).map_err(ApiError::Allocation)?;
-        out.push((LinearGuard::dismiss(key), value));
+        out.push((key, value));
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Parse compact `;`-separated `k=v` OSC 7770 shorthand into the same `Map` form as JSON-RPC.
@@ -860,7 +850,7 @@ fn parse_compact_osc_kv<'a>(
         reason: formatted(format_args!("OSC 7770 payload must be valid UTF-8 ({error})"), alloc),
     })?;
 
-    let mut pairs = LinearGuard::new(Vec::<(&str, &str)>::new(), |v| v.drop_with(alloc));
+    let mut pairs = Vec::<(&str, &str)>::new();
     let mut op_value: Option<&str> = None;
     for part in text.split(';') {
         let trimmed = part.trim();

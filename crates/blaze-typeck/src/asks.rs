@@ -42,18 +42,11 @@ pub struct Ask {
 }
 
 /// The log of one run.
-#[blaze::linear]
 pub struct AskLog {
     pub asks: Vec<Ask>,
     /// The run's total: its last step and clock.
     pub end_step: u32,
     pub end_ns: u64,
-}
-
-impl DropWith<Alloc<'_>> for AskLog {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.asks.drop_with(alloc);
-    }
 }
 
 /// Where the walk is, as the machine last told the recorder.

@@ -109,7 +109,7 @@ pub fn is_block_module(name: &str) -> bool {
 /// Which blocks of `nested` are written as modules: one that holds an item that makes a
 /// module ([`blaze_zir::nested::NestedKind::makes_module`]) or a macro call in
 /// statement position, and every block around it ([`crate::expanded_blocks::written`]).
-fn written_blocks<'a>(nested: &Nested<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, bool> {
+fn written_blocks<'a>(nested: &Nested, alloc: Alloc<'a>) -> GuardedVec<'a, bool> {
     crate::expanded_blocks::written(nested, alloc)
 }
 
@@ -121,7 +121,7 @@ fn written_blocks<'a>(nested: &Nested<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, b
 /// `(the fragment or the written block around it, "mod", its name, 0)`, its name
 /// [`BLOCK_MODULE`] and its ordinal among the written blocks in text order (the order of
 /// [`Nested::blocks`], which is the order their `{` is written).
-pub fn block_modules<'a>(krate: CrateItemKey, body: ItemKey, nested: &Nested<'_>, alloc: Alloc<'a>) -> GuardedVec<'a, Option<ItemKey>> {
+pub fn block_modules<'a>(krate: CrateItemKey, body: ItemKey, nested: &Nested, alloc: Alloc<'a>) -> GuardedVec<'a, Option<ItemKey>> {
     let written = written_blocks(nested, alloc);
     let fragment = crate::task::key_of(krate, body, "blocks", "", 0);
     let mut keys: GuardedVec<'a, Option<ItemKey>> = GuardedVec::new_in(alloc);
@@ -152,7 +152,7 @@ pub fn block_modules<'a>(krate: CrateItemKey, body: ItemKey, nested: &Nested<'_>
 /// hand-written and expansion-written blocks. `copied` is told each slice of `text` the module
 /// text copies (offsets in `text`): a body a macro wrote moves its marks' column with them
 /// (crate_roots `remapped`); a file's body passes `&mut |_| {}`.
-pub fn module_text<'a>(text: &str, nested: &Nested<'_>, copied: &mut dyn FnMut(crate::crate_roots::Copied), alloc: Alloc<'a>) -> GuardedString<'a> {
+pub fn module_text<'a>(text: &str, nested: &Nested, copied: &mut dyn FnMut(crate::crate_roots::Copied), alloc: Alloc<'a>) -> GuardedString<'a> {
     let mut synthetic_blocks = GuardedVec::new_in(alloc);
     module_text_with_blocks(text, nested, copied, &mut synthetic_blocks, alloc)
 }
@@ -162,7 +162,7 @@ pub fn module_text<'a>(text: &str, nested: &Nested<'_>, copied: &mut dyn FnMut(c
 /// from user-written modules whose names happen to start with [`BLOCK_MODULE`].
 pub(crate) fn module_text_with_blocks<'a>(
     text: &str,
-    nested: &Nested<'_>,
+    nested: &Nested,
     copied: &mut dyn FnMut(crate::crate_roots::Copied),
     synthetic_blocks: &mut GuardedVec<'_, u32>,
     alloc: Alloc<'a>,

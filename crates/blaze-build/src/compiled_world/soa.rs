@@ -707,7 +707,7 @@ pub struct CompiledWorldBuf<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for CompiledWorldBuf<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.bytes, CapVec::new()).drop_with(Erased::new(self.alloc).handle());
+        drop(core::mem::replace(&mut self.bytes, CapVec::new()));
     }
 }
 
@@ -794,7 +794,7 @@ impl<A: Allocator + Copy> Drop for CompiledWorldBuilder<A> {
             &mut self.index,
             &mut self.payload,
         ] {
-            replace_linear(bytes, CapVec::new()).drop_with(self.alloc.handle());
+            drop(core::mem::replace(bytes, CapVec::new()));
         }
     }
 }
@@ -888,7 +888,7 @@ impl<A: Allocator + Copy> CompiledWorldBuilder<A> {
         seal_frame(&mut bytes, TAG)?;
         Ok(CompiledWorldBuf {
             alloc,
-            bytes: LinearGuard::dismiss(bytes),
+            bytes: bytes,
             outlines,
             names,
             heads,

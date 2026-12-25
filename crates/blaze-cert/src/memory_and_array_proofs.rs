@@ -21,13 +21,13 @@
 use core::str::FromStr;
 use blaze_int::{idx, len32};
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 
 use crate::report::{
     and_all, failed_report, format_counterexample, lookup_bv, seal_and_audit_bv_proof,
 };
 
-use crate::guarded::{Guarded, format_scratch, guard};
+use crate::guarded::format_scratch;
 
 use crate::bv_lrat::{
     BvBinOp, BvBuilder, BvCmp, BvId, BvOpts, BvVerdict, prove_bv,
@@ -48,20 +48,10 @@ enum ArrayNode {
     Store { prev: ArrId, store_idx: BvId, store_val: BvId, idx_width: u8, elem_width: u8 },
 }
 
-struct BaseArray<'a> {
-    name: Guarded<'a, String>,
+struct BaseArray {
+    name: String,
     elem_width: u8,
-    reads: Guarded<'a, Vec<(BvId, BvId)>>,
-}
-
-// Bind the element's allocator lifetime in the teardown callback as well.
-type BaseArrays<'a> = LinearGuard<
-    (Vec<BaseArray<'a>>, Alloc<'a>),
-    for<'b> fn((Vec<BaseArray<'b>>, Alloc<'b>)),
->;
-
-fn release_bases<'a>(#[blaze::consumes] (bases, alloc): (Vec<BaseArray<'a>>, Alloc<'a>)) {
-    bases.drop_with(alloc);
+    reads: Vec<(BvId, BvId)>,
 }
 
 /// Exact McCarthy functional array theory (`select` / `store`) with Ackermann congruence on top
@@ -71,8 +61,8 @@ fn release_bases<'a>(#[blaze::consumes] (bases, alloc): (Vec<BaseArray<'a>>, All
 /// `QF_ABV` bitvector problems backed by genuine LRAT proofs and counterexamples.
 pub struct ArrayTheory<'a> {
     alloc: Alloc<'a>,
-    bases: BaseArrays<'a>,
-    nodes: Guarded<'a, Vec<ArrayNode>>,
+    bases: Vec<BaseArray>,
+    nodes: Vec<ArrayNode>,
     ackermann_axioms: u32,
 }
 
@@ -83,29 +73,28 @@ impl<'a> ArrayTheory<'a> {
     /// Create a fresh functional array context backed by `alloc`.
     #[must_use]
     pub fn new_in(alloc: Alloc<'a>) -> Self {
-        let teardown: for<'b> fn((Vec<BaseArray<'b>>, Alloc<'b>)) = release_bases;
         Self {
             alloc,
-            bases: LinearGuard::new((Vec::new(), alloc), teardown),
-            nodes: guard(Vec::new(), alloc),
+            bases: Vec::new(),
+            nodes: Vec::new(),
             ackermann_axioms: 0,
         }
     }
 
     /// Introduce an uninterpreted base array `A_0 : bv<idx_width> -> bv<elem_width>`.
     pub fn fresh_array(&mut self, name: &str, idx_width: u8, elem_width: u8) -> ArrId {
-        let (Ok(base_id), Ok(node_id)) = (len32(self.bases.0.len()), len32(self.nodes.len())) else {
+        let (Ok(base_id), Ok(node_id)) = (len32(self.bases.len()), len32(self.nodes.len())) else {
             return Self::INVALID;
         };
         if node_id == u32::MAX || !(1..=64).contains(&idx_width) || !(1..=64).contains(&elem_width) {
             return Self::INVALID;
         }
-        self.bases.0.push(BaseArray {
-            name: guard(String::from(name), self.alloc),
+        self.bases.push(BaseArray {
+            name: String::from(name),
             elem_width,
-            reads: guard(Vec::new(), self.alloc),
+            reads: Vec::new(),
         });
-        self.nodes.get_mut().push(ArrayNode::Base { base_id, idx_width, elem_width });
+        self.nodes.push(ArrayNode::Base { base_id, idx_width, elem_width });
         ArrId(node_id)
     }
 
@@ -119,7 +108,7 @@ impl<'a> ArrayTheory<'a> {
             return Self::INVALID;
         }
         { 
-            self.nodes.get_mut().push(ArrayNode::Store { prev: arr, store_idx, store_val, idx_width, elem_width });
+            self.nodes.push(ArrayNode::Store { prev: arr, store_idx, store_val, idx_width, elem_width });
         }
         ArrId(node_id)
     }
@@ -131,7 +120,7 @@ impl<'a> ArrayTheory<'a> {
     ///   or introduces a fresh element variable `v_k` and adds Ackermann congruence
     ///   `(query_idx == idx_j) -> (v_k == v_j)` to `bv` for every prior read `(idx_j, v_j)`.
     pub fn select(&mut self, bv: &mut BvBuilder<'_>, arr: ArrId, query_idx: BvId) -> BvId {
-        let mut layers = guard(Vec::new(), self.alloc);
+        let mut layers = Vec::new();
         let mut cur = arr;
         let base_id = loop {
             let Some(&node) = self.nodes.as_slice().get(idx(cur.0)) else {
@@ -149,7 +138,7 @@ impl<'a> ArrayTheory<'a> {
                         return bv.invalid_term();
                     }
                     { 
-                        layers.get_mut().push((store_idx, store_val));
+                        layers.push((store_idx, store_val));
                     }
                     cur = prev;
                 }
@@ -193,7 +182,7 @@ impl<'a> ArrayTheory<'a> {
     }
 
     fn select_base(&mut self, bv: &mut BvBuilder<'_>, base_id: u32, query_idx: BvId) -> BvId {
-        let Some(base) = self.bases.0.as_mut_slice().get_mut(idx(base_id)) else {
+        let Some(base) = self.bases.as_mut_slice().get_mut(idx(base_id)) else {
             return bv.invalid_term();
         };
         for &(prev_idx, prev_val) in base.reads.as_slice() {
@@ -223,7 +212,7 @@ impl<'a> ArrayTheory<'a> {
         }
 
         { 
-            base.reads.get_mut().push((query_idx, fresh_val));
+            base.reads.push((query_idx, fresh_val));
         }
         fresh_val
     }
@@ -245,14 +234,14 @@ pub enum MemoryArrayKind {
 
 /// Outcome of verifying one `QF_ABV` memory/array theorem or planted OOB control.
 #[derive(Debug)]
-pub struct MemoryArrayReport<'a> {
-    pub name: Guarded<'a, String>,
+pub struct MemoryArrayReport {
+    pub name: String,
     pub kind: MemoryArrayKind,
     pub passed: bool,
-    pub summary: Guarded<'a, String>,
-    pub verified: Option<VerifiedArtifact<'a>>,
-    pub pcc_wire: Option<Guarded<'a, String>>,
-    pub counterexample: Option<Guarded<'a, String>>,
+    pub summary: String,
+    pub verified: Option<VerifiedArtifact>,
+    pub pcc_wire: Option<String>,
+    pub counterexample: Option<String>,
 }
 
 // =================================================================================================
@@ -281,7 +270,7 @@ fn swap_array(
 /// 1. `select(store(A, i, v1), i) == v1`
 /// 2. `i != j -> select(store(A, i, v1), j) == select(A, j)`
 /// 3. `select(store(store(A, i, v1), i, v2), k) == select(store(A, i, v2), k)`
-pub fn prove_mccarthy_read_over_write<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a> {
+pub fn prove_mccarthy_read_over_write<'a>(alloc: Alloc<'a>) -> MemoryArrayReport {
     const NAME: &str = "memory_and_array::mccarthy_read_over_write_u64";
 
     let mut bv = BvBuilder::new_in(alloc);
@@ -343,7 +332,7 @@ pub fn prove_mccarthy_read_over_write<'a>(alloc: Alloc<'a>) -> MemoryArrayReport
 /// Proves universally across all 32-bit indices `i, j, k: u32` (including the aliasing case
 /// `i == j`) and all 32-bit array contents `A` that swapping twice is the identity:
 /// `select(swap(swap(A, i, j), i, j), k) == select(A, k)`.
-pub fn prove_swap_involution_with_aliasing<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a> {
+pub fn prove_swap_involution_with_aliasing<'a>(alloc: Alloc<'a>) -> MemoryArrayReport {
     const NAME: &str = "memory_and_array::swap_involution_with_aliasing_u32";
 
     let mut bv = BvBuilder::new_in(alloc);
@@ -392,7 +381,7 @@ pub fn prove_swap_involution_with_aliasing<'a>(alloc: Alloc<'a>) -> MemoryArrayR
 /// - `i + 1 <=u a_len`
 /// - after `out1 = store(out, i, select(a, i) ^ select(b, i))`,
 ///   `select(out1, i) == select(a, i) ^ select(b, i)`
-pub fn prove_zip_exact_bounds_elimination<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a> {
+pub fn prove_zip_exact_bounds_elimination<'a>(alloc: Alloc<'a>) -> MemoryArrayReport {
     const NAME: &str = "memory_and_array::zip_exact_bounds_elimination_u64";
 
     let mut bv = BvBuilder::new_in(alloc);
@@ -452,7 +441,7 @@ pub fn prove_zip_exact_bounds_elimination<'a>(alloc: Alloc<'a>) -> MemoryArrayRe
 /// - `start + offset >=u base`
 /// - `start + offset <u end`
 /// - `start + offset <u cap`
-pub fn prove_frame_slice_subslice_bounds<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a> {
+pub fn prove_frame_slice_subslice_bounds<'a>(alloc: Alloc<'a>) -> MemoryArrayReport {
     const NAME: &str = "memory_and_array::frame_region_subslice_bounds_u64";
 
     let mut bv = BvBuilder::new_in(alloc);
@@ -503,7 +492,7 @@ pub fn prove_frame_slice_subslice_bounds<'a>(alloc: Alloc<'a>) -> MemoryArrayRep
 /// Causal planted-bug control: assumes the off-by-one guard `i <=u len` (with `len > 0`) instead
 /// of `i <u len` and attempts to prove `i <u len`. MUST be refuted with an exact `i == len`
 /// counterexample.
-pub fn verify_planted_oob_control<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a> {
+pub fn verify_planted_oob_control<'a>(alloc: Alloc<'a>) -> MemoryArrayReport {
     const NAME: &str = "memory_and_array::planted_oob_off_by_one_u64";
 
     let mut bv = BvBuilder::new_in(alloc);
@@ -527,7 +516,7 @@ pub fn verify_planted_oob_control<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a>
             let i_val = lookup_bv(&ce, "i");
             match len_val.zip(i_val) {
                 Some((lv, iv)) if lv > 0 && iv == lv => MemoryArrayReport {
-                    name: guard(String::from(NAME), alloc),
+                    name: String::from(NAME),
                     kind: MemoryArrayKind::PlantedOobControl,
                     passed: true,
                     summary: format_scratch(
@@ -588,14 +577,14 @@ pub fn verify_planted_oob_control<'a>(alloc: Alloc<'a>) -> MemoryArrayReport<'a>
 
 /// Execute all 4 `QF_ABV` memory/array proofs and the planted out-of-bounds off-by-one control,
 /// returning a structured [`MemoryArrayReport`] for each item.
-pub fn verify_memory_and_array_suite<'a>(alloc: Alloc<'a>) -> Guarded<'a, Vec<MemoryArrayReport<'a>>>
+pub fn verify_memory_and_array_suite<'a>(alloc: Alloc<'a>) -> Vec<MemoryArrayReport>
 {
-    let mut reports = guard(Vec::with_capacity(5), alloc);
-    reports.get_mut().push(prove_mccarthy_read_over_write(alloc));
-    reports.get_mut().push(prove_swap_involution_with_aliasing(alloc));
-    reports.get_mut().push(prove_zip_exact_bounds_elimination(alloc));
-    reports.get_mut().push(prove_frame_slice_subslice_bounds(alloc));
-    reports.get_mut().push(verify_planted_oob_control(alloc));
+    let mut reports = Vec::with_capacity(5);
+    reports.push(prove_mccarthy_read_over_write(alloc));
+    reports.push(prove_swap_involution_with_aliasing(alloc));
+    reports.push(prove_zip_exact_bounds_elimination(alloc));
+    reports.push(prove_frame_slice_subslice_bounds(alloc));
+    reports.push(verify_planted_oob_control(alloc));
     reports
 }
 

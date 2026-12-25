@@ -61,7 +61,7 @@ fn message_of(row: u32) -> String {
     format!("boom in row {row}")
 }
 
-fn report_of(row: u32, panics: bool) -> GuardedVec<'static, u8> {
+fn report_of(row: u32, panics: bool) -> GuardedVec<u8> {
     let message = message_of(row);
     let entered = entered_of(row);
     let reads = [ReadName(key(77))];
@@ -89,7 +89,7 @@ fn draw_script(tape: &Tape, report_len: usize) -> Script {
 
 #[derive(Clone, Debug)]
 enum Ev {
-    Bytes(GuardedVec<'static, u8>),
+    Bytes(GuardedVec<u8>),
     Close,
     Exit(Status),
 }
@@ -205,7 +205,7 @@ impl Sim {
     }
 }
 
-fn expect_ok(sim: &Sim, how: How, finished: &crate::zygote::Finished<'_>) -> Result<(), Broke> {
+fn expect_ok(sim: &Sim, how: How, finished: &crate::zygote::Finished) -> Result<(), Broke> {
     let row = sim.row;
     let script = sim.script;
     let wrong = |what: &str| Broke::Oracle(format!("row {row} ({script:?}) {what}: it ended as {how:?}"));
@@ -234,17 +234,17 @@ fn expect_ok(sim: &Sim, how: How, finished: &crate::zygote::Finished<'_>) -> Res
 
 fn run_with(tape: &Tape, plant: Plant, width_now: u32) -> Result<(), Broke> {
     let pass_len = report_of(0, false).len();
-    let scripts: GuardedVec<'static, Script> = (0..ROWS).map(|_| draw_script(tape, pass_len)).collect();
+    let scripts: GuardedVec<Script> = (0..ROWS).map(|_| draw_script(tape, pass_len)).collect();
     let mut pool = Pool::new(width_now, blaze_own::testing::heap().alloc()).map_err(harness)?;
     pool.plant = plant;
     for row in 0..u32::try_from(ROWS).map_err(harness)? {
         pool.ask(row, TestId(key(u64::from(row) + 500)), BUDGET).map_err(harness)?;
     }
-    let mut sims: GuardedVec<'static, Sim> = GuardedVec::default();
+    let mut sims: GuardedVec<Sim> = GuardedVec::default();
     let mut seen = [false; ROWS];
     let mut now = Nanos(0);
     let mut next_pid = 100u32;
-    let mut out: GuardedVec<'static, Effect> = GuardedVec::new_in(blaze_own::testing::heap().alloc());
+    let mut out: GuardedVec<Effect> = GuardedVec::new_in(blaze_own::testing::heap().alloc());
     for _ in 0..200_000 {
         pool.pump(&mut out);
         pool.tick(now, &mut out);
@@ -278,7 +278,7 @@ fn run_with(tape: &Tape, plant: Plant, width_now: u32) -> Result<(), Broke> {
             return oracle(seen.iter().all(|seen| *seen), || format!("rows never ended: {seen:?}"));
         }
         // Every ready head of every child's three queues; the tape picks one.
-        let mut ready: GuardedVec<'static, (usize, usize)> = GuardedVec::default();
+        let mut ready: GuardedVec<(usize, usize)> = GuardedVec::default();
         for (at, sim) in sims.iter().enumerate() {
             for (which, queue) in [&sim.report, &sim.output, &sim.exit].into_iter().enumerate() {
                 if queue.front().is_some_and(|(when, _)| *when <= now) {
@@ -424,7 +424,7 @@ fn a_report_cut_at_every_byte_is_no_report() {
     let whole = report_of(3, true);
     for keep in 0..whole.len() {
         let mut pool = must_ok(Pool::new(1, blaze_own::testing::heap().alloc()), "width 1");
-        let mut out: GuardedVec<'static, Effect> = GuardedVec::new_in(blaze_own::testing::heap().alloc());
+        let mut out: GuardedVec<Effect> = GuardedVec::new_in(blaze_own::testing::heap().alloc());
         must_ok(pool.ask(3, TestId(key(3)), BUDGET), "asked");
         pool.pump(&mut out);
         assert_eq!(out.as_slice(), &[Effect::Fork { row: 3 }]);
@@ -446,7 +446,7 @@ fn a_report_cut_at_every_byte_is_no_report() {
 #[test]
 fn a_result_gives_the_plan_its_exit_and_the_record_its_ending() {
     let mut pool = must_ok(Pool::new(2, blaze_own::testing::heap().alloc()), "width 2");
-    let mut out: GuardedVec<'static, Effect> = GuardedVec::new_in(blaze_own::testing::heap().alloc());
+    let mut out: GuardedVec<Effect> = GuardedVec::new_in(blaze_own::testing::heap().alloc());
     must_ok(pool.ask(0, TestId(key(1)), BUDGET), "asked");
     assert_eq!(pool.ask(0, TestId(key(1)), BUDGET), Err(PoolError::TwoAsked { row: 0 }));
     pool.pump(&mut out);
@@ -468,7 +468,7 @@ fn a_result_gives_the_plan_its_exit_and_the_record_its_ending() {
 #[test]
 fn output_keeps_its_last_bytes_and_counts_all() {
     let mut pool = must_ok(Pool::new(1, blaze_own::testing::heap().alloc()), "width 1");
-    let mut out: GuardedVec<'static, Effect> = GuardedVec::new_in(blaze_own::testing::heap().alloc());
+    let mut out: GuardedVec<Effect> = GuardedVec::new_in(blaze_own::testing::heap().alloc());
     must_ok(pool.ask(0, TestId(key(1)), BUDGET), "asked");
     pool.pump(&mut out);
     must_ok(pool.forked(0, ChildId(1), Nanos(0)), "forked");
@@ -504,7 +504,7 @@ fn the_gate_forks_only_as_one_thread() {
 
 // The form on descriptor 3.
 
-fn sample() -> (GuardedVec<'static, FnName>, GuardedVec<'static, ReadName>) {
+fn sample() -> (GuardedVec<FnName>, GuardedVec<ReadName>) {
     (GuardedVec::from_iter([FnName(key(1)), FnName(key(2)), FnName(key(9))]), GuardedVec::from_iter([ReadName(key(4)), ReadName(key(5))]))
 }
 
@@ -543,7 +543,7 @@ fn a_report_round_trips_and_every_cut_and_every_flip_is_refused() {
 #[test]
 fn stacks_round_trip_without_allocating() {
     let mut buffer = [0u8; STACKS_CAP];
-    let frames: GuardedVec<'static, u64> = (0..300).map(|n| 0x1_0000 + n * 4).collect();
+    let frames: GuardedVec<u64> = (0..300).map(|n| 0x1_0000 + n * 4).collect();
     let len = must_ok(encode_stacks_into(2, &frames, &mut buffer), "fits");
     let Ok(Message::Stacks(back)) = wire::open(&buffer[..len]) else { panic!("stacks do not open") };
     assert_eq!(back.row, 2);
@@ -648,7 +648,7 @@ fn a_refusal_decides_the_outcome_and_a_bad_spec_is_refused_before_the_fork() {
 // The classifier.
 
 /// Every operation form the wrappers can give, for the coverage check.
-fn every_op() -> GuardedVec<'static, Op<'static>> {
+fn every_op() -> GuardedVec<Op<'static>> {
     let places = [Where::Root("src/a.txt"), Where::Temp, Where::Constant, Where::Random, Where::Outside("/etc/hosts")];
     let mut ops = GuardedVec::default();
     for at in places {

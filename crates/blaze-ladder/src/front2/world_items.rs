@@ -1898,11 +1898,11 @@ impl<'n, S: NamesSource<'n>> BodyWorld<'_, 'n, S> {
         let Ok(slice) = req_tys.view().list(list) else {
             return self.gap(Gap::BodyRecord(tc::Question::ConstHolds(cond, digest)));
         };
-        let copied = crate::guarded::OwnedVec::from_slice_in(slice, alloc);
+        let copied = <[_]>::to_vec(slice);
         {
             let mut pending = self.store.where_const_pending.borrow_mut();
             if !pending.iter().any(|p| p.cond == cond && p.digest == digest) {
-                pending.push_in(super::heads::PendingConstHolds { cond, digest, tys: req_tys, args: copied });
+                pending.push(super::heads::PendingConstHolds { cond, digest, tys: req_tys, args: copied });
             }
         }
         self.fill(Fill::ConstHolds(cond, digest))

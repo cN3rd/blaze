@@ -10,7 +10,7 @@
 //! 2. **Quiescent turn boundary:** buffers incoming events in a bounded `VecDeque` during
 //!    `Quiescing` and `Migrating`, waiting until `in_flight == 0` before snapshotting/migrating
 //!    state (keeping OS sockets/handles alive in the thin driver!).
-//! 3. **Linear typestate handles (`#[blaze::linear]`):**
+//! 3. **Linear typestate handles (``):**
 //!    - [`TurnPermit`]: handed out in [`ReloadEffect::RunTurn`] and consumed when returned in
 //!      [`ReloadEvent::TurnFinished`].
 //!    - [`StagedJitToken`]: handed out in [`ReloadEffect::CommitSwap`] or
@@ -92,11 +92,10 @@ impl ReloadLimits {
 
 /// Linear permit proving an active application turn is executing on `generation`.
 ///
-/// Compact, `#[blaze::handle]`, `#[blaze::linear]`, NO `Drop`, NO `Copy`, NO `Clone`: must be
+/// Compact, `#[blaze::handle]`, ``, NO `Drop`, NO `Copy`, NO `Clone`: must be
 /// returned to the issuing [`ReloadHost`] in [`ReloadEvent::TurnFinished`]. A different host
 /// returns it intact in [`ReloadError::RejectedTurn`].
 #[blaze::handle]
-#[blaze::linear]
 pub struct TurnPermit<A: Allocator> {
     owner: Arc<(), A>,
     generation: u64,
@@ -134,7 +133,7 @@ impl<A: Allocator> TurnPermit<A> {
     }
 
     /// Consume this permit upon clean turn completion, yielding a [`FinishedTurn`] proof.
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) fn finish(self) -> FinishedTurn {
         FinishedTurn { generation: self.generation, turn_id: self.turn_id }
@@ -150,12 +149,11 @@ pub struct FinishedTurn {
 
 /// Linear token representing a staged dual-version JIT transaction (`blaze_launch::Launch::stage`).
 ///
-/// Compact, `#[blaze::handle]`, `#[blaze::linear]`, NO `Drop`, NO `Copy`, NO `Clone`: the driver
+/// Compact, `#[blaze::handle]`, ``, NO `Drop`, NO `Copy`, NO `Clone`: the driver
 /// must consume it via [`StagedJitToken::commit`] (`blaze_launch::Write::Commit`) on
 /// [`ReloadEffect::CommitSwap`], or [`StagedJitToken::abort`] (`blaze_launch::Launch::abort`) on
 /// [`ReloadEffect::Rollback`].
 #[blaze::handle]
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct StagedJitToken {
     txn_id: u64,
@@ -174,14 +172,14 @@ impl StagedJitToken {
     }
 
     /// Consume this token when atomically committing the staged dual-version JIT edit.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn commit(self) -> (u64, CommittedGen) {
         (self.txn_id, self.target)
     }
 
     /// Consume this token when aborting the staged dual-version JIT edit (rollback).
-    #[blaze::consumes]
+    
     #[inline]
     pub fn abort(self) -> u64 {
         self.txn_id
@@ -334,7 +332,7 @@ pub enum ReloadEffect<E, A: Allocator> {
 impl<E, A: Allocator> ReloadEffect<E, A> {
     /// Explicitly consume and discard any linear handle ([`TurnPermit`] or [`StagedJitToken`])
     /// carried by this effect (e.g. on allocation refusal or test teardown).
-    #[blaze::consumes]
+    
     pub fn discard(self) {
         match self {
             ReloadEffect::RunTurn { permit, .. } => {
@@ -355,7 +353,7 @@ impl<E, A: Allocator> ReloadEffect<E, A> {
 
 fn push_effect<E, A: Allocator>(
     out: &mut ReloadBatch<E, A>,
-    #[blaze::consumes] effect: ReloadEffect<E, A>,
+     effect: ReloadEffect<E, A>,
 ) -> Result<(), StateError> {
     let storage = Erased::new(&out.alloc);
     let result = { let alloc = storage.handle(); out.effects.try_push_back(effect, alloc) };
@@ -446,7 +444,7 @@ impl<E, A: Allocator> Drop for ReloadBatch<E, A> {
             effect.discard();
         }
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.effects, VecDeque::new()).drop_with(storage.handle());
+        drop(core::mem::replace(&mut self.effects, VecDeque::new()));
     }
 }
 
@@ -495,9 +493,9 @@ pub struct ReloadHost<E, A: Allocator + Copy + core::alloc::AllocatorClone> {
 impl<E, A: Allocator + Copy + core::alloc::AllocatorClone> Drop for ReloadHost<E, A> {
     fn drop(&mut self) {
         let storage = Erased::new(self.alloc);
-        replace_linear(&mut self.queued, VecDeque::new()).drop_with(storage.handle());
-        replace_linear(&mut self.migration, VecDeque::new()).drop_with(storage.handle());
-        replace_linear(&mut self.completion, VecDeque::new()).drop_with(storage.handle());
+        drop(core::mem::replace(&mut self.queued, VecDeque::new()));
+        drop(core::mem::replace(&mut self.migration, VecDeque::new()));
+        drop(core::mem::replace(&mut self.completion, VecDeque::new()));
     }
 }
 
@@ -691,7 +689,7 @@ impl<E, A: Allocator + Copy + core::alloc::AllocatorClone> ReloadHost<E, A> {
                 if self.in_flight == 0 && matches!(self.state, HostState::Quiescing { .. }) {
                     let prev = core::mem::replace(&mut self.state, HostState::Running);
                     if let HostState::Quiescing { target, target_schema, txn_id, plan, .. } = prev {
-                        swap_linear(&mut out.effects, &mut self.migration);
+                        core::mem::swap(&mut out.effects, &mut self.migration);
                         self.state = HostState::Migrating { target, target_schema, txn_id };
                         push_effect(
                             &mut out,
@@ -832,7 +830,7 @@ impl<E, A: Allocator + Copy + core::alloc::AllocatorClone> ReloadHost<E, A> {
                 let enter_migrating_now =
                     self.in_flight == 0 || plant.has(StatePlant::SwapBeforeQuiesce);
                 if enter_migrating_now {
-                    swap_linear(&mut out.effects, &mut self.migration);
+                    core::mem::swap(&mut out.effects, &mut self.migration);
                     self.state = HostState::Migrating { target, target_schema, txn_id };
                     push_effect(
                         &mut out,
@@ -859,7 +857,7 @@ impl<E, A: Allocator + Copy + core::alloc::AllocatorClone> ReloadHost<E, A> {
                         "JitStageFailed requires ReloadPending phase",
                     )));
                 }
-                swap_linear(&mut out.effects, &mut self.completion);
+                core::mem::swap(&mut out.effects, &mut self.completion);
                 self.state = HostState::Running;
                 push_effect(
                     &mut out,
@@ -886,7 +884,7 @@ impl<E, A: Allocator + Copy + core::alloc::AllocatorClone> ReloadHost<E, A> {
                     | HostState::Migrating { .. } => None,
                 };
                 if let Some(elapsed_ns) = timed_out {
-                    swap_linear(&mut out.effects, &mut self.completion);
+                    core::mem::swap(&mut out.effects, &mut self.completion);
                     let prev = core::mem::replace(&mut self.state, HostState::Running);
                     if let HostState::Quiescing { target, txn_id, .. } = prev {
                         let reason = StateError::QuiesceTimeout {
@@ -923,7 +921,7 @@ impl<E, A: Allocator + Copy + core::alloc::AllocatorClone> ReloadHost<E, A> {
                     return Err(StateError::invalid_phase("expected Migrating").into());
                 };
 
-                swap_linear(&mut out.effects, &mut self.completion);
+                core::mem::swap(&mut out.effects, &mut self.completion);
                 // Provenance is part of the hashed CBOR. Rebuild it before publishing
                 // either state or code, routing every failure through the same rollback.
                 let validated = result.and_then(|snap| {

@@ -30,14 +30,14 @@ fn main() -> io::Result<()> {
         let n = bytes.len();
         input.consume(n);
     }
-    let guard = |text: cap::String| LinearGuard::new(text, move |s: cap::String| s.drop_with(alloc));
+    let guard = |text: cap::String| text;
     println!("{}\n----", guard(t.text_in(alloc).map_err(refused)?).as_str());
     let (rows, _) = t.rows_in(alloc).map_err(refused)?;
     for (y, r) in rows.as_slice().iter().enumerate() {
         for (x, c) in r.cells().iter().enumerate() {
-            let mut plain = LinearGuard::new(harness_vt::Cell::blank(), |v: harness_vt::Cell| v.drop_with(alloc));
+            let mut plain = harness_vt::Cell::blank();
             let text = with alloc = alloc { cap::String::try_from_str(c.text.as_str()) }.map_err(io::Error::other)?;
-            replace_linear(&mut plain.text, text).drop_with(alloc);
+            drop(core::mem::replace(&mut plain.text, text));
             plain.wide = c.wide;
             plain.spacer = c.spacer;
             if *c != *plain || c.wide || c.text.chars().count() > 1 {

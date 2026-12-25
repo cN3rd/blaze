@@ -64,7 +64,7 @@ fn fmt_world() -> FmtWorld {
     w.func(FROM_USIZE.0, "from_usize", &[PNode::Ref(Mutbl::Not, usize_w)], PNode::Adt(ARGUMENT, List::EMPTY));
     w.generic_func(TRANSMUTE.0, "transmute", 2, &[PNode::Param(0)], PNode::Param(1));
     { 
-        w.intrinsics.0.push((TRANSMUTE, Intrinsic::Table(crate::intrinsics::Which::Transmute)));
+        w.intrinsics.push((TRANSMUTE, Intrinsic::Table(crate::intrinsics::Which::Transmute)));
     }
     let u32_ = w.ty(U32);
     FmtWorld { w, u32_ }
@@ -75,16 +75,16 @@ fn argument_ctor(code: u128) -> (BodyBuf, ExprId) {
     let mut c = BodyBuf::new();
     let xp = c.bind("x");
     { 
-        c.params.0.push(xp);
+        c.params.push(xp);
     }
     let path = c.path("Argument");
     let x_e = c.local(xp);
     let value = c.call("transmute", &[x_e]);
     let k = c.int(code, None);
-    let Ok(start) = u32::try_from(c.field_inits.0.len()) else { panic!("fixture fits u32") };
+    let Ok(start) = u32::try_from(c.field_inits.len()) else { panic!("fixture fits u32") };
     { 
-        c.field_inits.0.push(FieldInit { name: Name::of("value"), expr: value });
-        c.field_inits.0.push(FieldInit { name: Name::of("code"), expr: k });
+        c.field_inits.push(FieldInit { name: Name::of("value"), expr: value });
+        c.field_inits.push(FieldInit { name: Name::of("code"), expr: k });
     }
     let lit = c.e(Expr::Struct { path, fields: List { start, len: 2 }, base: blaze_typeck::StructBase::None });
     let croot = c.block(&[], Some(lit));

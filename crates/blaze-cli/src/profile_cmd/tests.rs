@@ -31,10 +31,7 @@ fn verify_current<'id>(
 ) {
     let current = read_profile_file(cx, home, "current");
     let wire = read_profile_file(cx, home, "profile.bzex01");
-    let decoded = LinearGuard::new(
-        ProfileStore::decode_wire(alloc, &wire).expect("verify persisted BZEX01"),
-        |decoded| decoded.free(alloc),
-    );
+    let decoded = ProfileStore::decode_wire(alloc, &wire).expect("verify persisted BZEX01");
     let store = &decoded.store;
     let generation = store.generations().active_generation().expect("active generation");
     assert_eq!(generation.id, id);
@@ -103,18 +100,12 @@ fn profile_commands_switch_rollback_pin_and_collect_real_generations() {
         ];
         let originals = snapshots.map(|path| read_profile_file(&cx, &home, path));
         for (wire, id) in originals.iter().zip([v1.generation, v2.generation, v3.generation]) {
-            let decoded = LinearGuard::new(
-                ProfileStore::decode_wire(alloc, wire).expect("verify generation snapshot"),
-                |decoded| decoded.free(alloc),
-            );
+            let decoded = ProfileStore::decode_wire(alloc, wire).expect("verify generation snapshot");
             assert_eq!(decoded.store.generations().active_generation_id(), Some(id));
         }
         let [record_v1, record_v2, record_v3] = {
             let wire = read_profile_file(&cx, &home, "profile.bzex01");
-            let decoded = LinearGuard::new(
-                ProfileStore::decode_wire(alloc, &wire).expect("verify initial profile"),
-                |decoded| decoded.free(alloc),
-            );
+            let decoded = ProfileStore::decode_wire(alloc, &wire).expect("verify initial profile");
             [v1.app_hash, v2.app_hash, v3.app_hash].map(|app| {
                 let manifest = decoded.store.registry().resolve_app(&app).expect("installed app");
                 assert_eq!(manifest.code_records.len(), 1);

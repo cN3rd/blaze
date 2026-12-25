@@ -162,7 +162,6 @@ impl Show for ManifestError {
 ///
 /// Only constructible via [`decode_blzcap`] after checking magic, version, bounds, canonical
 /// rules, and the 32-byte BLAKE3 integrity trailer.
-#[blaze::linear]
 pub struct VerifiedCapManifest<'id> {
     policy: CapabilityPolicy<'id>,
     digest: [u8; TRAILER_LEN],
@@ -183,26 +182,19 @@ impl<'id> VerifiedCapManifest<'id> {
 
     /// Consumes the proof wrapper and hands back the owned [`CapabilityPolicy`].
     #[inline]
-    #[blaze::consumes]
+    
     pub fn into_policy(self) -> CapabilityPolicy<'id> {
         self.policy
     }
 
     /// Frees the underlying policy in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         self.policy.free(alloc);
     }
 }
 
-impl<'id, 'a, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for VerifiedCapManifest<'id> {
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.free(alloc);
-    }
-}
-
 /// Canonical manifest bytes owned by the caller's branded allocator.
-#[blaze::linear]
 pub struct EncodedManifest<'id> {
     bytes: Vec<u8>,
     _brand: Brand<'id>,
@@ -218,16 +210,10 @@ impl<'id> EncodedManifest<'id> {
         self.bytes.as_mut_slice()
     }
 
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
-        self.bytes.drop_with(erased.handle());
-    }
-}
-
-impl<'id, 'a, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for EncodedManifest<'id> {
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.free(alloc);
+        drop(self.bytes);
     }
 }
 
@@ -255,7 +241,7 @@ fn encode_bytes(policy: &CapabilityPolicy<'_>, alloc: Alloc<'_>) -> Result<Vec<u
     validate_export_rules(policy)?;
     let mut out = Scratch(Vec::new(), alloc);
     write_manifest(policy, &mut out.0, alloc)?;
-    Ok(blaze_own::replace_linear(&mut out.0, Vec::new()))
+    Ok(core::mem::replace(&mut out.0, Vec::new()))
 }
 
 fn write_manifest(policy: &CapabilityPolicy<'_>, out: &mut Vec<u8>, alloc: Alloc<'_>) -> Result<(), ManifestError>

@@ -45,7 +45,7 @@ fn shared_in_body_const_key(key: ItemKey) -> ItemKey {
 pub(super) struct InternalBindings<'n> {
     definitions: Covariant<'n, CapMap<ItemKey, ItemKey>>,
     callers: Covariant<'n, CapSet<ItemKey>>,
-    reads: Covariant<'n, CapVec<TableRead>>,
+    reads: CapVec<TableRead>,
     // Specialization rows outlive their bodies.
     inline_for_rows: InlineForRows<'n>,
     inline_for_spellings: InlineForSpellings,
@@ -56,7 +56,7 @@ pub(super) struct InternalBindings<'n> {
 
 impl<'n> InternalBindings<'n> {
     pub(super) fn new_in(alloc: Alloc<'n>) -> Self {
-        Self { definitions: Covariant::new(CapMap::new(), alloc), callers: Covariant::new(CapSet::new(), alloc), reads: Covariant::new(CapVec::new(), alloc), inline_for_rows: InlineForRows::new_in(alloc), inline_for_spellings: InlineForSpellings::new(), refused: None }
+        Self { definitions: Covariant::new(CapMap::new(), alloc), callers: Covariant::new(CapSet::new(), alloc), reads: CapVec::new(), inline_for_rows: InlineForRows::new_in(alloc), inline_for_spellings: InlineForSpellings::new(), refused: None }
     }
 
     fn read<S: NamesSource<'n>>(&mut self, owner: ItemKey, names: S) -> Result<(), Front2Refusal> {
@@ -65,7 +65,7 @@ impl<'n> InternalBindings<'n> {
 }
 
 fn binding_reads<'n, S: NamesSource<'n>>(
-    reads: &mut Covariant<'n, CapVec<TableRead>>,
+    reads: &mut CapVec<TableRead>,
     callers: &mut Covariant<'n, CapSet<ItemKey>>,
     owner: Option<ItemKey>,
     names: S,
@@ -88,7 +88,7 @@ fn binding_reads<'n, S: NamesSource<'n>>(
     Ok(())
 }
 
-type InlineArgs<'n> = Covariant<'n, CapVec<tc::PNode>>;
+type InlineArgs<'n> = CapVec<tc::PNode>;
 type ArgsToRow<'n> = Map<InlineArgs<'n>, usize, Alloc<'n>>;
 
 struct InlineForRows<'n> {
@@ -122,7 +122,7 @@ impl<'n> InlineForRows<'n> {
         };
         let alloc = *self.by_item.allocator();
         let rows = self.by_item.entry(item).or_insert_with(|| Map::new_in(alloc));
-        let stored = { Covariant::new(<[_]>::to_vec(&key), alloc) };
+        let stored = { <[_]>::to_vec(&key) };
         rows.entry(stored).or_insert(row);
     }
 }
@@ -134,8 +134,8 @@ fn inline_for_arg_key<'a>(tys: PTys<'_>, args: &[PTy], alloc: Alloc<'a>) -> Opti
     if args.len() > MAX_TY_WALK {
         return None;
     }
-    let mut key = { Covariant::new(CapVec::with_capacity(args.len()), alloc) };
-    let mut pending = { Covariant::new(<[_]>::to_vec(args), alloc) };
+    let mut key = { CapVec::with_capacity(args.len()) };
+    let mut pending = { <[_]>::to_vec(args) };
     pending.reverse();
     while let Some(ty) = pending.pop() {
         let node = tys.node(ty).ok()?;
@@ -210,10 +210,10 @@ fn inline_for_specialized_row_index_compares_only_hash_candidates() {
 /// (`Some(def)`) and external C misses (`None`) per declaration key so repeated queries are O(1),
 /// and keep the covering `NameCell::Exports` reads once for callers.
 pub(super) struct ExportBindings<'n> {
-    linked: Option<Covariant<'n, CapVec<usize>>>,
+    linked: Option<CapVec<usize>>,
     resolved: Covariant<'n, CapMap<ItemKey, Option<ItemKey>>>,
     callers: Covariant<'n, CapSet<ItemKey>>,
-    reads: Covariant<'n, CapVec<TableRead>>,
+    reads: CapVec<TableRead>,
     refused: Option<Front2Refusal>,
 }
 
@@ -223,7 +223,7 @@ impl<'n> ExportBindings<'n> {
             linked: None,
             resolved: Covariant::new(CapMap::new(), alloc),
             callers: Covariant::new(CapSet::new(), alloc),
-            reads: Covariant::new(CapVec::new(), alloc),
+            reads: CapVec::new(),
             refused: None,
         }
     }
@@ -367,7 +367,7 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             return Ok(cached);
         }
         let alloc = self.store.tys.alloc();
-        let refused = |why: ExportRefused<'_>| Front2Refusal::Unchecked {
+        let refused = |why: ExportRefused| Front2Refusal::Unchecked {
             function: crate::front2::item_shown::ItemShown::of(names, &self.front.keys, item).boxed(),
             class: why.class().into(),
             first: export_shim::format_refused(&why, alloc).as_str().into(),
@@ -968,7 +968,7 @@ impl<'n, S: PositionSource<'n>> FrontEnd for LazyProgram<'n, S> {
     ) -> Result<crate::guarded::OwnedVec<'a, crate::front2::drop_with::ImplPattern>, ResolveError> {
         let keys = self.in_world(i, |w| tc::drop_with_impls(w, drop_with_trait, shape, alloc))??;
         let tys = self.head_types();
-        let mut out = crate::guarded::OwnedVec::with_capacity_in(keys.len(), alloc);
+        let mut out = Vec::with_capacity(keys.len());
         for &imp in keys.iter() {
             if let Some(h) = self.store.impls.get(&imp) {
                 let clauses = self.store.preds.get(&imp).map_or([].as_slice(), |p| p.clauses.as_slice());
@@ -980,7 +980,7 @@ impl<'n, S: PositionSource<'n>> FrontEnd for LazyProgram<'n, S> {
                     h.trait_args,
                     clauses,
                 )?;
-                out.push_in(pat);
+                out.push(pat);
             }
         }
         Ok(out)

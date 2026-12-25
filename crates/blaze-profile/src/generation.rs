@@ -17,7 +17,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
@@ -64,7 +63,6 @@ impl GenerationId {
 }
 
 /// One immutable command-name -> [`AppHash`] binding inside a [`Generation`].
-#[blaze::linear]
 pub struct CommandBinding<'id> {
     _brand: Brand<'id>,
     command_name: String,
@@ -84,24 +82,9 @@ impl<'id> CommandBinding<'id> {
         self.app_hash
     }
 
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
-        self.drop_with(Erased::new(alloc.alloc()).handle());
-    }
-}
-
-impl DropWith<Alloc<'_>> for CommandBinding<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.command_name.drop_with(alloc);
-    }
-}
-
-impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for CommandBinding<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.free(alloc);
+        drop(self);
     }
 }
 
@@ -347,7 +330,6 @@ impl Frontier {
 }
 
 /// Per-directory override pinning `(canonical_dir, command_name) -> AppHash`.
-#[blaze::linear]
 pub struct DirectoryPin<'id> {
     _brand: Brand<'id>,
     dir: String,
@@ -374,25 +356,9 @@ impl<'id> DirectoryPin<'id> {
         self.app_hash
     }
 
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
-        self.drop_with(Erased::new(alloc.alloc()).handle());
-    }
-}
-
-impl DropWith<Alloc<'_>> for DirectoryPin<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.command_name.drop_with(alloc);
-        self.dir.drop_with(alloc);
-    }
-}
-
-impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for DirectoryPin<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.free(alloc);
+        drop(self);
     }
 }
 
@@ -448,10 +414,7 @@ pub fn canonicalize_dir_path(raw: &str, alloc: Alloc<'_>) -> Result<String, Prof
         return Err(ProfileError::InvalidPath);
     };
 
-    let mut out = LinearGuard::new(
-        <String as blaze_own::cap::TryAlloc>::try_reserved(raw.len()).map_err(blaze_own::AllocFailure::from)?,
-        |s| s.drop_with(alloc),
-    );
+    let mut out = <String as blaze_own::cap::TryAlloc>::try_reserved(raw.len()).map_err(blaze_own::AllocFailure::from)?;
 
     let is_windows_drive = drive.is_some();
     if let Some(upper) = drive {
@@ -464,7 +427,7 @@ pub fn canonicalize_dir_path(raw: &str, alloc: Alloc<'_>) -> Result<String, Prof
 
     let rest = raw.get(prefix_len..).ok_or(ProfileError::InvalidPath)?;
     if rest.is_empty() {
-        return Ok(LinearGuard::dismiss(out));
+        return Ok(out);
     }
 
     let trimmed = if is_windows_drive {
@@ -503,7 +466,7 @@ pub fn canonicalize_dir_path(raw: &str, alloc: Alloc<'_>) -> Result<String, Prof
         Ok::<_, blaze_own::AllocFailure>(out.push_str(segment))?;
     }
 
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Validates an already-canonicalized path slice (zero-allocation fast path).
@@ -569,7 +532,6 @@ fn parent_canonical_dir(canonical: &str) -> Option<&str> {
 
 /// Immutable append-only generation log with O(1) atomic generation pointer flips and
 /// deterministic per-directory pinning.
-#[blaze::linear]
 pub struct GenerationLog<'id> {
     generations: CompactVec<Snapshot>,
     nodes: CompactVec<Node>,
@@ -647,10 +609,7 @@ impl<'id> GenerationLog<'id> {
     ) -> Result<(), ProfileError> {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let mut seen = LinearGuard::new(
-            {  BitCol::try_from_elem(false, self.nodes.len())? },
-            |bits| bits.drop_with(handle),
-        );
+        let mut seen = {  BitCol::try_from_elem(false, self.nodes.len())? };
         let mut stack = Frontier::new(None);
         for snapshot in self.generations.as_slice() {
             if retain(snapshot.id) {
@@ -828,7 +787,7 @@ impl<'id> GenerationLog<'id> {
     ) -> Result<(), ProfileError> {
         self.nodes.truncate(nodes);
         while self.leaves.len() > leaves {
-            self.leaves.pop().ok_or(ProfileError::WireUnsortedBindings)?.drop_with(alloc);
+            drop(self.leaves.pop().ok_or(ProfileError::WireUnsortedBindings)?);
         }
         Ok(())
     }
@@ -1012,10 +971,7 @@ impl<'id> GenerationLog<'id> {
         validate_identifier(command_name)?;
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let canonical = LinearGuard::new(
-            { let alloc = handle; canonicalize_dir_path(dir, alloc)? },
-            |s| s.drop_with(handle),
-        );
+        let canonical = { let alloc = handle; canonicalize_dir_path(dir, alloc)? };
 
         let pos = self.dir_pins.as_slice().binary_search_by(|pin| {
             pin.dir
@@ -1037,7 +993,7 @@ impl<'id> GenerationLog<'id> {
                     let cmd = blaze_own::cap::try_to_owned(command_name)?;
                     let pin = DirectoryPin {
                         _brand: pin_brand,
-                        dir: LinearGuard::dismiss(canonical),
+                        dir: canonical,
                         command_name: cmd,
                         app_hash,
                     };
@@ -1058,10 +1014,7 @@ impl<'id> GenerationLog<'id> {
         validate_identifier(command_name)?;
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let canonical = LinearGuard::new(
-            { let alloc = handle; canonicalize_dir_path(dir, alloc)? },
-            |s| s.drop_with(handle),
-        );
+        let canonical = { let alloc = handle; canonicalize_dir_path(dir, alloc)? };
 
         let pos = self.dir_pins.as_slice().binary_search_by(|pin| {
             pin.dir
@@ -1094,10 +1047,7 @@ impl<'id> GenerationLog<'id> {
         validate_identifier(command_name)?;
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        let canonical = LinearGuard::new(
-            { let alloc = handle; canonicalize_dir_path(cwd, alloc)? },
-            |s| s.drop_with(handle),
-        );
+        let canonical = { let alloc = handle; canonicalize_dir_path(cwd, alloc)? };
 
         let mut cursor: Option<&str> = Some(canonical.as_str());
         let mut depth = 0u32;
@@ -1199,37 +1149,22 @@ impl<'id> GenerationLog<'id> {
             }
         }
 
-        let mut dead_set = LinearGuard::new(
-            UnmanagedMap::try_with_capacity_and_hasher_in(
-                brand,
-                dead_generations.len().min(self.generations.len()),
-                BuildKeyHasher::new(),
-            )?,
-            |m| m.free(brand),
-        );
+        let mut dead_set = UnmanagedMap::try_with_capacity_and_hasher_in(
+            brand,
+            dead_generations.len().min(self.generations.len()),
+            BuildKeyHasher::new(),
+        )?;
         for &id in dead_generations {
             dead_set.try_insert(brand, id, ())?;
         }
 
         // Stage all fallible work before changing any published root.
-        let mut survivors = LinearGuard::new(
-            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.generations.len()).map_err(blaze_own::AllocFailure::from)?,
-            |v| v.drop_with(alloc),
-        );
-        let mut index = LinearGuard::new(
-            UnmanagedMap::try_with_capacity_and_hasher_in(
-                brand, self.generations.len(), BuildKeyHasher::new(),
-            )?,
-            |m| m.free(brand),
-        );
-        let mut nodes = LinearGuard::new(
-            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.nodes.len()).map_err(blaze_own::AllocFailure::from)?,
-            |v| v.drop_with(alloc),
-        );
-        let mut leaves = LinearGuard::new(
-            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.leaves.len()).map_err(blaze_own::AllocFailure::from)?,
-            |v| v.drop_with(alloc),
-        );
+        let mut survivors = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.generations.len()).map_err(blaze_own::AllocFailure::from)?;
+        let mut index = UnmanagedMap::try_with_capacity_and_hasher_in(
+            brand, self.generations.len(), BuildKeyHasher::new(),
+        )?;
+        let mut nodes = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.nodes.len()).map_err(blaze_own::AllocFailure::from)?;
+        let mut leaves = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(self.leaves.len()).map_err(blaze_own::AllocFailure::from)?;
         for _ in self.nodes.as_slice() {
             nodes.push(None::<usize>);
         }
@@ -1278,7 +1213,7 @@ impl<'id> GenerationLog<'id> {
                     let Some([dest, .., src]) = self.leaves.as_mut_slice().get_mut(leaf_count..=i) else {
                         return Err(ProfileError::WireUnsortedBindings);
                     };
-                    swap_linear(dest, src);
+                    core::mem::swap(dest, src);
                 }
                 leaf_count += 1;
             }
@@ -1310,8 +1245,8 @@ impl<'id> GenerationLog<'id> {
             g.root = g.root.map(remap).transpose()?;
         }
         self.truncate_pools(node_count, leaf_count, alloc)?;
-        replace_linear(&mut self.gen_index, LinearGuard::dismiss(index)).free(brand);
-        replace_linear(&mut self.generations, LinearGuard::dismiss(survivors)).drop_with(alloc);
+        core::mem::replace(&mut self.gen_index, index).free(brand);
+        drop(core::mem::replace(&mut self.generations, survivors));
         Ok(removed)
     }
 
@@ -1360,7 +1295,7 @@ impl<'id> GenerationLog<'id> {
         alloc: Alloc<'_>,
     ) -> Result<(), ProfileError> {
         validate_identifier(command_name)?;
-        let canonical = LinearGuard::new(canonicalize_dir_path(dir, alloc)?, |s| s.drop_with(alloc));
+        let canonical = canonicalize_dir_path(dir, alloc)?;
         if canonical.as_str() != dir {
             return Err(ProfileError::InvalidPath);
         }
@@ -1378,7 +1313,7 @@ impl<'id> GenerationLog<'id> {
         let cmd = blaze_own::cap::try_to_owned(command_name)?;
         let pin = DirectoryPin {
             _brand: brand,
-            dir: LinearGuard::dismiss(canonical),
+            dir: canonical,
             command_name: cmd,
             app_hash,
         };
@@ -1413,23 +1348,15 @@ impl<'id> GenerationLog<'id> {
     }
 
     /// Frees all generations, bindings, index maps, and directory pins back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
         let handle = erased.handle();
-        self.dir_pins.drop_with_alloc_elems(handle);
+        drop(self.dir_pins);
         self.gen_index.free(alloc);
-        self.leaves.drop_with_alloc_elems(handle);
-        self.nodes.drop_with(handle);
-        self.generations.drop_with(handle);
-    }
-}
-
-impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for GenerationLog<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.free(alloc);
+        drop(self.leaves);
+        drop(self.nodes);
+        drop(self.generations);
     }
 }
 
@@ -1440,8 +1367,8 @@ fn radix_paths_share_siblings_and_authenticate_canonical_prefixes() {
 
     let counting = Counting::new(heap().alloc());
     BrandedAlloc::scope(&counting, |alloc| {
-        let mut log = LinearGuard::new(GenerationLog::new(), |l| l.free(alloc));
-        let mut reverse = LinearGuard::new(GenerationLog::new(), |l| l.free(alloc));
+        let mut log = GenerationLog::new();
+        let mut reverse = GenerationLog::new();
         let a = AppHash([1; 32]);
         let b = AppHash([2; 32]);
         let names = [("aa", a), ("a", a), ("aaa", a), ("b", a), ("é", a)];

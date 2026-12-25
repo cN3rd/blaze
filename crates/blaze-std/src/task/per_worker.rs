@@ -270,11 +270,11 @@ impl<T, A: Allocator + Clone, S> PerWorker<T, A, S> {
     where
         T: Default,
     {
-        let mut all = LinearGuard::new(cap::Vec::<T>::with_capacity(self.slots.len()), move |v| v.drop_with(alloc));
+        let mut all = cap::Vec::<T>::with_capacity(self.slots.len());
         for slot in self.slots.iter_mut() {
             all.push(core::mem::take(slot.0.value.get_mut()));
         }
-        LinearGuard::dismiss(all)
+        all
     }
 
     /// `visit` run on each worker on its own slot, merged by `merge` from `init` in worker
@@ -311,14 +311,8 @@ impl<T, A: Allocator + Clone, S> PerWorker<T, A, S> {
         let tally = Tally::new(cx.canceller());
         // alloc: the fold's scratch, in the calling task's frame: freed when the task ends.
         let alloc = Alloc::of(cx.frame());
-        let mut visits = LinearGuard::new(
-            { cap::Vec::<threads::Queued<Option<V>>>::with_capacity(idx(workers)) },
-            move |v| v.drop_with(alloc),
-        );
-        let mut read = LinearGuard::new(
-            { cap::Vec::<Ran<Option<V>>>::with_capacity(idx(workers)) },
-            move |v| v.drop_with(alloc),
-        );
+        let mut visits = { cap::Vec::<threads::Queued<Option<V>>>::with_capacity(idx(workers)) };
+        let mut read = { cap::Vec::<Ran<Option<V>>>::with_capacity(idx(workers)) };
         for at in 0..workers {
             let (this, visit) = (self, &visit);
             let body = move |here: Here| -> Ran<Option<V>> {

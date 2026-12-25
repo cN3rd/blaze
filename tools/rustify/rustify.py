@@ -59,7 +59,29 @@ import sys
 from tree_sitter import Language, Parser
 import tree_sitter_rust
 
-PARSER = Parser(Language(tree_sitter_rust.language()))
+_PARSER = Parser(Language(tree_sitter_rust.language()))
+
+
+class _CachedParser:
+    """`PARSER.parse(source)` memoized by the source's bytes: diagnostic modes parse one file once
+    per diagnostic, and sources do not change while edits are collected."""
+
+    def __init__(self):
+        self._cache = {}
+
+    def parse(self, source, *args, **kwargs):
+        if args or kwargs:
+            return _PARSER.parse(source, *args, **kwargs)
+        key = bytes(source)
+        tree = self._cache.get(key)
+        if tree is None:
+            if len(self._cache) > 4096:
+                self._cache.clear()
+            tree = self._cache[key] = _PARSER.parse(key)
+        return tree
+
+
+PARSER = _CachedParser()
 COMMENTS = {"block_comment", "line_comment"}
 OPAQUE = COMMENTS | {"string_literal", "raw_string_literal", "char_literal"}
 IDENT = re.compile(rb"(?:r#)?[A-Za-z_][A-Za-z0-9_]*")
@@ -1887,6 +1909,13 @@ def own_edits(diagnostics):
         primary = [sp for sp in msg.get("spans", []) if sp.get("is_primary")]
         if not primary or not all(span_fresh(sp) for sp in primary):
             continue
+        if code == "E0277" and "ActionSink" in msg.get("message", ""):
+            for span in primary:
+                path = Path(os.path.normpath(span["file_name"]))
+                source = path.read_bytes()
+                if re.fullmatch(rb"&mut \*[A-Za-z_][A-Za-z_0-9]*", source[span["byte_start"]:span["byte_end"]]):
+                    add(path, (span["byte_start"] + 5, span["byte_start"] + 6, ""))
+            continue
         if code == "E0061" and from_str_call(msg):
             span = next((s for s in msg.get("spans", []) if s.get("is_primary")), None)
             if span is None or span.get("expansion"):
@@ -2336,7 +2365,12 @@ def orphan_generic(node, source, site):
 # A place, indexed only by a name or literal, so naming it twice reads the same element.
 INDEXED_PLACE = re.compile(r"[&*]*\s*(?:[A-Za-z_]\w*(?:\(\))?|\d+)(?:(?:::|\.)(?:[A-Za-z_]\w*(?:\(\))?|\d+)|\[\s*(?:[A-Za-z_]\w*|\d+)\s*\])*")
 STD_NAMES = {"get_mut_at": "get_mut", "remove_shift": "remove", "remove_swap": "swap_remove",
-             "insert_shift": "insert", "extend_from_iter": "extend", "clone_in": "clone"}
+             "insert_shift": "insert", "extend_from_iter": "extend", "clone_in": "clone",
+             "sort_stable_by": "sort_by",
+             # Owners and guards of values that free themselves are the values (Phase 5b).
+             "push_in": "push", "reserve_in": "reserve", "extend_from_slice_in": "extend_from_slice",
+             "extend_in": "extend", "insert_shift_in": "insert", "resize_in": "resize",
+             "push_str_in": "push_str", "clone_into_in": "clone"}
 
 
 def own_std_edits(diagnostics):
@@ -2351,9 +2385,14 @@ def own_std_edits(diagnostics):
             continue
         record = json.loads(line)
         msg = record.get("message") if record.get("reason") == "compiler-message" else None
-        if not msg or msg.get("level") != "error" or (msg.get("code") or {}).get("code") != "E0599":
+        code = (msg.get("code") or {}).get("code") if msg else None
+        if not msg or msg.get("level") != "error" or code not in ("E0599", "E0658"):
             continue
-        named = re.match(r"no method named `(\w+)` found", msg.get("message", ""))
+        # A B-tree's `try_insert` left the compat trait: std's unstable inherent one answers (E0658).
+        named = re.match(r"no method named `(\w+)` found", msg.get("message", "")) if code == "E0599" \
+            else re.match(r"use of unstable library feature `map_try_(insert)`", msg.get("message", ""))
+        if named is not None and code == "E0658":
+            named = ["", "try_insert"]
         span = next((s for s in msg["spans"] if s.get("is_primary")), None)
         if named is None or span is None or span.get("expansion") or not span_fresh(span):
             continue
@@ -2389,9 +2428,440 @@ def own_std_edits(diagnostics):
     return edits
 
 
-INFALLIBLE = {"try_push": "push", "try_push_str": "push_str", "try_insert_shift": "insert", "try_extend_from_iter": "extend"}
+INFALLIBLE = {"try_push": "push", "try_push_str": "push_str", "try_insert_shift": "insert", "try_extend_from_iter": "extend",
+              # std's deque and B-trees, whose blocks cannot be refused (option A).
+              "try_push_back": "push_back", "try_push_front": "push_front", "try_insert": "insert",
+              "try_get_or_insert_with": "get_or_insert_with", "try_split_off": "split_off",
+              # std's stable sort takes its buffer from the global heap and cannot refuse.
+              "try_sort_stable_by": "sort_by"}
 # Ways of consuming a fallible result that become nothing once the call cannot fail.
 DISCARDING = ("map_err", "expect", "unwrap", "ok", "map")
+
+
+# Teardown methods of the capability model; on a value that frees itself each is a plain drop.
+TEARDOWN = ("drop_with", "drop_with_alloc_elems", "drop_with_each", "drop_in_bump", "free", "free_in")
+# Unwrapping a value from an owner/guard that is now the value itself.
+UNWRAP = ("into_inner", "dismiss", "into_value")
+# A guard's accessors to its value (no arguments); on the value itself, the value.
+ACCESSORS = ("get_mut", "get", "value_mut", "value", "get_ref", "inner", "inner_mut", "as_inner", "as_mut_inner")
+# Functions that wrap `value` in a teardown guard: `name(value, alloc)`. On a value that frees
+# itself the guard is the value.
+GUARD_FNS = ("scoped", "guarded", "scratch", "guard", "guard_in", "guard_vec", "guard_vec_linear", "covariant", "linear")
+# Guard types over a value (the value is the last type argument), and their constructors.
+GUARD_TYPES = ("Guarded", "GuardedIn", "Scoped", "Guard", "Covariant", "Scratch", "Owned", "SharedOwned", "Owner")
+DISMISS = ("dismiss", "dismiss_in", "into_inner", "into_value")
+# The same std container under the workspace's aliases.
+SAME_HEAD = {"CapVec": "Vec", "CapString": "String", "ScratchVec": "Vec", "CompactVec": "Vec", "SmallVec": "Vec",
+             "CompactString": "String", "SmallString": "String", "StdVec": "Vec", "SVec": "Vec"}
+
+
+def guard_inner(node):
+    """The guarded value's type node of a guard generic (`Guarded<'a, X>` -> X,
+    `LinearGuard<X, F>` -> X), or None."""
+    if node is None or node.type != "generic_type":
+        return None
+    name = node.child_by_field_name("type").text.decode().split("::")[-1]
+    if not (name in GUARD_TYPES or "Guard" in name):
+        return None
+    targs = node.child_by_field_name("type_arguments")
+    kinds = [c for c in (targs.named_children if targs is not None else []) if c.type != "lifetime"]
+    if not kinds:
+        return None
+    return kinds[0] if name in ("LinearGuard", "Scoped", "Owner") else kinds[-1]
+
+
+_STRUCTS = {}
+
+
+def struct_field_type(path, struct, field):
+    """(file, field type node, source) of `struct.field`'s declaration in `path`'s crate."""
+    crate = Path(*path.parts[:2]) if path.parts[0] == "crates" else path.parent
+    key = (crate, struct)
+    if key not in _STRUCTS:
+        found = []
+        for f in sorted((crate / "src").rglob("*.rs")) if (crate / "src").is_dir() else []:
+            src = f.read_bytes()
+            if b"struct " + struct.encode() not in src:
+                continue
+            for n in walk(PARSER.parse(src).root_node):
+                if n.type == "struct_item" and n.child_by_field_name("name").text.decode() == struct:
+                    found.append((f, n, src))
+        _STRUCTS[key] = found
+    for f, n, src in _STRUCTS[key]:
+        body = n.child_by_field_name("body")
+        for decl in (body.named_children if body is not None else []):
+            if decl.type == "field_declaration" and decl.child_by_field_name("name").text.decode() == field:
+                return f, decl.child_by_field_name("type"), src
+    return None
+
+
+def in_guard_definition(node):
+    """Whether `node` sits in an impl header (`impl .. for Scoped<..>`) or a type alias: the
+    guard's own definitions, which a rewrite of its uses must leave alone."""
+    while node is not None:
+        parent = node.parent
+        if parent is not None and parent.type == "impl_item" and node.type != "declaration_list":
+            return True
+        if node.type in ("type_item", "declaration_list", "block", "field_declaration_list"):
+            return node.type == "type_item"
+        node = parent
+    return False
+
+
+def type_head(text):
+    head = re.sub(r"<.*", "", text.strip().lstrip("&").replace("mut ", "")).split("::")[-1].strip()
+    return SAME_HEAD.get(head, head)
+
+
+def own_teardown_edits(diagnostics):
+    """{path: [(start, end, text)]}: Phase 5b, teardown of values that free themselves (std's
+    containers on the global heap or in their own allocator): `x.drop_with(a)` and the other
+    `TEARDOWN` calls rustc no longer finds (E0599, or E0599 with unsatisfied `DropWith` bounds)
+    become `drop(x)`; `x.into_inner()` on such a value becomes `x`."""
+    edits, seen = {}, set()
+    for line in diagnostics.read_text().splitlines():
+        if not line.startswith("{"):
+            continue
+        record = json.loads(line)
+        msg = record.get("message") if record.get("reason") == "compiler-message" else None
+        if msg and msg.get("level") == "error" and (msg.get("code") or {}).get("code") == "E0277" \
+                and re.match(r"the trait bound `[^`]*: (?:for<'\w+> )?(?:[\w:]+::)?(?:MayDangle)?DropWith<", msg.get("message", "")):
+            span = next((sp for sp in msg["spans"] if sp.get("is_primary")), None)
+            if span is None or span.get("expansion") or not span_fresh(span):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            required = next((re.search(r"required by a bound in `(?:[\w:]+::)?(\w+)`", ch.get("message", "")) for ch in msg.get("children", [])
+                             if "required by a bound in" in ch.get("message", "")), None)
+            ctor = next((re.search(r"required by a bound in `(?:[\w:]+::)?(\w+)(?:::<[^`]*>)?::new`", ch.get("message", "")) for ch in msg.get("children", [])
+                         if "required by a bound in" in ch.get("message", "")), None)
+            if ctor and ctor[1] in GUARD_TYPES:
+                required = ["", "new"]
+                guard_names = ("new",)
+            else:
+                guard_names = GUARD_FNS
+            if required and required[1] in GUARD_TYPES:
+                # `Covariant::new(x, alloc)` (the span the path or the whole call): `x`.
+                node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+                call = node
+                while call is not None and call.type != "call_expression":
+                    call = call.parent
+                fn = call.child_by_field_name("function") if call is not None else None
+                segs = fn.text.decode().split("::") if fn is not None else []
+                args = call.child_by_field_name("arguments") if call is not None else None
+                if len(segs) >= 2 and segs[-1] == "new" and segs[-2].split("<")[0] in GUARD_TYPES and args.named_child_count >= 1 \
+                        and fn.start_byte <= span["byte_start"] and (path, call.start_byte) not in seen:
+                    seen.add((path, call.start_byte))
+                    first = args.named_children[0]
+                    edits.setdefault(path, []).append((call.start_byte, call.end_byte, source[first.start_byte:first.end_byte].decode()))
+                    continue
+                # A field or binding typed `Guarded<'a, X>`: the type is `X`.
+                node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+                # The bound names the guard (`Scoped`); the source may name an alias of it (`Guarded`).
+                is_guard = lambda n: n.type == "generic_type" and (n.child_by_field_name("type").text.decode().split("::")[-1] == required[1] or guard_inner(n) is not None)
+                # The span may cover a type around the guard (`Option<Guarded<'a, X>>`).
+                inner = next((n for n in walk(node) if is_guard(n)), None) if node is not None else None
+                if inner is not None:
+                    node = inner
+                while node is not None and not is_guard(node):
+                    node = node.parent
+                targs = node.child_by_field_name("type_arguments") if node is not None else None
+                kinds = [c for c in (targs.named_children if targs is not None else []) if c.type != "lifetime"]
+                if kinds and (path, node.start_byte) not in seen and not in_guard_definition(node):
+                    seen.add((path, node.start_byte))
+                    inner = kinds[0] if required[1] in ("Scoped",) else kinds[-1] if required[1] not in ("Owner",) else kinds[0]
+                    edits.setdefault(path, []).append((node.start_byte, node.end_byte, source[inner.start_byte:inner.end_byte].decode()))
+                continue
+            if required and (required[1] in guard_names or (guard_names is GUARD_FNS and re.fullmatch(r"(?:\w+_)?guard(?:_\w+)?", required[1]))):
+                # `guard(value, alloc)` whose value frees itself: the value.
+                call = innermost_call(source, span["byte_start"], span["byte_end"], args=True)
+                fn = call and call.child_by_field_name("function")
+                args = call and call.child_by_field_name("arguments")
+                if fn is not None and fn.text.decode().split("::")[-1].split("<")[0] == required[1] and args.named_child_count >= 1 \
+                        and (required[1] != "new" or fn.text.decode().split("::")[0].split("<")[0] in GUARD_TYPES or fn.text.decode().split("::")[-2:-1] in ([t] for t in GUARD_TYPES)):
+                    first = args.named_children[0]
+                    # The span must be the guarded value itself, not an expression inside it (a
+                    # field of a struct literal whose own teardown is still needed).
+                    if first.start_byte == span["byte_start"] and span["byte_end"] == first.end_byte and (path, call.start_byte) not in seen:
+                        seen.add((path, call.start_byte))
+                        edits.setdefault(path, []).append((call.start_byte, call.end_byte, source[first.start_byte:first.end_byte].decode()))
+                continue
+            if required and required[1] in TEARDOWN:
+                # `v.drop_with_alloc_elems(alloc)` over elements that free themselves (the span is
+                # the method or its argument).
+                call = innermost_call(source, span["byte_start"], span["byte_end"]) or innermost_call(source, span["byte_start"], span["byte_end"], args=True)
+                fn = call and call.child_by_field_name("function")
+                if fn is not None and fn.type == "field_expression" and fn.child_by_field_name("field").text.decode() == required[1] and (path, call.start_byte) not in seen:
+                    seen.add((path, call.start_byte))
+                    recv = fn.child_by_field_name("value")
+                    edits.setdefault(path, []).append((call.start_byte, call.end_byte, f"drop({source[recv.start_byte:recv.end_byte].decode()})"))
+                continue
+            # The marker `unsafe impl MayDangleDropWith<..> for X {}` of a type that frees itself.
+            node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+            while node is not None and node.type != "impl_item":
+                node = node.parent
+            trait = node.child_by_field_name("trait") if node is not None else None
+            if trait is None or b"MayDangleDropWith" not in trait.text or (path, node.start_byte) in seen:
+                continue
+            seen.add((path, node.start_byte))
+            start = node.start_byte
+            prev = node.prev_sibling
+            while prev is not None and prev.type == "line_comment" and source[prev.end_byte:start].strip() == b"":
+                start = prev.start_byte
+                prev = prev.prev_sibling
+            start = source.rfind(b"\n", 0, start) + 1
+            end = node.end_byte
+            while source[end:end + 1] == b"\n":
+                end += 1
+            edits.setdefault(path, []).append((start, end, ""))
+            continue
+        code = (msg.get("code") or {}).get("code") if msg else None
+        if msg and msg.get("level") == "error" and code == "E0392" and re.match(r"lifetime parameter `'\w+` is never used", msg.get("message", "")):
+            # A struct's lifetime left with its guard fields: the parameter goes (E0107 then fixes uses).
+            span = next((sp for sp in msg["spans"] if sp.get("is_primary")), None)
+            if span is None or span.get("expansion") or not span_fresh(span):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+            while node is not None and node.type not in ("lifetime_parameter", "lifetime"):
+                node = node.parent
+            if node is not None and node.parent is not None and node.parent.type == "lifetime_parameter":
+                node = node.parent
+            params = node.parent if node is not None else None
+            if params is None or params.type != "type_parameters" or (path, node.start_byte) in seen:
+                continue
+            seen.add((path, node.start_byte))
+            named = params.named_children
+            if len(named) == 1:
+                edits.setdefault(path, []).append((params.start_byte, params.end_byte, ""))
+            else:
+                at = named.index(next(n for n in named if n.start_byte == node.start_byte))
+                end = named[at + 1].start_byte if at + 1 < len(named) else node.end_byte
+                start = node.start_byte if at + 1 < len(named) else named[at - 1].end_byte
+                edits.setdefault(path, []).append((start, end, ""))
+            continue
+        if msg and msg.get("level") == "error" and code in ("E0061", "E0599"):
+            # `g.get_mut()` of a former guard: std's `get_mut` takes an index (E0061), or there is none.
+            span = next((sp for sp in msg["spans"] if sp.get("is_primary")), None)
+            if span is not None and not span.get("expansion") and span_fresh(span):
+                path = Path(os.path.normpath(span["file_name"]))
+                source = path.read_bytes()
+                call = innermost_call(source, span["byte_start"], span["byte_end"]) or innermost_call(source, span["byte_start"], span["byte_end"], args=True)
+                fn = call and call.child_by_field_name("function")
+                args = call and call.child_by_field_name("arguments")
+                zero = (code == "E0061" and re.match(r"this method takes \d+ arguments? but 0 arguments were supplied", msg.get("message", ""))) \
+                    or (code == "E0599" and re.match(r"no method named `(\w+)` found", msg.get("message", "")) and re.match(r"no method named `(\w+)`", msg.get("message", ""))[1] in ACCESSORS)
+                if zero and fn is not None and fn.type == "field_expression" and fn.child_by_field_name("field").text.decode() in ACCESSORS \
+                        and args.named_child_count == 0 and (path, call.start_byte) not in seen:
+                    seen.add((path, call.start_byte))
+                    recv = fn.child_by_field_name("value")
+                    edits.setdefault(path, []).append((call.start_byte, call.end_byte, source[recv.start_byte:recv.end_byte].decode()))
+                    continue
+        if msg and msg.get("level") == "error" and code == "E0107":
+            for child in msg.get("children", []):
+                for sp2 in child.get("spans", []):
+                    # rustc marks "remove the lifetime argument" MaybeIncorrect; a pure removal is safe.
+                    if sp2.get("suggested_replacement") == "" and sp2.get("suggestion_applicability") in ("MachineApplicable", "MaybeIncorrect") and not sp2.get("expansion"):
+                        opath = Path(os.path.normpath(sp2["file_name"]))
+                        if True:
+                            osrc = opath.read_bytes()
+                            start, end = sp2["byte_start"], sp2["byte_end"]
+                            # The span is the lifetime alone: take its comma, and the brackets if
+                            # nothing is left between them.
+                            bare = osrc[start:start + 1] == b"'"
+                            after = bare and re.match(rb",\s*", osrc[end:])
+                            before = bare and re.search(rb",\s*$", osrc[:start])
+                            if after:
+                                end += after.end()
+                            elif before:
+                                start = before.start()
+                            if bare and osrc[start - 1:start] == b"<" and osrc[end:end + 1] == b">":
+                                start, end = start - 1, end + 1
+                            # Two suggestions can name one removal (`<'_>` whole, and `'_` widened).
+                            if any(a < end and start < b for a, b, _ in edits.get(opath, [])):
+                                continue
+                            edits.setdefault(opath, []).append((start, end, ""))
+            continue
+        if msg and msg.get("level") == "error" and code in ("E0609", "E0308", "E0614"):
+            span = next((sp for sp in msg["spans"] if sp.get("is_primary")), None)
+            if span is None or span.get("expansion") or not span_fresh(span):
+                continue
+            path = Path(os.path.normpath(span["file_name"]))
+            source = path.read_bytes()
+            if code == "E0609" and re.match(r"no field `0` on type", msg.get("message", "")):
+                # `g.0` of a tuple guard `(value, alloc)` that is now the value.
+                node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+                while node is not None and node.type != "field_expression":
+                    node = node.parent
+                if node is not None and node.child_by_field_name("field").text == b"0" and (path, node.start_byte) not in seen:
+                    seen.add((path, node.start_byte))
+                    value = node.child_by_field_name("value")
+                    edits.setdefault(path, []).append((value.end_byte, node.end_byte, ""))
+                elif node is None and source[span["byte_start"]:span["byte_end"]] == b"0" and source[span["byte_start"] - 1:span["byte_start"]] == b"." \
+                        and (path, span["byte_start"]) not in seen and re.match(r"no field `0` on type `(?:[\w:]+::)?(?:String|Vec<|BTreeMap<|BTreeSet<)", msg.get("message", "")):
+                    # Inside a macro's token tree (`assert_eq!(x.0.len(), ..)`): rustc's span is the `0`.
+                    seen.add((path, span["byte_start"]))
+                    edits.setdefault(path, []).append((span["byte_start"] - 1, span["byte_end"], ""))
+            elif code == "E0308" and (lambda c: c is not None and (c.child_by_field_name("function").text.decode().split("::")[-1] in DISMISS))(innermost_call(source, span["byte_start"], span["byte_end"], args=True)):
+                # `dismiss(g)` / `LinearGuard::dismiss(g)` of a value that is no longer a guard.
+                call = innermost_call(source, span["byte_start"], span["byte_end"], args=True)
+                fn = call and call.child_by_field_name("function")
+                args = call and call.child_by_field_name("arguments")
+                if fn is not None and fn.text.decode().split("::")[-1] in DISMISS and args.named_child_count == 1 \
+                        and re.search(r"expected `[^`]*(?:LinearGuard|Guarded|Scoped|Guard|Covariant|Owner)\b", json.dumps(msg)) and (path, call.start_byte) not in seen:
+                    seen.add((path, call.start_byte))
+                    arg = args.named_children[0]
+                    edits.setdefault(path, []).append((call.start_byte, call.end_byte, source[arg.start_byte:arg.end_byte].decode()))
+            elif code == "E0308" and (found := re.search(r"expected `[^`]*\b(?:LinearGuard|Guarded|Scoped|Guard|Covariant|Owner)\b[^`]*`, found `([^`]*)`", span.get("label") or "")) \
+                    and any(sp2 is not span for sp2 in msg["spans"] + [x for ch in msg.get("children", []) for x in ch.get("spans", [])]):
+                # A declaration still typed as a guard of a value that is now plain: the struct field,
+                # return type or binding rustc points at becomes the value's type.
+                head = type_head(found[1])
+                done = False
+                for other in [x for x in msg["spans"] if not x.get("is_primary")] + [x for ch in msg.get("children", []) for x in ch.get("spans", [])]:
+                    opath = Path(os.path.normpath(other["file_name"]))
+                    if not opath.is_file() or str(opath).startswith("/"):
+                        continue
+                    osrc = opath.read_bytes()
+                    onode = PARSER.parse(osrc).root_node.descendant_for_byte_range(other["byte_start"], other["byte_end"])
+                    item = onode
+                    while item is not None and item.type not in ("struct_item", "function_item", "function_signature_item", "let_declaration", "field_declaration", "const_item", "static_item", "enum_variant"):
+                        item = item.parent
+                    if item is None:
+                        continue
+                    scopes = [item]
+                    if item.type in ("function_item", "function_signature_item"):
+                        # The signature, not the body.
+                        scopes = [c for c in (item.child_by_field_name("parameters"), item.child_by_field_name("return_type")) if c is not None]
+                    for n in (x for scope in scopes for x in walk(scope)):
+                        inner = guard_inner(n)
+                        if inner is not None and type_head(inner.text.decode()) == head and (opath, n.start_byte) not in seen and not in_guard_definition(n):
+                            seen.add((opath, n.start_byte))
+                            edits.setdefault(opath, []).append((n.start_byte, n.end_byte, osrc[inner.start_byte:inner.end_byte].decode()))
+                            done = True
+                    if done:
+                        break
+            elif code == "E0308" and re.search(r"expected `[^`]*\b(?:LinearGuard|Guarded|Scoped|Guard|Covariant|Owner)\b", span.get("label") or ""):
+                # A struct literal's field or `self.field = ..`, the field still typed as a guard.
+                node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+                target = None
+                walker = node
+                while walker is not None and walker.type not in ("field_initializer", "shorthand_field_initializer", "assignment_expression", "function_item"):
+                    walker = walker.parent
+                if walker is not None and walker.type in ("field_initializer", "shorthand_field_initializer"):
+                    lit = walker.parent.parent if walker.parent is not None else None
+                    name = walker.child_by_field_name("field") if walker.type == "field_initializer" else walker.named_children[0]
+                    if lit is not None and lit.type == "struct_expression" and name is not None:
+                        target = (lit.child_by_field_name("name").text.decode().split("::")[-1].split("<")[0], name.text.decode())
+                elif walker is not None and walker.type == "assignment_expression":
+                    left = walker.child_by_field_name("left")
+                    if left.type == "field_expression" and left.child_by_field_name("value").text == b"self":
+                        impl = walker
+                        while impl is not None and impl.type != "impl_item":
+                            impl = impl.parent
+                        if impl is not None:
+                            target = (impl.child_by_field_name("type").text.decode().split("<")[0].split("::")[-1], left.child_by_field_name("field").text.decode())
+                if target is not None and target[0] == "Self":
+                    impl = walker
+                    while impl is not None and impl.type != "impl_item":
+                        impl = impl.parent
+                    target = (impl.child_by_field_name("type").text.decode().split("<")[0].split("::")[-1], target[1]) if impl is not None else None
+                hit = struct_field_type(path, *target) if target is not None else None
+                if hit is not None:
+                    f, ty, fsrc = hit
+                    for n in walk(ty):
+                        inner = guard_inner(n)
+                        if inner is not None and (f, n.start_byte) not in seen:
+                            seen.add((f, n.start_byte))
+                            edits.setdefault(f, []).append((n.start_byte, n.end_byte, fsrc[inner.start_byte:inner.end_byte].decode()))
+                            break
+            elif code == "E0308" and re.search(r"expected `[^`]*Global[^`]*`, found `[^`]*Alloc", span.get("label") or "") :
+                # `X::new_in(alloc)` / `X::with_capacity_in(n, alloc)` of a global-heap container.
+                call = innermost_call(source, span["byte_start"], span["byte_end"], args=True)
+                fn = call and call.child_by_field_name("function")
+                args = call and call.child_by_field_name("arguments")
+                name = fn.text.decode().split("::")[-1] if fn is not None else ""
+                if name in ("new_in", "with_capacity_in") and (path, call.start_byte) not in seen:
+                    seen.add((path, call.start_byte))
+                    head = fn.text.decode()[:-len(name)]
+                    keep = ", ".join(source[a.start_byte:a.end_byte].decode() for a in args.named_children[:-1])
+                    edits.setdefault(path, []).append((call.start_byte, call.end_byte, f"{head}{name[:-3]}({keep})"))
+            elif code == "E0308" and re.search(r"expected `&(?:mut )?[^`\[]*`, found `&(?:mut )?(?:\[[^`]*\]|str)`", span.get("label") or "") \
+                    and re.match(rb"&(?:mut )?\*", source[span["byte_start"]:span["byte_end"]]):
+                # `&mut *v` of a former guard: `*v` is now the slice.
+                star = source.index(b"*", span["byte_start"])
+                if (path, star) not in seen:
+                    seen.add((path, star))
+                    edits.setdefault(path, []).append((star, star + 1, ""))
+            elif code == "E0308" and re.search(r"found `\(", span.get("label") or "") :
+                # `let (value, _) = value;` of a former `(value, alloc)` pair.
+                node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+                parts = [c for c in node.children if c.type not in ("(", ")", ",")] if node is not None else []
+                if node is not None and node.type == "tuple_pattern" and len(parts) == 2 \
+                        and parts[1].text in (b"_", b"_alloc", b"alloc") and (path, node.start_byte) not in seen:
+                    seen.add((path, node.start_byte))
+                    first = parts[0]
+                    edits.setdefault(path, []).append((node.start_byte, node.end_byte, source[first.start_byte:first.end_byte].decode()))
+            elif code == "E0614":
+                # `*g` of a former guard.
+                node = PARSER.parse(source).root_node.descendant_for_byte_range(span["byte_start"], span["byte_end"])
+                while node is not None and not (node.type == "unary_expression" and node.text.startswith(b"*")):
+                    node = node.parent
+                if node is not None and (path, node.start_byte) not in seen:
+                    seen.add((path, node.start_byte))
+                    edits.setdefault(path, []).append((node.start_byte, node.start_byte + 1, ""))
+                elif source[span["byte_start"]:span["byte_end"]].startswith(b"*") \
+                        and (path, span["byte_start"]) not in seen:
+                    # Macro token trees do not expose unary_expression nodes to tree-sitter,
+                    # but rustc identifies the exact rejected dereference token.
+                    seen.add((path, span["byte_start"]))
+                    edits.setdefault(path, []).append((span["byte_start"], span["byte_start"] + 1, ""))
+            continue
+        if not msg or msg.get("level") != "error" or code != "E0599":
+            continue
+        text = msg.get("message", "")
+        named = re.match(r"(?:no method named `(\w+)` found|the method `(\w+)` exists for .* but its trait bounds were not satisfied)", text)
+        method = named and (named[1] or named[2])
+        if method not in TEARDOWN + UNWRAP:
+            continue
+        span = next((sp for sp in msg["spans"] if sp.get("is_primary")), None)
+        if span is None:
+            continue
+        # A teardown impl made by a macro over a field that now frees itself: the type frees
+        # itself too, so the invocation goes (`impl_field_drop!([..] BitCol, tags);`).
+        expansion = span.get("expansion")
+        while expansion is not None and not re.match(r"impl_\w*drop\w*!", expansion.get("macro_decl_name", "")):
+            expansion = expansion["span"].get("expansion")
+        if expansion is not None and method == "drop_with":
+            site = expansion["span"]
+            path = Path(os.path.normpath(site["file_name"]))
+            source = path.read_bytes()
+            end = site["byte_end"]
+            while source[end:end + 1] in (b";", b"\n"):
+                end += 1
+            if (path, site["byte_start"]) not in seen:
+                seen.add((path, site["byte_start"]))
+                edits.setdefault(path, []).append((site["byte_start"], end, ""))
+            continue
+        if span.get("expansion") or not span_fresh(span):
+            continue
+        path = Path(os.path.normpath(span["file_name"]))
+        if (path, span["byte_start"]) in seen:
+            continue
+        seen.add((path, span["byte_start"]))
+        source = path.read_bytes()
+        if source[span["byte_start"]:span["byte_end"]] != method.encode():
+            continue
+        call = innermost_call(source, span["byte_start"], span["byte_end"])
+        fn = call and call.child_by_field_name("function")
+        if fn is None or fn.type != "field_expression" or fn.child_by_field_name("field").text != method.encode():
+            continue
+        recv = fn.child_by_field_name("value")
+        recv_text = source[recv.start_byte:recv.end_byte].decode()
+        out = recv_text if method in UNWRAP else f"drop({recv_text})"
+        edits.setdefault(path, []).append((call.start_byte, call.end_byte, out))
+    return edits
 
 
 def own_infallible_edits(diagnostics):
@@ -2423,9 +2893,14 @@ def own_infallible_edits(diagnostics):
                 inner = tried.named_children[0]
                 edits.setdefault(path, []).append((tried.start_byte, tried.end_byte, source[inner.start_byte:inner.end_byte].decode()))
             continue
-        if not msg or msg.get("level") != "error" or (msg.get("code") or {}).get("code") != "E0599":
+        code = (msg.get("code") or {}).get("code") if msg else None
+        if not msg or msg.get("level") != "error" or code not in ("E0599", "E0658"):
             continue
-        named = re.match(r"no method named `(\w+)` found", msg.get("message", ""))
+        # A B-tree's `try_insert` left the compat trait: std's unstable inherent one answers (E0658).
+        named = re.match(r"no method named `(\w+)` found", msg.get("message", "")) if code == "E0599" \
+            else re.match(r"use of unstable library feature `map_try_(insert)`", msg.get("message", ""))
+        if named is not None and code == "E0658":
+            named = ["", "try_insert"]
         span = next((s for s in msg["spans"] if s.get("is_primary")), None)
         if named is None or named[1] not in INFALLIBLE or span is None or span.get("expansion") or not span_fresh(span):
             continue
@@ -2465,6 +2940,9 @@ def infallible_site(call, source, plain, fallback=True):
     outer = node.parent if tried else node
     holder = outer.parent
     if holder is not None and holder.type == "expression_statement" and (tried or node is not base):
+        return outer.start_byte, outer.end_byte, plain
+    # `x.try_insert(v)?` in any other place: its value is the plain call's.
+    if tried:
         return outer.start_byte, outer.end_byte, plain
     if holder is not None and holder.type == "match_arm" and tried:
         return outer.start_byte, outer.end_byte, plain
@@ -2745,7 +3223,7 @@ def own_refallible(source):
     return apply_edits(source, edits), []
 
 
-RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible, "own-unparam": None, "own-std": None, "own-infallible": None, "own-okunit": own_okunit, "own-traitparam": None}
+RULES = {"retire-edition-strings": retire_edition_strings, "drop-edition-tests": drop_edition_tests, "retired-calls": None, "fold-false": fold_false, "using-params": using_params, "with-scopes": with_scopes, "alloc-args": alloc_args, "rustc-args": None, "register-tool": register_tool, "inline-alloc": inline_alloc, "unwrap-blocks": unwrap_blocks, "parse-semis": parse_semis, "strip-pure": strip_pure, "with-restore": None, "own-diags": None, "own-refallible": own_refallible, "own-unparam": None, "own-std": None, "own-infallible": None, "own-okunit": own_okunit, "own-traitparam": None, "own-teardown": None}
 
 
 def rust_files(paths):
@@ -2773,10 +3251,10 @@ def main():
         names += [n for n in args.files_from.read_bytes().decode().split("\0") if n]
     if not names:
         ap.error("no paths given")
-    if args.rule in ("rustc-args", "retired-calls", "own-diags", "own-unparam", "own-std", "own-infallible"):
+    if args.rule in ("rustc-args", "retired-calls", "own-diags", "own-unparam", "own-std", "own-infallible", "own-teardown"):
         total = 0
         for diag in names:
-            found = {"rustc-args": rustc_edits, "retired-calls": retired_edits, "own-diags": own_edits, "own-unparam": own_unparam_edits, "own-std": own_std_edits, "own-infallible": own_infallible_edits}[args.rule](Path(diag))
+            found = {"rustc-args": rustc_edits, "retired-calls": retired_edits, "own-diags": own_edits, "own-unparam": own_unparam_edits, "own-std": own_std_edits, "own-infallible": own_infallible_edits, "own-teardown": own_teardown_edits}[args.rule](Path(diag))
             for path, path_edits in found.items():
                 source = path.read_bytes()
                 # Two diagnostics may touch one span (two names of one list); the later edit

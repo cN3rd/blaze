@@ -91,7 +91,6 @@ pub struct GarmentMesh<'a> {
 }
 
 /// All vertex, triangle and panel columns share the garment's grant.
-#[blaze::linear]
 pub struct GarmentColumns {
     pub triangles: cap::Vec<[u32; 3]>,
     /// Material/fabric index into the pattern's fabrics.
@@ -118,24 +117,6 @@ pub struct GarmentColumns {
     /// vertices into one continuous watertight manifold across Loop subdivision, skinning, normal
     /// computation, curvature baking, PSD morph deltas, and automated seam integrity checks!
     pub weld_rep: cap::Vec<u32>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for GarmentColumns {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.triangles.drop_with(alloc);
-        self.tri_fabric.drop_with(alloc);
-        self.tri_layer.drop_with(alloc);
-        self.tri_panel.drop_with(alloc);
-        self.positions.drop_with(alloc);
-        self.normals.drop_with(alloc);
-        self.uvs.drop_with(alloc);
-        self.rest_pos_m.drop_with(alloc);
-        self.colors.drop_with(alloc);
-        self.rigid_anchor.drop_with(alloc);
-        self.panels.drop_with(alloc);
-        self.weld_rep.drop_with(alloc);
-    }
 }
 
 impl<'a> GarmentMesh<'a> {

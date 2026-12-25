@@ -7,7 +7,7 @@
 //!   folder on a native world, and its sequence). Something there already is
 //!   [`FsKind::Exists`](super::FsKind::Exists), an error, never a second try under another
 //!   name.
-//! - **It must be finished** (`#[blaze::linear]`, std.md "Values that must be finished"):
+//! - **It must be finished** (``, std.md "Values that must be finished"):
 //!   [`TempDir::finish`] removes it and all beneath it within the caller's bounds, and
 //!   [`TempDir::keep`] hands it over to stay. A drop cannot wait under a `Cx`, so none removes
 //!   it: blaze refuses the program that drops one, and a debug build of rustc's stops naming
@@ -66,7 +66,6 @@ impl Show for TempDirError {
 
 /// A temporary folder beneath a directory held: finished with [`TempDir::finish`] (removed)
 /// or [`TempDir::keep`] (left).
-#[blaze::linear]
 #[must_use = "a temporary folder is finished with finish(cx, opts) or keep()"]
 pub struct TempDir<'p> {
     parent: &'p Dir<ReadWrite>,
@@ -142,7 +141,7 @@ impl<'p> TempDir<'p> {
     /// The folder and all beneath it removed ([`Dir::remove_dir_all_unsynced`], within
     /// `opts.limits`), nothing synced. A failure names where, and what was removed before it
     /// stays removed; the rest is left for the parent's owner to sweep.
-    #[blaze::consumes]
+    
     pub fn finish(self, cx: &Cx, opts: RemoveAllOpts<'_>) -> Result<RemovedAll, WalkError<Infallible>> {
         let TempDir { parent, path, dir, unfinished } = self;
         unfinished.finished();
@@ -151,7 +150,7 @@ impl<'p> TempDir<'p> {
     }
 
     /// The folder left where it is, handed over with its path. Free.
-    #[blaze::consumes]
+    
     pub fn keep(self) -> KeptDir {
         let TempDir { parent: _, path, dir, unfinished } = self;
         unfinished.finished();

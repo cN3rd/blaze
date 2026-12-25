@@ -63,19 +63,6 @@ struct ScratchBuffers<'a> {
     grads_eight: Vec<[Simd<f64, 8>; 4]>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for ScratchBuffers<'a> {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.one.drop_with(alloc);
-        self.four.drop_with(alloc);
-        self.eight.drop_with(alloc);
-        self.boxes.drop_with(alloc);
-        self.choices.drop_with(alloc);
-        self.grads.drop_with(alloc);
-        self.grads_four.drop_with(alloc);
-        self.grads_eight.drop_with(alloc);
-    }
-}
-
 impl<'a> Scratch<'a> {
     /// Empty registers in `alloc`.
     pub fn new(alloc: Alloc<'a>) -> Scratch<'a> {
@@ -91,10 +78,7 @@ impl<'a> Scratch<'a> {
             grads_eight: Vec::new(),
         };
         Scratch {
-            buffers: blaze_own::LinearGuard::new(buffers, |buffers| {
-                let alloc = buffers.alloc;
-                buffers.drop_with(alloc);
-            }),
+            buffers,
         }
     }
 
@@ -536,7 +520,7 @@ pub(crate) fn eval_box_each<'s>(
     plant: impl Planted<CadPlant>,
     seen: &mut impl FnMut(usize, Interval),
 ) -> Result<(Interval, Choices<'s>), AllocFailure> {
-    let s = &mut *s.buffers;
+    let s = &mut s.buffers;
     s.choices.clear();
     { 
         ensure(&mut s.boxes, t.regs, Interval::point(0.0))?;

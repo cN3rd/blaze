@@ -130,8 +130,8 @@ impl Question for AnyCell {
 
 impl Capability for crate::io::Io {}
 impl Capability for crate::fs::Fs {}
-impl<#[blaze::linear] P: crate::fs::Rights> Capability for crate::fs::Dir<P> {}
-impl<#[blaze::linear] P: crate::fs::Rights> Capability for crate::fs::File<P> {}
+impl<P: crate::fs::Rights> Capability for crate::fs::Dir<P> {}
+impl<P: crate::fs::Rights> Capability for crate::fs::File<P> {}
 impl Capability for crate::net::Net {}
 impl Capability for crate::clock::Clock {}
 impl Capability for crate::rng::Rng {}

@@ -685,7 +685,7 @@ pub fn svg_planted<'a>(
 
     out.str("</svg>\n");
     out.finish().map_err(SvgError::Alloc)?;
-    Ok(LinearGuard::dismiss(bytes))
+    Ok(bytes)
 }
 
 fn emit_line(out: &mut Bytes<'_, '_>, x1: f64, y1: f64, x2: f64, y2: f64) {

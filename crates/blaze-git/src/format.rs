@@ -65,7 +65,7 @@ impl PromptStyle {
 
 /// Format `status` into `out` in Starship style (e.g. `main [⇡1!2+1?3$1]`) with zero allocations.
 pub fn format_status(
-    status: &PromptStatus<'_>,
+    status: &PromptStatus,
     style: &PromptStyle,
     out: &mut impl fmt::Write,
 ) -> fmt::Result {
@@ -153,7 +153,7 @@ fn write_token(out: &mut impl fmt::Write, sym: &str, count: u32, show_counts: bo
 
 /// Format `status` in Git's `--porcelain=v1` format (with optional `-b` branch header).
 pub fn format_porcelain_v1(
-    status: &PromptStatus<'_>,
+    status: &PromptStatus,
     show_branch: bool,
     out: &mut impl fmt::Write,
 ) -> fmt::Result {
@@ -162,7 +162,7 @@ pub fn format_porcelain_v1(
 
 /// Format `status` in Git's `--short` (`-s`) format, with optional `-b` branch header and ANSI colors.
 pub fn format_short_status(
-    status: &PromptStatus<'_>,
+    status: &PromptStatus,
     show_branch: bool,
     color: bool,
     out: &mut impl fmt::Write,
@@ -245,7 +245,7 @@ pub fn format_short_status(
 
 /// Format `status` in human-readable `git status` long format with optional ANSI colors.
 pub fn format_long_status(
-    status: &PromptStatus<'_>,
+    status: &PromptStatus,
     color: bool,
     out: &mut impl fmt::Write,
 ) -> fmt::Result {
@@ -447,7 +447,7 @@ fn change_label(status: FileStatus) -> &'static str {
     }
 }
 
-fn unmerged_label(e: &StatusEntry<'_>) -> &'static str {
+fn unmerged_label(e: &StatusEntry) -> &'static str {
     match (e.index, e.worktree) {
         (FileStatus::Deleted, FileStatus::Deleted) => "both deleted:    ",
         (FileStatus::Added, FileStatus::Unmerged) => "added by us:     ",

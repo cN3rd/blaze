@@ -553,7 +553,7 @@ fn send(cx: &Cx, line: &Line, request: &Request<'_>, url: &Url) -> Result<Conn, 
         // the user agent, then the request's.
         let alloc = Alloc::of(frame);
         let headers = { cap::Vec::with_capacity(1 + request.headers.len()) };
-        let mut headers = LinearGuard::new(headers, move |v| v.drop_with(alloc));
+        let mut headers = headers;
         headers.push(("user-agent", wire.user_agent));
         headers.extend(request.headers.iter().map(|it| (it.name(), it.value())));
         let body = crate::int::Cast::<usize, u64>::widen(request.body.len());
@@ -602,7 +602,6 @@ impl fmt::Debug for Http {
 
 /// A request in flight, finished with [`Exchange::finish`]. Linear (see the module's doc): a
 /// panic that drops one hangs up its connection without waiting ([`Conn`]'s abandonment).
-#[blaze::linear]
 #[must_use = "a request in flight is finished with finish(cx, into)"]
 pub struct Exchange<'a> {
     request: Request<'a>,
@@ -631,7 +630,7 @@ impl<'a> Exchange<'a> {
     /// The answer, its body added to `into`, or the next hop of a redirect its policy follows,
     /// already sent. On an error, or a redirect, `into` is as it was. A connection it was sent
     /// on is closed either way. The one way an `Exchange` ends.
-    #[blaze::consumes]
+    
     pub fn finish(self, cx: &Cx, into: &mut Bytes<'_>) -> Result<Finished<'a>, HttpError> {
         let Exchange { request, url, state, unfinished } = self;
         unfinished.finished();

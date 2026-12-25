@@ -3,7 +3,6 @@
 //! 300ms copy-pulse grow + staggered light sweep).
 
 use blaze_own::cap::VecCompat;
-use blaze_ecs::guarded::{dismiss_in, guard_in};
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 
@@ -60,14 +59,14 @@ pub fn join_rows(
     fragments: &[Row],
     max_gap: f32,
     snap: f32,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> Result<Vec<Row>, SiteError> {
-    let mut sorted = guard_in(blaze_own::cap::try_to_vec(fragments)?, alloc);
+    let mut sorted = blaze_own::cap::try_to_vec(fragments)?;
     // Insertion sort by (top, left) — fragments are nearly sorted already.
     fn norm_f32(v: f32) -> f32 {
         if v == 0.0 { 0.0 } else { v }
     }
-    let s = sorted.0.as_mut_slice();
+    let s = sorted.as_mut_slice();
     let mut i = 1usize;
     while i < s.len() {
         let mut j = i;
@@ -114,8 +113,8 @@ pub fn join_rows(
         }
     }
 
-    sorted.0.truncate(n);
-    let lines = sorted.0.as_mut_slice();
+    sorted.truncate(n);
+    let lines = sorted.as_mut_slice();
     for idx in 1..n {
         let Some([a, b]) = lines.get_mut(idx - 1..=idx) else {
             return Err(SiteError::InvalidModel);
@@ -128,7 +127,7 @@ pub fn join_rows(
         a.bottom = mid;
         b.top = mid;
     }
-    Ok(dismiss_in(sorted))
+    Ok(sorted)
 }
 
 #[inline]
@@ -141,13 +140,12 @@ fn touches(a: Row, b: Row) -> bool {
 pub fn outline_rows(
     rows: &[Row],
     radius: f32,
-    alloc: Alloc<'_>,
+    _alloc: Alloc<'_>,
 ) -> Result<(Vec<[f32; 4]>, Vec<Fillet>), SiteError> {
-    let mut radii = guard_in(
-        <Vec::<[f32; 4]> as blaze_own::cap::TryAlloc>::try_reserved(rows.len().min(crate::MAX_INITIAL_CAPACITY)).map_err(blaze_own::AllocFailure::from)?,
-        alloc,
-    );
-    let mut fillets = guard_in(Vec::new(), alloc);
+    let mut radii = <Vec::<[f32; 4]> as blaze_own::cap::TryAlloc>::try_reserved(
+        rows.len().min(crate::MAX_INITIAL_CAPACITY),
+    ).map_err(blaze_own::AllocFailure::from)?;
+    let mut fillets = Vec::new();
     let mut previous: Option<Row> = None;
     for &b in rows {
         let bb = radius.min((b.bottom - b.top) * 0.25);
@@ -156,7 +154,7 @@ pub fn outline_rows(
         if let Some(a) = previous.filter(|&a| touches(a, b)) {
             // Only the previous row's top corners have been adjusted so far.
             let [_, _, bottom_right, bottom_left] =
-                radii.0.last_mut().ok_or(SiteError::InvalidModel)?;
+                radii.last_mut().ok_or(SiteError::InvalidModel)?;
             let ba = *bottom_left;
             let y = a.bottom;
 
@@ -168,12 +166,12 @@ pub fn outline_rows(
                 let r = bb.min(dl * 0.5);
                 *bottom_left = ba.min(dl * 0.5);
                 top_left = 0.0;
-                fillets.0.push(Fillet { x: b.left - r, y, r, towards: [-1.0, 1.0] });
+                fillets.push(Fillet { x: b.left - r, y, r, towards: [-1.0, 1.0] });
             } else {
                 let r = ba.min((-dl) * 0.5);
                 top_left = bb.min((-dl) * 0.5);
                 *bottom_left = 0.0;
-                fillets.0.push(Fillet { x: a.left - r, y: y - r, r, towards: [-1.0, -1.0] });
+                fillets.push(Fillet { x: a.left - r, y: y - r, r, towards: [-1.0, -1.0] });
             }
 
             let dr = a.right - b.right;
@@ -184,19 +182,19 @@ pub fn outline_rows(
                 let r = bb.min(dr * 0.5);
                 *bottom_right = ba.min(dr * 0.5);
                 top_right = 0.0;
-                fillets.0.push(Fillet { x: b.right, y, r, towards: [1.0, 1.0] });
+                fillets.push(Fillet { x: b.right, y, r, towards: [1.0, 1.0] });
             } else {
                 let r = ba.min((-dr) * 0.5);
                 top_right = bb.min((-dr) * 0.5);
                 *bottom_right = 0.0;
-                fillets.0.push(Fillet { x: a.right, y: y - r, r, towards: [1.0, -1.0] });
+                fillets.push(Fillet { x: a.right, y: y - r, r, towards: [1.0, -1.0] });
             }
         }
-        radii.0.push([top_left, top_right, bb, bb]);
+        radii.push([top_left, top_right, bb, bb]);
         previous = Some(b);
     }
 
-    Ok((dismiss_in(radii), dismiss_in(fillets)))
+    Ok((radii, fillets))
 }
 
 /// Evaluate copy-pulse animation state `ms` milliseconds after copy.

@@ -117,10 +117,10 @@ impl From<fmt::Error> for PatchError {
 /// Live client-side state backed by `blaze_ecs::World`.
 pub struct SiteClient<'a> {
     world: GuardedIn<'a, World<'a>>,
+    alloc: Alloc<'a>,
     ui_ent: Entity,
     rows: [Entity; 6],
-    // The guard retains the client allocator shared with the ECS world.
-    search_docs: Guarded<'a, Vec<SearchDoc<'a>>>,
+    search_docs: Vec<SearchDoc<'a>>,
 }
 
 impl<'a> SiteClient<'a> {
@@ -167,9 +167,10 @@ impl<'a> SiteClient<'a> {
 
             Ok(Self {
                 world,
+                alloc,
                 ui_ent,
                 rows,
-                search_docs: guard(Vec::new(), alloc),
+                search_docs: Vec::new(),
             })
         }
     }
@@ -178,13 +179,13 @@ impl<'a> SiteClient<'a> {
     /// Publish only a complete index. On malformed input, retain the previous one.
     pub fn load_search_json(&mut self, json: &str) -> Result<(), SearchError> {
         let mut rest = json.trim_matches(json_space).strip_prefix('[').ok_or(SearchError::InvalidIndex)?;
-        let alloc = self.search_docs.1;
-        let mut docs = guard(Vec::new(), alloc);
+        let alloc = self.alloc;
+        let mut docs = Vec::new();
         if rest.trim_start_matches(json_space) != "]" {
             loop {
                 let doc = read_search_doc(&mut rest, alloc)?;
                 if !doc.url.is_empty() && !doc.title.is_empty() {
-                    docs.0.push(doc);
+                    docs.push(doc);
                 }
                 rest = rest.trim_start_matches(json_space);
                 if rest == "]" {
@@ -208,9 +209,9 @@ impl<'a> SiteClient<'a> {
         let terms = q.split_whitespace();
 
         // Native callers can pass queries larger than the WASM arena's buffer limit.
-        let alloc = self.search_docs.1;
-        let mut scored = guard(Vec::new(), alloc);
-        for (idx, doc) in self.search_docs.0.as_slice().iter().enumerate() {
+        let alloc = self.alloc;
+        let mut scored = Vec::new();
+        for (idx, doc) in self.search_docs.as_slice().iter().enumerate() {
             let mut score = 0u64;
             let mut matched_all = true;
             for term in terms.clone() {
@@ -232,17 +233,17 @@ impl<'a> SiteClient<'a> {
                 }
             }
             if matched_all {
-                scored.0.push((score, idx));
+                scored.push((score, idx));
             }
         }
 
-        let scored = scored.0.as_mut_slice();
+        let scored = scored.as_mut_slice();
         scored.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         if scored.is_empty() {
             return out.try_push_str("<li class=\"none\">No matching pages.</li>");
         }
         for &(_, doc_idx) in scored.iter().take(12) {
-            let Some(doc) = self.search_docs.0.as_slice().get(doc_idx) else { break };
+            let Some(doc) = self.search_docs.as_slice().get(doc_idx) else { break };
             out.try_push_str("<li><a href=\"")?;
             push_html_esc(out, crate::href::safe_href(doc.url.as_str()))?;
             out.try_push_str("\"><span class=\"t\">")?;
@@ -367,7 +368,7 @@ impl<'a> SiteClient<'a> {
         }
 
         out.try_push(']')?;
-        let alloc = self.search_docs.1;
+        let alloc = self.alloc;
         self.world.0.set(self.ui_ent, next_ui, alloc)?;
         Ok(())
     }

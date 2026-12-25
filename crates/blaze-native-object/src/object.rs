@@ -38,7 +38,6 @@ impl Platform {
 }
 
 /// One relocatable object, borrowing its bytes.
-#[blaze::linear]
 pub struct Object<'a> {
     pub sections: Vec<Section<'a>>,
     pub symbols: Vec<Symbol<'a>>,
@@ -49,17 +48,6 @@ pub struct Object<'a> {
     pub unwind: Vec<UnwindRow>,
     /// ELF `SHT_GROUP` COMDAT groups, in section header order; empty on Mach-O.
     pub groups: Vec<Group<'a>>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Object<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.sections.drop_with(alloc);
-        self.symbols.drop_with(alloc);
-        self.relocs.drop_with(alloc);
-        self.unwind.drop_with(alloc);
-        self.groups.drop_with_alloc_elems(alloc);
-    }
 }
 
 /// One section. `segment` is Mach-O's segment name (empty on ELF); `bytes` is the section's
@@ -203,17 +191,9 @@ pub struct UnwindRow {
 
 /// One ELF COMDAT group: its signature (the named symbol's name, or the section's name when the
 /// symbol is a section symbol) and its member sections.
-#[blaze::linear]
 pub struct Group<'a> {
     pub signature: &'a [u8],
     pub sections: Vec<u32>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Group<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.sections.drop_with(alloc);
-    }
 }
 
 /// Why an object was refused.
@@ -400,7 +380,7 @@ pub(crate) mod tests {
         let result = { read(platform, bytes, alloc) };
         match result {
             Ok(object) => {
-                object.drop_with(alloc);
+                drop(object);
                 true
             }
             Err(ReadError::Alloc(why)) => panic!("object fixture allocation failed: {why:?}"),

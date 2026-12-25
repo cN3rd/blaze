@@ -203,7 +203,6 @@ impl Masks {
 /// Snapshot of explicitly requested heads and traits in one immutable World
 /// scope. Do not reuse across scope changes or with local assumptions.
 /// Rows are sorted by exact head, impl keys packed by row then slot.
-#[blaze::linear]
 pub struct TraitBitMatrix {
     slots: Map<ItemKey, usize>,
     heads: Vec<Shape>,
@@ -212,16 +211,6 @@ pub struct TraitBitMatrix {
     impls: Vec<ItemKey>,
     tracked: [u64; 2],
     blanket_or_wildcard_mask: [u64; 2],
-}
-
-impl DropWith<Alloc<'_>> for TraitBitMatrix {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.slots.drop_with(alloc);
-        self.heads.drop_with(alloc);
-        self.rows.drop_with(alloc);
-        self.bases.drop_with(alloc);
-        self.impls.drop_with(alloc);
-    }
 }
 
 impl TraitBitMatrix {
@@ -257,7 +246,7 @@ impl TraitBitMatrix {
                 bucket.push((key, !builtin && ordinary(&def)));
             }
         }
-        let mut slots = LinearGuard::new(Map::<ItemKey, usize>::new(), |v| v.drop_with(alloc));
+        let mut slots = Map::<ItemKey, usize>::new();
         let mut columns = crate::scratch_vec::<Column>(alloc);
         let mut tracked = [0; 2];
         let mut blanket_or_wildcard_mask = [0; 2];
@@ -302,11 +291,11 @@ impl TraitBitMatrix {
             return Err(ResolveError::Missing(q));
         }
         Ok(crate::zir::Guarded::new(Self {
-            slots: LinearGuard::dismiss(slots),
-            heads: LinearGuard::dismiss(heads),
-            rows: LinearGuard::dismiss(rows),
-            bases: LinearGuard::dismiss(bases),
-            impls: LinearGuard::dismiss(impls),
+            slots: slots,
+            heads: heads,
+            rows: rows,
+            bases: bases,
+            impls: impls,
             tracked,
             blanket_or_wildcard_mask,
         }, alloc))

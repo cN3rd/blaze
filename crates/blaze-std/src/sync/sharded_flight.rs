@@ -194,7 +194,7 @@ impl<K, A: Allocator + Copy, const SHARDS: usize> ShardedFlight<K, A, SHARDS> {
         let Some(pos) = guard.iter().position(|e| e.token == token && matches_key(&e.key)) else {
             return false;
         };
-        let removed = guard.remove_swap(pos);
+        let removed = guard.swap_remove(pos);
         shard.active.store(guard.len(), Ordering::Release);
         if shard.waiters.load(Ordering::SeqCst) > 0 {
             shard.signal.notify_all();

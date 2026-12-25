@@ -14,7 +14,6 @@ use super::id::{ComponentId, Entity};
 use super::world::World;
 
 /// One flattened node inside a cached [`TreeSpawner`] blueprint.
-#[blaze::linear]
 pub(crate) struct TreeNodeSpec {
     /// Original prefab entity for this node in the blueprint tree.
     pub(crate) prefab_node: Entity,
@@ -34,25 +33,10 @@ pub(crate) struct TreeNodeSpec {
     pub(crate) pairs: cap::Vec<(Entity, Entity, Option<usize>)>,
 }
 
-impl<C: crate::guarded::Release> DropWith<C> for TreeNodeSpec {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { slot_name, copy_components, tags, pairs, .. } = self;
-        if let Some(text) = slot_name {
-            cx.buffer(text.into_bytes());
-        }
-        cx.buffer(copy_components);
-        cx.buffer(tags);
-        cx.buffer(pairs);
-    }
-}
-
 /// Cached recursive Flecs 4.2 prefab tree spawner.
 ///
 /// Compiled once per `(root_prefab, structure_epoch)` and reused across arbitrarily many
 /// [`World::instantiate_tree`] calls in a single linear pass with zero re-traversal.
-#[blaze::linear]
 pub struct TreeSpawner {
     pub(crate) root_prefab: Entity,
     pub(crate) structure_epoch: u64,
@@ -74,24 +58,14 @@ impl TreeSpawner {
 
     /// Free all backing buffers via `using alloc: Alloc<'_>`.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
-    }
-}
-
-impl<C: crate::guarded::Release> DropWith<C> for TreeSpawner {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { nodes, .. } = self;
-        cx.elements(nodes);
+        drop(self);
     }
 }
 
 /// Result handle returned by [`World::instantiate_tree`], providing O(log S) lookup of resolved
 /// prefab slots (`instance.slot("body") -> Option<Entity>`).
-#[blaze::linear]
 pub struct TreeInstance {
     pub root: Entity,
     pub entities: cap::Vec<Entity>,
@@ -126,19 +100,9 @@ impl TreeInstance {
 
     /// Free the handle's metadata buffers (the spawned entities remain live in `World`).
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
-    }
-}
-
-impl<C: crate::guarded::Release> DropWith<C> for TreeInstance {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { entities, slots, .. } = self;
-        cx.buffer(entities);
-        cx.drain(slots.into_vec(), |(key, _)| cx.buffer(key.into_bytes()));
+        drop(self);
     }
 }
 
@@ -179,22 +143,11 @@ impl<'a, Prop: 'static, Out: 'static, F: Fn(&Prop) -> Out> AnyTemplateApply<'a>
 }
 
 /// Registered reactive template rule on a template prefab (`Prop -> Out` on `slot_name`).
-#[blaze::linear]
 pub(crate) struct TemplateBindingRule<'a> {
     pub(crate) template_prefab: Entity,
     pub(crate) prop_cid: ComponentId,
     pub(crate) slot_name: CapString,
     pub(crate) applier: Option<OwnBox<dyn AnyTemplateApply<'a> + 'a, Alloc<'a>>>,
-}
-
-impl<'a, C: crate::guarded::ReleaseIn<'a>> DropWith<C> for TemplateBindingRule<'a> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { applier, slot_name, .. } = self;
-        drop(applier);
-        cx.buffer(slot_name.into_bytes());
-    }
 }
 
 /// Active reactive template link on a live instantiated root entity.
@@ -216,7 +169,7 @@ pub(crate) fn push_template_rule<'a, Prop: 'static, Out: 'static, F: Fn(&Prop) -
     alloc: Alloc<'a>,
 ) -> Result<(), EcsError>
 {
-    let name = guard(blaze_own::cap::try_to_owned(slot_name)?, alloc);
+    let name = blaze_own::cap::try_to_owned(slot_name)?;
     let boxed: OwnBox<TypedTemplateApply<Prop, Out, F>, Alloc<'a>> =
         blaze_own::try_box_in(TypedTemplateApply { compute, _marker: PhantomData }, alloc)
             .map_err(|r| EcsError::Alloc(r.why))?;
@@ -224,7 +177,7 @@ pub(crate) fn push_template_rule<'a, Prop: 'static, Out: 'static, F: Fn(&Prop) -
     let rule = TemplateBindingRule {
         template_prefab,
         prop_cid,
-        slot_name: dismiss(name),
+        slot_name: name,
         applier: Some(applier),
     };
     push_linear_in(rules, rule)

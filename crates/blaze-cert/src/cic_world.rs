@@ -25,14 +25,14 @@ use crate::cic_solver::{
     InternalProve, ProveOpts, ProveVerdict, finalize_verified_theorem, prove_goal_in_env,
     sanitize_ident,
 };
-use crate::guarded::{Guarded, format_scratch};
+use crate::guarded::format_scratch;
 use crate::lean_kernel::{DEFAULT_ALLOWED_AXIOMS, Decl, ExprId, KernelEnv, NameId};
 
 /// Three [`CicFn`] obligations, each a theorem or a contract with postconditions.
 /// The specification carries no explicit initial state or transition function.
 #[derive(Debug)]
 pub struct WorldMachineSpec<'a> {
-    pub name: Guarded<'a, String>,
+    pub name: String,
     pub init_holds_wf: CicFn<'a>,
     pub step_preserves_wf: CicFn<'a>,
     pub wf_implies_prop: CicFn<'a>,
@@ -90,7 +90,7 @@ pub fn prove_world_machine<'a>(
     spec: &WorldMachineSpec<'a>,
     opts: ProveOpts,
     alloc: Alloc<'a>,
-) -> ProveVerdict<'a> {
+) -> ProveVerdict {
     let obligations: [(&str, &CicFn<'a>); 3] = [
         ("init_holds_wf", &spec.init_holds_wf),
         ("step_preserves_wf", &spec.step_preserves_wf),
@@ -476,7 +476,7 @@ mod tests {
         prop_fn.set_theorem(true);
 
         let spec = WorldMachineSpec {
-            name: { let alloc = a; Guarded::from_str("bounded_counter", alloc) },
+            name: { let alloc = a; String::from("bounded_counter") },
             init_holds_wf: init_fn,
             step_preserves_wf: step_fn,
             wf_implies_prop: prop_fn,

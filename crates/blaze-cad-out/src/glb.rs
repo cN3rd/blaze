@@ -313,7 +313,6 @@ fn count32(n: usize) -> Result<u32, GlbError> {
 }
 
 /// The BIN chunk as it is laid out, with the views, accessors, primitives and meshes in it.
-#[blaze::linear]
 struct Bin<'s, P> {
     bytes: cap::Vec<u8>,
     most: u64,
@@ -328,16 +327,6 @@ struct Bin<'s, P> {
     misaligned: bool,
     past_view: bool,
     wrong_bounds: bool,
-}
-
-impl<P> DropWith<Alloc<'_>> for Bin<'_, P> {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.bytes.drop_with(alloc);
-        self.views.drop_with(alloc);
-        self.accs.drop_with(alloc);
-        self.prims.drop_with(alloc);
-        self.meshes.drop_with(alloc);
-    }
 }
 
 impl<'s, P: Planted<GlbPlant>> Bin<'s, P> {
@@ -1104,7 +1093,7 @@ fn write_glb<'a>(
                 )
                 .map_err(|error| GlbError::EncodePng { image, error })?;
                 let result = bin.put(&encoded);
-                encoded.drop_with(s);
+                drop(encoded);
                 result?;
                 "image/png"
             }
@@ -1171,7 +1160,7 @@ fn write_glb<'a>(
         out.raw(&bin.bytes);
     }
     if let Err(error) = out.finish() {
-        bytes.drop_with(opts.alloc);
+        drop(bytes);
         return Err(error.into());
     }
     Ok(bytes)

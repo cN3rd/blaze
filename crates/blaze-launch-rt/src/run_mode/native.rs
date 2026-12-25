@@ -7,19 +7,18 @@
 use blaze_launch::wire::run::Declared;
 use blaze_launch::wire::{List, RecordId};
 use blaze_own::cap;
-use crate::guarded::{Guarded, guard};
 
 use super::{Act, Memory, RunMode, RunModeError};
 use crate::native_lib::{Loaded, NativeError, NativeLoad, NativeWordSlot, Natives};
 
 /// Where the run is with its native library.
-pub(super) enum NativeState<'a> {
+pub(super) enum NativeState {
     /// No `Native` yet.
     Waiting,
     /// The parent's `Native` named `record`; `slots[i]` is the local slot of its pair i and
     /// whether it was newly declared (needs stubbing) or already declared earlier in the run.
     /// The driver loads it on the [`Act::Native`] that followed.
-    Declared { record: RecordId, slots: Guarded<'a, cap::Vec<NativeWordSlot>> },
+    Declared { record: RecordId, slots: cap::Vec<NativeWordSlot> },
     Loaded(Loaded),
 }
 
@@ -37,10 +36,10 @@ impl<'a> RunMode<'a> {
         if !matches!(self.native, NativeState::Waiting) {
             return Err(RunModeError::Native(NativeError::Twice { record: library }));
         }
-        let mut slots = guard(cap::Vec::new(), self.alloc);
+        let mut slots = cap::Vec::new();
         for Declared { symbol, slot } in words.iter() {
             let (local, is_new) = self.declare_pair(symbol, slot)?;
-            slots.get_mut().0.push(NativeWordSlot { slot: local, is_new });
+            slots.push(NativeWordSlot { slot: local, is_new });
         }
         self.native = NativeState::Declared { record: library, slots };
         out.push(Act::Native { record: library });
@@ -54,7 +53,7 @@ impl<'a> RunMode<'a> {
         let NativeState::Declared { record, slots } = &self.native else {
             return Err(RunModeError::NotBuilt { what: "an `Act::Native` with no `Native` declared before it" });
         };
-        let loaded = NativeLoad::start(*record, slots.get().0.as_slice(), natives, memory)?;
+        let loaded = NativeLoad::start(*record, slots.as_slice(), natives, memory)?;
         self.native = NativeState::Loaded(loaded);
         Ok(loaded)
     }

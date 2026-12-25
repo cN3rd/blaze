@@ -99,7 +99,6 @@ pub struct RecvIntoOpts<'a> {
 // Typed linear network requests implementing `blaze_machine::Request`
 // ---------------------------------------------------------------------------
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Listen<'io> {
     pub(crate) addr: Address,
@@ -117,14 +116,13 @@ impl<'io> Request for Listen<'io> {
     type Answer<'s> = Result<Listener<'io>, NetError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Accept<'io> {
     pub(crate) listener: ListenerId<'io>,
 }
 
 impl<'io> Accept<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_listener(self) -> ListenerId<'io> {
         self.listener
@@ -135,7 +133,6 @@ impl<'io> Request for Accept<'io> {
     type Answer<'s> = Result<ConnHandle<'io>, NetError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Connect<'io> {
     pub(crate) addr: Address,
@@ -153,7 +150,6 @@ impl<'io> Request for Connect<'io> {
     type Answer<'s> = Result<ConnHandle<'io>, NetError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct SendFrom<'io, 'a> {
     pub(crate) conn: ConnId<'io>,
@@ -164,7 +160,6 @@ impl<'io, 'a> Request for SendFrom<'io, 'a> {
     type Answer<'s> = Result<DmaBuf<'a>, BufError<'a, NetError>>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct RecvInto<'io, 'a> {
     pub(crate) conn: ConnId<'io>,
@@ -175,14 +170,13 @@ impl<'io, 'a> Request for RecvInto<'io, 'a> {
     type Answer<'s> = Result<FilledBuf<'a>, BufError<'a, NetError>>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct CloseConn<'io> {
     pub(crate) conn: ConnId<'io>,
 }
 
 impl<'io> CloseConn<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_conn(self) -> ConnId<'io> {
         self.conn
@@ -193,14 +187,13 @@ impl<'io> Request for CloseConn<'io> {
     type Answer<'s> = Result<(), NetError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Unlisten<'io> {
     pub(crate) listener: ListenerId<'io>,
 }
 
 impl<'io> Unlisten<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_listener(self) -> ListenerId<'io> {
         self.listener
@@ -222,7 +215,7 @@ impl<'io> Listener<'io> {
     }
 
     /// Consumes this linear listener handle into an [`Unlisten`] request.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn unlisten(self) -> Unlisten<'io> {
         Unlisten { listener: self.into_id() }
@@ -241,7 +234,7 @@ impl<'io> ConnHandle<'io> {
     }
 
     /// Consumes this linear connection handle into a [`CloseConn`] request.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn close(self) -> CloseConn<'io> {
         CloseConn { conn: self.into_id() }

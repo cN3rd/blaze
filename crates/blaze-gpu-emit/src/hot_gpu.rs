@@ -349,7 +349,6 @@ impl UniformLayoutSpec<'_> {
 }
 
 /// Owned zero-stored-allocator field entry inside [`UniformLayoutSnapshot`].
-#[blaze::linear]
 pub struct UniformFieldOwned {
     pub name: String,
     pub field_type_hash: u128,
@@ -370,18 +369,10 @@ impl fmt::Debug for UniformFieldOwned {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for UniformFieldOwned {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-    }
-}
-
 /// Owned zero-stored-allocator snapshot of a shader's uniform buffer layout, attached to a
 /// [`CompiledShaderBlob`] so [`diff_shader_blobs`] reports exact field diffs when a uniform struct
 /// changes.
 #[cfg_attr(not(blaze), derive(Debug))]
-#[blaze::linear]
 pub struct UniformLayoutSnapshot {
     pub schema_hash: UniformSchemaHash,
     pub size: u32,
@@ -393,10 +384,7 @@ impl UniformLayoutSnapshot {
     /// Clones a borrowed [`UniformLayoutSpec`] into owned storage.
     pub fn from_spec(spec: &UniformLayoutSpec<'_>, alloc: Alloc<'_>) -> Result<Self, AllocFailure>
 {
-        let mut fields = LinearGuard::new(
-            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(spec.fields.len())?,
-            move |v: Vec<UniformFieldOwned>| v.drop_with_alloc_elems(alloc),
-        );
+        let mut fields = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(spec.fields.len())?;
         for f in spec.fields {
             let name = blaze_own::cap::try_to_owned(f.name)?;
             fields.push(UniformFieldOwned {
@@ -411,15 +399,8 @@ impl UniformLayoutSnapshot {
             schema_hash: spec.schema_hash,
             size: spec.size,
             align: spec.align,
-            fields: LinearGuard::dismiss(fields),
+            fields: fields,
         })
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for UniformLayoutSnapshot {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.fields.drop_with_alloc_elems(alloc);
     }
 }
 
@@ -447,7 +428,6 @@ pub fn hash_uniform_layout(
 }
 
 /// One compiled GPU shader blob produced for hot-reload tracking.
-#[blaze::linear]
 pub struct CompiledShaderBlob {
     pub shader_id: ShaderId,
     pub stage: ShaderStage,
@@ -458,15 +438,6 @@ pub struct CompiledShaderBlob {
     pub uniform_schema_hash: UniformSchemaHash,
     pub uniform_layout: Option<UniformLayoutSnapshot>,
     pub source_bytes: Vec<u8>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for CompiledShaderBlob {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.entry_point.drop_with(alloc);
-        self.uniform_layout.drop_with(alloc);
-        self.source_bytes.drop_with(alloc);
-    }
 }
 
 /// Keys a compiled shader blob by content hash, target, stage and device name.
@@ -550,10 +521,7 @@ pub fn compile_shader_blob(
             emit_msl(module, safe.verified(), safe.func_idx(), emit_opts, alloc)?.into_bytes()
         }
         ShaderTarget::Spirv => {
-            let spv = LinearGuard::new(
-                emit_spirv(module, safe.verified(), safe.func_idx(), emit_opts, alloc)?,
-                move |v: crate::SpirvModule| v.drop_with(alloc),
-            );
+            let spv = emit_spirv(module, safe.verified(), safe.func_idx(), emit_opts, alloc)?;
             validate_spirv(spv.as_words(), alloc)?;
             let mut bytes = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(core::mem::size_of_val(spv.as_words())).map_err(blaze_own::AllocFailure::from)
                 .map_err(EmitError::Allocation)?;
@@ -583,11 +551,8 @@ pub fn compile_shader_blob(
         source_bytes.as_slice(),
     );
 
-    let source_bytes = LinearGuard::new(source_bytes, move |v: Vec<u8>| v.drop_with(alloc));
-    let entry_point = LinearGuard::new(
-        blaze_own::cap::try_to_owned(opts.entry_point).map_err(EmitError::Allocation)?,
-        move |s: String| s.drop_with(alloc),
-    );
+    let source_bytes = source_bytes;
+    let entry_point = blaze_own::cap::try_to_owned(opts.entry_point).map_err(EmitError::Allocation)?;
     let uniform_layout = match opts.uniform_layout {
         Some(spec) => Some(UniformLayoutSnapshot::from_spec(spec, alloc).map_err(EmitError::Allocation)?),
         None => None,
@@ -597,18 +562,17 @@ pub fn compile_shader_blob(
         shader_id,
         stage: opts.stage,
         target: opts.target,
-        entry_point: LinearGuard::dismiss(entry_point),
+        entry_point: entry_point,
         content_hash,
         safety_cert,
         uniform_schema_hash: opts.uniform_schema_hash,
         uniform_layout,
-        source_bytes: LinearGuard::dismiss(source_bytes),
+        source_bytes: source_bytes,
     })
 }
 
 /// One compiled `#[comptime]` constant lookup table blob (e.g. BRDF LUT, noise table, SDF palette)
 /// tracked alongside GPU shaders for live upload deltas.
-#[blaze::linear]
 pub struct ComptimeConstBlob {
     pub const_id: u128,
     pub name: String,
@@ -649,21 +613,10 @@ impl ComptimeConstBlob {
         hash_part(&mut content_h, raw_bytes);
         let content_hash = digest_to_u128(content_h.finalize());
 
-        let name = LinearGuard::new(
-            blaze_own::cap::try_to_owned(canonical_path)?,
-            move |s: String| s.drop_with(alloc),
-        );
+        let name = blaze_own::cap::try_to_owned(canonical_path)?;
         let bytes = blaze_own::cap::try_to_vec(raw_bytes)?;
 
-        Ok(Self { const_id, name: LinearGuard::dismiss(name), schema_hash, content_hash, bytes })
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for ComptimeConstBlob {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-        self.bytes.drop_with(alloc);
+        Ok(Self { const_id, name: name, schema_hash, content_hash, bytes })
     }
 }
 
@@ -677,7 +630,6 @@ pub enum UniformFieldDiffKind {
 }
 
 /// One field difference inside [`UniformLayoutChange`].
-#[blaze::linear]
 pub struct UniformFieldDiff {
     pub name: String,
     pub kind: UniformFieldDiffKind,
@@ -692,17 +644,9 @@ impl fmt::Debug for UniformFieldDiff {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for UniformFieldDiff {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-    }
-}
-
 /// Detailed uniform-buffer schema diff reported alongside a shader change when
 /// `old.uniform_schema_hash != new.uniform_schema_hash`.
 #[cfg_attr(not(blaze), derive(Debug))]
-#[blaze::linear]
 pub struct UniformLayoutChange {
     pub old_schema_hash: UniformSchemaHash,
     pub new_schema_hash: UniformSchemaHash,
@@ -713,16 +657,8 @@ pub struct UniformLayoutChange {
     pub field_diffs: Vec<UniformFieldDiff>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for UniformLayoutChange {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.field_diffs.drop_with_alloc_elems(alloc);
-    }
-}
-
 /// Action required for one changed shader in a [`ShaderDelta`].
 #[derive(Debug)]
-#[blaze::linear]
 pub enum ShaderChangeKind {
     /// Shader code changed and uniform buffer layout is identical: safe live hot-swap!
     HotSwapLive,
@@ -735,18 +671,8 @@ pub enum ShaderChangeKind {
     Removed,
 }
 
-impl<'a> DropWith<Alloc<'a>> for ShaderChangeKind {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        if let ShaderChangeKind::UniformSchemaMismatch(change) = self {
-            change.drop_with(alloc);
-        }
-    }
-}
-
 /// One shader entry in a [`ShaderDelta`], ordered deterministically by `shader_id`.
 #[cfg_attr(not(blaze), derive(Debug))]
-#[blaze::linear]
 pub struct ShaderDeltaEntry {
     pub shader_id: ShaderId,
     pub stage: ShaderStage,
@@ -756,13 +682,6 @@ pub struct ShaderDeltaEntry {
     /// Index into the caller's `new` slice when present (`None` for [`ShaderChangeKind::Removed`]).
     pub new_index: Option<usize>,
     pub kind: ShaderChangeKind,
-}
-
-impl<'a> DropWith<Alloc<'a>> for ShaderDeltaEntry {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.kind.drop_with(alloc);
-    }
 }
 
 /// One changed `#[comptime]` lookup table in a [`ShaderDelta`].
@@ -780,7 +699,6 @@ pub struct ConstTableDeltaEntry {
 /// Minimal deterministic GPU hot-reload delta between two snapshots of compiled shaders (and
 /// optional `#[comptime]` lookup tables).
 #[cfg_attr(not(blaze), derive(Debug))]
-#[blaze::linear]
 pub struct ShaderDelta {
     pub unchanged_shaders: u32,
     pub unchanged_consts: u32,
@@ -809,14 +727,6 @@ impl ShaderDelta {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for ShaderDelta {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.shader_changes.drop_with_alloc_elems(alloc);
-        self.const_changes.drop_with(alloc);
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SnapshotPair<R> {
     Present { old: Option<R>, new: R },
@@ -831,10 +741,7 @@ fn pair_snapshots<'a, T, K: Copy + Ord>(
     key: impl Fn(&'a T) -> K,
     alloc: Alloc<'_>,
 ) -> Result<Vec<SnapshotPair<(usize, &'a T)>>, AllocFailure> {
-    let mut keys = LinearGuard::new(
-        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(old.len().saturating_add(new.len()))?,
-        move |v: Vec<(K, bool, (usize, &'a T))>| v.drop_with(alloc),
-    );
+    let mut keys = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(old.len().saturating_add(new.len()))?;
     for (index, item) in old.iter().enumerate() {
         keys.push((key(item), false, (index, item)));
     }
@@ -869,15 +776,9 @@ fn diff_uniform_snapshots(
     new_layout: Option<&UniformLayoutSnapshot>,
     alloc: Alloc<'_>,
 ) -> Result<UniformLayoutChange, AllocFailure> {
-    let mut field_diffs = LinearGuard::new(
-        Vec::new(),
-        move |v: Vec<UniformFieldDiff>| v.drop_with_alloc_elems(alloc),
-    );
+    let mut field_diffs = Vec::new();
     if let (Some(ol), Some(nl)) = (old_layout, new_layout) {
-        let mut pairs = LinearGuard::new(
-            pair_snapshots(ol.fields.as_slice(), nl.fields.as_slice(), |f| f.name.as_str(), alloc)?,
-            move |v: Vec<SnapshotPair<(usize, &UniformFieldOwned)>>| v.drop_with(alloc),
-        );
+        let mut pairs = pair_snapshots(ol.fields.as_slice(), nl.fields.as_slice(), |f| f.name.as_str(), alloc)?;
         // Report fields in declaration order, with removals last.
         pairs.as_mut_slice().sort_unstable_by_key(|pair| match *pair {
             SnapshotPair::Present { new: (index, _), .. } => (false, index),
@@ -917,7 +818,7 @@ fn diff_uniform_snapshots(
         new_size: new_layout.map(|l| l.size),
         old_align: old_layout.map(|l| l.align),
         new_align: new_layout.map(|l| l.align),
-        field_diffs: LinearGuard::dismiss(field_diffs),
+        field_diffs: field_diffs,
     })
 }
 
@@ -940,15 +841,9 @@ pub fn diff_shader_and_const_blobs(
     new_consts: &[ComptimeConstBlob],
     alloc: Alloc<'_>,
 ) -> Result<ShaderDelta, AllocFailure> {
-    let plan = LinearGuard::new(
-        pair_snapshots(old_shaders, new_shaders, |s| s.shader_id, alloc)?,
-        move |v: Vec<SnapshotPair<(usize, &CompiledShaderBlob)>>| v.drop_with(alloc),
-    );
+    let plan = pair_snapshots(old_shaders, new_shaders, |s| s.shader_id, alloc)?;
     let mut unchanged_shaders = 0u32;
-    let mut shader_changes = LinearGuard::new(
-        Vec::new(),
-        move |v: Vec<ShaderDeltaEntry>| v.drop_with_alloc_elems(alloc),
-    );
+    let mut shader_changes = Vec::new();
     for &pair in plan.as_slice() {
         let (shader, old_content_hash, new_index, kind) = match pair {
             SnapshotPair::Present { old: Some((_, ob)), new: (new, nb) } => {
@@ -987,14 +882,8 @@ pub fn diff_shader_and_const_blobs(
     }
     drop(plan);
 
-    let plan = LinearGuard::new(
-        pair_snapshots(old_consts, new_consts, |c| c.const_id, alloc)?,
-        move |v: Vec<SnapshotPair<(usize, &ComptimeConstBlob)>>| v.drop_with(alloc),
-    );
-    let mut const_changes = LinearGuard::new(
-        Vec::new(),
-        move |v: Vec<ConstTableDeltaEntry>| v.drop_with(alloc),
-    );
+    let plan = pair_snapshots(old_consts, new_consts, |c| c.const_id, alloc)?;
+    let mut const_changes = Vec::new();
     let mut unchanged_consts = 0u32;
     for &pair in plan.as_slice() {
         let (table, old_content_hash, new_index, schema_compatible) = match pair {
@@ -1023,8 +912,8 @@ pub fn diff_shader_and_const_blobs(
     Ok(ShaderDelta {
         unchanged_shaders,
         unchanged_consts,
-        shader_changes: LinearGuard::dismiss(shader_changes),
-        const_changes: LinearGuard::dismiss(const_changes),
+        shader_changes: shader_changes,
+        const_changes: const_changes,
     })
 }
 
@@ -1238,9 +1127,9 @@ use crate::{GpuSafetyPolicy, PtxTarget, verify_module};
                 fields: &u_fields_v2_changed,
             };
 
-            let m_unchanged = LinearGuard::new(make_compute_shader(10, alloc), |m| m.drop_with(handle));
-            let m_edited_v1 = LinearGuard::new(make_compute_shader(20, alloc), |m| m.drop_with(handle));
-            let m_edited_v2 = LinearGuard::new(make_compute_shader(99, alloc), |m| m.drop_with(handle));
+            let m_unchanged = make_compute_shader(10, alloc);
+            let m_edited_v1 = make_compute_shader(20, alloc);
+            let m_edited_v2 = make_compute_shader(99, alloc);
 
             let v_unchanged = verify_module(&m_unchanged, alloc)?;
             let v_edited_v1 = verify_module(&m_edited_v1, alloc)?;
@@ -1264,7 +1153,7 @@ use crate::{GpuSafetyPolicy, PtxTarget, verify_module};
                 },
                 alloc,
             )?;
-            let b_wgsl_old = LinearGuard::new(b_wgsl_old, |blob| blob.drop_with(handle));
+            let b_wgsl_old = b_wgsl_old;
             let b_msl_old = compile_shader_blob(
                 &m_edited_v1,
                 &v_edited_v1,
@@ -1282,7 +1171,7 @@ use crate::{GpuSafetyPolicy, PtxTarget, verify_module};
                 },
                 alloc,
             )?;
-            let b_msl_old = LinearGuard::new(b_msl_old, |blob| blob.drop_with(handle));
+            let b_msl_old = b_msl_old;
 
             // Build snapshot 2: `cull_cs` unchanged, `shade_cs` edited with SAME uniform schema!
             let b_wgsl_new = compile_shader_blob(
@@ -1302,7 +1191,7 @@ use crate::{GpuSafetyPolicy, PtxTarget, verify_module};
                 },
                 alloc,
             )?;
-            let b_wgsl_new = LinearGuard::new(b_wgsl_new, |blob| blob.drop_with(handle));
+            let b_wgsl_new = b_wgsl_new;
             let b_msl_new_compat = compile_shader_blob(
                 &m_edited_v2,
                 &v_edited_v2,
@@ -1320,33 +1209,29 @@ use crate::{GpuSafetyPolicy, PtxTarget, verify_module};
                 },
                 alloc,
             )?;
-            let b_msl_new_compat = LinearGuard::new(b_msl_new_compat, |blob| blob.drop_with(handle));
+            let b_msl_new_compat = b_msl_new_compat;
 
             let lut_old =
                 ComptimeConstBlob::from_bytes("scene::BRDF_LUT", 0xABCD, &[1, 2, 3, 4], alloc)
                     .map_err(EmitError::Allocation)?;
-            let lut_old = LinearGuard::new(lut_old, |lut| lut.drop_with(handle));
+            let lut_old = lut_old;
             let lut_new =
                 ComptimeConstBlob::from_bytes("scene::BRDF_LUT", 0xABCD, &[1, 2, 9, 4], alloc)
                     .map_err(EmitError::Allocation)?;
-            let lut_new = LinearGuard::new(lut_new, |lut| lut.drop_with(handle));
+            let lut_new = lut_new;
 
-            let mut old_blobs = LinearGuard::new(CompactVec::new(), |v: CompactVec<CompiledShaderBlob>| {
-                v.drop_with_alloc_elems(handle);
-            });
-            old_blobs.push(LinearGuard::dismiss(b_wgsl_old));
-            old_blobs.push(LinearGuard::dismiss(b_msl_old));
-            let mut new_compat_blobs = LinearGuard::new(CompactVec::new(), |v: CompactVec<CompiledShaderBlob>| {
-                v.drop_with_alloc_elems(handle);
-            });
-            new_compat_blobs.push(LinearGuard::dismiss(b_msl_new_compat));
-            new_compat_blobs.push(LinearGuard::dismiss(b_wgsl_new)); // reversed order tests determinism
+            let mut old_blobs = CompactVec::new();
+            old_blobs.push(b_wgsl_old);
+            old_blobs.push(b_msl_old);
+            let mut new_compat_blobs = CompactVec::new();
+            new_compat_blobs.push(b_msl_new_compat);
+            new_compat_blobs.push(b_wgsl_new); // reversed order tests determinism
 
             let delta = diff_shader_and_const_blobs(
                 old_blobs.as_slice(),
                 new_compat_blobs.as_slice(),
-                core::slice::from_ref(&*lut_old),
-                core::slice::from_ref(&*lut_new),
+                core::slice::from_ref(&lut_old),
+                core::slice::from_ref(&lut_new),
                 alloc,
             )
             .map_err(EmitError::Allocation)?;
@@ -1359,7 +1244,7 @@ use crate::{GpuSafetyPolicy, PtxTarget, verify_module};
             assert!(matches!(entry.kind, ShaderChangeKind::HotSwapLive));
             assert_eq!(delta.const_changes.len(), 1);
             assert!(delta.const_changes.as_slice()[0].schema_compatible);
-            delta.drop_with(handle);
+            drop(delta);
 
             // Snapshot 3: uniform buffer struct layout changes -> delta reports exact field diffs!
             let b_msl_new_incompat = compile_shader_blob(
@@ -1379,11 +1264,11 @@ use crate::{GpuSafetyPolicy, PtxTarget, verify_module};
                 },
                 alloc,
             )?;
-            let b_msl_new_incompat = LinearGuard::new(b_msl_new_incompat, |blob| blob.drop_with(handle));
+            let b_msl_new_incompat = b_msl_new_incompat;
 
             let incompat_delta = diff_shader_blobs(
                 &old_blobs.as_slice()[1..2],
-                core::slice::from_ref(&*b_msl_new_incompat),
+                core::slice::from_ref(&b_msl_new_incompat),
                 alloc,
             )
             .map_err(EmitError::Allocation)?;
@@ -1412,7 +1297,7 @@ use crate::{GpuSafetyPolicy, PtxTarget, verify_module};
                 }
                 other => panic!("expected UniformSchemaMismatch, got {other:?}"),
             }
-            incompat_delta.drop_with(handle);
+            drop(incompat_delta);
         }
 
         Ok(())

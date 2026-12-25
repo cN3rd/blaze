@@ -96,22 +96,10 @@ pub struct InMemoryDirectNet<'a> {
     max_read_chunk: Option<usize>,
 }
 
-impl DropWith<Alloc<'_>> for MemListener {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.pending.drop_with(alloc);
-    }
-}
-
-impl DropWith<Alloc<'_>> for MemConn {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.inbox.drop_with(alloc);
-    }
-}
-
 impl Drop for InMemoryDirectNet<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.listeners, Vec::new()).drop_with_alloc_elems(self.alloc);
-        replace_linear(&mut self.conns, Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(core::mem::replace(&mut self.listeners, Vec::new()));
+        drop(core::mem::replace(&mut self.conns, Vec::new()));
     }
 }
 
@@ -203,7 +191,7 @@ impl<'a> InMemoryDirectNet<'a> {
                 peer.peer = None;
             }
         }
-        removed.drop_with(self.alloc);
+        drop(removed);
         true
     }
 }
@@ -387,7 +375,7 @@ impl<'a> DirectNetBackend for InMemoryDirectNet<'a> {
         for &(server_tok, _) in removed.pending.as_slice() {
             _ = self.close_conn_internal(server_tok);
         }
-        removed.drop_with(self.alloc);
+        drop(removed);
         Ok(())
     }
 }
@@ -702,7 +690,7 @@ pub struct DirectNetHandler<'io, 'b, B: DirectNetBackend> {
 
 impl<B: DirectNetBackend> Drop for DirectNetHandler<'_, '_, B> {
     fn drop(&mut self) {
-        replace_linear(&mut self.listener_addrs, Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.listener_addrs, Vec::new()));
         // An early return can bypass finish_checked. The backend outlives the handler.
         let backend = &mut *self.backend;
         self.conns.for_each_live(|&tok| {
@@ -990,10 +978,10 @@ impl<'io, 'b, B: DirectNetBackend> DirectNetHandler<'io, 'b, B> {
 impl<'io, 'b, B: DirectNetBackend> Handler<Listen<'io>> for DirectNetHandler<'io, 'b, B> {
     type Error = DirectNetHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: Listen<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<<Listen<'io> as Request>::Answer<'_>>) -> Out,
+         request: Listen<'io>,
+         deliver: impl FnOnce(Perform<<Listen<'io> as Request>::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let answer = self.exec_listen(request)?;
         Ok(deliver(Perform::Answered(answer)))
@@ -1003,10 +991,10 @@ impl<'io, 'b, B: DirectNetBackend> Handler<Listen<'io>> for DirectNetHandler<'io
 impl<'io, 'b, B: DirectNetBackend> Handler<Accept<'io>> for DirectNetHandler<'io, 'b, B> {
     type Error = DirectNetHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: Accept<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<<Accept<'io> as Request>::Answer<'_>>) -> Out,
+         request: Accept<'io>,
+         deliver: impl FnOnce(Perform<<Accept<'io> as Request>::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let answer = self.exec_accept(request)?;
         Ok(deliver(Perform::Answered(answer)))
@@ -1016,10 +1004,10 @@ impl<'io, 'b, B: DirectNetBackend> Handler<Accept<'io>> for DirectNetHandler<'io
 impl<'io, 'b, B: DirectNetBackend> Handler<Connect<'io>> for DirectNetHandler<'io, 'b, B> {
     type Error = DirectNetHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: Connect<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<<Connect<'io> as Request>::Answer<'_>>) -> Out,
+         request: Connect<'io>,
+         deliver: impl FnOnce(Perform<<Connect<'io> as Request>::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let answer = self.exec_connect(request)?;
         Ok(deliver(Perform::Answered(answer)))
@@ -1029,10 +1017,10 @@ impl<'io, 'b, B: DirectNetBackend> Handler<Connect<'io>> for DirectNetHandler<'i
 impl<'a, 'io, 'b, B: DirectNetBackend> Handler<SendFrom<'io, 'a>> for DirectNetHandler<'io, 'b, B> {
     type Error = DirectNetHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: SendFrom<'io, 'a>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<<SendFrom<'io, 'a> as Request>::Answer<'_>>) -> Out,
+         request: SendFrom<'io, 'a>,
+         deliver: impl FnOnce(Perform<<SendFrom<'io, 'a> as Request>::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let answer = self.exec_send_from(request)?;
         Ok(deliver(Perform::Answered(answer)))
@@ -1042,10 +1030,10 @@ impl<'a, 'io, 'b, B: DirectNetBackend> Handler<SendFrom<'io, 'a>> for DirectNetH
 impl<'a, 'io, 'b, B: DirectNetBackend> Handler<RecvInto<'io, 'a>> for DirectNetHandler<'io, 'b, B> {
     type Error = DirectNetHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: RecvInto<'io, 'a>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<<RecvInto<'io, 'a> as Request>::Answer<'_>>) -> Out,
+         request: RecvInto<'io, 'a>,
+         deliver: impl FnOnce(Perform<<RecvInto<'io, 'a> as Request>::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let answer = self.exec_recv_into(request)?;
         Ok(deliver(Perform::Answered(answer)))
@@ -1055,10 +1043,10 @@ impl<'a, 'io, 'b, B: DirectNetBackend> Handler<RecvInto<'io, 'a>> for DirectNetH
 impl<'io, 'b, B: DirectNetBackend> Handler<CloseConn<'io>> for DirectNetHandler<'io, 'b, B> {
     type Error = DirectNetHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: CloseConn<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<<CloseConn<'io> as Request>::Answer<'_>>) -> Out,
+         request: CloseConn<'io>,
+         deliver: impl FnOnce(Perform<<CloseConn<'io> as Request>::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let answer = self.exec_close_conn(request)?;
         Ok(deliver(Perform::Answered(answer)))
@@ -1068,10 +1056,10 @@ impl<'io, 'b, B: DirectNetBackend> Handler<CloseConn<'io>> for DirectNetHandler<
 impl<'io, 'b, B: DirectNetBackend> Handler<Unlisten<'io>> for DirectNetHandler<'io, 'b, B> {
     type Error = DirectNetHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: Unlisten<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<<Unlisten<'io> as Request>::Answer<'_>>) -> Out,
+         request: Unlisten<'io>,
+         deliver: impl FnOnce(Perform<<Unlisten<'io> as Request>::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let answer = self.exec_unlisten(request)?;
         Ok(deliver(Perform::Answered(answer)))

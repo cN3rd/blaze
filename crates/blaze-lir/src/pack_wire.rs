@@ -922,9 +922,7 @@ pub fn pack_lir(view: &View<'_>) -> Result<cap::Vec<u8>> {
     let capacity = HEADER + size + DIGEST;
     let bytes = ({  <cap::Vec::<u8> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }).map_err(blaze_own::AllocFailure::from)
         .map_err(Error::Allocation)?;
-    let mut bytes = LinearGuard::new(bytes, move |v: cap::Vec<u8>| {
-        {  drop(v) }
-    });
+    let mut bytes = bytes;
     ({  bytes.try_resize(capacity, 0) }).map_err(Error::Allocation)?;
     let content = bytes.as_mut_slice().get_mut(..HEADER + size).ok_or(Error::CorruptStream)?;
     let mut out = Payload { bytes: content, cursor: 0 };
@@ -945,7 +943,7 @@ pub fn pack_lir(view: &View<'_>) -> Result<cap::Vec<u8>> {
     let hash = blaze_blake3::hash(content);
     let digest = bytes.as_mut_slice().get_mut(HEADER + size..capacity).ok_or(Error::CorruptStream)?;
     digest.copy_from_slice(hash.get(..DIGEST).ok_or(Error::CorruptStream)?);
-    Ok(LinearGuard::dismiss(bytes))
+    Ok(bytes)
 }
 
 struct Directory<'a> {
@@ -1267,7 +1265,7 @@ fn validate(view: View<'_>) -> Result<()> {
 }
 
 #[cfg(test)]
-type PackedSample = LinearGuard<cap::Vec<u8>, fn(cap::Vec<u8>)>;
+type PackedSample = cap::Vec<u8>;
 
 #[cfg(test)]
 fn pack_sample(view: &View<'_>) -> Result<PackedSample> {
@@ -1275,7 +1273,7 @@ fn pack_sample(view: &View<'_>) -> Result<PackedSample> {
         {  drop(bytes) }
     }
     let bytes = pack_lir(view)?;
-    Ok(LinearGuard::new(bytes, release))
+    Ok(bytes)
 }
 
 #[cfg(test)]

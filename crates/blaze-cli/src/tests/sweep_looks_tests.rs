@@ -81,7 +81,7 @@ blaze_sim::plants! {
 
 const SLOTS: usize = 10;
 
-fn harness<E: fmt::Display>(what: &str, #[blaze::consumes] error: E) -> Broken<LooksBroken> {
+fn harness<E: fmt::Display>(what: &str,  error: E) -> Broken<LooksBroken> {
     Broken::Harness(format!("{what}: {error}"))
 }
 

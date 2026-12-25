@@ -22,7 +22,7 @@ use blaze_zir::{
 
 fn parse(
     text: &str, alloc: Alloc<'static>,
-) -> Result<impl core::ops::Deref<Target = ZirFile>, CutoffFailure> {
+) -> Result<ZirFile, CutoffFailure> {
     let file = outline_auto_extensions(text, Edition::Edition2024, Bodies::Parsed, alloc)
         .map_err(|_| CutoffFailure::Source)?;
     let file = guarded(file, alloc);
@@ -95,7 +95,7 @@ fn causal_500_item_file_line1_edit_and_body_only_and_exported_sig() -> Result<()
     let alloc = blaze_own::testing::heap().alloc();
     let source = causal_source(None).map_err(|e| format!("formatting source: {e}"))?;
     let old = parse(&source, alloc).map_err(|e| format!("expected 500 valid items: {e}"))?;
-    let old_bytes = blaze_format::to_bytes(&*old, blaze_format::Own(alloc));
+    let old_bytes = blaze_format::to_bytes(&old, blaze_format::Own(alloc));
     let old = old.view();
     assert_eq!(old.item_kind.len(), 500);
 
@@ -103,7 +103,7 @@ fn causal_500_item_file_line1_edit_and_body_only_and_exported_sig() -> Result<()
     prefix(&mut moved_source, 100).map_err(|e| format!("formatting prefix: {e}"))?;
     moved_source.write_str(&source).map_err(|e| format!("shifting source: {e}"))?;
     let moved = parse(&moved_source, alloc).map_err(|e| format!("expected valid shifted source: {e}"))?;
-    let moved_bytes = blaze_format::to_bytes(&*moved, blaze_format::Own(alloc));
+    let moved_bytes = blaze_format::to_bytes(&moved, blaze_format::Own(alloc));
     let moved = moved.view();
     let plan = guarded({ verify_early_cutoff(old, moved, alloc) }, alloc);
     assert_eq!(plan.stats, unchanged(500));
@@ -240,7 +240,7 @@ fn record_roundtrip(file: &ZirFile, alloc: Alloc<'static>) -> Result<(), CutoffF
     let root = blaze_format::open::<ZirRecord>(&bytes).map_err(|_| CutoffFailure::Record)?;
     let view = ZirView::read(&bytes).map_err(|_| CutoffFailure::Record)?;
     let rebuilt = parse(view.outline().source(), alloc)?;
-    let encoded = blaze_format::to_bytes(&*rebuilt, blaze_format::Own(alloc));
+    let encoded = blaze_format::to_bytes(&rebuilt, blaze_format::Own(alloc));
     if root.magic != MAGIC || view != file.view() || &encoded[..] != &bytes[..] {
         return Err(CutoffFailure::Record);
     }
@@ -384,7 +384,7 @@ fn case(tape: &Tape, plant: impl Planted<CutoffPlant>) -> Result<(), CutoffFailu
     let old = parse(&old, alloc)?;
     let moved = generated(value, lines, gap, rotate, None).map_err(CutoffFailure::Fixture)?;
     let moved = parse(&moved, alloc)?;
-    for file in [&*old, &*moved] {
+    for file in [&old, &moved] {
         record_roundtrip(file, alloc)?;
         check_spans(file.view(), alloc)?;
     }

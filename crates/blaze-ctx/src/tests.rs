@@ -244,7 +244,7 @@ fn tokenizer_splits_identifiers_camel_snake_kebab_and_paths() {
 
     let tris = with alloc = a { extract_trigrams(toks.as_slice()) };
     let found = [b"ref", b"ser", b"bla"].map(|tri| tris.contains(tri));
-    tris.drop_with(a);
+    drop(tris);
     assert_eq!(found, [true; 3]);
 }
 
@@ -812,7 +812,7 @@ fn unicode_queries_and_close_dense_scores_survive_cache_round_trip() {
     with alloc = a {
         let tris = extract_trigrams(parts.as_slice());
         let empty = tris.is_empty();
-        tris.drop_with(a);
+        drop(tris);
         assert!(empty);
     }
 
@@ -923,7 +923,7 @@ pub fn match_value() {
     assert!(matches!(search(&index, &QueryOpts::new("", 1024), a), Err(SearchError::EmptyQuery)));
     let tris = with alloc = a { extract_trigrams(&[]) };
     let empty = tris.is_empty();
-    tris.drop_with(a);
+    drop(tris);
     assert!(empty);
 }
 

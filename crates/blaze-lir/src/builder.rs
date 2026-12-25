@@ -2283,7 +2283,7 @@ const _: () = assert!(core::mem::size_of::<WordBuf<'static, INLINE_EXTRA_CAP>>()
 const _: () = assert!(core::mem::size_of::<WordBuf<'static, INLINE_FIXUP_CAP>>() <= 48);
 
 impl<'a, const N: usize> WordBuf<'a, N> {
-    #[blaze::consumes]
+    
     fn free(self) {
         match self {
             Self::Inline(_) => {}
@@ -2307,7 +2307,7 @@ impl<'a, const N: usize> WordBuf<'a, N> {
                     let mut spill = crate::scratch_vec(N * 2, alloc);
                     spill.extend_from_slice(words.as_slice());
                     spill.push(value);
-                    blaze_own::replace_linear(self, Self::Spill(spill)).free();
+                    core::mem::replace(self, Self::Spill(spill)).free();
                 }
             }
             Self::Spill(words) => words.push(word),

@@ -8,7 +8,7 @@
 //!    `work_tree_b3`).
 //! 2. [`VfsTxEffect::AtomicCommitAndFlipVfs`] is ONLY emitted after **both** `blaze check` AND
 //!    schema diff + migration dry-run/verification succeed (never on failure!).
-//! 3. A linear [`TxLease`] (`#[blaze::handle]`, `#[blaze::linear]`) is moved into either
+//! 3. A linear [`TxLease`] (`#[blaze::handle]`, ``) is moved into either
 //!    [`VfsTxEffect::AtomicCommitAndFlipVfs`] or [`VfsTxEffect::AbortTx`], preventing drivers from
 //!    silently dropping an open transaction or committing and aborting the same lease.
 
@@ -75,9 +75,8 @@ pub type VfsGeneration = CommittedGen;
 /// Linear handle proving a staged `bgit` VFS transaction must be either atomically committed
 /// ([`TxLease::commit`]) or explicitly aborted ([`TxLease::abort`]).
 ///
-/// Compact, `#[blaze::handle]`, `#[blaze::linear]`, NO `Drop`, NO `Copy`, NO `Clone`.
+/// Compact, `#[blaze::handle]`, ``, NO `Drop`, NO `Copy`, NO `Clone`.
 #[blaze::handle]
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct TxLease {
     tx_id: u64,
@@ -102,14 +101,14 @@ impl TxLease {
     }
 
     /// Consume this lease when committing the real Git commit + superblock flip.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn commit(self) -> (u64, u64, ContentId) {
         (self.tx_id, self.expected_generation, self.tx_root_b3)
     }
 
     /// Consume this lease when aborting/discarding the staged transaction.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn abort(self) -> (u64, ContentId) {
         (self.tx_id, self.tx_root_b3)

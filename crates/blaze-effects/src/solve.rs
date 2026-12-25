@@ -20,7 +20,6 @@ use crate::scan::{Cause, RecursionMeasure, Root, Scan, Sub, Via, Witness};
 
 /// What a body instance's summary says: its words with the first site of each, and `state`
 /// reached through each parameter (judged at the root by the parameter's type).
-#[blaze::linear]
 pub struct Summary<I> {
     /// The words, `state` here meaning memory no parameter hands in (global).
     pub row: EffectSet,
@@ -48,31 +47,12 @@ impl<I: Copy> Summary<I> {
     }
 }
 
-impl<I> DropWith<Alloc<'_>> for Summary<I> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.via.drop_with(alloc);
-        self.hops.drop_with(alloc);
-    }
-}
-
 /// What the source knows of an instance.
-#[blaze::linear]
 pub enum Known<I> {
     /// Its body, scanned: the solver settles it.
     Scan(Scan<I>),
     /// Its summary, already recorded (an `EffectSummary` record read back).
     Summary(Summary<I>),
-}
-
-impl<I> DropWith<Alloc<'_>> for Known<I> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        match self {
-            Self::Scan(s) => s.drop_with(alloc),
-            Self::Summary(s) => s.drop_with(alloc),
-        }
-    }
 }
 
 /// Where the solver gets each instance's scan or recorded summary.
@@ -97,19 +77,11 @@ pub enum SolveError<E> {
     TooManyInstances,
 }
 
-#[blaze::linear]
 struct Node<I> {
     inst: I,
     mark: Option<Mark>,
     // A recorded summary moves directly to Solver::settled.
     scan: Option<Scan<I>>,
-}
-
-impl<I> DropWith<Alloc<'_>> for Node<I> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.scan.drop_with(alloc);
-    }
 }
 
 /// Tarjan's numbers of one node in the current walk.
@@ -121,7 +93,6 @@ struct Mark {
 
 /// The kept scans and settled summaries, and the walk over them.
 /// Use the same allocator for each solve, including retries, and for teardown.
-#[blaze::linear]
 pub struct Solver<I> {
     /// Append-only node IDs survive source suspension and out-of-order discovery.
     nodes: Vec<Node<I>>,
@@ -132,18 +103,6 @@ pub struct Solver<I> {
     counter: u32,
     /// The settled summaries by node (`None` until its component is settled).
     settled: Vec<Option<Summary<I>>>,
-}
-
-impl<I> DropWith<Alloc<'_>> for Solver<I> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.nodes.drop_with_alloc_elems(alloc);
-        self.by_inst.drop_with(alloc);
-        self.via_slot.drop_with(alloc);
-        self.stack.drop_with(alloc);
-        self.walk.drop_with(alloc);
-        self.settled.drop_with_alloc_elems(alloc);
-    }
 }
 
 impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
@@ -216,12 +175,10 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         if self.nodes.try_reserve(1).is_err() || self.settled.try_reserve(1).is_err() {
             return Err(SolveError::TooManyInstances);
         }
-        if self.by_inst.try_insert(inst, n).is_err() {
-            return Err(SolveError::TooManyInstances);
-        }
+        self.by_inst.insert(inst, n);
         // A source may enumerate equivalent sites or parameters in any order.
         // Normalize ties before taking the first witness of each strongest mode.
-        let via = match &mut *known {
+        let via = match &mut known {
             Known::Scan(s) => {
                 s.normalize_calls();
                 s.bound_args.sort_unstable_by_key(|a| (a.at.lo, a.at.hi, a.arg, a.bound, a.value));
@@ -232,19 +189,12 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
         via.sort_unstable_by_key(|v| crate::check::via_key(*v));
         let mut last = None;
         via.retain_mut(|v| last.replace(v.param) != Some(v.param));
-        if let Known::Summary(s) = &*known {
+        if let Known::Summary(s) = &known {
             for (index, v) in s.via.iter().enumerate() {
-                if self.via_slot.try_insert((n, v.param), index).is_err() {
-                    // A retry may give n to a different instance.
-                    for prior in s.via.iter().take(index) {
-                        let _removed = self.via_slot.remove(&(n, prior.param));
-                    }
-                    let _removed = self.by_inst.remove(&inst);
-                    return Err(SolveError::TooManyInstances);
-                }
+                self.via_slot.insert((n, v.param), index);
             }
         }
-        let (scan, settled) = match LinearGuard::dismiss(known) {
+        let (scan, settled) = match known {
             Known::Scan(s) => (Some(s), None),
             Known::Summary(s) => (None, Some(s)),
         };
@@ -307,7 +257,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                     let Ok(members) = blaze_own::cap::try_to_vec(component) else {
                         return Err(SolveError::TooManyInstances);
                     };
-                    let mut members = guard(members, alloc);
+                    let mut members = members;
                     members.reverse();
                     self.stack.truncate(start);
                     if self.settle(&members, alloc).is_none() {
@@ -318,7 +268,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                                 node.mark = None;
                             }
                             if let Some(slot) = self.settled.get_mut(usize_of(member)) {
-                                replace_linear(slot, None).drop_with(alloc);
+                                drop(core::mem::replace(slot, None));
                             }
                         }
                         let settled = &self.settled;
@@ -401,7 +351,7 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
     /// A `DEVICE` body cannot mask `DEVICE_FORBIDDEN` effects from its scan or its callees' settled summaries.
     fn settle(&mut self, members: &[u32], alloc: Alloc<'_>) -> Option<()> {
         let decreasing = self.uniform_decrease(members)?;
-        let mut edges = guard(Vec::<Dependency>::new(), alloc);
+        let mut edges = Vec::<Dependency>::new();
         for &n in members {
             let scan = self.nodes.get(usize_of(n))?.scan.as_ref()?;
             let mask = if scan.row.contains(EffectSet::DEVICE) {
@@ -448,14 +398,14 @@ impl<I: Copy + Ord + core::fmt::Debug> Solver<I> {
                 }
             }
             let slot = self.settled.get_mut(usize_of(n))?;
-            let previous = replace_linear(slot, Some(LinearGuard::dismiss(summary)));
-            previous.drop_with(alloc);
+            let previous = core::mem::replace(slot, Some(summary));
+            drop(previous);
         }
 
         // Node IDs depend on which root was asked for first. Order competing
         // witnesses by instance and site instead, including ties at one span.
         edges.sort_unstable_by_key(|e| e.order(&self.nodes));
-        let mut pending = guard(Vec::<Change>::new(), alloc);
+        let mut pending = Vec::<Change>::new();
         for &edge in edges.iter() {
             self.propagate(edge, &mut pending, alloc)?;
         }
@@ -612,7 +562,7 @@ fn add_via<I: Copy>(
             *current = v;
         }
         None => {
-            if summary.via.try_reserve(1).is_err() || slots.try_insert(key, summary.via.len()).is_err() {
+            if summary.via.try_reserve(1).is_err() || ({ slots.insert(key, summary.via.len()); false }) {
                 return None;
             }
             summary.via.push(v);

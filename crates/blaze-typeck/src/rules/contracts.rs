@@ -577,7 +577,7 @@ fn check_entailed_or_violated<'id, A: core::alloc::Allocator>(
         return Ok(());
     }
     // Distinguish provably violated (`oct ∩ constraint == ⊥`) from merely unproven.
-    let mut probe = LinearGuard::new(oct.clone_in(alloc)?, |o: Octagon<'id>| o.drop_with(alloc));
+    let mut probe = oct.clone_in(alloc)?;
     probe.add_constraint(constraint)?;
     probe.close();
     if probe.is_bottom() {
@@ -609,7 +609,7 @@ pub fn verify_contract_clauses<'a>(
     let ensures_count = count(ensures.len())?;
     let elided_bounds_checks = count(wire_checks.len())?;
     BrandedAlloc::scope(alloc, |ba| {
-        let mut oct = LinearGuard::new(Octagon::top(var_count, ba)?, |o: Octagon<'_>| o.drop_with(ba));
+        let mut oct = Octagon::top(var_count, ba)?;
 
         // 1. Assert all `requires(...)` preconditions and verify satisfiability.
         for &(expr, c) in requires {
@@ -717,7 +717,7 @@ pub fn verify_call_precondition<'a>(
     }
 
     BrandedAlloc::scope(alloc, |ba| {
-        let mut oct = LinearGuard::new(Octagon::top(var_count, ba)?, |o: Octagon<'_>| o.drop_with(ba));
+        let mut oct = Octagon::top(var_count, ba)?;
         for &fact in caller_facts {
             oct.add_constraint(fact)?;
         }
@@ -725,7 +725,7 @@ pub fn verify_call_precondition<'a>(
         for &(expr, req) in callee_requires {
             if !entails_contract(&oct, req)? {
                 let mut probe =
-                    LinearGuard::new(oct.clone_in(ba)?, |o: Octagon<'_>| o.drop_with(ba));
+                    oct.clone_in(ba)?;
                 probe.add_constraint(req)?;
                 probe.close();
                 return Err(ContractViolation::PreconditionViolated {
@@ -851,7 +851,7 @@ pub fn prove_wire_offset<'a>(
         });
     }
     BrandedAlloc::scope(alloc, |ba| {
-        let mut oct = LinearGuard::new(Octagon::top(var_count, ba)?, |o: Octagon<'_>| o.drop_with(ba));
+        let mut oct = Octagon::top(var_count, ba)?;
         for &c in requires {
             oct.add_constraint(c)?;
         }

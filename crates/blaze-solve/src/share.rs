@@ -242,7 +242,6 @@ pub fn reads_digest(reads: &[Read]) -> u64 {
 
 /// An entry as the solver copies it out of the table ([`GoalShare::get`]'s `see`), in the
 /// solver's allocator.
-#[blaze::linear]
 pub(crate) struct Taken {
     pub ans: Option<(Certainty, Via)>,
     pub words: CapVec<u32>,
@@ -250,15 +249,6 @@ pub(crate) struct Taken {
     pub required_depth: u32,
     pub overflow: bool,
     pub reads_digest: u64,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Taken {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { words, reads, .. } = self;
-        words.drop_with(alloc);
-        reads.drop_with(alloc);
-    }
 }
 
 impl Taken {
@@ -289,10 +279,10 @@ impl Taken {
 }
 
 /// What the audit keeps of a hit to compare with the fresh solve (eval.rs `share_after`).
-pub(crate) struct Audit<'a> {
+pub(crate) struct Audit {
     pub key: u128,
     pub ans: Option<(Certainty, Via)>,
-    pub words: Guarded<'a, CapVec<u32>>,
+    pub words: CapVec<u32>,
     pub reads_digest: u64,
     /// [`reads_digest`] of what the hit would have recorded.
     pub hit_reads: u64,
@@ -317,11 +307,10 @@ const _: () = assert!(core::mem::size_of::<NewGoal>() == 36);
 /// The storage capability supplied at construction owns the index and shared answers.
 pub struct DbspSolverState<'a> {
     cache: Guarded<'a, DbspCache<'a>>,
-    epoch: Option<Guarded<'a, Arc<AtomicU64>>>,
+    epoch: Option<Arc<AtomicU64>>,
     stats: DbspSolveStats,
 }
 
-#[blaze::linear]
 struct DbspCache<'a> {
     index: DbspImplIndex<'a>,
     goals: DbspGoalTable,
@@ -364,12 +353,12 @@ impl<'a> DbspSolverState<'a> {
         }?;
         if self.stats.delta_impls_applied != before {
             if let Some(epoch) = &self.epoch {
-                epoch.0.store(self.stats.delta_impls_applied, Ordering::Relaxed);
+                epoch.store(self.stats.delta_impls_applied, Ordering::Relaxed);
             }
         }
         for digest in invalidated.iter() {
             if let Some(goal) = cache.goals.entries.swap_remove(digest) {
-                goal.drop_with(storage);
+                drop(goal);
             }
         }
         Ok(invalidated)
@@ -393,25 +382,15 @@ impl<'a> DbspSolverState<'a> {
         let revision = self.stats.delta_impls_applied;
         let epoch = self.epoch.get_or_insert_with(|| {
             let epoch = { let alloc = storage; Arc::new(AtomicU64::new(revision)) };
-            guard(epoch, storage)
+            epoch
         });
         let mut source = DbspSource { base: facts, cache: &mut self.cache };
-        solver.evaluate_dbsp(tys, &mut source, mode, goal, reads, &epoch.0, storage, &mut self.stats)
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for DbspCache<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { index, goals } = self;
-        index.drop_with(alloc);
-        goals.drop_with(alloc);
+        solver.evaluate_dbsp(tys, &mut source, mode, goal, reads, epoch, storage, &mut self.stats)
     }
 }
 
 const DBSP_MAX_GOALS: usize = 1 << 21;
 
-#[blaze::linear]
 struct OwnedGoal {
     words: CompactVec<u32>,
     reads: CompactVec<Read>,
@@ -469,16 +448,6 @@ impl OwnedGoal {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for OwnedGoal {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { words, reads, .. } = self;
-        words.drop_with(alloc);
-        reads.drop_with(alloc);
-    }
-}
-
-#[blaze::linear]
 struct DbspGoalTable {
     entries: OrderMap<u128, OwnedGoal>,
 }
@@ -507,9 +476,9 @@ impl DbspGoalTable {
         let mut entry = OwnedGoal::copy(key, goal, alloc);
         self.entries.reserve(1, alloc);
         index.record_goal(key.digest, goal.reads, alloc);
-        let owned = replace_linear(&mut entry.0, OwnedGoal::empty());
+        let owned = core::mem::replace(&mut entry.0, OwnedGoal::empty());
         if let Some(previous) = self.entries.insert(key.digest, owned, alloc) {
-            previous.drop_with(alloc);
+            drop(previous);
         }
         Ok(true)
     }
@@ -534,16 +503,6 @@ impl GoalShare for DbspGoalTable {
         // This view can observe existing entries. The source owns the mutable write path
         // because a write must also register the entry's reverse read dependencies.
         if self.contains(key)? { Ok(false) } else { Err(ShareRefused::Full { most: self.entries.len() }) }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for DbspGoalTable {
-    #[blaze::consumes]
-    fn drop_with(mut self, alloc: Alloc<'a>) {
-        while let Some((_, goal)) = self.entries.pop() {
-            goal.drop_with(alloc);
-        }
-        self.entries.drop_with(alloc);
     }
 }
 
@@ -578,7 +537,7 @@ impl<T: Tys, F: Facts> Source<T> for DbspSource<'_, '_, F> {
         let storage = self.cache.1;
         let cache = &mut self.cache.0;
         if let Some(goal) = cache.goals.entries.swap_remove(&digest) {
-            goal.drop_with(storage);
+            drop(goal);
             { let alloc = storage; cache.index.retract_goal(digest, alloc) };
         }
     }

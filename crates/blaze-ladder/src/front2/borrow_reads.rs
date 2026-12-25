@@ -685,12 +685,12 @@ pub fn clauses_read(item: u128, regions: &dyn blaze_typeck::borrow_air::RegionFa
         Ok(cls) => {
             h.tag(1);
             h.u32(u32::try_from(cls.len()).unwrap_or(u32::MAX));
-            let mut stack = guard(Vec::new(), alloc);
+            let mut stack = Vec::new();
             let mut seen = guard(Map::new(), alloc);
             for cv in cls {
                 h.u32(cv.nth);
                 h.u32(cv.binders);
-                hash_clause_ty(tys, cv.col.ty(), &mut h, &mut stack.0, &mut seen.0, alloc);
+                hash_clause_ty(tys, cv.col.ty(), &mut h, &mut stack, &mut seen.0, alloc);
                 h.u32(u32::try_from(cv.col.as_slice().len()).unwrap_or(u32::MAX));
                 for &r in cv.col.as_slice() {
                     region(&mut h, r);

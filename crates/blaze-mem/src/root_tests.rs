@@ -20,9 +20,9 @@ use crate::{
 };
 
 /// Pair each test vector with its owning root for teardown, including on unwind.
-fn guarded_vec<'a, T>(alloc: Alloc<'a>, capacity: usize) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + 'a> {
+fn guarded_vec<'a, T>(alloc: Alloc<'a>, capacity: usize) -> Vec<T> {
     let values = { Vec::<T>::with_capacity(capacity) };
-    LinearGuard::new(values, move |values| values.drop_with(alloc))
+    values
 }
 
 /// The test's root, made at its top.
@@ -160,7 +160,7 @@ fn eight_threads_share_one_root() {
                         churn.resize(sized, fill);
                         let boxed = { Box::new([t; 4], alloc) };
                         let intact = churn.as_slice().iter().all(|&b| b == fill) && *boxed == [t; 4];
-                        boxed.drop_with(alloc);
+                        drop(boxed);
                         assert!(intact);
                     }
                 }
@@ -249,7 +249,7 @@ fn a_full_reservation_is_a_typed_refusal_naming_it() {
 /// address order can differ between two runs), on one thread.
 #[test]
 fn the_same_calls_give_the_same_offsets() {
-    fn run(root: &Root) -> LinearGuard<Vec<usize>, impl FnOnce(Vec<usize>) + '_> {
+    fn run(root: &Root) -> Vec<usize> {
         let alloc = root.alloc();
         let mut offsets = guarded_vec::<usize>(alloc, 64);
         let mut live = guarded_vec::<(core::ptr::NonNull<u8>, Layout)>(alloc, 64);
@@ -293,7 +293,7 @@ fn a_leaked_root_gives_static_handles() {
     let leaked: &'static Root = Root::leak(root).unwrap_or_else(|e| panic!("{e}"));
     let alloc: blaze_own::Alloc<'static> = leaked.alloc();
     let values = { <[_]>::to_vec(&[1, 2, 3]) };
-    values.drop_with(alloc);
+    drop(values);
     assert!(leaked.used().carved >= size_of::<Root>(), "the root's own block is carved");
 }
 

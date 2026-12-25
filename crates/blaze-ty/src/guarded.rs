@@ -7,23 +7,23 @@ use core::fmt;
 use core::ops::{Deref, DerefMut};
 
 // Only Drop can empty the slot, so every borrow sees the initialized pair.
-pub(crate) struct Guard<'a, T: DropWith<Alloc<'a>>> {
+pub(crate) struct Guard<'a, T> {
     pair: Option<(T, Alloc<'a>)>,
 }
 
-pub(crate) fn guard<'a, T: DropWith<Alloc<'a>>>(#[blaze::consumes] value: T, alloc: Alloc<'a>) -> Guard<'a, T> {
+pub(crate) fn guard<'a, T>( value: T, alloc: Alloc<'a>) -> Guard<'a, T> {
     Guard { pair: Some((value, alloc)) }
 }
 
-impl<'a, T: DropWith<Alloc<'a>>> Drop for Guard<'a, T> {
+impl<'a, T> Drop for Guard<'a, T> {
     fn drop(&mut self) {
-        if let Some((value, alloc)) = blaze_own::take_option(&mut self.pair) {
-            value.drop_with(alloc);
+        if let Some((value, alloc)) = Option::take(&mut self.pair) {
+            drop(value);
         }
     }
 }
 
-impl<'a, T: DropWith<Alloc<'a>>> Deref for Guard<'a, T> {
+impl<'a, T> Deref for Guard<'a, T> {
     type Target = (T, Alloc<'a>);
 
     fn deref(&self) -> &Self::Target {
@@ -32,7 +32,7 @@ impl<'a, T: DropWith<Alloc<'a>>> Deref for Guard<'a, T> {
     }
 }
 
-impl<'a, T: DropWith<Alloc<'a>>> DerefMut for Guard<'a, T> {
+impl<'a, T> DerefMut for Guard<'a, T> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         let Some(pair) = &mut self.pair else { unreachable!() };
         pair
@@ -57,7 +57,7 @@ impl<'a, T> GuardedVec<'a, T> {
     /// declaration order, including when another field's deallocation unwinds.
     #[inline]
     pub(crate) fn take_from(field: &mut Vec<T>, alloc: Alloc<'a>) -> Self {
-        Self(blaze_own::replace_linear(field, Vec::new()), alloc)
+        Self(core::mem::replace(field, Vec::new()), alloc)
     }
 
     #[inline]

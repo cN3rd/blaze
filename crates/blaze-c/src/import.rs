@@ -94,8 +94,8 @@ impl core::fmt::Debug for ImportError<'_> {
 impl Drop for ImportError<'_> {
     fn drop(&mut self) {
         if let Self::Front { place, alloc, .. } = self {
-            if let Some((_, path)) = take_option(place) {
-                path.drop_with(*alloc);
+            if let Some((_, path)) = Option::take(place) {
+                drop(path);
             }
         }
     }
@@ -143,13 +143,13 @@ pub struct Import<'a, F> {
 
 impl<F> Drop for Import<'_, F> {
     fn drop(&mut self) {
-        replace_linear(&mut self.probe, String::new()).drop_with(self.alloc);
-        replace_linear(&mut self.opened, String::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.probe, String::new()));
+        drop(core::mem::replace(&mut self.opened, String::new()));
         self.opened_at.clear(); self.opened_at.shrink_to_fit();
     }
 }
 
-impl<'a, #[blaze::linear] F: CFrontEnd<'a>> Import<'a, F> {
+impl<'a, F: CFrontEnd<'a>> Import<'a, F> {
     pub fn new(opts: ImportOpts<'a, F>) -> Result<Import<'a, F>, ImportError<'a>> {
         let request_key = RequestKey::of(KeyInputs {
             request: opts.request,
@@ -268,7 +268,7 @@ impl<'a, #[blaze::linear] F: CFrontEnd<'a>> Import<'a, F> {
         if self.state != ImportState::Done {
             return Err(ImportError::OutOfState { state: self.state });
         }
-        take_option(&mut self.done).ok_or(ImportError::OutOfState { state: self.state })
+        Option::take(&mut self.done).ok_or(ImportError::OutOfState { state: self.state })
     }
 
     fn front_mut(&mut self) -> Result<&mut F, ImportError<'a>> {
@@ -334,7 +334,7 @@ impl<'a, #[blaze::linear] F: CFrontEnd<'a>> Import<'a, F> {
                 Err(self.front_error(FrontError { file: None, at: 0, fault: FrontFault::OutOfState { state } }))
             }
             FrontState::Done => {
-                let front = take_option(&mut self.front).ok_or(ImportError::OutOfState { state: self.state })?;
+                let front = Option::take(&mut self.front).ok_or(ImportError::OutOfState { state: self.state })?;
                 let decls = match front.finish() {
                     Ok(decls) => decls,
                     Err(e) => return Err(self.front_error(e)),
@@ -344,7 +344,7 @@ impl<'a, #[blaze::linear] F: CFrontEnd<'a>> Import<'a, F> {
                     self.state = ImportState::Failed;
                     ImportError::Model(e)
                 })?;
-                let reads = take_option(&mut self.reads).ok_or(ImportError::OutOfState { state: self.state })?.seal().map_err(|e| {
+                let reads = Option::take(&mut self.reads).ok_or(ImportError::OutOfState { state: self.state })?.seal().map_err(|e| {
                     self.state = ImportState::Failed;
                     ImportError::Reads(e)
                 })?;
@@ -405,7 +405,7 @@ pub struct Expansion<'a> {
 /// The import of `request` by `front`, its reads answered by `files`, rendered: the one function
 /// the expansion side calls when no stored record holds (see the module's text). `deadline` is
 /// the latest `files.now()` the front end may run to.
-pub fn import<'a, #[blaze::linear] F: CFrontEnd<'a>>(
+pub fn import<'a, F: CFrontEnd<'a>>(
     opts: ImportOpts<'a, F>,
     files: &mut impl Files,
     deadline: u64,

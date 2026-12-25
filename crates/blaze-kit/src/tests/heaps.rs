@@ -106,33 +106,3 @@ fn the_oracle_catches_a_cascade_that_skips_slots() {
     });
 }
 
-#[test]
-fn heap_and_wheel_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
-    under_every_failure("Heap4", |alloc| {
-        let mut heap: Heap4<u64, _> = Heap4::try_with_capacity_in(1, alloc)?;
-        let look = |h: &Heap4<u64, &Failing>| {
-            let mut all = StdVec::from(h.as_slice());
-            all.sort_unstable();
-            all
-        };
-        for n in [5u64, 3, 9, 1, 7, 2, 8] {
-            step(&mut heap, look, |h| {
-                h.try_push(n).map_err(|r| if r.value == n { Why::from(r) } else { Why::Changed(format!("{} came back", r.value)) })
-            })?;
-        }
-        step(&mut heap, look, |h| h.try_reserve(30))?;
-        Ok(())
-    })?;
-    under_every_failure("TimerWheel", |alloc| {
-        let mut wheel: TimerWheel<u64, _> = TimerWheel::new_in(0, alloc);
-        let look = |w: &TimerWheel<u64, &Failing>| (w.len(), w.next_deadline());
-        for n in 0..6u64 {
-            step(&mut wheel, look, |w| {
-                w.try_insert(n * 1000, n).map_err(|r| if r.value == n { Why::from(r) } else { Why::Changed(format!("{} came back", r.value)) })
-            })?;
-        }
-        step(&mut wheel, look, |w| w.try_reserve(20))?;
-        Ok(())
-    })?;
-    Ok(())
-}

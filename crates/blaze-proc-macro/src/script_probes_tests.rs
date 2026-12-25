@@ -144,7 +144,7 @@ fn a_rustc_line_the_checker_does_not_model_is_refused_by_its_argument() {
 }
 
 /// `TracedDriver` (`comptime_script.rs`) delegates probes not answered by the fast static table
-fn encode_probe_args_words<'a>(probe_file: &str, alloc: Alloc<'a>) -> crate::guarded::Scratch<'a, u8> {
+fn encode_probe_args_words<'a>(probe_file: &str, alloc: Alloc<'a>) -> crate::guarded::Scratch<u8> {
     {
         let mut args_buf = crate::guarded::Scratch::new(alloc);
         for a in ["--crate-name", "autocfg_0", "--crate-type=lib", "--out-dir", "/out", "--emit=llvm-ir", "--target", HOST, probe_file] {

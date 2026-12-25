@@ -215,7 +215,7 @@ pub fn classify_faces_oriented(
                 push(alloc, &mut out, audit)?;
             }
 
-            Ok(LinearGuard::dismiss(out))
+            Ok(out)
         })
     })
 }
@@ -240,7 +240,7 @@ fn face_colors<const N: usize>(
     for a in audits {
         push(alloc, &mut out, color(a.rgba))?;
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 fn check_face_count(count: usize) -> Result<(), PrintError> {
@@ -419,7 +419,7 @@ pub fn render_heatmap_rgba(
         }
     }
 
-    Ok(LinearGuard::dismiss(rgba))
+    Ok(rgba)
 }
 
 /// Render a deterministic per-face DFM severity heatmap PNG.
@@ -431,7 +431,7 @@ pub fn render_heatmap_png(
     scratch: Alloc<'_>,
 ) -> Result<Vec<u8>, PrintError> {
     let pixels = render_heatmap_rgba(view, audits, opts, scratch, scratch)?;
-    let pixels = LinearGuard::new(pixels, |v| v.drop_with(scratch));
+    let pixels = pixels;
     let bytes = png_planted(
         Image {
             width: opts.width,

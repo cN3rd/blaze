@@ -14,9 +14,8 @@ use super::Signal;
 /// Inert 8-byte generational handle to a spawned child process, branded to driver scope `'io`.
 ///
 /// Allowed inside `#![blaze::sans_io]` state structs (`#[blaze::handle]`); carries zero executing
-/// authority and must be reaped via [`ChildHandle::wait_exit`] (`#[blaze::linear]`).
+/// authority and must be reaped via [`ChildHandle::wait_exit`] (``).
 #[blaze::handle]
-#[blaze::linear]
 #[derive(PartialEq, Eq, Hash, Debug)]
 pub struct ChildHandle<'io> {
     slot: u32,
@@ -62,13 +61,13 @@ impl<'io> ChildHandle<'io> {
 
     /// Consumes this linear child handle into a [`WaitExitReq`] that reaps the child's
     /// [`ExitCode`].
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn wait_exit(self) -> WaitExitReq<'io> {
         WaitExitReq { child: self }
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     const fn consume_raw(self) -> (u32, NonZeroU32) {
         let Self { slot, generation, _brand: _ } = self;
@@ -147,7 +146,6 @@ pub struct SpawnOpts<'a> {
 }
 
 /// Typed linear request to spawn a child process.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct SpawnReq<'io, 'a> {
     pub program: &'a str,
@@ -167,7 +165,7 @@ impl<'io, 'a> SpawnReq<'io, 'a> {
         }
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_parts(self) -> (&'a str, &'a [&'a str], &'a [(&'a str, &'a str)]) {
         (self.program, self.args, self.env)
@@ -179,14 +177,13 @@ impl<'io, 'a> Request for SpawnReq<'io, 'a> {
 }
 
 /// Typed linear request that consumes [`ChildHandle<'io>`] and waits for its [`ExitCode`].
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct WaitExitReq<'io> {
     pub child: ChildHandle<'io>,
 }
 
 impl<'io> WaitExitReq<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn new(child: ChildHandle<'io>) -> Self {
         Self { child }
@@ -198,7 +195,6 @@ impl<'io> Request for WaitExitReq<'io> {
 }
 
 /// Typed linear request to deliver a [`Signal`] to a live child process.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct KillReq<'io> {
     slot: u32,
@@ -223,7 +219,7 @@ impl<'io> KillReq<'io> {
         self.generation
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_parts(self) -> (u32, NonZeroU32, Signal) {
         (self.slot, self.generation, self.signal)
@@ -235,7 +231,6 @@ impl<'io> Request for KillReq<'io> {
 }
 
 /// Unified process request union for driving sans-IO [`blaze_machine::Machine`]s.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub enum ProcsReq<'io, 'a> {
     Spawn(SpawnReq<'io, 'a>),
@@ -330,7 +325,7 @@ impl<'io, 'a> SimProcsHandler<'io, 'a> {
                 return Ok(());
             }
         }
-        self.scripts.try_push((program, exit)).map_err(|_| ProcsReqError::OutOfMemory)
+        Ok(self.scripts.push((program, exit)))
     }
 
     /// Number of currently live (unreaped) child handles.
@@ -397,12 +392,10 @@ impl<'io, 'a> SimProcsHandler<'io, 'a> {
         // Every live slot needs one infallible return, including a discarded
         // wait. The free list is empty here, so reserve for all slots.
         self.free_list.try_reserve(self.slots.len() + 1).map_err(|_| ProcsReqError::OutOfMemory)?;
-        self.slots
-            .try_push(ChildSlot {
+        self.slots.push(ChildSlot {
                 generation,
                 state: SlotState::Live { exit, killed_by: None },
-            })
-            .map_err(|_| ProcsReqError::OutOfMemory)?;
+            });
         self.live_children = self.live_children.saturating_add(1);
         self.spawned_count = self.spawned_count.saturating_add(1);
         Ok(ChildHandle::new(slot_idx, generation, self.brand))
@@ -421,7 +414,7 @@ impl<'io, 'a> SimProcsHandler<'io, 'a> {
                 if killed_by.is_some() {
                     return Err(ProcsReqError::AlreadyExited);
                 }
-                self.signals.try_push((slot, signal)).map_err(|_| ProcsReqError::OutOfMemory)?;
+                self.signals.push((slot, signal));
                 if matches!(signal, Signal::Interrupt | Signal::Terminate | Signal::Kill) {
                     *killed_by = Some(signal);
                 }
@@ -470,10 +463,10 @@ impl<'io, 'a> SimProcsHandler<'io, 'a> {
 impl<'io> Handler<SpawnReq<'io, '_>> for SimProcsHandler<'io, '_> {
     type Error = core::convert::Infallible;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: SpawnReq<'io, '_>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<Outcome<ChildHandle<'io>>>) -> Out,
+         request: SpawnReq<'io, '_>,
+         deliver: impl FnOnce(Perform<Outcome<ChildHandle<'io>>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let ans = self.handle_spawn(request);
         Ok(deliver(Perform::Answered(ans)))
@@ -483,17 +476,17 @@ impl<'io> Handler<SpawnReq<'io, '_>> for SimProcsHandler<'io, '_> {
 impl<'io> Handler<WaitExitReq<'io>> for SimProcsHandler<'io, '_> {
     type Error = core::convert::Infallible;
 
-    fn discard(&mut self, #[blaze::consumes] request: WaitExitReq<'io>) -> Result<(), Self::Error> {
+    fn discard(&mut self,  request: WaitExitReq<'io>) -> Result<(), Self::Error> {
         // The wait owns the only handle. Release the simulated slot without
         // delivering an exit. A stale generation has no live slot to release.
         let _ = self.handle_wait_exit(request);
         Ok(())
     }
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: WaitExitReq<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<Outcome<ExitCode>>) -> Out,
+         request: WaitExitReq<'io>,
+         deliver: impl FnOnce(Perform<Outcome<ExitCode>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let ans = self.handle_wait_exit(request);
         Ok(deliver(Perform::Answered(ans)))
@@ -503,10 +496,10 @@ impl<'io> Handler<WaitExitReq<'io>> for SimProcsHandler<'io, '_> {
 impl<'io> Handler<KillReq<'io>> for SimProcsHandler<'io, '_> {
     type Error = core::convert::Infallible;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: KillReq<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<Outcome<()>>) -> Out,
+         request: KillReq<'io>,
+         deliver: impl FnOnce(Perform<Outcome<()>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let ans = self.handle_kill(request);
         Ok(deliver(Perform::Answered(ans)))
@@ -516,7 +509,7 @@ impl<'io> Handler<KillReq<'io>> for SimProcsHandler<'io, '_> {
 impl<'io> Handler<ProcsReq<'io, '_>> for SimProcsHandler<'io, '_> {
     type Error = core::convert::Infallible;
 
-    fn discard(&mut self, #[blaze::consumes] request: ProcsReq<'io, '_>) -> Result<(), Self::Error> {
+    fn discard(&mut self,  request: ProcsReq<'io, '_>) -> Result<(), Self::Error> {
         match request {
             ProcsReq::Spawn(req) => self.discard(req),
             ProcsReq::WaitExit(req) => self.discard(req),
@@ -524,10 +517,10 @@ impl<'io> Handler<ProcsReq<'io, '_>> for SimProcsHandler<'io, '_> {
         }
     }
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: ProcsReq<'io, '_>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<ProcsAns<'io>>) -> Out,
+         request: ProcsReq<'io, '_>,
+         deliver: impl FnOnce(Perform<ProcsAns<'io>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let ans = match request {
             ProcsReq::Spawn(req) => ProcsAns::Spawned(self.handle_spawn(req)),

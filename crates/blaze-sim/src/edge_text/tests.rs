@@ -204,7 +204,7 @@ fn the_draws_keep_their_promises() {
         let alloc = testing::heap().alloc();
         let name = { tape.name(sizes.clone(), "name") };
         let name_len = name.chars().count();
-        name.drop_with(alloc);
+        drop(name);
         for (what, count) in [("text", text.chars().count()), ("name", name_len)] {
             if !sizes.contains(&count) {
                 return Err(broke(format_args!("{what}: {count} characters outside {sizes:?}")));

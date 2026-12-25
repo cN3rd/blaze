@@ -287,12 +287,9 @@ impl IdleWorkers<'_> {
         let ticket = self.ticket.checked_add(1).ok_or(Error::Capacity("idle worker tickets"))?;
         // Returning workers go to the front, newly available workers to the back.
         let order = (!warm, if warm { u64::MAX - ticket } else { ticket }, worker.0);
-        self.order.try_insert(order).map_err(|err| Error::Allocation { column: "idle workers", cause: err.why })?;
+        self.order.insert(order);
         for suite in Self::suites(slots) {
-            if let Err(err) = self.by_suite.try_insert((suite, order)) {
-                self.remove(order, slots);
-                return Err(Error::Allocation { column: "idle worker affinity", cause: err.why });
-            }
+            self.by_suite.insert((suite, order));
         }
         self.ticket = ticket;
         Ok(())
@@ -383,7 +380,7 @@ impl<'a> CodePool<'a> {
             pool.worker_affinity.resize(opts.workers, [None; WORKER_AFFINITY_SLOTS]);
             for i in 0..opts.children {
                 pool.children.push(ChildState { slots: SMap::new_in(a), pending: VecDeque::new_in(a) });
-                pool.live.try_insert(Child(i)).map_err(|err| Error::Allocation { column: "live children", cause: err.why })?;
+                pool.live.insert(Child(i));
             }
         };
         Ok(pool)
@@ -612,19 +609,19 @@ impl<'a> CodePool<'a> {
         // preserving earlier demands from the same child or for the same key.
         let mut stage = || -> Result<(), Error> {
             if previous.is_none() {
-                state.slots.try_insert(key, slot).map_err(|err| Error::Allocation { column: "child slots", cause: err.why })?;
+                state.slots.insert(key, slot);
             }
             if state.pending.is_empty() {
-                self.waiting.try_insert(child).map_err(|err| Error::Allocation { column: "waiters", cause: err.why })?;
+                self.waiting.insert(child);
             }
-            new_caller = row.callers.try_insert(child).map_err(|err| Error::Allocation { column: "callers", cause: err.why })?;
+            new_caller = row.callers.insert(child);
             if !row.demanded && row.state.outcome().is_none() {
-                new_outstanding = self.outstanding.try_insert(id).map_err(|err| Error::Allocation { column: "outstanding", cause: err.why })?;
+                new_outstanding = self.outstanding.insert(id);
             }
             if !row.demanded && matches!(row.state, State::Queued(_) | State::Dormant(None)) {
                 let ticket = self.next_ticket;
                 let next = ticket.checked_add(1).ok_or(Error::TicketExhausted)?;
-                self.queue.try_insert((false, ticket, id)).map_err(|err| Error::Allocation { column: "queue", cause: err.why })?;
+                self.queue.insert((false, ticket, id));
                 if let State::Queued(old) = row.state {
                     self.queue.remove(&(true, old, id));
                 }
@@ -724,9 +721,9 @@ impl<'a> CodePool<'a> {
             let mut added_frontier = false;
             let mut added_sponsor = false;
             let mut stage = || -> Result<(), Error> {
-                added_frontier = self.frontier.try_insert(id).map_err(|err| Error::Allocation { column: "frontier", cause: err.why })?;
+                added_frontier = self.frontier.insert(id);
                 let row = self.rows.get_mut(id).ok_or(Error::InvalidRow(id))?;
-                added_sponsor = row.sponsors.try_insert(child).map_err(|err| Error::Allocation { column: "sponsors", cause: err.why })?;
+                added_sponsor = row.sponsors.insert(child);
                 self.resume(id, out)
             };
             if let Err(error) = stage() {
@@ -773,7 +770,7 @@ impl<'a> CodePool<'a> {
         if row.demanded || !row.sponsors.is_empty() {
             let ticket = self.next_ticket;
             let next = ticket.checked_add(1).ok_or(Error::TicketExhausted)?;
-            self.queue.try_insert((!row.demanded, ticket, id)).map_err(|err| Error::Allocation { column: "queue", cause: err.why })?;
+            self.queue.insert((!row.demanded, ticket, id));
             self.next_ticket = next;
             row.state = State::Queued(ticket);
             row.affinity_skips = 0;
@@ -978,7 +975,7 @@ impl<'a> CodePool<'a> {
 
     fn reopen(&mut self, child: Child) -> Result<(), Error> {
         let state = self.children.get_mut(child.0).ok_or(Error::UnknownChild(child))?;
-        if !self.live.try_insert(child).map_err(|err| Error::Allocation { column: "live children", cause: err.why })? {
+        if !self.live.insert(child) {
             return Err(Error::ChildAlreadyLive(child));
         }
         state.slots.clear();

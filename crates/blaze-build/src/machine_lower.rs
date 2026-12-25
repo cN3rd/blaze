@@ -37,7 +37,7 @@ pub fn build_do_machine_body<A: Allocator + Copy + core::alloc::AllocatorClone>(
     let air = lower_checked_direct(
         &exec, sig, subst, adts, alloc, LowerEntry::Owned { source_entry: true },
     )?;
-    let mut air = LinearGuard::new(air, |air| air.drop_with(arena));
+    let mut air = air;
     let backing = alloc;
     { let alloc = arena;
         let coroutine = prepare(&mut air, subst, adts, grace_max_steps, backing, alloc)?;
@@ -169,7 +169,7 @@ pub(crate) fn prepare<A: Allocator + Copy>(
             let mut order = CapVec::with_capacity(body.statements.len() + 2);
             order.extend(initializers);
             order.extend(0..start);
-            blaze_own::replace_linear(&mut air.stmt_order, Some(order)).drop_with(alloc);
+            drop(core::mem::replace(&mut air.stmt_order, Some(order)));
         }
         let shift = |pos: u32| pos.checked_add(count).ok_or(BuildError::Malformed {
             what: "a .do machine statement position exceeds the AIR column index range",
@@ -589,7 +589,7 @@ mod tests {
         let mut subst = Subst { args: &[], ground: &mut ground, scratch: alloc };
         let adts = witness(ItemKey(101), ItemKey(102), None);
         let air = test_air(unit, param, PortableTy::Bool, alloc);
-        let mut air = LinearGuard::new(air, |air| air.drop_with(alloc));
+        let mut air = air;
         let span = Span { lo: 2, hi: 3 };
         let place = PlaceId(1);
         let kind = BorrowKind::Shared;
@@ -634,7 +634,7 @@ mod tests {
         for index in 0..view.stmt_len() {
             expected.push(*view.statement_at(index));
         }
-        let owned = match LinearGuard::dismiss(air).into_owned(alloc) {
+        let owned = match air.into_owned(alloc) {
             Ok(body) => crate::guarded::guard(body, alloc),
             Err(err) => panic!("materializing AIR failed: {err:?}"),
         };
@@ -681,7 +681,7 @@ mod tests {
         let subst_args = [erased];
         let mut subst = Subst { args: &subst_args, ground: &mut ground, scratch: alloc };
         let air = witness_air(method_key, call_args, unit, receiver, alloc);
-        let mut lowered = LinearGuard::new(air, |air| air.drop_with(alloc));
+        let mut lowered = air;
         crate::lowering_counts::reset();
         if let Err(err) = add_witness_params(&mut lowered, &bounds, &mut subst, &adts, alloc) {
             panic!("witness method lowering must not invoke trait solver on erased receiver: {err:?}");
@@ -706,7 +706,7 @@ mod tests {
         let counts = crate::lowering_counts::snapshot();
         assert_eq!((counts.checked_body_lowering_visits, counts.direct_stage_b_runs), (0, 1));
         assert_eq!((counts.owned_air_materializations, counts.copied_statement_rows), (0, 0));
-        let owned = match LinearGuard::dismiss(lowered).into_owned(alloc) {
+        let owned = match lowered.into_owned(alloc) {
             Ok(body) => crate::guarded::guard(body, alloc),
             Err(err) => panic!("materializing AIR failed: {err:?}"),
         };
@@ -733,7 +733,7 @@ mod tests {
 
         let tracked_adts = witness(trait_key, method_key, Some(true));
         let air2 = witness_air(method_key, call_args, unit, receiver, alloc);
-        let mut tracked = LinearGuard::new(air2, |air| air.drop_with(alloc));
+        let mut tracked = air2;
         assert!(matches!(
             add_witness_params(&mut tracked, &bounds, &mut subst, &tracked_adts, alloc),
             Err(BuildError::UnsupportedSig { .. })

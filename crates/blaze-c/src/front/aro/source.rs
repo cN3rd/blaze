@@ -129,7 +129,6 @@ pub struct SpliceEntry {
 /// One loaded source file (or synthetic macro buffer) after Phase 1–2 normalization.
 ///
 /// Stores **zero** allocators; free via [`SourceFile::free`] or [`DropWith::drop_with`].
-#[blaze::linear]
 pub struct SourceFile {
     header: HeaderId,
     root: Root,
@@ -252,7 +251,7 @@ impl SourceFile {
     }
 
     /// Releases all buffers owned by this source file back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         self.path.free();
         self.spliced.free();
@@ -261,16 +260,7 @@ impl SourceFile {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for SourceFile {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
-    }
-}
-
 /// Phase 1–2 source file registry with **zero stored allocators** (`16 B` header).
-#[blaze::linear]
 pub struct SourceMap {
     files: CompactVec<SourceFile>,
 }
@@ -356,11 +346,11 @@ impl SourceMap {
             splices: CompactVec::new(),
             raw_line_starts: CompactVec::new(),
         };
-        let mut file = LinearGuard::new(file, move |f: SourceFile| f.drop_with(alloc));
+        let mut file = file;
         let SourceFile { spliced, splices, raw_line_starts, .. } = &mut *file;
         splice_phase_1_2(raw, spliced, splices, raw_line_starts, alloc)?;
         self.files.try_reserve(1)?;
-        if let Err(refused) = self.files.try_push(LinearGuard::dismiss(file)) {
+        if let Err(refused) = self.files.try_push(file) {
             refused.value.free();
             return Err(SourceError::Alloc(refused.why));
         }
@@ -386,17 +376,9 @@ impl SourceMap {
     }
 
     /// Frees every [`SourceFile`] and the backing vector back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.files.drop_with_alloc_elems(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for SourceMap {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
+        drop(self.files);
     }
 }
 

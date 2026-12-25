@@ -300,15 +300,15 @@ fn refused_why(error: &AskError<Alloc<'static>>) -> &'static str {
 /// materialized as its [`GateSet`].
 pub enum Gate {
     Off,
-    Collecting(Covariant<'static, Vec<tc::Question>>),
-    Deferred(Covariant<'static, Vec<tc::Question>>),
+    Collecting(Vec<tc::Question>),
+    Deferred(Vec<tc::Question>),
     Set(GateSet<Alloc<'static>>),
 }
 
 impl Gate {
     /// A body's check starts: its gate collects the prefetch (round 0, before the walk).
     pub fn start(&mut self, alloc: Alloc<'static>) {
-        *self = Gate::Collecting(Covariant::new(Vec::new(), alloc));
+        *self = Gate::Collecting(Vec::new());
     }
 
     /// The prefetch's questions, while collecting (a later round's prefetch of its hints is

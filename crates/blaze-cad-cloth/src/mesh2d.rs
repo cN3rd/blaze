@@ -181,7 +181,6 @@ impl<'a> ClothMesh<'a> {
 }
 
 /// Vertex, triangle and constraint columns backed by one mesh allocation grant.
-#[blaze::linear]
 pub struct ClothColumns {
     pub panels: Vec<PanelSlice>,
     /// Current 3D vertex positions (metres, glTF Y-up).
@@ -227,34 +226,6 @@ pub struct ClothColumns {
     pub elastics: Vec<ElasticLink>,
     /// Pinned / tethered vertices.
     pub pins: Vec<VertexPin>,
-}
-
-impl DropWith<Alloc<'_>> for ClothColumns {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.panels.drop_with(alloc);
-        self.pos.drop_with(alloc);
-        self.init_pos.drop_with(alloc);
-        self.normals.drop_with(alloc);
-        self.rest_uv_m.drop_with(alloc);
-        self.panel_st.drop_with(alloc);
-        self.vert_panel.drop_with(alloc);
-        self.inv_mass.drop_with(alloc);
-        self.vert_fabric.drop_with(alloc);
-        self.weld_rep.drop_with(alloc);
-        self.seam_depth_m.drop_with(alloc);
-        self.is_open_border.drop_with(alloc);
-        self.triangles.drop_with(alloc);
-        self.tri_panel.drop_with(alloc);
-        self.tri_fabric.drop_with(alloc);
-        self.tri_dm_inv.drop_with(alloc);
-        self.tri_rest_area.drop_with(alloc);
-        self.seam_pairs.drop_with(alloc);
-        self.internal_stitches.drop_with(alloc);
-        self.hinges.drop_with(alloc);
-        self.elastics.drop_with(alloc);
-        self.pins.drop_with(alloc);
-    }
 }
 
 /// Discretize all panels of `patterns` matching `layer_filter` (`None` = all layers, `Some(l)` =

@@ -51,7 +51,7 @@ fn cntvct() -> Built<Global> {
     // "mrs " is 0..4, ", cntvct_el0" 4..16, the class name "reg" 16..19.
     b.asm_text = "mrs , cntvct_el0reg";
     { 
-        b.asm_pieces.0.extend([
+        b.asm_pieces.extend([
                 TcPiece::Text { first: 0, len: 4 },
                 TcPiece::Operand { index: 0, modifier: None },
                 TcPiece::Text { first: 4, len: 12 },
@@ -61,7 +61,7 @@ fn cntvct() -> Built<Global> {
     let zero = b.int(0, Some(IntSuffix::Uint(UintTy::U64)));
     let place = b.local(t);
     { 
-        b.asm_operands.0.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Class { first: 16, len: 3 }), expr: place, out_expr: None });
+        b.asm_operands.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Class { first: 16, len: 3 }), expr: place, out_expr: None });
     }
     let options = fixture_ok(u16::try_from(blaze_lir::func::AsmRec::NOMEM | blaze_lir::func::AsmRec::NOSTACK), "asm options");
     let asm = b.e(Expr::Asm {
@@ -127,7 +127,7 @@ fn x86_64_asm_builds_with_a_discarded_general_register() {
     // "mov " 0..4, ", rbx" 4..9, "reg" 9..12, "edx" 12..15.
     b.asm_text = "mov , rbxregedx";
     { 
-        b.asm_pieces.0.extend([
+        b.asm_pieces.extend([
                 TcPiece::Text { first: 0, len: 4 },
                 TcPiece::Operand { index: 0, modifier: Some('r') },
                 TcPiece::Text { first: 4, len: 5 },
@@ -138,8 +138,8 @@ fn x86_64_asm_builds_with_a_discarded_general_register() {
     let place = b.local(t);
     let discard = b.e(Expr::Underscore);
     { 
-        b.asm_operands.0.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Class { first: 9, len: 3 }), expr: place, out_expr: None });
-        b.asm_operands.0.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Explicit { first: 12, len: 3 }), expr: discard, out_expr: None });
+        b.asm_operands.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Class { first: 9, len: 3 }), expr: place, out_expr: None });
+        b.asm_operands.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Explicit { first: 12, len: 3 }), expr: discard, out_expr: None });
     }
     let asm = b.e(Expr::Asm {
         pieces: List { start: 0, len: 3 },
@@ -181,14 +181,14 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     w.func(1, "resolver", &[U64, U64], U64);
     w.func(2, "target", &[U64, U64], U64);
     { 
-        w.naked.0.push(MAIN);
+        w.naked.push(MAIN);
     }
 
     let mut b = BodyBuf::new();
     let p0 = b.bind("a");
     let p1 = b.bind("b");
     { 
-        b.params.0.extend([p0, p1]);
+        b.params.extend([p0, p1]);
     }
     let pre = "stp x29, x30, [sp, #-16]!\nmov x29, sp\nbl ";
     let post = "\ncbz x0, 2f\nstr x0, [sp, #8]\n2:\nldp x29, x30, [sp], #16\nret";
@@ -196,7 +196,7 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     b.asm_text = joined;
     let pre_len = fixture_ok(u32::try_from(pre.len()), "fixture fits u32");
     { 
-        b.asm_pieces.0.extend([
+        b.asm_pieces.extend([
                 TcPiece::Text { first: 0, len: pre_len },
                 TcPiece::Operand { index: 0, modifier: None },
                 TcPiece::Text { first: pre_len, len: fixture_ok(u32::try_from(post.len()), "fixture fits u32") },
@@ -205,7 +205,7 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     let path = b.path("target");
     let target_expr = b.e(Expr::Path(path));
     { 
-        b.asm_operands.0.push(TcOperand { kind: AsmKind::Sym, reg: None, expr: target_expr, out_expr: None });
+        b.asm_operands.push(TcOperand { kind: AsmKind::Sym, reg: None, expr: target_expr, out_expr: None });
     }
     let naked_opts = fixture_ok(u16::try_from(AsmRec::NAKED | AsmRec::NORETURN), "asm options");
     let asm = b.e(Expr::Asm {
@@ -218,7 +218,7 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     let root = b.block(&[], Some(asm));
     // Clear `BodyBuf`'s default unsafe-block markers so `blaze_typeck::unsafety` runs in a safe
     // context and proves `ASM_NAKED` bypasses `E0133 RequiresUnsafe`.
-    b.unsafe_blocks.0.clear();
+    b.unsafe_blocks.clear();
 
     let mut ground = PortableTys::new_in(Alloc::global());
     let built = build_instance(&w, &b, MAIN, root, &[], &mut ground)
@@ -255,11 +255,11 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     let ca = b_ctrl.bind("a");
     let cb = b_ctrl.bind("b");
     { 
-        b_ctrl.params.0.extend([ca, cb]);
+        b_ctrl.params.extend([ca, cb]);
     }
     b_ctrl.asm_text = "nop";
     { 
-        b_ctrl.asm_pieces.0.push(TcPiece::Text { first: 0, len: 3 });
+        b_ctrl.asm_pieces.push(TcPiece::Text { first: 0, len: 3 });
     }
     let safe_asm = b_ctrl.e(Expr::Asm {
         pieces: List { start: 0, len: 1 },
@@ -269,7 +269,7 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
         arch: AsmArch::Aarch64,
     });
     let ctrl_root = b_ctrl.block(&[], Some(safe_asm));
-    b_ctrl.unsafe_blocks.0.clear();
+    b_ctrl.unsafe_blocks.clear();
     let view_ctrl = b_ctrl.view(MAIN, ctrl_root);
     let mut ty_ctrl = InferCtx::new_in(Alloc::global());
     let checked_ctrl = match blaze_typeck::check(&view_ctrl, &w, &mut ty_ctrl, &Needs::new_in(Alloc::global()), Alloc::global()) {

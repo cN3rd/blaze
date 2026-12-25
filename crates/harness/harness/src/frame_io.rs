@@ -23,7 +23,7 @@ impl Payload {
 
 impl Drop for Payload {
     fn drop(&mut self) {
-        replace_linear(&mut self.bytes, Vec::new()).drop_with(self.alloc.local());
+        drop(core::mem::replace(&mut self.bytes, Vec::new()));
     }
 }
 

@@ -125,8 +125,8 @@ impl<T> From<blaze_own::Refused<T>> for Stop<'_> {
 }
 
 // Keep teardown on every early return, including a suspended evaluation.
-pub(crate) fn scratch_vec<'a, T: 'a>(alloc: Alloc<'a>) -> LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a> {
-    LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc))
+pub(crate) fn scratch_vec<'a, T: 'a>(alloc: Alloc<'a>) -> cap::Vec<T> {
+    cap::Vec::new()
 }
 
 // Inlined: `ok_or(malformed(..))` on the step loop's paths then builds nothing (a call each
@@ -197,7 +197,7 @@ const fn unsupported<'a>(what: &'static str) -> Stop<'a> {
 /// or method implementations. Walk the portable type DAG once for their owners.
 fn reflected_arguments<'a>(
     args: List, ground: PTys<'_>, alloc: Alloc<'a>,
-) -> R<'a, LinearGuard<cap::Vec<ItemKey>, impl FnOnce(cap::Vec<ItemKey>) + 'a>> {
+) -> R<'a, cap::Vec<ItemKey>> {
     let mut owners = scratch_vec(alloc);
     code_hash::visit_arguments(args, ground, alloc, |item| owners.push(item)).map_err(|error| unsupported(error.what()))?;
     Ok(owners)
@@ -621,8 +621,8 @@ struct Parked<'a> {
 
 impl Drop for Settle<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.parked, None).drop_with(self.alloc);
-        blaze_own::replace_linear(&mut self.ancestors, cap::Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.parked, None));
+        drop(core::mem::replace(&mut self.ancestors, cap::Vec::new()));
     }
 }
 
@@ -657,14 +657,14 @@ impl<'a> Settle<'a> {
         let Codes { table, work } = codes;
         // Discard an incompatible prefix, and release the resumed one on
         // completion or refusal. Only another retry transfers it back.
-        let mut parked = blaze_own::replace_linear(&mut self.parked, None)
-            .map(|p| LinearGuard::new(p, move |p| p.drop_with(alloc)))
+        let mut parked = core::mem::replace(&mut self.parked, None)
+            .map(|p| p)
             .filter(|p| p.limits == limits);
         let target = evaluation_target(layout, item)?;
         let mut m = match parked.as_mut() {
             None => Machine::new(world, layout, target, ground, limits, alloc, work),
             Some(p) => {
-                let Parked { work, steps, result_align, .. } = &mut ***p;
+                let Parked { work, steps, result_align, .. } = &mut **p;
                 let mut m = Machine::with_work(world, layout, target, ground, limits, alloc, work);
                 m.steps = *steps;
                 m.result_align = *result_align;
@@ -686,7 +686,7 @@ impl<'a> Settle<'a> {
                     })?;
                     let result_align = m.result_align;
                     let mut p = match parked {
-                        Some(p) => LinearGuard::dismiss(p),
+                        Some(p) => p,
                         None => {
                             let prefix = Parked {
                                 work: core::mem::replace(work, Work::new_in(alloc)),
@@ -1118,12 +1118,12 @@ pub(crate) struct Work<K: Allocator + Copy> {
 impl<K: Allocator + Copy> Drop for Work<K> {
     fn drop(&mut self) {
         let alloc = self.mem.storage();
-        blaze_own::replace_linear(&mut self.frames, cap::Vec::new()).drop_with(alloc);
-        blaze_own::replace_linear(&mut self.regs, cap::Vec::new()).drop_with(alloc);
-        blaze_own::replace_linear(&mut self.locals, cap::Vec::new()).drop_with(alloc);
-        blaze_own::replace_linear(&mut self.temps, cap::Vec::new()).drop_with(alloc);
-        blaze_own::replace_linear(&mut self.order, OrderSet::new()).drop_with(alloc);
-        blaze_own::replace_linear(&mut self.deferred, OrderSet::new()).drop_with(alloc);
+        drop(core::mem::replace(&mut self.frames, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.regs, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.locals, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.temps, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.order, OrderSet::new()));
+        drop(core::mem::replace(&mut self.deferred, OrderSet::new()));
     }
 }
 
@@ -1343,7 +1343,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let Some(&target) = self.work.type_ids.get(&bits) else { continue };
                 if let Err(at) = named.binary_search_by_key(&bits, |t| t.bits) {
                     named.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                    named.insert_shift(at, ConstTypeId { bits, target });
+                    named.insert(at, ConstTypeId { bits, target });
                 }
             }
         }
@@ -1361,7 +1361,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let Err(at) = fns.binary_search_by_key(&key, |f| f.key) else { continue };
                 let &(instance, _) = self.work.fns.get(&key).ok_or(malformed("a fn word whose instance the evaluation did not make"))?;
                 fns.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                fns.insert_shift(at, ConstFn { key, instance });
+                fns.insert(at, ConstFn { key, instance });
             }
         }
         Ok(fns)
@@ -1378,7 +1378,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let Err(at) = vtables.binary_search_by_key(&key, |v| v.key) else { continue };
                 let &(vtable, _) = self.work.vtables.get(&key).ok_or(malformed("a vtable word whose table the evaluation did not make"))?;
                 vtables.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                vtables.insert_shift(at, vtable);
+                vtables.insert(at, vtable);
             }
         }
         Ok(vtables)
@@ -2064,7 +2064,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let pl = self.place(b, place)?;
                 let failure = self.try_failure(pl, ty, expr.0, range)?;
                 let mut parts = Vec::new_in(self.alloc);
-                parts.try_push(PanicPart::ConstTry(failure))?;
+                parts.push(PanicPart::ConstTry(failure));
                 return Err(Stop::Refused(Refusal::Panic { parts }));
             }
             Op::Panic { k } => {
@@ -2073,7 +2073,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let mut parts = Vec::new_in(self.alloc);
                 for &(r, t) in code_rows(&code.regs_of, call.regs)? {
                     let v = self.val(b, r)?;
-                    parts.try_push(self.panic_part(v, t)?)?;
+                    parts.push(self.panic_part(v, t)?);
                 }
                 return Err(Stop::Refused(Refusal::Panic { parts }));
             }
@@ -4033,7 +4033,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                     text.try_extend_from_slice(pre.as_bytes())?;
                     text.try_extend_from_slice(post.as_bytes())?;
                     let mut parts = Vec::new_in(self.alloc);
-                    parts.try_push(PanicPart::Str(text))?;
+                    parts.push(PanicPart::Str(text));
                     return Err(Stop::Refused(Refusal::Panic { parts }));
                 }
                 Ok(Val::Zst)
@@ -4434,7 +4434,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             // Interning a grounded type can move the list storage.
             let substitutions = blaze_own::cap::try_to_vec(type_list(self.ground.view(), args)
                 .ok_or(malformed("invalid function code hash substitutions"))?)?;
-            let substitutions = LinearGuard::new(substitutions, move |v| v.drop_with(alloc));
+            let substitutions = substitutions;
             let mut signature = scratch_vec(alloc);
             for &ty in params.iter().chain(captures).chain(core::iter::once(&output)) {
                 let ground = blaze_build::ground(types, ty, substitutions.as_slice(), self.ground, self.alloc, world)
@@ -5115,7 +5115,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
             bytes.try_reserve_exact(source.len()).map_err(|_| Refusal::MemoryLimit { limit })?;
             bytes.extend_from_slice(source);
             // Bytes never written (padding) are zero in the record.
-            init_masks.try_push(self.work.mem.init_mask(id, self.alloc)?)?;
+            init_masks.push(self.work.mem.init_mask(id, self.alloc)?);
             self.work.mem.zero_unwritten(id, &mut bytes)?;
             let a = self.work.mem.get(id)?;
             let mut relocs = alloc::vec::Vec::new_in(self.alloc);
@@ -5126,7 +5126,7 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: ConstWorld, L: Layout, K: Allocator + Copy> Mac
                 let target = match t.origin {
                     Origin::Static(k) => {
                         if t.mut_static {
-                            mut_statics.try_push(k)?;
+                            mut_statics.push(k);
                         }
                         DataTarget::Static(k)
                     }

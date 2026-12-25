@@ -82,7 +82,7 @@ pub unsafe fn deregister(at: usize, fde: usize) {
 }
 
 #[cfg(test)]
-pub(crate) fn code_area() -> blaze_own::LinearGuard<crate::sys::Code, fn(crate::sys::Code)> {
+pub(crate) fn code_area() -> crate::sys::Code {
     use crate::sys::Code;
     fn release(area: Code) {
         // SAFETY: all test calls have returned or unwound and the later-declared run guards
@@ -90,5 +90,5 @@ pub(crate) fn code_area() -> blaze_own::LinearGuard<crate::sys::Code, fn(crate::
         unsafe { area.release() };
     }
     let page = crate::sys::page().expect("page size");
-    blaze_own::LinearGuard::new(Code::map(page).expect("a code area"), release)
+    Code::map(page).expect("a code area")
 }

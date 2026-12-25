@@ -50,7 +50,7 @@ pub struct RePgm<A: Allocator> {
 
 impl<A: Allocator> Drop for RePgm<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.bytes, Vec::new()).drop_with(Erased::new(&self.alloc).handle());
+        drop(core::mem::replace(&mut self.bytes, Vec::new()));
     }
 }
 
@@ -122,7 +122,6 @@ fn tangent(hull: &[Point], cursor: &mut usize, point: Point, improve: Ordering) 
 
 /// The two supporting chords delimit the feasible cone. Each tangent advances
 /// along a hull, and every vertex removed from a hull is charged to its push.
-#[blaze::linear]
 struct Cone {
     upper: Vec<Point>,
     lower: Vec<Point>,
@@ -130,14 +129,6 @@ struct Cone {
     lower_cursor: usize,
     min: (Point, Point),
     max: (Point, Point),
-}
-
-impl<'a> DropWith<Alloc<'a>> for Cone {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.upper.drop_with(alloc);
-        self.lower.drop_with(alloc);
-    }
 }
 
 impl Cone {

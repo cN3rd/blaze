@@ -172,8 +172,8 @@ pub struct Fetch<'a> {
 
 impl Drop for Fetch<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.wanted, cap::VecDeque::new()).drop_with(self.alloc);
-        replace_linear(&mut self.ready, cap::VecDeque::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.wanted, cap::VecDeque::new()));
+        drop(core::mem::replace(&mut self.ready, cap::VecDeque::new()));
     }
 }
 
@@ -185,13 +185,13 @@ impl<'a> Fetch<'a> {
 
     fn from_segments(namespace: Namespace, toolchain: name::Toolchain, wanted: impl Iterator<Item = SegmentRef>, alloc: Alloc<'a>) -> Result<Fetch<'a>, blaze_own::AllocFailure> {
         let mut seen = BTreeSet::new_in(alloc);
-        let mut queue = LinearGuard::new(cap::VecDeque::new(), |v| v.drop_with(alloc));
+        let mut queue = cap::VecDeque::new();
         for it in wanted {
-            if seen.try_insert(it.digest()).map_err(|err| err.why)? {
+            if seen.insert(it.digest()) {
                 queue.try_push_back(it, alloc).map_err(|err| err.why)?;
             }
         }
-        Ok(Fetch { namespace, toolchain, alloc, wanted: LinearGuard::dismiss(queue), arriving: BTreeMap::new_in(alloc), pending: Pending::new(alloc), ready: cap::VecDeque::new(), handed: 0 })
+        Ok(Fetch { namespace, toolchain, alloc, wanted: queue, arriving: BTreeMap::new_in(alloc), pending: Pending::new(alloc), ready: cap::VecDeque::new(), handed: 0 })
     }
 
     fn names(&self, digest: &SegmentId) -> Result<(ObjectName, ObjectName), name::BadName> {
@@ -241,7 +241,7 @@ impl<'a> Fetch<'a> {
                 break;
             }
             let (object, st_object) = self.names(&want.digest())?;
-            self.arriving.try_insert(want.digest(), (want, Arriving::default())).map_err(|err| err.why)?;
+            self.arriving.insert(want.digest(), (want, Arriving::default()));
             self.pending.ask(out, now, Op::Get { name: st_object, range: None, most: crate::wide(Statement::LEN) }, Part::Statement(want.digest()))?;
             self.pending.ask(out, now, Op::Get { name: object, range: None, most: want.size() }, Part::Bytes(want.digest()))?;
         }
@@ -443,11 +443,11 @@ impl<'b, 'a> Remote<'b, 'a> {
     }
 
     /// Fetches the bundle segments absent from the caller's mapped store inventory.
-    pub(crate) fn bundle_missing(&mut self, namespace: Namespace, id: &BundleId, known: &BTreeMap<SegmentId, SegmentRef, Alloc<'_>>) -> Result<(Bundle<'a>, LinearGuard<cap::Vec<SegmentRef>, impl FnOnce(cap::Vec<SegmentRef>) + use<'a>>), Failure<'a>> {
+    pub(crate) fn bundle_missing(&mut self, namespace: Namespace, id: &BundleId, known: &BTreeMap<SegmentId, SegmentRef, Alloc<'_>>) -> Result<(Bundle<'a>, cap::Vec<SegmentRef>), Failure<'a>> {
         self.fetch_bundle(namespace, id, Some(known))
     }
 
-    fn fetch_bundle(&mut self, namespace: Namespace, id: &BundleId, known: Option<&BTreeMap<SegmentId, SegmentRef, Alloc<'_>>>) -> Result<(Bundle<'a>, LinearGuard<cap::Vec<SegmentRef>, impl FnOnce(cap::Vec<SegmentRef>) + use<'a>>), Failure<'a>> {
+    fn fetch_bundle(&mut self, namespace: Namespace, id: &BundleId, known: Option<&BTreeMap<SegmentId, SegmentRef, Alloc<'_>>>) -> Result<(Bundle<'a>, cap::Vec<SegmentRef>), Failure<'a>> {
         self.reconciliation = None;
         let alloc = self.alloc;
         let object = id.object(namespace).map_err(|it| Refusal::new(id.toolchain.as_str(), None, Why::Name(it)))?;
@@ -467,7 +467,7 @@ impl<'b, 'a> Remote<'b, 'a> {
             self.check_location(namespace, segment)?;
         }
         let has_sketch = bundle::has_sketch(&bytes).ok_or_else(|| Refusal::new(&object, None, Why::Malformed("truncated bundle manifest")))?;
-        let mut missing = LinearGuard::new(cap::Vec::new(), move |v| v.drop_with(alloc));
+        let mut missing = cap::Vec::new();
         let metrics = if has_sketch && (known.is_some() || self.held.values().any(|it| it.namespace == namespace)) {
             Some(self.reconcile_bundle(&bundle, &bytes, known, &mut missing)?)
         } else {
@@ -487,7 +487,7 @@ impl<'b, 'a> Remote<'b, 'a> {
             }
         }
         let mut fetch = Fetch::new(namespace, self.trusted.toolchain.clone(), wanted, alloc)?;
-        let mut held = LinearGuard::new(cap::VecDeque::new(), |v| v.drop_with(alloc));
+        let mut held = cap::VecDeque::new();
         let done = drive(
             &mut fetch,
             &mut *self.bucket,
@@ -554,7 +554,7 @@ impl<'b, 'a> Remote<'b, 'a> {
                 }
             }
         }
-        let mut keys = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut keys = cap::Vec::new();
         keys.extend(local.iter().copied());
         let mut receiver = Reconciler::new(&keys, alloc).map_err(invalid)?;
         let (mut offset, mut at) = (0, 0);
@@ -721,7 +721,7 @@ impl Source for Remote<'_, '_> {
         }
         found.fill(None);
         let alloc = self.alloc;
-        let mut requested = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut requested = cap::Vec::new();
         requested.extend(keys.iter().map(|it| it.key.0));
         let answer = self.find_entries(namespace, &requested).map_err(|it| store_error(&it))?;
         let mut by_key: BTreeMap<[u8; 32], &Entry, Alloc<'_>> = BTreeMap::new_in(alloc);

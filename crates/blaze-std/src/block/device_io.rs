@@ -16,14 +16,14 @@ use crate::cx::Cx;
 
 /// Bridge adapter exposing any existing D182 [`Block<D, P>`] grant + [`Cx`] as a 4 KiB
 /// [`BlockIo`] + [`BlockIoExt`].
-pub struct DeviceBlockIo<'a, #[blaze::linear] D: Device, P: Planted<BlockPlant>> {
+pub struct DeviceBlockIo<'a, D: Device, P: Planted<BlockPlant>> {
     block: &'a mut Block<D, P>,
     cx: &'a Cx,
     logical_per_page: u64,
     total_pages: Blocks,
 }
 
-impl<'a, #[blaze::linear] D: Device, P: Planted<BlockPlant>> DeviceBlockIo<'a, D, P> {
+impl<'a, D: Device, P: Planted<BlockPlant>> DeviceBlockIo<'a, D, P> {
     /// Wrap `block` for 4 KiB-page IO. Fails if the device's logical block does not divide
     /// 4,096 bytes.
     pub fn new(block: &'a mut Block<D, P>, cx: &'a Cx) -> Result<Self, BlockError> {
@@ -49,7 +49,7 @@ impl<'a, #[blaze::linear] D: Device, P: Planted<BlockPlant>> DeviceBlockIo<'a, D
     }
 }
 
-impl<#[blaze::linear] D: Device, P: Planted<BlockPlant>> BlockIo for DeviceBlockIo<'_, D, P> {
+impl<D: Device, P: Planted<BlockPlant>> BlockIo for DeviceBlockIo<'_, D, P> {
     fn read_blocks(&mut self, at: Lba, into: AlignedMut<'_>) -> Result<(), BlockError> {
         let pages = check_page_buffer(&DirName::Root, BlockOp::Read, at, into.size(), into.bytes().len())?;
         let dev_lba = self.device_lba(at, BlockOp::Read, pages)?;
@@ -67,7 +67,7 @@ impl<#[blaze::linear] D: Device, P: Planted<BlockPlant>> BlockIo for DeviceBlock
     }
 }
 
-impl<#[blaze::linear] D: Device, P: Planted<BlockPlant>> BlockIoExt for DeviceBlockIo<'_, D, P> {
+impl<D: Device, P: Planted<BlockPlant>> BlockIoExt for DeviceBlockIo<'_, D, P> {
     fn total_blocks(&self) -> Blocks {
         self.total_pages
     }

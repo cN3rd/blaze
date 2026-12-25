@@ -220,7 +220,6 @@ struct GlobRow {
 
 /// One table of one module, as its writer fills it: [`LinksBuilder::write`] writes the
 /// `ModuleLinks` record. Names are borrowed for `'n`.
-#[blaze::linear]
 pub struct LinksBuilder<'n> {
     module: ItemKey,
     table: Table,
@@ -230,15 +229,6 @@ pub struct LinksBuilder<'n> {
     names: Vec<NameRow<'n>>,
     globs: Vec<GlobRow>,
     segs: Vec<&'n str>,
-}
-
-impl DropWith<Alloc<'_>> for LinksBuilder<'_> {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { module: _module, table: _table, names, globs, segs } = self;
-        names.drop_with(alloc);
-        globs.drop_with(alloc);
-        segs.drop_with(alloc);
-    }
 }
 
 impl<'n> LinksBuilder<'n> {
@@ -1101,10 +1091,10 @@ mod tests {
 
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut b = LinearGuard::new(LinksBuilder::new(module(1), Table::Outline), |table| table.drop_with(alloc));
+            let mut b = LinksBuilder::new(module(1), Table::Outline);
             let def = Def { key: module(9), kind: DefKind::Other };
             b.def(cell(3), Namespace::Types, "Three", def, Visibility::Public, Origin::Declared, 0);
-            let mut b = LinearGuard::new(with_local_name(LinearGuard::dismiss(b), "one"), |table| table.drop_with(alloc));
+            let mut b = with_local_name(b, "one");
             let Ok(bytes) = b.write(alloc) else { panic!("failed to write links") };
             let Ok(view) = LinksView::open(&bytes) else { panic!("failed to open links") };
             assert_eq!(view.check(), Ok(()));
@@ -1137,8 +1127,8 @@ mod tests {
     fn glob_order_and_repetition_preserve_the_entire_record() -> Result<(), BuildError> {
         let alloc = blaze_own::testing::heap().alloc();
         {
-            let mut a = LinearGuard::new(LinksBuilder::new(module(1), Table::Outline), |table| table.drop_with(alloc));
-            let mut b = LinearGuard::new(LinksBuilder::new(module(1), Table::Outline), |table| table.drop_with(alloc));
+            let mut a = LinksBuilder::new(module(1), Table::Outline);
+            let mut b = LinksBuilder::new(module(1), Table::Outline);
             for name in ["alpha", "beta"] {
                 a.glob_path(PathKind::SelfMod, ["shared", name], Visibility::Public, 0);
             }

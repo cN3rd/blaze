@@ -47,18 +47,10 @@ pub struct Placement {
 
 /// The code records one run placed before `main`, in order, for the program `manifest` names.
 #[derive(PartialEq, Debug)]
-#[blaze::linear]
 pub struct StartupImage {
     pub manifest: ContentId,
     /// The placement count on disk is a u32.
     pub placed: CompactVec<Placement>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for StartupImage {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.placed.drop_with(alloc);
-    }
 }
 
 /// Why bytes are not a startup image: what is wrong and the byte it is at. Not `Copy`: a copy

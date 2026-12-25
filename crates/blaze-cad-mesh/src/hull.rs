@@ -48,7 +48,6 @@ pub struct HullOpts<'a, 's> {
 
 /// A closed convex triangle mesh: vertices in input order, triangles outward and sorted.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct Hull {
     pub points: Vec<P3>,
     /// The input index of each hull vertex.
@@ -56,15 +55,6 @@ pub struct Hull {
     pub triangles: Vec<[u32; 3]>,
     /// The `eps` the hull was built with (module documentation).
     pub tolerance: f64,
-}
-
-impl DropWith<Alloc<'_>> for Hull {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.points.drop_with(alloc);
-        self.sources.drop_with(alloc);
-        self.triangles.drop_with(alloc);
-    }
 }
 
 impl Hull {
@@ -580,5 +570,5 @@ fn output<'a>(st: &State<'_, '_>, alloc: Alloc<'a>, s: Alloc<'_>, step: u32) -> 
         crate::vecs::append(&mut hull.triangles, least_first([index(a)?, index(b)?, index(c)?]))?;
     }
     hull.triangles.sort_unstable();
-    Ok(LinearGuard::dismiss(hull))
+    Ok(hull)
 }

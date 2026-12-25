@@ -1021,7 +1021,7 @@ fn scoped_test_checks_only_selected_member_and_its_deps() {
 /// distinct kept pass addresses. Output-free passes share the same canonical BZTR bytes,
 /// so their payloads cannot distinguish tests. Warm runs below verify actual reuse.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn collect_bzth_and_bztr(store_root: &Path) -> (Scratch<'static, u8>, usize) {
+fn collect_bzth_and_bztr(store_root: &Path) -> (Scratch<u8>, usize) {
     let alloc = blaze_own::testing::heap().alloc();
     let mut head = None;
     let listed = Command::new("/usr/bin/find").arg(store_root).args(["-type", "f"]).output().expect("list store files");

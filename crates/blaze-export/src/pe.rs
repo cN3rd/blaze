@@ -620,7 +620,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     }
 
     // Sort unwind entries deterministically by `begin_offset` and validate.
-    let mut sorted_unwind = LinearGuard::new(Vec::<PeUnwindEntry>::new(), move |v| v.drop_with(alloc));
+    let mut sorted_unwind = Vec::<PeUnwindEntry>::new();
     sorted_unwind
         .try_reserve(spec.unwind.len()).map_err(blaze_own::AllocFailure::from)
         .map_err(PeEmitError::Alloc)?;
@@ -657,7 +657,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     }
 
     // Sort exports deterministically by ASCII name (required by PE Export Name Pointer Table).
-    let mut sorted_exports = LinearGuard::new(Vec::<PeExportSymbol<'a>>::new(), move |v| v.drop_with(alloc));
+    let mut sorted_exports = Vec::<PeExportSymbol<'a>>::new();
     if let Some(exports) = spec.exports {
         sorted_exports
             .try_reserve(exports.symbols.len()).map_err(blaze_own::AllocFailure::from)
@@ -770,7 +770,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     };
 
     // .idata (IAT + IDT + ILT + Hint/Name + DLL names)
-    let mut idata_bytes = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut idata_bytes = Vec::<u8>::new();
     let mut idata_rva: u32 = 0;
     let mut iat_rva: u32 = 0;
     let mut iat_size: u32 = 0;
@@ -837,7 +837,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     };
 
     // .edata (Export Directory Table for DLLs)
-    let mut edata_bytes = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut edata_bytes = Vec::<u8>::new();
     let mut edata_rva: u32 = 0;
     let mut edata_size: u32 = 0;
     if let Some(exports) = spec.exports {
@@ -873,8 +873,8 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     }
 
     // .pdata and .xdata (Unwind tables)
-    let mut pdata_bytes = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-    let mut xdata_bytes = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut pdata_bytes = Vec::<u8>::new();
+    let mut xdata_bytes = Vec::<u8>::new();
     let mut pdata_rva: u32 = 0;
     let mut pdata_size: u32 = 0;
     let mut xdata_rva: u32 = 0;
@@ -942,7 +942,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     }
 
     // .reloc (Base Relocation Table — `IMAGE_REL_BASED_DIR64`)
-    let mut reloc_bytes = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut reloc_bytes = Vec::<u8>::new();
     let mut reloc_rva: u32 = 0;
     let mut reloc_size: u32 = 0;
     if has_reloc {
@@ -993,9 +993,9 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     // 4. Build the fixed headers and measure the final sink image.
     let total_file_usize = usize::try_from(next_file)
         .map_err(|cause| PeEmitError::Integer { what: "file size", cause })?;
-    let mut header = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut header = Vec::new();
     header.try_reserve_exact(raw_headers_end).map_err(blaze_own::AllocFailure::from).map_err(PeEmitError::Alloc)?;
-    let out = &mut *header;
+    let out = &mut header;
 
     // DOS Header + Stub (0x00..0x80)
     out.extend_from_slice(&DOS_STUB);
@@ -1212,13 +1212,13 @@ fn build_idata(
     idata_rva.checked_add(total_size).ok_or(PeEmitError::ImageTooLarge)?;
 
     // Pre-build Hint/Name table and DLL name strings to know exact RVAs.
-    let mut tail = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut tail = Vec::<u8>::new();
     tail.try_reserve_exact(tail_len).map_err(blaze_own::AllocFailure::from).map_err(PeEmitError::Alloc)?;
-    let mut slot_values = LinearGuard::new(Vec::<u64>::new(), move |v| v.drop_with(alloc));
+    let mut slot_values = Vec::<u64>::new();
     slot_values
         .try_reserve(total_slots).map_err(blaze_own::AllocFailure::from)
         .map_err(PeEmitError::Alloc)?;
-    let mut dll_name_rvas = LinearGuard::new(Vec::<u32>::new(), move |v| v.drop_with(alloc));
+    let mut dll_name_rvas = Vec::<u32>::new();
     dll_name_rvas
         .try_reserve(imports.len()).map_err(blaze_own::AllocFailure::from)
         .map_err(PeEmitError::Alloc)?;
@@ -1533,7 +1533,7 @@ fn build_base_relocs(
     out: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<(), PeEmitError> {
-    let mut rvas = LinearGuard::new(Vec::<u32>::new(), move |v| v.drop_with(alloc));
+    let mut rvas = Vec::<u32>::new();
     rvas.try_reserve(relocs.len()).map_err(blaze_own::AllocFailure::from).map_err(PeEmitError::Alloc)?;
     for &r in relocs {
         let base_rva = match r.section {
@@ -2590,11 +2590,8 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
 
     // Group external imports deterministically by `(dll_name, sym_name)` and compute each
     // import's flat IAT slot index inside `.idata`.
-    let mut grouped_imports = LinearGuard::new(
-        <Vec::<(&str, &str, usize)> as blaze_own::cap::TryAlloc>::try_reserved(laid.imports.len())
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?,
-        move |v| v.drop_with(alloc),
-    );
+    let mut grouped_imports = <Vec::<(&str, &str, usize)> as blaze_own::cap::TryAlloc>::try_reserved(laid.imports.len())
+        .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?;
     for (k, imp) in laid.imports.iter().enumerate() {
         let (dll, sym) = classify_windows_import(*imp)?;
         grouped_imports.push((dll, sym, k));
@@ -2606,21 +2603,12 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
             .then_with(|| a.2.cmp(&b.2))
     });
 
-    let mut flat_syms = LinearGuard::new(
-        <Vec::<PeImportSymbol<'_>> as blaze_own::cap::TryAlloc>::try_reserved(grouped_imports.len())
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?,
-        move |v| v.drop_with(alloc),
-    );
-    let mut dll_ranges = LinearGuard::new(
-        <Vec::<(&str, usize, usize)> as blaze_own::cap::TryAlloc>::try_reserved(grouped_imports.len())
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?,
-        move |v| v.drop_with(alloc),
-    );
-    let mut import_slot_idx = LinearGuard::new(
-        blaze_own::cap::try_from_elem(0usize, laid.imports.len())
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause)))?,
-        move |v| v.drop_with(alloc),
-    );
+    let mut flat_syms = <Vec::<PeImportSymbol<'_>> as blaze_own::cap::TryAlloc>::try_reserved(grouped_imports.len())
+        .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?;
+    let mut dll_ranges = <Vec::<(&str, usize, usize)> as blaze_own::cap::TryAlloc>::try_reserved(grouped_imports.len())
+        .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?;
+    let mut import_slot_idx = blaze_own::cap::try_from_elem(0usize, laid.imports.len())
+        .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause)))?;
     let mut cur_slot: usize = 0;
     let mut g_i: usize = 0;
     while let Some(&(dll, _, _)) = grouped_imports.get(g_i) {
@@ -2654,11 +2642,8 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
             .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
     }
     // Build sorted `.pdata`/`.xdata` unwind entries for every non-folded placed function.
-    let mut unwind_entries = LinearGuard::new(
-        <Vec::<PeUnwindEntry> as blaze_own::cap::TryAlloc>::try_reserved(laid.placed.len())
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?,
-        move |v| v.drop_with(alloc),
-    );
+    let mut unwind_entries = <Vec::<PeUnwindEntry> as blaze_own::cap::TryAlloc>::try_reserved(laid.placed.len())
+        .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?;
     for p in laid.placed.iter() {
         if p.folded || p.len == 0 {
             continue;
@@ -2702,21 +2687,12 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     let has_edata = kind == PeKind::Dll && !exports.is_empty();
     let has_unwind = !unwind_entries.is_empty();
 
-    let mut rdata_buf = LinearGuard::new(
-        blaze_own::cap::try_to_vec(laid.konst.as_slice())
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause)))?,
-        move |v| v.drop_with(alloc),
-    );
-    let mut data_buf = LinearGuard::new(
-        blaze_own::cap::try_to_vec(laid.data.as_slice())
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause)))?,
-        move |v| v.drop_with(alloc),
-    );
-    let mut relocs = LinearGuard::new(
-        <Vec::<PeBaseReloc> as blaze_own::cap::TryAlloc>::try_reserved(laid.fixups.len())
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?,
-        move |v| v.drop_with(alloc),
-    );
+    let mut rdata_buf = blaze_own::cap::try_to_vec(laid.konst.as_slice())
+        .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause)))?;
+    let mut data_buf = blaze_own::cap::try_to_vec(laid.data.as_slice())
+        .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause)))?;
+    let mut relocs = <Vec::<PeBaseReloc> as blaze_own::cap::TryAlloc>::try_reserved(laid.fixups.len())
+        .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?;
 
     let got_end = usize_to_u64(laid.imports.len()).checked_mul(8)
         .and_then(|size| laid.got_at.checked_add(size))
@@ -2764,11 +2740,8 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     let has_reloc = !relocs.is_empty();
 
     // Prepare sorted DLL exports (`.edata`) if emitting a DLL with exports.
-    let mut sorted_exports = LinearGuard::new(
-        <Vec::<PeExportSymbol<'_>> as blaze_own::cap::TryAlloc>::try_reserved(exports.len())
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?,
-        move |v| v.drop_with(alloc),
-    );
+    let mut sorted_exports = <Vec::<PeExportSymbol<'_>> as blaze_own::cap::TryAlloc>::try_reserved(exports.len())
+        .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?;
     if has_edata {
         let name = dll_name.ok_or(ExportError::PeEmit(PeEmitError::EmptyExportDllName))?;
         validate_ascii_cstr(name, PeEmitError::EmptyExportDllName).map_err(ExportError::PeEmit)?;
@@ -2935,19 +2908,16 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     };
 
     // 4. `.idata` (IAT + IDT + ILT + Hint/Name + DLL names)
-    let mut idata_bytes = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut idata_bytes = Vec::<u8>::new();
     let mut iat_rva: u32 = 0;
     let mut iat_size: u32 = 0;
     let mut idt_rva: u32 = 0;
     let mut idt_size: u32 = 0;
-    let mut got_overrides = LinearGuard::new(Vec::<u64>::new(), move |v| v.drop_with(alloc));
+    let mut got_overrides = Vec::<u64>::new();
     if has_idata {
         let idata_rva = next_rva;
-        let mut pe_import_dlls = LinearGuard::new(
-            <Vec::<PeImportDll<'_>> as blaze_own::cap::TryAlloc>::try_reserved(dll_ranges.len())
-                .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?,
-            move |v| v.drop_with(alloc),
-        );
+        let mut pe_import_dlls = <Vec::<PeImportDll<'_>> as blaze_own::cap::TryAlloc>::try_reserved(dll_ranges.len())
+            .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?;
         let flat_syms_slice = flat_syms.as_slice();
         for &(dll, s_start, s_end) in dll_ranges.iter() {
             pe_import_dlls.push(PeImportDll {
@@ -2993,7 +2963,7 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     }
 
     // 5. `.edata` (DLL Export Directory Table)
-    let mut edata_bytes = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut edata_bytes = Vec::<u8>::new();
     let mut edata_rva: u32 = 0;
     let mut edata_size: u32 = 0;
     if has_edata {
@@ -3031,8 +3001,8 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     }
 
     // 6. `.pdata` + `.xdata` (Windows SEH unwind tables)
-    let mut pdata_bytes = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-    let mut xdata_bytes = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut pdata_bytes = Vec::<u8>::new();
+    let mut xdata_bytes = Vec::<u8>::new();
     let mut pdata_rva: u32 = 0;
     let mut pdata_size: u32 = 0;
     if has_unwind {
@@ -3100,7 +3070,7 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     }
 
     // 7. `.reloc` (`IMAGE_REL_BASED_DIR64` base relocations for ASLR)
-    let mut reloc_bytes = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut reloc_bytes = Vec::<u8>::new();
     let mut reloc_rva: u32 = 0;
     let mut reloc_size: u32 = 0;
     if has_reloc {
@@ -3127,7 +3097,7 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     }
 
     // Emit `.text` in parallel now that every `.idata` IAT slot RVA is known.
-    let mut text_buf = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut text_buf = Vec::<u8>::new();
     text_buf.try_resize(text_len_usize, 0)
         .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause)))?;
     let t_reloc_emit = runner.now_ns();
@@ -3160,10 +3130,10 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
 
     let total_file_usize = usize::try_from(next_file)
         .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "file size", cause }))?;
-    let mut header = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+    let mut header = Vec::new();
     header.try_reserve_exact(raw_headers_end)
         .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?;
-    let out = &mut *header;
+    let out = &mut header;
 
     out.extend_from_slice(&DOS_STUB);
     bytes::u32(out, PE_SIGNATURE);
@@ -3546,8 +3516,8 @@ mod tests {
                 relocs: &relocs,
             };
 
-            let mut pe1 = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-            let mut pe2 = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+            let mut pe1 = Vec::<u8>::new();
+            let mut pe2 = Vec::<u8>::new();
             let sum1 = ok(emit_pe32plus(&spec, &mut pe1, alloc), "emit x86_64 exe #1");
             let sum2 = ok(emit_pe32plus(&spec, &mut pe2, alloc), "emit x86_64 exe #2");
 
@@ -3634,8 +3604,8 @@ mod tests {
                 relocs: &relocs,
             };
 
-            let mut dll1 = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
-            let mut dll2 = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+            let mut dll1 = Vec::<u8>::new();
+            let mut dll2 = Vec::<u8>::new();
             let sum1 = ok(emit_pe32plus(&dll_spec, &mut dll1, alloc), "emit aarch64 dll #1");
             let sum2 = ok(emit_pe32plus(&dll_spec, &mut dll2, alloc), "emit aarch64 dll #2");
             assert!(sum1 == sum2);
@@ -3670,7 +3640,7 @@ mod tests {
                 unwind: &unwind,
                 relocs: &relocs,
             };
-            let mut exe = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+            let mut exe = Vec::<u8>::new();
             let _ = ok(emit_pe32plus(&exe_spec, &mut exe, alloc), "emit aarch64 exe");
             let exe_facts = ok(verify_pe32plus(&exe), "verify aarch64 exe");
             assert!(exe_facts.arch == PeArch::Aarch64);
@@ -3708,12 +3678,12 @@ mod tests {
                 relocs: &relocs,
             };
 
-            let mut good = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+            let mut good = Vec::<u8>::new();
             let summary = ok(emit_pe32plus(&spec, &mut good, alloc), "emit good PE");
             assert!(verify_pe32plus(&good).is_ok());
 
             // Control 1: Bad DOS magic
-            let mut bad_magic = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+            let mut bad_magic = Vec::<u8>::new();
             bad_magic.extend_from_slice(&good);
             bad_magic[0] = b'X';
             assert!(matches!(
@@ -3722,7 +3692,7 @@ mod tests {
             ));
 
             // Control 2: Unaligned section VirtualAddress
-            let mut bad_align = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+            let mut bad_align = Vec::<u8>::new();
             bad_align.extend_from_slice(&good);
             let sec0_va_off = DOS_HEADER_AND_STUB_LEN + PE_SIG_LEN + COFF_HEADER_LEN + OPTIONAL_HEADER_LEN + 12;
             bytes::set32(&mut bad_align, sec0_va_off, 0x1004);
@@ -3732,7 +3702,7 @@ mod tests {
             ));
 
             // Control 3: Corrupted base relocation entry type (unsupported type 0xF) with recomputed checksum
-            let mut bad_reloc = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+            let mut bad_reloc = Vec::<u8>::new();
             bad_reloc.extend_from_slice(&good);
             // Locate .reloc raw offset from last section header
             let last_sec_off = DOS_HEADER_AND_STUB_LEN
@@ -3757,7 +3727,7 @@ mod tests {
             ));
 
             // Control 4: Corrupted checksum caught by verify_pe32plus
-            let mut bad_csum = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+            let mut bad_csum = Vec::<u8>::new();
             bad_csum.extend_from_slice(&good);
             bytes::set32(&mut bad_csum, csum_off, summary.checksum ^ 1);
             assert!(matches!(
@@ -3766,7 +3736,7 @@ mod tests {
             ));
 
             // Control 5: Mutated IAT without matching ILT caught by verify_pe32plus
-            let mut bad_iat = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+            let mut bad_iat = Vec::<u8>::new();
             bad_iat.extend_from_slice(&good);
             // .idata is section index 2 (.text=0, .rdata=1, .idata=2)
             let idata_sec_off = DOS_HEADER_AND_STUB_LEN
@@ -3881,8 +3851,8 @@ mod tests {
                 producer: None,
             };
 
-            let mut exe1 = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
-            let mut exe2 = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+            let mut exe1 = Vec::new();
+            let mut exe2 = Vec::new();
             let write_exe = |out: &mut Vec<u8>| {
                 export_records_par_vec(
                     &prog, &[], None, platform, ElfLinkMode::DynamicGlibc, out, None, &SequentialExportRunner,
@@ -3904,7 +3874,7 @@ mod tests {
             assert!(facts.unwind_count >= 2); // main + _start
             assert!(facts.reloc_dir64_count == 2); // ro_ptr + rw_ptr
 
-            let mut dll = LinearGuard::new(Vec::new(), move |v| v.drop_with(alloc));
+            let mut dll = Vec::new();
             let (dll_sum, _) = {
                 ok(export_records_dylib_inner(
                     &prog, &[], platform, &[("blaze_entry", main_sym)], "win_smoke.dll", &mut dll, &SequentialExportRunner,

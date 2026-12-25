@@ -151,7 +151,6 @@ const _: () = assert!(core::mem::size_of::<Form>() == 28);
 
 /// The representative forest uses union by size and deterministic ID tie-breaking.
 /// A use list is spliced in constant time; only parents of the losing class need rehashing.
-#[blaze::linear]
 pub struct CongruenceTable {
     nodes: Vec<ENode>,
     parent: Vec<u32>,
@@ -199,7 +198,7 @@ impl CongruenceTable {
     /// Begin a new fact epoch. All prior IDs and checkpoint marks expire.
     pub fn clear(&mut self, alloc: Alloc<'_>) {
         let epoch = self.epoch.saturating_add(1);
-        replace_linear(self, Self::new()).drop_with(alloc);
+        drop(core::mem::replace(self, Self::new()));
         self.epoch = epoch;
     }
 
@@ -508,12 +507,12 @@ impl CongruenceTable {
             return Err(CongruenceError::Limit);
         }
         let start = self.trail.len();
-        let scratch = replace_linear(&mut self.parser, Vec::new());
-        let mut parser = guard(scratch, alloc);
+        let scratch = core::mem::replace(&mut self.parser, Vec::new());
+        let mut parser = scratch;
         let mut at = 0;
-        let result = self.read_form(words, &mut at, WordKind::Term, &mut parser.0, alloc);
-        parser.0.clear();
-        replace_linear(&mut self.parser, LinearGuard::dismiss(parser).0).drop_with(alloc);
+        let result = self.read_form(words, &mut at, WordKind::Term, &mut parser, alloc);
+        parser.clear();
+        drop(core::mem::replace(&mut self.parser, parser));
         if result.is_err() {
             self.undo_to(start, alloc);
         }
@@ -536,11 +535,11 @@ impl CongruenceTable {
         let env_end = 5usize.checked_add(index(*env_len)).filter(|&end| end < words.len())
             .ok_or(CongruenceError::Malformed { at: 4 })?;
         let start = self.trail.len();
-        let scratch = replace_linear(&mut self.parser, Vec::new());
-        let mut parser = guard(scratch, alloc);
-        let result = self.read_goal_parts(words, env_end, &mut parser.0, alloc);
-        parser.0.clear();
-        replace_linear(&mut self.parser, LinearGuard::dismiss(parser).0).drop_with(alloc);
+        let scratch = core::mem::replace(&mut self.parser, Vec::new());
+        let mut parser = scratch;
+        let result = self.read_goal_parts(words, env_end, &mut parser, alloc);
+        parser.clear();
+        drop(core::mem::replace(&mut self.parser, parser));
         if result.is_err() {
             self.undo_to(start, alloc);
         }
@@ -959,31 +958,6 @@ impl CongruenceTable {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for CongruenceTable {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self {
-            nodes, parent, parent_proof, proofs, size, payload, children, uses, edges,
-            hashcons, trail, parser, dirty, pending, explain_pending, ..
-        } = self;
-        nodes.drop_with(alloc);
-        parent.drop_with(alloc);
-        parent_proof.drop_with(alloc);
-        proofs.drop_with(alloc);
-        size.drop_with(alloc);
-        payload.drop_with(alloc);
-        children.drop_with(alloc);
-        uses.drop_with(alloc);
-        edges.drop_with(alloc);
-        hashcons.drop_with(alloc);
-        trail.drop_with(alloc);
-        parser.drop_with(alloc);
-        dirty.drop_with(alloc);
-        pending.drop_with(alloc);
-        explain_pending.drop_with(alloc);
-    }
-}
-
 #[cfg(test)]
 #[test]
 fn wide_signatures_bound_rehash_work_and_rollback_the_whole_path() -> Result<(), CongruenceError> {
@@ -1002,8 +976,8 @@ fn wide_signatures_bound_rehash_work_and_rollback_the_whole_path() -> Result<(),
         let left = tys.mk(TyKind::Tuple(left))?;
         let right = tys.mk(TyKind::Tuple(right))?;
         let words = |t| {
-            let mut out = guard(Vec::new(), alloc);
-            canon::Canon::new_in(alloc).term_into(&tys, &mut out.0, t)?;
+            let mut out = Vec::new();
+            canon::Canon::new_in(alloc).term_into(&tys, &mut out, t)?;
             Ok::<_, crate::SolveError>(out)
         };
         Ok::<_, crate::SolveError>((words(left)?, words(right)?, words(a)?, words(b)?))
@@ -1014,22 +988,22 @@ fn wide_signatures_bound_rehash_work_and_rollback_the_whole_path() -> Result<(),
     };
     let mut table = guard(CongruenceTable::new(), alloc);
     {
-        let (x, _) = table.0.intern_canon_term(&left.0, alloc)?;
-        let (y, _) = table.0.intern_canon_term(&right.0, alloc)?;
-        let (a, _) = table.0.intern_canon_term(&a.0, alloc)?;
-        let (b, _) = table.0.intern_canon_term(&b.0, alloc)?;
+        let (x, _) = table.0.intern_canon_term(&left, alloc)?;
+        let (y, _) = table.0.intern_canon_term(&right, alloc)?;
+        let (a, _) = table.0.intern_canon_term(&a, alloc)?;
+        let (b, _) = table.0.intern_canon_term(&b, alloc)?;
         assert_ne!(x, y);
         assert!(table.0.nodes.iter().all(|node| node.children.range().len() <= FANOUT));
         let mark = table.0.checkpoint();
         table.0.merge_proven(a, b, CongruencePlant::None, 17, alloc)?;
         assert!(table.0.equiv(x, y));
-        let mut labels = guard(Vec::new(), alloc);
-        table.0.explain_term(&left.0, &mut labels.0, alloc)?;
-        table.0.explain_term(&right.0, &mut labels.0, alloc)?;
-        assert!(labels.0.contains(&17));
+        let mut labels = Vec::new();
+        table.0.explain_term(&left, &mut labels, alloc)?;
+        table.0.explain_term(&right, &mut labels, alloc)?;
+        assert!(labels.contains(&17));
         table.0.rollback(mark, alloc);
         assert!(!table.0.equiv(x, y));
-        assert_eq!(table.0.intern_canon_term(&right.0, alloc)?, (y, true));
+        assert_eq!(table.0.intern_canon_term(&right, alloc)?, (y, true));
         let fresh = table.0.checkpoint();
         table.0.merge_proven(a, b, CongruencePlant::None, 18, alloc)?;
         table.0.rollback(mark, alloc);

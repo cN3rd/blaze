@@ -1516,9 +1516,7 @@ mod tests {
         let erased = Erased::new(Counting::new(TestHeap));
         let scratch = Alloc::of(&erased);
         let built = BrandedAlloc::scope(scratch, |alloc| -> Result<(), VerifyError> {
-            let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-                v.free(alloc);
-            });
+            let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
             let i = ir.add_var("i", IntSort::U64)?;
             let n = ir.add_var("n", IntSort::U64)?;
             let idx = ir.var(i)?;
@@ -1566,9 +1564,7 @@ mod tests {
         let erased = Erased::new(Counting::new(TestHeap));
         let scratch = Alloc::of(&erased);
         let built = BrandedAlloc::scope(scratch, |alloc| -> Result<(), VerifyError> {
-            let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-                v.free(alloc);
-            });
+            let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
             let i = ir.add_var("i", IntSort::Nat)?;
             let arr = ir.add_var("arr", IntSort::Nat)?;
             let e_i = ir.var(i)?;

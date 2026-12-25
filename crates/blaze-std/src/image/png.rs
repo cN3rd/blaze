@@ -360,7 +360,7 @@ pub(crate) fn encode<A: Allocator + Clone, B: Allocator>(image: &Image<B>, alloc
         let scratch = erased.handle();
         let raw = { let alloc = scratch; cap::Vec::<u8>::try_with_capacity(raw_len) }
             .map_err(|error| ImageError::OutOfMemory { what: "the filtered rows", asked: crate::mem::allocation_bytes::<u8>(error) })?;
-        let mut raw = LinearGuard::new(raw, move |v| v.drop_with(scratch));
+        let mut raw = raw;
         let pixels = image.pixels();
         { let alloc = scratch;
             for r in 0..rows {

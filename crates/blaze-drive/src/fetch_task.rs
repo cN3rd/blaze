@@ -70,7 +70,7 @@ pub fn try_index<'a>(units: &[Unit<'_, '_>], alloc: Alloc<'a>) -> Result<Index<'
     }
     let mut index = Vec::try_with_capacity_in(units.len(), alloc).map_err(blaze_own::AllocFailure::from).map_err(IndexError::Alloc)?;
     for (at, unit) in (0..=u32::MAX).zip(units.iter()) {
-        index.try_push((unit.key(), at)).map_err(|refused| IndexError::Alloc(refused.why))?;
+        index.push((unit.key(), at));
     }
     index.sort_unstable();
     Ok(index)

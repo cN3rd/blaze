@@ -251,25 +251,23 @@ pub struct OverlayEntryRef<'b> {
     pub record: RecordView<'b>,
 }
 
-#[blaze::linear]
 struct ManifestEntries<'b> {
     entries: CapVec<OverlayEntryRef<'b>>,
 }
 
-type ManifestEntriesGuard<'a, 'b> =
-    LinearGuard<(ManifestEntries<'b>, Alloc<'a>), fn((ManifestEntries<'b>, Alloc<'a>))>;
+type ManifestEntriesGuard<'a, 'b> = (ManifestEntries<'b>, Alloc<'a>);
 
 impl<'b> ManifestEntries<'b> {
     fn guarded<'a>(cap: usize, alloc: Alloc<'a>) -> Result<ManifestEntriesGuard<'a, 'b>, OverlayCodecError> {
         let state = Self { entries: CapVec::new() };
         let release: fn((Self, Alloc<'a>)) = Self::release;
-        let mut guard = LinearGuard::new((state, alloc), release);
-        guard.0.entries.try_reserve_exact(cap)
+        let mut guard = state;
+        guard.entries.try_reserve_exact(cap)
             .map_err(|cause| OverlayCodecError::Allocation { what: "entries", cause: cause.into() })?;
-        Ok(guard)
+        Ok((guard, alloc))
     }
 
-    fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
+    fn release( owned: (Self, Alloc<'_>)) {
         let (state, alloc) = owned;
         drop(state.entries);
     }
@@ -416,7 +414,7 @@ pub fn encode_overlay(
         .map_err(|cause| OverlayCodecError::Integer { what: "entry count", cause })?;
     let rows = blaze_own::cap::try_to_vec(entries)
         .map_err(|cause| OverlayCodecError::Allocation { what: "entry table", cause })?;
-    let mut sorted = LinearGuard::new(rows, move |v| v.drop_with(alloc));
+    let mut sorted = rows;
     sorted.sort_unstable_by_key(|e| e.symbol);
     for (left, right) in sorted.iter().zip(sorted.iter().skip(1)) {
         if left.symbol == right.symbol {
@@ -441,8 +439,8 @@ pub fn encode_overlay(
             .ok_or(OverlayCodecError::TooLarge { what: "overlay byte length" })?;
     }
 
-    let mut out = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total)
-        .map_err(|cause| OverlayCodecError::Allocation { what: "encoded bytes", cause: cause.into() })?, move |v| v.drop_with(alloc));
+    let mut out = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(total)
+        .map_err(|cause| OverlayCodecError::Allocation { what: "encoded bytes", cause: cause.into() })?;
     let platform_tag: u32 = match platform {
         Platform::MacosArm64 => 0,
         Platform::LinuxArm64 => 1,
@@ -477,7 +475,7 @@ pub fn encode_overlay(
 
     let checksum = Hasher::new(OVERLAY_CHECKSUM_DOMAIN).update(out.as_slice()).finish().0;
     out.extend_from_slice(&checksum);
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Required executable slab capacity computed before mapping W^X memory.
@@ -510,28 +508,26 @@ pub struct GotSwap {
     pub has_live_got_stub: bool,
 }
 
-#[blaze::linear]
 struct OverlayPlanBuffers {
     code_bytes: CapVec<u8>,
     got_swaps: CapVec<GotSwap>,
 }
 
-type OverlayPlanBuffersGuard<'a> =
-    LinearGuard<(OverlayPlanBuffers, Alloc<'a>), fn((OverlayPlanBuffers, Alloc<'a>))>;
+type OverlayPlanBuffersGuard<'a> = (OverlayPlanBuffers, Alloc<'a>);
 
 impl OverlayPlanBuffers {
     fn guarded<'a>(code_cap: usize, swaps_cap: usize, alloc: Alloc<'a>) -> Result<OverlayPlanBuffersGuard<'a>, OverlayApplyError> {
         let state = Self { code_bytes: CapVec::new(), got_swaps: CapVec::new() };
         let release: fn((Self, Alloc<'a>)) = Self::release;
-        let mut guard = LinearGuard::new((state, alloc), release);
-        guard.0.code_bytes.try_reserve_exact(code_cap)
+        let mut guard = state;
+        guard.code_bytes.try_reserve_exact(code_cap)
             .map_err(|cause| OverlayApplyError::Allocation { what: "slab", cause: cause.into() })?;
-        guard.0.got_swaps.try_reserve_exact(swaps_cap)
+        guard.got_swaps.try_reserve_exact(swaps_cap)
             .map_err(|cause| OverlayApplyError::Allocation { what: "GOT swaps", cause: cause.into() })?;
-        Ok(guard)
+        Ok((guard, alloc))
     }
 
-    fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
+    fn release( owned: (Self, Alloc<'_>)) {
         let (state, alloc) = owned;
         drop(state.code_bytes);
         drop(state.got_swaps);
@@ -781,9 +777,8 @@ fn plan_overlay<'a>(
     if !entries.is_empty() && image_base_addr % 8 != 0 {
         return Err(OverlayApplyError::AddressOverflow { what: "unaligned GOT base" });
     }
-    let mut entry_offsets = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len())
-        .map_err(|cause| OverlayApplyError::Allocation { what: "entry offsets", cause: cause.into() })?,
-        move |v| v.drop_with(alloc));
+    let mut entry_offsets = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(entries.len())
+        .map_err(|cause| OverlayApplyError::Allocation { what: "entry offsets", cause: cause.into() })?;
     let mut cursor: u64 = 0;
     for entry in entries {
         let align = u64::from(entry.code_align).max(16);
@@ -810,7 +805,7 @@ fn plan_overlay<'a>(
     };
 
     // Pass 2: collect unique branch targets needing 64-bit veneers when out of direct branch reach.
-    let mut veneer_targets = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+    let mut veneer_targets = CapVec::new();
     for (entry, &offset) in entries.iter().zip(entry_offsets.iter()) {
         let fn_addr = overlay_exec_base.checked_add(offset)
             .ok_or(OverlayApplyError::AddressOverflow { what: "overlay function address" })?;
@@ -887,9 +882,8 @@ fn plan_overlay<'a>(
     overlay_exec_base.checked_add(total_slab_u64)
         .ok_or(OverlayApplyError::AddressOverflow { what: "overlay slab address" })?;
 
-    let mut placed_veneers = LinearGuard::new(<CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(veneer_count)
-        .map_err(|cause| OverlayApplyError::Allocation { what: "veneers", cause: cause.into() })?,
-        move |v| v.drop_with(alloc));
+    let mut placed_veneers = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(veneer_count)
+        .map_err(|cause| OverlayApplyError::Allocation { what: "veneers", cause: cause.into() })?;
     for (i, &(target_addr, symbol)) in veneer_targets.iter().enumerate() {
         let off = code_end + usize_to_u64(i) * OVERLAY_VENEER_LEN;
         placed_veneers.push(PlacedVeneer {

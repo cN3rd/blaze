@@ -461,8 +461,8 @@ struct IndexBuffers<'a> {
 
 impl Drop for IndexBuffers<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.rows, cap::Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.paths, cap::Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.rows, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.paths, cap::Vec::new()));
     }
 }
 

@@ -240,22 +240,22 @@ fn origin_option(origin: Option<TokenOrigin>) -> u64 {
 }
 
 /// The columns while they are written, each in the writer's allocator.
-struct Columns<'a> {
-    columns: [Guarded<'a, Vec<u8>>; COLUMNS],
+struct Columns {
+    columns: [Vec<u8>; COLUMNS],
 }
 
-impl<'a> Columns<'a> {
-    fn new(alloc: Alloc<'a>) -> Columns<'a> {
-        Columns { columns: core::array::from_fn(|_| guard(Vec::new(), alloc)) }
+impl<'a> Columns {
+    fn new(alloc: Alloc<'a>) -> Columns {
+        Columns { columns: core::array::from_fn(|_| Vec::new()) }
     }
 
     fn leb(&mut self, column: RecordColumn, value: u64) {
         let (bytes, len) = blaze_leb128::encode_u64(value);
-        column.select(&mut self.columns).0.extend(bytes.into_iter().take(len));
+        column.select(&mut self.columns).extend(bytes.into_iter().take(len));
     }
 
     fn put(&mut self, column: RecordColumn, bytes: &[u8]) {
-        column.select(&mut self.columns).0.extend_from_slice(bytes);
+        column.select(&mut self.columns).extend_from_slice(bytes);
     }
 
     /// A text of the notes: its start and length.
@@ -291,7 +291,7 @@ impl Expansion<'_> {
     /// The record's columns, each its own bytes in `alloc`, before any root: what a kept
     /// expansion's entry holds ([`crate::kept::write_entry`]), read back by
     /// [`Expansion::read_columns`].
-    pub(crate) fn write_columns<'b>(&self, alloc: Alloc<'b>) -> [Guarded<'b, Vec<u8>>; COLUMNS] {
+    pub(crate) fn write_columns<'b>(&self, alloc: Alloc<'b>) -> [Vec<u8>; COLUMNS] {
         let mut c = Columns::new(alloc);
         write_stream(&mut c, &self.tokens);
         for origin in self.origins.iter() {
@@ -407,7 +407,7 @@ pub use blaze_surface::RecordBytes;
 
 /// The stream's columns: each token's entry, text, length, context and suffix, then the
 /// context table.
-fn write_stream(c: &mut Columns<'_>, tokens: &TokenStream<'_>) {
+fn write_stream(c: &mut Columns, tokens: &TokenStream<'_>) {
     for token in tokens.tokens() {
         c.put(RecordColumn::Tokens, &token_word(token.kind).to_le_bytes());
         let text = tokens.text_of(token);
@@ -437,22 +437,22 @@ fn write_stream(c: &mut Columns<'_>, tokens: &TokenStream<'_>) {
 
 /// The columns as one buffer of `schema`: each non-empty column's bytes, then the root.
 fn finish_columns<'b>(
-    c: &Columns<'_>,
+    c: &Columns,
     schema: SchemaHash,
     alloc: Alloc<'b>,
 ) -> RecordBytes<'b> {
     let mut slots: [&[u8]; COLUMNS] = [&[]; COLUMNS];
     for (slot, column) in slots.iter_mut().zip(&c.columns) {
-        *slot = column.0.as_slice();
+        *slot = column.as_slice();
     }
     finish_slots(&slots, None, schema, alloc)
 }
 
 /// An expansion's columns and its token record `tokens` as one buffer of [`EXPANSION_SCHEMA`].
-fn finish_expansion<'b>(c: &Columns<'_>, tokens: &[u8], alloc: Alloc<'b>) -> RecordBytes<'b> {
+fn finish_expansion<'b>(c: &Columns, tokens: &[u8], alloc: Alloc<'b>) -> RecordBytes<'b> {
     let mut slots: [&[u8]; COLUMNS + 1] = [tokens; COLUMNS + 1];
     for (slot, column) in slots.iter_mut().zip(&c.columns) {
-        *slot = column.0.as_slice();
+        *slot = column.as_slice();
     }
     finish_slots(&slots, Some(TOKENS_SLOT), EXPANSION_SCHEMA, alloc)
 }
@@ -535,10 +535,10 @@ pub fn expansion_tokens(buffer: &[u8]) -> Result<Tokens<'_>, RecordError> {
     Tokens::open(tokens).map_err(|error| RecordError::Tokens { error })
 }
 
-fn write_diagnostic(c: &mut Columns<'_>, diagnostic: Diagnostic) {
+fn write_diagnostic(c: &mut Columns, diagnostic: Diagnostic) {
     let column = RecordColumn::Diagnostics;
-    let tag = |c: &mut Columns<'_>, tag: u8| c.put(column, &[tag]);
-    let origin = |c: &mut Columns<'_>, at: Option<TokenOrigin>| c.leb(column, origin_option(at));
+    let tag = |c: &mut Columns, tag: u8| c.put(column, &[tag]);
+    let origin = |c: &mut Columns, at: Option<TokenOrigin>| c.leb(column, origin_option(at));
     match diagnostic {
         Diagnostic::NoRuleMatched { rules, closest, token, expected, at } => {
             tag(c, 0);
@@ -954,8 +954,8 @@ fn read_tokens_in<'a>(
     }
     stream.check_growth(count, r.col(RecordColumn::Text).bytes.len())
         .map_err(|error| RecordError::Stream { column: RecordColumn::Tokens, error })?;
-    let mut node_storage = guard(Vec::<Ctx>::new(), alloc);
-    let nodes = &mut node_storage.0;
+    let mut node_storage = Vec::<Ctx>::new();
+    let nodes = &mut node_storage;
     let contexts = r.col(RecordColumn::Contexts);
     while contexts.more() {
         let parent = contexts.u64()?;

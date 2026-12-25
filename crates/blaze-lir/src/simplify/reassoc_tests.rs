@@ -54,7 +54,7 @@ fn rewrite(before: &Func<TestHeap>) -> Func<TestHeap> {
     let report = crate::simplify::validate::test_report(validate_equivalence(
         before.view(), after.view(), ValidationOpts::default_fast(), TestHeap,
     ));
-    assert!(report.is_valid(), "{:?}", &*report);
+    assert!(report.is_valid(), "{:?}", &report);
     after
 }
 

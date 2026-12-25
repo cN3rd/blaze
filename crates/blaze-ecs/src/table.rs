@@ -24,21 +24,11 @@ use super::id::{ComponentId, Entity, Id, TableId, u32_to_usize};
 use super::reflect::ReflectError;
 
 /// Canonical sorted archetype key usable for zero-allocation `&[Id]` lookups in [`BTreeMap`].
-#[blaze::linear]
 pub(crate) struct ArchetypeKey(pub(crate) cap::Vec<Id>);
 
 impl ArchetypeKey {
     pub(crate) fn from_slice(ids: &[Id]) -> Result<Self, EcsError> {
         Ok(Self(blaze_own::cap::try_to_vec(ids)?))
-    }
-}
-
-impl<C: crate::guarded::Release> DropWith<C> for ArchetypeKey {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self(ids) = self;
-        cx.buffer(ids);
     }
 }
 
@@ -79,7 +69,6 @@ pub(crate) struct TableColumn<'a> {
 }
 
 /// Dense SoA archetype table holding all entities with a specific sorted set of [`Id`]s.
-#[blaze::linear]
 pub struct Table<'a> {
     pub(crate) id: TableId,
     pub(crate) archetype: cap::Vec<Id>,
@@ -93,31 +82,30 @@ impl<'a> Table<'a> {
     /// Construct a new empty table for the sorted canonical `archetype`.
     pub(crate) fn new(
         id: TableId,
-        #[blaze::consumes] archetype: cap::Vec<Id>,
+         archetype: cap::Vec<Id>,
         components: &[ComponentMeta],
         alloc: Alloc<'a>,
     ) -> Result<Self, EcsError>
 {
-        let arch = guard(archetype, alloc);
-        if arch.0.as_slice().windows(2).any(|pair| matches!(pair, [a, b] if a >= b)) {
+        let arch = archetype;
+        if arch.as_slice().windows(2).any(|pair| matches!(pair, [a, b] if a >= b)) {
             return Err(EcsError::InvalidTable(id));
         }
-        let mut columns = guard(cap::Vec::<TableColumn<'a>>::new(), alloc);
-        for &entry in arch.0.as_slice() {
+        let mut columns = cap::Vec::<TableColumn<'a>>::new();
+        for &entry in arch.as_slice() {
             if let Id::Component(cid) = entry {
                 let meta = components
                     .get(u32_to_usize(cid.0))
                     .ok_or(EcsError::UnknownComponent(cid))?;
                 let col = meta.create_column(alloc)?;
-                columns
-                    .0.push(TableColumn { id: cid, col });
+                columns.push(TableColumn { id: cid, col });
             }
         }
         Ok(Self {
             id,
-            archetype: dismiss(arch),
+            archetype: arch,
             entities: cap::Vec::new(),
-            columns: dismiss(columns),
+            columns: columns,
             add_edges: BTreeMap::new(),
             remove_edges: BTreeMap::new(),
         })
@@ -616,19 +604,6 @@ impl<'a> Table<'a> {
         }
         let _: Entity = self.entities.swap_remove(row);
         Ok(self.entities.as_slice().get(row).copied())
-    }
-}
-
-impl<'a, C: crate::guarded::ReleaseIn<'a>> DropWith<C> for Table<'a> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { columns, entities, archetype, add_edges, remove_edges, .. } = self;
-        cx.buffer(columns);
-        cx.buffer(entities);
-        cx.buffer(archetype);
-        cx.tree(add_edges);
-        cx.tree(remove_edges);
     }
 }
 

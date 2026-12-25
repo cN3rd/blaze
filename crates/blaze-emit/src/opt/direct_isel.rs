@@ -1810,7 +1810,7 @@ impl<'a> DirectFastIselSink<'a> {
         };
         self.max_outgoing_args = self.max_outgoing_args.max(end);
         let alloc = self.columns.alloc;
-        let mut byval_ptrs = LinearGuard::new(cap::Vec::<MReg>::new(), |v| v.drop_with(alloc));
+        let mut byval_ptrs = cap::Vec::<MReg>::new();
         if layout.byval_bytes.is_some() {
             // Copies can call memcpy. Complete them before writing stack arguments or arg registers.
             let mut walk = AbiWalk::new(self.opts.machine.os, false);
@@ -1852,7 +1852,7 @@ impl<'a> DirectFastIselSink<'a> {
         }
         let mut walk = AbiWalk::new(self.opts.machine.os, false);
         let mut copies = byval_ptrs.iter().copied();
-        let mut arg_pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| v.drop_with(alloc));
+        let mut arg_pairs = cap::Vec::<(MReg, MReg)>::new();
         for (&arg_w, param) in arg_words.iter().zip(sig.params.iter()) {
             let plan = match walk.next_param(param, tables.param_facts) {
                 Ok(plan) => plan,
@@ -2020,8 +2020,8 @@ impl<'a> DirectFastIselSink<'a> {
             self.bind_call_returns(val);
             let mut gr: u8 = 0;
             let mut fr: u8 = 0;
-            let mut ret_copies = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| v.drop_with(alloc));
-            let mut narrow_rets = LinearGuard::new(cap::Vec::<(VReg, VReg, u32)>::new(), |v| v.drop_with(alloc));
+            let mut ret_copies = cap::Vec::<(MReg, MReg)>::new();
+            let mut narrow_rets = cap::Vec::<(VReg, VReg, u32)>::new();
             for r in sig.register_returns(call_carry) {
                 let rty = Ty(r.ty);
                 let Some(cls) = vreg_class_for_ty(rty) else {
@@ -2313,7 +2313,7 @@ impl<'a> DirectFastIselSink<'a> {
             let invalid = DirectIselError::Tier(TierError::Refused {
                 tier: TierName::Optimizer, inst: None, what: "inconsistent stack lifetime block or event index",
             });
-            let mut slot_events = LinearGuard::new(BrandedVec::new(), |v| v.free(cx));
+            let mut slot_events = BrandedVec::new();
             let starts = &self.columns.block_first_param;
             let flow = core::mem::replace(&mut self.slot_flow, crate::pass::frame::SlotFlow::new(self.columns.alloc));
             flow.resolve(
@@ -2328,7 +2328,7 @@ impl<'a> DirectFastIselSink<'a> {
             self.mfunc.rebuild_cfg(self.columns.alloc);
             let blocks = self.mfunc.block_order.len();
             let total_mblocks = self.mfunc.block_insts.len();
-            let mut mblk_to_dense = LinearGuard::new(BrandedVec::from_elem_in(cx, NONE_U32, total_mblocks), |v| v.free(cx));
+            let mut mblk_to_dense = BrandedVec::from_elem_in(cx, NONE_U32, total_mblocks);
             for (dense, &mb) in self.mfunc.block_order.iter().enumerate() {
                 if let Some(slot) = mblk_to_dense.get_mut(to_idx(mb.0)) {
                     *slot = u32_of(dense).filter(|&d| d != NONE_U32).ok_or(invalid)?;
@@ -2336,9 +2336,9 @@ impl<'a> DirectFastIselSink<'a> {
             }
 
             // Compute dense RPO over reachable `block_order` starting at block 0.
-            let mut visited = LinearGuard::new(BrandedVec::from_elem_in(cx, false, blocks), |v| v.free(cx));
-            let mut postorder = LinearGuard::new(BrandedVec::with_capacity_in(cx, blocks), |v| v.free(cx));
-            let mut stack = LinearGuard::new(BrandedVec::with_capacity_in(cx, blocks), |v| v.free(cx));
+            let mut visited = BrandedVec::from_elem_in(cx, false, blocks);
+            let mut postorder = BrandedVec::with_capacity_in(cx, blocks);
+            let mut stack = BrandedVec::with_capacity_in(cx, blocks);
             *visited.first_mut().ok_or(invalid)? = true;
             stack.push(cx, (0usize, 0usize));
             while let Some((b, next_s)) = stack.pop() {
@@ -2361,7 +2361,7 @@ impl<'a> DirectFastIselSink<'a> {
             postorder.reverse();
 
             // Counting-sort recorded `(mblk, event)` pairs by dense block index preserving intra-block order.
-            let mut counts = LinearGuard::new(BrandedVec::from_elem_in(cx, 0u32, blocks), |v| v.free(cx));
+            let mut counts = BrandedVec::from_elem_in(cx, 0u32, blocks);
             let mut total_events = 0usize;
             for &(mb_raw, _) in slot_events.iter() {
                 if let Some(dense) = mblk_to_dense.get(to_idx(mb_raw)).copied().filter(|&d| d != NONE_U32) {
@@ -2370,7 +2370,7 @@ impl<'a> DirectFastIselSink<'a> {
                     total_events = total_events.saturating_add(1);
                 }
             }
-            let mut event_start = LinearGuard::new(BrandedVec::with_capacity_in(cx, blocks + 1), |v| v.free(cx));
+            let mut event_start = BrandedVec::with_capacity_in(cx, blocks + 1);
             let mut cursor: u32 = 0;
             for &c in counts.iter() {
                 event_start.push(cx, cursor);
@@ -2378,9 +2378,9 @@ impl<'a> DirectFastIselSink<'a> {
             }
             event_start.push(cx, cursor);
 
-            let mut write_at = LinearGuard::new(BrandedVec::with_capacity_in(cx, blocks), |v| v.free(cx));
+            let mut write_at = BrandedVec::with_capacity_in(cx, blocks);
             write_at.extend_from_slice(cx, event_start.get(..blocks).ok_or(invalid)?);
-            let mut events = LinearGuard::new(BrandedVec::from_elem_in(cx, 0u32, total_events), |v| v.free(cx));
+            let mut events = BrandedVec::from_elem_in(cx, 0u32, total_events);
             for &(mb_raw, ev) in slot_events.iter() {
                 if let Some(dense) = mblk_to_dense.get(to_idx(mb_raw)).copied().filter(|&d| d != NONE_U32) {
                     let d = to_idx(dense);
@@ -2478,14 +2478,14 @@ impl<'a> DirectFastIselSink<'a> {
             return;
         }
         BrandedAlloc::scope(self.columns.alloc, |cx| {
-            let mut fallthrough = LinearGuard::new(BrandedVec::from_elem_in(cx, u32::MAX, n_blocks), |v| v.free(cx));
+            let mut fallthrough = BrandedVec::from_elem_in(cx, u32::MAX, n_blocks);
             for (from, to) in self.mfunc.block_order.iter().zip(self.mfunc.block_order.iter().skip(1)) {
                 if let Some(slot) = fallthrough.get_mut(to_idx(from.0)) {
                     *slot = to.0;
                 }
             }
-            let mut reachable = LinearGuard::new(BrandedVec::from_elem_in(cx, false, n_blocks), |v| v.free(cx));
-            let mut work = LinearGuard::new(BrandedVec::with_capacity_in(cx, self.mfunc.block_order.len()), |v| v.free(cx));
+            let mut reachable = BrandedVec::from_elem_in(cx, false, n_blocks);
+            let mut work = BrandedVec::with_capacity_in(cx, self.mfunc.block_order.len());
             let Some(&entry) = self.mfunc.block_order.first() else { return };
             if let Some(slot) = reachable.get_mut(to_idx(entry.0)) {
                 *slot = true;
@@ -4178,7 +4178,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                 let argc = to_idx(extra.get(1).copied().unwrap_or(0));
                 let arg_words = extra.get(2..2 + argc).unwrap_or(&[]);
                 let alloc = self.columns.alloc;
-                let mut pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| v.drop_with(alloc));
+                let mut pairs = cap::Vec::<(MReg, MReg)>::new();
                 if !self.collect_edge_copies(target_blk, arg_words, op, val, &mut pairs) {
                     return;
                 }
@@ -4203,8 +4203,8 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                 let else_args = extra.get(else_base + 2..else_base + 2 + else_argc).unwrap_or(&[]);
 
                 let alloc = self.columns.alloc;
-                let mut then_pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| v.drop_with(alloc));
-                let mut else_pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| v.drop_with(alloc));
+                let mut then_pairs = cap::Vec::<(MReg, MReg)>::new();
+                let mut else_pairs = cap::Vec::<(MReg, MReg)>::new();
                 if !self.collect_edge_copies(then_blk, then_args, op, val, &mut then_pairs)
                     || !self.collect_edge_copies(else_blk, else_args, op, val, &mut else_pairs)
                 {
@@ -4252,7 +4252,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                     (self.get_val(scrut, false), None)
                 };
                 let alloc = self.columns.alloc;
-                let mut pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| v.drop_with(alloc));
+                let mut pairs = cap::Vec::<(MReg, MReg)>::new();
 
                 for _ in 0..n_cases {
                     let mut case_val = 0u128;
@@ -4324,7 +4324,7 @@ impl<'a, A: Allocator + Clone> LirSink<A> for DirectFastIselSink<'a> {
                 let n_rets = to_idx(extra.first().copied().unwrap_or(0));
                 let ret_words = extra.get(1..1 + n_rets).unwrap_or(&[]);
                 let alloc = self.columns.alloc;
-                let mut pairs = LinearGuard::new(cap::Vec::<(MReg, MReg)>::new(), |v| v.drop_with(alloc));
+                let mut pairs = cap::Vec::<(MReg, MReg)>::new();
                 let mut gr: u8 = 0;
                 let mut fr: u8 = 0;
                 let rets = tables.sig(self.entry_sig_id).rets;
@@ -4633,7 +4633,7 @@ mod tests {
         let check = crate::opt::tests::check_a64_conversion;
 
         // Derive pairs from LIR widths independently of the selector's admission predicates.
-        let mut types = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut types = cap::Vec::new();
         for scalar in [Ty::I1, Ty::I8, Ty::I16, Ty::I32, Ty::I64, Ty::I128, Ty::F32, Ty::F64] {
             types.push(scalar);
             for lanes in [1, 2, 4, 8, 16] {

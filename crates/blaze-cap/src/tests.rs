@@ -32,7 +32,7 @@ use crate::policy::{
 /// Unwraps a `Result<T, E>` without requiring `E: core::fmt::Debug` (zero `core::fmt`) and
 /// preserving linear `T` values without dropping them through a non-linear generic.
 #[track_caller]
-pub(crate) fn ok<T, E: Show>(#[blaze::consumes] res: Result<T, E>) -> T {
+pub(crate) fn ok<T, E: Show>( res: Result<T, E>) -> T {
     match res {
         Ok(v) => v,
         Err(e) => {

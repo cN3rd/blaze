@@ -42,8 +42,8 @@ pub(crate) fn command(
     );
     let default_overlay =
         crate::guarded::format_scratch(heap.alloc(), format_args!("{target_bin}.bzov"));
-    let slots_path = flags.patch_slots.unwrap_or(default_slots.0.as_str());
-    let overlay_out = flags.patch_overlay_out.unwrap_or(default_overlay.0.as_str());
+    let slots_path = flags.patch_slots.unwrap_or(default_slots.as_str());
+    let overlay_out = flags.patch_overlay_out.unwrap_or(default_overlay.as_str());
     // The output writer strips all leading "./" components before publication.
     let overlay_path = overlay_out.trim_start_matches("./");
     if overlay_path == target_bin.trim_start_matches("./") || overlay_path == slots_path.trim_start_matches("./") {

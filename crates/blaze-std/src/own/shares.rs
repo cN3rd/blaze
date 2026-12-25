@@ -40,15 +40,14 @@ mod extended;
 mod plain;
 
 /// `N` of the `D` parts of a `T`, of the kind `K`. See the module's doc.
-#[blaze::linear]
 #[blaze::holds]
-pub struct Shares<#[blaze::linear] T, K, const N: usize, const D: usize> {
+pub struct Shares<T, K, const N: usize, const D: usize> {
     value: NonNull<T>,
     kind: PhantomData<K>,
     owns: PhantomData<T>,
 }
 
-impl<#[blaze::linear] T, K, const N: usize, const D: usize> Deref for Shares<T, K, N, D> {
+impl<T, K, const N: usize, const D: usize> Deref for Shares<T, K, N, D> {
     type Target = T;
 
     #[blaze::pure]

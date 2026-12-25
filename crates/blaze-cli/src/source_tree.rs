@@ -173,11 +173,8 @@ fn summarize_rust(
         Err(_) if !validate => return Ok(ItemSummary::new()),
         Err(error) => return Err(parse(blaze_zir::ParseError::Utf8(error))),
     };
-    let file = LinearGuard::new(
-        blaze_zir::outline_auto_extensions(text, rust.edition, blaze_zir::Bodies::Parsed, alloc)
-            .map_err(parse)?,
-        |file: blaze_zir::ZirFile| file.drop_with(alloc),
-    );
+    let file = blaze_zir::outline_auto_extensions(text, rust.edition, blaze_zir::Bodies::Parsed, alloc)
+        .map_err(parse)?;
     let view = file.view();
     let outline = view.outline();
     if validate {

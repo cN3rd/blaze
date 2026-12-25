@@ -17,41 +17,41 @@ use crate::resolve::{Kind, Ns, ResolveError};
 
 /// Stack-backed buffer for path segments (<= 8 segments hit zero heap allocations; longer
 /// paths spill into the scratch `Alloc`).
-pub(super) enum SmallPathBuf<'a, 'b> {
+pub(super) enum SmallPathBuf<'a> {
     Inline { buf: [&'a str; 8], len: usize },
-    Spill(OwnedVec<'b, &'a str>),
+    Spill(OwnedVec<'a, &'a str>),
 }
 
-impl<'a, 'b> SmallPathBuf<'a, 'b> {
+impl<'a> SmallPathBuf<'a> {
     #[inline]
-    fn with_capacity(cap: usize, alloc: Alloc<'b>) -> Self {
+    fn with_capacity(cap: usize, alloc: Alloc<'_>) -> Self {
         if cap <= 8 {
             Self::Inline { buf: [""; 8], len: 0 }
         } else {
-            Self::Spill(OwnedVec::with_capacity_in(cap, alloc))
+            Self::Spill(Vec::with_capacity(cap))
         }
     }
 
     #[inline]
-    fn push(&mut self, value: &'a str, alloc: Alloc<'b>) {
+    fn push(&mut self, value: &'a str, alloc: Alloc<'_>) {
         match self {
             Self::Inline { buf, len } => {
                 if let Some(slot) = buf.get_mut(*len) {
                     *slot = value;
                     *len += 1;
                 } else {
-                    let mut v = OwnedVec::with_capacity_in(16, alloc);
-                    v.extend_from_slice_in(buf.get(..*len).unwrap_or(&[]));
-                    v.push_in(value);
+                    let mut v = Vec::with_capacity(16);
+                    v.extend_from_slice(buf.get(..*len).unwrap_or(&[]));
+                    v.push(value);
                     *self = Self::Spill(v);
                 }
             }
-            Self::Spill(v) => v.push_in(value),
+            Self::Spill(v) => v.push(value),
         }
     }
 }
 
-impl<'a, 'b> core::ops::Deref for SmallPathBuf<'a, 'b> {
+impl<'a> core::ops::Deref for SmallPathBuf<'a> {
     type Target = [&'a str];
 
     #[inline]
@@ -437,14 +437,14 @@ pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: P
     let args = view.list(args).ok()?;
     // Unused const parameters contribute no nodes. Keep large indices sparse.
     let dense = usize::try_from(generics.min(MOST_ALIAS_NODES)).ok()?;
-    let mut used = OwnedVec::with_capacity_in(dense, alloc);
-    used.resize_in(dense, false);
-    let mut sparse = OwnedVec::new_in(alloc);
-    let mut work: OwnedVec<'a, PTy> = OwnedVec::new_in(alloc);
+    let mut used = Vec::with_capacity(dense);
+    used.resize(dense, false);
+    let mut sparse = Vec::new();
+    let mut work: OwnedVec<'a, PTy> = Vec::new();
     let mut steps = 0u32;
     for &arg in args {
         work.clear();
-        work.push_in(arg);
+        work.push(arg);
         while let Some(t) = work.pop() {
             steps += 1;
             if steps > MOST_ALIAS_NODES {
@@ -463,11 +463,11 @@ pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: P
                 }
                 Some(i)
             } else if let PNode::Array(elem, len) = node {
-                work.push_in(elem);
+                work.push(elem);
                 if let PNode::ConstParam(i) = *view.get(len)? {
                     Some(i)
                 } else {
-                    work.push_in(len);
+                    work.push(len);
                     None
                 }
             } else {
@@ -483,20 +483,20 @@ pub(super) fn fixed_alias<'a>(view: blaze_typeck::PTys<'_>, generics: u32, ty: P
                 } else if i >= generics || sparse.contains(&i) {
                     return None;
                 } else {
-                    sparse.push_in(i);
+                    sparse.push(i);
                 }
             }
         }
     }
-    let out = OwnedVec::from_slice_in(args, alloc);
+    let out = <[_]>::to_vec(args);
     Some((adt, out))
 }
 
 /// Result of expanding a block-local `use` binding (following chained local `use` rows and
 /// block-module items).
-pub(super) struct ExpandedLocalUse<'a, 'b, 'l> {
+pub(super) struct ExpandedLocalUse<'a, 'l> {
     pub abs: bool,
-    pub segments: SmallPathBuf<'a, 'b>,
+    pub segments: SmallPathBuf<'a>,
     pub module: blaze_id::ItemKey,
     pub dollar: Option<blaze_id::CrateItemKey>,
     pub local_type: Option<super::locals::Row<'l>>,
@@ -517,7 +517,7 @@ pub(super) fn expand_local_use<'n, 'a, 'b, 'l: 'a, S: super::source::NamesSource
     row: super::locals::Row<'l>,
     tail: &[&'a str],
     alloc: Alloc<'b>,
-) -> Result<ExpandedLocalUse<'a, 'b, 'l>, LocalGap> {
+) -> Result<ExpandedLocalUse<'a, 'l>, LocalGap> {
     let mut abs = row.abs;
     let mut cur_scope = row.scope;
     let mut first_mark = row.first_mark;
@@ -528,7 +528,7 @@ pub(super) fn expand_local_use<'n, 'a, 'b, 'l: 'a, S: super::source::NamesSource
     let mut module = default_module;
     let mut local_type = None;
     let first_id = (row.key, row.scope, row.range, row.name);
-    let mut visited: OwnedVec<'b, (blaze_id::ItemKey, u32, blaze_surface::Range, &'l str)> = OwnedVec::new_in(alloc);
+    let mut visited: OwnedVec<'b, (blaze_id::ItemKey, u32, blaze_surface::Range, &'l str)> = Vec::new();
     loop {
         let Some(&head) = prefix.first() else { break };
         if !super::scope_table::invocation_name(abs, head, first_mark) {
@@ -555,9 +555,9 @@ pub(super) fn expand_local_use<'n, 'a, 'b, 'l: 'a, S: super::source::NamesSource
                 break;
             }
             if visited.is_empty() {
-                visited.push_in(first_id);
+                visited.push(first_id);
             }
-            visited.push_in(next_id);
+            visited.push(next_id);
             let mut next = SmallPathBuf::with_capacity(item.path.len() + prefix.len(), alloc);
             for &seg in item.path.iter() {
                 next.push(seg, alloc);
@@ -864,11 +864,11 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
             return Ok(None);
         }
         let consts = super::types::Heads::const_params(self.builder.heads, target.key).ok_or(Why::Need(target.key))?;
-        let mut stamped = OwnedVec::new_in(alloc);
+        let mut stamped = Vec::new();
         let own_in: &[PTy] = if own.is_empty() || consts.is_empty() {
             own
         } else {
-            stamped.reserve_in(own.len());
+            stamped.reserve(own.len());
             for (idx, &a) in own.iter().enumerate() {
                 let mut a = a;
                 if let Some(&(_, want_ty)) = consts.iter().find(|&&(ci, _)| usize::try_from(ci).ok() == Some(idx)) {
@@ -878,14 +878,14 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
                         }
                     }
                 }
-                stamped.push_in(a);
+                stamped.push(a);
             }
             &stamped
         };
         let mut args = if own_in.is_empty() {
             let hole = super::types::intern(tys, PNode::Infer)?;
-            let mut holes = OwnedVec::with_capacity_in(generics_len, alloc);
-            holes.resize_in(generics_len, hole);
+            let mut holes = Vec::with_capacity(generics_len);
+            holes.resize(generics_len, hole);
             holes
         } else {
             super::types::with_defaults(tys, own_in, generics, super::types::Heads::alias_defaults(self.builder.heads, target.key), shown, r)?

@@ -51,7 +51,6 @@ pub use source::{MAX_SOURCE_BYTES, SourceError, SourceFile, SourceMap, Span, Spl
 /// Top-level pure-Rust Aro-style C frontend state with a sans-IO preprocessor and parser.
 ///
 /// Stores **zero** allocators; free via [`AroFrontEnd::free`] or [`DropWith::drop_with`].
-#[blaze::linear]
 pub struct AroFrontEnd {
     pp: Preprocessor,
     ast: Ast,
@@ -154,17 +153,10 @@ impl AroFrontEnd {
     }
 
     /// Releases all buffers owned by the preprocessor and AST back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         self.ast.free();
         self.pp.free();
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for AroFrontEnd {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
-    }
-}

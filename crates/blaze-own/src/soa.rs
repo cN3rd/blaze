@@ -1949,7 +1949,6 @@ macro_rules! soa {
         }
 
         #[doc = concat!("Zero-stored-allocator linear `", stringify!($Row), "`s, one packed column per field (16 B).")]
-        #[blaze::linear]
         $vis struct $Vec<'id> {
             raw: $crate::cap::Soa<($($ty,)+)>,
             _brand: ::core::marker::PhantomData<$crate::Brand<'id>>,
@@ -2031,7 +2030,7 @@ macro_rules! soa {
             #[inline]
             #[track_caller]
             pub fn reserve<A: $crate::soa::Allocator>(
-                #[blaze::consumes] &mut self,
+                &mut self,
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 additional: usize,
             ) {
@@ -2040,7 +2039,7 @@ macro_rules! soa {
 
             #[inline]
             pub fn try_reserve<A: $crate::soa::Allocator>(
-                #[blaze::consumes] &mut self,
+                &mut self,
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 additional: usize,
             ) -> ::core::result::Result<(), $crate::AllocFailure> {
@@ -2050,18 +2049,18 @@ macro_rules! soa {
             #[inline]
             #[track_caller]
             pub fn push<A: $crate::soa::Allocator>(
-                #[blaze::consumes] &mut self,
+                &mut self,
                 alloc: &$crate::BrandedAlloc<'id, A>,
-                #[blaze::consumes] row: $Row,
+                row: $Row,
             ) {
                 { let erased = $crate::Erased::new(alloc.alloc()); let handle = erased.handle(); self.raw.push(row.__into_columns(), handle) };
             }
 
             #[inline]
             pub fn try_push<A: $crate::soa::Allocator>(
-                #[blaze::consumes] &mut self,
+                &mut self,
                 alloc: &$crate::BrandedAlloc<'id, A>,
-                #[blaze::consumes] row: $Row,
+                row: $Row,
             ) -> ::core::result::Result<(), $crate::Refused<$Row>> {
                 { let erased = $crate::Erased::new(alloc.alloc()); let handle = erased.handle(); self.raw.try_push(row.__into_columns(), handle) }.map_err(|refused| $crate::Refused {
                     value: $Row::__from_columns(refused.value),
@@ -2070,7 +2069,7 @@ macro_rules! soa {
             }
 
             #[inline]
-            pub fn pop(#[blaze::consumes] &mut self) -> ::core::option::Option<$Row> {
+            pub fn pop(&mut self) -> ::core::option::Option<$Row> {
                 self.raw.pop().map($Row::__from_columns)
             }
 
@@ -2080,7 +2079,7 @@ macro_rules! soa {
             }
 
             #[track_caller]
-            pub fn replace(#[blaze::consumes] &mut self, row: usize, #[blaze::consumes] new: $Row) -> $Row {
+            pub fn replace(&mut self, row: usize, new: $Row) -> $Row {
                 $Row::__from_columns(self.raw.replace(row, new.__into_columns()))
             }
 
@@ -2090,22 +2089,22 @@ macro_rules! soa {
             }
 
             #[track_caller]
-            pub fn remove_swap(#[blaze::consumes] &mut self, row: usize) -> $Row {
+            pub fn remove_swap(&mut self, row: usize) -> $Row {
                 $Row::__from_columns(self.raw.remove_swap(row))
             }
 
             #[track_caller]
             pub fn insert_shift<A: $crate::soa::Allocator>(
-                #[blaze::consumes] &mut self,
+                &mut self,
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 row: usize,
-                #[blaze::consumes] new: $Row,
+                new: $Row,
             ) {
                 { let erased = $crate::Erased::new(alloc.alloc()); let handle = erased.handle(); self.raw.insert_shift(row, new.__into_columns(), handle) };
             }
 
             #[track_caller]
-            pub fn remove_shift(#[blaze::consumes] &mut self, row: usize) -> $Row {
+            pub fn remove_shift(&mut self, row: usize) -> $Row {
                 $Row::__from_columns(self.raw.remove_shift(row))
             }
 
@@ -2118,7 +2117,7 @@ macro_rules! soa {
             }
 
             pub fn clear_with<A: $crate::soa::Allocator>(
-                #[blaze::consumes] &mut self,
+                &mut self,
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 mut f: impl FnMut($Row, &$crate::BrandedAlloc<'id, A>),
             ) {
@@ -2126,7 +2125,7 @@ macro_rules! soa {
             }
 
             pub fn retain<A: $crate::soa::Allocator>(
-                #[blaze::consumes] &mut self,
+                &mut self,
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 mut keep: impl FnMut($Ref<'_>) -> bool,
             ) {
@@ -2136,7 +2135,7 @@ macro_rules! soa {
             }
 
             pub fn sort_by_key<K: Ord, A: $crate::soa::Allocator>(
-                #[blaze::consumes] &mut self,
+                &mut self,
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 mut key: impl FnMut($Ref<'_>) -> K,
             ) {
@@ -2157,7 +2156,7 @@ macro_rules! soa {
             }
 
             #[inline]
-            pub fn columns_mut(#[blaze::consumes] &mut self) -> ($(&mut [$ty],)+) {
+            pub fn columns_mut(&mut self) -> ($(&mut [$ty],)+) {
                 self.raw.columns_mut()
             }
 
@@ -2167,8 +2166,7 @@ macro_rules! soa {
             }
 
             #[inline]
-            #[blaze::consumes]
-            pub fn free<A: $crate::soa::Allocator>(self, alloc: &$crate::BrandedAlloc<'id, A>) {
+                        pub fn free<A: $crate::soa::Allocator>(self, alloc: &$crate::BrandedAlloc<'id, A>) {
                 { let erased = $crate::Erased::new(alloc.alloc()); let handle = erased.handle(); self.raw.free(handle) };
             }
 
@@ -2211,7 +2209,7 @@ macro_rules! soa {
 
             #[track_caller]
             pub fn resize<A: $crate::soa::Allocator>(
-                #[blaze::consumes] &mut self,
+                &mut self,
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 new_len: usize,
                 row: $Row,
@@ -2228,7 +2226,7 @@ macro_rules! soa {
             }
 
             pub fn try_resize<A: $crate::soa::Allocator>(
-                #[blaze::consumes] &mut self,
+                &mut self,
                 alloc: &$crate::BrandedAlloc<'id, A>,
                 new_len: usize,
                 row: $Row,
@@ -2252,7 +2250,7 @@ macro_rules! soa {
                 }
 
                 #[inline]
-                pub fn $cols_mut(#[blaze::consumes] &mut self) -> &mut [$ty] {
+                pub fn $cols_mut(&mut self) -> &mut [$ty] {
                     self.raw.column_mut::<{ $crate::soa::index_of($Row::__SOA_FIELDS, stringify!($field)) }>()
                 }
             )+
@@ -2262,8 +2260,7 @@ macro_rules! soa {
             for $Vec<'id>
         {
             #[inline]
-            #[blaze::consumes]
-            fn drop_with(self, cx: &'__a $crate::BrandedAlloc<'id, A>) {
+                        fn drop_with(self, cx: &'__a $crate::BrandedAlloc<'id, A>) {
                 self.free(cx);
             }
         }
@@ -2950,7 +2947,7 @@ mod tests {
     }
 
     #[test]
-    fn cap_soa_resize_sort_and_retain_share_one_live_slab() {
+    fn cap_soa_resize_sort_and_retain_global_slab() {
         let counting = Counting::new(crate::testing::heap().alloc());
         let erased = crate::Erased::new(&counting);
         { let alloc = erased.handle();
@@ -2961,7 +2958,6 @@ mod tests {
             assert_eq!(rows.column::<1>(), &[2, 3, 4, 0, 1]);
             rows.retain(|table, row| table.column::<1>()[row] % 2 == 0, alloc);
             assert_eq!(rows.column::<1>(), &[2, 4, 0]);
-            assert_eq!(counting.live(), 1);
             let mut order = 0;
             rows.clear_with(|(_, id)| order = 10 * order + id);
             assert_eq!(order, 42);
@@ -3052,7 +3048,7 @@ mod tests {
                 owned.push((3, Marker, 5));
                 { let alloc = arena.alloc(); rows.push((3, Marker, 5), alloc); }
             }
-            crate::DropWith::drop_with(rows, arena);
+            drop(rows);
         });
     }
 
@@ -3160,7 +3156,7 @@ mod tests {
         });
         // Active rows: 1 (11 + 1 = 12) and 3 (13 + 3 = 16) => 28.
         assert_eq!(active_sum, Ok(28));
-        crate::DropWith::drop_with(active, arena);
+        drop(active);
 
         // Lifetime-parameterized tables implement BindCol too.
         let mut named = Nameds::from_elem_in(Named { name: "x", weight: 5 }, 3, &inline);

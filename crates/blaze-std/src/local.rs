@@ -94,7 +94,6 @@ struct Link {
 }
 
 /// One end of an in-memory pair, finished with [`End::finish`]. Linear (see the module's doc).
-#[blaze::linear]
 #[must_use = "an end of a local pair is finished with finish(cx)"]
 pub struct End {
     half: Half,
@@ -248,7 +247,7 @@ impl End {
     /// The end finished: the other end's reads give what was written, then 0, and its writes
     /// are refused. What the other end wrote and this never read is dropped. It waits for
     /// nothing. The one way an `End` ends.
-    #[blaze::consumes]
+    
     pub fn finish(mut self, cx: &Cx) {
         self.unfinished.finished();
         cx.event("bstd::local: an end finished");
@@ -290,7 +289,7 @@ pub struct Local {
 impl Local {
     /// The sockets beneath `dir`: connecting to them, and listening on them where `dir` is
     /// writable (a listen makes the socket's file).
-    pub fn beneath<#[blaze::linear] P: Rights>(dir: &Dir<P>) -> Local {
+    pub fn beneath<P: Rights>(dir: &Dir<P>) -> Local {
         Local { dir: dir.read_only(), listens: P::WRITE, allowed: Allowed::Any }
     }
 

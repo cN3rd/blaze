@@ -268,13 +268,13 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
     /// all staged values and leaves the scratch block to its arena.
     pub fn try_finish(mut self, alloc: Alloc<'_>) -> Result<Buckets<T, K>, AllocFailure> {
         let writer = BucketWriter::try_begin(self.counts, alloc)?;
-        let mut guard = LinearGuard::new(writer, |writer| writer.drop_with(alloc));
+        let mut guard = writer;
         // Pop transfers ownership without cloning. Reverse once for FIFO order.
         self.tagged.as_mut_slice().reverse();
         while let Some((bucket, item)) = self.tagged.pop() {
             guard.push(bucket.widen_to::<usize>(), item);
         }
-        Ok(LinearGuard::dismiss(guard).finish(alloc))
+        Ok(guard.finish(alloc))
     }
 
     /// [`Self::try_finish`], panicking with the allocation failure on error.
@@ -289,7 +289,7 @@ impl<'a, T, const K: usize> BucketBuilder<'a, T, K> {
 
 impl<T, const K: usize> Drop for BucketBuilder<'_, T, K> {
     fn drop(&mut self) {
-        drop(crate::replace_linear(&mut self.tagged, CompactVec::new()));
+        drop(core::mem::replace(&mut self.tagged, CompactVec::new()));
     }
 }
 
@@ -318,7 +318,7 @@ fn builder_grows_across_scratch_arenas() {
     builder.push(&left, 1, 30);
     let buckets = { let alloc = right.alloc(); builder.finish(alloc) };
     assert_eq!(buckets.as_slice(), &[20, 10, 30]);
-    buckets.drop_with(right);
+    drop(buckets);
     for arena in [first.inner(), second.inner()] {
         assert_eq!((arena.frees(), arena.grows(), arena.shrinks()), (0, 0, 0));
     }

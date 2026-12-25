@@ -109,11 +109,11 @@ impl<'a> Outline<'a> {
 
     /// Parse each deferred body directly from its recorded token words. File lexing and
     /// top-level parsing are already complete, and the original outline stays immutable.
-    pub fn errors_with_bodies<'b>(self, alloc: Alloc<'b>) -> OutlineErrors<'b> {
+    pub fn errors_with_bodies<'b>(self, alloc: Alloc<'b>) -> OutlineErrors {
         self.collect_errors(alloc)
     }
 
-    fn collect_errors<'b>(self, alloc: Alloc<'b>) -> OutlineErrors<'b> {
+    fn collect_errors<'b>(self, alloc: Alloc<'b>) -> OutlineErrors {
         let mut errors = OutlineErrors { rows: vector(alloc), messages: vector(alloc) };
         let mut existing = self.errors().peekable();
         let mut words = vector::<u32>(alloc);
@@ -168,7 +168,7 @@ impl<'a> Outline<'a> {
         errors
     }
 
-    pub fn errors_with_bodies_exact<'b>(self, alloc: Alloc<'b>) -> Option<OutlineErrors<'b>> {
+    pub fn errors_with_bodies_exact<'b>(self, alloc: Alloc<'b>) -> Option<OutlineErrors> {
         let errors = self.collect_errors(alloc);
         (!errors.rows.is_empty()).then_some(errors)
     }
@@ -250,12 +250,12 @@ impl<'a> ZirView<'a> {
 }
 
 /// Diagnostics and their message bytes, in the caller's allocator.
-pub struct OutlineErrors<'a> {
-    rows: Guarded<'a, Vec<SyntaxError>>,
-    messages: Guarded<'a, Vec<u8>>,
+pub struct OutlineErrors {
+    rows: Vec<SyntaxError>,
+    messages: Vec<u8>,
 }
 
-impl OutlineErrors<'_> {
+impl OutlineErrors {
     fn push(&mut self, range: Range, origin: ErrorOrigin, message: &str) {
         let Ok(start) = u32::try_from(self.messages.len()) else { return };
         // Retain the diagnostic location even when its message cannot fit.

@@ -73,13 +73,13 @@ pub struct BucketRead {
 pub(super) struct ImplsCellReplay {
     /// `(crate_index, krate_bytes, cell_bytes)` emitted via `names.impls_read(TableRead::Impls { .. })`
     /// during `candidates_in` / `inherent_candidates_in`, sorted and deduplicated.
-    pub(super) cells: Covariant<'static, CapVec<(usize, [u8; 16], [u8; 16])>>,
+    pub(super) cells: CapVec<(usize, [u8; 16], [u8; 16])>,
     /// Crate indices whose `names.proc_macro(k)` (`NameCell::Root`) was checked on non-`uses_any_filter`
     /// paths, sorted and deduplicated.
-    pub(super) root_crates: Covariant<'static, CapVec<usize>>,
+    pub(super) root_crates: CapVec<usize>,
     /// Crate indices whose `names.may_write_incoherent(k)` was checked when filing an inherent
     /// `SELF_NO_TYPE` impl row, sorted and deduplicated.
-    pub(super) incoherent_checked_crates: Covariant<'static, CapVec<usize>>,
+    pub(super) incoherent_checked_crates: CapVec<usize>,
     /// Whether `Home::Incoherent` was among `[all, bare, blanket]`, requiring a per-body
     /// `names.incoherent_crates()` replay.
     pub(super) used_incoherent: bool,
@@ -88,9 +88,9 @@ pub(super) struct ImplsCellReplay {
 impl ImplsCellReplay {
     pub(super) fn empty_in(alloc: blaze_own::Alloc<'static>) -> Self {
         Self {
-            cells: Covariant::new(CapVec::new(), alloc),
-            root_crates: Covariant::new(CapVec::new(), alloc),
-            incoherent_checked_crates: Covariant::new(CapVec::new(), alloc),
+            cells: CapVec::new(),
+            root_crates: CapVec::new(),
+            incoherent_checked_crates: CapVec::new(),
             used_incoherent: false,
         }
     }
@@ -100,7 +100,7 @@ impl ImplsCellReplay {
 pub(super) struct TraitReads {
     /// Question-specific reads (all reads for `admit_asked` and non-`Home::Any` `admit_tables`;
     /// shape-specific reads only when `uses_any_filter` is true).
-    pub(super) own: Covariant<'static, CapVec<BucketRead>>,
+    pub(super) own: CapVec<BucketRead>,
     /// When true, this question also read the stretch `TablesCache` (`all_unread_reads` and
     /// `trait_any_filter[&trait_]`).
     pub(super) uses_any_filter: bool,
@@ -110,7 +110,7 @@ pub(super) struct TraitReads {
 
 /// What one answered inherent question read over buckets or impl tables.
 pub(super) struct InherentReads {
-    pub(super) own: Covariant<'static, CapVec<BucketRead>>,
+    pub(super) own: CapVec<BucketRead>,
     /// Exact `NamesSource` / `Recorder` reads to replay on a stretch-reused `admit_tables` hit.
     pub(super) replay: ImplsCellReplay,
 }
@@ -171,7 +171,7 @@ fn first16(id: ContentId) -> u128 {
 }
 
 fn push_prim_head(
-    out: &mut Covariant<'static, CapVec<(Head, Shape)>>,
+    out: &mut CapVec<(Head, Shape)>,
     prim: PrimShape
 ) {
     if let Some(def) = blaze_scope::builtin_type(prim.builtin_name()) {
@@ -194,8 +194,8 @@ pub(super) fn heads_of_with_lib(
     shape: Shape,
     lib: &dyn Fn(ItemKey) -> Option<LibKey>,
     alloc: blaze_own::Alloc<'static>,
-) -> Result<Covariant<'static, CapVec<(Head, Shape)>>, ImplQuestionError> {
-    let mut out = Covariant::new(CapVec::new(), alloc);
+) -> Result<CapVec<(Head, Shape)>, ImplQuestionError> {
+    let mut out = CapVec::new();
     match classify_shape_head(&shape) {
         ShapeHead::Primitive(prim) => push_prim_head(&mut out, prim),
         ShapeHead::AnyInt => {
@@ -241,7 +241,7 @@ pub(super) fn heads_of_with_lib(
     Ok(out)
 }
 
-fn heads_of<'n, S: NamesSource<'n>>(names: S, keys: &Keys, shape: Shape, alloc: blaze_own::Alloc<'static>) -> Result<Covariant<'static, CapVec<(Head, Shape)>>, ImplQuestionError> {
+fn heads_of<'n, S: NamesSource<'n>>(names: S, keys: &Keys, shape: Shape, alloc: blaze_own::Alloc<'static>) -> Result<CapVec<(Head, Shape)>, ImplQuestionError> {
     heads_of_with_lib(shape, &|k| keys.library_in(names, k), alloc)
 }
 
@@ -261,7 +261,7 @@ impl BucketIndex {
         // `local` judges filed impls, never which crates are asked.
         let Homes { all, bare, blanket, local: _ } = home;
         let alloc = self.indexed.alloc;
-        let mut reads = Covariant::new(CapVec::new(), alloc);
+        let mut reads = CapVec::new();
         if [all, bare, blanket].contains(&Home::Incoherent) {
             if let Some(digest) = self.indexed.incoherent {
                 reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer: digest });
@@ -284,7 +284,7 @@ impl BucketIndex {
         // The buckets asked of each crate, how an impl found in each is filed, and whether the
         // bucket is the "any" head's (where a self path the writer read to no constructor is:
         // `PathSelf`).
-        let mut wanted = Covariant::new(CapVec::new(), alloc);
+        let mut wanted = CapVec::new();
         // The asked trait's crate (`PathSelf::Trait`).
         let mut trait_krate = None;
         let (trait_, shape) = match ask {
@@ -324,7 +324,7 @@ impl BucketIndex {
             let unfiled = match self.indexed.unfiled.get(&krate).copied() {
                 Some(digest) => digest,
                 None => {
-                    let mut rows = Covariant::new(CapVec::new(), alloc);
+                    let mut rows = CapVec::new();
                     // No record, or one that did not read: the source filed why.
                     let Some(digest) = names.unfiled(krate, &mut |row, why| { rows.push((row, why)) }) else { continue };
                     filed += rows.len();
@@ -338,7 +338,7 @@ impl BucketIndex {
                 let digest = match self.indexed.filed.get().0.get(&(krate, *key)).copied() {
                     Some(digest) => digest,
                     None => {
-                        let mut got = Covariant::new(CapVec::new(), alloc);
+                        let mut got = CapVec::new();
                         self.indexed.lookups += 1;
                         let Some(digest) = names.bucket(krate, key, &mut |it| { got.push(it) }) else { continue };
                         for it in got.iter() {
@@ -395,7 +395,7 @@ impl BucketIndex {
     /// resolve what the writer's did not), else by the header's text.
     fn file_unfiled<'n, S: NamesSource<'n>>(&mut self, names: S, krate: usize, rows: &[(ImplRow<'n>, NotFiled)]) {
         let mut plain = { let alloc = self.indexed.alloc;
-            Covariant::new(CapVec::with_capacity(rows.len()), alloc)
+            CapVec::with_capacity(rows.len())
         };
         for (row, why) in rows.iter() {
             // Match the order of blaze_scope's NOT_FILED labels.
@@ -441,14 +441,14 @@ impl BucketIndex {
     /// What the answered trait question read, sorted: each (crate, bucket) with its digest
     /// (module docs). Empty before the question is asked, and where no bucket index is read.
     pub fn trait_reads(&self, trait_: ItemKey, shape: Shape) -> OwnedVec<'static, BucketRead> {
-        let mut out: OwnedVec<'static, BucketRead> = OwnedVec::new_in(self.indexed.alloc);
+        let mut out: OwnedVec<'static, BucketRead> = Vec::new();
         self.with_trait_reads(trait_, shape, |own, shared| {
             let extra = shared.map_or(0, |(u, t)| u.len() + t.len());
-            out.reserve_in(own.len() + extra);
-            out.extend_from_slice_in(own);
+            out.reserve(own.len() + extra);
+            out.extend_from_slice(own);
             if let Some((unread, trait_filter)) = shared {
-                out.extend_from_slice_in(unread);
-                out.extend_from_slice_in(trait_filter);
+                out.extend_from_slice(unread);
+                out.extend_from_slice(trait_filter);
                 out.sort_unstable();
                 out.dedup();
             }
@@ -496,7 +496,7 @@ impl BucketIndex {
 
     /// The crates asked by bucket, by index, sorted (what [`Self::crates_asked`] counts).
     pub fn crates_asked_sorted(&self) -> OwnedVec<'static, usize> {
-        let mut out = OwnedVec::new_in(self.indexed.alloc);
+        let mut out = Vec::new();
         out.extend(self.indexed.unfiled.keys().copied());
         out.sort_unstable();
         out

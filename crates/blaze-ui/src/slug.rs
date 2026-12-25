@@ -135,7 +135,7 @@ pub fn cubic_quads<'a>(
     c: [[f64; 2]; 4],
     tol: f64,
     alloc: Alloc<'a>,
-) -> Result<blaze_ecs::guarded::Guarded<'a, Vec<[[f64; 2]; 3]>>, UiError> {
+) -> Result<Vec<[[f64; 2]; 3]>, UiError> {
     if !tol.is_finite() || tol <= 0.0 || !c.iter().flatten().all(|v| v.abs() <= f64::from(MAX_GPU_VALUE)) {
         return Err(UiError::InvalidGlyphTable);
     }
@@ -175,8 +175,8 @@ pub fn cubic_quads<'a>(
         ([a, ab, abc, mid], [mid, bcd, cd, d])
     };
 
-    let mut out = blaze_ecs::guarded::guard(Vec::<[[f64; 2]; 3]>::new(), alloc);
-    ({ out.0.try_reserve_exact(n) }).map_err(blaze_own::AllocFailure::from)?;
+    let mut out = Vec::<[[f64; 2]; 3]>::new();
+    ({ out.try_reserve_exact(n) }).map_err(blaze_own::AllocFailure::from)?;
     let nf = f64::from(u32::try_from(n).unwrap_or(1));
     let mut rest = c;
     for i in 0..n {
@@ -186,8 +186,8 @@ pub fn cubic_quads<'a>(
         let [[ax, ay], [bx, by], [cx, cy], [dx, dy]] = piece;
         let qx = (3.0 * (bx + cx) - (ax + dx)) * 0.25;
         let qy = (3.0 * (by + cy) - (ay + dy)) * 0.25;
-        let p0 = out.0.last().map_or([ax, ay], |&[_, _, end]| end);
-        out.0.push([p0, [qx, qy], [dx, dy]]);
+        let p0 = out.last().map_or([ax, ay], |&[_, _, end]| end);
+        out.push([p0, [qx, qy], [dx, dy]]);
     }
     Ok(out)
 }
@@ -213,7 +213,7 @@ impl<A: Allocator + Copy> Drop for PathBuilder<A> {
         let storage = Erased::new(self.alloc);
         let cx = storage.handle();
         while let Some(contour) = self.done.pop() {
-            contour.drop_with(cx);
+            drop(contour);
         }
         {
             self.done.clear(); self.done.shrink_to_fit();
@@ -258,14 +258,14 @@ impl<A: Allocator + Copy> PathBuilder<A> {
     pub fn cubic_to(&mut self, c1: [f64; 2], c2: [f64; 2], p: [f64; 2]) -> Result<(), UiError> {
         let storage = Erased::new(self.alloc);
         let quads = cubic_quads([self.at, c1, c2, p], TOLERANCE, storage.handle())?;
-        ({  self.cur.try_reserve(quads.0.len()) }).map_err(blaze_own::AllocFailure::from)?;
+        ({  self.cur.try_reserve(quads.len()) }).map_err(blaze_own::AllocFailure::from)?;
         let before = self.cur.len();
-        let mut pending = LinearGuard::new(&mut self.cur, |cur| cur.truncate(before));
-        for &[a, b, c] in quads.0.as_slice() {
+        let mut pending = &mut self.cur;
+        for &[a, b, c] in quads.as_slice() {
             let quad = Quad([narrow_pt(a)?, narrow_pt(b)?, narrow_pt(c)?]);
             pending.push(quad);
         }
-        let _ = LinearGuard::dismiss(pending);
+        let _ = pending;
         self.at = p;
         Ok(())
     }
@@ -274,7 +274,7 @@ impl<A: Allocator + Copy> PathBuilder<A> {
         if !self.cur.is_empty() {
             ({  self.done.try_reserve(1) }).map_err(blaze_own::AllocFailure::from)?;
             self.line_to(self.start)?;
-            let finished = blaze_own::replace_linear(&mut self.cur, Vec::new());
+            let finished = core::mem::replace(&mut self.cur, Vec::new());
             self.done.push(finished);
         }
         self.at = self.start;
@@ -343,7 +343,7 @@ impl<A: Allocator + Copy> Outline<A> {
             }
         }
         if curves.is_empty() || !(x1 > x0 && y1 > y0) {
-            curves.drop_with(storage.handle());
+            drop(curves);
             return Ok(None);
         }
         let bbox = [x0, y0, x1, y1];
@@ -387,7 +387,7 @@ pub fn pack_outline_into<A: Allocator + Copy>(
     // Both axes share one directory. Release each list before its directory on every exit.
     let storage = Erased::new(alloc);
     let cx = storage.handle();
-    let mut bands = LinearGuard::new(Vec::<Vec<u32>>::new(), |v| v.drop_with_alloc_elems(cx));
+    let mut bands = Vec::<Vec<u32>>::new();
     {
         bands.try_reserve(n * 2).map_err(blaze_own::AllocFailure::from)?;
         for _ in 0..n * 2 {
@@ -679,7 +679,7 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
         ({ cmap.try_reserve_exact(max_map_end) }).map_err(blaze_own::AllocFailure::from)?;
         // Instances can share a map. Index ordering breaks once so overlapping
         // ranges cannot force repeated scans of the same entries.
-        let mut breaks = LinearGuard::new(Vec::<usize>::new(), |v| v.drop_with(cx));
+        let mut breaks = Vec::<usize>::new();
         for m in 0..max_map_end {
             let base = map_at.saturating_add(m.saturating_mul(2));
             let cp = read_u32(bytes, base)?;
@@ -707,7 +707,7 @@ impl<A: Allocator + Copy> SlugFontTable<A> {
         ({ glyphs.try_reserve_exact(glyph_count) }).map_err(blaze_own::AllocFailure::from)?;
         // Index directly by the u16 relative texel. A glyph stamp avoids
         // rescanning previous references or clearing the table per glyph.
-        let mut rel_to_slot = LinearGuard::new(Vec::<(usize, u32)>::new(), |v| v.drop_with(cx));
+        let mut rel_to_slot = Vec::<(usize, u32)>::new();
 
         for g in 0..glyph_count {
             let d_base = dir_at.saturating_add(g.saturating_mul(BZG1_DIR_WORDS));

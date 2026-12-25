@@ -45,7 +45,6 @@ fn profile_count(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
-#[blaze::linear]
 struct FieldRow {
     path: String,
     name: String,
@@ -57,19 +56,6 @@ struct FieldRow {
     unique: i64,
     sample: String,
     hist: String,
-}
-
-impl<'a> DropWith<Alloc<'a>> for FieldRow {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { path, name, ty, pattern, sample, hist, .. } = self;
-        path.drop_with(alloc);
-        name.drop_with(alloc);
-        ty.drop_with(alloc);
-        pattern.drop_with(alloc);
-        sample.drop_with(alloc);
-        hist.drop_with(alloc);
-    }
 }
 
 /// Infer a recursive structural schema and statistical data profile for `value`.
@@ -180,7 +166,7 @@ fn infer_schema<'a>(value: &Value<'a>) -> Value<'a> using alloc: Alloc<'a> {
         table.push_row_values(&vals);
     }
 
-    rows.drop_with_alloc_elems(alloc);
+    drop(rows);
 
     let mut out = Record::new(alloc);
     out.insert(Rc::from_str_in(SCHEMA_MARKER_KEY, alloc), Value::Bool(true));

@@ -70,8 +70,8 @@ pub struct Walk<'v, A: Allocator, S: Allocator + Clone> {
 
 impl<A: Allocator, S: Allocator + Clone> Drop for Walk<'_, A, S> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.stack, cap::Vec::new()));
-        drop(replace_linear(&mut self.indices, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.stack, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.indices, cap::Vec::new()));
     }
 }
 
@@ -236,7 +236,7 @@ pub struct Build<A: core::alloc::AllocatorClone, S: Allocator> {
 
 impl<A: core::alloc::AllocatorClone, S: Allocator> Drop for Build<A, S> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.open, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.open, cap::Vec::new()));
     }
 }
 

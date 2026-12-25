@@ -12,7 +12,6 @@
 //!    generates natural `F0` intonation contours (declination, stress peaks, statement fall,
 //!    question rise, exclamation peak).
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, DropWith, LinearGuard, cap::{CompactString, CompactVec}};
 
@@ -356,7 +355,6 @@ pub struct ProsodyOpts {
 /// Zero-stored-allocator utterance plan produced by [`plan_utterance`].
 ///
 /// Must be explicitly freed with [`UtterancePlan::free`] or [`DropWith::drop_with`].
-#[blaze::linear]
 pub struct UtterancePlan {
     pub normalized_text: CompactString,
     pub phonemes: CompactVec<PlannedPhoneme>,
@@ -391,18 +389,11 @@ impl UtterancePlan {
     }
 
     /// Releases all owned buffers back into `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.normalized_text);
         drop(self.phonemes);
         drop(self.frames);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for UtterancePlan {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.free()
     }
 }
 
@@ -683,7 +674,7 @@ fn check_input_len(input: &str) -> Result<(), TtsError> {
 ///   `"blaze two thousand forty runs on gee pee you at twenty four kilohertz!"`
 pub fn normalize_text(input: &str, alloc: Alloc<'_>) -> Result<CompactString, TtsError> {
     check_input_len(input)?;
-    let mut out = LinearGuard::new(CompactString::new(), |s| s.drop_with(alloc));
+    let mut out = CompactString::new();
     for raw in input.split_ascii_whitespace() {
         let token = raw.trim_start_matches(|c: char| {
             !c.is_ascii_alphanumeric() && c != '-' && !is_clause_punct(c)
@@ -716,7 +707,7 @@ pub fn normalize_text(input: &str, alloc: Alloc<'_>) -> Result<CompactString, Tt
         }
     }
 
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 // =================================================================================================
@@ -1174,9 +1165,9 @@ pub fn plan_utterance(
     let pitch_range = f32_clamp(opts.pitch_range, 0.05, 0.70);
     let speech_rate = f32_clamp(opts.speech_rate, 0.5, 2.0);
 
-    let normalized_text = LinearGuard::new(normalize_text(text, alloc)?, |s| s.drop_with(alloc));
-    let mut raw_phonemes = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
-    let mut planned = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
+    let normalized_text = normalize_text(text, alloc)?;
+    let mut raw_phonemes = CompactVec::new();
+    let mut planned = CompactVec::new();
 
     // Parse normalized text into clauses delimited by punctuation.
     let norm = normalized_text.as_str();
@@ -1290,7 +1281,7 @@ pub fn plan_utterance(
     }
 
     // Expand planned phonemes into per-10ms ProsodyFrames.
-    let mut frames = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
+    let mut frames = CompactVec::new();
     let ph_slice = planned.as_slice();
     let mut phones = ph_slice.iter().copied().peekable();
     let mut previous_pitch = 0.0;
@@ -1357,9 +1348,9 @@ pub fn plan_utterance(
     }
 
     Ok(UtterancePlan {
-        normalized_text: LinearGuard::dismiss(normalized_text),
-        phonemes: LinearGuard::dismiss(planned),
-        frames: LinearGuard::dismiss(frames),
+        normalized_text: normalized_text,
+        phonemes: planned,
+        frames: frames,
     })
 }
 

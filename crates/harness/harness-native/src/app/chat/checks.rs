@@ -52,7 +52,7 @@ pub(super) fn summary(checks: &[GhCheck], total: u64, now: i64, alloc: Alloc<'_>
 /// The checks the list shows, one row each: every one that failed or runs, failed first; within each the one started
 /// first first (an unknown start last), then by name. What only waits has not run: it is counted in the folded row.
 pub(super) fn listed<'c>(checks: &'c [GhCheck], alloc: Alloc<'_>) -> impl core::ops::Deref<Target = Vec<(usize, &'c GhCheck)>> {
-    let mut rows = LinearGuard::new(Vec::new(), move |v: Vec<(usize, &'c GhCheck)>| v.drop_with(alloc));
+    let mut rows = Vec::new();
     for (i, c) in checks.iter().enumerate() {
         if matches!(c.state, GhCheckState::Failed | GhCheckState::Running) {
             with alloc = alloc { rows.push((i, c)) }
@@ -144,8 +144,8 @@ mod tests {
     use super::*;
     use blaze_own::String;
 
-    fn words<'a>(#[blaze::consumes] text: Said, alloc: Alloc<'a>) -> impl core::ops::Deref<Target = Said> + 'a {
-        LinearGuard::new(text, move |s| s.drop_with(alloc))
+    fn words<'a>( text: Said, alloc: Alloc<'a>) -> impl core::ops::Deref<Target = Said> + 'a {
+        text
     }
 
     /// A check named `name` in the test heap.

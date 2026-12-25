@@ -859,17 +859,17 @@ impl DirStore {
         }
         let len = name.sealed_len(bytes.len(), MAX_RECORD)?;
         let alloc = Alloc::global();
-        let mut whole = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
-        whole.0.try_reserve_exact(len).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Alloc(cause.into()) })?;
-        whole.0.extend_from_slice(bytes);
-        whole.0.extend_from_slice(&ContentId::of(SEAL, bytes).0);
-        if self.files.publish_if_absent(&name, &whole.0)? {
+        let mut whole = blaze_own::cap::Vec::new();
+        whole.try_reserve_exact(len).map_err(|cause| FilesError::Stopped { name, cause: RecordStop::Alloc(cause.into()) })?;
+        whole.extend_from_slice(bytes);
+        whole.extend_from_slice(&ContentId::of(SEAL, bytes).0);
+        if self.files.publish_if_absent(&name, &whole)? {
             return Ok(());
         }
         // Another writer may have won after the initial miss. Serialize repairs and
         // compare again through the lock before replacing a torn record.
         let lock = RecordName::from_ascii(b".record-repair.lock");
-        self.files.repair_sealed(lock, &name, bytes, &whole.0, None, false, alloc)
+        self.files.repair_sealed(lock, &name, bytes, &whole, None, false, alloc)
     }
 }
 
@@ -1319,7 +1319,7 @@ impl<'b> Cursor<'b> {
 }
 
 /// Fill blaze-expand's own output buffers directly for live, loose and dense answers.
-pub(crate) fn new_produced<'a>(tokens: TokenStream<'a>, reads: Reads<'a>, alloc: Alloc<'a>) -> Produced<'a> {
+pub(crate) fn new_produced<'a>(tokens: TokenStream<'a>, reads: Reads, alloc: Alloc<'a>) -> Produced<'a> {
     Produced {
         tokens,
         reads,
@@ -1331,7 +1331,7 @@ pub(crate) fn new_produced<'a>(tokens: TokenStream<'a>, reads: Reads<'a>, alloc:
 
 /// The [`Produced`] whose answer ([`answer_pieces`]'s bytes) is all `c` still holds, with the
 /// reads `reads`, in `alloc`.
-fn answer_of<'a>(mut c: Cursor<'_>, reads: Reads<'a>, edition: Edition, alloc: Alloc<'a>) -> Result<Produced<'a>, Corrupt> {
+fn answer_of<'a>(mut c: Cursor<'_>, reads: Reads, edition: Edition, alloc: Alloc<'a>) -> Result<Produced<'a>, Corrupt> {
     let ctx = Ctx::root(edition);
     let mut tokens = TokenStream::new_in(alloc);
     let count = c.loose_count()?;

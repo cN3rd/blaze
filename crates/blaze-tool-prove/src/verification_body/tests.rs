@@ -35,16 +35,16 @@ fn check_module<'src>(
         let Ok(reports) = prove_verification_module(&module, db, ProveBudget::DEFAULT, alloc) else {
             panic!("well-formed typed module");
         };
-        let reports = guard(reports, *alloc.alloc());
-        for (report, body) in zip_exact(reports.0.as_slice(), module.bodies) {
+        let reports = reports;
+        for (report, body) in zip_exact(reports.as_slice(), module.bodies) {
             assert_eq!(report.name, body.name);
         }
-        check(reports.0.as_slice());
+        check(reports.as_slice());
         let Ok(replay) = prove_verification_module(&module, db, ProveBudget::DEFAULT, alloc) else {
             panic!("repeat verification with a populated proof database");
         };
-        let replay = guard(replay, *alloc.alloc());
-        for (first, second) in zip_exact(reports.0.as_slice(), replay.0.as_slice()) {
+        let replay = replay;
+        for (first, second) in zip_exact(reports.as_slice(), replay.as_slice()) {
             assert_eq!(first.key, second.key);
             let expected = match first.outcome {
                 Outcome::Verified | Outcome::Cached => Outcome::Cached,
@@ -108,7 +108,7 @@ fn cached_spec_dependency_walk_respects_the_requested_step_limit() {
                 panic!("valid module");
             };
             let single = <[ObligationReport<'_>; 1]>::try_from(reports.as_slice());
-            reports.drop_with(*a.alloc());
+            drop(reports);
             let Ok([report]) = single else { panic!("expected one verification report") };
             assert_eq!(report.outcome, expected);
         }
@@ -153,7 +153,7 @@ fn word_spec_termination_checks_the_wrapping_branch() {
         let module = VerificationModule { specs: &[spec], bodies: &[] };
         assert!(matches!(
             prove_verification_module(&module, db, ProveBudget::DEFAULT, a)
-                .map(|reports| reports.drop_with(*a.alloc())),
+                .map(drop),
             Err(VerificationError::Termination { outcome: Outcome::Counterexample, .. })
         ));
         assert!(db.is_empty());
@@ -173,7 +173,7 @@ fn spec_call_requires_the_same_arithmetic_domain() {
             let module = VerificationModule { specs: &[spec], bodies: &[body] };
             assert!(matches!(
                 prove_verification_module(&module, db, ProveBudget::DEFAULT, a)
-                    .map(|reports| reports.drop_with(*a.alloc())),
+                    .map(drop),
                 Err(VerificationError::InvalidCall(_))
             ));
             assert!(db.is_empty());
@@ -213,7 +213,7 @@ fn caller_cache_tracks_unfolded_definitions_and_ignores_private_proof_edits() {
                 panic!("valid double module");
             };
             let pair = <[ObligationReport<'_>; 2]>::try_from(reports.as_slice());
-            reports.drop_with(*a.alloc());
+            drop(reports);
             let Ok([proof, caller]) = pair else { panic!("expected lemma and caller reports") };
             assert_eq!(proof.outcome, Outcome::Verified);
             (proof.key, caller.key, caller.outcome)

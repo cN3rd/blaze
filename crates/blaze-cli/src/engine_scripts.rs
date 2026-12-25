@@ -3027,7 +3027,7 @@ impl<'f> ScriptsStage<'f> {
     pub(crate) fn mark(&mut self, name: Name, made: Option<(Key, ContentId)>) {
         match self.made.binary_search_by_key(&name, |(name, _)| *name) {
             Ok(at) => self.made[at].1 = made,
-            Err(at) => self.made.insert_shift(at, (name, made)),
+            Err(at) => self.made.insert(at, (name, made)),
         }
     }
 }
@@ -3078,12 +3078,12 @@ struct NamesReadiness<'s> {
 impl Drop for NamesReadiness<'_> {
     fn drop(&mut self) {
         // All six buffers grow in the jobs frame, which reclaims their storage together.
-        replace_linear(&mut self.states, cap::Soa::new()).drop_in_bump();
-        drop(replace_linear(&mut self.script_blocked, cap::Vec::new()));
-        drop(replace_linear(&mut self.just_finished, cap::Vec::new()));
-        drop(replace_linear(&mut self.need_check, cap::Vec::new()));
-        drop(replace_linear(&mut self.cascade, cap::Vec::new()));
-        drop(replace_linear(&mut self.asked_ready, cap::Vec::new()));
+        core::mem::replace(&mut self.states, cap::Soa::new()).drop_in_bump();
+        drop(core::mem::replace(&mut self.script_blocked, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.just_finished, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.need_check, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.cascade, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.asked_ready, cap::Vec::new()));
     }
 }
 
@@ -4160,7 +4160,7 @@ mod readiness_tests {
         fn encode_empty_with_macros<'a>(
             macros: &[[u8; 32]],
             alloc: blaze_own::Alloc<'a>,
-        ) -> crate::guarded::Scratch<'a, u8> {
+        ) -> crate::guarded::Scratch<u8> {
             let mut out = crate::guarded::Scratch::new(alloc);
             out.extend_from_slice(b"BZCL");
             out.extend_from_slice(&blaze_world::crate_list::VERSION.to_le_bytes());

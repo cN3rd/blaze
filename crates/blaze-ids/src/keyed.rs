@@ -125,10 +125,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Keyed<A> {
         made.hashed = 64 * made.entries.len().widen_to::<u64>();
         // alloc: once per set made whole, its leaves in key order
         BrandedAlloc::scope(alloc, |cx| {
-            let mut leaves = LinearGuard::new(
-                BrandedVec::with_capacity_in(cx, made.entries.len()),
-                |v| v.free(cx),
-            );
+            let mut leaves = BrandedVec::with_capacity_in(cx, made.entries.len());
             for (key, it) in made.entries.iter() {
                 leaves.push(cx, (*key, it.1));
             }

@@ -615,7 +615,7 @@ impl<'a> LastAnswer for Answer<'a> {
             || self.by_file.contains_key(&task)
             || page.has_file_with_tasks(task, tasks);
         let defines = collect_column(stored.defines().map(|(cell, digest)| (cell, CellDigest::of(&digest))), alloc)?;
-        Ok(Some(Some((facts, LinearGuard::dismiss(reads), defines, has_grown))))
+        Ok(Some(Some((facts, reads, defines, has_grown))))
     }
 
     fn reads(&self, task: Name) -> Option<MemReads<'_>> {
@@ -803,7 +803,7 @@ impl<'a> LastAnswer for Answer<'a> {
         if let Some(delta) = self.work.as_ref().and_then(|work| work.readers.edits_of(cell)) {
             crate::readers::merge_readers(&mut out, delta.iter())?;
         }
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     fn reader_bloom(&self, cell: CellId, task: Name) -> Option<crate::overlay::ModBloom> {
@@ -897,7 +897,7 @@ impl<'a> LastAnswer for Answer<'a> {
                 out.extend(page.file_tasks(file));
             }
         }
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     fn file_member_keys(&self, file: Name, alloc: Alloc<'_>) -> Result<Option<Vec<(Name, Option<Key>)>>, LastError> {
@@ -940,7 +940,7 @@ impl<'a> LastAnswer for Answer<'a> {
                 }
             }
         }
-        Ok(Some(LinearGuard::dismiss(out)))
+        Ok(Some(out))
     }
 
     fn planned_key(&self, file: Name, name: Name) -> Result<Option<Key>, LastError> {
@@ -980,7 +980,7 @@ impl<'a> LastAnswer for Answer<'a> {
             let count = count.ok_or(LastError::FindingRow { task: name })?;
             rows.push((name, count));
         }
-        Ok(LinearGuard::dismiss(rows))
+        Ok(rows)
     }
 
     fn touched(&self) -> Touched {

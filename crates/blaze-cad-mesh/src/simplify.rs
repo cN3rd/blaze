@@ -474,18 +474,10 @@ struct Work<'s, 'v> {
 const _: () = assert!(core::mem::size_of::<Work<'static, 'static>>() == 576);
 
 /// The candidate queue, with the counter only the planted tie-break reads.
-#[blaze::linear]
 struct Queue<P> {
     heap: Heap4<Cand>,
     pushed: u64,
     plant: P,
-}
-
-impl<P> DropWith<Alloc<'_>> for Queue<P> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.heap.drop_with(alloc);
-    }
 }
 
 /// The scratch lists a step reuses.

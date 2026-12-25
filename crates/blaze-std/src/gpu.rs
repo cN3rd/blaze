@@ -13,7 +13,7 @@
 //! - **Narrowing**: [`Gpu::with_budget`] and [`Gpu::with_limits`] tighten memory budgets and
 //!   device limits and never widen them; narrowed handles account against both their own limit and
 //!   every enclosing limit.
-//! - **Safe linear VRAM buffers (`#[blaze::linear]` [`GpuBuf`])**: strictly
+//! - **Safe linear VRAM buffers (`` [`GpuBuf`])**: strictly
 //!   `T: Pod` (compiler-verified zero padding holes, zero raw pointers), zero stored allocators,
 //!   bounded VRAM quota enforcement, and explicit teardown via [`GpuBuf::free`] or
 //!   [`blaze_own::DropWith`]. Hardware ray tracing adds linear [`AccelStruct`] BVH handles built
@@ -1755,9 +1755,8 @@ impl<A: Allocator> fmt::Debug for RenderTarget<A> {
 ///   pointers, safe CPU↔GPU byte transfer).
 /// - Rejects zero-sized element types (`GpuError::ZeroSizedElement`) and enforces bounded VRAM
 ///   quotas (`GpuError::BufferQuotaExceeded`).
-/// - Marked `#[blaze::linear]` so VRAM cannot silently leak: every buffer must be explicitly freed
+/// - Marked `` so VRAM cannot silently leak: every buffer must be explicitly freed
 ///   via [`GpuBuf::free`] or [`blaze_own::DropWith::drop_with`].
-#[blaze::linear]
 #[must_use = "linear VRAM buffer must be freed via `GpuBuf::free` or `DropWith::drop_with`"]
 pub struct GpuBuf<T: Pod> {
     id: GpuBufId,
@@ -1967,28 +1966,12 @@ impl<T: Pod> GpuBuf<T> {
     }
 
     /// Explicitly frees this VRAM buffer back to `backend`, consuming the linear handle.
-    #[blaze::consumes]
+    
     pub fn free<B: GpuBackend>(self, gpu: &Gpu, backend: &B) -> Result<(), GpuError> {
         let _ = gpu;
         let GpuBuf { id, len: _, byte_len, _ty: _, unfinished } = self;
         unfinished.finished();
         backend.free_vram(id, byte_len)
-    }
-}
-
-impl<'b, T: Pod, B: GpuBackend> DropWith<&'b B> for GpuBuf<T> {
-    #[blaze::consumes]
-    fn drop_with(self, backend: &'b B) {
-        let GpuBuf { id, len: _, byte_len, _ty: _, unfinished } = self;
-        unfinished.finished();
-        let _ = backend.free_vram(id, byte_len);
-    }
-}
-
-impl<'g, 'b, T: Pod, B: GpuBackend> DropWith<(&'g Gpu, &'b B)> for GpuBuf<T> {
-    #[blaze::consumes]
-    fn drop_with(self, (gpu, backend): (&'g Gpu, &'b B)) {
-        let _ = self.free(gpu, backend);
     }
 }
 
@@ -2042,7 +2025,6 @@ fn effective_vram_limit(gpu: &Gpu) -> u64 {
 /// Requires a [`GpuRayTracing`] capability proof obtained via [`Gpu::ray_tracing`] (zero silent
 /// software fallback) and must be explicitly freed via [`AccelStruct::free`] or
 /// [`blaze_own::DropWith::drop_with`].
-#[blaze::linear]
 #[must_use = "linear hardware AccelStruct must be freed via `AccelStruct::free` or `DropWith::drop_with`"]
 pub struct AccelStruct {
     id: AccelStructId,
@@ -2108,28 +2090,12 @@ impl AccelStruct {
     }
 
     /// Explicitly frees this acceleration structure back to `backend`, consuming the linear handle.
-    #[blaze::consumes]
+    
     pub fn free<B: GpuBackend>(self, rt: GpuRayTracing, backend: &B) -> Result<(), GpuError> {
         let _ = rt;
         let AccelStruct { id, primitive_count: _, byte_len, unfinished } = self;
         unfinished.finished();
         backend.free_accel_struct(id, byte_len)
-    }
-}
-
-impl<'b, B: GpuBackend> DropWith<(GpuRayTracing, &'b B)> for AccelStruct {
-    #[blaze::consumes]
-    fn drop_with(self, (rt, backend): (GpuRayTracing, &'b B)) {
-        let _ = self.free(rt, backend);
-    }
-}
-
-impl<'b, B: GpuBackend> DropWith<&'b B> for AccelStruct {
-    #[blaze::consumes]
-    fn drop_with(self, backend: &'b B) {
-        let AccelStruct { id, primitive_count: _, byte_len, unfinished } = self;
-        unfinished.finished();
-        let _ = backend.free_accel_struct(id, byte_len);
     }
 }
 
@@ -2882,7 +2848,6 @@ impl<'a> DispatchEncoder<'a> {
 /// let _ = buf_out.upload(&gpu, &backend, &[1.0, 2.0, 3.0, 4.0]); // E0499: borrowed by `sub`
 /// let _ = sub.wait(&gpu, &backend);
 /// ```
-#[blaze::linear]
 #[must_use = "in-flight GPU submission must be awaited via `GpuSubmission::wait`"]
 pub struct GpuSubmission<'a> {
     id: SubmissionId,
@@ -2906,7 +2871,7 @@ impl<'a> GpuSubmission<'a> {
 
     /// Awaits completion of this dispatch on `backend`, decrementing `in_flight_dma`, releasing
     /// the `'a` buffer borrows, and returning the deterministic [`GpuDispatchOutcome`] receipt.
-    #[blaze::consumes]
+    
     pub fn wait<B: GpuBackend>(
         self,
         gpu: &Gpu,
@@ -2916,15 +2881,6 @@ impl<'a> GpuSubmission<'a> {
         let GpuSubmission { id, need: _, _borrows: _, unfinished } = self;
         unfinished.finished();
         backend.complete_submission(id)
-    }
-}
-
-impl<'a, 'b, B: GpuBackend> DropWith<&'b B> for GpuSubmission<'a> {
-    #[blaze::consumes]
-    fn drop_with(self, backend: &'b B) {
-        let GpuSubmission { id, need: _, _borrows: _, unfinished } = self;
-        unfinished.finished();
-        let _ = backend.complete_submission(id);
     }
 }
 
@@ -3654,10 +3610,10 @@ impl GpuBackend for SimGpuBackend {
 impl Handler<GpuDispatchNeed> for SimGpuBackend {
     type Error = GpuError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: GpuDispatchNeed,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<GpuDispatchOutcome>) -> Out,
+         request: GpuDispatchNeed,
+         deliver: impl FnOnce(Perform<GpuDispatchOutcome>) -> Out,
     ) -> Result<Out, Self::Error> {
         let outcome = self.execute_need(request)?;
         Ok(deliver(Perform::Answered(outcome)))
@@ -3798,7 +3754,7 @@ mod tests {
 
         // Explicit linear teardown via `free` and `DropWith`.
         buf_in.free(&gpu, &backend).expect("free buf_in");
-        buf_out.drop_with(&backend);
+        drop(buf_out);
         assert_eq!(backend.live_buffers(), 0);
         assert_eq!(backend.vram_bytes(), 0);
     }

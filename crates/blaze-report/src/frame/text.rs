@@ -3,7 +3,6 @@
 //! ([`escape`]), and the [`Pen`] that writes lines of cells with as few SGR sequences as the
 //! styles need while counting the columns it fills.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard};
@@ -331,16 +330,16 @@ impl<'a> Output<'a> for Sink<'_, 'a> {
 
 /// A frame sink that owns its text until the caller finishes reading it.
 pub struct Buffer<'a> {
-    inner: LinearGuard<(String, Alloc<'a>), for<'b> fn((String, Alloc<'b>))>,
+    inner: (String, Alloc<'a>),
 }
 
 impl<'a> Buffer<'a> {
     pub fn new(alloc: Alloc<'a>) -> Self {
-        fn release(#[blaze::consumes] (text, alloc): (String, Alloc<'_>)) {
-            text.drop_with(alloc);
+        fn release( (text, alloc): (String, Alloc<'_>)) {
+            drop(text);
         }
         let release: for<'b> fn((String, Alloc<'b>)) = release;
-        Self { inner: LinearGuard::new((String::new(), alloc), release) }
+        Self { inner: (String::new(), alloc) }
     }
 
     pub(crate) fn from_str_in(text: &str, alloc: Alloc<'a>) -> Self {

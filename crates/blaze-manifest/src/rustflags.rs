@@ -72,16 +72,9 @@ pub fn target_variable<'a>(triple: &str, alloc: Alloc<'a>) -> Text<'a> {
 
 /// One `rustflags` value as config files write it, merged: a string (split on whitespace) or
 /// an array of strings.
-#[blaze::linear]
 struct Value<'a> {
     list: CapVec<Text<'a>>,
     string: bool,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Value<'a> {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.list.drop_with(alloc);
-    }
 }
 
 /// The `rustflags` of a workspace's config files, merged in precedence order.
@@ -95,9 +88,9 @@ pub struct RustflagsConfig<'a> {
 
 impl Drop for RustflagsConfig<'_> {
     fn drop(&mut self) {
-        take_option(&mut self.build).drop_with(self.alloc);
+        drop(Option::take(&mut self.build));
         let alloc = self.alloc;
-        replace_linear(&mut self.tables, CapVec::new()).into_iter().rev().for_each(|(_, value)| value.drop_with(alloc));
+        core::mem::replace(&mut self.tables, CapVec::new()).into_iter().rev().for_each(|(_, value)| drop(value));
     }
 }
 
@@ -144,7 +137,7 @@ impl<'a> RustflagsConfig<'a> {
             if let Some(flags) = root.get("build").and_then(|build| build.get("rustflags")) {
                 let mut value = value_of(file, "build.rustflags", flags, alloc)?;
                 match &mut self.build {
-                    None => self.build = Some(LinearGuard::dismiss(value)),
+                    None => self.build = Some(value),
                     Some(old) => merge_into(old, &mut value, "build.rustflags", alloc)?,
                 }
             }
@@ -165,7 +158,7 @@ impl<'a> RustflagsConfig<'a> {
                         Err(at) => {
                             let key = String::from_str_in(key, alloc);
                             self.tables.reserve(1);
-                            self.tables.insert(at, (key, LinearGuard::dismiss(value)));
+                            self.tables.insert(at, (key, value));
                         }
                     }
                 }
@@ -262,12 +255,9 @@ fn value_of<'a>(
     key: &str,
     item: blaze_toml::Item<'_, '_, '_>,
     alloc: Alloc<'a>,
-) -> Result<LinearGuard<Value<'a>, impl FnOnce(Value<'a>) + 'a>, RustflagsError<'a>> {
+) -> Result<Value<'a>, RustflagsError<'a>> {
     let not = || RustflagsError::NotFlags { file: String::from_str_in(file, alloc), key: String::from_str_in(key, alloc), at: item.span().start };
-    let mut value = LinearGuard::new(
-        Value { list: CapVec::new(), string: item.as_str().is_some() },
-        move |value: Value<'a>| value.drop_with(alloc),
-    );
+    let mut value = Value { list: CapVec::new(), string: item.as_str().is_some() };
     if let Some(text) = item.as_str() {
         words(text, alloc, |word| {
             value.list.push(word);
@@ -295,7 +285,7 @@ fn merge_into<'a>(was: &mut Value<'a>, new: &mut Value<'a>, key: &str, alloc: Al
         return Err(RustflagsError::Mixed { key: String::from_str_in(key, alloc) });
     }
     match new.string {
-        true => swap_linear(was, new),
+        true => core::mem::swap(was, new),
         false => {
             // Move arguments in file order. The caller's guard releases the empty source.
             new.list.as_mut_slice().reverse();
@@ -375,7 +365,7 @@ pub fn choose<'a>(config: &RustflagsConfig<'_>, env: RustflagsEnv<'_>, triple: &
         return Ok(Chosen { from: FlagsFrom::HostOfTarget, cfg: Vec::new_in(alloc), not_applied: Vec::new_in(alloc), settled: true });
     }
     BrandedAlloc::scope(alloc, |cx| {
-        let scratch = || LinearGuard::new(BrandedVec::<Text<'a>>::new(), move |v| v.free(cx));
+        let scratch = || BrandedVec::<Text<'a>>::new();
         let mut first = scratch();
         let from = pick(config, env, triple, None, cx, &mut first)?;
         let (first_other, first_cfg) = split(from, &first, alloc)?;

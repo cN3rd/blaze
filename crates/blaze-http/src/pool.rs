@@ -37,7 +37,7 @@ pub(crate) struct Pool<'a> {
 
 impl Drop for Pool<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.idle, cap::VecDeque::new()).drop_with(self.alloc.local());
+        drop(core::mem::replace(&mut self.idle, cap::VecDeque::new()));
     }
 }
 

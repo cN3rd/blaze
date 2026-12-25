@@ -255,7 +255,7 @@ pub struct CompactImplTable<'a> {
     headers: &'a [ImplRow],
 }
 
-const _: () = assert!(core::mem::size_of::<CompactImplTable<'static>>() == 7 * core::mem::size_of::<usize>());
+const _: () = assert!(core::mem::size_of::<CompactImplTable<'static>>() == 6 * core::mem::size_of::<usize>());
 
 impl<'a> CompactImplTable<'a> {
     /// Refuse input exceeding the 26-bit header address space before allocating.

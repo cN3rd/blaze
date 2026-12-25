@@ -26,7 +26,6 @@ pub const UNSAFE_DEF_HASH_DOMAIN: &[u8] = b"blaze-unsafe-def-hash-v1\0";
 pub const UNSAFE_PROOF_DOMAIN: &[u8] = b"blaze-unsafe-audit-proof-v1\0";
 
 /// Record of one `unsafe` block observed in the compiled workspace.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct UnsafeBlockRecord {
     pub def_hash: [u8; 32],
@@ -46,19 +45,7 @@ impl fmt::Debug for UnsafeBlockRecord {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for UnsafeBlockRecord {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { def_hash: _, crate_name, fn_path, reason } = self;
-        crate_name.drop_with(alloc);
-        fn_path.drop_with(alloc);
-        reason.drop_with(alloc);
-    }
-}
-
 /// Cryptographically signed audit approval pinning one `unsafe` block `def_hash` to an auditor.
-#[blaze::linear]
 #[derive(Eq)]
 pub struct SignedUnsafeApproval {
     pub def_hash: [u8; 32],
@@ -86,17 +73,7 @@ impl fmt::Debug for SignedUnsafeApproval {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for SignedUnsafeApproval {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { def_hash: _, auditor_id, auditor_pubkey: _, signature: _ } = self;
-        auditor_id.drop_with(alloc);
-    }
-}
-
 /// Trusted auditor identity binding an `auditor_id` to their Ed25519 public key.
-#[blaze::linear]
 #[derive(Eq)]
 pub struct TrustedAuditor {
     pub auditor_id: String,
@@ -119,15 +96,6 @@ impl fmt::Debug for TrustedAuditor {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for TrustedAuditor {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { auditor_id, pubkey: _ } = self;
-        auditor_id.drop_with(alloc);
-    }
-}
-
 /// Exact reason an `unsafe` block failed audit verification.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum UnsafeAuditFailureKind {
@@ -144,7 +112,6 @@ pub enum UnsafeAuditFailureKind {
 }
 
 /// Detailed failure record for one unapproved or invalidly signed `unsafe` block.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct UnsafeAuditFailure {
     pub def_hash: [u8; 32],
@@ -161,16 +128,6 @@ impl fmt::Debug for UnsafeAuditFailure {
             .field("fn_path", &self.fn_path.as_str())
             .field("kind", &self.kind)
             .finish()
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for UnsafeAuditFailure {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { def_hash: _, crate_name, fn_path, kind: _ } = self;
-        crate_name.drop_with(alloc);
-        fn_path.drop_with(alloc);
     }
 }
 
@@ -269,12 +226,8 @@ pub fn verify_unsafe_audit_trail(
 ) -> Result<UnsafeAuditProof, Vec<UnsafeAuditFailure>>
 {
     let cap = alloc;
-    let mut failures = LinearGuard::new(Vec::<UnsafeAuditFailure>::new(), |v| {
-        v.drop_with_alloc_elems(cap);
-    });
-    let mut approved = LinearGuard::new(Vec::<(&UnsafeBlockRecord, [u8; 32])>::new(), |v| {
-        v.drop_with(cap);
-    });
+    let mut failures = Vec::<UnsafeAuditFailure>::new();
+    let mut approved = Vec::<(&UnsafeBlockRecord, [u8; 32])>::new();
 
     for block in blocks {
         if block.reason.as_str().trim().is_empty() {
@@ -344,7 +297,7 @@ pub fn verify_unsafe_audit_trail(
     }
 
     if !failures.is_empty() {
-        return Err(LinearGuard::dismiss(failures));
+        return Err(failures);
     }
 
     // Compute canonical order-independent BLAKE3 proof digest.

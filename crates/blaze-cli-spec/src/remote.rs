@@ -4,7 +4,6 @@
 //! `npm/bun/pnpm/yarn`, `brew`), builds percent-encoded API endpoints, and parses JSON responses
 //! with a zero-dependency streaming recursive-descent scanner over explicit `blaze_own::Alloc<'a>`.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt::{self, Write as _};
 
@@ -75,7 +74,7 @@ impl Eq for RemoteContext<'_> {}
 
 impl Drop for RemoteContext<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.query, String::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.query, String::new()));
     }
 }
 
@@ -122,9 +121,9 @@ impl Eq for RemoteEndpoint<'_> {}
 
 impl Drop for RemoteEndpoint<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.url, String::new()).drop_with(self.alloc);
-        take_option(&mut self.gh_api_path).drop_with(self.alloc);
-        replace_linear(&mut self.cache_key, String::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.url, String::new()));
+        drop(Option::take(&mut self.gh_api_path));
+        drop(core::mem::replace(&mut self.cache_key, String::new()));
     }
 }
 
@@ -184,12 +183,12 @@ impl Eq for RemoteCandidate<'_> {}
 
 impl Drop for RemoteCandidate<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.label, String::new()).drop_with(self.alloc);
-        replace_linear(&mut self.insert, String::new()).drop_with(self.alloc);
-        replace_linear(&mut self.detail, String::new()).drop_with(self.alloc);
-        replace_linear(&mut self.doc, String::new()).drop_with(self.alloc);
-        take_option(&mut self.owner_login).drop_with(self.alloc);
-        take_option(&mut self.avatar_url).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.label, String::new()));
+        drop(core::mem::replace(&mut self.insert, String::new()));
+        drop(core::mem::replace(&mut self.detail, String::new()));
+        drop(core::mem::replace(&mut self.doc, String::new()));
+        drop(Option::take(&mut self.owner_login));
+        drop(Option::take(&mut self.avatar_url));
     }
 }
 
@@ -236,7 +235,7 @@ pub fn detect_remote_context<'a>(
     line_before_cursor: &str,
     alloc: Alloc<'a>,
 ) -> Option<RemoteContext<'a>> {
-    let mut tokens = LinearGuard::new(Vec::<Token<'_>>::new(), |tokens| tokens.drop_with(alloc));
+    let mut tokens = Vec::<Token<'_>>::new();
     let trailing_ws = scan_command_words(line_before_cursor, |start, raw| {
         tokens.push(Token { raw, start })
     })?;
@@ -897,7 +896,7 @@ pub fn parse_response<'a>(
             || row.label.split('/').any(|part| matches!(part, "" | "." | ".."))
             || !row.label.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '+' | '@' | '/'))
     }) {
-        out.drop_with(alloc);
+        drop(out);
         return Err(RemoteParseError { provider, at: scanner.pos, len: body.len() });
     }
     Ok(out)
@@ -920,8 +919,8 @@ fn parse_github_item<'a>(
         "stargazers_count" => sc.read_count(&mut row.popularity),
         "language" => sc.read_text(&mut language),
         "owner" => {
-            take_option(&mut row.owner_login).drop_with(alloc);
-            take_option(&mut row.avatar_url).drop_with(alloc);
+            drop(Option::take(&mut row.owner_login));
+            drop(Option::take(&mut row.avatar_url));
             sc.visit_optional_object(|key, sc| match key {
                 "login" => sc.read_optional_text(&mut row.owner_login, alloc),
                 "avatar_url" => sc.read_optional_text(&mut row.avatar_url, alloc),
@@ -1002,9 +1001,9 @@ fn parse_npm_item<'a>(
     let mut version = String::new();
     let ok = scanner.visit_object(|key, sc| match key {
         "package" => {
-            replace_linear(&mut row.label, String::new()).drop_with(alloc);
-            replace_linear(&mut row.doc, String::new()).drop_with(alloc);
-            replace_linear(&mut version, String::new()).drop_with(alloc);
+            drop(core::mem::replace(&mut row.label, String::new()));
+            drop(core::mem::replace(&mut row.doc, String::new()));
+            drop(core::mem::replace(&mut version, String::new()));
             sc.visit_optional_object(|key, sc| match key {
                 "name" => sc.read_text(&mut row.label),
                 "version" => sc.read_text(&mut version),
@@ -1048,7 +1047,7 @@ fn parse_formula<'a>(
         "name" => sc.read_text(&mut row.label),
         "desc" => sc.read_text(&mut row.doc),
         "versions" => {
-            replace_linear(&mut stable, String::new()).drop_with(alloc);
+            drop(core::mem::replace(&mut stable, String::new()));
             sc.visit_optional_object(|key, sc| match key {
                 "stable" => sc.read_text(&mut stable),
                 _ => sc.skip_value(),
@@ -1161,7 +1160,7 @@ impl<'b> JsonScanner<'b> {
             return true;
         }
 
-        let mut escaped = LinearGuard::new(String::new(), |key| key.drop_with(alloc));
+        let mut escaped = String::new();
         loop {
             let Some(key) = self.parse_key(&mut escaped) else {
                 self.depth -= 1;
@@ -1298,7 +1297,7 @@ impl<'b> JsonScanner<'b> {
         let text = crate::fill_missing(slot, String::new);
         let ok = self.read_text(text);
         if text.is_empty() {
-            take_option(slot).drop_with(alloc);
+            drop(Option::take(slot));
         }
         ok
     }
@@ -1854,7 +1853,7 @@ mod tests {
                 br#"{"crates":[{"name":"serde"}],"cr\u0061tes":[]}"#.as_slice(),
             ] {
                 let result = parse_response(RemoteProvider::CratesIo, body, alloc);
-                assert!(result.map(|rows| rows.drop_with(alloc)).is_err());
+                assert!(result.is_err());
             }
         });
     }
@@ -1884,7 +1883,7 @@ mod tests {
             assert_eq!(rows[0].detail.as_str(), "★ 0");
             assert!(rows[0].owner_login.is_none());
             assert!(rows[0].avatar_url.is_none());
-            rows.drop_with(alloc);
+            drop(rows);
         });
     }
 
@@ -1904,7 +1903,7 @@ mod tests {
             assert!(first.avatar_url.is_none());
             let last = must_some(rows.as_slice().last());
             assert!(last.owner_login.is_none() && last.avatar_url.is_none());
-            rows.drop_with(alloc);
+            drop(rows);
 
             let npm = br#"{"objects":[
                 {"package":{"name":"old","description":"old","version":"1"},"package":{"name":"new"},
@@ -1918,7 +1917,7 @@ mod tests {
             assert_eq!(first.label.as_str(), "new");
             assert!(first.doc.is_empty() && first.detail.is_empty());
             assert!(rows.iter().all(|row| row.popularity == 0));
-            rows.drop_with(alloc);
+            drop(rows);
 
             for body in [
                 br#"{"name":"a","versions":{"stable":"1"},"versions":null}"#.as_slice(),
@@ -1926,7 +1925,7 @@ mod tests {
             ] {
                 let rows = must_ok(parse_response(RemoteProvider::Homebrew, body, alloc));
                 assert_eq!(must_some(rows.as_slice().first()).detail.as_str(), "brew");
-                rows.drop_with(alloc);
+                drop(rows);
             }
         });
     }
@@ -2012,8 +2011,8 @@ mod tests {
             ));
             assert_eq!(gh_items[0].insert.as_str(), "BurntSushi/ripgrep");
             assert_eq!(gh_items[1].insert.as_str(), "foo/bar");
-            gh_items.drop_with(alloc);
-            git_items.drop_with(alloc);
+            drop(gh_items);
+            drop(git_items);
         });
     }
 
@@ -2093,10 +2092,10 @@ mod tests {
                 alloc,
             ));
             assert!(empty.is_empty());
-            empty.drop_with(alloc);
-            brew.drop_with(alloc);
-            npm.drop_with(alloc);
-            crates.drop_with(alloc);
+            drop(empty);
+            drop(brew);
+            drop(npm);
+            drop(crates);
         });
     }
 
@@ -2108,7 +2107,7 @@ mod tests {
         with_test_alloc(|alloc| {
             let count = |rows: Vec<RemoteCandidate<'_>>| {
                 let len = rows.len();
-                rows.drop_with(alloc);
+                drop(rows);
                 len
             };
             let html = b"<html>404</html>";

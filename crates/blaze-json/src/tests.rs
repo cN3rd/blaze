@@ -36,7 +36,7 @@ struct Run<'a> {
 impl Drop for Run<'_> {
     fn drop(&mut self) {
         if let Some(ids) = self.ids.take() {
-            ids.drop_with(*self.suite.allocator());
+            drop(ids);
         }
     }
 }
@@ -457,7 +457,7 @@ fn what_json_cannot_say_is_refused_by_path() {
     match result {
         Err(error) => assert_eq!((error.path(), error.what), ("a[1]", Unwritable::Bytes)),
         Ok(text) => {
-            text.drop_with(a);
+            drop(text);
             panic!("typed writer accepted bytes without an encoding");
         }
     }

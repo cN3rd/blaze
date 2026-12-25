@@ -391,7 +391,6 @@ type NameSlot = (bool, [u8; 32], usize);
 ///
 /// Keep the allocation region alive through the last access. Use the same allocator
 /// for every append and for `drop_with`, including after a failed append.
-#[blaze::linear]
 pub struct ExpandedAssocList {
     items: CapVec<ExpandedAssocItem>,
     body_keys: CapVec<[u8; 32]>,
@@ -490,14 +489,6 @@ impl fmt::Debug for ExpandedAssocList {
     }
 }
 
-impl DropWith<Alloc<'_>> for ExpandedAssocList {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { names, body_keys, items, text, .. } = self;
-        ((names, body_keys), (items, text)).drop_with(alloc);
-    }
-}
-
 /// Expands `comptime for <loop_var> in <target>::FIELDS { <templates> }`, validating every
 /// generated identifier and rejecting namespace-colliding names both among generated items and
 /// against `existing_items` already declared in the enclosing `impl` block.
@@ -509,12 +500,9 @@ pub fn expand_impl_for(
     existing_items: &[ExistingAssocItem<'_>],
     alloc: Alloc<'_>,
 ) -> Result<ExpandedAssocList, ImplForError> {
-    let mut out = LinearGuard::new(
-        ExpandedAssocList::new(),
-        move |list: ExpandedAssocList| list.drop_with(alloc),
-    );
+    let mut out = ExpandedAssocList::new();
     expand_impl_for_into(arena, target, loop_var, templates, existing_items, &mut out, alloc)?;
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Appends the expansion of one `comptime for <loop_var> in <target>::FIELDS { <templates> }`
@@ -572,10 +560,7 @@ fn append_block(
         }
         return Ok(());
     }
-    let mut explicit = LinearGuard::new(
-        CapVec::<(bool, &str)>::new(),
-        move |v: CapVec<(bool, &str)>| { drop(v) },
-    );
+    let mut explicit = CapVec::<(bool, &str)>::new();
     for item in existing_items {
         explicit.push((item.kind == AssocItemKind::Type, strip_raw_ident(item.name)));
     }
@@ -584,12 +569,7 @@ fn append_block(
     out.body_keys.try_reserve(added).map_err(blaze_own::AllocFailure::from)?;
     // Store each template body once, even when thousands of fields share it.
     type Parsed<'a> = ([IdentSegment<'a>; MAX_TEMPLATE_SEGMENTS], usize, TextSpan, [u8; 32]);
-    let mut parsed_templates = LinearGuard::new(
-        CapVec::<Parsed<'_>>::new(),
-        move |v: CapVec<Parsed<'_>>| {
-            drop(v)
-        },
-    );
+    let mut parsed_templates = CapVec::<Parsed<'_>>::new();
     for tmpl in templates {
         let (segments, len) = parse_ident_template(tmpl.name_template, loop_var)?;
         let body = TextSpan {
@@ -648,7 +628,7 @@ fn append_block(
                 body_snippet: *body,
             };
             let index = out.len();
-            let old = out.names.try_insert(slot, index).map_err(|r| r.why)?;
+            let old = out.names.insert(slot, index);
             debug_assert_eq!(old, None);
             // All slots were reserved before the first insertion.
             out.items.push(item);
@@ -804,9 +784,9 @@ mod tests {
             assert_ne!(appended, original);
             recompute_expansion_digest(&mut out);
             assert_eq!(out.digest(), appended);
-            reordered.drop_with(alloc);
-            out.drop_with(alloc);
-            arena.drop_with(alloc);
+            drop(reordered);
+            drop(out);
+            drop(arena);
         }
     }
 
@@ -881,10 +861,10 @@ mod tests {
                 expand_impl_for(&arena, user_ty, "f", &edited_templates, &existing, alloc).unwrap();
             assert_ne!(expanded.digest(), expanded_edited.digest());
 
-            expanded_edited.drop_with(alloc);
-            expanded.drop_with(alloc);
-            expanded2.drop_with(alloc);
-            arena.drop_with(alloc);
+            drop(expanded_edited);
+            drop(expanded);
+            drop(expanded2);
+            drop(arena);
         }
     }
 
@@ -1003,7 +983,7 @@ mod tests {
                 ImplForError::InvalidGeneratedIdent { reason: IdentError::ReservedKeyword, .. }
             ));
 
-            arena.drop_with(alloc);
+            drop(arena);
         }
     }
 }

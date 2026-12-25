@@ -682,8 +682,7 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
             return Ok(());
         }
         if self.outlives_mode != OutlivesMode::Emit {
-            let added = self.outlives_log.try_insert((la, sa))
-                .map_err(|err| self.malformed(node, Bad::CallableStorage(err.why)))?;
+            let added = self.outlives_log.insert((la, sa));
             if !added {
                 return Ok(());
             }
@@ -4341,8 +4340,7 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
                         early += 1;
                     } else {
                         let o = self.out.fresh(Kind::Existential);
-                        fn_existentials.try_push(o)
-                            .map_err(|err| self.malformed(node, Bad::CallableStorage(err.why)))?;
+                        fn_existentials.push(o);
                         self.envs.bind_reg(fn_env, i, Reg::Origin(o)).map_err(|w| self.malformed(node, w))?;
                     }
                 }
@@ -4429,8 +4427,7 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
                     let added = self.hr.get(hr_before..self.hr_len).ok_or(self.malformed(fn_ptr.ty, Bad::StepBound))?;
                     for &(_, o, kind) in added.iter().flatten() {
                         if kind == Kind::Existential {
-                            fresh.try_push(o)
-                                .map_err(|err| self.malformed(fn_ptr.ty, Bad::CallableStorage(err.why)))?;
+                            fresh.push(o);
                         }
                     }
                     fresh.as_slice()
@@ -4494,11 +4491,11 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
         let mut incoming = FnEdges::new_in(alloc);
         let mut goal_incoming = FnEdges::new_in(alloc);
         for &(upper, lower) in e_arg {
-            incoming.try_insert((lower, upper)).map_err(|err| failed(err.why))?;
+            incoming.insert((lower, upper));
         }
         if closure {
             for &(upper, lower) in a_goal {
-                goal_incoming.try_insert((lower, upper)).map_err(|err| failed(err.why))?;
+                goal_incoming.insert((lower, upper));
             }
         }
 
@@ -4507,14 +4504,14 @@ impl<'w, 'c, A: Allocator + Copy + core::alloc::AllocatorClone> Walk<'w, 'c, A> 
         let mut reached = FnEdges::new_in(alloc);
         let mut work = blaze_own::Vec::new_in(alloc);
         let mut reaches = |walk: &mut Self, src: At, dst: At| -> Result<bool, Refused> {
-            if reached.try_insert((src, src)).map_err(|err| failed(err.why))? {
-                work.try_push(src).map_err(|err| failed(err.why))?;
+            if reached.insert((src, src)) {
+                work.push(src);
                 while let Some(cur) = work.pop() {
                     let goals = outgoing(a_goal, cur).filter(|&next| !e_arg.contains(&(cur, next)));
                     for next in outgoing(e_arg, cur).chain(goals) {
                         walk.step(node, 0)?;
-                        if reached.try_insert((src, next)).map_err(|err| failed(err.why))? {
-                            work.try_push(next).map_err(|err| failed(err.why))?;
+                        if reached.insert((src, next)) {
+                            work.push(next);
                         }
                     }
                 }

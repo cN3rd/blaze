@@ -316,7 +316,6 @@ impl core::error::Error for ContextDiagnostic {}
 
 /// Complete deterministic resolution result for one call site. Release with `drop_with(alloc)`.
 #[derive(Debug, PartialEq, Eq)]
-#[blaze::linear]
 pub struct CallContextResolution {
     /// Call expression checked.
     pub call_expr: ExprId,
@@ -328,12 +327,6 @@ pub struct CallContextResolution {
     pub total_abi_params: u32,
 }
 
-impl DropWith<Alloc<'_>> for CallContextResolution {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.args.drop_with(alloc);
-    }
-}
-
 /// Lexical context environment maintained while type-checking a function body.
 ///
 /// Wraps [`ContextScope`] with per-binding provenance ([`ContextBindingOrigin`]) so every
@@ -341,18 +334,11 @@ impl DropWith<Alloc<'_>> for CallContextResolution {
 /// without ever reading ambient global state (Rule 75). Use the same grant for every bind and
 /// release the environment with `drop_with(alloc)`.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct ContextEnv<'a> {
     owner: ItemKey,
     scope: ContextScope<Alloc<'a>>,
     /// Parallel provenance table indexed by `BindingId.0`.
     origins: Vec<ContextBindingOrigin>,
-}
-
-impl DropWith<Alloc<'_>> for ContextEnv<'_> {
-    fn drop_with(#[blaze::consumes] self, alloc: Alloc<'_>) {
-        self.origins.drop_with(alloc);
-    }
 }
 
 impl<'a> ContextEnv<'a> {
@@ -397,7 +383,7 @@ impl<'a> ContextEnv<'a> {
             }
         })?;
 
-        let mut env = LinearGuard::new(Self::new_in(owner, alloc), |env| env.drop_with(alloc));
+        let mut env = Self::new_in(owner, alloc);
         for (param_index, &param) in (0u32..).zip(clause.params().iter()) {
             env.scope.bind(param).map_err(|err| ContextDiagnostic {
                 at: decl_expr,
@@ -407,7 +393,7 @@ impl<'a> ContextEnv<'a> {
             let origin = ContextBindingOrigin::FnUsingParam { owner, param_index };
             env.origins.push(origin);
         }
-        Ok(LinearGuard::dismiss(env))
+        Ok(env)
     }
 
     /// Owner item currently being type-checked.
@@ -694,7 +680,7 @@ pub fn resolve_call_contexts<'a>(
     Ok(CallContextResolution {
         call_expr,
         callee,
-        args: LinearGuard::dismiss(args),
+        args: args,
         total_abi_params: plan.total_abi_params(),
     })
 }
@@ -727,7 +713,7 @@ mod tests {
         let alloc_ty = Ty(10);
         let alloc_name = Name::of("alloc");
 
-        let mut env = LinearGuard::new(ContextEnv::new_in(owner, alloc), |env| env.drop_with(alloc));
+        let mut env = ContextEnv::new_in(owner, alloc);
 
         let outer_with = ExprId(1);
         let outer_frame_expr = ExprId(2);
@@ -754,7 +740,7 @@ mod tests {
                         LoweringPosition::Leading,
                         &[],
                         alloc,
-                    ).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc)))?;
+                    ).map(|v| v)?;
                     assert_eq!(before.args.len(), 1);
                     assert_eq!(before.args[0].lexical_depth, 1);
 
@@ -772,7 +758,7 @@ mod tests {
                                 LoweringPosition::Leading,
                                 &[],
                                 alloc,
-                            ).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc)))?;
+                            ).map(|v| v)?;
                             assert_eq!(res.args[0].lexical_depth, 2);
                             Ok(res.args[0].origin)
                         },
@@ -788,7 +774,7 @@ mod tests {
                         LoweringPosition::Leading,
                         &[],
                         alloc,
-                    ).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc)))?;
+                    ).map(|v| v)?;
                     assert_eq!(after.args[0].lexical_depth, 1);
                     Ok((before.args[0].origin, inside, after.args[0].origin))
                 },
@@ -826,7 +812,7 @@ mod tests {
         let req_clock = ContextReq::named(Name::of("clock"), clock_ty, Mutbl::Not);
 
         // Depth 1 (`fn top`): binds `with(cx, alloc, clock)` and calls `mid(arg)` (needs all 3).
-        let mut top_env = LinearGuard::new(ContextEnv::new_in(fn_top, alloc), |env| env.drop_with(alloc));
+        let mut top_env = ContextEnv::new_in(fn_top, alloc);
         let top_call_mid = expect_ok(
             check_with_block(
                 &mut top_env,
@@ -846,7 +832,7 @@ mod tests {
                         LoweringPosition::Leading,
                         &[],
                         alloc,
-                    ).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc)))
+                    ).map(|v| v)
                 },
             ),
             "depth 1: top -> mid",
@@ -860,7 +846,7 @@ mod tests {
 
         // Depth 2 (`fn mid using cx, alloc, clock`): calls `helper(x)` (subset: `cx`, `alloc`).
         let mid_env = expect_ok(
-            ContextEnv::from_fn_using_in(fn_mid, ExprId(20), &[req_cx, req_alloc, req_clock], alloc).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc))),
+            ContextEnv::from_fn_using_in(fn_mid, ExprId(20), &[req_cx, req_alloc, req_clock], alloc).map(|v| v),
             "mid env",
         );
         let mid_call_helper = expect_ok(
@@ -873,7 +859,7 @@ mod tests {
                 LoweringPosition::Leading,
                 &[],
                 alloc,
-            ).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc))),
+            ).map(|v| v),
             "depth 2: mid -> helper",
         );
         assert_eq!(mid_call_helper.args.len(), 2);
@@ -888,7 +874,7 @@ mod tests {
 
         // Depth 3 (`fn helper using cx, alloc`): calls `leaf()` (subset: `alloc` only).
         let helper_env = expect_ok(
-            ContextEnv::from_fn_using_in(fn_helper, ExprId(30), &[req_cx, req_alloc], alloc).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc))),
+            ContextEnv::from_fn_using_in(fn_helper, ExprId(30), &[req_cx, req_alloc], alloc).map(|v| v),
             "helper env",
         );
         let helper_call_leaf = expect_ok(
@@ -901,7 +887,7 @@ mod tests {
                 LoweringPosition::Leading,
                 &[],
                 alloc,
-            ).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc))),
+            ).map(|v| v),
             "depth 3: helper -> leaf",
         );
         assert_eq!(helper_call_leaf.args.len(), 1);
@@ -928,7 +914,7 @@ mod tests {
                 ExprId(1),
                 &[ContextReq::named(Name::of("cx"), cx_ty, Mutbl::Not)],
                 alloc,
-            ).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc))),
+            ).map(|v| v),
             "env with only cx",
         );
 
@@ -941,7 +927,7 @@ mod tests {
             LoweringPosition::Leading,
             &[],
             alloc,
-        ).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc)));
+        ).map(|v| v);
         let failure = err.err();
         assert_eq!(
             failure,
@@ -977,7 +963,7 @@ mod tests {
                 ExprId(1),
                 &[ContextReq::named(state_name, state_ty, Mutbl::Mut)],
                 alloc,
-            ).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc))),
+            ).map(|v| v),
             "env with &mut state",
         );
 
@@ -992,7 +978,7 @@ mod tests {
                 LoweringPosition::Leading,
                 &[],
                 alloc,
-            ).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc))),
+            ).map(|v| v),
             "single &mut borrow succeeds",
         );
         let state_binding = valid_mut.args[0].binding_id;
@@ -1008,7 +994,7 @@ mod tests {
             LoweringPosition::Leading,
             &[ExplicitBorrow { binding_id: state_binding, mutbl: Mutbl::Mut }],
             alloc,
-        ).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc)));
+        ).map(|v| v);
         assert_eq!(
             explicit_and_implicit_mut.err(),
             Some(ContextDiagnostic {
@@ -1031,7 +1017,7 @@ mod tests {
             LoweringPosition::Leading,
             &[ExplicitBorrow { binding_id: state_binding, mutbl: Mutbl::Not }],
             alloc,
-        ).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc)));
+        ).map(|v| v);
         assert_eq!(
             explicit_shared_implicit_mut.err(),
             Some(ContextDiagnostic {
@@ -1054,7 +1040,7 @@ mod tests {
             LoweringPosition::Leading,
             &[],
             alloc,
-        ).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc)));
+        ).map(|v| v);
         assert_eq!(
             dup_mut_req.err(),
             Some(ContextDiagnostic {
@@ -1075,7 +1061,7 @@ mod tests {
                 LoweringPosition::Leading,
                 &[ExplicitBorrow { binding_id: state_binding, mutbl: Mutbl::Not }],
                 alloc,
-            ).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc))),
+            ).map(|v| v),
             "dual shared reborrow succeeds",
         );
         assert_eq!(shared_reborrow.args[0].coercion, ContextCoercion::ReborrowMutToShared);
@@ -1089,7 +1075,7 @@ mod tests {
         let db_ty = Ty(80);
         let frame_ty = Ty(81);
 
-        let mut env = LinearGuard::new(ContextEnv::new_in(owner, alloc), |env| env.drop_with(alloc));
+        let mut env = ContextEnv::new_in(owner, alloc);
 
         // Two distinct bindings of `db_ty` in the same `with` frame -> ambiguous for unnamed req.
         let ambig = check_with_block(
@@ -1109,7 +1095,7 @@ mod tests {
                     LoweringPosition::Leading,
                     &[],
                     alloc,
-                ).map(|v| LinearGuard::new(v, |v| v.drop_with(alloc)))
+                ).map(|v| v)
             },
         );
         assert_eq!(

@@ -118,7 +118,7 @@ impl From<LitError> for Refusal<'_> {
 /// the terminator may be zero. Preserve its source offset even for escaped NULs.
 pub(crate) fn bytes<'a>(
     text: &str, alloc: Alloc<'a>, c: bool,
-) -> Result<LinearGuard<Vec<u8>, impl FnOnce(Vec<u8>) + 'a>, Refusal<'a>> {
+) -> Result<Vec<u8>, Refusal<'a>> {
     let (byte, rest) = if c {
         u32::try_from(text.len()).map_err(LitError::from)?;
         (false, text.strip_prefix('c').ok_or(LitError::NotThatKind)?)

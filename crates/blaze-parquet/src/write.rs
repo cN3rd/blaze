@@ -208,7 +208,7 @@ fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec
             logical: None,
         })
     };
-    let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(storage.handle()));
+    let mut out = cap::Vec::new();
     let mut root = element("schema")?;
     root.num_children = Some(checked_size(fields.len(), "too many schema fields")?);
     {  out.push(root); }
@@ -237,7 +237,7 @@ fn schema<A: Allocator + Copy>(fields: &[Field<A>], alloc: A) -> Result<cap::Vec
         }
         {  out.push(value); }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// A column chunk's statistics as they are gathered.
@@ -298,18 +298,18 @@ impl Stats {
                 let high = match blaze_own::cap::try_to_vec(value) {
                     Ok(high) => high,
                     Err(error) => {
-                        low.drop_with(alloc);
+                        drop(low);
                         return Err(refused_alloc(error));
                     }
                 };
-                replace_linear(&mut self.text, Some((low, high))).drop_with(alloc);
+                drop(core::mem::replace(&mut self.text, Some((low, high))));
             }
         }
         Ok(())
     }
 
     fn clear_text(&mut self, storage: Alloc<'_>) {
-        replace_linear(&mut self.text, None).drop_with(storage);
+        drop(core::mem::replace(&mut self.text, None));
     }
 
     /// The chunk's statistics in the leaf's plain encoding.
@@ -345,13 +345,13 @@ impl Stats {
                 }
             }
             Scalar::Text | Scalar::Dict => {
-                if let Some((low, high)) = replace_linear(&mut self.text, None) {
+                if let Some((low, high)) = core::mem::replace(&mut self.text, None) {
                     if low.len() <= STAT_BYTES && high.len() <= STAT_BYTES {
-                        replace_linear(&mut out.min_value, Some(low)).drop_with(storage.handle());
-                        replace_linear(&mut out.max_value, Some(high)).drop_with(storage.handle());
+                        drop(core::mem::replace(&mut out.min_value, Some(low)));
+                        drop(core::mem::replace(&mut out.max_value, Some(high)));
                     } else {
-                        low.drop_with(storage.handle());
-                        high.drop_with(storage.handle());
+                        drop(low);
+                        drop(high);
                     }
                 }
             }
@@ -446,14 +446,14 @@ impl<A: Allocator + Copy> Drop for Chunk<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
         self.stats.clear_text(storage.handle());
-        drop(replace_linear(&mut self.pages, cap::Vec::new()));
-        drop(replace_linear(&mut self.ints, cap::Vec::new()));
-        drop(replace_linear(&mut self.bools, cap::Vec::new()));
-        drop(replace_linear(&mut self.text, cap::Vec::new()));
-        drop(replace_linear(&mut self.ends, cap::Vec::new()));
-        drop(replace_linear(&mut self.defs, cap::Vec::new()));
-        drop(replace_linear(&mut self.reps, cap::Vec::new()));
-        drop(replace_linear(&mut self.encodings, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.pages, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.ints, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.bools, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.text, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.ends, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.defs, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.reps, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.encodings, cap::Vec::new()));
     }
 }
 
@@ -773,7 +773,7 @@ impl<A: Allocator + Copy> Chunk<A> {
             (Plan::Plain, Kind::Bool) => {
                 for group in self.bools.chunks(8) {
                     let byte = group.iter().enumerate().fold(0u8, |byte, (bit, value)| byte | (value << bit));
-                    body.try_push(byte).map_err(|r| refused_alloc(r.why))?;
+                    body.push(byte);
                 }
             }
             (Plan::Plain, Kind::Text) => {
@@ -803,7 +803,7 @@ impl<A: Allocator + Copy> Chunk<A> {
                 self.dict_used = true;
                 let last = checked_size(self.dict_distinct().saturating_sub(1), "too many dictionary entries")?;
                 let width = levels::bit_width(last);
-                body.try_push(width).map_err(|r| refused_alloc(r.why))?;
+                body.push(width);
                 let codes = self.dict_codes().get(before..).filter(|it| it.len() == n)
                     .ok_or_else(|| ParquetError::Field { column: column_name(""), why: "wrong number of dictionary codes" })?;
                 levels::try_encode(body, n, width, |i| codes.get(i).copied()).map_err(refused)?;
@@ -995,7 +995,7 @@ pub struct Writer<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for Writer<A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.out, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.out, cap::Vec::new()));
     }
 }
 
@@ -1026,15 +1026,15 @@ impl<A: Allocator + Copy> Writer<A> {
     }
 
     /// Finish the file and transfer its bytes with their teardown obligation.
-    pub fn finish(mut self, metadata: &[(&str, &str)]) -> Result<LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>)>, ParquetError> {
+    pub fn finish(mut self, metadata: &[(&str, &str)]) -> Result<cap::Vec<u8>, ParquetError> {
         if let Some(error) = self.failure.take() {
             return Err(error);
         }
         let alloc = self.state.alloc;
         let storage = Erased::new(&alloc);
         self.state.finish(metadata, &mut (&mut self.out, storage.handle()))?;
-        let out = replace_linear(&mut self.out, cap::Vec::new());
-        Ok(LinearGuard::new(out, move |bytes| drop(bytes)))
+        let out = core::mem::replace(&mut self.out, cap::Vec::new());
+        Ok(out)
     }
 }
 
@@ -1051,8 +1051,8 @@ struct WriteState<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for WriteState<A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.fields, cap::Vec::new()));
-        drop(replace_linear(&mut self.chunks, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.fields, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.chunks, cap::Vec::new()));
     }
 }
 
@@ -1138,10 +1138,10 @@ impl<A: Allocator + Copy> WriteState<A> {
             let leaf = chunk.leaf;
             let statistics = chunk.stats.finish(leaf, self.alloc)?;
             let mut path = Vec::new_in(self.alloc);
-            path.try_push(String::try_from_str_in(field.name(), self.alloc).map_err(refused_alloc)?).map_err(|r| refused_alloc(r.why))?;
+            path.push(String::try_from_str_in(field.name(), self.alloc).map_err(refused_alloc)?);
             if leaf.list {
-                path.try_push(String::try_from_str_in("list", self.alloc).map_err(refused_alloc)?).map_err(|r| refused_alloc(r.why))?;
-                path.try_push(String::try_from_str_in("element", self.alloc).map_err(refused_alloc)?).map_err(|r| refused_alloc(r.why))?;
+                path.push(String::try_from_str_in("list", self.alloc).map_err(refused_alloc)?);
+                path.push(String::try_from_str_in("element", self.alloc).map_err(refused_alloc)?);
             }
             let encodings = { 
                 let mut encodings = match <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(chunk.encodings.len().saturating_add(2)) {
@@ -1161,7 +1161,7 @@ impl<A: Allocator + Copy> WriteState<A> {
                 }
                 encodings
             };
-            columns.try_push(ColumnChunk {
+            columns.push(ColumnChunk {
                 file_path: None,
                 file_offset: offset,
                 meta: Some(ColumnMeta {
@@ -1178,7 +1178,7 @@ impl<A: Allocator + Copy> WriteState<A> {
                     dictionary_page_offset: chunk.dict_used.then_some(offset),
                     statistics: (!leaf.list).then_some(statistics),
                 }),
-            }).map_err(|r| refused_alloc(r.why))?;
+            });
             chunk.reset();
         }
         let size = checked_size(out.byte_len() - group_start, "compressed group size overflow")?;
@@ -1186,14 +1186,14 @@ impl<A: Allocator + Copy> WriteState<A> {
         let ordinal = (self.groups.len() <= 32767).then(|| self.groups.len().truncate_to::<i16>());
         let rows = checked_size(self.group_rows, "row count overflow")?;
         self.rows = self.rows.checked_add(rows).ok_or_else(|| too_large("row count overflow"))?;
-        self.groups.try_push(RowGroup {
+        self.groups.push(RowGroup {
             columns,
             total_byte_size: group_uncompressed,
             num_rows: rows,
             file_offset: Some(checked_size(group_start, "group offset overflow")?),
             total_compressed_size: Some(size),
             ordinal,
-        }).map_err(|r| refused_alloc(r.why))?;
+        });
         self.group_rows = 0;
         Ok(())
     }
@@ -1205,10 +1205,10 @@ impl<A: Allocator + Copy> WriteState<A> {
         let alloc = self.alloc;
         let mut key_value = Vec::try_with_capacity_in(metadata.len().min(1024), alloc).map_err(blaze_own::AllocFailure::from).map_err(refused_alloc)?;
         for (key, value) in metadata {
-            key_value.try_push(KeyValue {
+            key_value.push(KeyValue {
                 key: String::try_from_str_in(key, alloc).map_err(refused_alloc)?,
                 value: Some(String::try_from_str_in(value, alloc).map_err(refused_alloc)?),
-            }).map_err(|r| refused_alloc(r.why))?;
+            });
         }
         let storage = Erased::new(&alloc);
         let mut footer = FileMeta {
@@ -1226,7 +1226,7 @@ impl<A: Allocator + Copy> WriteState<A> {
                 Ok(creator) => creator,
                 Err(error) => return Err(refused_alloc(error)),
             };
-            replace_linear(&mut footer.created_by, Some(creator)).drop_with(storage.handle());
+            drop(core::mem::replace(&mut footer.created_by, Some(creator)));
         }
         let start = out.byte_len();
         meta::write_file_meta(out, &footer)?;

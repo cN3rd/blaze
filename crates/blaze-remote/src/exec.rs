@@ -151,7 +151,7 @@ pub struct Batch<'a> {
 
 impl Drop for Batch<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.actions, cap::Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.actions, cap::Vec::new()));
     }
 }
 
@@ -163,9 +163,9 @@ impl PartialEq for Batch<'_> {
 
 impl Eq for Batch<'_> {}
 
-fn buffer<'a, T>(len: usize, alloc: Alloc<'a>) -> Result<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a>, AllocFailure> {
+fn buffer<'a, T>(len: usize, alloc: Alloc<'a>) -> Result<cap::Vec<T>, AllocFailure> {
     let items = { <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len)? };
-    Ok(LinearGuard::new(items, move |v: cap::Vec<T>| v.drop_with(alloc)))
+    Ok(items)
 }
 
 fn put_ref(out: &mut cap::Vec<u8>, it: &RecordRef) -> Result<(), AllocFailure> {
@@ -214,7 +214,7 @@ impl<'a> Batch<'a> {
         &self.actions
     }
 
-    pub fn encode<'o>(&self, alloc: Alloc<'o>) -> Result<LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'o>, AllocFailure> {
+    pub fn encode(&self, alloc: Alloc<'_>) -> Result<cap::Vec<u8>, AllocFailure> {
         let len = 56 + self.actions.iter().map(Sent::wire_len).sum::<u64>();
         let mut out = buffer(usize::try_from(len).unwrap_or(usize::MAX), alloc)?;
         out.try_extend_from_slice(b"BLRA")?;
@@ -259,7 +259,7 @@ impl<'a> Batch<'a> {
             at += 40;
             let mut inputs = Vec::try_with_capacity_in(n, alloc).map_err(blaze_own::AllocFailure::from).map_err(ExecRefused::Allocate)?;
             for _ in 0..n {
-                inputs.try_push(ref_at(bytes, at).ok_or(ExecRefused::CutShort)?).map_err(|err| ExecRefused::Allocate(err.why))?;
+                inputs.push(ref_at(bytes, at).ok_or(ExecRefused::CutShort)?);
                 at += 36;
             }
             let inputs = Bounded::within_limit(inputs).ok_or(ExecRefused::TooManyInputs)?;
@@ -271,7 +271,7 @@ impl<'a> Batch<'a> {
         Ok(Batch {
             namespace: Namespace(u64_at(bytes, 8).ok_or(ExecRefused::CutShort)?),
             toolchain: id_at(bytes, 16).ok_or(ExecRefused::CutShort)?,
-            actions: LinearGuard::dismiss(actions),
+            actions: actions,
             alloc,
         })
     }
@@ -302,7 +302,7 @@ pub struct Outcome<'a> {
 }
 
 impl<'a> Outcome<'a> {
-    pub fn encode<'o>(&self, alloc: Alloc<'o>) -> Result<LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'o>, AllocFailure> {
+    pub fn encode(&self, alloc: Alloc<'_>) -> Result<cap::Vec<u8>, AllocFailure> {
         let (status, segments): (u32, &[SegmentRef]) = match &self.status {
             Status::Made(segments) => (0, segments),
             Status::NotAnInput(_) => (1, &[]),
@@ -364,7 +364,7 @@ impl<'a> Outcome<'a> {
                 let mut refs = Vec::try_with_capacity_in(segments, alloc).map_err(blaze_own::AllocFailure::from).map_err(ExecRefused::Allocate)?;
                 for row in bytes.get(72..logs_at).ok_or(ExecRefused::CutShort)?.chunks_exact(ROW) {
                     let segment = SegmentRef::decode(row).map_err(ExecRefused::MalformedSegment)?;
-                    refs.try_push(segment).map_err(|err| ExecRefused::Allocate(err.why))?;
+                    refs.push(segment);
                 }
                 Status::Made(Bounded::within_limit(refs).ok_or(ExecRefused::OutcomePastBounds)?)
             }
@@ -386,7 +386,7 @@ impl<'a> Outcome<'a> {
     /// keyed by `tool`, the record `sent` makes and its inputs; its bytes this outcome's
     /// encoding, in `alloc`. Filed once its segments are known (the outcome names them, so it is
     /// never in the segment of the records it names).
-    pub fn record<'o>(&self, tool: ToolId, sent: &Sent<'_>, alloc: Alloc<'o>) -> Result<(RecordRef, LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'o>), AllocFailure> {
+    pub fn record(&self, tool: ToolId, sent: &Sent<'_>, alloc: Alloc<'_>) -> Result<(RecordRef, cap::Vec<u8>), AllocFailure> {
         let key = <ActionResult as Kind>::key(&ActionInputs { tool, made: sent.made, inputs: &sent.inputs });
         Ok((RecordRef::of(&key), self.encode(alloc)?))
     }
@@ -447,12 +447,10 @@ pub fn run<'a>(
     task: Task<'_, 'a>,
     alloc: Alloc<'a>,
 ) -> Result<(
-    LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'a>,
-    LinearGuard<cap::Vec<Outcome<'a>>, impl FnOnce(cap::Vec<Outcome<'a>>) + 'a>,
+    cap::Vec<u8>,
+    cap::Vec<Outcome<'a>>,
 ), RunError> {
-    let mut made = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<(RecordRef, cap::Vec<u8>)>| {
-        v.into_iter().rev().for_each(|(_, bytes)| bytes.drop_with(alloc));
-    });
+    let mut made = cap::Vec::new();
     made.try_reserve_exact(batch.actions.len()).map_err(blaze_own::AllocFailure::from).map_err(RunError::Allocate)?;
     let mut outcomes = buffer(batch.actions.len(), alloc).map_err(RunError::Allocate)?;
     let mut remaining = blaze_keyed::store::SEGMENT_MOST;
@@ -464,7 +462,7 @@ pub fn run<'a>(
                 remaining = remaining.checked_sub(crate::wide(bytes.len()))
                     .ok_or(RunError::Store(StoreError::Other { what: "action outputs exceed one store segment" }))?;
                 {
-                    made.push((sent.made, LinearGuard::dismiss(bytes)));
+                    made.push((sent.made, bytes));
                 }
                 Status::Made(Bounded::empty(alloc))
             }

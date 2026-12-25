@@ -300,10 +300,10 @@ pub fn file_scope(path: &str) -> Scope {
 /// `item_chain`), so it stands while other items move and its own text changes.
 pub fn unit_name(
     file: ContentId,
-    outline: &blaze_zir::file_items::Outline<'_>,
+    outline: &blaze_zir::file_items::Outline,
     at: usize,
     text: &str,
-    item_chain: impl Fn(&blaze_zir::file_items::Outline<'_>, &blaze_surface::Item, &str) -> u64,
+    item_chain: impl Fn(&blaze_zir::file_items::Outline, &blaze_surface::Item, &str) -> u64,
 ) -> Name {
     unit_name_of(file, at.checked_sub(1).and_then(|i| outline.items().get(i)).map(|item| item_chain(outline, item, text)))
 }
@@ -446,7 +446,7 @@ impl From<ContentId> for LintFile {
 /// then the file's own `Lint` part over them ([`file_part`]): the file's one task.
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named; its one caller is the outline job")]
 pub fn parts_in<A: Allocator + Copy>(
-    outline: &blaze_zir::file_items::Outline<'_>,
+    outline: &blaze_zir::file_items::Outline,
     text: &str,
     path: &str,
     file: impl Into<LintFile>,
@@ -454,7 +454,7 @@ pub fn parts_in<A: Allocator + Copy>(
     rules: &RuleSet,
     alloc: Alloc<'_>,
     parts: &mut Vec<Part, A>,
-    item_chain: impl Fn(&blaze_zir::file_items::Outline<'_>, &blaze_surface::Item, &str) -> u64,
+    item_chain: impl Fn(&blaze_zir::file_items::Outline, &blaze_surface::Item, &str) -> u64,
 ) -> Result<(), &'static str> {
     let file = file.into();
     let subject = match file {
@@ -533,7 +533,7 @@ fn scope_with_module_bindings(
 /// (rule 77). Scratch in `alloc`.
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named")]
 pub fn parts_with<K: UnitKey, A: Allocator + Copy>(
-    outline: &blaze_zir::file_items::Outline<'_>,
+    outline: &blaze_zir::file_items::Outline,
     text: &str,
     path: &str,
     file: impl Into<LintFile>,
@@ -541,7 +541,7 @@ pub fn parts_with<K: UnitKey, A: Allocator + Copy>(
     rules: &RuleSet,
     alloc: Alloc<'_>,
     parts: &mut Vec<Part, A>,
-    item_chain: impl Fn(&blaze_zir::file_items::Outline<'_>, &blaze_surface::Item, &str) -> u64,
+    item_chain: impl Fn(&blaze_zir::file_items::Outline, &blaze_surface::Item, &str) -> u64,
 ) -> Result<(), &'static str> {
     parts_with_bindings::<K>(outline, text, path, file, marks, rules, blaze_lint::ModuleBindings::default(), alloc, |part| parts.push(part), item_chain)
 }
@@ -551,7 +551,7 @@ pub fn parts_with<K: UnitKey, A: Allocator + Copy>(
 /// re-keying a changed top-level item slice).
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named")]
 pub fn parts_with_bindings<K: UnitKey>(
-    outline: &blaze_zir::file_items::Outline<'_>,
+    outline: &blaze_zir::file_items::Outline,
     text: &str,
     path: &str,
     file: impl Into<LintFile>,
@@ -560,7 +560,7 @@ pub fn parts_with_bindings<K: UnitKey>(
     base_bindings: blaze_lint::ModuleBindings,
     alloc: Alloc<'_>,
     mut push: impl FnMut(Part),
-    item_chain: impl Fn(&blaze_zir::file_items::Outline<'_>, &blaze_surface::Item, &str) -> u64,
+    item_chain: impl Fn(&blaze_zir::file_items::Outline, &blaze_surface::Item, &str) -> u64,
 ) -> Result<(), &'static str> {
     let (file, mut digest) = match file.into() {
         LintFile::Verified { subject, digest } => (subject, Some(digest)),
@@ -1023,7 +1023,7 @@ fn may_have_variant_count_site(
 
 /// Dense planning hands over the existing blaze-lint buffer without copying it.
 enum UnitHoles<'a> {
-    Sparse(Scratch<'a, Span>),
+    Sparse(Scratch<Span>),
     Dense(blaze_lint::LintOutput<'a, blaze_own::cap::Vec<Span>>),
 }
 
@@ -1039,12 +1039,12 @@ impl UnitHoles<'_> {
 /// Prepared unit plans, ancestor-derived scopes, holes, and optional `variant-count` facts shared
 /// by [`lint_units_in`] and [`lint_units_sparse`].
 struct PreparedUnits<'a> {
-    jobs: Scratch<'a, (usize, usize)>,
-    lone: Scratch<'a, (usize, Lone)>,
+    jobs: Scratch<(usize, usize)>,
+    lone: Scratch<(usize, Lone)>,
     holes: UnitHoles<'a>,
     variants: Option<Variants<'a>>,
-    imports: Scratch<'a, ImportRow>,
-    import_bytes: Scratch<'a, u8>,
+    imports: Scratch<ImportRow>,
+    import_bytes: Scratch<u8>,
 }
 
 impl PreparedUnits<'_> {
@@ -1646,7 +1646,7 @@ fn lint_batch<A: Allocator + Copy, R: RecordSink<A>>(
 /// today's outline: rule 71). The unit's start and the range from it, as print.rs places a
 /// finding; `None` when no entry starts there or its children do not walk (it is listed
 /// unplaced, as a finding whose item is gone).
-pub fn own_to_item(outline: &blaze_zir::file_items::Outline<'_>, start: Option<u32>, own: (u32, u32)) -> Option<(u32, (u32, u32))> {
+pub fn own_to_item(outline: &blaze_zir::file_items::Outline, start: Option<u32>, own: (u32, u32)) -> Option<(u32, (u32, u32))> {
     let items = outline.items();
     let (unit, base) = match start {
         None => (0, 0),
@@ -1801,7 +1801,7 @@ mod tests {
 
     // The planner and the reader must use the same chain. Only the CLI
     // applies its record domain to the outline digest.
-    fn item_chain(outline: &blaze_zir::file_items::Outline<'_>, item: &blaze_surface::Item, text: &str) -> u64 {
+    fn item_chain(outline: &blaze_zir::file_items::Outline, item: &blaze_surface::Item, text: &str) -> u64 {
         let [a, b, c, d, e, f, g, h, ..] = blaze_zir::item_chain(outline, item, text).0;
         u64::from_le_bytes([a, b, c, d, e, f, g, h])
     }
@@ -2091,14 +2091,14 @@ mod tests {
     #[test]
     fn parts_with_fast_path_matches_full_lex_byte_for_byte() {
         fn full_reference<'a>(
-            outline: &blaze_zir::file_items::Outline<'_>,
+            outline: &blaze_zir::file_items::Outline,
             text: &str,
             path: &str,
             file: ContentId,
             marks: RootMarks,
             rules: &RuleSet,
             alloc: Alloc<'a>,
-        ) -> Scratch<'a, Part> {
+        ) -> Scratch<Part> {
             let units = Units::plan(outline.items(), text.len(), alloc).unwrap_or_else(|error| panic!("plan: {error:?}"));
             let marked = effective_rules(marks, *rules, path);
             let digest = marked.runs(Rule::UnusedImport).then(|| ContentId::of(blaze_zir::FILE_ITEMS_DOMAIN, text.as_bytes()));

@@ -130,7 +130,7 @@ impl<'b, 'a> Back<'b, 'a> {
 
     /// The stored answer's `Fetch` names, sorted (so the first fetch that moved is the same on
     /// every machine, rule 25). Names only: no row is read.
-    fn fetches<'f>(&self, frame: &'f Frame) -> GuardedVec<'f, Name> {
+    fn fetches<'f>(&self, frame: &'f Frame) -> GuardedVec<Name> {
         let mut fetches = GuardedVec::new_in(frame.arena().alloc());
         fetches.extend(self.stored.names().iter().copied().filter(|name| name.kind == Kind::Fetch));
         fetches.sort_unstable();
@@ -442,7 +442,7 @@ pub(crate) struct Published<'f> {
 
 /// What the stage found: every record, sorted by name, and the names world.
 pub(crate) struct Discovered<'f> {
-    pub(crate) published: Scratch<'f, Published<'f>>,
+    pub(crate) published: Scratch<Published<'f>>,
     /// Absent without a graph, on the ready path, or when the graph task failed.
     /// A failed world publishes the graph's failure and diagnostic instead of a record.
     pub(crate) names: Option<Names<'f>>,
@@ -456,7 +456,7 @@ pub(crate) struct Discovered<'f> {
     /// again on every command until it succeeds (fetch.md, "The rule for a failure outside the
     /// checkout"), so the Units phase puts it on the engine's owed list (engine_check.rs) and
     /// the answer's certificate does not stand while one is.
-    pub(crate) owed: Scratch<'f, Name>,
+    pub(crate) owed: Scratch<Name>,
 }
 
 impl<'f> Discovered<'f> {
@@ -649,11 +649,11 @@ fn held_stands<'f>(
 
 /// What [`stood`] found standing, handed to [`read_back`]: the graph's stored row (its out and
 /// reads) and record key, and each stored fetch that stands with its out.
-struct Standing<'f> {
+struct Standing {
     graph_out: ContentId,
-    graph_reads: GuardedVec<'f, (Name, ContentId)>,
+    graph_reads: GuardedVec<(Name, ContentId)>,
     graph_record: Key,
-    fetches: GuardedVec<'f, (Name, ContentId)>,
+    fetches: GuardedVec<(Name, ContentId)>,
 }
 
 /// `Ok` when, under the sweep's `proof`, the stored graph stands with every input no sweep row
@@ -670,7 +670,7 @@ fn stood<'f>(
     graph_key: Key,
     tools: blaze_engine::Tools,
     frame: &'f Frame,
-) -> Result<Result<Standing<'f>, UnitsCause>, CliError> {
+) -> Result<Result<Standing, UnitsCause>, CliError> {
     let Stood { _sealed: () } = proof;
     if back.is_empty() {
         return Ok(Err(UnitsCause::NoAnswer));
@@ -719,10 +719,10 @@ fn read_back<'f>(
     cx: &Cx,
     root: &Dir<ReadWrite>,
     store: &mut dyn crate::store::Store<'_>,
-    standing: Standing<'f>,
+    standing: Standing,
     lockfile: &crate::fetch::Lockfile<'f>,
     graph: &crate::graph::Graph<'f>,
-    records: &mut Scratch<'f, Published<'f>>,
+    records: &mut Scratch<Published<'f>>,
     env: &FetchEnv<'_>,
     frame: &'f Frame,
 ) -> Result<Result<Option<Names<'f>>, UnitsCause>, CliError> {
@@ -825,7 +825,7 @@ fn pre_adopt_crates_parallel<'f>(
     env: &FetchEnv<'_>,
     workers: core::num::NonZeroU32,
     frame: &'f Frame,
-) -> Result<GuardedVec<'f, PreAdopt>, CliError> {
+) -> Result<GuardedVec<PreAdopt>, CliError> {
     use bstd::fs::{Content, Durable, FsKind};
     use bstd::mem::Bytes;
     use bstd::path::Path;
@@ -992,10 +992,10 @@ pub(crate) fn discover<'f>(
     let cx = cx.span(UNITS_STAGE_SPAN);
     let alloc = env.heap.alloc();
     let initial_records = laid.members.len() + 2; // root, members and unit graph
-    let mut records: Scratch<'f, Published<'f>> = { let alloc = frame.arena().alloc(); Scratch::with_capacity(initial_records, alloc) };
+    let mut records: Scratch<Published<'f>> = { let alloc = frame.arena().alloc(); Scratch::with_capacity(initial_records, alloc) };
     let mut counts = Units::default();
     // The tasks owed to the next command ([`owes`]), each pushed where its result is made.
-    let mut owed: Scratch<'f, Name> = { let alloc = frame.arena().alloc(); Scratch::with_capacity(initial_records, alloc) };
+    let mut owed: Scratch<Name> = { let alloc = frame.arena().alloc(); Scratch::with_capacity(initial_records, alloc) };
     // The units records, the root's and each member's.
     for unit in core::iter::once(&laid.root).chain(laid.members.iter().map(|(_, made)| made)) {
         let name = unit.name;
@@ -1051,7 +1051,7 @@ pub(crate) fn discover<'f>(
         let mut level = 0u32;
         let erased_frame = blaze_own::Erased::new(frame);
         let frame_alloc = erased_frame.handle();
-        let mut git_dirs: crate::guarded::Scratch<'_, (blaze_manifest::lock::LockId, &'f str)> = { let alloc = frame_alloc;
+        let mut git_dirs: crate::guarded::Scratch<(blaze_manifest::lock::LockId, &'f str)> = { let alloc = frame_alloc;
             crate::guarded::Scratch::new(alloc)
         };
         // Stateful multi-wave discovery in one bump scratch frame: `plan::plan(lock)`, every
@@ -1246,7 +1246,7 @@ pub(crate) fn discover<'f>(
 fn seal_world<'f>(
     mut record: Made<'f>,
     world: Result<Names<'f>, NamesError>,
-    owed: &mut Scratch<'f, Name>,
+    owed: &mut Scratch<Name>,
     frame: &'f Frame,
 ) -> Result<(Made<'f>, Names<'f>), Failure<'f>> {
     let name = record.name;
@@ -1307,7 +1307,7 @@ pub(crate) fn stored_graph_at<'m>(cx: &Cx, store: &mut dyn crate::store::Store<'
 /// from the stored unit graph: what `blaze why` outlines a member's file under (engine_why.rs),
 /// never an edition chosen for it.
 pub(crate) struct Editions<'f> {
-    roots: GuardedVec<'f, (&'f str, blaze_surface::Edition)>,
+    roots: GuardedVec<(&'f str, blaze_surface::Edition)>,
 }
 
 impl Editions<'_> {
@@ -1333,7 +1333,7 @@ pub(crate) fn stored_editions<'f>(cx: &Cx, store: &mut dyn crate::store::Store<'
         Ok(decoded) => decoded,
         Err(why) => return Ok(Err(BackRefused::Graph { key, why })),
     };
-    let mut roots: GuardedVec<'f, (&'f str, blaze_surface::Edition)> = GuardedVec::new_in(frame.arena().alloc());
+    let mut roots: GuardedVec<(&'f str, blaze_surface::Edition)> = GuardedVec::new_in(frame.arena().alloc());
     let list = match sections.crates() {
         Ok(Some(list)) => list,
         Ok(None) => return Ok(Ok(Editions { roots })),

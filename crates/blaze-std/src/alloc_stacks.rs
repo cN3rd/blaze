@@ -2822,7 +2822,7 @@ use core::alloc::{Allocator, Layout};
         let sum = with_alloc(&alloc, |a| {
             let mut v = OwnVec::<u64, _>::new_in(a);
             for i in 0u64..16 {
-                v.try_push(i).expect("push fits in reset SizeClassAlloc");
+                v.push(i);
             }
             v.iter().copied().sum::<u64>()
         });
@@ -2942,7 +2942,7 @@ use core::alloc::{Allocator, Layout};
                 let rec = out
                     .alloc_slice_copy(&[iter, checksum])
                     .expect("output record survives scratch");
-                surviving_records.try_push(rec).expect("push record ptr");
+                surviving_records.push(rec);
             }
         }
 

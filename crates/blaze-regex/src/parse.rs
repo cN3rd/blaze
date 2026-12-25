@@ -137,7 +137,7 @@ pub struct Ast<A: Allocator> {
 impl<A: Allocator> Drop for Ast<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.storage);
-        replace_linear(&mut self.capture_names, cap::String::new()).drop_with(erased.handle());
+        drop(core::mem::replace(&mut self.capture_names, cap::String::new()));
     }
 }
 
@@ -272,12 +272,12 @@ fn parse_with_stacks<A: Allocator + Copy>(
     let mut children: Vec<NodeId, A> = Vec::new_in(storage);
     let mut ranges: Vec<CharRange, A> = Vec::new_in(storage);
     let mut named_captures: Vec<NamedCapture, A> = Vec::new_in(storage);
-    let mut declarations = LinearGuard::new(cap::BTreeSet::<&str>::new(), move |v| v.drop_with(alloc));
-    let mut capture_names = LinearGuard::new(cap::String::new(), move |v| v.drop_with(alloc));
+    let mut declarations = cap::BTreeSet::<&str>::new();
+    let mut capture_names = cap::String::new();
 
-    let mut frames = LinearGuard::new(cap::Vec::<GroupFrame>::new(), move |v| v.drop_with(alloc));
-    let mut seq_stack = LinearGuard::new(cap::Vec::<NodeId>::new(), move |v| v.drop_with(alloc));
-    let mut alt_stack = LinearGuard::new(cap::Vec::<NodeId>::new(), move |v| v.drop_with(alloc));
+    let mut frames = cap::Vec::<GroupFrame>::new();
+    let mut seq_stack = cap::Vec::<NodeId>::new();
+    let mut alt_stack = cap::Vec::<NodeId>::new();
 
     frames.push(GroupFrame {
             open_offset: 0,
@@ -563,7 +563,7 @@ fn parse_with_stacks<A: Allocator + Copy>(
         children,
         ranges,
         named_captures,
-        capture_names: LinearGuard::dismiss(capture_names),
+        capture_names: capture_names,
         storage,
         root,
         num_groups: explicit_captures.saturating_add(1),
@@ -624,7 +624,7 @@ fn parse_capture_name<'p, A: Allocator>(
         return Err(RegexError::new(open_offset, RegexErrorKind::InvalidCaptureName));
     };
 
-    if !declarations.try_insert(name).map_err(|r| RegexError::alloc(r.why))? {
+    if !declarations.insert(name) {
         return Err(RegexError::new(open_offset, RegexErrorKind::DuplicateCaptureName));
     }
 
@@ -634,9 +634,7 @@ fn parse_capture_name<'p, A: Allocator>(
         return Err(RegexError::new(open_offset, RegexErrorKind::InvalidCaptureName));
     };
     Ok::<_, blaze_own::AllocFailure>(capture_names.push_str(name)).map_err(RegexError::alloc)?;
-    named_captures
-        .try_push(NamedCapture { group, name_start, name_len })
-        .map_err(|r| RegexError::alloc(r.why))?;
+    named_captures.push(NamedCapture { group, name_start, name_len });
     Ok(())
 }
 
@@ -654,7 +652,7 @@ fn push_node<A: Allocator>(
     offset: usize,
 ) -> Result<NodeId, RegexError> {
     let id = ast_index(nodes.len(), offset)?;
-    nodes.try_push(node).map_err(|r| RegexError::alloc(r.why))?;
+    nodes.push(node);
     Ok(NodeId(id))
 }
 
@@ -1064,29 +1062,25 @@ fn push_char_range<A: Allocator>(
     hi: char,
     fold_case: bool,
 ) -> Result<(), RegexError> {
-    ranges.try_push(CharRange { start: lo, end: hi }).map_err(|r| RegexError::alloc(r.why))?;
+    ranges.push(CharRange { start: lo, end: hi });
     if !fold_case {
         return Ok(());
     }
     let low_lo = lo.max('a');
     let low_hi = hi.min('z');
     if low_lo <= low_hi {
-        ranges
-            .try_push(CharRange {
+        ranges.push(CharRange {
                 start: low_lo.to_ascii_uppercase(),
                 end: low_hi.to_ascii_uppercase(),
-            })
-            .map_err(|r| RegexError::alloc(r.why))?;
+            });
     }
     let up_lo = lo.max('A');
     let up_hi = hi.min('Z');
     if up_lo <= up_hi {
-        ranges
-            .try_push(CharRange {
+        ranges.push(CharRange {
                 start: up_lo.to_ascii_lowercase(),
                 end: up_hi.to_ascii_lowercase(),
-            })
-            .map_err(|r| RegexError::alloc(r.why))?;
+            });
     }
     Ok(())
 }

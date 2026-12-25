@@ -159,17 +159,11 @@ pub struct PlannedWithRegistries<'l, 'a, 'id> {
     _registry_brand: Brand<'id>,
 }
 
-impl<'id, 'mem> DropWith<&BrandedAlloc<'id, Alloc<'mem>>> for PlannedWithRegistries<'_, '_, 'id> {
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'mem>>) {
-        self.unit_registries.drop_with(*alloc.alloc());
-    }
-}
-
 /// The plan of `lock`, allowing packages from `crates.io` and git `https://` sources.
 pub fn plan<'l, 'a>(lock: &'l Lock<'_>, alloc: Alloc<'a>) -> Result<Plan<'l, 'a>, PlanRefused<'l>> {
     BrandedAlloc::scope(alloc, |reg_alloc| {
         let PlannedWithRegistries { plan, unit_registries, .. } = plan_with_registries(lock, &[], alloc, reg_alloc)?;
-        unit_registries.drop_with(alloc);
+        drop(unit_registries);
         Ok(plan)
     })
 }
@@ -199,12 +193,12 @@ pub fn plan_with_registries<'l, 'a, 'id>(
     let mut git_units = BTreeMap::new_in(alloc);
     let mut registries = BTreeSet::new_in(alloc);
     for allowed in allowed_sparse_registries {
-        registries.try_insert(normalize(allowed)).map_err(|e| PlanRefused::Alloc(e.why))?;
+        registries.insert(normalize(allowed));
     }
     // Version strings belong to the plan even when the registry storage is separate.
     let plan_alloc = alloc;
     { 
-        let mut unit_registries = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(*reg_alloc.alloc()));
+        let mut unit_registries = cap::Vec::new();
         for (at, package) in lock.packages.iter().enumerate() {
             let entry = VerifiedLockEntry::read(at, package, &registries, plan_alloc)?;
             let (unit, registry) = match entry {
@@ -213,15 +207,14 @@ pub fn plan_with_registries<'l, 'a, 'id>(
                     continue;
                 }
                 VerifiedLockEntry::Skip(reason) => {
-                    skipped.try_push(reason).map_err(|e| PlanRefused::Alloc(e.why))?;
+                    skipped.push(reason);
                     continue;
                 }
                 VerifiedLockEntry::Crate { package, name, version, sha256, registry } => {
                     (Unit::Crate { package, name, version, sha256 }, registry)
                 }
                 VerifiedLockEntry::Git { repo, commit } => {
-                    let index = *git_units.try_get_or_insert_with(&commit, |key| (*key, units.len()))
-                        .map_err(|e| PlanRefused::Alloc(e.why))?;
+                    let index = *git_units.get_or_insert_with(&commit, |key| (*key, units.len()));
                     if index != units.len() {
                         let Some(Unit::Git { packages, .. }) = units.get_mut(index) else {
                             return Err(PlanRefused::Commit { line: package.line, name: package.name.as_str() });
@@ -232,12 +225,12 @@ pub fn plan_with_registries<'l, 'a, 'id>(
                     (Unit::Git { repo, commit, packages: 1 }, None)
                 }
             };
-            units.try_push(unit).map_err(|e| PlanRefused::Alloc(e.why))?;
+            units.push(unit);
             unit_registries.push(registry);
         }
         Ok(PlannedWithRegistries {
             plan: Plan { units, skipped, packages, paths },
-            unit_registries: LinearGuard::dismiss(unit_registries),
+            unit_registries: unit_registries,
             _registry_brand: reg_alloc.brand(),
         })
     }

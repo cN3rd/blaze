@@ -51,38 +51,33 @@ struct Top100World {
 }
 
 impl Top100World {
-    fn guarded() -> LinearGuard<Self, fn(Self)> {
-        LinearGuard::new(
-            Self {
-                adts: Vec::new(),
-                deref_impls: Vec::new(),
-                copy_args_none: Vec::new(),
-                inst_copy: None,
-                inst_drop: None,
-                field_counts: Vec::new(),
-                variant_field_counts: Vec::new(),
-                assoc_items: Vec::new(),
-                implied_params: Vec::new(),
-                implied_regions: Vec::new(),
-                give_implied: false,
-                variances: Vec::new(),
-                c_variadics: Vec::new(),
-                oti: None,
-                fn_traits: Vec::new(),
-                owner_trait_impls: Vec::new(),
-                trait_lts: Vec::new(),
-                alias_lts: Vec::new(),
-                drop_args: Vec::new(),
-                drop_strict: Vec::new(),
-                from_trait: None,
-            },
-            |world| {
-                { let alloc = test_alloc(); world.free(); }
-            },
-        )
+    fn guarded() -> Self {
+        Self {
+            adts: Vec::new(),
+            deref_impls: Vec::new(),
+            copy_args_none: Vec::new(),
+            inst_copy: None,
+            inst_drop: None,
+            field_counts: Vec::new(),
+            variant_field_counts: Vec::new(),
+            assoc_items: Vec::new(),
+            implied_params: Vec::new(),
+            implied_regions: Vec::new(),
+            give_implied: false,
+            variances: Vec::new(),
+            c_variadics: Vec::new(),
+            oti: None,
+            fn_traits: Vec::new(),
+            owner_trait_impls: Vec::new(),
+            trait_lts: Vec::new(),
+            alias_lts: Vec::new(),
+            drop_args: Vec::new(),
+            drop_strict: Vec::new(),
+            from_trait: None,
+        }
     }
 
-    #[blaze::consumes]
+    
     fn free(self) {
         drop(self.adts);
         drop(self.deref_impls);
@@ -1274,7 +1269,7 @@ fn loose_generic_row_at_call_does_not_shadow_owner_trait_impl() {
             selected: Selected::Generic,
         });
         c.selected.sort_by_key(|r| (r.expr, r.name.is_none()));
-        region_fixture::lower(&fx, &view, &mut c, &*world, &decls, Plant::None)
+        region_fixture::lower(&fx, &view, &mut c, &world, &decls, Plant::None)
     }
 
     let ok = crate::must_ok(run_case(Case::WithOtiOk), "POSITIVE: loose Generic row on alias must not shadow owner_trait_impl");
@@ -1388,7 +1383,7 @@ fn param_env_exproj_lays_visitor_value_regions_for_serde() {
             selected: Selected::ParamEnv { clause: 0 },
         });
         c.selected.sort_by_key(|r| (r.expr, r.name.is_none()));
-        region_fixture::lower(&fx, &view, &mut c, &*world, &decls, Plant::None)
+        region_fixture::lower(&fx, &view, &mut c, &world, &decls, Plant::None)
     }
 
     let ok = crate::must_ok(run_case(Case::MatchingDeOk), "POSITIVE: ParamEnv ExProj Visitor<'de, Value = Content<'de>> must lay 'de cleanly");
@@ -1837,7 +1832,7 @@ fn prettyplease_reassigned_mut_fndef_local_soundness() {
         };
         let mut view = b.view(caller, root);
         view.types = fx.t.view();
-        region_fixture::run(&fx, &view, &*world, &decls, Plant::None)
+        region_fixture::run(&fx, &view, &world, &decls, Plant::None)
     }
 
     let ok = crate::must_ok(run_case(Case::Ok), "POSITIVE: directly reassigned mut FnDef local lowers cleanly");
@@ -1961,7 +1956,7 @@ fn written_callable_box_dyn_and_turbofish_cast_soundness() {
             Case::BoxDynNamedRefuses => &written_named,
             Case::BoxDynMissingRefuses => &[],
         };
-        region_fixture::run(&fx, &view, &*world, &decls, Plant::None)
+        region_fixture::run(&fx, &view, &world, &decls, Plant::None)
     }
 
     let ok = crate::must_ok(run_case(Case::BoxDynHrOk), "POSITIVE: WRITTEN_CALLABLE Late(0) on Box<dyn Fn(&mut S)> lowers cleanly");
@@ -2075,7 +2070,7 @@ fn opaque_fn_generic_type_args_and_primitive_self_shape_soundness() {
         };
         let mut view = b.view(caller, root);
         view.types = fx.t.view();
-        region_fixture::run(&fx, &view, &*world, &decls, Plant::None)
+        region_fixture::run(&fx, &view, &world, &decls, Plant::None)
     };
 
     let op_ok = crate::must_ok(run_opaque(false), "POSITIVE 1: opaque impl Fn(I) -> I with I=&S lowers cleanly");

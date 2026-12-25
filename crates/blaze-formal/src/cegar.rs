@@ -102,7 +102,6 @@ impl CegarSafetyProof {
 /// Verified genuine concrete counterexample trace reaching `bad` from `init`.
 ///
 /// Zero stored allocators; release via [`DropWith::drop_with`].
-#[blaze::linear]
 pub struct RealCounterexample {
     /// Sequence of transition indices taken from `init` to `bad`.
     pub transition_trace: CompactVec<u16>,
@@ -112,30 +111,12 @@ pub struct RealCounterexample {
     pub refinement_iterations: u32,
 }
 
-impl<'a> DropWith<Alloc<'a>> for RealCounterexample {
-    #[inline]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        (self.transition_trace, self.final_state).drop_with(alloc);
-    }
-}
-
 /// Outcome of [`verify_cegar`].
-#[blaze::linear]
 pub enum CegarOutcome {
     /// System proved safe; `bad` is unreachable from `init`.
     Safe(CegarSafetyProof),
     /// Genuine concrete counterexample found and verified.
     Unsafe(RealCounterexample),
-}
-
-impl<'a> DropWith<Alloc<'a>> for CegarOutcome {
-    #[inline]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            CegarOutcome::Safe(_) => {}
-            CegarOutcome::Unsafe(cex) => cex.drop_with(alloc),
-        }
-    }
 }
 
 /// Errors returned when CEGAR cannot converge within bounds or encounters invalid input.
@@ -214,26 +195,20 @@ fn verify_branded<'id>(
         let mut domain = Octagon::bottom(system.var_count, branded).map_err(CegarError::Domain)?;
         for (index, tr) in system.transitions.iter().enumerate() {
             if u16::try_from(index).is_err() {
-                domain.drop_with(branded);
+                drop(domain);
                 return Err(CegarError::Domain(FormalError::SizeOverflow));
             }
             let valid = tr.guard.iter().try_for_each(|&guard| domain.add_constraint(guard))
                 .and_then(|()| tr.updates.iter().try_for_each(|&op| domain.assign(op)));
             if let Err(err) = valid {
-                domain.drop_with(branded);
+                drop(domain);
                 return Err(CegarError::Domain(err));
             }
         }
-        domain.drop_with(branded);
+        drop(domain);
     }
-    let init_oct = LinearGuard::new(
-        build_conjunction(system.var_count, system.init, branded).map_err(CegarError::Domain)?,
-        move |o: Octagon<'id>| o.drop_with(branded),
-    );
-    let bad_oct = LinearGuard::new(
-        build_conjunction(system.var_count, system.bad, branded).map_err(CegarError::Domain)?,
-        move |o: Octagon<'id>| o.drop_with(branded),
-    );
+    let init_oct = build_conjunction(system.var_count, system.init, branded).map_err(CegarError::Domain)?;
+    let bad_oct = build_conjunction(system.var_count, system.bad, branded).map_err(CegarError::Domain)?;
 
     if system.config.max_abstract_states == 0 {
         return Err(CegarError::StateLimitExceeded { limit: 0 });
@@ -250,25 +225,15 @@ fn verify_branded<'id>(
         }));
     }
 
-    let mut preds = LinearGuard::new(
-        CompactVec::new(),
-        move |v: CompactVec<OctConstraint>| v.drop_with(alloc),
-    );
+    let mut preds = CompactVec::new();
 
     let mut iteration = 0u32;
     loop {
         // 1. Abstract BFS over reachable predicate cubes.
-        let mut nodes = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<BfsNode>| v.drop_with(alloc),
-        );
-        let mut seen = LinearGuard::new(
-            BTreeSet::new(),
-            move |set: BTreeSet<AbstractCube>| set.drop_with(alloc),
-        );
+        let mut nodes = CompactVec::new();
+        let mut seen = BTreeSet::new();
         let init_cube = abstract_cube(&init_oct, preds.as_slice()).map_err(CegarError::Domain)?;
-        seen.try_insert(init_cube)
-            .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
+        seen.insert(init_cube);
         nodes.push(
                 BfsNode { cube: init_cube, parent: None, via_transition: 0 },
             );
@@ -287,15 +252,12 @@ fn verify_branded<'id>(
             }
             let cur_node = *nodes.as_slice().get(cursor)
                 .ok_or(CegarError::Domain(FormalError::SizeOverflow))?;
-            let cur_oct = LinearGuard::new(
-                concretize_cube(system.var_count, cur_node.cube, preds.as_slice(), branded)
-                    .map_err(CegarError::Domain)?,
-                move |o: Octagon<'id>| o.drop_with(branded),
-            );
+            let cur_oct = concretize_cube(system.var_count, cur_node.cube, preds.as_slice(), branded)
+                .map_err(CegarError::Domain)?;
             if !cur_oct.is_bottom() {
                 let bad_hit = cur_oct.meet(&bad_oct, branded).map_err(CegarError::Domain)?;
                 let reached_bad = !bad_hit.is_bottom();
-                bad_hit.drop_with(branded);
+                drop(bad_hit);
                 if reached_bad {
                     bad_node_idx = Some(cursor);
                     break;
@@ -306,11 +268,11 @@ fn verify_branded<'id>(
                 for (t_idx, tr) in system.transitions.iter().enumerate() {
                     let post = apply_transition(&cur_oct, tr, branded).map_err(CegarError::Domain)?;
                     if post.is_bottom() {
-                        post.drop_with(branded);
+                        drop(post);
                         continue;
                     }
                     let successor = abstract_cube(&post, preds.as_slice());
-                    post.drop_with(branded);
+                    drop(post);
                     let next_cube = successor.map_err(CegarError::Domain)?;
                     if !seen.contains(&next_cube) {
                         if depth >= system.config.max_trace_len {
@@ -341,8 +303,7 @@ fn verify_branded<'id>(
                             .ok_or(CegarError::Domain(FormalError::SizeOverflow))?;
                         let tr_id = u16::try_from(t_idx)
                             .map_err(|_| CegarError::Domain(FormalError::SizeOverflow))?;
-                        seen.try_insert(next_cube)
-                            .map_err(|_| CegarError::Domain(FormalError::AllocFailure))?;
+                        seen.insert(next_cube);
                         nodes.push(BfsNode {
                             cube: next_cube,
                             parent: Some(parent_id),
@@ -373,10 +334,7 @@ fn verify_branded<'id>(
         };
 
         // 3. Reconstruct the abstract counterexample trace `t_0, ..., t_{m-1}`.
-        let mut trace = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<u16>| v.drop_with(alloc),
-        );
+        let mut trace = CompactVec::new();
         let mut walk = hit_idx;
         loop {
             let node = nodes.as_slice().get(walk)
@@ -393,10 +351,7 @@ fn verify_branded<'id>(
         trace.reverse();
 
         // 4. Concrete symbolic simulation along `trace` to decide genuine vs spurious.
-        let mut concrete_oct = LinearGuard::new(
-            init_oct.clone_in(branded).map_err(CegarError::Domain)?,
-            move |o: Octagon<'id>| o.drop_with(branded),
-        );
+        let mut concrete_oct = init_oct.clone_in(branded).map_err(CegarError::Domain)?;
         let mut failed_guard: Option<&[OctConstraint]> = None;
         for &tr_id in trace.as_slice() {
             let Some(tr) = system.transitions.get(usize::from(tr_id)) else {
@@ -404,19 +359,16 @@ fn verify_branded<'id>(
             };
             let next_oct = apply_transition(&concrete_oct, tr, branded).map_err(CegarError::Domain)?;
             if next_oct.is_bottom() {
-                next_oct.drop_with(branded);
+                drop(next_oct);
                 failed_guard = Some(tr.guard);
                 break;
             }
-            let old = blaze_own::replace_linear(&mut *concrete_oct, next_oct);
-            old.drop_with(branded);
+            let old = core::mem::replace(&mut concrete_oct, next_oct);
+            drop(old);
         }
 
         if failed_guard.is_none() {
-            let final_bad = LinearGuard::new(
-                concrete_oct.meet(&bad_oct, branded).map_err(CegarError::Domain)?,
-                move |o: Octagon<'id>| o.drop_with(branded),
-            );
+            let final_bad = concrete_oct.meet(&bad_oct, branded).map_err(CegarError::Domain)?;
             if !final_bad.is_bottom() {
                 // Guard intersection, signed copies with offsets, and projection
                 // (havoc) are exact on tightly closed integer octagons. Thus every
@@ -425,7 +377,7 @@ fn verify_branded<'id>(
                 let witness = final_bad.sample_point(branded).map_err(CegarError::Domain)?
                     .ok_or(CegarError::Domain(FormalError::SizeOverflow))?;
                 return Ok(CegarOutcome::Unsafe(RealCounterexample {
-                    transition_trace: LinearGuard::dismiss(trace),
+                    transition_trace: trace,
                     final_state: witness,
                     refinement_iterations: iteration,
                 }));
@@ -465,14 +417,12 @@ fn build_conjunction<'id, A: Allocator>(
     constraints: &[OctConstraint],
     alloc: &BrandedAlloc<'id, A>,
 ) -> Result<Octagon<'id>, FormalError> {
-    let mut oct = LinearGuard::new(Octagon::top(var_count, alloc)?, move |o: Octagon<'id>| {
-        o.drop_with(alloc);
-    });
+    let mut oct = Octagon::top(var_count, alloc)?;
     for &c in constraints {
         oct.add_constraint(c)?;
     }
     oct.close();
-    Ok(LinearGuard::dismiss(oct))
+    Ok(oct)
 }
 
 fn apply_transition<'id, A: Allocator>(
@@ -483,7 +433,7 @@ fn apply_transition<'id, A: Allocator>(
     let mut next = state.clone_in(alloc)?;
     for &g in tr.guard {
         if let Err(err) = next.add_constraint(g) {
-            next.drop_with(alloc);
+            drop(next);
             return Err(err);
         }
     }
@@ -493,7 +443,7 @@ fn apply_transition<'id, A: Allocator>(
     }
     for &u in tr.updates {
         if let Err(err) = next.assign(u) {
-            next.drop_with(alloc);
+            drop(next);
             return Err(err);
         }
         if next.is_bottom() {
@@ -530,7 +480,7 @@ fn concretize_cube<'id, A: Allocator>(
 ) -> Result<Octagon<'id>, FormalError> {
     let mut oct = Octagon::top(var_count, alloc)?;
     if preds.len() > MAX_CEGAR_PREDICATES {
-        oct.drop_with(alloc);
+        drop(oct);
         return Err(FormalError::LimitExceeded { limit: u32::BITS });
     }
     for (i, &p) in preds.iter().enumerate() {
@@ -539,7 +489,7 @@ fn concretize_cube<'id, A: Allocator>(
             p
         } else if (cube.neg & bit) != 0 {
             let Some(negated) = p.negate() else {
-                oct.drop_with(alloc);
+                drop(oct);
                 return Err(FormalError::SizeOverflow);
             };
             negated
@@ -547,7 +497,7 @@ fn concretize_cube<'id, A: Allocator>(
             continue;
         };
         if let Err(err) = oct.add_constraint(constraint) {
-            oct.drop_with(alloc);
+            drop(oct);
             return Err(err);
         }
     }
@@ -585,11 +535,8 @@ fn discover_interpolants<'id, A: Allocator>(
         return Ok(added);
     }
     // 2. Extract tight DBM inequalities directly from `strong_oct` that contradict `failing_target`.
-    let target_oct = LinearGuard::new(
-        build_conjunction(strong_oct.var_count(), failing_target, branded)
-            .map_err(CegarError::Domain)?,
-        move |o: Octagon<'id>| o.drop_with(branded),
-    );
+    let target_oct = build_conjunction(strong_oct.var_count(), failing_target, branded)
+        .map_err(CegarError::Domain)?;
     let n = strong_oct.var_count();
     let mut i = 0u16;
     while i < n {

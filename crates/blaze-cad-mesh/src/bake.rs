@@ -164,20 +164,12 @@ pub struct BakeMaskMapOpts<'a, 's> {
 
 /// An owned RGBA8 baked texture (row-major, top-to-bottom, 4 bytes per pixel).
 #[derive(Debug)]
-#[blaze::linear]
 pub struct BakedImage {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
     /// Number of texels covered directly by UV triangles before gutter dilation.
     pub covered_texels: u64,
-}
-
-impl DropWith<Alloc<'_>> for BakedImage {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.pixels.drop_with(alloc);
-    }
 }
 
 /// Errors returned by SDF baking routines.

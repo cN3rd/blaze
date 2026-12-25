@@ -182,21 +182,21 @@ pub fn find<'n, S: NamesSource<'n>>(names: S, roots: &[usize], alloc: Alloc<'_>)
         return all(Found::Unanswered);
     };
     // Every fn of the crate named a routine's symbol: (routine, key).
-    let mut named = guard(CapVec::new(), alloc);
+    let mut named = CapVec::new();
     let read = names.each_item(krate, &mut |key, _| {
         if names.kind_of_item(key) != Some(blaze_surface::ItemKind::Function) {
             return;
         }
         let Some(name) = names.name_of(key) else { return };
         if let Some(r) = SoftFloat::ALL.into_iter().find(|r| r.symbol() == name) {
-            named.0.push((r, key));
+            named.push((r, key));
         }
     });
     if !read {
         return all(Found::Unanswered);
     }
     let mut out = all(Found::Missing);
-    for &(r, key) in named.0.iter() {
+    for &(r, key) in named.iter() {
         let at = routine_index(r);
         let (Some(found), Some(lib)) = (out.found.get_mut(at), out.libs.get_mut(at)) else {
             return all(Found::Unanswered);
@@ -254,7 +254,7 @@ pub struct Bound {
     found: Builtins,
     symbols: [Option<Symbol>; COUNT],
     spans: [(u32, u32); COUNT],
-    text: Covariant<'static, CapVec<u8>>,
+    text: CapVec<u8>,
 }
 
 impl Bound {
@@ -265,7 +265,7 @@ impl Bound {
             found,
             symbols: [None; COUNT],
             spans: [(0, 0); COUNT],
-            text: Covariant::new(CapVec::new(), alloc),
+            text: CapVec::new(),
         };
         for r in SoftFloat::ALL {
             let Found::Key(item) = found.found(r) else { continue };
@@ -484,11 +484,11 @@ mod tests {
         let keys: [ItemKey; COUNT] = core::array::from_fn(|k| ItemKey(0xb0_0000 + blaze_own::Int::widen_to::<u128>(k)));
         let ground = PortableTys::new_in(alloc);
         let bound = crate::must_ok(Bound::new(Builtins::of_keys(keys), &ground, alloc), "24 plain fns name their instances");
-        let mut funcs = super::Covariant::new(super::CapVec::new(), alloc);
+        let mut funcs = super::CapVec::new();
         let routines = crate::must_ok({ bound.bind(&mut funcs) }, "24 places fit");
         assert_eq!(funcs.len(), COUNT, "one function reference per routine");
         let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
-        let mut declared = super::Covariant::new(super::CapVec::new(), alloc);
+        let mut declared = super::CapVec::new();
         let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: Os::MacOs };
         let func = add_f128(alloc);
         let verified = crate::must_ok(blaze_lir::verify(func.view()), "the f128 add is valid LIR");

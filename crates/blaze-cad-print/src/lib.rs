@@ -249,9 +249,9 @@ pub(crate) fn len_u32(n: usize) -> u32 {
 fn work_vec<'s, T: 's>(
     capacity: usize,
     scratch: Alloc<'s>,
-) -> Result<LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + 's>, AllocFailure> {
+) -> Result<Vec<T>, AllocFailure> {
     let v = with alloc = scratch { Vec::try_with_capacity(capacity)? };
-    Ok(LinearGuard::new(v, move |v: Vec<T>| v.drop_with(scratch)))
+    Ok(v)
 }
 
 #[inline]
@@ -263,7 +263,7 @@ fn filled<'s, T: Copy + 's>(
     len: usize,
     val: T,
     scratch: Alloc<'s>,
-) -> Result<LinearGuard<Vec<T>, impl FnOnce(Vec<T>) + 's>, AllocFailure> {
+) -> Result<Vec<T>, AllocFailure> {
     let mut v = work_vec(len, scratch)?;
     with alloc = scratch { v.try_resize(len, val)? };
     Ok(v)

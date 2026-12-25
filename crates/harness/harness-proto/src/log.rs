@@ -188,7 +188,7 @@ mod tests {
         let a = Event { ts: 1, body: Body::User { text: String::from_str_in("hi", h), images: OwnedVec::new_in(h) } }.frame(h).map_err(LogError::Frame)?;
         let b = Event::<TestHeap> { ts: 2, body: Body::Busy { busy: true } }.frame(h).map_err(LogError::Frame)?;
         let alloc = heap().alloc();
-        let mut log = LinearGuard::new(cap::Vec::<u8>::new(), |v| v.drop_with(alloc));
+        let mut log = cap::Vec::<u8>::new();
         with alloc = alloc {
             log.extend_from_slice(MAGIC);
             log.extend_from_slice(a.as_slice());

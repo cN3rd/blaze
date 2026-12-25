@@ -245,13 +245,6 @@ impl<'id> Verdict<'id> {
     }
 }
 
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for Verdict<'id> {
-    #[inline]
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
-    }
-}
-
 /// Result of a modular proof. Only definitions actually opened by a query
 /// contribute to its cache dependencies, in deterministic first-use order.
 #[must_use]
@@ -283,13 +276,7 @@ impl<'id> SpecVerdict<'id> {
 
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
         self.verdict.free(alloc);
-        self.unfolded_spec_digests.drop_with(*alloc.alloc());
-    }
-}
-
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for SpecVerdict<'id> {
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
+        drop(self.unfolded_spec_digests);
     }
 }
 
@@ -309,16 +296,16 @@ pub fn prove_pred_with_specs<'id>(
     loop {
         let attempt: Result<Option<SpecVerdict<'id>>, VerifyError> = (|| {
             let inst = instantiate_spec_definitions(ir, pred, env, fuel, &mut steps, alloc)?;
-            let inst = LinearGuard::new(inst, |i: crate::SpecInstantiation<'id>| i.free(alloc));
+            let inst = inst;
             let lowered = lower_ite_and_bool_terms(ir, inst.pred, &mut steps, alloc)?;
             let answer = solve_pred(ir, lowered, budget, &mut steps, &mut conflicts, alloc, NoPlant).0;
-            let mut answer = LinearGuard::new(answer, |v: Verdict<'id>| v.free(alloc));
+            let mut answer = answer;
             let residual = inst.residual_spec_sym;
             // A deeper unfolding can refine an incomplete arithmetic result
             // or a candidate model. Never mask a resource or IR failure as
             // spec fuel exhaustion, or repeat a query with no residual calls.
             let refinable = matches!(
-                &*answer,
+                &answer,
                 Verdict::Counterexample { .. }
                     | Verdict::Unknown {
                         reason: UnknownReason::NonLinear | UnknownReason::NonDifferenceIncomplete,
@@ -332,7 +319,7 @@ pub fn prove_pred_with_specs<'id>(
                 // Guarded equations leave out-of-domain applications free even
                 // when every definition was opened. Replay the original goal
                 // before publishing a witness from the lowered formula.
-                let valid = match &*answer {
+                let valid = match &answer {
                     Verdict::Counterexample { model, .. } => inst.unfold_count == 0
                         || ir.refutes_with_specs(pred, model, env, &mut steps)?,
                     Verdict::Unknown { .. } | Verdict::Proved(_) => false,
@@ -350,7 +337,7 @@ pub fn prove_pred_with_specs<'id>(
                         Some((reason, hint))
                     }
                 } else if let Some(sym) = first_opaque(ir, inst.pred, env, &mut steps, alloc)? {
-                    let reason = match &*answer {
+                    let reason = match &answer {
                         Verdict::Unknown { reason, .. } => *reason,
                         Verdict::Counterexample { .. } | Verdict::Proved(_) =>
                             UnknownReason::NonDifferenceIncomplete,
@@ -367,21 +354,19 @@ pub fn prove_pred_with_specs<'id>(
                     None
                 };
                 if let Some((reason, hint)) = problem {
-                    let old = replace_linear(&mut *answer, Verdict::Unknown {
+                    let old = core::mem::replace(&mut answer, Verdict::Unknown {
                         failing_vc: None, reason, hint, steps_used: steps.used(),
                     });
                     old.free(alloc);
-                } else if let Verdict::Counterexample { steps_used, .. } = &mut *answer {
+                } else if let Verdict::Counterexample { steps_used, .. } = &mut answer {
                     *steps_used = steps.used();
                 }
             }
-            let mut inst = LinearGuard::dismiss(inst);
-            let unfolded_spec_digests = replace_linear(
-                &mut inst.unfolded_spec_digests, CompactVec::new(),
-            );
+            let mut inst = inst;
+            let unfolded_spec_digests = core::mem::replace(&mut inst.unfolded_spec_digests, CompactVec::new());
             inst.free(alloc);
             Ok(Some(SpecVerdict {
-                verdict: LinearGuard::dismiss(answer), fuel, unfolded_spec_digests, contract: None,
+                verdict: answer, fuel, unfolded_spec_digests, contract: None,
             }))
         })();
         match attempt {
@@ -415,25 +400,23 @@ pub fn verify_contract_with_specs<'id>(
 ) -> Result<SpecVerdict<'id>, VerifyError> {
     let limit = ir.limits().with_budget(budget).max_steps;
     let vcs = generate_vcs_budgeted(ir, contract, limit, alloc, NoPlant, Some(env))?;
-    let mut digests = LinearGuard::new(CompactVec::new(), |v: CompactVec<SpecDigest>| {
-        v.drop_with(*alloc.alloc());
-    });
+    let mut digests = CompactVec::new();
     let mut fuel = UnfoldFuel::Zero;
     let verdict = discharge_vcs(ir, vcs, Some(contract), limit, alloc, |ir, pred, remaining| {
         let budget = ProveBudget { step_fuel: u64::from(remaining), ..budget };
         let result = prove_pred_with_specs(ir, pred, env, budget, alloc)?;
-        let result = LinearGuard::new(result, |r: SpecVerdict<'id>| r.free(alloc));
+        let result = result;
         fuel = fuel.max(result.fuel);
         for &digest in result.unfolded_spec_digests.as_slice() {
             if !digests.as_slice().contains(&digest) {
                 digests.push(digest);
             }
         }
-        let result = LinearGuard::dismiss(result);
-        result.unfolded_spec_digests.drop_with(*alloc.alloc());
+        let result = result;
+        drop(result.unfolded_spec_digests);
         Ok(result.verdict)
     })?;
-    let verdict = LinearGuard::new(verdict, |v: Verdict<'id>| v.free(alloc));
+    let verdict = verdict;
     let binding = if let Some(proof) = verdict.proof() {
         let signature = SpecDigest::from_proof_contract(
             ir, ir.contract_params(contract), contract.requires, contract.ensures, contract.decreases,
@@ -443,9 +426,9 @@ pub fn verify_contract_with_specs<'id>(
         None
     };
     Ok(SpecVerdict {
-        verdict: LinearGuard::dismiss(verdict),
+        verdict: verdict,
         fuel,
-        unfolded_spec_digests: LinearGuard::dismiss(digests),
+        unfolded_spec_digests: digests,
         contract: binding,
     })
 }
@@ -539,7 +522,7 @@ fn discharge_vcs<'id>(
     alloc: &BrandedAlloc<'id, Alloc<'_>>,
     mut prove: impl FnMut(&mut VerifyIr<'id>, PredId, u32) -> Result<Verdict<'id>, VerifyError>,
 ) -> Result<Verdict<'id>, VerifyError> {
-    let vcs_guard = LinearGuard::new(vcs, move |v: VcSet<'id>| v.free(alloc));
+    let vcs_guard = vcs;
 
     let mut total_steps = vcs_guard.steps_used();
     let mut total_prune = PruneStats::ZERO;
@@ -572,7 +555,7 @@ fn discharge_vcs<'id>(
     part_steps.charge(total_steps)
         .map_err(|(used, limit)| VerifyError::StepBudgetExhausted { used, limit })?;
     let part = partition_obligations_by_theory_budgeted(ir, obs, &mut part_steps, alloc)?;
-    let part = LinearGuard::new(part, move |p: TheoryPartition<'id>| p.free(alloc));
+    let part = part;
     total_steps = part_steps.used();
     let slices: [&[VcObligation]; 3] = [
         part.linear_int.as_slice(),
@@ -742,7 +725,7 @@ fn solve_pred<'id>(
         prune_context_for_slice_budgeted(ir, pred, target_slice, steps, alloc)
     });
     let pruned = match isolated {
-        Ok(p) => LinearGuard::new(p, move |p: PrunedObligation<'id>| p.free(alloc)),
+        Ok(p) => p,
         Err(e) => {
             let reason = if let VerifyError::StepBudgetExhausted { used, limit } = e {
                 UnknownReason::StepBudgetExhausted { used, limit }
@@ -926,9 +909,9 @@ struct TermTable<'alloc> {
 
 impl Drop for TermTable<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.terms, Vec::new()).drop_with(self.scratch);
-        replace_linear(&mut self.app_args, Vec::new()).drop_with(self.scratch);
-        replace_linear(&mut self.applications, Vec::new()).drop_with(self.scratch);
+        drop(core::mem::replace(&mut self.terms, Vec::new()));
+        drop(core::mem::replace(&mut self.app_args, Vec::new()));
+        drop(core::mem::replace(&mut self.applications, Vec::new()));
     }
 }
 
@@ -1385,10 +1368,10 @@ struct BranchState<'alloc> {
 
 impl Drop for BranchState<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.edges, Vec::new()).drop_with(self.scratch);
-        replace_linear(&mut self.diseqs, Vec::new()).drop_with(self.scratch);
-        replace_linear(&mut self.generals, Vec::new()).drop_with(self.scratch);
-        replace_linear(&mut self.goals, Vec::new()).drop_with(self.scratch);
+        drop(core::mem::replace(&mut self.edges, Vec::new()));
+        drop(core::mem::replace(&mut self.diseqs, Vec::new()));
+        drop(core::mem::replace(&mut self.generals, Vec::new()));
+        drop(core::mem::replace(&mut self.goals, Vec::new()));
     }
 }
 
@@ -2767,13 +2750,8 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
         vals: &[i128],
         alloc: &BrandedAlloc<'id, Alloc<'alloc>>,
     ) -> Result<Option<Model<'id>>, UnknownReason> {
-        let mut bindings =
-            LinearGuard::new(CompactVec::new(), |v: CompactVec<ModelBinding>| {
-                v.drop_with(*alloc.alloc());
-            });
-        let mut app_args = LinearGuard::new(CompactVec::new(), |v: CompactVec<i128>| {
-            v.drop_with(*alloc.alloc());
-        });
+        let mut bindings = CompactVec::<ModelBinding>::new();
+        let mut app_args = CompactVec::new();
 
         if vals.len() != self.terms.len() {
             return Err(UnknownReason::NonDifferenceIncomplete);
@@ -2835,8 +2813,8 @@ impl<'a, 'id, 'alloc> SolverCtx<'a, 'id, 'alloc> {
 
         bindings.as_mut_slice().sort_unstable_by_key(|binding| binding.key);
         let model = Model::from_bindings(
-            LinearGuard::dismiss(bindings),
-            LinearGuard::dismiss(app_args),
+            bindings,
+            app_args,
         );
 
         // Self-verify: the counterexample MUST genuinely falsify the active obligation!

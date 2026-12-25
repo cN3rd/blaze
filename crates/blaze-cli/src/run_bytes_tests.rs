@@ -205,7 +205,7 @@ fn inline_sends_each_named_record_once_and_files_none() {
 }
 
 /// One inline run over `store`, no list: its messages, the list it writes and its head.
-fn first_inline(cx: &Cx, front: ToyFront<'_>, store: &mut MemoryStore<'_>, inbox: &[u8], alloc: Alloc<'_>) -> (std::vec::Vec<u8>, std::vec::Vec<Line>, StartHead) {
+fn first_inline(cx: &Cx, front: ToyFront<'_>, store: &mut MemoryStore, inbox: &[u8], alloc: Alloc<'_>) -> (std::vec::Vec<u8>, std::vec::Vec<Line>, StartHead) {
     let mut out = std::vec::Vec::new();
     let mut lazy = Lazy::new(cx, front, RunBytes::new(alloc), store, builder(), alloc);
     let mut needs = Needs::new(alloc);

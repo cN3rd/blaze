@@ -17,7 +17,7 @@ use crate::{
 pub struct RenderedItems<'r, 's> {
     pub text: &'r str,
     /// Omitted when the rendering requires the source lexer (for example, restored comments).
-    pub columns: Option<&'r file_items::TokenColumns<'r>>,
+    pub columns: Option<&'r file_items::TokenColumns>,
     /// Each rendered span's start, end and first original stream-token index, in order.
     pub places: &'r [(u32, u32, u32)],
     pub scratch: &'r mut OutlineScratch<'s>,
@@ -173,7 +173,7 @@ fn append_expansion_tokens(
 }
 
 fn parse_rendered_items(
-    #[blaze::consumes] file: ZirFile, expansion: &Expansion<'_>, items: RenderedItems<'_, '_>,
+     file: ZirFile, expansion: &Expansion<'_>, items: RenderedItems<'_, '_>,
     alloc: Alloc<'_>,
 ) -> Result<ZirFile, ParseError> {
     let mut lexed = None;
@@ -474,7 +474,7 @@ mod tests {
                     Err(ParseError::BadExpansion("incomplete rendered expansion word placement")) => {}
                     Err(_) => return Err("unexpected expansion error"),
                     Ok(slab) => {
-                        slab.drop_with(alloc);
+                        drop(slab);
                         return Err("accepted a partial identifier placement");
                     }
                 }

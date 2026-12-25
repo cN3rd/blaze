@@ -83,7 +83,6 @@ pub enum FocusDir {
 /// A BSP tree with one dense slot per divider. Links never escape this owner.
 /// Parent links allow iterative traversal and constant-stack teardown even when
 /// every new split is nested under the previous one.
-#[blaze::linear]
 pub struct TileNode {
     root: Link,
     // Avoid walking to the root on every close of a right-leaning chain.
@@ -107,27 +106,12 @@ struct Split {
     second: Link,
 }
 
-impl<'a> DropWith<Alloc<'a>> for TileNode {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.splits.drop_with(alloc);
-    }
-}
-
 /// One workspace tab containing a BSP tree of panes.
-#[blaze::linear]
 pub struct WorkspaceTab {
     pub id: TabId,
     pub root: TileNode,
     pub focused: PaneId,
     pub zoomed: bool,
-}
-
-impl<'a> DropWith<Alloc<'a>> for WorkspaceTab {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.root.drop_with(alloc);
-    }
 }
 
 /// Computed screen rectangle for one visible pane.
@@ -154,15 +138,7 @@ pub struct SplitHandle {
 /// Immutable output of a layout pass. Only the layout owner can grow or replace the
 /// backing vectors, so each one is always freed by its original allocator.
 #[derive(Debug, PartialEq)]
-#[blaze::linear]
 pub struct LayoutItems<T>(Vec<T>);
-
-impl<'a, T> DropWith<Alloc<'a>> for LayoutItems<T> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.0.drop_with(alloc);
-    }
-}
 
 impl<T> core::ops::Deref for LayoutItems<T> {
     type Target = [T];
@@ -182,7 +158,6 @@ impl<'a, T> IntoIterator for &'a LayoutItems<T> {
 }
 
 #[derive(Debug, PartialEq)]
-#[blaze::linear]
 pub struct TileGeometry {
     pub panes: LayoutItems<PaneLayout>,
     pub handles: LayoutItems<SplitHandle>,
@@ -196,16 +171,9 @@ impl TileGeometry {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for TileGeometry {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        (self.panes, self.handles).drop_with(alloc);
-    }
-}
-
 /// Complete layout result for the active workspace tab.
 pub struct TileLayout<'a> {
-    storage: LinearGuard<(TileGeometry, Alloc<'a>), for<'b> fn((TileGeometry, Alloc<'b>))>,
+    storage: TileGeometry,
 }
 
 impl core::ops::Deref for TileLayout<'_> {
@@ -231,8 +199,8 @@ impl core::fmt::Debug for TileLayout<'_> {
 impl<'a> TileLayout<'a> {
     /// Create an empty layout backed by `alloc`.
     pub fn empty(alloc: Alloc<'a>) -> Self {
-        fn release(#[blaze::consumes] (geometry, alloc): (TileGeometry, Alloc<'_>)) {
-            geometry.drop_with(alloc);
+        fn release( (geometry, alloc): (TileGeometry, Alloc<'_>)) {
+            drop(geometry);
         }
         let release: for<'b> fn((TileGeometry, Alloc<'b>)) = release;
         let geometry = TileGeometry {
@@ -241,23 +209,23 @@ impl<'a> TileLayout<'a> {
             pane_count_in_tab: 0,
             is_zoomed: false,
         };
-        Self { storage: LinearGuard::new((geometry, alloc), release) }
+        Self { storage: geometry }
     }
 }
 
 /// Tree-ordered pane snapshot. Iteration owns its storage even if the caller stops early.
 pub struct PaneIds<'a> {
-    storage: LinearGuard<(Vec<PaneId>, Alloc<'a>), for<'b> fn((Vec<PaneId>, Alloc<'b>))>,
+    storage: Vec<PaneId>,
     next: usize,
 }
 
 impl<'a> PaneIds<'a> {
-    fn collect(root: &TileNode, #[blaze::consumes] buffer: Vec<PaneId>, alloc: Alloc<'a>) -> Self {
-        fn release(#[blaze::consumes] (panes, alloc): (Vec<PaneId>, Alloc<'_>)) {
-            panes.drop_with(alloc);
+    fn collect(root: &TileNode,  buffer: Vec<PaneId>, alloc: Alloc<'a>) -> Self {
+        fn release( (panes, alloc): (Vec<PaneId>, Alloc<'_>)) {
+            drop(panes);
         }
         let release: for<'b> fn((Vec<PaneId>, Alloc<'b>)) = release;
-        let mut storage = LinearGuard::new((buffer, alloc), release);
+        let mut storage = buffer;
         with alloc = alloc {
             storage.0.extend_from_iter(root.leaves());
         }
@@ -357,7 +325,7 @@ pub struct TileManager<'a> {
 
 impl Drop for TileManager<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.tabs, Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(core::mem::replace(&mut self.tabs, Vec::new()));
     }
 }
 
@@ -550,7 +518,7 @@ impl<'a> TileManager<'a> {
         let closed_panes = PaneIds::collect(&tab.root, buffer, self.alloc);
         let removed = self.tabs.remove_shift(idx);
         let closed_tab = removed.id;
-        removed.drop_with(self.alloc);
+        drop(removed);
         if self.active_tab >= self.tabs.len() {
             self.active_tab = self.tabs.len() - 1;
         } else if idx < self.active_tab {
@@ -724,7 +692,7 @@ impl<'a> TileManager<'a> {
         let mut layout = self.prepare_layout(alloc, zoomed);
         let geometry = &mut layout.storage.0;
         let count = geometry.visible_count();
-        let mut pending = LinearGuard::new(Vec::<(Link, TileRect)>::new(), |v| v.drop_with(alloc));
+        let mut pending = Vec::<(Link, TileRect)>::new();
         with alloc = alloc {
             geometry.panes.0.reserve_exact(count);
             geometry.handles.0.reserve_exact(count - 1);
@@ -745,7 +713,7 @@ impl<'a> TileManager<'a> {
         let mut layout = self.prepare_layout(alloc, self.active_tab().zoomed);
         let geometry = &mut layout.storage.0;
         let count = geometry.visible_count();
-        let mut pending = LinearGuard::new(Vec::<(Link, TileRect)>::new(), |v| v.drop_with(alloc));
+        let mut pending = Vec::<(Link, TileRect)>::new();
         with alloc = alloc {
             geometry.panes.0.try_reserve_exact(count)?;
             geometry.handles.0.try_reserve_exact(count - 1)?;

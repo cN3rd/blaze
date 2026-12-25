@@ -164,8 +164,7 @@ impl<T, E> Try for Res<T, E> {
 
 #[blaze::drop_with]
 pub trait DropWith<C>: Sized {
-    #[blaze::consumes]
-    fn drop_with(self, cx: C);
+        fn drop_with(self, cx: C);
 }
 
 pub struct HeapCtx {
@@ -188,21 +187,18 @@ pub struct MutLog {
     pub total: u32,
 }
 
-#[blaze::linear]
 pub struct Buf {
     pub id: u32,
 }
 
 impl<'a> DropWith<&'a HeapCtx> for Buf {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a HeapCtx) {
+        fn drop_with(self, cx: &'a HeapCtx) {
         let Buf { id } = self;
         cx.drops.add(1);
         cx.order.set(cx.order.get() * 10 + id);
     }
 }
 
-#[blaze::consumes]
 fn consume_buf(b: Buf) -> u32 {
     let Buf { id } = b;
     id
@@ -852,20 +848,17 @@ pub struct AuxCtx {
     pub drops: Counter,
 }
 
-#[blaze::linear]
 pub struct AuxBuf {
     pub id: u32,
 }
 
 impl<'a> DropWith<&'a AuxCtx> for AuxBuf {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a AuxCtx) {
+        fn drop_with(self, cx: &'a AuxCtx) {
         let AuxBuf { id: _ } = self;
         cx.drops.add(1);
     }
 }
 
-#[blaze::consumes]
 fn consume_aux(b: AuxBuf) -> u32 {
     let AuxBuf { id } = b;
     id

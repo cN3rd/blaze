@@ -45,15 +45,15 @@ const FLAG_AUTO_DELETE_ON_MERGE: u8 = 1 << 1;
 
 /// One registered worktree stored in `.bgit/worktrees.bgwt`.
 #[derive(PartialEq, Eq, Debug)]
-pub struct WorktreeRecord<'a> {
+pub struct WorktreeRecord {
     /// Short identifier (usually directory basename).
-    pub name: Text<'a>,
+    pub name: Text,
     /// Canonical filesystem path of the worktree folder.
-    pub path: Text<'a>,
+    pub path: Text,
     /// Full ref name checked out in this worktree (e.g. `refs/heads/feat/foo`).
-    pub branch: Text<'a>,
+    pub branch: Text,
     /// Full ref name tracked for automatic updates & merge detection (e.g. `refs/heads/main`).
-    pub track_branch: Text<'a>,
+    pub track_branch: Text,
     /// Commit OID from which this branch started (advanced on fast-forward when untouched).
     /// Distinguishes "brand-new branch with 0 commits behind main" from "branch with commits
     /// that were merged into main".
@@ -80,7 +80,7 @@ fn valid_record(name: &str, path: &str, branch: &str, track: &str) -> bool {
 }
 
 /// Encode `records` into `BGWT` v1 binary format protected by a trailing CRC-32 checksum.
-pub fn encode_worktrees<'a>(records: &[WorktreeRecord<'_>], alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, GitError>
+pub fn encode_worktrees<'a>(records: &[WorktreeRecord], alloc: Alloc<'a>) -> Result<Scratch<u8>, GitError>
 {
     let budget = GitError { file: GitFile::Worktree, at: 8, kind: ErrorKind::BudgetExceeded };
     if records.len() > MAX_WORKTREES {
@@ -130,7 +130,7 @@ pub fn decode_worktrees<'a>(
     bytes: &[u8],
     most_records: usize,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, WorktreeRecord<'a>>, GitError> {
+) -> Result<Scratch<WorktreeRecord>, GitError> {
     let mal = |at: usize| GitError {
         file: GitFile::Worktree,
         at: crate::offset(at),
@@ -230,7 +230,7 @@ fn read_str<'a>(
 /// Returns `true` iff `ancestor` is reachable from `descendant` in the commit DAG.
 pub fn is_ancestor<'a>(
     store: &impl ObjectStore<'a>,
-    graph: Option<&CommitGraph<'_, 'a>>,
+    graph: Option<&CommitGraph<'_>>,
     ancestor: Oid,
     descendant: Oid,
     limits: MergeLimits,
@@ -247,7 +247,7 @@ pub fn is_ancestor<'a>(
 
 /// Decision produced by [`evaluate_worktree_sync`] for one worktree.
 #[derive(Debug)]
-pub enum WorktreeSyncDecision<'a> {
+pub enum WorktreeSyncDecision {
     /// Worktree branch already contains the latest tracked branch commit.
     UpToDate,
     /// Worktree's own branch ref no longer exists.
@@ -273,7 +273,7 @@ pub enum WorktreeSyncDecision<'a> {
         old_tree: Oid,
         merged_tree: Oid,
         status: MergeStatus,
-        conflicts: Scratch<'a, MergeConflict<'a>>,
+        conflicts: Scratch<MergeConflict>,
     },
 }
 
@@ -289,12 +289,12 @@ pub fn commit_tree_oid<'a>(
 /// Evaluate whether `record` should be fast-forwarded, 3-way auto-merged from `track_branch`,
 /// or auto-deleted because its commits were merged into `track_branch`.
 pub fn evaluate_worktree_sync<'a, S>(
-    record: &WorktreeRecord<'_>,
+    record: &WorktreeRecord,
     store: &mut S,
-    graph: Option<&CommitGraph<'_, 'a>>,
+    graph: Option<&CommitGraph<'_>>,
     opts: MergeOpts<'_>,
     alloc: Alloc<'a>,
-) -> Result<WorktreeSyncDecision<'a>, GitError>
+) -> Result<WorktreeSyncDecision, GitError>
 where
     S: ObjectStore<'a> + RefStore<'a>,
 {
@@ -351,10 +351,10 @@ where
 
 /// One filesystem mutation emitted by [`plan_worktree_fs_update`].
 #[derive(PartialEq, Eq, Debug)]
-pub enum FsAction<'a> {
-    WriteFile { path: Text<'a>, mode: u32, bytes: Scratch<'a, u8> },
-    WriteSymlink { path: Text<'a>, target: Scratch<'a, u8> },
-    DeleteFile { path: Text<'a> },
+pub enum FsAction {
+    WriteFile { path: Text, mode: u32, bytes: Scratch<u8> },
+    WriteSymlink { path: Text, target: Scratch<u8> },
+    DeleteFile { path: Text },
 }
 
 /// Reason a filesystem-aware 3-way update could not apply cleanly without clobbering local work.
@@ -372,32 +372,32 @@ pub enum FsConflictKind {
 
 /// One filesystem-level merge conflict reported by [`plan_worktree_fs_update`].
 #[derive(PartialEq, Eq, Debug)]
-pub struct FsConflict<'a> {
-    pub path: Text<'a>,
+pub struct FsConflict {
+    pub path: Text,
     pub kind: FsConflictKind,
     /// For `ContentConflict`, the 3-way merged bytes with Git conflict markers.
-    pub merged_with_markers: Option<Scratch<'a, u8>>,
+    pub merged_with_markers: Option<Scratch<u8>>,
 }
 
 /// Live file snapshot returned by the driver's `read_disk` callback for one changed path.
 #[derive(PartialEq, Eq, Debug)]
-pub struct DiskFile<'a> {
+pub struct DiskFile {
     pub mode: u32,
-    pub bytes: Scratch<'a, u8>,
+    pub bytes: Scratch<u8>,
 }
 
 /// Result of [`plan_worktree_fs_update`].
 #[derive(Debug)]
-pub struct WorktreeFsPlan<'a> {
-    pub actions: Scratch<'a, FsAction<'a>>,
-    pub conflicts: Scratch<'a, FsConflict<'a>>,
+pub struct WorktreeFsPlan {
+    pub actions: Scratch<FsAction>,
+    pub conflicts: Scratch<FsConflict>,
     /// Number of dirty files on disk cleanly 3-way line-merged with upstream changes.
     pub auto_merged_files: u32,
     /// Number of unchanged subtrees skipped in O(1) without reading a single tree or disk file!
     pub subtrees_skipped: u32,
 }
 
-impl WorktreeFsPlan<'_> {
+impl WorktreeFsPlan {
     #[inline]
     pub fn is_clean(&self) -> bool {
         self.conflicts.is_empty()
@@ -405,12 +405,12 @@ impl WorktreeFsPlan<'_> {
 }
 
 /// Charge each occurrence, including repeated subtrees and blobs in the DAG.
-struct Projection<'a> {
-    output: WorktreeFsPlan<'a>,
+struct Projection {
+    output: WorktreeFsPlan,
     remaining: usize,
 }
 
-impl Projection<'_> {
+impl Projection {
     fn charge(&mut self, bytes: usize) -> Result<(), GitError> {
         self.remaining = self.remaining.checked_sub(bytes).ok_or(GitError {
             file: GitFile::Worktree, at: 0, kind: ErrorKind::BudgetExceeded,
@@ -431,9 +431,9 @@ pub fn plan_worktree_fs_update<'a, F>(
     mut read_disk: F,
     opts: MergeOpts<'_>,
     alloc: Alloc<'a>,
-) -> Result<WorktreeFsPlan<'a>, GitError>
+) -> Result<WorktreeFsPlan, GitError>
 where
-    F: FnMut(&str) -> Option<DiskFile<'a>>,
+    F: FnMut(&str) -> Option<DiskFile>,
 {
     let output = WorktreeFsPlan {
         actions: Scratch::new_in(alloc),
@@ -466,11 +466,11 @@ fn diff_trees_for_fs<'a, F>(
     depth: u16,
     read_disk: &mut F,
     opts: MergeOpts<'_>,
-    plan: &mut Projection<'a>,
+    plan: &mut Projection,
     alloc: Alloc<'a>,
 ) -> Result<(), GitError>
 where
-    F: FnMut(&str) -> Option<DiskFile<'a>>,
+    F: FnMut(&str) -> Option<DiskFile>,
 {
     if base_tree == target_tree {
         plan.output.subtrees_skipped = plan.output.subtrees_skipped.saturating_add(1);
@@ -509,7 +509,7 @@ where
 
     loop {
         if next_b.is_some() || next_t.is_some() {
-            plan.charge(prefix.len() + core::mem::size_of::<FsAction<'_>>())?;
+            plan.charge(prefix.len() + core::mem::size_of::<FsAction>())?;
         }
         match (next_b, next_t) {
             (None, None) => break,
@@ -577,11 +577,11 @@ fn handle_base_only<'a, F>(
     depth: u16,
     read_disk: &mut F,
     opts: MergeOpts<'_>,
-    plan: &mut Projection<'a>,
+    plan: &mut Projection,
     alloc: Alloc<'a>,
 ) -> Result<(), GitError>
 where
-    F: FnMut(&str) -> Option<DiskFile<'a>>,
+    F: FnMut(&str) -> Option<DiskFile>,
 {
     let path = join_rel(prefix, b, alloc)?;
     if b.is_dir() {
@@ -620,11 +620,11 @@ fn handle_target_only<'a, F>(
     depth: u16,
     read_disk: &mut F,
     opts: MergeOpts<'_>,
-    plan: &mut Projection<'a>,
+    plan: &mut Projection,
     alloc: Alloc<'a>,
 ) -> Result<(), GitError>
 where
-    F: FnMut(&str) -> Option<DiskFile<'a>>,
+    F: FnMut(&str) -> Option<DiskFile>,
 {
     let path = join_rel(prefix, t, alloc)?;
     if t.is_dir() {
@@ -659,16 +659,16 @@ where
 
 fn reconcile_modified_file<'a, F>(
     store: &impl ObjectStore<'a>,
-    path: Text<'a>,
+    path: Text,
     b: TreeEntry<'_>,
     t: TreeEntry<'_>,
     read_disk: &mut F,
     opts: MergeOpts<'_>,
-    plan: &mut Projection<'a>,
+    plan: &mut Projection,
     alloc: Alloc<'a>,
 ) -> Result<(), GitError>
 where
-    F: FnMut(&str) -> Option<DiskFile<'a>>,
+    F: FnMut(&str) -> Option<DiskFile>,
 {
     let t_bytes = read_target(store, &path, t, alloc)?;
     plan.charge(t_bytes.len())?;
@@ -740,7 +740,7 @@ fn read_target<'a>(
     path: &str,
     entry: TreeEntry<'_>,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, u8>, GitError> {
+) -> Result<Scratch<u8>, GitError> {
     let bytes = read_blob(store, entry.oid, alloc)?;
     if entry.mode == 0o120000 && !crate::valid_symlink_target(&bytes, path.matches('/').count()) {
         return Err(GitError { file: GitFile::Worktree, at: 0, kind: ErrorKind::Malformed });
@@ -748,7 +748,7 @@ fn read_target<'a>(
     Ok(bytes)
 }
 
-fn write_action<'a>(path: Text<'a>, mode: u32, bytes: Scratch<'a, u8>) -> FsAction<'a> {
+fn write_action<'a>(path: Text, mode: u32, bytes: Scratch<u8>) -> FsAction {
     if (mode & 0o170000) == 0o120000 {
         FsAction::WriteSymlink { path, target: bytes }
     } else {
@@ -764,7 +764,7 @@ fn normalize_mode(mode: u32) -> u32 {
     }
 }
 
-fn join_rel<'a>(prefix: &str, entry: TreeEntry<'_>, alloc: Alloc<'a>) -> Result<Text<'a>, GitError>
+fn join_rel<'a>(prefix: &str, entry: TreeEntry<'_>, alloc: Alloc<'a>) -> Result<Text, GitError>
 {
     let name = entry.name;
     if !crate::valid_git_entry(name, entry.mode)
@@ -780,9 +780,9 @@ fn join_rel<'a>(prefix: &str, entry: TreeEntry<'_>, alloc: Alloc<'a>) -> Result<
     if prefix.is_empty() {
         return Ok(Text::new(name_str, alloc));
     }
-    let mut s = guard(CapString::with_capacity(prefix.len() + 1 + name_str.len()), alloc);
-    s.0.push_str(prefix);
-    s.0.push('/');
-    s.0.push_str(name_str);
+    let mut s = CapString::with_capacity(prefix.len() + 1 + name_str.len());
+    s.push_str(prefix);
+    s.push('/');
+    s.push_str(name_str);
     Ok(Text::from_guard(s))
 }

@@ -47,7 +47,7 @@ mod ring_wait;
 
 /// The ring and thread tables can cross threads. Keep their shared allocation
 /// grant with the cleanup obligation, including during partial initialization.
-type Slots<'a, T> = LinearGuard<(Vec<T>, SharedAlloc<'a>), for<'b> fn((Vec<T>, SharedAlloc<'b>))>;
+type Slots<'a, T> = (Vec<T>, SharedAlloc<'a>);
 
 fn slots<'a, T>(
     count: u32,
@@ -55,19 +55,19 @@ fn slots<'a, T>(
     shared: SharedAlloc<'a>,
     mut init: impl FnMut() -> Result<T, SampleError>,
 ) -> Result<Slots<'a, T>, SampleError> {
-    fn release<T>(#[blaze::consumes] (values, shared): (Vec<T>, SharedAlloc<'_>)) {
-        values.drop_with(shared.local());
+    fn release<T>( (values, shared): (Vec<T>, SharedAlloc<'_>)) {
+        drop(values);
     }
     let cleanup: for<'b> fn((Vec<T>, SharedAlloc<'b>)) = release::<T>;
     { 
         let values = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(blaze_own::blaze_int::idx(count))
             .map_err(|_| SampleError::Alloc { what, count: u64::from(count) })?;
-        let mut slots = LinearGuard::new((values, shared), cleanup);
+        let mut slots = values;
         for _ in 0..count {
             // Reserved exactly count entries before the first fallible initializer.
-            slots.0.push(init()?);
+            slots.push(init()?);
         }
-        Ok(slots)
+        Ok((slots, shared))
     }
 }
 

@@ -5,7 +5,7 @@
 //! [`ZirFile::parse`] is the eager AIR entry point; [`lower_file`] outlines function bodies
 //! as raw token rows. [`ZirFile::lower_body`] produces a separate immutable body slab on demand.
 //! The file's ZIR columns grow with the caller's allocator capability and store no allocator.
-//! Scratch storage is guarded so parser recovery and unwinding release each column.
+//! Standard scratch columns release themselves on parser recovery and unwinding.
 #![no_std]
 #![forbid(unsafe_code)]
 #![feature(register_tool, custom_inner_attributes)]
@@ -786,7 +786,6 @@ pub enum ParseError {
 
 /// Mutable only while being built. Publication is an immutable [`ZirView`].
 /// The hot footprint is `tags.len() * 10`; all other columns are cold or variable payloads.
-#[blaze::linear]
 pub struct ZirFile {
     pub tags: Vec<u8>,
     pub flags: Vec<u8>,
@@ -974,28 +973,6 @@ fn deferred_bodies_select_only_their_own_rendered_holes() -> Result<(), &'static
     Ok(())
 }
 
-impl DropWith<Alloc<'_>> for ZirFile {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.tags.drop_with(alloc); self.flags.drop_with(alloc); self.data.drop_with(alloc);
-        self.extra.drop_with(alloc); self.item_kind.drop_with(alloc); self.item_flags.drop_with(alloc);
-        self.item_metadata.drop_with(alloc);
-        self.item_bp_bytes.drop_with(alloc);
-        self.item_parent.drop_with(alloc); self.item_name.drop_with(alloc); self.item_disambig.drop_with(alloc);
-        self.item_sig_range.drop_with(alloc); self.item_body_range.drop_with(alloc);
-        self.item_sig_hash.drop_with(alloc); self.item_body_hash.drop_with(alloc);
-        self.inst_span_delta.drop_with(alloc); self.span_overflow.drop_with(alloc);
-        self.span_overflow_inst.drop_with(alloc); self.inst_item.drop_with(alloc);
-        self.item_file_starts.drop_with(alloc); self.line_starts.drop_with(alloc);
-        self.strings.drop_with(alloc); self.raw_tokens.drop_with(alloc); self.token_ranges.drop_with(alloc);
-        self.inst_tokens.drop_with(alloc); self.item_tokens.drop_with(alloc); self.item_sig_tokens.drop_with(alloc);
-        self.hygiene.drop_with(alloc); self.token_inputs.drop_with(alloc); self.token_contexts.drop_with(alloc);
-        self.origin_map.drop_with(alloc); self.holes.drop_with(alloc);
-        self.surface_record.drop_with(alloc);
-        self.surface_names.drop_with(alloc);
-    }
-}
-
 /// The outlining entry point: function bodies stay token slices until requested.
 pub fn lower_file(bytes: &[u8], edition: Edition, ext: Extensions, alloc: Alloc<'_>) -> Result<ZirFile, ParseError>
 {
@@ -1005,12 +982,7 @@ pub fn lower_file(bytes: &[u8], edition: Edition, ext: Extensions, alloc: Alloc<
 }
 
 /// An expansion or deferred body is a side slab, never a splice into the parent.
-#[blaze::linear]
 pub struct ZirSlab { pub file: ZirFile }
-impl DropWith<Alloc<'_>> for ZirSlab {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) { self.file.drop_with(alloc); }
-}
 impl ZirSlab {
     pub fn view(&self) -> ZirView<'_> { self.file.view() }
 }

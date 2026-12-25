@@ -203,10 +203,7 @@ pub fn encode_pack_index(
         return Err(dimension);
     }
     // Sort segments by digest and record old->new index permutation.
-    let mut seg_order = LinearGuard::new(
-        { <CapVec::<(ContentId, usize)> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?,
-        |v| v.drop_with(alloc),
-    );
+    let mut seg_order = { <CapVec::<(ContentId, usize)> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?;
     for (i, seg) in segments.iter().enumerate() {
         validate_segment(seg)
             .map_err(|what| PackEncodeError::InvalidSegment { index: i, what })?;
@@ -218,10 +215,7 @@ pub fn encode_pack_index(
             return Err(PackEncodeError::DuplicateSegment { segment: a.0 });
         }
     }
-    let mut remap = LinearGuard::new(
-        { <CapVec::<u16> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?,
-        |v| v.drop_with(alloc),
-    );
+    let mut remap = { <CapVec::<u16> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?;
     remap.resize(segments.len(), 0);
     for (new_idx, &(_, old_idx)) in seg_order.iter().enumerate() {
         let Ok(new_u16) = u16::try_from(new_idx) else { return Err(too_many_segments) };
@@ -230,10 +224,7 @@ pub fn encode_pack_index(
         })? = new_u16;
     }
 
-    let mut sorted_recs = LinearGuard::new(
-        { <CapVec::<PackRecord> as blaze_own::cap::TryAlloc>::try_reserved(records.len()) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?,
-        |v| v.drop_with(alloc),
-    );
+    let mut sorted_recs = { <CapVec::<PackRecord> as blaze_own::cap::TryAlloc>::try_reserved(records.len()) }.map_err(blaze_own::AllocFailure::from).map_err(PackEncodeError::Allocation)?;
     for (i, rec) in records.iter().enumerate() {
         let old_seg_idx = usize::from(rec.seg_idx);
         let Some(seg) = segments.get(old_seg_idx) else {
@@ -840,12 +831,12 @@ pub struct PackFetchStats {
 impl Drop for PackFetchMachine<'_> {
     fn drop(&mut self) {
         let alloc = self.alloc;
-        replace_linear(&mut self.segments, CapVec::new()).into_iter().rev().for_each(|seg| seg.records.drop_with(alloc));
-        replace_linear(&mut self.range_records, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.ranges, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.probe_digests, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.probe_seg_indices, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.active, CapVec::new()).drop_with(alloc);
+        core::mem::replace(&mut self.segments, CapVec::new()).into_iter().rev().for_each(|seg| drop(seg.records));
+        drop(core::mem::replace(&mut self.range_records, CapVec::new()));
+        drop(core::mem::replace(&mut self.ranges, CapVec::new()));
+        drop(core::mem::replace(&mut self.probe_digests, CapVec::new()));
+        drop(core::mem::replace(&mut self.probe_seg_indices, CapVec::new()));
+        drop(core::mem::replace(&mut self.active, CapVec::new()));
     }
 }
 
@@ -901,7 +892,7 @@ impl<'a> PackFetchMachine<'a> {
         // All rows in one verified pack have unique keys. Validate against prior
         // packs before committing any rows, so a conflict cannot install a prefix.
         let alloc = self.alloc;
-        let mut additions = LinearGuard::new(CapVec::<(u16, PlannedRecord)>::new(), |v| v.drop_with(alloc));
+        let mut additions = CapVec::<(u16, PlannedRecord)>::new();
         let mut select = |rec: PackRecord| -> Result<(), PackFetchError> {
             let meta = pack.segment(usize::from(rec.seg_idx))
                 .ok_or(PackFetchError::Misuse { what: "record references missing pack segment" })?;
@@ -935,11 +926,8 @@ impl<'a> PackFetchMachine<'a> {
         };
         if let Some(keys) = needed_keys {
             // Bound scratch by verified rows even for a large, duplicate-heavy filter.
-            let mut selected = LinearGuard::new(
-                { blaze_own::cap::try_from_elem(false, pack.record_count()) }
-                    .map_err(PackFetchError::Allocation)?,
-                |v| v.drop_with(alloc),
-            );
+            let mut selected = { blaze_own::cap::try_from_elem(false, pack.record_count()) }
+                .map_err(PackFetchError::Allocation)?;
             for key in keys {
                 if let Some(i) = pack.record_index(key) {
                     *selected.as_mut_slice().get_mut(i)
@@ -965,8 +953,7 @@ impl<'a> PackFetchMachine<'a> {
                 None => {
                     let idx = self.segments.len();
                     ({ self.segments.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
-                    self.segment_slots.try_insert(meta.segment, idx)
-                        .map_err(|error| PackFetchError::Allocation(error.why))?;
+                    self.segment_slots.insert(meta.segment, idx);
                     { 
                         self.segments.push(PlannedSegment {
                             meta,
@@ -982,8 +969,7 @@ impl<'a> PackFetchMachine<'a> {
             let seg = planned_segment_mut(&mut self.segments, slot)?;
             let records = &mut seg.records;
             ({ records.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(PackFetchError::Allocation)?;
-            self.record_slots.try_insert(row.key, (slot, records.len()))
-                .map_err(|error| PackFetchError::Allocation(error.why))?;
+            self.record_slots.insert(row.key, (slot, records.len()));
             records.push(row);
             Ok(())
         });
@@ -1000,7 +986,7 @@ impl<'a> PackFetchMachine<'a> {
             while self.segments.len() > prior_segments {
                 let seg = self.segments.pop()
                     .ok_or(PackFetchError::Misuse { what: "missing appended pack segment" })?;
-                seg.records.drop_with(alloc);
+                drop(seg.records);
                 self.segment_slots.remove(&seg.meta.segment)
                     .ok_or(PackFetchError::Misuse { what: "missing segment slot during pack rollback" })?;
             }
@@ -1038,8 +1024,8 @@ impl<'a> PackFetchMachine<'a> {
 
         // Temporary coalescing buffer per segment.
         let alloc = self.alloc;
-        let mut by_off = LinearGuard::new(CapVec::<PlannedRecord>::new(), |v| v.drop_with(alloc));
-        let mut seg_ranges = LinearGuard::new(CapVec::<(u64, u32, usize, usize)>::new(), |v| v.drop_with(alloc));
+        let mut by_off = CapVec::<PlannedRecord>::new();
+        let mut seg_ranges = CapVec::<(u64, u32, usize, usize)>::new();
 
         for seg_idx in 0..self.segments.len() {
             let seg = planned_segment_mut(&mut self.segments, seg_idx)?;

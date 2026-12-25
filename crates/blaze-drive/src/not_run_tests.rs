@@ -19,7 +19,7 @@ fn check_groups(failures: &[TaskFailure], expected: &[(Cause, &[Name])]) {
     let alloc = blaze_own::testing::heap().alloc();
     let groups = crate::ok(by_cause(failures, alloc));
     let matches = groups.iter().map(|group| (group.cause, group.waited.as_slice())).eq(expected.iter().copied());
-    groups.drop_with_alloc_elems(alloc);
+    drop(groups);
     assert!(matches, "expected groups {expected:?} for {failures:?}");
 }
 
@@ -68,7 +68,7 @@ fn a_ring_of_waits_is_refused() {
     let tail = name(Kind::CrateScope, 0);
     let failures = [waited(tail, a), waited(a, b), waited(b, a)];
     let alloc = blaze_own::testing::heap().alloc();
-    let result = by_cause(&failures, alloc).map(|v| v.drop_with_alloc_elems(alloc));
+    let result = by_cause(&failures, alloc).map(|v| drop(v));
     assert_eq!(result, Err(NotRunError::Cycle { at: a }));
 }
 
@@ -81,7 +81,7 @@ fn a_secondary_wait_cannot_hide_a_ring() {
     for back in [a, b] {
         let mut failures = [waited(a, dropped), waited(a, b), waited(b, back)];
         for _ in 0..2 {
-            let result = by_cause(&failures, alloc).map(|groups| groups.drop_with_alloc_elems(alloc));
+            let result = by_cause(&failures, alloc).map(|groups| drop(groups));
             assert_eq!(result, Err(NotRunError::Cycle { at: back }));
             failures.reverse();
         }

@@ -48,7 +48,7 @@ fn wire_len(what: &'static str, additional: usize) -> Result<u32, AllocFailure> 
 
 // Connection state and queued events outlive individual calls. Keep the originating grant
 // for teardown, including when a stream is removed or a partially built event is discarded.
-type Cleanup<'a, T> = LinearGuard<(Vec<T>, Alloc<'a>), for<'b> fn((Vec<T>, Alloc<'b>))>;
+type Cleanup<'a, T> = (Vec<T>, Alloc<'a>);
 
 struct Buffer<'a, T> {
     inner: Cleanup<'a, T>,
@@ -56,10 +56,10 @@ struct Buffer<'a, T> {
 
 impl<'a, T> Buffer<'a, T> {
     fn new_in(alloc: Alloc<'a>) -> Self {
-        fn release<T>(#[blaze::consumes] (buf, alloc): (Vec<T>, Alloc<'_>)) {
-            buf.drop_with(alloc);
+        fn release<T>( (buf, alloc): (Vec<T>, Alloc<'_>)) {
+            drop(buf);
         }
-        Self { inner: LinearGuard::new((Vec::new(), alloc), release::<T>) }
+        Self { inner: (Vec::new(), alloc) }
     }
 
     fn alloc(&self) -> Alloc<'a> {

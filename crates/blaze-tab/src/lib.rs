@@ -63,6 +63,7 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
+#![feature(str_as_str)]
 
 use core::alloc::Allocator;
 use core::fmt;

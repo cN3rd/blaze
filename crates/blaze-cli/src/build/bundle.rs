@@ -155,7 +155,7 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
     target: TargetTriple,
     native_send: Option<NativeSend<'_>>,
     state: &WalkState<'_, '_, '_, D>,
-    roots: &Roots<'_>,
+    roots: &Roots,
     bundle_scope: BundleScope,
     builder: &Builder,
     names: NamesRecords<'_>,
@@ -452,7 +452,7 @@ pub(super) fn publish(
         .map_err(|why| refused(blaze_text::show_with(|out| _ = out.str("reading ").str(path.as_str()).str(": ").put_display(&why)), frame, heap))?;
     let bundle = { let alloc = heap.alloc(); blaze_export::bundle::assemble(launcher.as_slice(), image, alloc) }
         .map_err(|why| refused(blaze_text::show_with(|out| _ = out.str("embedding BZBA01 in ").str(path.as_str()).str(": ").show(&why)), frame, heap))?;
-    let bundle = blaze_ladder::Covariant::new(bundle, heap.alloc());
+    let bundle = bundle;
     super::link::write_executable(cx, fs, output, bundle.as_slice(), heap)?;
     u64::try_from(bundle.len()).map_err(|_| CliError::Usage("JIT bundle length too large"))
 }

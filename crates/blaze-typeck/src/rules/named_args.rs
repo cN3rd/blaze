@@ -38,7 +38,6 @@ pub struct ArgSlotMapping {
 }
 
 /// Release both columns with `drop_with(alloc)`.
-#[blaze::linear]
 pub struct ArgBindingPlan {
     pub source_order: Vec<ArgSlotMapping>,
     /// A defaulted parameter has no source expression and maps to `usize::MAX`.
@@ -52,14 +51,6 @@ impl ArgBindingPlan {
 
     pub(crate) fn param_to_source(plan: Option<&Self>, param: usize) -> usize {
         plan.and_then(|p| p.param_to_source.get(param)).copied().unwrap_or(param)
-    }
-}
-
-impl DropWith<Alloc<'_>> for ArgBindingPlan {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.source_order.drop_with(alloc);
-        self.param_to_source.drop_with(alloc);
     }
 }
 
@@ -134,8 +125,8 @@ fn bind_explicit_args(
         return Err(params.get(index).copied().and_then(param_label).map_or(ArityMismatch, MissingRequiredParam));
     }
     Ok(ArgBindingPlan {
-        source_order: LinearGuard::dismiss(slots),
-        param_to_source: LinearGuard::dismiss(inverse),
+        source_order: slots,
+        param_to_source: inverse,
     })
 }
 
@@ -277,7 +268,7 @@ fn positional_edits<'s>(
             }
         }
         match bind_explicit_args(params.len(), params, Defaults::Declared(defaults), &post_fix_specs, alloc) {
-            Ok(plan) => plan.drop_with(alloc),
+            Ok(plan) => drop(plan),
             Err(ArgBindingError::Alloc(cause)) => return Err(cause),
             Err(ArgBindingError::DuplicateLabel(_) | ArgBindingError::UnknownLabel(_)
                 | ArgBindingError::MissingRequiredParam(_) | ArgBindingError::PositionalAfterNamed(_)
@@ -396,10 +387,10 @@ mod tests {
         let second = CallArgSpec { expr: ExprId(2), label: None, span_start: Some(2) };
         let last = CallArgSpec { expr: ExprId(3), label: Some(len), span_start: Some(3) };
         let plan = { bind_named_call_args(&params, &[first, second, last], alloc) }?;
-        plan.drop_with(alloc);
+        drop(plan);
         let labeled = CallArgSpec { label: Some(wildcard), ..second };
         let result = { bind_named_call_args(&params, &[first, labeled, last], alloc) };
-        assert_eq!(result.map(|plan| plan.drop_with(alloc)), Err(ArgBindingError::UnknownLabel(wildcard)));
+        assert_eq!(result.map(|plan| drop(plan)), Err(ArgBindingError::UnknownLabel(wildcard)));
         Ok(())
     }
 
@@ -411,17 +402,17 @@ mod tests {
         let params = [Some(a), Some(b)];
         let args = [CallArgSpec { expr: ExprId(3), label: Some(b), span_start: None }];
         let replay = { bind_named_call_args(&params, &args, alloc) }?;
-        let replay = LinearGuard::new(replay, |p| p.drop_with(alloc));
+        let replay = replay;
         assert_eq!(replay.param_to_source.as_slice(), &[usize::MAX, 0]);
         let checked = {
             super::bind_explicit_args(params.len(), &params, super::Defaults::Declared(&[true, true]), &args, alloc)
         }?;
-        let checked = LinearGuard::new(checked, |p| p.drop_with(alloc));
+        let checked = checked;
         assert_eq!(checked.source_order.as_slice(), replay.source_order.as_slice());
         let required = {
             super::bind_explicit_args(params.len(), &params, super::Defaults::Declared(&[false, true]), &args, alloc)
         };
-        assert_eq!(required.map(|p| p.drop_with(alloc)), Err(ArgBindingError::MissingRequiredParam(a)));
+        assert_eq!(required.map(|p| drop(p)), Err(ArgBindingError::MissingRequiredParam(a)));
         Ok(())
     }
 
@@ -434,7 +425,7 @@ mod tests {
         let y = CallArgSpec { expr: ExprId(7), label: Some(len), span_start: Some(2) };
         let x = CallArgSpec { expr: ExprId(8), label: Some(offset), span_start: Some(10) };
         let plan = { bind_named_call_args(&params, &[y, x], alloc) }?;
-        let plan = LinearGuard::new(plan, |p| p.drop_with(alloc));
+        let plan = plan;
         assert_eq!(plan.param_to_source.as_slice(), &[1, 0]);
         assert_eq!(plan.source_order.as_slice(), &[
             ArgSlotMapping { source_index: 0, param_index: 1, expr: y.expr, labeled: true },
@@ -443,7 +434,7 @@ mod tests {
         let unknown = Name::of("width");
         let check = |args: &[CallArgSpec]| {
             let result = { bind_named_call_args(&params, args, alloc) };
-            result.map(|plan| plan.drop_with(alloc))
+            result.map(|plan| drop(plan))
         };
         assert_eq!(check(&[x, x]), Err(ArgBindingError::DuplicateLabel(offset)));
         assert_eq!(check(&[x, CallArgSpec { label: Some(unknown), ..y }]), Err(ArgBindingError::UnknownLabel(unknown)));
@@ -454,7 +445,7 @@ mod tests {
         assert_eq!(check(&[positional, y]), Ok(()));
         let more = [Some(offset), Some(len), Some(unknown)];
         let result = { bind_named_call_args(&more, &[x, y, positional], alloc) };
-        assert_eq!(result.map(|plan| plan.drop_with(alloc)), Err(ArgBindingError::PositionalAfterNamed(positional.expr)));
+        assert_eq!(result.map(|plan| drop(plan)), Err(ArgBindingError::PositionalAfterNamed(positional.expr)));
         Ok(())
     }
 

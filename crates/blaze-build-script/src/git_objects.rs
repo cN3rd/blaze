@@ -310,7 +310,7 @@ fn read_packed<'a, R>(
         if chain.len() > MOST_DEPTH {
             return Err(Refused::DepthOver { pack });
         }
-        if !seen.try_insert(at).map_err(|e| refuse(at, store::StoreWhy::Entry(PackWhy::Alloc(e.why))))? {
+        if !seen.insert(at) {
             return Err(refuse(at, store::StoreWhy::Entry(PackWhy::Header)));
         }
         let head = read_entry(at, &mut window)?;

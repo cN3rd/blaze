@@ -109,9 +109,7 @@ impl BodyDigest {
     ) -> Result<BodyDigest, VerifyError> {
         let limits = ir.limits();
         let mut w = TaggedHasher::new(DOMAIN_BODY_DIGEST);
-        let mut work = LinearGuard::new(CompactVec::new(), move |v: CompactVec<StmtId>| {
-            v.drop_with(*alloc.alloc());
-        });
+        let mut work = CompactVec::new();
         work.push(root);
 
         let mut steps = StepBudget::new(limits.max_steps);
@@ -1316,9 +1314,7 @@ impl<'id> ProofDb<'id> {
         }
 
         let mut entries =
-            LinearGuard::new(CompactVec::new(), move |v: CompactVec<ProofCert>| {
-                v.drop_with(*alloc.alloc());
-            });
+            CompactVec::new();
         ({  entries.try_reserve(count_usize) })
             .map_err(|_| ProofDbError::AllocFailure)?;
 
@@ -1384,21 +1380,14 @@ impl<'id> ProofDb<'id> {
             idx += 1;
         }
 
-        let raw_entries = LinearGuard::dismiss(entries);
+        let raw_entries = entries;
         Ok(ProofDb { _brand: PhantomData, entries: raw_entries, limits })
     }
 
     /// Releases the backing buffer explicitly.
     #[inline]
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.entries.drop_with(*alloc.alloc());
-    }
-}
-
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for ProofDb<'id> {
-    #[inline]
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
+        drop(self.entries);
     }
 }
 

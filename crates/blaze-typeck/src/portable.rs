@@ -1254,12 +1254,6 @@ const _: () = assert!(core::mem::size_of::<NodeSlot>() == 4);
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(core::mem::size_of::<NodeIndex>() == 24);
 
-impl DropWith<Alloc<'_>> for NodeIndex {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.slots.drop_with(alloc);
-    }
-}
-
 impl NodeIndex {
     const EMPTY: u32 = u32::MAX;
 
@@ -1271,7 +1265,7 @@ impl NodeIndex {
                 .ok_or_else(|| table_full(Full))?;
             ({ slots.try_resize(capacity.max(8), Self::EMPTY) }).map_err(table_alloc)?;
         }
-        Ok(Self { slots: LinearGuard::dismiss(slots) })
+        Ok(Self { slots: slots })
     }
 
     /// At most 3/4 full, with no deletions. A vacant slot ends every probe.
@@ -1298,7 +1292,7 @@ impl NodeIndex {
     }
 
     fn grow(&mut self, nodes: &[PNode], count: usize, alloc: Alloc<'_>) -> Result<(), CheckError> {
-        let mut next = LinearGuard::new(Self::with_capacity_in(count, alloc)?, |v| v.drop_with(alloc));
+        let mut next = Self::with_capacity_in(count, alloc)?;
         for &ordinal in self.slots.iter() {
             if ordinal != Self::EMPTY {
                 let node = nodes.get(u32_to_usize(ordinal)).ok_or_else(|| table_full(Full))?;
@@ -1308,7 +1302,7 @@ impl NodeIndex {
                 *next.slots.get_mut(slot).ok_or_else(|| table_full(Full))? = ordinal;
             }
         }
-        core::mem::swap(self, &mut *next);
+        core::mem::swap(self, &mut next);
         Ok(())
     }
 
@@ -2083,8 +2077,8 @@ impl<'a> PortableTys<'a> {
             body: BodyMetadata::new_in(alloc),
             try_adjusts: blaze_own::Soa::new_in(alloc),
             own: Own::Owned {
-                nodes: LinearGuard::dismiss(node_column),
-                lists: LinearGuard::dismiss(list_column),
+                nodes: node_column,
+                lists: list_column,
                 record_schemas: CapVec::new(),
                 record_names: CapVec::new(),
                 record_defaults: CapVec::new(),
@@ -2203,7 +2197,7 @@ impl<'a> PortableTys<'a> {
     /// Every interned list of the whole table (the base's, then the own), in the order
     /// interned: what [`PortableTys::fork_in`] re-interns, and what the checked-body record
     /// (crate::checked_record) keeps so a decode lays each list at the same index.
-    pub(crate) fn list_rows_in<'b>(&self, alloc: Alloc<'b>) -> Result<crate::zir::Guarded<'b, CapVec<List>>, CheckError> {
+    pub(crate) fn list_rows_in<'b>(&self, alloc: Alloc<'b>) -> Result<CapVec<List>, CheckError> {
         let mut rows = scratch_vec(alloc);
         let mut append = |l| {
             rows.push(l);
@@ -2213,7 +2207,7 @@ impl<'a> PortableTys<'a> {
             b.each_list_row(&mut append)?;
         }
         self.each_list_row(&mut append)?;
-        Ok(crate::zir::Guarded::new(LinearGuard::dismiss(rows), alloc))
+        Ok(rows)
     }
 
     /// Each own interned list, in the order interned.
@@ -2782,7 +2776,7 @@ impl<'a> OwnTys<'a> {
             return base.intern(node);
         }
         let id = PTy::from_parts(u32_to_usize(self.base_nodes), self.nodes.len())?;
-        self.nodes.try_push(node).map_err(|refused| table_alloc(refused.why))?;
+        self.nodes.push(node);
         Ok(id)
     }
 

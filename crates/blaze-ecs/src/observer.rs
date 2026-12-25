@@ -85,7 +85,6 @@ fn deliver(
 }
 
 /// Registered observer matching a specific `(EventKind, Id)` pattern (with wildcard/`Any` pair support).
-#[blaze::linear]
 pub(crate) struct Observer<'a> {
     pub(crate) kind: EventKind,
     pub(crate) filter: Id,
@@ -135,19 +134,8 @@ impl<'a> Observer<'a> {
     }
 }
 
-impl<'a, C: crate::guarded::ReleaseIn<'a>> DropWith<C> for Observer<'a> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { callback, records, .. } = self;
-        drop(callback);
-        cx.buffer(records);
-    }
-}
-
 /// Flecs 4.2 multi-term `Monitor` observer firing [`EventKind::OnEnter`] when an entity begins
 /// matching all terms and [`EventKind::OnLeave`] when it stops matching.
-#[blaze::linear]
 pub(crate) struct Monitor<'a> {
     pub(crate) terms: cap::Vec<QueryTerm>,
     pub(crate) include_prefabs: bool,
@@ -161,7 +149,7 @@ pub(crate) struct Monitor<'a> {
 impl<'a> Monitor<'a> {
     #[inline]
     pub(crate) const fn new(
-        #[blaze::consumes] terms: cap::Vec<QueryTerm>,
+         terms: cap::Vec<QueryTerm>,
         include_prefabs: bool,
         max_events: usize,
         callback: Option<ObserverCallback<'a>>,
@@ -192,7 +180,7 @@ impl<'a> Monitor<'a> {
             self.records.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
         }
         let kind = if now_matches {
-            let _ = self.matched.try_insert(entity).map_err(|r| EcsError::Alloc(r.why))?;
+            let _ = self.matched.insert(entity);
             EventKind::OnEnter
         } else {
             let _: bool = self.matched.remove(&entity);
@@ -208,14 +196,3 @@ impl<'a> Monitor<'a> {
     }
 }
 
-impl<'a, C: crate::guarded::ReleaseIn<'a>> DropWith<C> for Monitor<'a> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { callback, terms, matched, records, .. } = self;
-        drop(callback);
-        cx.buffer(terms);
-        cx.set(matched);
-        cx.buffer(records);
-    }
-}

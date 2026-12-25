@@ -136,9 +136,9 @@ fn check<'a>(
             slot.witness.map(|(field, position, why)| (Some(field), position, why))
         };
         let published = if let Some((field_index, observed, reason)) = violation {
-            report.errors.try_push(ExplicitVarianceError {
+            report.errors.push(ExplicitVarianceError {
                 param_index, declared, observed, field_index, reason,
-            }).map_err(|r| r.why)?;
+            });
             Invariant
         } else {
             match declared {
@@ -148,7 +148,7 @@ fn check<'a>(
                 TypeParamVariance::Invariant => Invariant,
             }
         };
-        report.variances.try_push(published).map_err(|r| r.why)?;
+        report.variances.push(published);
     }
     Ok(report)
 }
@@ -179,7 +179,7 @@ impl<'a, T: Copy + Eq + core::hash::Hash> Work<'a, T> {
             self.seen.value_mut().try_insert((ty, position), alloc)
         }.map_err(|r| r.why)?;
         if fresh {
-            self.stack.try_push((ty, position)).map_err(|r| r.why)?;
+            self.stack.push((ty, position));
         }
         Ok(())
     }
@@ -200,7 +200,7 @@ pub fn check_adt_explicit_variance<'a>(
                 Some(&written) => written,
                 None => TypeParamVariance::Inferred,
             };
-            slots.try_push(Slot::new(variance)).map_err(|r| r.why)?;
+            slots.push(Slot::new(variance));
         }
         // Prove the flattened column covers exactly the declared fields in order.
         let mut covered = 0_usize;
@@ -327,7 +327,7 @@ impl Declaration<'_> {
         let alloc = self.work.alloc;
         let mut pending = Vec::new_in(alloc);
         let end = u32::try_from(text.len()).map_err(|_| BAD_INDEX)?;
-        pending.try_push(Range::new(0, end)).map_err(|r| r.why)?;
+        pending.push(Range::new(0, end));
         while let Some(range) = pending.pop() {
             let body = lower_anon_const_with_extensions(
                 text, range, syntax, edition::Extensions::NONE, &mut NoCfg, &mut NoModule, alloc,
@@ -354,7 +354,7 @@ impl Declaration<'_> {
                 if child.start < range.start || child.end > range.end || child == range {
                     return Err(BAD_INDEX);
                 }
-                pending.try_push(child).map_err(|r| r.why)?;
+                pending.push(child);
             }
         }
         Ok(())
@@ -540,7 +540,7 @@ pub fn check_zir_explicit_variance<'a>(
                 decl.names.value_mut().try_put(hash, (slots.len(), occurrence), alloc)
             }.map_err(|r| r.why)?;
             if previous.is_some() { return Err(BAD_INDEX); }
-            slots.try_push(Slot::new(variance)).map_err(|r| r.why)?;
+            slots.push(Slot::new(variance));
         }
         let fields = view.list(head::FIELDS);
         if view.head_opt(head::SHAPE).is_some() {

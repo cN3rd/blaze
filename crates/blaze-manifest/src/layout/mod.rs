@@ -488,9 +488,9 @@ pub struct Layout<'a> {
 impl Drop for Layout<'_> {
     fn drop(&mut self) {
         let alloc = self.alloc;
-        replace_linear(&mut self.manifests, CapVec::new()).drop_with(alloc);
+        drop(core::mem::replace(&mut self.manifests, CapVec::new()));
         for entries in self.listings.values_mut() {
-            take_option(entries).drop_with(alloc);
+            drop(Option::take(entries));
         }
     }
 }
@@ -573,13 +573,10 @@ impl<'a> Layout<'a> {
         {
             let slot = self.listings.entry(dir).or_insert(None);
             let Some(entries) = entries else {
-                take_option(slot).drop_with(alloc);
+                drop(Option::take(slot));
                 return;
             };
-            let mut out = LinearGuard::new(
-                CapVec::with_capacity(entries.len().min(crate::MAX_INITIAL_CAPACITY)),
-                |rows: CapVec<(Text<'a>, bool)>| rows.drop_with(alloc),
-            );
+            let mut out = CapVec::with_capacity(entries.len().min(crate::MAX_INITIAL_CAPACITY));
             for entry in entries {
                 // Every inferred target and glob appends a name as one component.
                 if matches!(entry.name, "" | "." | "..") || entry.name.contains('/') || !relative_path(entry.name) {
@@ -591,11 +588,11 @@ impl<'a> Layout<'a> {
             // glob reads a directory's entries in name order; so do members and binaries here.
             out.as_mut_slice().sort_unstable();
             // Repeated entries must not multiply the frontier at every glob component.
-            out.dedup_with(drop);
+            out.dedup();
             if out.windows(2).any(|pair| matches!(pair, [a, b] if a.0 == b.0)) {
                 self.invalid_listing = true;
             }
-            replace_linear(slot, Some(LinearGuard::dismiss(out))).drop_with(alloc);
+            drop(core::mem::replace(slot, Some(out)));
         }
     }
 
@@ -726,8 +723,8 @@ struct TargetIndex<'a, 'id> {
 
 impl Drop for TargetIndex<'_, '_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.inferred, BrandedVec::new()).free(&self.scratch);
-        replace_linear(&mut self.ambiguous, BrandedVec::new()).free(&self.scratch);
+        core::mem::replace(&mut self.inferred, BrandedVec::new()).free(&self.scratch);
+        core::mem::replace(&mut self.ambiguous, BrandedVec::new()).free(&self.scratch);
     }
 }
 
@@ -786,7 +783,7 @@ impl<'a, 'id> TargetIndex<'a, 'id> {
         if roots.is_empty() {
             return;
         }
-        let mut rows = replace_linear(&mut self.inferred, BrandedVec::new());
+        let mut rows = core::mem::replace(&mut self.inferred, BrandedVec::new());
         self.by_name.clear();
         let conflicts = core::mem::replace(&mut self.by_conflict, BTreeMap::new_in(alloc));
         self.ambiguous.clear();
@@ -895,7 +892,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             return Ok(None);
         };
         let scratch = self.scratch;
-        let mut members = LinearGuard::new(BrandedVec::new(), |v| v.free(&scratch));
+        let mut members = BrandedVec::new();
         let mut complete = true;
         match root_ws {
             None => match &start_raw.package {
@@ -903,7 +900,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                 None => return Err(LayoutError::NotAPackage { manifest: start_manifest }),
             },
             Some(ws) => {
-                let mut dirs = LinearGuard::new(BrandedVec::new(), |v| v.free(&scratch));
+                let mut dirs = BrandedVec::new();
                 if let Some(globs) = &ws.members {
                     for (glob, span) in globs.iter() {
                         complete &= self.expand(&root_dir, glob, *span, &mut dirs)?;
@@ -912,7 +909,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
                 if !complete {
                     return Ok(None);
                 }
-                let mut visit = LinearGuard::new(BrandedVec::new(), |v| v.free(&scratch));
+                let mut visit = BrandedVec::new();
                 for dir in dirs.iter().rev() {
                     visit.push(&scratch, (dir.clone_in(alloc), false));
                 }
@@ -988,7 +985,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
         };
         // Non-member path packages: `[patch.*]` entries in the root manifest, excluded path
         // dependencies of workspace members, and their transitive normal/build path dependencies.
-        let mut path_found = LinearGuard::new(BrandedVec::new(), |v| v.free(&scratch));
+        let mut path_found = BrandedVec::new();
         let mut patch_sources = BTreeMap::new_in(alloc);
         let mut outside_patches: Vec<OutsidePatch<'a>, Alloc<'a>> = Vec::new_in(alloc);
         if self.layout.path_packages {
@@ -999,12 +996,12 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             // Pop the entire required member closure before visiting patch-only paths.
             // Otherwise a patch can reach a package first and hide a missing required
             // descendant. Direct patch manifests themselves are always required.
-            let mut visit = LinearGuard::new(BrandedVec::new(), |v| v.free(&scratch));
+            let mut visit = BrandedVec::new();
             for (source_key, patch) in root_raw.patches.iter() {
                 if let Some(path) = &patch.path {
                     if let Some(joined) = join(&root_dir, path, alloc) {
                         let entry = patch_sources.entry(joined.clone_in(alloc))
-                            .or_insert_with(|| LinearGuard::new(BrandedVec::new(), |v| v.free(&scratch)));
+                            .or_insert_with(|| BrandedVec::new());
                         entry.push(&scratch, (source_key, patch));
                         visit.push(&scratch, (joined, true));
                     } else {
@@ -1190,7 +1187,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
         }
         // Component by component: a literal one is joined, a pattern one matched against the
         // listing of the directories so far.
-        let frontier = || LinearGuard::new(BrandedVec::new(), |v| v.free(&scratch));
+        let frontier = || BrandedVec::new();
         let mut dirs = frontier();
         dirs.push(&scratch, String::from_str_in(root, alloc));
         let mut complete = true;

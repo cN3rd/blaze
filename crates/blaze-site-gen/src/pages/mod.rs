@@ -76,9 +76,7 @@ pub fn render_all<'a>(
         .ok_or(SiteGenError::InvalidData { what: "site base" })?;
 
     let storage = { <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(24) }.map_err(blaze_own::AllocFailure::from)?;
-    let mut files = LinearGuard::new(storage, move |v: Vec<GeneratedFile>| {
-        v.drop_with_alloc_elems(alloc)
-    });
+    let mut files = storage;
 
     // 1. Generate all 4 typed CSS stylesheets (zero hand-written .css files!)
     let site_css = css::emit_site_css(alloc)?;
@@ -187,7 +185,7 @@ pub fn render_all<'a>(
     format_into(&mut build_json, format_args!("{{\"assets\":\"{}\"}}\n", assets_hex.as_str()?));
     push_text_file(&mut files, "build.json", build_json, true)?;
 
-    Ok(LinearGuard::dismiss(files))
+    Ok(files)
 }
 
 fn push_json_str<'a>(out: &mut RenderBuffer<'a>, s: &str) {

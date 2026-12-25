@@ -392,18 +392,9 @@ impl<'a> Bpg2View<'a> {
 
 /// Sorted, deterministic, BLAKE3-sealed `BPG2` branch-entropy & value-specialization profile.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct Bpg2Profile {
     branches: Vec<BranchEntropyEntry>,
     values: Vec<ValueProfileEntry>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Bpg2Profile {
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        self.values.drop_with(cx);
-        self.branches.drop_with(cx);
-    }
 }
 
 impl Bpg2Profile {
@@ -566,8 +557,8 @@ impl Bpg2Profile {
         branches: usize,
         values: usize,
         alloc: Alloc<'a>,
-    ) -> Result<LinearGuard<Self, impl FnOnce(Self) + 'a>, Bpg2Error> {
-        let mut profile = LinearGuard::new(Self::empty(), move |p| p.drop_with(alloc));
+    ) -> Result<Self, Bpg2Error> {
+        let mut profile = Self::empty();
         profile.branches.try_reserve_exact(branches).map_err(blaze_own::AllocFailure::from).map_err(Bpg2Error::Allocation)?;
         profile.values.try_reserve_exact(values).map_err(blaze_own::AllocFailure::from).map_err(Bpg2Error::Allocation)?;
         Ok(profile)
@@ -589,7 +580,7 @@ impl Bpg2Profile {
         profile.branches.extend_from_slice(raw_branches);
         profile.values.extend_from_slice(raw_values);
         profile.coalesce();
-        LinearGuard::dismiss(profile)
+        profile
     }
 
     fn coalesce(&mut self) {
@@ -695,7 +686,7 @@ impl Bpg2Profile {
         }
         merged.values.extend_from_slice(fresh.values.as_slice());
         merged.coalesce();
-        LinearGuard::dismiss(merged)
+        merged
     }
 
     /// Encodes this profile into a deterministic `BPG2` byte record sealed with a 32-byte
@@ -823,7 +814,7 @@ impl Bpg2Profile {
                 });
             }
         }
-        Ok(LinearGuard::dismiss(profile))
+        Ok(profile)
     }
 }
 
@@ -887,12 +878,9 @@ mod tests {
             &[cold_stride, hot_stride],
             alloc,
         );
-        let prof: LinearGuard<Bpg2Profile, _> = LinearGuard::new(profile, |p| p.drop_with(alloc));
+        let prof: Bpg2Profile = profile;
         let mut bytes = prof.encode_bytes(alloc);
-        let decoded: LinearGuard<Bpg2Profile, _> = LinearGuard::new(
-            Bpg2Profile::decode_bytes(&bytes, alloc).map_err(|_| "valid BPG2 rejected")?,
-            |p| p.drop_with(alloc),
-        );
+        let decoded: Bpg2Profile = Bpg2Profile::decode_bytes(&bytes, alloc).map_err(|_| "valid BPG2 rejected")?;
         assert_eq!(decoded.branches(), prof.branches());
         assert_eq!(decoded.values(), prof.values());
         assert_eq!(decoded.encode_bytes(alloc).as_slice(), bytes.as_slice());
@@ -926,7 +914,7 @@ mod tests {
         match Bpg2Profile::decode_bytes(bytes, alloc) {
             Err(error) => Ok(error),
             Ok(profile) => {
-                profile.drop_with(alloc);
+                drop(profile);
                 Err("malformed profile accepted")
             }
         }
@@ -937,11 +925,11 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let empty = Bpg2Profile::empty();
         let mut bytes = empty.encode_bytes(alloc);
-        empty.drop_with(alloc);
+        drop(empty);
         assert_eq!(bytes.len(), BPG2_HEADER_BYTES + BPG2_TRAILER_BYTES);
         let decoded = Bpg2Profile::decode_bytes(&bytes, alloc).map_err(|_| "empty record rejected")?;
         assert!(decoded.branches().is_empty() && decoded.values().is_empty());
-        decoded.drop_with(alloc);
+        drop(decoded);
 
         *bytes.get_mut(4).ok_or("missing version")? = 2;
         assert_eq!(decode_error(&bytes, alloc)?, Bpg2Error::BadVersion(2));
@@ -989,18 +977,15 @@ mod tests {
         let value = ValueProfileEntry {
             body, param_idx: 0, hot_value: 1, hits: u64::MAX, total: u64::MAX,
         };
-        let old = LinearGuard::new(
-            Bpg2Profile::new_in(&[branch, branch], &[value, value], alloc),
-            |p| p.drop_with(alloc),
-        );
+        let old = Bpg2Profile::new_in(&[branch, branch], &[value, value], alloc);
         assert_eq!(old.branches(), &[BranchEntropyEntry { not_taken: 4, ..branch }]);
         assert_eq!(old.values(), &[value]);
         assert_eq!(branch.total(), u64::MAX);
-        let empty = LinearGuard::new(Bpg2Profile::empty(), |p| p.drop_with(alloc));
-        let scaled = LinearGuard::new(old.merge_decayed(&empty, u64::MAX, 0, alloc), |p| p.drop_with(alloc));
+        let empty = Bpg2Profile::empty();
+        let scaled = old.merge_decayed(&empty, u64::MAX, 0, alloc);
         assert_eq!(scaled.branch_counts(body, 1), Some((u64::MAX, u64::MAX)));
         assert_eq!(scaled.values(), &[value]);
-        let dropped = LinearGuard::new(old.merge_decayed(&empty, 0, 1, alloc), |p| p.drop_with(alloc));
+        let dropped = old.merge_decayed(&empty, 0, 1, alloc);
         assert!(dropped.branches().is_empty() && dropped.values().is_empty());
     }
 
@@ -1026,19 +1011,10 @@ mod tests {
             total: u64::MAX,
         };
         let large: ValueProfileEntry = ValueProfileEntry { hot_value: 2, total: small.hits, ..small };
-        let old: LinearGuard<Bpg2Profile, _> = LinearGuard::new(
-            Bpg2Profile::new_in(&[branch], &[large, small], alloc),
-            |p| p.drop_with(alloc),
-        );
+        let old: Bpg2Profile = Bpg2Profile::new_in(&[branch], &[large, small], alloc);
         assert_eq!(old.should_specialize(body, 0, 400), Some(small));
-        let empty: LinearGuard<Bpg2Profile, _> = LinearGuard::new(
-            Bpg2Profile::new_in(&[], &[], alloc),
-            |p| p.drop_with(alloc),
-        );
-        let merged: LinearGuard<Bpg2Profile, _> = LinearGuard::new(
-            old.merge_decayed(&empty, 2, 3, alloc),
-            |p| p.drop_with(alloc),
-        );
+        let empty: Bpg2Profile = Bpg2Profile::new_in(&[], &[], alloc);
+        let merged: Bpg2Profile = old.merge_decayed(&empty, 2, 3, alloc);
         let expected: u64 = (u64::MAX / 3) * 2;
         assert_eq!(merged.branch_counts(body, 1), Some((expected, expected)));
         assert_eq!(merged.branch_policy(body, 1).map(|e| e.mispredicts), Some(expected));
@@ -1119,7 +1095,7 @@ mod tests {
             ],
             alloc,
         );
-        let prof: LinearGuard<Bpg2Profile, _> = LinearGuard::new(profile, |p| p.drop_with(alloc));
+        let prof: Bpg2Profile = profile;
 
         // Queries work uniformly across `[u8; 32]`, `BodyId`, and `Symbol`.
         assert_eq!(prof.branch_counts(sym, entry_br), Some((250, 750)));

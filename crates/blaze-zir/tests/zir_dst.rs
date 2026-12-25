@@ -75,7 +75,7 @@ fn generate(tape: &Tape) -> Result<([FixedString<512>; PIECES], u64), fmt::Error
     }
     write!(
         &mut pieces[0],
-        "#[repr(C)] #[blaze::linear] pub struct Row(u32); fn leaf() -> u32 {{ {constant} }}"
+        "#[repr(C)] pub struct Row(u32); fn leaf() -> u32 {{ {constant} }}"
     )?;
     for _ in 0..=nesting {
         pieces[0].write_str(" }")?;
@@ -183,7 +183,7 @@ fn topology(view: ZirView<'_>) -> Result<(), Failure> {
 }
 
 /// Tie the persisted forest back to the generator's chosen depth and leaf shape.
-fn generated_shape(outline: Outline<'_>, nesting: u64) -> Result<(), Failure> {
+fn generated_shape(outline: Outline, nesting: u64) -> Result<(), Failure> {
     let mut parent = None;
     for level in 0..=nesting {
         let mut name = FixedString::<8>::new();
@@ -205,7 +205,7 @@ fn generated_shape(outline: Outline<'_>, nesting: u64) -> Result<(), Failure> {
 }
 
 fn digests(
-    before: Outline<'_>, before_piece: &Range<u32>, after: Outline<'_>, after_piece: &Range<u32>,
+    before: Outline, before_piece: &Range<u32>, after: Outline, after_piece: &Range<u32>,
 ) -> Result<(), Failure> {
     let before_items = before.items().filter(|item| before_piece.contains(&item.range().start));
     let mut after_items = after.items().filter(|item| after_piece.contains(&item.range().start));
@@ -295,7 +295,7 @@ fn arguments(text: &str, open: char, close: char) -> Result<&str, Failure> {
     text.get(start..end).ok_or(Failure::Outline)
 }
 
-fn expansion_path(outline: Outline<'_>, plant: impl Planted<ZirPlant>, alloc: Alloc<'static>) -> Result<(), Failure> {
+fn expansion_path(outline: Outline, plant: impl Planted<ZirPlant>, alloc: Alloc<'static>) -> Result<(), Failure> {
     let definition = outline.items().find(|row| row.kind() == ItemKind::MacroRules).ok_or(Failure::Outline)?;
     let invocation = outline.items().find(|row| row.kind() == ItemKind::MacroCall).ok_or(Failure::Outline)?;
     let edition = MacroEdition::E2021;
@@ -452,8 +452,8 @@ fn case(tape: &Tape, plant: impl Planted<ZirPlant>) -> Result<(), Failure> {
         moved.item_parent[child] = NONE;
     }
     topology(moved.view())?;
-    let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
-    let after_bytes = blaze_format::to_bytes(&*moved, blaze_format::Own(alloc));
+    let bytes = blaze_format::to_bytes(&file, blaze_format::Own(alloc));
+    let after_bytes = blaze_format::to_bytes(&moved, blaze_format::Own(alloc));
     let before = reopen(&file, &bytes)?;
     let after = reopen(&moved, &after_bytes)?;
     topology(before)?;
@@ -494,7 +494,7 @@ fn persisted_outline_corpus() -> Result<(), String> {
     ] {
         let file = source_file(source, alloc).map_err(|e| format!("corpus source: {e}"))?;
         let file = guarded(file, alloc);
-        let bytes = blaze_format::to_bytes(&*file, blaze_format::Own(alloc));
+        let bytes = blaze_format::to_bytes(&file, blaze_format::Own(alloc));
         let view = reopen(&file, &bytes).map_err(|e| format!("corpus record: {e}"))?;
         topology(view).map_err(|e| format!("corpus topology: {e}"))?;
         let outline = view.outline();

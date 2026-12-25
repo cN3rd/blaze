@@ -36,7 +36,7 @@ const MAX_STEPS: u32 = 1 << 16;
 /// A work list over the header's nodes (no recursion): every node with children pushes them,
 /// leaves stop. A `ConstParam(i)` with `i` past `h.generics` is malformed: `Malformed::Sort`
 /// on that node.
-pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result<Guarded<'a, Vec<VarKind>>, CheckError> {
+pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result<Vec<VarKind>, CheckError> {
     let check = |node: PTy, done: u32, pending: usize| -> Result<(), CheckError> {
         let steps = done.saturating_add(u32::try_from(pending).unwrap_or(u32::MAX));
         if steps > MAX_STEPS {
@@ -45,9 +45,9 @@ pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result
         Ok(())
     };
     check(h.self_ty, h.generics, 0)?;
-    let mut kinds = Guarded::new(Vec::new(), alloc);
+    let mut kinds = Vec::new();
     let mut type_params = crate::scratch_vec(alloc);
-    kinds.value_mut().try_resize(idx(h.generics), VarKind::Ty).map_err(crate::error::table_alloc)?;
+    kinds.try_resize(idx(h.generics), VarKind::Ty).map_err(crate::error::table_alloc)?;
     type_params.try_resize(idx(h.generics), false).map_err(crate::error::table_alloc)?;
     let mut work = crate::scratch_vec(alloc);
     let push = |work: &mut blaze_own::cap::Vec<PTy>, t| work.push(t);
@@ -88,7 +88,7 @@ pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result
                 None if from_assoc => {}
                 Some(_) | None => return Err(CheckError::Malformed(Malformed::Sort { node: t.0 })),
             },
-            PNode::ConstParam(i) => match kinds.value_mut().get_mut(idx(i)) {
+            PNode::ConstParam(i) => match kinds.get_mut(idx(i)) {
                 Some(k) if type_params.get(idx(i)) == Some(&false) => *k = VarKind::Const,
                 Some(_) => return Err(CheckError::Malformed(Malformed::Sort { node: t.0 })),
                 None if from_assoc => {}

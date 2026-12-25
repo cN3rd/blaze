@@ -201,7 +201,7 @@ pub(crate) fn copy_into_blocks(bytes: &[u8]) -> CapVec<Block> {
 /// `slots.len()` must be `block_count(bytes.len())`.
 unsafe fn initialize_blocks(
     bytes: &[u8],
-    #[blaze::consumes] mut slots: CapVec<MaybeUninit<Block>>,
+     mut slots: CapVec<MaybeUninit<Block>>,
 ) -> CapVec<Block> {
     if !slots.is_empty() {
         let total = size_of_val(slots.as_slice());

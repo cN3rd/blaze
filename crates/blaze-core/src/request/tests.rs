@@ -27,10 +27,10 @@ trait Answered<R: Request>: Handler<R>
 where
     Self::Error: core::fmt::Debug,
 {
-    fn project<#[blaze::linear] A>(
+    fn project<A>(
         &mut self,
-        #[blaze::consumes] request: R,
-        #[blaze::consumes] take: impl FnOnce(R::Answer<'_>) -> A,
+         request: R,
+         take: impl FnOnce(R::Answer<'_>) -> A,
     ) -> A {
         ok(self.perform(request, |outcome| {
             let Perform::Answered(answer) = outcome else { unreachable!() };
@@ -38,7 +38,7 @@ where
         }))
     }
 
-    fn answered<#[blaze::linear] A>(&mut self, #[blaze::consumes] request: R) -> A
+    fn answered<A>(&mut self,  request: R) -> A
     where
         R: for<'s> Request<Answer<'s> = A>,
     {

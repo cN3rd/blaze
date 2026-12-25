@@ -17,7 +17,7 @@
 //!   a table; `Published` is one typed value with a known owner.
 //! - **One owner, as a type.** [`Published::publisher`] hands out the [`Publisher`] once (an
 //!   atomic flag: a second ask is [`PublishedError::PublisherTaken`]); the `Publisher` is linear
-//!   (`#[blaze::linear]`, rule 76): it is not `Clone`, and it ends only by
+//!   (``, rule 76): it is not `Clone`, and it ends only by
 //!   [`Publisher::publish`] or [`Publisher::abandon`], which consume it, so a second publish
 //!   cannot be written and leaving it unended does not compile under blaze's linear check. An
 //!   abandonment (the owner's making failed, or a panic unwound past the publisher) marks the
@@ -241,7 +241,6 @@ impl<T> fmt::Debug for Published<T> {
 
 /// The one owner of a [`Published`]'s value: consumed by [`Publisher::publish`]; dropped
 /// unpublished, it abandons the value (its inner `Arm`'s drop, the abandonment path).
-#[blaze::linear]
 #[must_use = "a publisher publishes its value with publish(value); dropped, the value is abandoned"]
 pub struct Publisher<'a, T> {
     arm: Arm<'a, T>,

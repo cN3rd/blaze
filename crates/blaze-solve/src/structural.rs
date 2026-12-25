@@ -249,7 +249,6 @@ pub fn step<T: Tys, F: Facts>(cx: &mut Cx<'_, '_, T, F>, cand: &mut Cand, rule: 
     }
 }
 
-#[blaze::linear]
 pub(crate) struct Buffers {
     tys: cap::Vec<Ty>,
     reach: cap::Vec<Reach>,
@@ -269,19 +268,6 @@ impl Buffers {
             preds: cap::Vec::new(),
             kids: cap::Vec::new(),
         }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for Buffers {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { tys, reach, params, opaque, preds, kids } = self;
-        tys.drop_with(alloc);
-        reach.drop_with(alloc);
-        params.drop_with(alloc);
-        opaque.drop_with(alloc);
-        preds.drop_with(alloc);
-        kids.drop_with(alloc);
     }
 }
 

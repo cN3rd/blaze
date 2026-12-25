@@ -68,7 +68,7 @@ struct Memo<'n> {
     views: Covariant<'n, Map<LibKey, Result<&'n BodyScopeView<'n>, NoBodyScope>>>,
     /// By crate index; `Err` when its tree record did not read.
     crates: Covariant<'n, Map<usize, Result<CrateParts<'n>, NoBodyScope>>>,
-    refusals: Covariant<'n, Vec<BodyScopeRefusal<'n>>>,
+    refusals: Vec<BodyScopeRefusal<'n>>,
 }
 
 /// The supplier of one request: its names (each crate's solve under `Bodies`, in the order of
@@ -99,7 +99,7 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
         let memo = Memo {
             views: Covariant::new(Map::new(), alloc),
             crates: Covariant::new(Map::new(), alloc),
-            refusals: Covariant::new(Vec::new(), alloc),
+            refusals: Vec::new(),
         };
         Supplied { names, crates, sources, prepares, stored, hook, bump, by_prefix, memo: RefCell::new(memo) }
     }

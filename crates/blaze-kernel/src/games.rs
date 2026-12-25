@@ -201,11 +201,11 @@ impl RustTraitGame {
     ) -> Result<VerifiedDerivation, GameError> {
         use trait_rel::{BLANKET_RULE, COHERENT_IMPL, IMPL, OVERLAP, SATISFIED, SUPERTRAIT};
 
-        let mut engine = LinearGuard::new(EgglogEngine::new(), |e| e.drop_with(alloc));
+        let mut engine = EgglogEngine::new();
         Self::install_rules(&mut engine, alloc)?;
 
         let mut base_facts =
-            LinearGuard::new(CompactVec::<Fact>::new(), |v| v.drop_with(alloc));
+            CompactVec::<Fact>::new();
 
         for &(ty, tr, crate_id) in query.impls {
             let f_impl = Fact::new2(IMPL, ty, tr);
@@ -243,7 +243,7 @@ impl RustTraitGame {
                 trait_id: query.target_trait,
             });
         };
-        let tree_guard = LinearGuard::new(tree, |t| t.drop_with(alloc));
+        let tree_guard = tree;
         base_facts.as_mut_slice().sort_unstable();
         let verified =
             ProofKernel::verify_proof_tree(engine.rules(), base_facts.as_slice(), &tree_guard)?;
@@ -261,7 +261,7 @@ impl RustTraitGame {
         concrete_item_op: TermOp,
         alloc: Alloc<'_>,
     ) -> Result<VerifiedEquality, GameError> {
-        let mut engine = LinearGuard::new(EgglogEngine::new(), |e| e.drop_with(alloc));
+        let mut engine = EgglogEngine::new();
 
         let self_ty = engine.egraph_mut().add_term(self_ty_op, &[], alloc)?;
         let proj = engine.egraph_mut().add_term(assoc_proj_op, &[self_ty], alloc)?;
@@ -277,7 +277,7 @@ impl RustTraitGame {
         let Some(eq_proof) = engine.egraph().explain_eq(lhs_container, rhs_container, alloc)? else {
             return Err(GameError::SafetyNotDerivable);
         };
-        let eq_guard = LinearGuard::new(eq_proof, |p| p.drop_with(alloc));
+        let eq_guard = eq_proof;
         let verified = ProofKernel::verify_equality(engine.declared_axioms(), &eq_guard, alloc)?;
         Ok(verified)
     }
@@ -501,17 +501,17 @@ impl BorrowGame {
             LOAN_ORIGIN_SHARED, MEM_SAFE, MOVED_AT, NOT_KILLED, USED_AT, USE_AFTER_MOVE,
         };
 
-        let mut engine = LinearGuard::new(EgglogEngine::new(), |e| e.drop_with(alloc));
+        let mut engine = EgglogEngine::new();
         Self::install_rules(&mut engine, alloc)?;
         let mut base_facts =
-            LinearGuard::new(CompactVec::<Fact>::new(), |v| v.drop_with(alloc));
+            CompactVec::<Fact>::new();
 
         if prog.boundary_slots.len() > crate::kernel::MAX_BOUNDARY_SLOTS {
             return Err(ResourceError::CapacityExceeded.into());
         }
         // Only CFG destinations can match the propagation rule. Index them once,
         // so a sparse u32 range never expands into billions of ground facts.
-        let mut targets = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+        let mut targets = CompactVec::<u32>::new();
         for &(u, v) in prog.cfg_edges {
             let f = Fact::new2(CFG_EDGE, u, v);
             if engine.add_base_fact(f, alloc)? {
@@ -521,7 +521,7 @@ impl BorrowGame {
         }
         targets.as_mut_slice().sort_unstable();
         let points = targets.as_slice();
-        let mut ids = LinearGuard::new(Set::<u32>::new(), |s| s.drop_with(alloc));
+        let mut ids = Set::<u32>::new();
         for (origin, loans) in [
             (LOAN_ORIGIN_SHARED, prog.shared_loans),
             (LOAN_ORIGIN_MUT, prog.mut_loans),
@@ -599,7 +599,7 @@ impl BorrowGame {
         }
 
         // Build non-monotonic resource witness over boundary slots + sequential loan checks.
-        let mut solver = LinearGuard::new(ResourceSolver::new(), |s| s.drop_with(alloc));
+        let mut solver = ResourceSolver::new();
         let mut boundary = BoundaryContract::new();
         let mut qtt = QttTermCert::new();
         let mut stride: i128 = 0;
@@ -663,12 +663,12 @@ impl BorrowGame {
             }
         }
 
-        let res_proof = LinearGuard::new(solver.emit_proof(&boundary)?, |p| p.drop_with(alloc));
+        let res_proof = solver.emit_proof(&boundary)?;
         let goal = Fact::new1(MEM_SAFE, prog.fn_id);
         let Some(tree) = engine.extract_proof(goal, alloc)? else {
             return Err(GameError::SafetyNotDerivable);
         };
-        let tree_guard = LinearGuard::new(tree, |t| t.drop_with(alloc));
+        let tree_guard = tree;
 
         let qtt_verified = ProofKernel::verify_qtt(&qtt)?;
         let mut proof = MemSafetyProof {
@@ -859,10 +859,10 @@ impl RegionGame {
             REGION_VALID_USE, REGION_WELL_FORMED, USED_IN,
         };
 
-        let mut engine = LinearGuard::new(EgglogEngine::new(), |e| e.drop_with(alloc));
+        let mut engine = EgglogEngine::new();
         Self::install_rules(&mut engine, alloc)?;
         let mut base_facts =
-            LinearGuard::new(CompactVec::<Fact>::new(), |v| v.drop_with(alloc));
+            CompactVec::<Fact>::new();
 
         for &r in prog.regions {
             let f = Fact::new1(REGION_DECL, r.0);
@@ -881,7 +881,7 @@ impl RegionGame {
             let _ = engine.add_base_fact(f, alloc)?;
             base_facts.push(f);
         }
-        let mut owners = LinearGuard::new(Map::<u32, ScopeId>::new(), |m| m.drop_with(alloc));
+        let mut owners = Map::<u32, ScopeId>::new();
         for &(val, r) in prog.allocs {
             if !engine.contains_fact(&Fact::new1(REGION_DECL, r.0))
                 || owners.try_put(val, r, alloc).map_err(EgglogError::refused)?.is_some()
@@ -897,7 +897,7 @@ impl RegionGame {
             let _ = engine.add_base_fact(f, alloc)?;
             base_facts.push(f);
         }
-        let mut closed = LinearGuard::new(Set::<ScopeId>::new(), |s| s.drop_with(alloc));
+        let mut closed = Set::<ScopeId>::new();
         for &r in prog.closed_scopes {
             if !engine.contains_fact(&Fact::new1(REGION_DECL, r.0))
                 || !closed.try_insert(r, alloc).map_err(EgglogError::refused)?
@@ -905,7 +905,7 @@ impl RegionGame {
                 return Err(GameError::RegionEscapeViolation);
             }
         }
-        let mut ends = LinearGuard::new(Map::<ScopeId, u32>::new(), |m| m.drop_with(alloc));
+        let mut ends = Map::<ScopeId, u32>::new();
         for &(r, end_pt) in prog.region_ends {
             if !engine.contains_fact(&Fact::new1(REGION_DECL, r.0))
                 || ends.try_put(r, end_pt, alloc).map_err(EgglogError::refused)?.is_some()
@@ -960,7 +960,7 @@ impl RegionGame {
         }
 
         // Non-monotonic resource trace: allocate boundary slots + local scratch, then close scopes.
-        let mut solver = LinearGuard::new(ResourceSolver::new(), |s| s.drop_with(alloc));
+        let mut solver = ResourceSolver::new();
         let mut boundary = BoundaryContract::new();
         let mut qtt = QttTermCert::new();
         let mut stride: i128 = 0;
@@ -1047,12 +1047,12 @@ impl RegionGame {
             }
         }
 
-        let res_proof = LinearGuard::new(solver.emit_proof(&boundary)?, |p| p.drop_with(alloc));
+        let res_proof = solver.emit_proof(&boundary)?;
         let goal = Fact::new1(MEM_SAFE, prog.fn_id);
         let Some(tree) = engine.extract_proof(goal, alloc)? else {
             return Err(GameError::SafetyNotDerivable);
         };
-        let tree_guard = LinearGuard::new(tree, |t| t.drop_with(alloc));
+        let tree_guard = tree;
 
         let qtt_verified = ProofKernel::verify_qtt(&qtt)?;
         let mut proof = MemSafetyProof {
@@ -1200,10 +1200,10 @@ impl SepLogicGame {
     ) -> Result<VerifiedMemSafety, GameError> {
         use sep_rel::{CELL_OWNED, FRAME_OVERLAP, MEM_SAFE, SEP_CONJ, SEP_WELL_FORMED};
 
-        let mut engine = LinearGuard::new(EgglogEngine::new(), |e| e.drop_with(alloc));
+        let mut engine = EgglogEngine::new();
         Self::install_rules(&mut engine, alloc)?;
         let mut base_facts =
-            LinearGuard::new(CompactVec::<Fact>::new(), |v| v.drop_with(alloc));
+            CompactVec::<Fact>::new();
 
         for &(h, addr) in prog.owned_cells {
             let f = Fact::new2(CELL_OWNED, h, addr);
@@ -1224,7 +1224,7 @@ impl SepLogicGame {
             return Err(GameError::SepLogicFrameOverlap);
         }
 
-        let mut solver = LinearGuard::new(ResourceSolver::new(), |s| s.drop_with(alloc));
+        let mut solver = ResourceSolver::new();
         let mut boundary = BoundaryContract::new();
         let mut qtt = QttTermCert::new();
 
@@ -1304,12 +1304,12 @@ impl SepLogicGame {
             }
         }
 
-        let res_proof = LinearGuard::new(solver.emit_proof(&boundary)?, |p| p.drop_with(alloc));
+        let res_proof = solver.emit_proof(&boundary)?;
         let goal = Fact::new1(MEM_SAFE, prog.fn_id);
         let Some(tree) = engine.extract_proof(goal, alloc)? else {
             return Err(GameError::SafetyNotDerivable);
         };
-        let tree_guard = LinearGuard::new(tree, |t| t.drop_with(alloc));
+        let tree_guard = tree;
 
         let qtt_verified = ProofKernel::verify_qtt(&qtt)?;
         let mut proof = MemSafetyProof {

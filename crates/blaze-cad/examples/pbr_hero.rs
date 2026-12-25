@@ -100,18 +100,9 @@ fn render_parallel_pbr<'a>(
     let (width, height) = (960u32, 640u32);
     let n = usize::try_from(width * height).map_err(|e| format!("frame size: {e}"))?;
     let projection = Projection::Perspective { fov: Angle::degrees(fov) };
-    let mut hdr = LinearGuard::new(
-        with alloc = alloc { cap::Vec::try_from_elem([0.0f64; 3], n) }.map_err(|e| format!("HDR buffer: {e:?}"))?,
-        move |v| v.drop_with(alloc),
-    );
-    let mut gbuf = LinearGuard::new(
-        with alloc = alloc { cap::Vec::try_from_elem(GBufferPixel::SKY, n) }.map_err(|e| format!("G-buffer: {e:?}"))?,
-        move |v| v.drop_with(alloc),
-    );
-    let mut depth = LinearGuard::new(
-        with alloc = alloc { cap::Vec::try_from_elem(f64::INFINITY, n) }.map_err(|e| format!("depth buffer: {e:?}"))?,
-        move |v| v.drop_with(alloc),
-    );
+    let mut hdr = alloc = alloc { cap::Vec::try_from_elem([0.0f64; 3], n) }.map_err(|e| format!("HDR buffer: {e:?}"))?;
+    let mut gbuf = alloc = alloc { cap::Vec::try_from_elem(GBufferPixel::SKY, n) }.map_err(|e| format!("G-buffer: {e:?}"))?;
+    let mut depth = alloc = alloc { cap::Vec::try_from_elem(f64::INFINITY, n) }.map_err(|e| format!("depth buffer: {e:?}"))?;
 
     let params = blaze_cad_picture::PbrRenderParams {
         material_looks: looks,

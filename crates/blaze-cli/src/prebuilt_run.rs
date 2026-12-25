@@ -219,7 +219,7 @@ pub(crate) struct Bzex01StreamingSession<'a, 'c, D: Driver> {
     source: StoreBundleSource<'a, 'c>,
     lent: &'a Lent<D, StoreAlloc>,
     prefix: BundlePrefix<StoreAlloc>,
-    complete: GuardedVec<'static, bool>,
+    complete: GuardedVec<bool>,
     // Sorted by bundle index. Some(empty) also caches an entirely negative lookup.
     cold_profile: Option<BundlePages>,
     report: Bzex01StreamingReport,
@@ -324,7 +324,7 @@ impl<D: Driver> Bzex01StreamingSession<'_, '_, D> {
     }
 }
 
-type BundlePages = GuardedVec<'static, (u32, Scratch<'static, u8>)>;
+type BundlePages = GuardedVec<(u32, Scratch<u8>)>;
 
 fn decode_bundle_segment<D: Driver>(
     lent: &Lent<D, StoreAlloc>,
@@ -352,7 +352,7 @@ fn consume_bundle_segment<D: Driver>(
             .ok_or_else(|| ProfileCliError::Transport(StreamDriverError::InvalidStoreBundle))?;
         let pages = executable.as_deref_mut()
             .ok_or_else(|| ProfileCliError::Transport(StreamDriverError::InvalidStoreBundle))?;
-        let mut bytes = { let alloc = pages.alloc(); Scratch::new(alloc) };
+        let mut bytes = Scratch::new(blaze_own::Alloc::global());
         ({  bytes.try_extend_from_slice(payload) })
             .map_err(|_| ProfileCliError::Transport(StreamDriverError::AllocFailure))?;
         pages.try_push((index, bytes))
@@ -539,7 +539,7 @@ fn assemble_bundle_image(
     mut pages: BundlePages,
     executable_len: u64,
     heap: StoreAlloc,
-) -> Result<Scratch<'static, u8>, CliError> {
+) -> Result<Scratch<u8>, CliError> {
     pages.sort_unstable_by_key(|(index, _)| *index);
     let mut binary = { let alloc = heap; Scratch::new(alloc) };
     for (expected, (index, page)) in pages.iter().enumerate() {
@@ -995,7 +995,7 @@ fn launch_verified_executable_during(
     let inherited_cap = crate::env_var(env, crate::cap_sandbox::BLAZE_CAP_MANIFEST_VAR)?;
     let grants_erased = blaze_own::Erased::new(frame);
     let grants_wire = crate::program::encode_grants_wire(flags, true, grants_erased.handle())?;
-    let wire = checked_prebuilt_grants(inherited_cap, grants_wire.as_ref().map(|wire| wire.0.as_str()))?;
+    let wire = checked_prebuilt_grants(inherited_cap, grants_wire.as_ref().map(|wire| wire.as_str()))?;
     let cap_flags = crate::cap_sandbox::CapCliFlags {
         allow_read: flags.cap_allow_read.as_slice(),
         allow_write: flags.cap_allow_write.as_slice(),
@@ -1509,7 +1509,7 @@ mod tests {
             let encoded = {
                 encode_prebuilt_envelope(&hdr, wire_payload.as_slice(), alloc).unwrap_or_else(|_e| panic!("encode bzpa"))
             };
-            encoded.0.as_slice().to_vec()
+            encoded.as_slice().to_vec()
         };
 
         let boot_stream_url = format_boot_stream_url(

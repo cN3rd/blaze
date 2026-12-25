@@ -480,7 +480,7 @@ impl<'t, A: Allocator + Clone, F> Asker<'t, A, F> {
                     }
                     // A nested asker can share this task's id.
                     let mut needs = Vec::new_in(self.alloc.clone());
-                    needs.try_push(need).map_err(|refused| self.memory_error(refused.value))?;
+                    needs.push(need);
                     return Err(self.planted_names(needs));
                 }
                 if self.plant == Plant::ReadRunning {
@@ -533,12 +533,7 @@ impl<'t, A: Allocator + Clone, F> Asker<'t, A, F> {
             self.board.set_top(self.me, Some(c.at().index()));
         }
         let state = maker.start(need);
-        if let Err(refused) = self.stack.try_push(Frame { need, claim, state, given: None }) {
-            if let Some(claim) = refused.value.claim {
-                claim.publish(Given::Failed(ASK_REFUSED).word()).for_each(&mut *wake);
-            }
-            return Err(self.memory_error(need));
-        }
+        self.stack.push(Frame { need, claim, state, given: None });
         let depth = u32::try_from(self.stack.len()).unwrap_or(u32::MAX);
         self.counts.deepest = self.counts.deepest.max(depth);
         Ok(Met::Pushed)
@@ -548,9 +543,7 @@ impl<'t, A: Allocator + Clone, F> Asker<'t, A, F> {
     fn local_cycle(&self, pos: usize) -> AskError<A> {
         let mut needs = Vec::new_in(self.alloc.clone());
         for f in self.stack.iter().skip(pos).rev() {
-            if needs.try_push(f.need).is_err() {
-                return self.memory_error(f.need);
-            }
+            needs.push(f.need);
         }
         self.planted_names(needs)
     }
@@ -569,9 +562,7 @@ impl<'t, A: Allocator + Clone, F> Asker<'t, A, F> {
                 }
                 left -= 1;
                 let Some((n, parent)) = self.board.named(c) else { break };
-                if needs.try_push(n).is_err() {
-                    return self.memory_error(n);
-                }
+                needs.push(n);
                 if c == slot.index() {
                     break;
                 }
@@ -584,7 +575,7 @@ impl<'t, A: Allocator + Clone, F> Asker<'t, A, F> {
             }
         }
         needs.reverse();
-        if needs.is_empty() && needs.try_push(need).is_err() {
+        if needs.is_empty() && ({ needs.push(need); false }) {
             return self.memory_error(need);
         }
         self.planted_names(needs)

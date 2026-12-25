@@ -151,7 +151,6 @@
 //! reaches and everything a buffer holds is over a [`SharedAlloc`] (a `Sync` allocator's
 //! handle); the work is `&(dyn Fn(..) + Sync)`, called from any worker.
 
-use blaze_own::cap::VacantEntryCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -622,16 +621,6 @@ enum IndexVec {
     Usize(CapVec<usize>),
 }
 
-impl<'a> DropWith<Alloc<'a>> for IndexVec {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            Self::U32(v) => v.drop_with(alloc),
-            Self::Usize(v) => v.drop_with(alloc),
-        }
-    }
-}
-
 impl IndexVec {
     fn try_column(len: usize, compact: bool) -> Result<Self, blaze_own::AllocFailure> {
         if compact {
@@ -669,7 +658,7 @@ impl IndexVec {
                     let mut wide = CapVec::<usize>::with_capacity(v.len().saturating_add(1));
                     wide.extend(v.iter().map(|&n| usize::try_from(n).unwrap_or(usize::MAX)));
                     wide.push(end);
-                    replace_linear(self, Self::Usize(wide)).drop_with(alloc);
+                    drop(core::mem::replace(self, Self::Usize(wide)));
                 }
             },
             Self::Usize(v) => v.push(end),
@@ -696,10 +685,10 @@ pub struct Readers<'a> {
 impl Drop for Readers<'_> {
     fn drop(&mut self) {
         let alloc = self.alloc.local();
-        replace_linear(&mut self.keys, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.items, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.ends, IndexVec::U32(CapVec::new())).drop_with(alloc);
-        replace_linear(&mut self.slots, IndexVec::U32(CapVec::new())).drop_with(alloc);
+        drop(core::mem::replace(&mut self.keys, CapVec::new()));
+        drop(core::mem::replace(&mut self.items, CapVec::new()));
+        drop(core::mem::replace(&mut self.ends, IndexVec::U32(CapVec::new())));
+        drop(core::mem::replace(&mut self.slots, IndexVec::U32(CapVec::new())));
     }
 }
 
@@ -747,7 +736,7 @@ impl<'a> Readers<'a> {
             } else {
                 IndexVec::Usize(CapVec::new())
             };
-            replace_linear(&mut self.slots, slots).drop_with(alloc);
+            drop(core::mem::replace(&mut self.slots, slots));
         }
         match &mut self.slots {
             IndexVec::U32(v) => Self::fill_slots(&self.keys, v, u32::MAX, 0u32..),
@@ -933,9 +922,9 @@ impl<'a> Readers<'a> {
             out.keys.try_reserve_exact(cells)?;
             out.items.try_reserve_exact(pairs.len())?;
             let ends = IndexVec::try_column(cells, u32::try_from(pairs.len()).is_ok())?;
-            replace_linear(&mut out.ends, ends).drop_with(cap);
+            drop(core::mem::replace(&mut out.ends, ends));
             let index = IndexVec::try_column(slots, Self::compact_slots(cells))?;
-            replace_linear(&mut out.slots, index).drop_with(cap);
+            drop(core::mem::replace(&mut out.slots, index));
         }
         Ok(out.fill_sorted(pairs))
     }
@@ -1086,7 +1075,7 @@ impl<'a> Readers<'a> {
             }
         }
         drop(old_iter);
-        swap_linear(&mut self.slots, &mut next.slots);
+        core::mem::swap(&mut self.slots, &mut next.slots);
         next.reindex();
         *self = next;
     }
@@ -1218,7 +1207,7 @@ impl<'a> Answer<'a> {
                 out.push((*name, row.findings));
             }
         }
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 }
 
@@ -1758,13 +1747,13 @@ struct RequestScratch<'a> {
 impl Drop for RequestScratch<'_> {
     fn drop(&mut self) {
         let alloc = self.body_members.allocator().local();
-        replace_linear(&mut self.edits, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.names, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.found, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.tasks, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.opened, CapVec::new()).drop_with(alloc);
+        drop(core::mem::replace(&mut self.edits, CapVec::new()));
+        drop(core::mem::replace(&mut self.names, CapVec::new()));
+        drop(core::mem::replace(&mut self.found, CapVec::new()));
+        drop(core::mem::replace(&mut self.tasks, CapVec::new()));
+        drop(core::mem::replace(&mut self.opened, CapVec::new()));
         for members in self.body_members.values_mut() {
-            replace_linear(members, CapVec::new()).drop_with(alloc);
+            drop(core::mem::replace(members, CapVec::new()));
         }
     }
 }
@@ -1918,15 +1907,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         }
         drop(files);
         // Owed tasks arrive by name. Append to each file in that same order.
-        let mut owed_before = LinearGuard::new(
-            Map::new(MapOpts { hasher: DigestState, alloc, capacity: None }),
-            |mut map: Map<NameKey, CapVec<Name>, DigestState, SharedAlloc<'a>>| {
-                let local = alloc.local();
-                for names in map.values_mut() {
-                    replace_linear(names, CapVec::new()).drop_with(local);
-                }
-            },
-        );
+        let mut owed_before = Map::new(MapOpts { hasher: DigestState, alloc, capacity: None });
         let cap = alloc.local();
         let prior_tasks = guard_column({ let alloc = cap; engine.view.owed_tasks(alloc)? }, cap);
         for planned in prior_tasks.iter() {
@@ -1942,10 +1923,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         let mut batch = ReaderBatch::new_in(alloc);
         if engine.plant == Plant::None {
             let mut retire_stack = guarded_column(0, alloc.local());
-            let mut file_entries = LinearGuard::new(
-                {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(edit.files.len()).map_err(blaze_own::AllocFailure::from)? },
-                |v: CapVec<(Name, Option<crate::overlay::StandingKeys<'a>>, SVec<'a, Name>, &[Planned])>| v.drop_with(alloc.local()),
-            );
+            let mut file_entries = {  <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(edit.files.len()).map_err(blaze_own::AllocFailure::from)? };
             for (file, plan) in edit.files.iter() {
                 let owed: &[Name] = owed_before.get(&NameKey(*file)).map_or(&[], |names| names.as_slice());
                 if plan.is_empty() {
@@ -2324,7 +2302,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         if self.view.row(made)?.is_none() {
             return Ok(false);
         }
-        let mut names = guard_column(replace_linear(&mut self.scratch.names, CapVec::new()), self.alloc.local());
+        let mut names = guard_column(core::mem::replace(&mut self.scratch.names, CapVec::new()), self.alloc.local());
         let mut needed = false;
         let cap = self.alloc.local();
         let cells = guard_column({ let alloc = cap; self.view.defines(made, alloc)? }, cap);
@@ -2343,7 +2321,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 break;
             }
         }
-        swap_linear(&mut self.scratch.names, &mut *names);
+        core::mem::swap(&mut self.scratch.names, &mut names);
         Ok(needed)
     }
 
@@ -2523,7 +2501,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         }
         let cap = self.alloc.local();
         let cells = guard_column({ let alloc = cap; self.view.defines(made, alloc)? }, cap);
-        let mut names = guard_column(replace_linear(&mut self.scratch.names, CapVec::new()), self.alloc.local());
+        let mut names = guard_column(core::mem::replace(&mut self.scratch.names, CapVec::new()), self.alloc.local());
         let mut wanted = false;
         let mut failed = None;
         'cells: for cell in cells.iter() {
@@ -2548,7 +2526,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 }
             }
         }
-        swap_linear(&mut self.scratch.names, &mut *names);
+        core::mem::swap(&mut self.scratch.names, &mut names);
         match failed {
             Some(error) => Err(error),
             None => Ok(wanted),
@@ -2743,10 +2721,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             let blaze_own::btree::Entry::Vacant(slot) = self.scratch.body_members.entry(file) else {
                 return Err(EngineError::OutOfTurn);
             };
-            if let Err(refused) = slot.try_insert(LinearGuard::dismiss(first)) {
-                refused.value.1.drop_with(cap);
-                return Err(refused.why.into());
-            }
+            slot.insert(first);
         }
         self.planned.insert(name, body);
         let count = self.edit_counts.entry(phase).or_insert(0);
@@ -2964,7 +2939,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             let alloc = self.alloc;
             while !self.orphans.is_empty() {
                 let mut dead = guarded_column(0, alloc.local());
-                let mut names = guard_column(replace_linear(&mut self.scratch.names, CapVec::new()), self.alloc.local());
+                let mut names = guard_column(core::mem::replace(&mut self.scratch.names, CapVec::new()), self.alloc.local());
                 while let Some(name) = self.orphans.pop_first() {
                     let Some(row) = self.view.row(name)? else { continue };
                     if !row.inline || self.planned.contains_key(&name) {
@@ -2985,7 +2960,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                         {  dead.push(name); }
                     }
                 }
-                swap_linear(&mut self.scratch.names, &mut *names);
+                core::mem::swap(&mut self.scratch.names, &mut names);
                 if dead.is_empty() {
                     break;
                 }
@@ -2999,7 +2974,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                 continue;
             }
             let mut read = false;
-            let mut names = guard_column(replace_linear(&mut self.scratch.names, CapVec::new()), self.alloc.local());
+            let mut names = guard_column(core::mem::replace(&mut self.scratch.names, CapVec::new()), self.alloc.local());
             let cap = self.alloc.local();
             let cells = guard_column({ let alloc = cap; self.view.defines(name, alloc)? }, cap);
             for cell in cells.iter() {
@@ -3009,7 +2984,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
                     break;
                 }
             }
-            swap_linear(&mut self.scratch.names, &mut *names);
+            core::mem::swap(&mut self.scratch.names, &mut names);
             if read {
                 continue;
             }
@@ -3130,8 +3105,8 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         }
         let index_before = self.index.cost().allocations;
         let cap = self.alloc.local();
-        let mut done = LinearGuard::new(CapVec::new(), |v: CapVec<Done<'a>>| v.drop_with(cap));
-        let mut made = LinearGuard::new(CapVec::new(), |v: CapVec<Made<'a>>| v.drop_with(cap));
+        let mut done = CapVec::new();
+        let mut made = CapVec::new();
         let mut owed = guarded_column(0, self.alloc.local());
         let mut cell_masks = guarded_column(0, self.alloc.local());
         for buffer in buffers.iter_mut() {
@@ -3166,8 +3141,8 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             (guard_column(CapVec::new(), cap), guard_column(CapVec::new(), cap))
         } else {
             (
-                guard_column(replace_linear(&mut self.scratch.tasks, CapVec::new()), cap),
-                guard_column(replace_linear(&mut self.scratch.opened, CapVec::new()), cap),
+                guard_column(core::mem::replace(&mut self.scratch.tasks, CapVec::new()), cap),
+                guard_column(core::mem::replace(&mut self.scratch.opened, CapVec::new()), cap),
             )
         };
         if let Some(entered) = given {
@@ -3533,7 +3508,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         mut batch: Option<&mut ReaderBatch<'a>>,
     ) -> Result<(), EngineError> {
         self.clear_bloom_skipped_for_cell(id);
-        let mut readers = guard_column(replace_linear(&mut self.scratch.names, CapVec::new()), self.alloc.local());
+        let mut readers = guard_column(core::mem::replace(&mut self.scratch.names, CapVec::new()), self.alloc.local());
         if let Some(detached) = batch.as_ref().and_then(|cache| cache.detached.as_ref()) {
             // Do not seal and then search the removal runs once per cell.
             // The writes remain in the index for later merges and the fold.
@@ -3548,7 +3523,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             if self.has_prior_rows || self.plant != Plant::None || self.view.stale_of(&id).is_some() {
                 self.view.count_stale(id, 0);
             }
-            swap_linear(&mut self.scratch.names, &mut *readers);
+            core::mem::swap(&mut self.scratch.names, &mut readers);
             return Ok(());
         }
         let now = match batch.as_ref() {
@@ -3556,7 +3531,7 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             None => self.view.digest(&id),
         };
         let saw_cell = self.view.prepare_saw(id, now);
-        let mut found = guard_column(replace_linear(&mut self.scratch.found, CapVec::new()), self.alloc.local());
+        let mut found = guard_column(core::mem::replace(&mut self.scratch.found, CapVec::new()), self.alloc.local());
         found.clear();
         let mut stale = 0u32;
         let mut after_merge = None;
@@ -3649,8 +3624,8 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
             }
         }
         if let Some(reader) = after_merge {
-            swap_linear(&mut self.scratch.names, &mut *readers);
-            swap_linear(&mut self.scratch.found, &mut *found);
+            core::mem::swap(&mut self.scratch.names, &mut readers);
+            core::mem::swap(&mut self.scratch.found, &mut found);
             return Err(EngineError::ReadAfterMerge { reader, read: id });
         }
         if let Some(skipped_stale) = skipped_stale {
@@ -3671,11 +3646,11 @@ impl<'a, S: Scope, L: LastAnswer, R: ReaderIndex<'a>> Engine<'a, S, L, R> {
         } else if self.has_prior_rows || self.plant != Plant::None || self.view.stale_of(&id).is_some() {
             self.view.count_stale(id, 0);
         }
-        swap_linear(&mut self.scratch.names, &mut *readers);
+        core::mem::swap(&mut self.scratch.names, &mut readers);
         for planned in found.iter() {
             self.candidate(*planned, moved_in.map(|phase| (phase, id)))?;
         }
-        swap_linear(&mut self.scratch.found, &mut *found);
+        core::mem::swap(&mut self.scratch.found, &mut found);
         Ok(())
     }
 
@@ -4152,9 +4127,7 @@ pub fn drive_growing<'a, S: Scope, P: Pool<'a>, L: LastAnswer + Sync, R: ReaderI
     while engine.next_phase()?.is_some() {
         // Neither a partially run batch nor a partially grown plan can be
         // finished if the caller catches an unwind out of the driver.
-        let mut batch = LinearGuard::new(&mut *engine, |e: &mut Engine<'a, S, L, R>| {
-            e.merge_error.get_or_insert(EngineError::OutOfTurn);
-        });
+        let mut batch = &mut *engine;
         {
             let view = batch.view();
             let tasks = batch.tasks();
@@ -4165,22 +4138,17 @@ pub fn drive_growing<'a, S: Scope, P: Pool<'a>, L: LastAnswer + Sync, R: ReaderI
                 let made = buffer.made.len();
                 let owed = buffer.owed.len();
                 let masks = buffer.cell_masks.len();
-                let mut output = LinearGuard::new(buffer, |b: &mut Buffer<'a>| {
-                    b.done.truncate(done);
-                    b.made.truncate(made);
-                    b.owed.truncate(owed);
-                    b.cell_masks.truncate(masks);
-                });
-                work(cx, view, task, &mut **output);
-                let _ = LinearGuard::dismiss(output);
+                let mut output = buffer;
+                work(cx, view, task, &mut *output);
+                let _ = output;
             });
         }
         batch.merge(buffers)?;
-        if let Err(error) = grow(&mut **batch) {
+        if let Err(error) = grow(&mut *batch) {
             batch.merge_error.get_or_insert(error);
             return Err(error);
         }
-        let _ = LinearGuard::dismiss(batch);
+        let _ = batch;
     }
     Ok(())
 }
@@ -4520,7 +4488,7 @@ use super::{
         }
         {  cold_raw.push(((cell(99, 1), reader(0)), false)) }
         cold_raw.sort_unstable_by_key(|&(k, _)| k);
-        let cold_edits = ReaderEdits::from_sorted_flat(LinearGuard::dismiss(cold_raw), alloc);
+        let cold_edits = ReaderEdits::from_sorted_flat(cold_raw, alloc);
         csr.apply_edits(&cold_edits);
 
         let check_eq = |csr: &Readers<'_>, oracle: &StdMap<CellId, StdSet<Name>>| {
@@ -4562,7 +4530,7 @@ use super::{
         oracle.entry(c_new).or_default().insert(reader(1));
 
         inc_raw.sort_unstable_by_key(|&(k, _)| k);
-        let inc = ReaderEdits::from_sorted_flat(LinearGuard::dismiss(inc_raw), alloc);
+        let inc = ReaderEdits::from_sorted_flat(inc_raw, alloc);
         csr.apply_edits(&inc);
         check_eq(&csr, &oracle);
 

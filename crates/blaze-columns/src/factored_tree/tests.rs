@@ -20,29 +20,16 @@ fn boxed(value: Expr) -> Box<Expr> {
     { let alloc = heap().alloc(); Box::new(value) }
 }
 
-fn release_child(#[blaze::consumes] child: Box<Expr>, cx: Alloc<'_>) {
+fn release_child( child: Box<Expr>, cx: Alloc<'_>) {
     let expr = { let alloc = cx; child.into_inner() };
-    expr.drop_with(cx);
+    drop(expr);
 }
 
-impl<'a> DropWith<Alloc<'a>> for Expr {
-    fn drop_with(self, cx: Alloc<'a>) {
-        match self {
-            Expr::Lit(_) | Expr::Name(_) => {}
-            Expr::Neg(child) => release_child(child, cx),
-            Expr::Add { left, right } => {
-                release_child(left, cx);
-                release_child(right, cx);
-            }
-        }
-    }
+fn guarded<T>( value: T) -> T {
+    value
 }
 
-fn guarded<T: for<'a> DropWith<Alloc<'a>>>(#[blaze::consumes] value: T) -> LinearGuard<T, fn(T)> {
-    LinearGuard::new(value, |value| value.drop_with(heap().alloc()))
-}
-
-fn encoded(expr: &Expr) -> LinearGuard<Tree, fn(Tree)> {
+fn encoded(expr: &Expr) -> Tree {
     guarded({ let alloc = heap().alloc(); Tree::from_reflected(expr, alloc) }.unwrap())
 }
 
@@ -210,7 +197,7 @@ fn factored_construction_and_append_release_partial_buffers() {
         let tree = { let alloc = cx;
             Tree::from_reflected(&value, alloc)?.encode_reflected(&value, alloc)?
         };
-        tree.drop_with(cx);
+        drop(tree);
         Ok(())
     }).unwrap();
     assert!(events >= 4);
@@ -291,7 +278,7 @@ fn factored_wide_skips_across_appended_roots() {
     let end = tree.positions;
     let branches = tree.skips.len();
     let mut tree = guarded({ let alloc = heap().alloc();
-        LinearGuard::dismiss(tree).encode_reflected(&value, alloc)
+        tree.encode_reflected(&value, alloc)
     }.unwrap());
     ({ let alloc = heap().alloc(); tree.shrink_to_fit() }).unwrap();
     assert_eq!(tree.heap_bytes(), tree.payload_bytes());
@@ -330,10 +317,6 @@ fn factored_reflected_boolean_tree() {
     }
 
     struct Flags(Vec<bool>);
-
-    impl<'a> DropWith<Alloc<'a>> for Flags {
-        fn drop_with(self, alloc: Alloc<'a>) { self.0.drop_with(alloc); }
-    }
 
     impl FactoredColumns<1> for Flags {
         fn new() -> Self { Self(Vec::new()) }
@@ -399,7 +382,7 @@ fn time_runs(mut boxed: impl FnMut(), mut factored: impl FnMut()) -> (f64, f64) 
 fn factored_tree_bench_vs_boxed() {
     let Some(path) = std::env::var_os("SOCAL_BENCH_OUT") else { return };
     let started = Instant::now();
-    let root = LinearGuard::new(boxed(balanced(17, &mut 1)), |root| release_child(root, heap().alloc()));
+    let root = boxed(balanced(17, &mut 1));
     let tree = encoded(&root);
     let nodes = tree.node_count();
     assert!((50_000..=100_000).contains(&nodes), "benchmark built {nodes} nodes");

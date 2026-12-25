@@ -85,7 +85,7 @@ fn under(dir: &str, rel: &str) -> String {
 /// (blaze-build-script `served::in_package`, as `blaze_proc_macro::module::package_files`
 /// walks). A link and a device are left out, as `package_files` leaves them out; an entry
 /// whose kind the listing cannot tell is refused by name. `None` when no folder is there.
-pub(crate) fn walked<'f, #[blaze::linear] P: bstd::fs::Rights>(cx: &Cx, root: &Dir<P>, at: &str, place: InPackage, frame: &'f Frame) -> Result<Option<Listing<'f>>, CliError> {
+pub(crate) fn walked<'f, P: bstd::fs::Rights>(cx: &Cx, root: &Dir<P>, at: &str, place: InPackage, frame: &'f Frame) -> Result<Option<Listing<'f>>, CliError> {
     let arena = frame.arena();
     let mut listing = Listing::new(&arena);
     if let Some(tree) = crate::source_tree::active_source_tree().filter(|tree| !tree.has_disk_backing()) {

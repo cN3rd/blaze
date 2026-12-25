@@ -473,7 +473,7 @@ impl<T> Sender<T> {
     }
 
     /// Sends `value` if there is room now (for a rendezvous: a receiver waits now).
-    pub fn try_send(&self, #[blaze::consumes] value: T) -> Result<(), TrySendError<T>> {
+    pub fn try_send(&self,  value: T) -> Result<(), TrySendError<T>> {
         let shared = &*self.shared;
         if shared.disconnected_from_receivers() {
             return Err(TrySendError::Disconnected(value));
@@ -611,7 +611,7 @@ impl<T> fmt::Debug for Receiver<T> {
 
 impl<T> Drop for Sender<T> {
     fn drop(&mut self) {
-        self.drop_with(Plant::None);
+        drop(self);
     }
 }
 
@@ -626,7 +626,6 @@ impl<T> Sender<T> {
     #[cfg(test)]
     pub(crate) fn drop_planted(self, plant: Plant) {
         let this = core::mem::ManuallyDrop::new(self);
-        this.drop_with(plant);
         // SAFETY: read once out of the `ManuallyDrop`, which never drops it.
         #[expect(unsafe_code, reason = "the sender's Arc, dropped once")]
         drop(unsafe { core::ptr::read(&this.shared) });

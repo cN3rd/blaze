@@ -384,7 +384,7 @@ pub struct Monomial<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for Monomial<A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.powers, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.powers, cap::Vec::new()));
     }
 }
 
@@ -542,7 +542,7 @@ pub struct Poly<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for Poly<A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.terms, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.terms, cap::Vec::new()));
     }
 }
 
@@ -954,9 +954,7 @@ pub fn expr_to_poly<A: Allocator + Copy>(
     let limit = crate::table_limit::<Option<Option<Poly<A>>>>(n)?;
     { 
         // Poly owns allocations. Preserve the cache's reverse teardown order.
-        let mut cache = LinearGuard::new(cap::Vec::<Option<Option<Poly<A>>>>::new(), |v| {
-            drop(v);
-        });
+        let mut cache = cap::Vec::<Option<Option<Poly<A>>>>::new();
         let mut stack = cap::Vec::<(ExprId, bool)>::new();
         let Ok(()) = cache.try_reserve_exact(n.min(crate::INITIAL_CAPACITY)) else {
             return Err(AlgebraError::SaturationBoundHit { limit });

@@ -371,7 +371,6 @@ pub struct Bucket<'a> {
 
 /// A Crate's impl index as [`build_impl_index`] writes it: three kinds of record, each a
 /// buffer of its own. The buckets are in the directory's order.
-#[blaze::linear]
 #[derive(Debug)]
 pub struct CrateImpls<'a> {
     pub directory: RecordBytes<'a>,
@@ -379,14 +378,6 @@ pub struct CrateImpls<'a> {
     pub buckets: Vec<Bucket<'a>>,
     /// The rows left out, each a finding on its impl, by impl key: the index holds the rest.
     pub refused: Vec<ImplIndexError>,
-}
-
-impl DropWith<Alloc<'_>> for CrateImpls<'_> {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { directory: _directory, no_impls_of: _no_impls_of, buckets, refused } = self;
-        buckets.drop_with(alloc);
-        refused.drop_with(alloc);
-    }
 }
 
 /// A previously encoded impl bucket claimed for [`VerifiedReuseBucket::verify`].
@@ -657,8 +648,8 @@ fn build_impl_records<'a, 'b, C: BucketClaim<'b>>(
     sorted.extend(dirty_rows.iter().copied());
     sorted.sort_unstable();
     let mut kept: ScratchVec<'a, ImplRow> = ScratchVec::with_capacity_in(dirty_rows.len(), alloc);
-    let mut refused = LinearGuard::new(Vec::new(), |v: Vec<ImplIndexError>| v.drop_with(alloc));
-    let mut reused_keys = LinearGuard::new(Set::<ItemKey>::new(), |keys: Set<ItemKey>| keys.drop_with(alloc));
+    let mut refused = Vec::new();
+    let mut reused_keys = Set::<ItemKey>::new();
     let mut pending = sorted.iter().peekable();
     while let Some(row) = pending.next() {
         let checked = if pending.next_if(|next| next.impl_ == row.impl_).is_some() {
@@ -761,7 +752,7 @@ fn build_impl_records<'a, 'b, C: BucketClaim<'b>>(
 
     let est_buckets = groups.len().checked_add(kept_reused.len())
         .ok_or(ImplIndexError::TooManyRows { krate, count: usize::MAX })?;
-    let mut buckets = LinearGuard::new(Vec::with_capacity(est_buckets), |v: Vec<Bucket<'a>>| v.drop_with(alloc));
+    let mut buckets = Vec::with_capacity(est_buckets);
     let mut entries: ScratchVec<'a, DirEntry> = ScratchVec::with_capacity_in(est_buckets, alloc);
     let mut stored: ScratchVec<'a, StoredRow> = ScratchVec::new_in(alloc);
     let mut traits: ScratchVec<'a, u64> = ScratchVec::with_capacity_in(est_buckets, alloc);
@@ -831,7 +822,7 @@ fn build_impl_records<'a, 'b, C: BucketClaim<'b>>(
     groups.free();
     keyed.free();
     kept_reused.free();
-    LinearGuard::dismiss(reused_keys).drop_with(alloc);
+    drop(reused_keys);
 
     traits.sort_unstable();
     traits.dedup();
@@ -843,8 +834,8 @@ fn build_impl_records<'a, 'b, C: BucketClaim<'b>>(
     Ok(CrateImpls {
         directory: write_directory(krate, &entries, alloc),
         no_impls_of: write_no_impls(krate, &traits, &marks, unread, alloc),
-        buckets: LinearGuard::dismiss(buckets),
-        refused: LinearGuard::dismiss(refused),
+        buckets: buckets,
+        refused: refused,
     })
 }
 
@@ -1250,7 +1241,7 @@ use super::{
         assert!(DirectoryView::read(&write_directory(reserved, &[a], alloc)).is_err());
         match build_impl_index(reserved, &[], alloc) {
             Ok(index) => {
-                index.drop_with(alloc);
+                drop(index);
                 panic!("reserved impl index owner accepted");
             }
             Err(error) => assert!(matches!(error, ImplIndexError::ForeignImpl { krate, .. } if krate == reserved)),
@@ -1354,7 +1345,7 @@ use super::{
             ((hash, key, other, 1, changed.as_slice()), BucketConflict::ConflictingRecords),
         ] {
             let result = match CrateImpls::build_with_reuse(krate, &[], &[valid, claim], &[hash], alloc) {
-                Ok(index) => Ok(index.drop_with(alloc)),
+                Ok(index) => Ok(drop(index)),
                 Err(error) => Err(error),
             };
             assert_eq!(result, Err(ImplIndexError::BucketHashClash { hash: claim.0, why: expected }));
@@ -1374,7 +1365,7 @@ use super::{
         };
         let build = |rows: &[ImplRow], dirty: &[BucketHash]| -> Result<(), ImplIndexError> {
             let index = build_impl_index_with_reuse(krate, rows, &[old], dirty, alloc)?;
-            index.drop_with(alloc);
+            drop(index);
             Ok(())
         };
         assert_eq!(build(&[], &[]), Err(ImplIndexError::BucketHashClash {
@@ -1399,7 +1390,7 @@ use super::{
         let fresh = ImplRow { impl_, trait_: None, shape: b.shape(), flags: ImplFlags::NONE, header: stored.header };
         let build = |rows: &[ImplRow], reused: &[ReuseBucket<'_>], dirty: &[BucketHash]| -> Result<(), ImplIndexError> {
             let index = build_impl_index_with_reuse(krate, rows, reused, dirty, alloc)?;
-            index.drop_with(alloc);
+            drop(index);
             Ok(())
         };
         let duplicate = Err(ImplIndexError::DuplicateImpl { impl_ });
@@ -1414,19 +1405,19 @@ use super::{
         assert_eq!(verified.id(), old.id);
         assert_eq!(verified.view().key(), old.key);
         let index = CrateImpls::build_with_verified_reuse(krate, &[], &[verified], &[], alloc)?;
-        let index = LinearGuard::new(index, |index: CrateImpls<'_>| index.drop_with(alloc));
+        let index = index;
         assert_eq!(index.buckets.len(), 1);
         let copied = index.buckets.first().map(|bucket| (bucket.id, bucket.bytes.as_slice()));
         assert_eq!(copied, Some((old.id, old.bytes)));
         let merge = |owner, rows: &[ImplRow]| -> Result<(), ImplIndexError> {
             let index = CrateImpls::build_with_verified_reuse(owner, rows, &[verified], &[], alloc)?;
-            index.drop_with(alloc);
+            drop(index);
             Ok(())
         };
         assert_eq!(merge(krate, &[fresh, fresh]), duplicate);
         let placeholder = ImplRow { shape: SelfShape::PLACEHOLDER, ..fresh };
         let rebuilt = CrateImpls::build_with_verified_reuse(krate, &[placeholder], &[verified], &[old.hash], alloc)?;
-        let rebuilt = LinearGuard::new(rebuilt, |index: CrateImpls<'_>| index.drop_with(alloc));
+        let rebuilt = rebuilt;
         assert_eq!(rebuilt.refused.as_slice(), &[ImplIndexError::PlaceholderSelf { impl_ }]);
         assert!(rebuilt.buckets.is_empty());
         assert_eq!(merge(krate, &[placeholder]), duplicate);
@@ -1451,7 +1442,7 @@ use super::{
         let Ok(index) = build_impl_index_with_reuse(krate, &[fresh], &[old], &[], alloc) else {
             panic!("failed to rebuild index with fresh row");
         };
-        let index = LinearGuard::new(index, |index: CrateImpls<'_>| index.drop_with(alloc));
+        let index = index;
         let Ok(view) = BucketView::read(&index.buckets[0].bytes) else { panic!("invalid rebuilt bucket") };
         let Some(Ok(row)) = view.find(impl_) else { panic!("missing or invalid rebuilt row") };
         assert_eq!(row, fresh);
@@ -1459,7 +1450,7 @@ use super::{
         let result = build_impl_index_with_reuse(krate, &[], &[oversized], &[], alloc);
         match result {
             Ok(index) => {
-                index.drop_with(alloc);
+                drop(index);
                 panic!("oversized bucket accepted");
             }
             Err(error) => assert!(matches!(error, ImplIndexError::TooManyRows { .. })),
@@ -1567,7 +1558,7 @@ use super::{
             Ok(index) => index,
             Err(e) => return Err(Broke::Oracle(std::format!("base: {e}"))),
         };
-        let base = LinearGuard::new(base, |index: CrateImpls<'_>| index.drop_with(alloc));
+        let base = base;
 
         // Apply a random edit: mutate at least one row (or delete/add) so dirty_buckets is non-empty.
         let mut after = ScratchVec::with_capacity_in(n + 2, alloc);
@@ -1600,7 +1591,7 @@ use super::{
             Ok(index) => index,
             Err(e) => return Err(Broke::Oracle(std::format!("full: {e}"))),
         };
-        let full = LinearGuard::new(full, |index: CrateImpls<'_>| index.drop_with(alloc));
+        let full = full;
         let mut dirty_rows = ScratchVec::new_in(alloc);
         for &row in after.iter() {
             let h = BucketKey::of(&row).hash();
@@ -1623,7 +1614,7 @@ use super::{
             }
             Err(e) => return Err(Broke::Oracle(std::format!("inc: {e}"))),
         };
-        let inc = LinearGuard::new(inc, |index: CrateImpls<'_>| index.drop_with(alloc));
+        let inc = inc;
 
         if inc.directory != full.directory {
             return Err(Broke::Oracle(std::string::String::from("directory differs from full build")));

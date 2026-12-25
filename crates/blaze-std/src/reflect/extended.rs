@@ -282,7 +282,7 @@ pub fn auto_hash<T, H: core::hash::Hasher>(this: &T, state: &mut H) {
 }
 
 /// Structural `core::clone::Clone::clone` entry point for Blaze-edition non-linear all-`pub`
-/// structs (excluded on `#[blaze::linear]`, `#[blaze::must_handle]`, `#[blaze::immovable]`,
+/// structs (excluded on ``, `#[blaze::must_handle]`, `#[blaze::immovable]`,
 /// `Drop`, or `#[blaze::no_auto(Clone)]`).
 #[blaze::auto_pub_struct(Clone)]
 #[lang = "blaze_auto_clone"]
@@ -292,7 +292,7 @@ pub fn auto_clone<T: core::clone::Clone>(this: &T) -> T {
 }
 
 /// Structural `core::marker::Copy` witness for Blaze-edition non-linear all-`pub` structs
-/// (excluded on `#[blaze::linear]`, `#[blaze::must_handle]`, `#[blaze::immovable]`, `Drop`,
+/// (excluded on ``, `#[blaze::must_handle]`, `#[blaze::immovable]`, `Drop`,
 /// `#[blaze::no_auto(Copy)]`, or `#[blaze::no_auto(Clone)]`).
 #[blaze::auto_pub_struct(Copy)]
 #[lang = "blaze_auto_copy"]
@@ -457,7 +457,7 @@ mod tests {
             assert_eq!(arena.str_at(xs.name), "xs");
             assert_eq!(arena.kind_of(xs.ty), Some(TypeExprKind::VecOf(f32_ty)));
 
-            arena.drop_with(alloc);
+            drop(arena);
         }
     }
 }

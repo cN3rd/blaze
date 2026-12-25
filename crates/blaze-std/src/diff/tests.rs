@@ -12,16 +12,10 @@ fn line_tokenizers_include_only_existing_lines() {
     for text in ["", "\n", "\n\n", "a\n", "a\nb", "é\r\n終", &wide_text] {
         let expected = text.split_inclusive('\n').collect::<std::vec::Vec<_>>();
         let grant = heap().alloc();
-        let lines = LinearGuard::new(
-            { tokenize::split_lines(text, grant) }.expect("line slices"),
-            move |v| v.drop_with(grant),
-        );
+        let lines = { tokenize::split_lines(text, grant) }.expect("line slices");
         assert_eq!(&lines[..], &expected[..]);
 
-        let tokens = LinearGuard::new(
-            { tokenize::split_line_tokens(text, grant) }.expect("line tokens"),
-            move |v| v.drop_with(grant),
-        );
+        let tokens = { tokenize::split_line_tokens(text, grant) }.expect("line tokens");
         let mut start = 0;
         assert_eq!(tokens.len(), expected.len());
         for (token, line) in tokens.iter().zip(expected) {

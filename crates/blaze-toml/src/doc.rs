@@ -7,7 +7,6 @@
 //! key's and its own byte range, and one word of payload (an integer's or a float's bits, a
 //! bool, a decoded string's range in the arena, a datetime's index, a section's body end).
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt, ops::Range};
 
@@ -157,7 +156,6 @@ pub(crate) struct NodeRef<'a> {
 }
 
 /// Keep allocator identity invariant across growth and document teardown.
-#[blaze::linear]
 pub(crate) struct Nodes<'id> {
     rows: Soa<(Kind, Origin, u32, Text, Span, Span, u64, u32, u32, u32, u32)>,
     _brand: Brand<'id>,
@@ -300,9 +298,8 @@ impl fmt::Display for Datetime {
 
 /// A TOML text read: its nodes, the decoded strings, and the datetimes, over the text itself.
 ///
-/// Stores no allocator (`#[blaze::linear]`): release via [`Document::free`] or [`DropWith`] with
+/// Stores no allocator (``): release via [`Document::free`] or [`DropWith`] with
 /// the matching `&BrandedAlloc<'id, A>`, or parse transiently via [`Document::with_parsed`].
-#[blaze::linear]
 pub struct Document<'t, 'id> {
     pub(crate) text: &'t str,
     pub(crate) nodes: Nodes<'id>,
@@ -333,7 +330,7 @@ impl<'t, 'id> Document<'t, 'id> {
     }
 
     /// Frees the document's node columns, key index, string arena, and datetimes in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
         { let alloc = erased.handle();
@@ -387,14 +384,6 @@ impl<'t, 'id> Document<'t, 'id> {
             end = start;
         }
         None
-    }
-}
-
-impl<'a, 't, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for Document<'t, 'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a BrandedAlloc<'id, A>) {
-        self.free(cx);
     }
 }
 

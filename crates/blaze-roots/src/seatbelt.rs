@@ -88,7 +88,7 @@ const BASH_HEREDOC_RULES: &[u8] = b"\
 
 /// A NUL-terminated profile, released when the driver finishes with its bytes.
 pub struct SbplProfile<'a> {
-    bytes: LinearGuard<(Vec<u8>, Alloc<'a>), for<'b> fn((Vec<u8>, Alloc<'b>))>,
+    bytes: (Vec<u8>, Alloc<'a>),
 }
 
 impl Deref for SbplProfile<'_> {
@@ -101,10 +101,10 @@ impl Deref for SbplProfile<'_> {
 
 /// Renders `rules` into a NUL-terminated SBPL profile in `alloc`.
 pub fn render_sbpl<'a, 'r>(rules: impl Iterator<Item = SbplRule<'r>>, alloc: Alloc<'a>) -> Result<SbplProfile<'a>, SbplError> {
-    fn release(#[blaze::consumes] (bytes, alloc): (Vec<u8>, Alloc<'_>)) {
-        bytes.drop_with(alloc);
+    fn release( (bytes, alloc): (Vec<u8>, Alloc<'_>)) {
+        drop(bytes);
     }
-    let mut out = SbplProfile { bytes: LinearGuard::new((Vec::new(), alloc), release) };
+    let mut out = SbplProfile { bytes: (Vec::new(), alloc) };
     let mut put = |bytes: &[u8]| {
         ({ out.bytes.0.try_extend_from_slice(bytes) }).map_err(|_| SbplError::OutOfMemory)
     };

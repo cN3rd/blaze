@@ -31,7 +31,6 @@ use crate::probe::is_c_tool;
 pub const OUT: &str = "/out";
 
 /// What a C request is made a spawn request against: the step and the pinned tools.
-#[blaze::linear]
 pub struct CContext<'c> {
     /// The step's key: it seeds the guest's clock and randomness.
     pub step: ContentId,
@@ -54,14 +53,6 @@ pub struct CContext<'c> {
     /// takes it and nothing else here can supply it (a made-up value would be a key missing an
     /// input, rule 21).
     pub userland: ContentId,
-}
-
-impl DropWith<Alloc<'_>> for CContext<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.clang.drop_with(alloc);
-        self.sysroot.drop_with(alloc);
-    }
 }
 
 /// One argument of the request text, by place: its index in the argv (0 is the program) and
@@ -324,7 +315,7 @@ pub fn to_spawn(argv_nul: &str, at: &CContext<'_>, alloc: Alloc<'_>) -> Result<S
     )
     .map_err(|error| {
         let refused = CRequestError::Request(rule(&error));
-        error.drop_with(alloc);
+        drop(error);
         refused
     })
 }

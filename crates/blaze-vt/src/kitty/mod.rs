@@ -16,7 +16,7 @@ use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
 /// A payload can outlive its parser and move between host requests, images and
 /// the image store. Keep its release capability with it across those transfers.
 pub struct Payload<'a> {
-    storage: LinearGuard<PayloadStorage<'a>, for<'b> fn(PayloadStorage<'b>)>,
+    storage: PayloadStorage<'a>,
 }
 
 struct PayloadStorage<'a> {
@@ -26,11 +26,11 @@ struct PayloadStorage<'a> {
 
 impl<'a> Payload<'a> {
     pub fn new(alloc: Alloc<'a>) -> Self {
-        fn release(#[blaze::consumes] storage: PayloadStorage<'_>) {
-            storage.bytes.drop_with(storage.alloc);
+        fn release( storage: PayloadStorage<'_>) {
+            drop(storage.bytes);
         }
         let release: for<'b> fn(PayloadStorage<'b>) = release;
-        Self { storage: LinearGuard::new(PayloadStorage { bytes: Vec::new(), alloc }, release) }
+        Self { storage: PayloadStorage { bytes: Vec::new(), alloc } }
     }
 
     pub fn as_slice(&self) -> &[u8] {

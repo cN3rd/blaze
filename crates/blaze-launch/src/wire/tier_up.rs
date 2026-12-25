@@ -414,8 +414,8 @@ mod tests {
     fn tier_up_messages_round_trip_canonical_cbor_and_reject_cuts() {
         let alloc = blaze_own::testing::heap().alloc();
         let req = TierUpUp::Request(TierUpRequest { slot: Slot(17), symbol: Symbol([0x42; 32]) });
-        let mut buf = LinearGuard::new(CapVec::new(), move |bytes| bytes.drop_with(alloc));
-        req.encode_into(9, &mut (&mut *buf, alloc)).expect("encode TierUpRequest");
+        let mut buf = CapVec::new();
+        req.encode_into(9, &mut buf).expect("encode TierUpRequest");
         let (item, took) = split(&buf).expect("split").expect("whole");
         assert_eq!(took, buf.len());
         assert!(is_tier_up_frame(item));
@@ -429,18 +429,18 @@ mod tests {
             assert!(TierUpUp::decode(&item[..cut]).is_err());
         }
         let at = item.len();
-        (&mut *buf, alloc).extend_from_slice(&[0]);
+        buf.extend_from_slice(&[0]);
         assert_eq!(TierUpUp::decode(&buf[4..]), Err(WireError::Left { at }));
 
         let enable = TierUpDown::Enable { threshold: TIER_UP_CALL_THRESHOLD, max_inflight: 32 };
         buf.clear();
-        enable.encode_into(1, &mut (&mut *buf, alloc)).expect("encode TierUpEnable");
+        enable.encode_into(1, &mut buf).expect("encode TierUpEnable");
         let (item, _) = split(&buf).expect("split").expect("whole");
         assert!(is_tier_up_frame(item));
         assert_eq!(cbor::check(item, cbor::Limits::SHIPPED, alloc).map_err(|e| alloc::format!("{e}")), Ok(()));
         assert_eq!(TierUpDown::decode(item), Ok((1, enable)));
         let at = item.len();
-        (&mut *buf, alloc).extend_from_slice(&[0]);
+        buf.extend_from_slice(&[0]);
         assert_eq!(TierUpDown::decode(&buf[4..]), Err(WireError::Left { at }));
 
         let ready = TierUpDown::Ready(TierUpReady {
@@ -452,7 +452,7 @@ mod tests {
             inlined: List::of(&[Slot(1), Slot(256), Slot(u32::MAX)]),
         });
         buf.clear();
-        ready.encode_into(10, &mut (&mut *buf, alloc)).expect("encode TierUpReady");
+        ready.encode_into(10, &mut buf).expect("encode TierUpReady");
         let (item, _) = split(&buf).expect("split").expect("whole");
         assert!(is_tier_up_frame(item));
         assert_eq!(cbor::check(item, cbor::Limits::SHIPPED, alloc).map_err(|e| alloc::format!("{e}")), Ok(()));
@@ -464,7 +464,7 @@ mod tests {
 
         let skip = TierUpDown::Skip { slot: Slot(23), symbol: Symbol([0x5a; 32]) };
         buf.clear();
-        skip.encode_into(11, &mut (&mut *buf, alloc)).expect("encode TierUpSkip");
+        skip.encode_into(11, &mut buf).expect("encode TierUpSkip");
         let (item, took) = split(&buf).expect("split").expect("whole");
         assert_eq!(took, buf.len());
         assert!(is_tier_up_frame(item));
@@ -478,7 +478,7 @@ mod tests {
 
         // Ordinary run-wire `Up::Need` must NOT be classified as a tier-up frame.
         buf.clear();
-        Up::Need { need: Needed::Slot(Slot(3)), thread: Thread(1) }.encode(1, &mut (&mut *buf, alloc)).expect("encode Up::Need");
+        Up::Need { need: Needed::Slot(Slot(3)), thread: Thread(1) }.encode(1, &mut buf).expect("encode Up::Need");
         let (run_item, _) = split(&buf).expect("split").expect("whole");
         assert!(!is_tier_up_frame(run_item));
 
@@ -492,7 +492,7 @@ mod tests {
             inlined: List::of(&[]),
         });
         buf.clear();
-        empty.encode_into(2, &mut (&mut *buf, alloc)).expect("encode empty");
+        empty.encode_into(2, &mut buf).expect("encode empty");
         let (empty_item, _) = split(&buf).expect("split").expect("whole");
         assert!(matches!(TierUpDown::decode(empty_item), Err(WireError::Range { .. })));
 
@@ -504,7 +504,7 @@ mod tests {
         heat_bytes[12..16].copy_from_slice(&64u32.to_le_bytes());
         let heat = TierUpUp::Heat { entries: &heat_bytes };
         buf.clear();
-        heat.encode_into(12, &mut (&mut *buf, alloc)).expect("encode TierUpHeat");
+        heat.encode_into(12, &mut buf).expect("encode TierUpHeat");
         let (item, took) = split(&buf).expect("split").expect("whole");
         assert_eq!(took, buf.len());
         assert!(is_tier_up_frame(item));
@@ -514,7 +514,7 @@ mod tests {
 
         let bad_heat = TierUpUp::Heat { entries: &[1, 2, 3] };
         buf.clear();
-        bad_heat.encode_into(13, &mut (&mut *buf, alloc)).expect("encode bad heat");
+        bad_heat.encode_into(13, &mut buf).expect("encode bad heat");
         let (bad_item, _) = split(&buf).expect("split").expect("whole");
         assert!(matches!(TierUpUp::decode(bad_item), Err(WireError::Range { .. })));
     }
@@ -522,7 +522,7 @@ mod tests {
     #[test]
     fn osr_messages_round_trip_canonical_cbor_and_validate_bounds() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut buf = LinearGuard::new(CapVec::new(), move |bytes| bytes.drop_with(alloc));
+        let mut buf = CapVec::new();
 
         // 1. `TierUpUp::OsrRequest` canonical CBOR round-trip + truncation rejection.
         let osr_req = TierUpUp::OsrRequest {
@@ -532,7 +532,7 @@ mod tests {
             loop_depth: 1,
             urgency: 3,
         };
-        osr_req.encode_into(21, &mut (&mut *buf, alloc)).expect("encode OsrRequest");
+        osr_req.encode_into(21, &mut buf).expect("encode OsrRequest");
         let (item, took) = split(&buf).expect("split").expect("whole");
         assert_eq!(took, buf.len());
         assert!(is_tier_up_frame(item));
@@ -553,7 +553,7 @@ mod tests {
             urgency: OSR_URGENCY_MAX + 1,
         };
         buf.clear();
-        bad_urgency.encode_into(22, &mut (&mut *buf, alloc)).expect("encode bad urgency");
+        bad_urgency.encode_into(22, &mut buf).expect("encode bad urgency");
         let (bad_item, _) = split(&buf).expect("split").expect("whole");
         assert!(matches!(TierUpUp::decode(bad_item), Err(WireError::Range { .. })));
 
@@ -567,7 +567,7 @@ mod tests {
             values: &[7, 0, 0, 0, 11, 0, 0, 0],
         };
         buf.clear();
-        osr_ready.encode_into(23, &mut (&mut *buf, alloc)).expect("encode OsrReady");
+        osr_ready.encode_into(23, &mut buf).expect("encode OsrReady");
         let (item, took) = split(&buf).expect("split").expect("whole");
         assert_eq!(took, buf.len());
         assert!(is_tier_up_frame(item));
@@ -588,7 +588,7 @@ mod tests {
             values: &[],
         };
         buf.clear();
-        empty_osr.encode_into(24, &mut (&mut *buf, alloc)).expect("encode empty OsrReady");
+        empty_osr.encode_into(24, &mut buf).expect("encode empty OsrReady");
         let (empty_item, _) = split(&buf).expect("split").expect("whole");
         assert!(matches!(TierUpDown::decode(empty_item), Err(WireError::Range { .. })));
     }

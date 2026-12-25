@@ -9,10 +9,10 @@ use core::{marker::PhantomData, ptr::NonNull};
 use super::Shares;
 use crate::{cell::Token, own::reach::Acyclic};
 
-impl<#[blaze::linear] T: Acyclic, K, const D: usize> Shares<T, K, D, D> {
+impl<T: Acyclic, K, const D: usize> Shares<T, K, D, D> {
     /// All `D` parts of `value`, of the kind of `token`, which is used up: a kind has one
     /// value.
-    #[blaze::consumes]
+    
     #[blaze::pure]
     #[blaze::nonblocking]
     pub fn new(token: Token<K>, value: T) -> Shares<T, K, D, D>
@@ -26,9 +26,9 @@ impl<#[blaze::linear] T: Acyclic, K, const D: usize> Shares<T, K, D, D> {
     }
 }
 
-impl<#[blaze::linear] T, K, const N: usize, const D: usize> Shares<T, K, N, D> {
+impl<T, K, const N: usize, const D: usize> Shares<T, K, N, D> {
     /// These `N` parts as `A` and `B` of them.
-    #[blaze::consumes]
+    
     #[blaze::pure]
     #[blaze::nopanic]
     #[blaze::noalloc]
@@ -45,7 +45,7 @@ impl<#[blaze::linear] T, K, const N: usize, const D: usize> Shares<T, K, N, D> {
     }
 
     /// These `N` parts and `other`'s `M`, as one handle of `N + M`.
-    #[blaze::consumes]
+    
     #[blaze::pure]
     #[blaze::nopanic]
     #[blaze::noalloc]
@@ -60,7 +60,7 @@ impl<#[blaze::linear] T, K, const N: usize, const D: usize> Shares<T, K, N, D> {
     }
 
     /// The value, from the handle that holds every part.
-    #[blaze::consumes]
+    
     #[blaze::pure]
     #[blaze::nonblocking]
     pub fn whole(self) -> T

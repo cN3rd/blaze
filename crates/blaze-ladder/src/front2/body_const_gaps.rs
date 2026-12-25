@@ -32,8 +32,8 @@ use crate::guarded::Covariant;
 /// `check_body` when one or more deferred `BodyConst` gaps have been evaluated.
 pub(super) struct PatchedConsts {
     pub(super) tys: tc::OwnTys<'static>,
-    pub(super) type_lists: Covariant<'static, Vec<PTy>>,
-    resolved: Covariant<'static, Vec<bool>>,
+    pub(super) type_lists: Vec<PTy>,
+    resolved: Vec<bool>,
 }
 
 impl PatchedConsts {
@@ -155,8 +155,8 @@ pub(super) fn resolve<'n, S: NamesSource<'n>>(
         };
 
         let p = patched.get_or_insert_with(|| {
-            let type_lists = Covariant::new(<[_]>::to_vec(&body.typeck.type_lists), alloc);
-            let resolved = Covariant::new(Vec::from_iter(core::iter::repeat_n(false, body.typeck.const_gaps.len())), alloc);
+            let type_lists = <[_]>::to_vec(&body.typeck.type_lists);
+            let resolved = Vec::from_iter(core::iter::repeat_n(false, body.typeck.const_gaps.len()));
             PatchedConsts { tys: body.tys.clone_in(alloc), type_lists, resolved }
         });
         let ty_pty = p.tys.push_node(&mut r.store.tys, ty_node).map_err(|error| CheckFail::Check { owner: body.owner, error })?;

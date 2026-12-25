@@ -3038,7 +3038,7 @@ mod magazine_tests {
                 scope.spawn(move || {
                     let local = shared.local();
                     let items = {  cap::Vec::with_capacity(96) };
-                    let mut held = LinearGuard::new(items, |items| items.drop_with(local));
+                    let mut held = items;
                     for round in 0..5usize {
                         let sz = [16usize, 64, 256, 512, 1024, 2048, 4096][(tid + round) % 7];
                         let layout = ok(Layout::from_size_align(sz, 16));
@@ -3047,14 +3047,11 @@ mod magazine_tests {
                             let fill = u8::try_from((tid.wrapping_add(i).wrapping_add(round)) & 0xff).unwrap_or(0);
                             // SAFETY: `ptr` is uniquely owned and `sz` bytes long.
                             unsafe { core::ptr::write_bytes(ptr.as_ptr(), fill, sz) };
-                            let item = LinearGuard::new((ptr, layout, fill), |(ptr, layout, _)| {
-                                // SAFETY: the guard owns this allocation from shared, even on unwind.
-                                unsafe { shared.deallocate(ptr, layout) };
-                            });
+                            let item = (ptr, layout, fill);
                             {  held.push(item); }
                         }
                         for item in held.as_slice() {
-                            let (ptr, layout, fill) = **item;
+                            let (ptr, layout, fill) = *item;
                             // SAFETY: `ptr` is still live with `layout.size()` initialized bytes.
                             let bytes = unsafe { core::slice::from_raw_parts(ptr.as_ptr(), layout.size()) };
                             assert!(bytes.iter().all(|&b| b == fill), "data integrity on thread {tid}");

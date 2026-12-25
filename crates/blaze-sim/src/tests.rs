@@ -15,11 +15,11 @@ mod tape;
 mod text;
 mod unified;
 
-pub(crate) type ScratchValues = LinearGuard<cap::Vec<u64>, fn(cap::Vec<u64>)>;
+pub(crate) type ScratchValues = cap::Vec<u64>;
 
 pub(crate) fn scratch_values() -> ScratchValues {
-    let release: fn(cap::Vec<u64>) = |values| values.drop_with(heap().alloc());
-    LinearGuard::new(cap::Vec::new(), release)
+    let release: fn(cap::Vec<u64>) = |values| drop(values);
+    cap::Vec::new()
 }
 
 pub(crate) fn with_replay_values<R>(record: &crate::tape::Record, read: impl FnOnce(&[u64]) -> R) -> R {

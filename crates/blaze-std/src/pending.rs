@@ -6,7 +6,7 @@
 //! with the op, so nothing it does (a write landing, bytes read) happens after they return.
 //! Each blocking call is its op waited for at once: `file.read_into(buf, at).wait(cx)`.
 //!
-//! **Linear.** A `Pending` is `#[blaze::linear]`: leaving one unfinished is a compile error
+//! **Linear.** A `Pending` is ``: leaving one unfinished is a compile error
 //! (crates/hir-ty-linear), because the op it names is still running and its buffer is lent to
 //! it. A panic that unwinds past one runs its abandonment path, its `Drop`: it waits, heeding
 //! no cancellation, up to [`crate::io::Limits::abandon_wait`] on the driver's clock for the op to end, then
@@ -46,7 +46,6 @@ pub trait Complete<'buf> {
 /// An op in flight, borrowing its buffer for as long as it runs: finished by
 /// [`Pending::wait`] or [`Pending::cancel`] (see the module's doc for why it is linear and
 /// what a panic that drops it does).
-#[blaze::linear]
 #[must_use = "an op in flight is finished with wait(cx) or cancel(cx)"]
 pub struct Pending<'buf, C: Complete<'buf>> {
     /// Where a read's bytes go; empty for a write.
@@ -122,7 +121,7 @@ impl<'buf, C: Complete<'buf>> Pending<'buf, C> {
     /// The op's outcome, waited for under `cx`: until its deadline, ending early on its
     /// cancellation (after which the op's end is still waited for, as [`Pending::cancel`]
     /// does, so nothing it does lands later).
-    #[blaze::consumes]
+    
     pub fn wait(self, cx: &Cx) -> C::Output {
         let Pending { into, from: _, finish, mut settle, unfinished } = self;
         unfinished.finished();
@@ -141,7 +140,7 @@ impl<'buf, C: Complete<'buf>> Pending<'buf, C> {
     /// deadline and [`crate::io::Limits::abandon_wait`] from now, picked here). Its outcome is what the op did:
     /// done, or why the wait stopped (then the op may still be in flight, and the stop says
     /// so). `cx` names the span the wait is recorded in.
-    #[blaze::consumes]
+    
     pub fn cancel(self, cx: &Cx, give_up: Deadline) -> C::Output {
         let Pending { into, from: _, finish, mut settle, unfinished } = self;
         unfinished.finished();
@@ -161,7 +160,7 @@ impl<'buf, C: Complete<'buf>> Pending<'buf, C> {
 
     /// Non-blocking completion check: if the driver already has this op's completion ready,
     /// consumes `self` and returns `Ok(output)`; otherwise returns `Err(self)` still armed.
-    #[blaze::consumes]
+    
     pub fn try_wait(self) -> Result<C::Output, Self> {
         let Pending { into, from, finish, mut settle, unfinished } = self;
         match settle.tag {
@@ -275,8 +274,7 @@ impl Drop for SettleMany<'_> {
 
 /// Linear N-way I/O multiplexer for homogeneous [`Pending<'buf, C>`] operations (e.g. N
 /// concurrent file reads or socket receives), allocated explicitly in `cx.frame()` (zero
-/// `Global` heap allocations, zero `Box<dyn FnOnce>`, `#![deny(unsafe_code)]`, `#[blaze::linear]`).
-#[blaze::linear]
+/// `Global` heap allocations, zero `Box<dyn FnOnce>`, `#![deny(unsafe_code)]`, ``).
 #[must_use = "a WaitSet is finished with drain(cx, on_done) or cancel_all(cx, give_up)"]
 pub struct WaitSet<'f, 'buf, C: Complete<'buf>> {
     slots: Vec<Slot<'buf, C>, &'f blaze_mem::Frame>,
@@ -376,7 +374,7 @@ impl<'f, 'buf, C: Complete<'buf>> WaitSet<'f, 'buf, C> {
     /// Drains every remaining operation in completion order, invoking `on_done(id, output)` for
     /// each. If `cx` stops mid-drain, settles all remaining in-flight ops up to `cx.deadline()`
     /// before returning `Err(stopped)` so nothing lands after return.
-    #[blaze::consumes]
+    
     pub fn drain(mut self, cx: &Cx, mut on_done: impl FnMut(usize, C::Output)) -> Result<(), Stopped> {
         while let Some(step) = self.next(cx) {
             match step {
@@ -394,7 +392,7 @@ impl<'f, 'buf, C: Complete<'buf>> WaitSet<'f, 'buf, C> {
 
     /// Cancels/settles every remaining operation in this set up to `give_up` and consumes the
     /// linear `WaitSet`.
-    #[blaze::consumes]
+    
     pub fn cancel_all(self, cx: &Cx, give_up: Deadline) {
         let WaitSet { mut slots, mut settle, unfinished } = self;
         unfinished.finished();
@@ -410,11 +408,11 @@ impl<'f, 'buf, C: Complete<'buf>> WaitSet<'f, 'buf, C> {
 
     fn remove_slot(&mut self, slot_pos: usize) -> Slot<'buf, C> {
         let last_slot = self.slots.len() - 1;
-        let removed = self.slots.remove_swap(slot_pos);
+        let removed = self.slots.swap_remove(slot_pos);
         if removed.tag.is_some() {
             if let Some(tpos) = self.settle.tag_to_slot.iter().position(|&s| s == slot_pos) {
-                self.settle.tags.remove_swap(tpos);
-                self.settle.tag_to_slot.remove_swap(tpos);
+                self.settle.tags.swap_remove(tpos);
+                self.settle.tag_to_slot.swap_remove(tpos);
             }
         }
         if slot_pos != last_slot {

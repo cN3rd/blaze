@@ -45,27 +45,16 @@ pub struct RewriteStats {
 
 /// Compact union-find + cost-selected equivalence classes over compute nodes.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct EGraph {
     parent: Vec<u32>,
     best_node: Vec<ComputeNode>,
     best_cost: Vec<u64>,
 }
 
-/// Estimates materialized tensor traffic for an e-node, including candidates outside the graph.
-impl<'a> DropWith<Alloc<'a>> for EGraph {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.parent.drop_with(alloc);
-        self.best_node.drop_with(alloc);
-        self.best_cost.drop_with(alloc);
-    }
-}
-
 impl EGraph {
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
+        drop(self);
     }
 
     /// Initializes one equivalence class per node in `graph` seeded with its HBM cost.
@@ -74,10 +63,7 @@ impl EGraph {
         if u32::try_from(n).is_err() {
             return None;
         }
-        let mut classes = LinearGuard::new(
-            Self { parent: Vec::new(), best_node: Vec::new(), best_cost: Vec::new() },
-            move |e: Self| e.drop_with(alloc),
-        );
+        let mut classes = Self { parent: Vec::new(), best_node: Vec::new(), best_cost: Vec::new() };
         if classes.parent.try_reserve(n).is_err()
             || classes.best_node.try_reserve(n).is_err()
             || classes.best_cost.try_reserve(n).is_err()
@@ -97,7 +83,7 @@ impl EGraph {
             classes.best_cost.push(cost);
         }
 
-        Some(LinearGuard::dismiss(classes))
+        Some(classes)
     }
 
     /// Finds the canonical [`EClassId`] representative with path compression.
@@ -816,10 +802,7 @@ impl LaxFieldEval {
         if graph.outputs().is_empty() {
             return Err(LaxEvalError::InvalidGraph);
         }
-        let mut values = LinearGuard::new(
-            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(nodes.len()).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation)?,
-            move |v: Vec<Vec<LaxVal>>| v.drop_with_alloc_elems(alloc),
-        );
+        let mut values = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(nodes.len()).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation)?;
 
         for (idx, node) in nodes.iter().enumerate() {
             let id = ComputeNodeId(usize_to_u32(idx)?);
@@ -831,17 +814,14 @@ impl LaxFieldEval {
             values.push(buf);
         }
 
-        let mut outs = LinearGuard::new(
-            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(graph.outputs().len()).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation)?,
-            move |v: Vec<Vec<LaxVal>>| v.drop_with_alloc_elems(alloc),
-        );
+        let mut outs = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(graph.outputs().len()).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation)?;
         for &out_id in graph.outputs() {
             let Some(buf) = values.get(out_id.index()) else {
                 return Err(LaxEvalError::InvalidGraph);
             };
             outs.push(blaze_own::cap::try_to_vec(buf.as_slice()).map_err(LaxEvalError::Allocation)?);
         }
-        Ok(LinearGuard::dismiss(outs))
+        Ok(outs)
     }
 
     /// Evaluates `graph` in `Z_227 x Z_113` with deterministic inputs derived from `seed`.
@@ -851,14 +831,8 @@ impl LaxFieldEval {
         seed: u64,
         alloc: Alloc<'_>,
     ) -> Result<Vec<Vec<LaxVal>>, LaxEvalError> {
-        let owned = LinearGuard::new(
-            build_seeded_lax_inputs(graph, seed, alloc)?,
-            move |v: Vec<Vec<LaxVal>>| v.drop_with_alloc_elems(alloc),
-        );
-        let mut slices = LinearGuard::new(
-            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(owned.len()).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation)?,
-            move |v: Vec<&[LaxVal]>| v.drop_with(alloc),
-        );
+        let owned = build_seeded_lax_inputs(graph, seed, alloc)?;
+        let mut slices = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(owned.len()).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation)?;
         for buf in owned.iter() {
             slices.push(buf.as_slice());
         }
@@ -901,34 +875,22 @@ impl LaxFieldEval {
                 Ok(inputs) => inputs,
                 Err(error) => return LaxVerifyResult::EvalFailed(error),
             };
-            let owned_inputs = LinearGuard::new(
-                owned_inputs,
-                move |v: Vec<Vec<LaxVal>>| v.drop_with_alloc_elems(alloc),
-            );
-            let mut slices = LinearGuard::new(
-                match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(owned_inputs.len()) {
-                    Ok(buffer) => buffer,
-                    Err(error) => return LaxVerifyResult::EvalFailed(LaxEvalError::Allocation(error.into())),
-                },
-                move |v: Vec<&[LaxVal]>| v.drop_with(alloc),
-            );
+            let owned_inputs = owned_inputs;
+            let mut slices = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(owned_inputs.len()) {
+                Ok(buffer) => buffer,
+                Err(error) => return LaxVerifyResult::EvalFailed(LaxEvalError::Allocation(error.into())),
+            };
             for buf in owned_inputs.iter() {
                 slices.push(buf.as_slice());
             }
 
             let l_out = match Self::eval_graph_with_inputs(lhs, slices.as_slice(), alloc) {
-                Ok(v) => LinearGuard::new(
-                    v,
-                    move |v: Vec<Vec<LaxVal>>| v.drop_with_alloc_elems(alloc),
-                ),
+                Ok(v) => v,
                 Err(LaxEvalError::ZeroDenominator) => continue,
                 Err(e) => return LaxVerifyResult::EvalFailed(e),
             };
             let r_out = match Self::eval_graph_with_inputs(rhs, slices.as_slice(), alloc) {
-                Ok(v) => LinearGuard::new(
-                    v,
-                    move |v: Vec<Vec<LaxVal>>| v.drop_with_alloc_elems(alloc),
-                ),
+                Ok(v) => v,
                 Err(LaxEvalError::ZeroDenominator) => continue,
                 Err(e) => return LaxVerifyResult::EvalFailed(e),
             };
@@ -991,28 +953,19 @@ impl LaxFieldEval {
                 Ok(inputs) => inputs,
                 Err(error) => return LaxVerifyResult::EvalFailed(error),
             };
-            let owned_inputs = LinearGuard::new(
-                owned_inputs,
-                move |v: Vec<Vec<LaxVal>>| v.drop_with_alloc_elems(alloc),
-            );
-            let mut slices = LinearGuard::new(
-                match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(owned_inputs.len()) {
-                    Ok(buffer) => buffer,
-                    Err(error) => return LaxVerifyResult::EvalFailed(LaxEvalError::Allocation(error.into())),
-                },
-                move |v: Vec<&[LaxVal]>| v.drop_with(alloc),
-            );
+            let owned_inputs = owned_inputs;
+            let mut slices = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(owned_inputs.len()) {
+                Ok(buffer) => buffer,
+                Err(error) => return LaxVerifyResult::EvalFailed(LaxEvalError::Allocation(error.into())),
+            };
             for buf in owned_inputs.iter() {
                 slices.push(buf.as_slice());
             }
 
-            let mut values = LinearGuard::new(
-                match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(target_id.index()) {
-                    Ok(buffer) => buffer,
-                    Err(error) => return LaxVerifyResult::EvalFailed(LaxEvalError::Allocation(error.into())),
-                },
-                move |v: Vec<Vec<LaxVal>>| v.drop_with_alloc_elems(alloc),
-            );
+            let mut values = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(target_id.index()) {
+                Ok(buffer) => buffer,
+                Err(error) => return LaxVerifyResult::EvalFailed(LaxEvalError::Allocation(error.into())),
+            };
             let mut zero_denom = false;
             for (idx, cur_node) in nodes.iter().take(target_id.index()).enumerate() {
                 let Ok(raw_id) = u32::try_from(idx) else {
@@ -1038,13 +991,13 @@ impl LaxFieldEval {
 
             let orig_val = match eval_lax_node(nodes, &values, &orig_node, slices.as_slice(), alloc)
             {
-                Ok(v) => LinearGuard::new(v, move |v: Vec<LaxVal>| v.drop_with(alloc)),
+                Ok(v) => v,
                 Err(LaxEvalError::ZeroDenominator) => continue,
                 Err(e) => return LaxVerifyResult::EvalFailed(e),
             };
             let cand_val = match eval_lax_node(nodes, &values, &candidate, slices.as_slice(), alloc)
             {
-                Ok(v) => LinearGuard::new(v, move |v: Vec<LaxVal>| v.drop_with(alloc)),
+                Ok(v) => v,
                 Err(LaxEvalError::ZeroDenominator) => continue,
                 Err(e) => return LaxVerifyResult::EvalFailed(e),
             };
@@ -1107,13 +1060,10 @@ impl LaxFieldEval {
             }
             let trial_seed =
                 base_seed.wrapping_add(u64::from(attempt).wrapping_mul(0x9e37_79b9_7f4a_7c15));
-            let mut owned = LinearGuard::new(
-                match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(slot_shapes.len()) {
-                    Ok(buffer) => buffer,
-                    Err(error) => return LaxVerifyResult::EvalFailed(LaxEvalError::Allocation(error.into())),
-                },
-                move |v: Vec<Vec<LaxVal>>| v.drop_with_alloc_elems(alloc),
-            );
+            let mut owned = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(slot_shapes.len()) {
+                Ok(buffer) => buffer,
+                Err(error) => return LaxVerifyResult::EvalFailed(LaxEvalError::Allocation(error.into())),
+            };
             for (slot, &shape) in slot_shapes.iter().enumerate() {
                 let len = match lax_input_len(shape) {
                     Ok(len) => len,
@@ -1126,13 +1076,10 @@ impl LaxFieldEval {
                     Err(error) => return LaxVerifyResult::EvalFailed(error),
                 }
             }
-            let mut slices = LinearGuard::new(
-                match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(owned.len()) {
-                    Ok(buffer) => buffer,
-                    Err(error) => return LaxVerifyResult::EvalFailed(LaxEvalError::Allocation(error.into())),
-                },
-                move |v: Vec<&[LaxVal]>| v.drop_with(alloc),
-            );
+            let mut slices = match <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(owned.len()) {
+                Ok(buffer) => buffer,
+                Err(error) => return LaxVerifyResult::EvalFailed(LaxEvalError::Allocation(error.into())),
+            };
             for buf in owned.iter() {
                 slices.push(buf.as_slice());
             }
@@ -1140,7 +1087,7 @@ impl LaxFieldEval {
             let (l_shape, l_vals) =
                 match Self::eval_abstract_expr(pool, lhs, slot_shapes, slices.as_slice(), alloc) {
                     Ok((shape, v)) => {
-                        (shape, LinearGuard::new(v, move |v: Vec<LaxVal>| v.drop_with(alloc)))
+                        (shape, v)
                     }
                     Err(LaxEvalError::ZeroDenominator) => continue,
                     Err(e) => return LaxVerifyResult::EvalFailed(e),
@@ -1148,7 +1095,7 @@ impl LaxFieldEval {
             let (r_shape, r_vals) =
                 match Self::eval_abstract_expr(pool, rhs, slot_shapes, slices.as_slice(), alloc) {
                     Ok((shape, v)) => {
-                        (shape, LinearGuard::new(v, move |v: Vec<LaxVal>| v.drop_with(alloc)))
+                        (shape, v)
                     }
                     Err(LaxEvalError::ZeroDenominator) => continue,
                     Err(e) => return LaxVerifyResult::EvalFailed(e),
@@ -1229,10 +1176,7 @@ fn eval_lax_softmax(
     if rows.checked_mul(cols) != Some(src.len()) {
         return Err(LaxEvalError::InvalidGraph);
     }
-    let mut out = LinearGuard::new(
-        blaze_own::cap::try_from_elem(LaxVal::ZERO, src.len()).map_err(LaxEvalError::Allocation)?,
-        move |v: Vec<LaxVal>| v.drop_with(alloc),
-    );
+    let mut out = blaze_own::cap::try_from_elem(LaxVal::ZERO, src.len()).map_err(LaxEvalError::Allocation)?;
     if rows == 1 || axis == 1 {
         for r in 0..rows {
             let base = r.checked_mul(cols).ok_or(LaxEvalError::InvalidGraph)?;
@@ -1277,7 +1221,7 @@ fn eval_lax_softmax(
             }
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 fn eval_lax_matmul(
@@ -1293,10 +1237,7 @@ fn eval_lax_matmul(
         return Err(LaxEvalError::InvalidGraph);
     }
     let total = m.checked_mul(n).ok_or(LaxEvalError::InvalidGraph)?;
-    let mut out = LinearGuard::new(
-        blaze_own::cap::try_from_elem(LaxVal::ZERO, total).map_err(LaxEvalError::Allocation)?,
-        move |v: Vec<LaxVal>| v.drop_with(alloc),
-    );
+    let mut out = blaze_own::cap::try_from_elem(LaxVal::ZERO, total).map_err(LaxEvalError::Allocation)?;
     for i in 0..m {
         for j in 0..n {
             let mut acc = LaxVal::ZERO;
@@ -1309,7 +1250,7 @@ fn eval_lax_matmul(
             lax_set(&mut out, i * n + j, acc)?;
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 fn eval_abstract_expr_iter(
@@ -1326,17 +1267,11 @@ fn eval_abstract_expr_iter(
 
     // At most two pending entries per ancestor plus the current visit.
     const MAX_DEPTH: usize = 64;
-    let mut work = LinearGuard::new(
-        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(2 * MAX_DEPTH + 1).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation)?,
-        move |v: Vec<EvalWork>| v.drop_with(alloc),
-    );
+    let mut work = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(2 * MAX_DEPTH + 1).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation)?;
     // A popped operand must still be reclaimed if the next pop or operator fails.
-    let guard = |buf: Vec<LaxVal>| LinearGuard::new(buf, move |v: Vec<LaxVal>| v.drop_with(alloc));
+    let guard = |buf: Vec<LaxVal>| buf;
     let buffer = |len: usize| <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(len).map(guard).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation);
-    let mut results = LinearGuard::new(
-        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(MAX_DEPTH).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation)?,
-        move |v: Vec<_>| v.drop_with(alloc),
-    );
+    let mut results = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(MAX_DEPTH).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation)?;
     work.push(EvalWork::Visit { id: root, depth: 0 });
 
     while let Some(step) = work.pop() {
@@ -1585,7 +1520,7 @@ fn eval_abstract_expr_iter(
     }
 
     let (shape, result) = results.pop().ok_or(LaxEvalError::InvalidGraph)?;
-    Ok((shape, LinearGuard::dismiss(result)))
+    Ok((shape, result))
 }
 
 fn build_seeded_lax_inputs(
@@ -1611,10 +1546,7 @@ fn build_seeded_lax_inputs_pair(
             }
         }
     }
-    let mut slot_lens = LinearGuard::new(
-        blaze_own::cap::try_from_elem(0usize, max_slots).map_err(LaxEvalError::Allocation)?,
-        move |v: Vec<usize>| v.drop_with(alloc),
-    );
+    let mut slot_lens = blaze_own::cap::try_from_elem(0usize, max_slots).map_err(LaxEvalError::Allocation)?;
     for g in [lhs, rhs] {
         for (idx, node) in g.nodes().iter().enumerate() {
             let raw_id = usize_to_u32(idx)?;
@@ -1628,17 +1560,14 @@ fn build_seeded_lax_inputs_pair(
         }
     }
 
-    let mut owned = LinearGuard::new(
-        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(max_slots).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation)?,
-        move |v: Vec<Vec<LaxVal>>| v.drop_with_alloc_elems(alloc),
-    );
+    let mut owned = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(max_slots).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation)?;
     for (slot, &len) in slot_lens.iter().enumerate() {
         let slot_u64 = crate::numeric::usize_to_u64(slot);
         let s_seed = seed.wrapping_add(slot_u64.wrapping_mul(0xbf58_476d_1ce4_e5b9));
         owned.push(LaxFieldEval::random_input(len, s_seed)?);
     }
 
-    Ok(LinearGuard::dismiss(owned))
+    Ok(owned)
 }
 
 fn eval_lax_node(
@@ -1670,15 +1599,12 @@ fn eval_lax_node(
             }
             let [_, width, ..] = node.shape.dims;
             let cols = u32_to_usize(width)?.max(1);
-            let mut out = LinearGuard::new(
-                <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(a.len()).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation)?,
-                move |v: Vec<LaxVal>| v.drop_with(alloc),
-            );
+            let mut out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(a.len()).map_err(blaze_own::AllocFailure::from).map_err(LaxEvalError::Allocation)?;
             for (i, &x) in a.iter().enumerate() {
                 let y = lax_get(b, i)?;
                 out.push(apply_lax_elem(kind, x, y, i / cols, i % cols)?);
             }
-            Ok(LinearGuard::dismiss(out))
+            Ok(out)
         }
         ComputeOp::MatMul { lhs, rhs, m, n, k, transpose_rhs } => {
             let la = values.get(lhs.index()).ok_or(LaxEvalError::InvalidGraph)?.as_slice();
@@ -1723,14 +1649,8 @@ fn eval_lax_node(
                 return Err(LaxEvalError::InvalidGraph);
             }
             let scale = LaxVal::from_f32_dyadic(f32::from_bits(scale_bits));
-            let mut out = LinearGuard::new(
-                blaze_own::cap::try_from_elem(LaxVal::ZERO, total).map_err(LaxEvalError::Allocation)?,
-                move |v: Vec<LaxVal>| v.drop_with(alloc),
-            );
-            let mut weights = LinearGuard::new(
-                blaze_own::cap::try_from_elem(LaxVal::ZERO, s).map_err(LaxEvalError::Allocation)?,
-                move |v: Vec<LaxVal>| v.drop_with(alloc),
-            );
+            let mut out = blaze_own::cap::try_from_elem(LaxVal::ZERO, total).map_err(LaxEvalError::Allocation)?;
+            let mut weights = blaze_own::cap::try_from_elem(LaxVal::ZERO, s).map_err(LaxEvalError::Allocation)?;
 
             for i in 0..s {
                 let mut sum_p: u16 = 0;
@@ -1761,7 +1681,7 @@ fn eval_lax_node(
                     lax_set(&mut out, i * d + dd, acc)?;
                 }
             }
-            Ok(LinearGuard::dismiss(out))
+            Ok(out)
         }
         ComputeOp::Stencil2d { input, width, height, radius, boundary } => {
             let src = values.get(input.index()).ok_or(LaxEvalError::InvalidGraph)?.as_slice();
@@ -1863,10 +1783,7 @@ fn eval_lax_reduce(
     }
     let [_, width, ..] = in_shape.dims;
     let cols_2d = u32_to_usize(width)?.max(1);
-    let mut out = LinearGuard::new(
-        blaze_own::cap::try_from_elem(LaxVal::ZERO, total).map_err(LaxEvalError::Allocation)?,
-        move |v: Vec<LaxVal>| v.drop_with(alloc),
-    );
+    let mut out = blaze_own::cap::try_from_elem(LaxVal::ZERO, total).map_err(LaxEvalError::Allocation)?;
 
     for o in 0..outer {
         for inn in 0..inner {
@@ -1907,7 +1824,7 @@ fn eval_lax_reduce(
             lax_set(&mut out, o * inner + inn, acc)?;
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 fn eval_lax_stencil2d(
@@ -1930,10 +1847,7 @@ fn eval_lax_stencil2d(
     if src.len() != total {
         return Err(LaxEvalError::InvalidGraph);
     }
-    let mut out = LinearGuard::new(
-        blaze_own::cap::try_from_elem(LaxVal::ZERO, total).map_err(LaxEvalError::Allocation)?,
-        move |v: Vec<LaxVal>| v.drop_with(alloc),
-    );
+    let mut out = blaze_own::cap::try_from_elem(LaxVal::ZERO, total).map_err(LaxEvalError::Allocation)?;
 
     for y in 0..height {
         let y_i64 = i64::from(usize_to_u32(y)?);
@@ -1959,7 +1873,7 @@ fn eval_lax_stencil2d(
             lax_set(&mut out, y * width + x, acc.mul(inv_area))?;
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 // ============================================================================
@@ -2086,19 +2000,9 @@ pub enum ExprWalkError {
 }
 
 /// Zero-stored-allocator interning pool for canonicalized [`AbstractExpr`] DAGs.
-#[blaze::linear]
 pub struct AbstractExprPool {
     exprs: CompactVec<AbstractExpr>,
     ids: BTreeMap<AbstractExpr, AbstractExprId>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for AbstractExprPool {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.exprs.drop_with(alloc);
-        self.ids.drop_with(alloc);
-    }
 }
 
 impl Default for AbstractExprPool {
@@ -2109,9 +2013,9 @@ impl Default for AbstractExprPool {
 }
 
 impl AbstractExprPool {
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
+        drop(self);
     }
 
     #[inline]
@@ -2163,7 +2067,7 @@ impl AbstractExprPool {
         let Ok(raw) = u32::try_from(self.exprs.len()) else { return None };
         let id = AbstractExprId(raw);
         // Reserve first so an allocation failure cannot leave the two tables out of sync.
-        if self.exprs.try_reserve(1).is_err() || self.ids.try_insert(canon, id).is_err() {
+        if self.exprs.try_reserve(1).is_err() || ({ self.ids.insert(canon, id); false }) {
             return None;
         }
         self.exprs.push(canon);
@@ -2381,7 +2285,7 @@ impl AbstractExprPool {
             .outputs()
             .first()
             .and_then(|&id| map.as_slice().get(id.index()).copied().flatten());
-        map.drop_with(alloc);
+        drop(map);
         (pool, root)
     }
 
@@ -2397,11 +2301,8 @@ impl AbstractExprPool {
         let mut variables = 0u64;
         let mut operators = 0u32;
         let mut first_extra = 0u32;
-        let mut stack = LinearGuard::new(Vec::new(), |v: Vec<AbstractExprId>| v.drop_with(alloc));
-        let mut visited = LinearGuard::new(
-            blaze_own::cap::try_from_elem(false, self.len()).map_err(ExprWalkError::Allocation)?,
-            |v: CompactVec<bool>| v.drop_with(alloc),
-        );
+        let mut stack = Vec::new();
+        let mut visited = blaze_own::cap::try_from_elem(false, self.len()).map_err(ExprWalkError::Allocation)?;
         for &root in roots {
             stack.push(root);
             while let Some(id) = stack.pop() {
@@ -2448,12 +2349,9 @@ impl AbstractExprPool {
         root: AbstractExprId,
         alloc: Alloc<'_>,
     ) -> Result<CompactVec<AbstractExprId>, ExprWalkError> {
-        let mut out = LinearGuard::new(
-            CompactVec::new(),
-            |v: CompactVec<AbstractExprId>| v.drop_with(alloc),
-        );
+        let mut out = CompactVec::new();
         self.summarize(&[root], u32::MAX, |id| Ok(out.push(id)), alloc)?;
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 }
 
@@ -2542,7 +2440,7 @@ pub fn discover_graph_fusion_pattern(
 ) -> Option<FusionPattern> {
     let (pool, root) = AbstractExprPool::from_compute_graph(graph, alloc);
     let found = root.and_then(|r| discover_fusion_pattern(&pool, r));
-    pool.drop_with(alloc);
+    drop(pool);
     found
 }
 
@@ -2580,7 +2478,6 @@ impl PruneDecision {
 
 /// Zero-stored-allocator Mirage abstract-expression prefix pruner (OSDI '25) for bounded
 /// multi-op fusion search.
-#[blaze::linear]
 pub struct PrefixPruner {
     target: AbstractExprId,
     required_vars: u64,
@@ -2589,18 +2486,10 @@ pub struct PrefixPruner {
     pattern: Option<FusionPattern>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for PrefixPruner {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.required_subexprs.drop_with(alloc);
-    }
-}
-
 impl PrefixPruner {
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
+        drop(self);
     }
 
     /// Compiles reachability invariants for `target` inside `pool`.
@@ -2609,10 +2498,7 @@ impl PrefixPruner {
         target: AbstractExprId,
         alloc: Alloc<'_>,
     ) -> Result<Self, ExprWalkError> {
-        let mut required_subexprs = LinearGuard::new(
-            CompactVec::new(),
-            |v: CompactVec<AbstractExprId>| v.drop_with(alloc),
-        );
+        let mut required_subexprs = CompactVec::new();
         let (required_vars, mut allowed_op_mask, _) = pool.summarize(&[target], u32::MAX, |id| {
             Ok(required_subexprs.push(id))
         },
@@ -2631,7 +2517,7 @@ impl PrefixPruner {
             target,
             required_vars,
             allowed_op_mask,
-            required_subexprs: LinearGuard::dismiss(required_subexprs),
+            required_subexprs: required_subexprs,
             pattern,
         })
     }
@@ -2738,7 +2624,7 @@ fn prefix_budget_does_not_clip_the_required_operator_count() -> Result<(), Prefi
     let erased = Erased::new(&TestHeap);
     let handle = erased.handle();
     { let alloc = handle;
-        let mut pool = LinearGuard::new(AbstractExprPool::new(), |p| p.drop_with(handle));
+        let mut pool = AbstractExprPool::new();
         let input = pool.var(0, alloc).ok_or(PrefixTestError::InternInput)?;
         let mut target = input;
         for _ in 0..256 {
@@ -2752,7 +2638,7 @@ fn prefix_budget_does_not_clip_the_required_operator_count() -> Result<(), Prefi
                 remaining_ops: 255,
             }))
         ));
-        pruner.drop_with(handle);
+        drop(pruner);
     }
     Ok(())
 }
@@ -2766,7 +2652,7 @@ fn abstract_walk_rejects_missing_children_and_releases_scratch() -> Result<(), &
     let erased = Erased::new(&counting);
     let handle = erased.handle();
     { let alloc = handle;
-        let mut pool = LinearGuard::new(AbstractExprPool::new(), |p| p.drop_with(handle));
+        let mut pool = AbstractExprPool::new();
         let input = pool.var(3, alloc).ok_or("intern input")?;
         let sum = pool.add(input, input, alloc).ok_or("intern shared expression")?;
         assert_eq!(pool.collect_var_mask(sum, alloc), Ok(8));
@@ -2774,7 +2660,7 @@ fn abstract_walk_rejects_missing_children_and_releases_scratch() -> Result<(), &
         assert_eq!(pool.collect_op_mask(invalid, alloc), Err(ExprWalkError::InvalidId(42)));
         let pruner = PrefixPruner::new(&pool, invalid, alloc);
         assert!(matches!(&pruner, Err(ExprWalkError::InvalidId(42))));
-        pruner.drop_with(handle);
+        drop(pruner);
     }
     counting.assert_empty();
     Ok(())

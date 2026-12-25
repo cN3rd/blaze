@@ -48,21 +48,21 @@ use super::source::NamesSource;
 
 /// One async block's exact interior: the elements of its tuple, types of the owner's check
 /// record (`Checked::types`), sorted by record id; or why the block's flow was refused.
-pub enum BlockInterior<'a> {
+pub enum BlockInterior {
     /// Sorted, deduplicated parts kept with the other block records.
-    Exact(Covariant<'a, Vec<InteriorPart>>),
+    Exact(Vec<InteriorPart>),
     Refused(Refusal),
 }
 
 /// The exact interiors of one body's async blocks, by the block's expression id, in expression
 /// order.
-pub struct Exacts<'a> {
-    blocks: Covariant<'a, Vec<(tc::ExprId, BlockInterior<'a>)>>,
+pub struct Exacts {
+    blocks: Vec<(tc::ExprId, BlockInterior)>,
 }
 
-impl<'a> Exacts<'a> {
+impl<'a> Exacts {
     /// Block `block`'s interior; `None` when `block` is no async block of the body.
-    pub fn of(&self, block: tc::ExprId) -> Option<&BlockInterior<'a>> {
+    pub fn of(&self, block: tc::ExprId) -> Option<&BlockInterior> {
         let index = self.blocks.binary_search_by_key(&block.0, |(id, _)| id.0).ok()?;
         Some(&self.blocks.as_slice().get(index)?.1)
     }
@@ -75,7 +75,7 @@ pub fn exact_interiors<'n, 'a, S: NamesSource<'n>>(
     body: &Body<'_>,
     exec: &tc::CheckedExecBody<'_>,
     alloc: Alloc<'a>,
-) -> Result<Option<Exacts<'a>>, tc::CheckError> {
+) -> Result<Option<Exacts>, tc::CheckError> {
     let mut coroutines = blaze_build::coroutines_in(exec).peekable();
     if coroutines.peek().is_none() {
         return Ok(None);
@@ -88,13 +88,13 @@ pub fn exact_interiors<'n, 'a, S: NamesSource<'n>>(
     let nested = NestedFacts::new(facts.read_by(&reader, r.store.tys.view()));
     let tys = body.tys.view(&r.store.tys)?;
     let view = tc::BodyView { types: tys, ..exec.body() };
-    let mut blocks = Covariant::new(Vec::new(), alloc);
+    let mut blocks = Vec::new();
     for (_, block) in coroutines {
         // The WITNESS lowering (one_call.rs `Erased`): what the state stores needs no region, so
         // a region refusal of the borrow lowering (tempo's 45 and 65 rows) no longer leaves the
         // row a superset; only a form or layout refusal does (typeck.md "Witness records", W1).
         let got = match lower_async_witness(&view, done, block, &nested, alloc).and_then(|w| w.interior_parts(done, block, alloc)) {
-            Ok(parts) => BlockInterior::Exact(Covariant::new({ <[_]>::to_vec(&parts) }, alloc)),
+            Ok(parts) => BlockInterior::Exact({ <[_]>::to_vec(&parts) }),
             Err(why) => BlockInterior::Refused(why),
         };
         blocks.push((block, got));

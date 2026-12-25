@@ -1,4 +1,4 @@
-//! Closures in a body that names a `#[blaze::linear]` or `#[blaze::must_handle]` type
+//! Closures in a body that names a `` or `#[blaze::must_handle]` type
 //! (linear.md rule 8). The linearity check (borrow_linear.rs `check_body`, blaze-borrow
 //! linear.rs `check_linear`) lowers the owner's flow again, then each closure naming a marked
 //! value as its own flow (closure.rs `lower_closure_linear`), its parameters and owned captures
@@ -52,7 +52,6 @@ pub enum Outer {
     Other,
 }
 
-#[blaze::linear]
 pub struct Txn {
     id: u32,
 }
@@ -62,8 +61,7 @@ impl Txn {
         Txn { id: 1 }
     }
 
-    #[blaze::consumes]
-    pub fn commit(self) {
+        pub fn commit(self) {
         let Txn { id: _ } = self;
     }
 }

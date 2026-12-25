@@ -220,10 +220,7 @@ pub(super) fn mencode_preverified_with_metering<'a>(
     let n_ops = func.ops.len();
     let n_blocks = func.block_insts.len();
 
-    let mut inst_enc = LinearGuard::new(
-        { cap::Soa::<(bool, u32)>::from_elem((false, 0), n_ops, alloc) },
-        move |v| v.drop_with(alloc),
-    );
+    let mut inst_enc = { cap::Soa::<(bool, u32)>::from_elem((false, 0), n_ops, alloc) };
     let (relaxed, inst_word_off) = inst_enc.columns_mut();
     let mut encoded = EncodedMFunc {
         alloc,
@@ -236,10 +233,7 @@ pub(super) fn mencode_preverified_with_metering<'a>(
         relaxed_branches: 0,
     };
     let block_word_off = encoded.block_word_off.as_mut_slice();
-    let mut blk_enc = LinearGuard::new(
-        { cap::Soa::<(u32, bool)>::from_elem((u32::MAX, false), n_blocks, alloc) },
-        move |v| v.drop_with(alloc),
-    );
+    let mut blk_enc = { cap::Soa::<(u32, bool)>::from_elem((u32::MAX, false), n_blocks, alloc) };
     let (block_ord_pos, is_backedge_target) = blk_enc.columns_mut();
     for (ord_pos, &blk) in func.block_order.iter().enumerate() {
         let b = to_idx(blk.0);

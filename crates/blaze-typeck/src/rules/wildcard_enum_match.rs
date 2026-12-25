@@ -57,7 +57,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             for arm in arms {
                 // The whole tree has already been validated. Visit only top-level alternatives in source order.
                 pending.clear();
-                pending.try_push(arm.pat).map_err(|r| table_alloc(r.why))?;
+                pending.push(arm.pat);
                 while let Some(p) = pending.pop() {
                     match body.pat(p)? {
                         Pat::Wild => {}
@@ -71,12 +71,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             }
                         }
                         Pat::Ref { inner, .. } | Pat::Bind { sub: Some(inner), .. } => {
-                            pending.try_push(inner).map_err(|r| table_alloc(r.why))?;
+                            pending.push(inner);
                             continue;
                         }
                         Pat::Or { alts } => {
                             for &alt in body.pat_list(alts)?.iter().rev() {
-                                pending.try_push(alt).map_err(|r| table_alloc(r.why))?;
+                                pending.push(alt);
                             }
                             continue;
                         }
@@ -86,8 +86,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         | Pat::Range { .. } | Pat::Regex { .. } => continue,
                     }
                     let at = self.range_of(At::Pat(p));
-                    self.typed_findings.try_push(TypedFinding::WildcardEnumMatch { enum_adt: key, at })
-                        .map_err(|r| table_alloc(r.why))?;
+                    self.typed_findings.push(TypedFinding::WildcardEnumMatch { enum_adt: key, at });
                     break;
                 }
             }

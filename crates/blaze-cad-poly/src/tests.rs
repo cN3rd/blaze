@@ -2,7 +2,7 @@
 //! `blaze_cad_mesh::Verified` bridge, and double-run bit-determinism tests for `blaze-cad-poly`.
 
 use blaze_math::{abs, sin};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 use blaze_units::Length;
 
 use crate::PolyError;
@@ -32,15 +32,15 @@ fn checked<T>(r: Result<T, PolyError>, msg: &str) -> T {
     }
 }
 
-fn owned<'a, T: DropWith<Alloc<'a>> + 'a>(
-    alloc: Alloc<'a>,
+fn owned<T>(
+    _alloc: Alloc<'_>,
     result: Result<T, PolyError>,
     label: &'static str,
-) -> LinearGuard<T, impl FnOnce(T) + 'a> {
-    LinearGuard::new(checked(result, label), move |value| value.drop_with(alloc))
+) -> T {
+    checked(result, label)
 }
 
-fn cube_fixture<'a>(alloc: Alloc<'a>, label: &'static str) -> LinearGuard<PolyMesh, impl FnOnce(PolyMesh) + 'a> {
+fn cube_fixture(alloc: Alloc<'_>, label: &'static str) -> PolyMesh {
     let side = Length::m(2.0);
     owned(alloc, box_poly(side, side, side, alloc), label)
 }
@@ -243,7 +243,7 @@ fn bevel_rejects_a_corner_without_an_edge() {
         Err(PolyError::DegenerateFace) => {}
         Err(_) => panic!("expected a degenerate face"),
         Ok(mesh) => {
-            mesh.drop_with(alloc);
+            drop(mesh);
             panic!("bevel accepted a collapsed face");
         }
     }
@@ -584,14 +584,12 @@ fn exhausted_ids_do_not_alias_or_leak_partial_operations() {
             assert!(cube.alloc_lineage() == Err(PolyError::LineageExhausted));
         }
         let extrusion = extrude_faces(&cube, &FaceSelector::Top, Length::m(1.0), alloc, alloc);
-        let extrusion = LinearGuard::new(extrusion, |result| result.drop_with(alloc));
-        assert!(matches!(&*extrusion, Err(PolyError::OperationExhausted)));
+        assert!(matches!(extrusion, Err(PolyError::OperationExhausted)));
 
         // Allow the first side quad, then exhaust lineage during face emission.
         cube.set_counters(u64::MAX - 1, 2);
         let inset = inset_faces(&cube, &FaceSelector::Top, Length::m(0.25), Length::ZERO, alloc, alloc);
-        let inset = LinearGuard::new(inset, |result| result.drop_with(alloc));
-        assert!(matches!(&*inset, Err(PolyError::LineageExhausted)));
+        assert!(matches!(inset, Err(PolyError::LineageExhausted)));
     }
     assert!(counting.check().is_ok());
 }

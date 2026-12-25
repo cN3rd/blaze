@@ -251,11 +251,11 @@ pub struct SlotUpdate {
 
 // The legacy batch takes ownership of just the writes. Keep the independently
 // released fixed-slot sidecar guarded even when the plan is partially moved.
-type SlotUpdates<'a> = LinearGuard<(Vec<SlotUpdate>, Alloc<'a>), fn((Vec<SlotUpdate>, Alloc<'a>))>;
+type SlotUpdates<'a> = (Vec<SlotUpdate>, Alloc<'a>);
 
-fn release_updates(#[blaze::consumes] owned: (Vec<SlotUpdate>, Alloc<'_>)) {
+fn release_updates( owned: (Vec<SlotUpdate>, Alloc<'_>)) {
     let (rows, alloc) = owned;
-    rows.drop_with(alloc);
+    drop(rows);
 }
 
 /// Exact file writes and the corresponding sparse sidecar transaction.
@@ -503,8 +503,8 @@ pub fn plan_records_par_incremental_patch<'a, R: ExportRunner>(
     runner: &R,
 ) -> Result<IncrementalPatchResult<'a>, ExportError> {
     {
-        let mut edits = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(changed.len())
-            .map_err(|cause| ExportError::Allocation { what: "patch rows", cause: cause.into() })?, move |v| v.drop_with(alloc));
+        let mut edits = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(changed.len())
+            .map_err(|cause| ExportError::Allocation { what: "patch rows", cause: cause.into() })?;
         for &(symbol, record) in changed {
             edits.push(PatchEdit::from_record(symbol, record));
         }
@@ -724,7 +724,7 @@ fn plan<'a, R: ExportRunner>(
     let release: fn((Vec<SlotUpdate>, Alloc<'a>)) = release_updates;
     let mut ops = InPlacePatchOps {
         writes: PatchWrites::new(alloc),
-        updates: LinearGuard::new((Vec::new(), alloc), release),
+        updates: (Vec::new(), alloc),
         identity: previous.binary_uuid(),
         platform,
         text_at: previous.text_at,
@@ -745,8 +745,8 @@ fn plan<'a, R: ExportRunner>(
     }
     ops.next_generation = previous.generation().checked_add(1).ok_or(Refusal::ImageMismatch)?;
     let batch = &mut ops.writes;
-    let mut edits = LinearGuard::new(blaze_own::cap::try_to_vec(changed)
-            .map_err(|cause| ExportError::Allocation { what: "patch edits", cause })?, move |v| v.drop_with(alloc));
+    let mut edits = blaze_own::cap::try_to_vec(changed)
+            .map_err(|cause| ExportError::Allocation { what: "patch edits", cause })?;
     edits.sort_unstable_by_key(|edit| edit.symbol);
     if let Some((left, _)) = edits.iter().zip(edits.iter().skip(1)).find(|(a, b)| a.symbol == b.symbol) {
         let symbol = left.symbol;
@@ -759,7 +759,7 @@ fn plan<'a, R: ExportRunner>(
             validate_relocations(previous.view(), Some(&mut *table), edit.symbol, edit.record)?;
         }
     }
-    let mut holes = LinearGuard::new(Vec::<(u64, FreeHole)>::new(), move |v| v.drop_with(alloc));
+    let mut holes = Vec::<(u64, FreeHole)>::new();
     let mut move_count = 0usize;
     if let Some(table) = updated.as_mut() {
         for edit in edits.iter() {
@@ -790,8 +790,8 @@ fn plan<'a, R: ExportRunner>(
     }
     let leaves = holes.len().checked_next_power_of_two().ok_or(Refusal::ImageMismatch)?;
     let nodes = leaves.checked_mul(2).ok_or(Refusal::ImageMismatch)?;
-    let mut maxima = LinearGuard::new(blaze_own::cap::try_from_elem(0, nodes)
-            .map_err(|cause| ExportError::Allocation { what: "free slot index", cause })?, move |v| v.drop_with(alloc));
+    let mut maxima = blaze_own::cap::try_from_elem(0, nodes)
+            .map_err(|cause| ExportError::Allocation { what: "free slot index", cause })?;
     for (i, row) in holes.iter().enumerate() {
         *maxima.as_mut_slice().get_mut(leaves + i).ok_or(Refusal::ImageMismatch)? = row.1.cap;
     }
@@ -805,13 +805,13 @@ fn plan<'a, R: ExportRunner>(
         0
     };
     let split_count = changed.len().checked_add(1).ok_or(Refusal::ImageMismatch)?;
-    let mut splits = LinearGuard::new(<Vec::<usize> as blaze_own::cap::TryAlloc>::try_reserved(split_count)
-            .map_err(|cause| ExportError::Allocation { what: "patch splits", cause: cause.into() })?, move |v| v.drop_with(alloc));
+    let mut splits = <Vec::<usize> as blaze_own::cap::TryAlloc>::try_reserved(split_count)
+            .map_err(|cause| ExportError::Allocation { what: "patch splits", cause: cause.into() })?;
     splits.push(0);
-    let mut placements = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(changed.len())
-            .map_err(|cause| ExportError::Allocation { what: "patch rows", cause: cause.into() })?, move |v| v.drop_with(alloc));
-    let mut moves = LinearGuard::new(<Vec::<(crate::layout::SlotEntry, u64)> as blaze_own::cap::TryAlloc>::try_reserved(move_count)
-        .map_err(|cause| ExportError::Allocation { what: "patch moves", cause: cause.into() })?, move |v| v.drop_with(alloc));
+    let mut placements = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(changed.len())
+            .map_err(|cause| ExportError::Allocation { what: "patch rows", cause: cause.into() })?;
+    let mut moves = <Vec::<(crate::layout::SlotEntry, u64)> as blaze_own::cap::TryAlloc>::try_reserved(move_count)
+        .map_err(|cause| ExportError::Allocation { what: "patch moves", cause: cause.into() })?;
     let text_end = previous.text_at.checked_add(previous.text_len).ok_or(Refusal::ImageMismatch)?;
     let in_text = |at: u64, cap: u64| {
         at >= previous.text_at && at.checked_add(cap).is_some_and(|end| end <= text_end)
@@ -932,11 +932,8 @@ fn plan<'a, R: ExportRunner>(
     // PC-relative relocations use the same address space for the site and every target.
     let base = if fixed { previous.image_base_vaddr() } else { 0 };
     let view = previous.view();
-    let mut results = LinearGuard::new(
-        blaze_own::cap::try_from_elem(None, edits.len())
-            .map_err(|cause| ExportError::Allocation { what: "patch results", cause })?,
-        move |v| v.drop_with(alloc),
-    );
+    let mut results = blaze_own::cap::try_from_elem(None, edits.len())
+        .map_err(|cause| ExportError::Allocation { what: "patch results", cause })?;
     let reloc_started = runner.now_ns();
     let edits = edits.as_slice();
     let placements = placements.as_slice();
@@ -1037,7 +1034,7 @@ fn plan<'a, R: ExportRunner>(
     sort_spans(batch)?;
     if let Some(sig) = signature {
         let started = runner.now_ns();
-        let mut pages = LinearGuard::new(Vec::<usize>::new(), move |v| v.drop_with(alloc));
+        let mut pages = Vec::<usize>::new();
         for &span in batch.spans() {
             let (range, _) = span.ranges().ok_or(Refusal::ImageMismatch)?;
             let last = range.end.checked_sub(1).ok_or(Refusal::ImageMismatch)? / sign::PAGE;
@@ -1047,8 +1044,8 @@ fn plan<'a, R: ExportRunner>(
                 }
             }
         }
-        let mut digests = LinearGuard::new(blaze_own::cap::try_from_elem(None, pages.len())
-            .map_err(|cause| ExportError::Allocation { what: "page digests", cause })?, move |v| v.drop_with(alloc));
+        let mut digests = blaze_own::cap::try_from_elem(None, pages.len())
+            .map_err(|cause| ExportError::Allocation { what: "page digests", cause })?;
         let payload = image.get(..limit).ok_or(Refusal::ImageMismatch)?;
         sign::hash_pages_with_overlay_par(payload, batch.spans(), batch.bytes(), &pages, &mut digests, runner)?;
         for (&page, digest) in pages.iter().zip(digests.iter()) {

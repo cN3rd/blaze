@@ -531,7 +531,7 @@ impl HeaderPages {
                     };
                     {  changes.push(change) };
                 }
-                let job = HeaderShardJob { batch, index, old_key, base, alloc, changes: LinearGuard::dismiss(changes) };
+                let job = HeaderShardJob { batch, index, old_key, base, alloc, changes: changes };
                 {  jobs.push(job) };
             }
         } else {
@@ -561,7 +561,7 @@ impl HeaderPages {
             for (index, changes) in shard_changes.into_iter().enumerate() {
                 if changes.is_empty() { continue; }
                 let old_key = last.map_or(Key::default(), |last| last.keys.get(index).copied().unwrap_or_default());
-                let job = HeaderShardJob { batch, index, old_key, base: None, alloc, changes: LinearGuard::dismiss(changes) };
+                let job = HeaderShardJob { batch, index, old_key, base: None, alloc, changes: changes };
                 {  jobs.push(job) };
             }
         }
@@ -855,7 +855,7 @@ mod cold_fast_path_tests {
                     {  changes.push(HeaderChange::Set { name, row, record: kept.records.get(&name).copied() }) };
                 }
             }
-            let built = HeaderShardJob { batch: 0, index, old_key, base: None, alloc, changes: LinearGuard::dismiss(changes) }.run(alloc)?;
+            let built = HeaderShardJob { batch: 0, index, old_key, base: None, alloc, changes: changes }.run(alloc)?;
             next.keys[built.index] = built.key;
             if built.changed {
                 puts.push((built.key, built.bytes));

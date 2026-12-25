@@ -337,13 +337,13 @@ struct SeenGuard<'a>(BitCol, Alloc<'a>);
 
 impl Drop for SeenGuard<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.0, BitCol::new()).drop_with(self.1);
+        drop(core::mem::replace(&mut self.0, BitCol::new()));
     }
 }
 
 impl<T> Drop for Traversal<'_, T> {
     fn drop(&mut self) {
-        let _seen = SeenGuard(blaze_own::replace_linear(&mut self.seen, BitCol::new()), self.alloc);
+        let _seen = SeenGuard(core::mem::replace(&mut self.seen, BitCol::new()), self.alloc);
         let _stack = crate::Scoped::take(&mut self.stack, self.alloc);
     }
 }

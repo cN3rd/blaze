@@ -68,16 +68,6 @@ struct Uf {
     universe: Vec<u32>,
 }
 
-impl DropWith<Alloc<'_>> for Uf {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let _universe = guard(self.universe, alloc);
-        let _value = guard(self.value, alloc);
-        let _rank = guard(self.rank, alloc);
-        let _parent = guard(self.parent, alloc);
-    }
-}
-
 impl Uf {
     fn new() -> Self {
         Uf { parent: Vec::new(), rank: Vec::new(), value: Vec::new(), universe: Vec::new() }
@@ -150,10 +140,10 @@ impl Drop for Vars<'_> {
         let _log = GuardedVec::take_from(&mut self.log, alloc);
         let _re_universe = GuardedVec::take_from(&mut self.re_universe, alloc);
         let [ty, int, float, ct] = &mut self.t;
-        let _ct = guard(replace_linear(ct, Uf::new()), alloc);
-        let _float = guard(replace_linear(float, Uf::new()), alloc);
-        let _int = guard(replace_linear(int, Uf::new()), alloc);
-        let _ty = guard(replace_linear(ty, Uf::new()), alloc);
+        let _ct = guard(core::mem::replace(ct, Uf::new()), alloc);
+        let _float = guard(core::mem::replace(float, Uf::new()), alloc);
+        let _int = guard(core::mem::replace(int, Uf::new()), alloc);
+        let _ty = guard(core::mem::replace(ty, Uf::new()), alloc);
     }
 }
 

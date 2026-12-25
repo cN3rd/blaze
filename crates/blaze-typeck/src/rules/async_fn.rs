@@ -312,7 +312,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if f.witness != crate::CoroutineWitness::Complete {
                 // analyze_futures writes the types it found here. Keep the solver's
                 // variable open until the precision of that tuple has been established.
-                self.pending_witnesses.try_push((i, f.interior)).map_err(|r| table_alloc(r.why))?;
+                self.pending_witnesses.push((i, f.interior));
                 let interior = self.fresh()?;
                 self.futures.get_mut(i).ok_or(malformed)?.interior = interior;
                 // Discarding the result of a sole await adds no suspended state.

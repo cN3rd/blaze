@@ -200,13 +200,13 @@ struct FdeRead {
 
 /// Every FDE of an `eh_frame` at image offset `section_at`, up to its zero terminator.
 fn read_eh_frame(b: &[u8], section_at: u64) -> crate::TestResult<Vec<FdeRead>> {
-    let mut fdes = LinearGuard::new(Vec::new(), |v: Vec<FdeRead>| drop(v));
+    let mut fdes = Vec::new();
     let mut at = 0usize;
     loop {
         let len = usize::try_from(get32(b, at))?;
         if len == 0 {
             assert_eq!(at + 4, b.len(), "the zero terminator ends eh_frame");
-            return Ok(LinearGuard::dismiss(fdes));
+            return Ok(fdes);
         }
         let id = usize::try_from(get32(b, at + 4))?;
         if id != 0 {
@@ -246,14 +246,14 @@ fn read_lsda(b: &[u8], at: usize) -> crate::TestResult<Vec<(u32, u32, u32, u64)>
     p += 1;
     let table = usize::try_from(blaze_leb128::read_u64(b, &mut p)?)?;
     let end = p + table;
-    let mut rows = LinearGuard::new(Vec::new(), |v: Vec<(u32, u32, u32, u64)>| drop(v));
+    let mut rows = Vec::new();
     while p < end {
         let (start, len, lpad) = (get32(b, p), get32(b, p + 4), get32(b, p + 8));
         p += 12;
         let action = blaze_leb128::read_u64(b, &mut p)?;
         rows.push((start, len, lpad, action));
     }
-    Ok(LinearGuard::dismiss(rows))
+    Ok(rows)
 }
 
 fn home(laid: &Laid<'_, '_>, name: &str) -> crate::TestResult<(u64, u64)> {
@@ -264,7 +264,7 @@ fn home(laid: &Laid<'_, '_>, name: &str) -> crate::TestResult<(u64, u64)> {
 /// The checks shared by both platforms; returns the FDEs read back.
 fn read_back(laid: &Laid<'_, '_>, eh: &EhSections) -> crate::TestResult<Vec<FdeRead>> {
     assert!(eh.eh_frame_at >= laid.text_end() && eh.end() <= laid.const_at, "the tables sit between the code and the const region");
-    let fdes = LinearGuard::new(read_eh_frame(&eh.eh_frame, eh.eh_frame_at)?, |v| drop(v));
+    let fdes = read_eh_frame(&eh.eh_frame, eh.eh_frame_at)?;
     let (main_at, main_len) = home(laid, "main")?;
     let (thrower_at, thrower_len) = home(laid, "thrower")?;
     let (personality_at, _) = home(laid, "personality")?;
@@ -290,7 +290,7 @@ fn read_back(laid: &Laid<'_, '_>, eh: &EhSections) -> crate::TestResult<Vec<FdeR
         let thrower = fdes.iter().find(|f| f.pc_begin == thrower_at).ok_or("an FDE covers thrower")?;
         assert_eq!((thrower.pc_range, thrower.personality, thrower.lsda), (thrower_len, None, None));
     }
-    Ok(LinearGuard::dismiss(fdes))
+    Ok(fdes)
 }
 
 fn laid_tables(platform: Platform, check_index: impl Fn(&Laid<'_, '_>, &EhSections, &[FdeRead]) -> crate::TestResult) -> crate::TestResult {
@@ -306,9 +306,9 @@ fn laid_tables(platform: Platform, check_index: impl Fn(&Laid<'_, '_>, &EhSectio
         };
         let personality = Some(sym("personality"));
         let room = eh_room(&members, personality, platform)?;
-        let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, plan, room, blaze_own::testing::heap().alloc())?, |v| v.free());
-        let eh = LinearGuard::new(eh_sections(&laid, &members, personality, platform)?, |v| v.free());
-        let fdes = LinearGuard::new(read_back(&laid, &eh)?, |v| drop(v));
+        let laid = lay_out(&members, &[], sym("main"), None, plan, room, blaze_own::testing::heap().alloc())?;
+        let eh = eh_sections(&laid, &members, personality, platform)?;
+        let fdes = read_back(&laid, &eh)?;
         check_index(&laid, &eh, &fdes[..])?;
     }
     Ok(())
@@ -399,9 +399,9 @@ fn eh_out_the_room_is_the_measure_and_a_byte_short_is_refused_by_type() -> crate
                 Platform::WindowsX86_64 | Platform::WindowsArm64 => crate::pe::plan_for(),
             };
             let room = eh_room(&members, personality, platform)?;
-            let mut laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, plan, room, blaze_own::testing::heap().alloc())?, |v| v.free());
+            let mut laid = lay_out(&members, &[], sym("main"), None, plan, room, blaze_own::testing::heap().alloc())?;
             assert_eq!(laid.tables_room, room, "the layout keeps what the measure said");
-            let eh = LinearGuard::new(eh_sections(&laid, &members, personality, platform)?, |v| v.free());
+            let eh = eh_sections(&laid, &members, personality, platform)?;
             let start = crate::error::up(laid.text_end(), TABLES_ALIGN)?;
             assert_eq!(eh.eh_frame_at, start, "the first table starts aligned after the code");
             assert_eq!(eh.end() - start, room - ROOM_SLACK, "every function placed: the tables are exactly the measure from their start");

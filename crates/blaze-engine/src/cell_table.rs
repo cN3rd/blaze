@@ -152,12 +152,12 @@ impl<'a, V> CellTable<'a, V> {
         self.get(id).is_some()
     }
 
-    fn replace_slots(&mut self, #[blaze::consumes] mut slots: Vec<Slot>) {
+    fn replace_slots(&mut self,  mut slots: Vec<Slot>) {
         let alloc = self.alloc.local();
         for slot in self.slots.iter().filter(|slot| slot.row != usize::MAX) {
             place(&mut slots, *slot);
         }
-        replace_linear(&mut self.slots, slots).drop_with(alloc);
+        drop(core::mem::replace(&mut self.slots, slots));
     }
 
     fn next_size(&self) -> usize {
@@ -267,7 +267,7 @@ impl<'a, V> CellTable<'a, V> {
     pub(crate) fn finish_order(&mut self) {
         if self.order.len() != self.len() {
             let order = self.sorted_index();
-            {  drop(replace_linear(&mut self.order, order)) };
+            {  drop(core::mem::replace(&mut self.order, order)) };
         }
     }
 
@@ -298,8 +298,8 @@ struct OrderedRows<'t, 'a, V> {
 
 impl<V> Drop for OrderedRows<'_, '_, V> {
     fn drop(&mut self) {
-        if let Some(order) = take_option(&mut self.scratch) {
-            order.drop_with(self.table.alloc.local());
+        if let Some(order) = Option::take(&mut self.scratch) {
+            drop(order);
         }
     }
 }

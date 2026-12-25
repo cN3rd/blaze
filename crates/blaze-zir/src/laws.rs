@@ -245,7 +245,7 @@ pub fn extract_trait_laws<'a>(
             token_range: toks,
         });
     }
-    out.into_inner()
+    out
 }
 
 /// Extracts all erased `proof <law_name> = <expr_or_lean_ref>;` clauses declared directly inside
@@ -329,7 +329,7 @@ pub fn extract_impl_proofs<'a>(
             token_range: toks,
         });
     }
-    out.into_inner()
+    out
 }
 
 #[cfg(test)]

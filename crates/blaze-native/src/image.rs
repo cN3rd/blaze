@@ -99,7 +99,6 @@ pub struct Fixup { pub at: u64, pub to: FixTo } // a 64-bit pointer at image add
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TlsReloc { Desc { got_at: u64, offset: u64 }, TpRel { got_at: u64, offset: u64 } } // ELF only
 
-#[blaze::linear]
 pub struct Image<'a> {
     pub platform: Platform,
     pub regions: Vec<Placed>,        // in address order, page-aligned where a segment changes
@@ -122,23 +121,6 @@ pub struct Image<'a> {
     pub frames: Vec<Frame>,
     /// Every pc-relative field of the `EhFrame` region, sorted by `at`.
     pub eh_pointers: Vec<EhPointer>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Image<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.regions.drop_with(alloc);
-        self.bytes.drop_with(alloc);
-        self.fixups.drop_with(alloc);
-        self.tls.drop_with(alloc);
-        self.imports.drop_with(alloc);
-        self.exports.drop_with(alloc);
-        self.words.drop_with(alloc);
-        self.libraries.drop_with(alloc);
-        self.unwind.drop_with(alloc);
-        self.frames.drop_with(alloc);
-        self.eh_pointers.drop_with(alloc);
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -201,7 +201,6 @@ pub enum DporError {
 }
 
 /// Outcome of an Optimal Source-DPOR exploration.
-#[blaze::linear]
 pub enum DporOutcome<V> {
     /// Every Mazurkiewicz equivalence class satisfied [`ConcurrentModel::check`].
     Safe { stats: DporStats },
@@ -222,17 +221,6 @@ impl<V> DporOutcome<V> {
             DporOutcome::Safe { stats }
             | DporOutcome::Violation { stats, .. }
             | DporOutcome::BoundExceeded { stats, .. } => *stats,
-        }
-    }
-}
-
-impl<V> DropWith<Alloc<'_>> for DporOutcome<V> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        match self {
-            DporOutcome::Safe { .. } | DporOutcome::BoundExceeded { .. } => {}
-            DporOutcome::Violation { trace, .. } => trace.drop_with(alloc),
         }
     }
 }
@@ -283,7 +271,6 @@ struct CoverStep {
 }
 
 /// Scratch buffers owned for the duration of one [`explore`] run, freed cleanly on all exits.
-#[blaze::linear]
 struct Workspace<S> {
     frames: CompactVec<DfsFrame<S>>,
     trace: CompactVec<Event>,
@@ -305,21 +292,6 @@ impl<S> Workspace<S> {
             used: CompactVec::new(),
             cover_stack: CompactVec::new(),
         }
-    }
-}
-
-impl<S> DropWith<Alloc<'_>> for Workspace<S> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Workspace { frames, trace, wut_nodes, hb_bits, race_v, used, cover_stack } = self;
-        trace.drop_with(alloc);
-        wut_nodes.drop_with(alloc);
-        hb_bits.drop_with(alloc);
-        race_v.drop_with(alloc);
-        used.drop_with(alloc);
-        cover_stack.drop_with(alloc);
-        // Model states can run user destructors. Release scratch storage first.
-        frames.drop_with(alloc);
     }
 }
 
@@ -681,10 +653,7 @@ pub fn explore<M: ConcurrentModel>(
 
     let mut stats = DporStats::default();
     let init_state = model.initial_state();
-    let mut ws = LinearGuard::new(
-        Workspace::<M::State>::new(),
-        move |w: Workspace<M::State>| w.drop_with(alloc),
-    );
+    let mut ws = Workspace::<M::State>::new();
 
     let dummy_root_ev = Event::new(ThreadId(0), Access::Read(ObjId(0)));
     let Some(root_wut) =
@@ -708,7 +677,7 @@ pub fn explore<M: ConcurrentModel>(
 
         // If returning from an active child branch, retire it from the wakeup tree and add its
         // thread to this depth's sleep set before exploring remaining siblings.
-        let workspace = &mut *ws;
+        let workspace = &mut ws;
         let frame = workspace.frames.as_mut_slice().last_mut().ok_or(DporError::AllocFailure)?;
         let nodes = workspace.wut_nodes.as_mut_slice();
         let root_id = frame.wut_root;
@@ -758,7 +727,7 @@ pub fn explore<M: ConcurrentModel>(
                 ws.frames.clear();
                 return Ok(DporOutcome::Violation {
                     violation,
-                    trace: blaze_own::replace_linear(&mut ws.trace, CompactVec::new()),
+                    trace: core::mem::replace(&mut ws.trace, CompactVec::new()),
                     stats,
                 });
             }
@@ -814,7 +783,7 @@ pub fn explore<M: ConcurrentModel>(
         let c_idx = usize::try_from(next_child).map_err(|_| DporError::AllocFailure)?;
         let scheduled = *nodes.get(c_idx).ok_or(DporError::AllocFailure)?;
         let scheduled_thread = scheduled.event.thread;
-        let workspace = &mut *ws;
+        let workspace = &mut ws;
         let frame = workspace.frames.as_mut_slice().last_mut().ok_or(DporError::AllocFailure)?;
         let Some(live_access) =
             model.next_access(&frame.state, scheduled_thread)
@@ -945,7 +914,7 @@ mod tests {
             let safe = matches!(&out, DporOutcome::Safe { .. });
             let violated = matches!(&out, DporOutcome::Violation { violation: 1, .. });
             let traces = out.stats().traces_explored;
-            out.drop_with(alloc);
+            drop(out);
             if initially_taken {
                 assert!(safe);
             } else {
@@ -1006,7 +975,7 @@ mod tests {
             } else {
                 matches!(&out, DporOutcome::Violation { violation: 1, .. })
             };
-            out.drop_with(alloc);
+            drop(out);
             assert!(expected);
         }
     }

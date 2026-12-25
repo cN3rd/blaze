@@ -35,14 +35,14 @@ pub(super) fn make_entry(item: u128, alloc: SharedAlloc<'static>) -> Vec<u8, Sha
 
 pub(super) struct EmptyForm;
 impl Form for EmptyForm {
-    fn declared(&self, _: &[u8], _: &mut blaze_ladder::body_ids::DeclaredList<'_>) -> Result<(), EntryError> {
+    fn declared(&self, _: &[u8], _: &mut blaze_ladder::body_ids::DeclaredList) -> Result<(), EntryError> {
         Ok(())
     }
 }
 
 pub(super) struct SimStart {
     symbol: [u8; 32],
-    roots: Covariant<'static, CapVec<(ItemKey, [u8; 20])>>,
+    roots: CapVec<(ItemKey, [u8; 20])>,
 }
 
 impl Start for SimStart {
@@ -105,7 +105,7 @@ pub(super) struct SimFront {
     roots: &'static [u128],
     ids: SimIds,
     form: &'static dyn Form,
-    pub(super) statics: fn(&[u8], &mut Covariant<'_, CapVec<WireSymbol>>) -> Result<(), EntryError>,
+    pub(super) statics: fn(&[u8], &mut CapVec<WireSymbol>) -> Result<(), EntryError>,
     pub(super) text_bytes: fn(ItemKey) -> Option<usize>,
 }
 
@@ -137,7 +137,7 @@ impl SimFront {
 }
 
 impl Publication for SimFront {
-    fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut Covariant<'_, CapVec<u8>>) -> Result<bool, ParentError> {
+    fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut CapVec<u8>) -> Result<bool, ParentError> {
         Ok(false)
     }
 }
@@ -148,7 +148,7 @@ impl Front for SimFront {
     type Maker = NoSerialMaker;
     fn start(&mut self) -> Result<SimStart, ParentError> {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut roots = Covariant::new(CapVec::new(), alloc);
+        let mut roots = CapVec::new();
         for &item in self.roots {
             roots.push((ItemKey(item), name_of(item)));
         }
@@ -158,7 +158,7 @@ impl Front for SimFront {
     fn maker(&mut self, _: &SimStart, _: &SimIds) -> Result<NoSerialMaker, ParentError> { Ok(NoSerialMaker) }
     fn form(&self) -> &dyn Form { self.form }
     fn record_of<'e>(&self, entry: &'e [u8]) -> Result<&'e [u8], EntryError> { Ok(entry) }
-    fn statics_named(&self, entry: &[u8], out: &mut Covariant<'_, CapVec<WireSymbol>>) -> Result<(), EntryError> {
+    fn statics_named(&self, entry: &[u8], out: &mut CapVec<WireSymbol>) -> Result<(), EntryError> {
         (self.statics)(entry, out)
     }
     fn each_vtable(&self, _: [u8; 32], _: &[u8], _: &mut dyn FnMut(WireSymbol, &[u8]) -> Result<(), ParentError>) -> Result<(), ParentError> {
@@ -171,9 +171,9 @@ pub(super) struct SimIo<'a> {
     pub(super) signals: Scripted<'static>,
     pub(super) inbox: Vec<u8, Alloc<'a>>,
     pub(super) out: WireOut<Alloc<'a>>,
-    pub(super) startup: Covariant<'a, CapVec<(run_parent::PooledJob, u64)>>,
-    pub(super) opt: Covariant<'a, CapVec<(CasKey, CasKey)>>,
-    pub(super) lir: Covariant<'a, CapVec<CasKey>>,
+    pub(super) startup: CapVec<(run_parent::PooledJob, u64)>,
+    pub(super) opt: CapVec<(CasKey, CasKey)>,
+    pub(super) lir: CapVec<CasKey>,
     pub(super) bounds: Bounds,
 }
 
@@ -183,9 +183,9 @@ impl<'a> SimIo<'a> {
             signals: Scripted::new(&[]),
             inbox: Vec::new_in(alloc),
             out: wire_out(alloc),
-            startup: Covariant::new(CapVec::new(), alloc),
-            opt: Covariant::new(CapVec::new(), alloc),
-            lir: Covariant::new(CapVec::new(), alloc),
+            startup: CapVec::new(),
+            opt: CapVec::new(),
+            lir: CapVec::new(),
             bounds: Bounds {
                 tick: Duration::from_millis(20),
                 write: run_parent::WRITE_BOUND,
@@ -197,7 +197,7 @@ impl<'a> SimIo<'a> {
 }
 
 pub(super) fn finish_tier_up<'t>(
-    queue: &mut Covariant<'_, CapVec<(TierUpWorkerId, TierUpDispatch<'t>)>>,
+    queue: &mut CapVec<(TierUpWorkerId, TierUpDispatch<'t>)>,
     machine: ExportLtoMachine,
     arena: &ArenaLocal<'t>,
     lower: impl FnOnce([u8; 32]) -> Option<&'t [u8]>,
@@ -230,8 +230,8 @@ pub(super) struct SimPool<'a, 't> {
     machine: ExportLtoMachine,
     tier_local: ArenaLocal<'t>,
     leaf_blzlir: &'t [u8],
-    in_flight_compiles: Covariant<'a, CapVec<(JitWorkerId, run_parent::PooledJob, u8)>>,
-    in_flight_tier_ups: Covariant<'a, CapVec<(TierUpWorkerId, TierUpDispatch<'t>)>>,
+    in_flight_compiles: CapVec<(JitWorkerId, run_parent::PooledJob, u8)>,
+    in_flight_tier_ups: CapVec<(TierUpWorkerId, TierUpDispatch<'t>)>,
     pub(super) compile_counts: ByHash<[u8; 32], usize, Alloc<'a>>,
     pub(super) tier_up_dispatches: usize,
     pub(super) max_concurrent_compiles: usize,
@@ -336,8 +336,8 @@ impl<'a, 't> SimPool<'a, 't> {
             }),
             work, machine, tier_local, leaf_blzlir,
             shared: blaze_own::testing::heap().shared(),
-            in_flight_compiles: Covariant::new(CapVec::new(), alloc),
-            in_flight_tier_ups: Covariant::new(CapVec::new(), alloc),
+            in_flight_compiles: CapVec::new(),
+            in_flight_tier_ups: CapVec::new(),
             compile_counts: ByHash::new_in(alloc),
             tier_up_dispatches: 0,
             max_concurrent_compiles: 0,

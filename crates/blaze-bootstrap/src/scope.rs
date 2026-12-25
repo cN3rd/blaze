@@ -110,10 +110,7 @@ impl<'a> BodyLocations<'a> {
             let scratch = blaze_own::HeapArena::new();
             let alloc = scratch.alloc();
             let nested = { blaze_zir::nested::scan(text, alloc) };
-            let mut copies = blaze_own::LinearGuard::new(
-                blaze_own::cap::Vec::<Copied>::new(),
-                move |items| blaze_own::DropWith::drop_with(items, alloc),
-            );
+            let mut copies = blaze_own::cap::Vec::<Copied>::new();
             let rendered = blaze_scope::blocks::module_text(
                 text, &nested, &mut |copy| { copies.push(copy) }, alloc,
             );

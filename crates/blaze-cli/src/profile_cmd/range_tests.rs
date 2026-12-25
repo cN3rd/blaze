@@ -164,10 +164,7 @@ fn different_apps_reuse_shared_code_records_over_real_http_ranges() {
         let mut bytes = Bytes::new_in(cx.frame(), "profile range E2E read");
         home.read_all(&cx, &Path::new("profile.bzex01").expect("profile path"), &mut bytes)
             .expect("read both installed apps");
-        let decoded = LinearGuard::new(
-            ProfileStore::decode_wire(branded, bytes.as_slice()).expect("verify persisted BZEX01"),
-            |decoded| decoded.free(branded),
-        );
+        let decoded = ProfileStore::decode_wire(branded, bytes.as_slice()).expect("verify persisted BZEX01");
         assert_eq!(
             super::profile_segment(&decoded.store, shared[0]),
             Some(shared_segment.as_slice()),

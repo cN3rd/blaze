@@ -16,7 +16,6 @@
 #![forbid(unsafe_code)]
 
 use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::VacantEntryCompat;
 use blaze_own::cap::VecCompat;
 use blaze_flow::ScratchVec;
 use blaze_own::{BTreeMap, Vec};
@@ -57,7 +56,7 @@ mod param_outlives;
 mod super_let;
 
 pub mod coroutine;
-/// The linearity check (`#[blaze::linear]`, `#[blaze::must_handle]`; docs/plan/design/linear.md).
+/// The linearity check (``, `#[blaze::must_handle]`; docs/plan/design/linear.md).
 pub mod linear;
 pub mod state_recipe;
 
@@ -13425,9 +13424,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
             let mut coverage = BTreeMap::<u32, PayloadCoverage<A>, A>::new_in(self.alloc);
             let erased = Erased::new(self.alloc);
             let cap = erased.handle();
-            let mut pending = LinearGuard::new(cap::Vec::new(), move |rows: cap::Vec<(PatId, Coverage)>| {
-                rows.drop_with(cap)
-            });
+            let mut pending = cap::Vec::new();
             let push = |_this: &Self, work: &mut cap::Vec<(PatId, Coverage)>, p, state| work.push((p, state));
             for arm in arms {
                 let pat = arm.pat;
@@ -13515,11 +13512,11 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
                             );
                             let row = match coverage.entry(tag) {
                                 Entry::Occupied(entry) => entry.into_mut(),
-                                Entry::Vacant(entry) => entry.try_insert(PayloadCoverage {
+                                Entry::Vacant(entry) => entry.insert(PayloadCoverage {
                                     state: TagCoverage::Required,
                                     bits: [0; 4],
                                     intervals: Vec::new_in(self.alloc),
-                                }).map_err(|err| failed(err.why))?,
+                                }),
                             };
                             if matches!(row.state, TagCoverage::Consumed) {
                                 continue;
@@ -13966,11 +13963,11 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
                 let Ok(tag) = u32::try_from(index) else {
                     return self.refuse_pat(Form::Bound, p);
                 };
-                if tags.try_insert(ty, tag).map_err(|err| failed(err.why))?.is_some() {
+                if tags.insert(ty, tag).is_some() {
                     return self.refuse_pat(Form::Malformed, p);
                 }
             }
-            let _ = self.union_tags.try_insert(source, tags).map_err(|err| failed(err.why))?;
+            let _ = self.union_tags.insert(source, tags);
         }
         match self.union_tags.get(&source).and_then(|tags| tags.get(&member)) {
             Some(&tag) => Ok(tag),
@@ -13991,9 +13988,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         use blaze_own::{DropWith, Erased, LinearGuard, cap};
         let erased = Erased::new(self.alloc);
         let cap = erased.handle();
-        let mut alias = LinearGuard::new(cap::Vec::new(), move |rows: cap::Vec<(PatId, PatId, usize)>| {
-            rows.drop_with(cap)
-        });
+        let mut alias = cap::Vec::new();
         let (binds, no_peel) = {  self.first_binds(p, &mut alias) }?;
         // Traversal order breaks ties for malformed patterns that repeat an ID.
         alias.sort_unstable_by_key(|&(id, _, order)| (id, order));

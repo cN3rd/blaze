@@ -66,11 +66,11 @@ use crate::guarded::{Covariant, dedup_sorted, guard};
 pub const MOST_DEFINES: u32 = 256;
 
 /// One defining body's filed facts, their types in [`HiddenTable`]'s table.
-struct Row<'a> {
+struct Row {
     /// Each opaque it defines and its hidden type (`Checked::hidden`, copied).
-    hidden: Covariant<'a, CapVec<(ItemKey, PTy)>>,
+    hidden: CapVec<(ItemKey, PTy)>,
     /// Each block or async closure's call future, by its owner-relative coroutine ordinal.
-    coroutines: Covariant<'a, CapVec<(u32, PTy, FiledInterior)>>,
+    coroutines: CapVec<(u32, PTy, FiledInterior)>,
 }
 
 /// What a filed coroutine row's interior is.
@@ -125,7 +125,7 @@ pub struct HiddenTable<'a> {
     /// Every filed type, copied out of its defining record's table (only what the rows reach).
     tys: PortableTys<'a>,
     /// By the defining fn's checker key.
-    rows: Covariant<'a, Map<ItemKey, Row<'a>>>,
+    rows: Covariant<'a, Map<ItemKey, Row>>,
     /// Reverse index from each filed opaque's key to the defining fn's checker key in `rows`
     /// (needed for TAIT opaques whose owner in `Store::opaques` is the type alias, not the
     /// `#[define_opaque(..)]` defining fn).
@@ -133,9 +133,9 @@ pub struct HiddenTable<'a> {
     /// Memo of each crate's `#[define_opaque(..)]` defining fns for TAIT reveal.
     pub(super) definers: super::tait::Definers<'a>,
     /// The opaques the running check reads the hidden type of (its own leak list, sorted).
-    leaking: Covariant<'a, CapVec<ItemKey>>,
+    leaking: CapVec<ItemKey>,
     /// The defining fns on the work list while [`define`] runs.
-    defining: Covariant<'a, CapVec<ItemKey>>,
+    defining: CapVec<ItemKey>,
     /// The opaque a body checked by the work list stopped on, not filed yet.
     wanted: Option<ItemKey>,
     /// The cycle a body checked by the work list stopped on (`opaque`, the body asking): the
@@ -175,8 +175,8 @@ impl<'a> HiddenTable<'a> {
             rows: Covariant::new(Map::new(), alloc),
             opaque_owner: Covariant::new(Map::new(), alloc),
             definers: super::tait::Definers::new_in(alloc),
-            leaking: Covariant::new(CapVec::new(), alloc),
-            defining: Covariant::new(CapVec::new(), alloc),
+            leaking: CapVec::new(),
+            defining: CapVec::new(),
             wanted: None,
             cycle: None,
         }
@@ -196,7 +196,7 @@ impl<'a> HiddenTable<'a> {
 
     /// An empty leak list for one check, in the table's allocator.
     pub fn new_leaks(&self) -> OwnedVec<'a, ItemKey> {
-        OwnedVec::new_in(self.alloc)
+        Vec::new()
     }
 
     /// The leak list last set, sorted: after a check, its last round's (front2 stalled_goals.rs
@@ -304,7 +304,7 @@ impl<'a> HiddenTable<'a> {
     /// (exact_interior.rs: what the state stores), else the check's superset (a block whose
     /// flow was refused: exact_interior.rs's module doc).
     fn file_row(
-        &mut self, body: &tc::BodyView<'_>, head: &super::heads::FnHead<'_>, done: &Checked<'_>, exacts: Option<&Exacts<'_>>,
+        &mut self, body: &tc::BodyView<'_>, head: &super::heads::FnHead<'_>, done: &Checked<'_>, exacts: Option<&Exacts>,
         alloc: Alloc<'a>,
     ) -> Result<(), HiddenFail> {
         #[derive(Clone, Copy)]
@@ -320,8 +320,8 @@ impl<'a> HiddenTable<'a> {
         let from = done.types.view();
         // The roots: each hidden type, then each async block's output and its interior (the
         // superset, one root, or the exact interior's parts, one root each).
-        let mut roots = Covariant::new(CapVec::with_capacity(done.hidden.len()), alloc);
-        let mut blocks = Covariant::new(CapVec::new(), alloc);
+        let mut roots = CapVec::with_capacity(done.hidden.len());
+        let mut blocks = CapVec::new();
         roots.extend(done.hidden.iter().map(|&(_, t)| t));
         for i in 0..body.exprs.len() {
             let e = tc::ExprId(u32::try_from(i).map_err(|_| HiddenFail::Copy { owner, why: "too many expressions in the defining body" })?);
@@ -351,11 +351,11 @@ impl<'a> HiddenTable<'a> {
         }
         let copied = copy_reached(from, &roots, &mut self.tys, body, head, alloc).map_err(|why| HiddenFail::Copy { owner, why })?;
         let missing = || HiddenFail::Copy { owner, why: "a root missing from the copied hidden types" };
-        let mut hidden = Covariant::new(CapVec::with_capacity(done.hidden.len()), alloc);
+        let mut hidden = CapVec::with_capacity(done.hidden.len());
         for (i, &(k, _)) in done.hidden.iter().enumerate() {
             hidden.push((k, *copied.as_slice().get(i).ok_or_else(missing)?));
         }
-        let mut coroutines = Covariant::new(CapVec::with_capacity(blocks.len()), alloc);
+        let mut coroutines = CapVec::with_capacity(blocks.len());
         for &(at, first, source) in blocks.iter() {
             let (&output, rest) = copied.as_slice().get(first..).and_then(|tail| tail.split_first()).ok_or_else(missing)?;
             let single = || rest.first().copied().ok_or_else(missing);
@@ -403,8 +403,8 @@ impl<'a> HiddenTable<'a> {
     /// set in the same order even when their tables interned its elements differently.
     fn exact_tuple(&mut self, owner: ItemKey, parts: &[InteriorPart], tys: &[PTy], alloc: Alloc<'_>) -> Result<PTy, HiddenFail> {
         let full = || HiddenFail::Copy { owner, why: "the hidden types' table is full" };
-        let mut elems = guard(CapVec::with_capacity(parts.len()), alloc);
-        let elems = &mut elems.0;
+        let mut elems = CapVec::with_capacity(parts.len());
+        let elems = &mut elems;
         for (p, &t) in parts.iter().zip(tys) {
             elems.push(match p.wrap {
                 Some(m) => self.tys.intern(PNode::Ref(m, t)).map_err(|_| full())?,
@@ -413,8 +413,8 @@ impl<'a> HiddenTable<'a> {
         }
         if elems.len() > 1 {
             let types = self.tys.view();
-            let mut ordered = guard(CapVec::with_capacity(elems.len()), alloc);
-            let ordered = &mut ordered.0;
+            let mut ordered = CapVec::with_capacity(elems.len());
+            let ordered = &mut ordered;
             for &ty in elems.iter() {
                 let digest = Hidden { ty, types }.answer_digest(self.alloc).map_err(HiddenFail::Coroutine)?;
                 ordered.push((digest, ty));
@@ -606,7 +606,7 @@ pub(crate) fn after_auto_gap<'n, S: NamesSource<'n>>(
         define(r, opaque).map_err(|f| f.at(r, owner))?;
     }
     if let Err(at) = leaks.binary_search(&opaque) {
-        leaks.insert_shift_in(at, opaque);
+        leaks.insert(at, opaque);
     }
     Ok(true)
 }
@@ -687,9 +687,9 @@ fn define_with<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: ItemK
 
 fn define_work<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, opaque: ItemKey, allow_alias: bool) -> Result<(), MakeFail> {
     let alloc = r.store.hidden.alloc;
-    let mut stack = guard(CapVec::new(), alloc);
-    stack.0.push(opaque);
-    run(r, &mut stack.0, allow_alias)
+    let mut stack = CapVec::new();
+    stack.push(opaque);
+    run(r, &mut stack, allow_alias)
 }
 
 fn definer_of<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, opaque: ItemKey, allow_alias: bool) -> Result<(ItemKey, ItemKey), HiddenFail> {
@@ -838,15 +838,15 @@ fn copy_reached<'a>(
     from: PTys<'_>, roots: &[PTy], out: &mut PortableTys<'a>,
     body: &tc::BodyView<'_>, head: &super::heads::FnHead<'_>,
     alloc: Alloc<'a>,
-) -> Result<Covariant<'a, CapVec<PTy>>, &'static str> {
+) -> Result<CapVec<PTy>, &'static str> {
     const PAST: &str = "a type past its record's table";
     const FULL: &str = "the hidden types' table is full";
     let n = from.len();
-    let mut seen = guard(CapVec::with_capacity(n), alloc);
-    seen.0.resize(n, false);
-    let seen = &mut seen.0;
-    let mut work = guard(<[_]>::to_vec(roots), alloc);
-    let work = &mut work.0;
+    let mut seen = CapVec::with_capacity(n);
+    seen.resize(n, false);
+    let seen = &mut seen;
+    let mut work = <[_]>::to_vec(roots);
+    let work = &mut work;
     while let Some(t) = work.pop() {
         let at = usize::try_from(t.0).map_err(|_| PAST)?;
         let visited = seen.get_mut(at).ok_or(PAST)?;
@@ -860,14 +860,14 @@ fn copy_reached<'a>(
             super::types::type_children_into(from, node, work, alloc).map_err(|_| PAST)?;
         }
     }
-    let mut mapped = guard(CapVec::with_capacity(n), alloc);
-    mapped.0.resize(n, None);
-    let mapped = &mut mapped.0;
-    let mut kids = guard(CapVec::new(), alloc);
-    let kids = &mut kids.0;
+    let mut mapped = CapVec::with_capacity(n);
+    mapped.resize(n, None);
+    let mapped = &mut mapped;
+    let mut kids = CapVec::new();
+    let kids = &mut kids;
     let generics = head.parent.checked_add(head.own).ok_or(FULL)?;
-    let mut params = guard(CapVec::with_capacity(usize::try_from(generics).map_err(|_| FULL)?.min(4096)), alloc);
-    let params = &mut params.0;
+    let mut params = CapVec::with_capacity(usize::try_from(generics).map_err(|_| FULL)?.min(4096));
+    let params = &mut params;
     for i in 0..generics {
         let is_const = head.consts.iter().any(|&(index, _)| index == i);
         let param = if is_const { PNode::ConstParam(i) } else { PNode::Param(i) };
@@ -931,7 +931,7 @@ fn copy_reached<'a>(
         };
         *mapped.get_mut(i).ok_or(PAST)? = Some(out.intern(copied).map_err(|_| FULL)?);
     }
-    let mut got = Covariant::new(CapVec::with_capacity(roots.len()), alloc);
+    let mut got = CapVec::with_capacity(roots.len());
     for &t in roots {
         got.push(mapped.get(usize::try_from(t.0).map_err(|_| PAST)?).copied().flatten().ok_or(PAST)?);
     }

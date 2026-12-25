@@ -137,7 +137,6 @@ pub struct PanelStrainSummary {
 }
 
 /// Complete garment strain report produced by [`measure_cloth_strain`].
-#[blaze::linear]
 pub struct StrainReport {
     pub triangles: Vec<TriangleStrain>,
     pub panels: Vec<PanelStrainSummary>,
@@ -145,14 +144,6 @@ pub struct StrainReport {
     pub min_principal_stretch: f64,
     pub taut_count: u32,
     pub compressed_count: u32,
-}
-
-impl DropWith<Alloc<'_>> for StrainReport {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.triangles.drop_with(alloc);
-        self.panels.drop_with(alloc);
-    }
 }
 
 /// Options controlling compression-zone fold gathering in [`relax_compression_zones`].

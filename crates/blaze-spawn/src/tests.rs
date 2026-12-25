@@ -93,8 +93,8 @@ fn base(change: Option<usize>) -> SpawnRequest {
 
 /// A request around `env` and `writes`, every other field fixed.
 fn request_with(
-    #[blaze::consumes] env: Vec<(String, String)>,
-    #[blaze::consumes] writes: Vec<String>,
+     env: Vec<(String, String)>,
+     writes: Vec<String>,
 ) -> Result<SpawnRequest, RequestError> {
     { let alloc = g();
         SpawnRequest::new(
@@ -141,7 +141,7 @@ fn draw_request(tape: &Tape) -> SpawnRequest {
     let mut tools = list((0..tape.int_in(0u32..=4, "tools")).map(|n| {
         let name = named("t", n);
         let entry = tool(&name);
-        name.drop_with(g());
+        drop(name);
         entry
     }));
     tape.shuffle(&mut tools, "tools order");
@@ -180,7 +180,7 @@ fn draw_request(tape: &Tape) -> SpawnRequest {
     .expect("blaze-spawn tests: a drawn request is well formed")
 }
 
-fn encoded_request(request: &SpawnRequest) -> GuardedVec<'static, u8> {
+fn encoded_request(request: &SpawnRequest) -> GuardedVec<u8> {
     let mut out = GuardedVec::new_in(g());
     request.encode(&mut out).expect("encode request");
     out
@@ -204,8 +204,8 @@ fn a_request_round_trips() {
         let decoded = { let alloc = g(); SpawnRequest::decode(first.as_slice(), alloc) }.expect("blaze-spawn: a canonical request decodes");
         assert_eq!(decoded, request, "the decoded request is the request");
         assert_eq!(encoded_request(&decoded), first, "the decoded request encodes to the same bytes");
-        decoded.drop_with(g());
-        request.drop_with(g());
+        drop(decoded);
+        drop(request);
     });
 }
 
@@ -216,7 +216,7 @@ fn guest_machine_needs_a_cpu_and_at_least_one_power_of_two_page() {
     let decoded = { let alloc = g(); SpawnRequest::decode(encoded_request(&request).as_slice(), alloc) }
         .expect("a guest with one page has valid geometry");
     assert_eq!(decoded.machine, request.machine);
-    decoded.drop_with(g());
+    drop(decoded);
 
     for machine in [
         Machine { cpus: 0, ..MACHINE_V1 },
@@ -229,7 +229,7 @@ fn guest_machine_needs_a_cpu_and_at_least_one_power_of_two_page() {
             .expect_err("invalid geometry must be refused");
         assert_eq!(err, Malformed::NotCanonical { field: "machine" });
     }
-    request.drop_with(g());
+    drop(request);
 }
 
 #[test]
@@ -238,14 +238,14 @@ fn exec_strings_preserve_guest_argument_and_environment_boundaries() {
         let invalid = request_with(list([(s(name), s(value))]), list([]))
             .expect_err("the constructor must reject ambiguous environment entries");
         assert!(matches!(&invalid, RequestError::Path { what: "env", .. }));
-        invalid.drop_with(g());
+        drop(invalid);
 
         let mut request = request_with(list([]), list([])).expect("fixed environment");
         { let alloc = g(); request.env.insert(0, (s(name), s(value))) }
         let err = { let alloc = g(); SpawnRequest::decode(encoded_request(&request).as_slice(), alloc) }
             .expect_err("ambiguous environment entry");
         assert_eq!(err, Malformed::NotCanonical { field: "env" });
-        request.drop_with(g());
+        drop(request);
     }
 
     let mut request = base(None);
@@ -253,7 +253,7 @@ fn exec_strings_preserve_guest_argument_and_environment_boundaries() {
     let err = { let alloc = g(); SpawnRequest::decode(encoded_request(&request).as_slice(), alloc) }
         .expect_err("an argument cannot contain an interior NUL");
     assert_eq!(err, Malformed::NotCanonical { field: "args" });
-    request.drop_with(g());
+    drop(request);
 }
 
 /// The first field whose change leaves `key` unchanged, or `None` when every field moves it.
@@ -261,7 +261,7 @@ fn missed(key: impl Fn(&mut SpawnRequest) -> ContentId) -> Option<&'static str> 
     let key_of = |change| {
         let mut request = base(change);
         let digest = key(&mut request);
-        request.drop_with(g());
+        drop(request);
         digest
     };
     let of_base = key_of(None);
@@ -298,8 +298,8 @@ fn env_order_does_not_change_the_key() {
         let one = request_with(env, list([])).expect("blaze-spawn: a drawn env is well formed");
         let other = request_with(shuffled, list([])).expect("blaze-spawn: a drawn env is well formed");
         assert_eq!(one.key(g()), other.key(g()), "a shuffled env gives one key");
-        one.drop_with(g());
-        other.drop_with(g());
+        drop(one);
+        drop(other);
     });
 }
 
@@ -311,13 +311,12 @@ fn fixed_env_is_always_there() {
     let request = request_with(list([]), list([])).expect("blaze-spawn: an empty env is well formed");
     let held = request.env.iter().map(|(name, value)| (name.as_str(), value.as_str()));
     assert!(held.eq(fixed_env()), "an empty env holds the four fixed entries, sorted");
-    request.drop_with(g());
-    request_with(list([(s("TZ"), s("UTC0"))]), list([]))
-        .expect("restating TZ=UTC0 is allowed")
-        .drop_with(g());
+    drop(request);
+    drop(request_with(list([(s("TZ"), s("UTC0"))]), list([]))
+        .expect("restating TZ=UTC0 is allowed"));
     let berlin = request_with(list([(s("TZ"), s("Europe/Berlin"))]), list([])).expect_err("TZ is fixed");
     assert!(matches!(&berlin, RequestError::FixedEnv { name: "TZ" }), "another time zone is refused");
-    berlin.drop_with(g());
+    drop(berlin);
 }
 
 /// Prints `test tests::an_unsorted_record_is_refused ... ok`. A record whose writable folders or
@@ -331,12 +330,12 @@ fn an_unsorted_record_is_refused() {
     let unsorted = { let alloc = g(); SpawnRequest::decode(encoded_request(&writes_swapped).as_slice(), alloc) }.expect_err("writes order");
     assert_eq!(unsorted, Malformed::Unsorted { field: "writes" });
 
-    writes_swapped.drop_with(g());
+    drop(writes_swapped);
     let mut env_reversed = request;
     env_reversed.env.reverse();
     let unsorted = { let alloc = g(); SpawnRequest::decode(encoded_request(&env_reversed).as_slice(), alloc) }.expect_err("env order");
     assert_eq!(unsorted, Malformed::Unsorted { field: "env" });
-    env_reversed.drop_with(g());
+    drop(env_reversed);
 }
 
 /// A model executor: replays one recorded answer for any request (rule 78's other strategy).
@@ -424,8 +423,8 @@ fn an_answer_round_trips_and_its_digest_ignores_order() {
         let (ordered, shuffled) = match (ordered, shuffled) {
             (Ok(ordered), Ok(shuffled)) => (ordered, shuffled),
             (Err(one), Err(other)) => {
-                one.drop_with(g());
-                other.drop_with(g());
+                drop(one);
+                drop(other);
                 return;
             }
             (one, other) => panic!("one order refused and the other did not: {one:?} / {other:?}"),
@@ -439,18 +438,18 @@ fn an_answer_round_trips_and_its_digest_ignores_order() {
         assert_eq!(decoded, ordered, "the decoded answer is the answer");
         let encoded = encoded_answer(&decoded);
         assert_eq!(encoded, bytes, "the decoded answer encodes to the same bytes");
-        encoded.drop_with(g());
-        decoded.drop_with(g());
+        drop(encoded);
+        drop(decoded);
 
         let scripted = Scripted { answer: &bytes };
         let request = base(None);
         let replayed = { let alloc = g(); scripted.answer(&request, &NoFiles, alloc) }.expect("blaze-spawn: the scripted executor answers");
         assert_eq!(replayed.digest(g()), ordered.digest(g()), "the scripted executor gives the recorded answer");
-        replayed.drop_with(g());
-        request.drop_with(g());
-        bytes.drop_with(g());
-        ordered.drop_with(g());
-        shuffled.drop_with(g());
+        drop(replayed);
+        drop(request);
+        drop(bytes);
+        drop(ordered);
+        drop(shuffled);
     });
 }
 
@@ -461,7 +460,7 @@ fn off_refuses_naming_the_program() {
     let off = Off { why: NoSandbox::OwnerHasNotAllowed };
     let request = base(None);
     let result = { let alloc = g(); off.answer(&request, &NoFiles, alloc) };
-    request.drop_with(g());
+    drop(request);
     let refused = match result {
         Ok(answer) => panic!("blaze-spawn: `Off` answered a spawn: {answer:?}"),
         Err(refused) => refused,
@@ -474,7 +473,7 @@ fn off_refuses_naming_the_program() {
     write!(text, "{refused}").expect("blaze-spawn tests: writing into a String does not fail");
     assert!(text.as_str().starts_with("perl"), "the refusal names the program first: {text}");
     assert!(text.as_str().contains("D94"), "the refusal says why: {text}");
-    refused.drop_with(g());
+    drop(refused);
 }
 
 #[test]

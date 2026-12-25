@@ -246,7 +246,7 @@ fn write_prefab<'a>(
         }
     }
     out.finish()?;
-    Ok(LinearGuard::dismiss(bytes))
+    Ok(bytes)
 }
 
 struct MeshIndices<'a> {
@@ -584,7 +584,7 @@ mod tests {
         };
         let missing = core::str::from_utf8(&bytes)
             .map(|text| fragments.iter().copied().find(|&fragment| !text.contains(fragment)));
-        bytes.drop_with(heap());
+        drop(bytes);
         assert_eq!(missing, Ok(None));
     }
 

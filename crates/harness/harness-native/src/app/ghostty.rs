@@ -76,7 +76,7 @@ fn token(w: WorldRef<'_>, token: &str, alloc: blaze_own::Alloc<'_>) -> Option<Fi
             return None;
         }
     };
-    let text = blaze_own::LinearGuard::new(text, |s| blaze_own::DropWith::drop_with(s, alloc));
+    let text = text;
     match blaze_json::read_in(text.as_bytes(), super::world::FLECS_JSON, alloc) {
         Ok(value) => fill_of(&value),
         Err(cause) => {

@@ -278,7 +278,6 @@ struct Cap {
 
 
 /// The analysis's indices and scratch, made once per body, and every owner's finished places.
-#[blaze::linear]
 pub(crate) struct CapturePlaces<'a> {
     /// `(expression, adjustment row)`, sorted: an expression's rows in order.
     adjust_ix: Vec<(ExprId, u32)>,
@@ -326,38 +325,6 @@ pub(crate) struct CapturePlaces<'a> {
     done_places: Vec<CapturedPlace>,
     /// Each analysed owner's result, keyed by owner for `O(1)` lookup and insert.
     done: Map<ExprId, Result<Precise, CaptureGap>>,
-}
-
-impl DropWith<Alloc<'_>> for CapturePlaces<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.copy_cache.drop_with(alloc);
-        self.destructors.drop_with(alloc);
-        self.done.drop_with(alloc);
-        self.adjust_ix.drop_with(alloc);
-        self.field_ix.drop_with(alloc);
-        self.pat_defs.drop_with(alloc);
-        self.fru_ix.drop_with(alloc);
-        self.calls.drop_with(alloc);
-        self.sweep.drop_with(alloc);
-        self.exprs.drop_with(alloc);
-        self.pats.drop_with(alloc);
-        self.tasks.drop_with(alloc);
-        self.needs.drop_with(alloc);
-        self.chain.drop_with(alloc);
-        self.pat_stack.drop_with(alloc);
-        self.arena.drop_with(alloc);
-        self.uses.drop_with(alloc);
-        self.scrutinees.drop_with(alloc);
-        self.pat_moves.drop_with(alloc);
-        self.pat_ref_borrows.drop_with(alloc);
-        self.caps.drop_with(alloc);
-        self.root_slot_epoch.drop_with(alloc);
-        self.root_slot.drop_with(alloc);
-        self.widened.drop_with(alloc);
-        self.done_arena.drop_with(alloc);
-        self.done_places.drop_with(alloc);
-    }
 }
 
 fn append<T: Copy>(out: &mut Vec<T>, value: T) -> Result<(), CheckError> {
@@ -590,7 +557,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     pub(crate) fn rows_from_places(&mut self, cp: &CapturePlaces<'a>, owner: ExprId, first: usize, p: Precise) -> Result<bool, CheckError> {
         let places = cp.places(p);
         let alloc = self.alloc;
-        let mut strongest = LinearGuard::new(Map::<PatId, CaptureKind>::new(), |m| m.drop_with(alloc));
+        let mut strongest = Map::<PatId, CaptureKind>::new();
         ({ strongest.try_reserve(places.len(), alloc) }).map_err(table_alloc)?;
         let mut whole = true;
         for c in places {
@@ -610,7 +577,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             }
         }
         let existing = self.captures.len().saturating_sub(first);
-        let mut seen = LinearGuard::new(Set::<PatId>::new(), |s| s.drop_with(alloc));
+        let mut seen = Set::<PatId>::new();
         ({ seen.try_reserve(existing.saturating_add(strongest.len()).min(MAX_BODY_NODES), alloc) })
             .map_err(table_alloc)?;
         let rows = self.captures.get_mut(first..).ok_or(CheckError::Limit(Limit::Table))?;
@@ -626,7 +593,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             let fresh = { seen.try_insert(c.base, alloc) }.map_err(|r| table_alloc(r.why))?;
             if fresh {
                 let mode = strongest.get(&c.base).copied().unwrap_or_else(|| c.mode.row());
-                self.captures.try_push((owner, c.base, mode)).map_err(|r| table_alloc(r.why))?;
+                self.captures.push((owner, c.base, mode));
             }
         }
         let rows = self.captures.get_mut(first..).ok_or(CheckError::Limit(Limit::Table))?;
@@ -647,7 +614,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let mut tys = crate::scratch_vec::<Ty>(self.alloc);
         ({ tys.try_reserve_exact(places.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
         let alloc = self.alloc;
-        let mut whole_moves = LinearGuard::new(Set::<PatId>::new(), |s| s.drop_with(alloc));
+        let mut whole_moves = Set::<PatId>::new();
         for c in places {
             append(&mut tys, c.stored)?;
             if c.len == 0 && c.mode == PlaceMode::ByValue {
@@ -680,9 +647,9 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                     ProjKind::Field { variant, field } => (1u8, variant, field),
                     ProjKind::Index => (2u8, 0, 0),
                 };
-                self.capture_proj_rows.try_push((k, v, f, pr.ty)).map_err(|r| table_alloc(r.why))?;
+                self.capture_proj_rows.push((k, v, f, pr.ty));
             }
-            self.capture_place_rows.try_push((owner, c.base, c.start, c.len, c.mode.row(), c.stored)).map_err(|r| table_alloc(r.why))?;
+            self.capture_place_rows.push((owner, c.base, c.start, c.len, c.mode.row(), c.stored));
         }
         Ok(())
     }

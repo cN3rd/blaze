@@ -70,7 +70,7 @@ pub trait ExpandCx {
 /// so a builtin given a `&mut Recorder` cannot ask it anything unrecorded.
 pub(crate) struct Recorder<'x, 'a, C: ExpandCx> {
     cx: &'x C,
-    reads: &'x mut Reads<'a>,
+    reads: &'x mut Reads,
     /// The call's edition: an atom's read is lexed again in it ([`Reads::hold`]).
     edition: Edition,
     /// Where an atom's tokens and a subject's text are built.
@@ -80,7 +80,7 @@ pub(crate) struct Recorder<'x, 'a, C: ExpandCx> {
 /// A [`Recorder`]'s parts, each one required.
 pub(crate) struct RecorderOpts<'x, 'a, C: ExpandCx> {
     pub(crate) cx: &'x C,
-    pub(crate) reads: &'x mut Reads<'a>,
+    pub(crate) reads: &'x mut Reads,
     pub(crate) edition: Edition,
     pub(crate) scratch: Alloc<'a>,
 }
@@ -317,11 +317,11 @@ impl CallPath {
 /// made (env vars, files), recorded by the sandbox.
 pub struct Produced<'a> {
     pub tokens: TokenStream<'a>,
-    pub origins: GuardedVec<'a, TokenOrigin>,
-    pub reads: Reads<'a>,
+    pub origins: GuardedVec<TokenOrigin>,
+    pub reads: Reads,
     /// The macro's diagnostics; each `Text` is a range of `text`.
-    pub diagnostics: GuardedVec<'a, ProcDiagnostic>,
-    pub text: GuardedVec<'a, u8>,
+    pub diagnostics: GuardedVec<ProcDiagnostic>,
+    pub text: GuardedVec<u8>,
 }
 
 /// A diagnostic a proc macro's run gives: only the two kinds a proc macro can make, so a host
@@ -465,7 +465,7 @@ pub fn include_target<'s, 'a>(
     folder: &'s str,
     written: &'s str,
     alloc: Alloc<'a>,
-) -> Result<GuardedVec<'a, &'s str>, OutsideRoot> {
+) -> Result<GuardedVec<&'s str>, OutsideRoot> {
     let outside = OutsideRoot { origin: root.origin };
     if written.is_empty() || written.starts_with('/')
         || (!root.package.is_empty() && !is_root_relative(root.package))
@@ -473,24 +473,24 @@ pub fn include_target<'s, 'a>(
     {
         return Err(outside);
     }
-    let mut at = guard(Vec::<&'s str>::new(), alloc);
+    let mut at = Vec::<&'s str>::new();
     for segment in root.package.split('/').chain(folder.split('/')).chain(written.split('/')) {
         match segment {
             "" | "." => {}
             ".." => {
-                if at.0.pop().is_none() {
+                if at.pop().is_none() {
                     return Err(outside);
                 }
             }
-            name if portable_component(name) => { at.0.push(name) },
+            name if portable_component(name) => { at.push(name) },
             _ => return Err(outside),
         }
     }
-    if at.0.is_empty() {
+    if at.is_empty() {
         return Err(outside);
     }
     let mut bound = root.bound().split('/').filter(|s| !s.is_empty());
-    let mut ours = at.0.iter();
+    let mut ours = at.iter();
     loop {
         match (bound.next(), ours.next()) {
             (None, _) => return Ok(GuardedVec::new(at)),

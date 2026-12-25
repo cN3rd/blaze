@@ -20,7 +20,7 @@ use blaze_own::cap::{BTreeSet, String as Text, Vec};
 use blaze_own::{Alloc, Erased, Heap, String as OwnString, Vec as OwnVec};
 use blaze_tool_rt::cli_util::{env_var, format_usage_text};
 use blaze_tool_rt::entry::parse_error_to_cli;
-use blaze_tool_rt::guarded::{Guarded, Scratch, format_scratch, guard};
+use blaze_tool_rt::guarded::{Scratch, format_scratch};
 use blaze_tool_rt::sibling::SiblingTool;
 use blaze_tool_rt::{BLAZE_VERSION, checkout, guarded, pkg_index};
 use bstd::Cx;
@@ -46,7 +46,7 @@ use bstd::path::Path;
 #[global_allocator]
 static HEAP: blaze_mem::counted::Counted = blaze_mem::counted::Counted;
 
-type CliError = blaze_tool_rt::entry::CliError<Guarded<'static, Text>>;
+type CliError = blaze_tool_rt::entry::CliError<Text>;
 
 /// Freshness TTL for cached `github:` repository completion queries (10 minutes).
 const GITHUB_CACHE_TTL_SECS: u64 = 600;
@@ -185,7 +185,7 @@ fn xdg_home<'a>(
     name: &str,
     suffix: &str,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, Text>, CliError> {
+) -> Result<Text, CliError> {
     if let Some(dir) = non_empty_env(env, name)? {
         return Ok(format_scratch(alloc, format_args!("{}", install_base(dir)?)));
     }
@@ -287,15 +287,15 @@ fn validate_tokens(cmd: &bstd::cli::CommandSpec<'_>) -> Result<(), CliError> {
 }
 
 // fmt::Write only returns fmt::Error. Preserve the allocation failure behind it.
-struct RenderText<'a> {
-    text: Guarded<'a, Text>,
+struct RenderText {
+    text: Text,
     failure: Option<blaze_own::AllocFailure>,
 }
 
-impl core::fmt::Write for RenderText<'_> {
+impl core::fmt::Write for RenderText {
     fn write_str(&mut self, text: &str) -> core::fmt::Result {
         { 
-            Ok::<_, blaze_own::AllocFailure>(self.text.0.push_str(text)).map_err(|err| {
+            Ok::<_, blaze_own::AllocFailure>(self.text.push_str(text)).map_err(|err| {
                 self.failure = Some(err);
                 core::fmt::Error
             })
@@ -306,9 +306,9 @@ impl core::fmt::Write for RenderText<'_> {
 fn render_text<'a>(
     alloc: Alloc<'a>,
     what: &'static str,
-    render: impl FnOnce(&mut RenderText<'a>) -> core::fmt::Result,
-) -> Result<Guarded<'a, Text>, CliError> {
-    let mut out = RenderText { text: guard(Text::new(), alloc), failure: None };
+    render: impl FnOnce(&mut RenderText) -> core::fmt::Result,
+) -> Result<Text, CliError> {
+    let mut out = RenderText { text: Text::new(), failure: None };
     let result = render(&mut out);
     if let Some(err) = out.failure {
         return Err(CliError::context(what, err));
@@ -320,7 +320,7 @@ fn render_text<'a>(
 fn render_blaze_completions_in<'a>(
     shell: Shell,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, Text>, CliError> {
+) -> Result<Text, CliError> {
     let script = render_text(alloc, "cannot render completion script", |out| {
         render_completions_into(&BLAZE_APP, shell, out)
     })?;
@@ -518,7 +518,7 @@ fn man(
         let target_label = if install {
             let home = require_home(env, "`blaze man --install`", heap)?;
             let mut dir = xdg_home(env, home, "XDG_DATA_HOME", "/.local/share", erased.handle())?;
-            {  dir.0.push_str("/man/man1"); }
+            {  dir.push_str("/man/man1"); }
             dir
         } else {
             format_scratch(erased.handle(), format_args!("{}", out_dir.unwrap_or(".")))
@@ -685,13 +685,10 @@ fn complete(
     }
     let mut rendered = render_text(alloc, "cannot format completion candidates", |out| {
         // Keep provider priority and the first description without rescanning the output.
-        let mut seen = guard(BTreeSet::new(), alloc);
+        let mut seen = BTreeSet::new();
         for candidate in plan.static_candidates.as_slice().iter().chain(dynamic.as_slice()) {
             let value = candidate.value.as_str();
-            if safe_completion_word(value) && seen.0.try_insert(value).map_err(|refused| {
-                out.failure = Some(refused.why);
-                core::fmt::Error
-            })? {
+            if safe_completion_word(value) && seen.insert(value) {
                 format_candidates_into(shell, core::slice::from_ref(candidate), out)?;
             }
         }
@@ -868,19 +865,19 @@ fn resolve_run_targets<'a>(
     let mut matches = [PkgMatch::EMPTY; MAX_PKG_INDEX_CANDIDATES];
     let count = search_with_overlay(overlay, query, &mut matches);
 
-    let mut desc = guard(Text::new(), alloc);
+    let mut desc = Text::new();
     for m in matches.iter().take(count) {
         // BZIX checks string offsets, but its targets can still be paths or flags.
         if !valid_github_target(m.entry.target) {
             continue;
         }
-        desc.0.clear();
+        desc.clear();
         let mut entry = m.entry;
         entry.summary = bstd::safety::truncate_utf8(entry.summary, MAX_DESC_BYTES);
         entry.alias = bstd::safety::truncate_utf8(entry.alias, MAX_DESC_BYTES);
         if let Err(err) = write_completion_description(entry, &mut desc) {
             bstd::error::ignored(err, Ignore::WorkspaceScanIo);
-            desc.0.clear();
+            desc.clear();
         }
         let description = bstd::safety::truncate_utf8(desc.as_str(), MAX_DESC_BYTES);
         push_grouped(out, m.entry.target, description, "packages", alloc);
@@ -1224,7 +1221,7 @@ fn fetch_github_candidates_live<'a>(
         body.as_slice(),
         alloc,
     ) {
-        Ok(items) => guarded::guard(items, alloc),
+        Ok(items) => items,
         Err(err) => {
             bstd::error::ignored(err, Ignore::CompletionNetworkFetch);
             return None;
@@ -1239,15 +1236,15 @@ fn fetch_github_candidates_live<'a>(
         ttl_secs: GITHUB_CACHE_TTL_SECS,
         candidates: OwnVec::new_in(alloc),
     };
-    for item in parsed.0.as_slice().iter().take(MAX_GITHUB_RESULTS) {
+    for item in parsed.as_slice().iter().take(MAX_GITHUB_RESULTS) {
         let value = format_scratch(alloc, format_args!("github:{}", item.insert.as_str()));
         if valid_github_target(value.as_str()) {
-            let mut desc = guard(Text::new(), alloc);
+            let mut desc = Text::new();
             push_truncated_str(&mut desc, item.detail.as_str(), MAX_DESC_BYTES);
             let sep = if desc.is_empty() { "" } else { " · " };
-            let room = MAX_DESC_BYTES.saturating_sub(desc.0.len()).saturating_sub(sep.len());
+            let room = MAX_DESC_BYTES.saturating_sub(desc.len()).saturating_sub(sep.len());
             if !item.doc.is_empty() && room >= '…'.len_utf8() {
-                desc.0.push_str(sep);
+                desc.push_str(sep);
                 push_truncated_str(&mut desc, item.doc.as_str(), room);
             }
             match Candidate::with_group_in(value.as_str(), desc.as_str(), "github", alloc) {
@@ -1259,15 +1256,15 @@ fn fetch_github_candidates_live<'a>(
     Some(entry)
 }
 
-fn push_truncated_str(dst: &mut Guarded<'_, Text>, text: &str, max_bytes: usize) {
+fn push_truncated_str(dst: &mut Text, text: &str, max_bytes: usize) {
     if text.len() <= max_bytes {
-        {  dst.0.push_str(text); }
+        {  dst.push_str(text); }
         return;
     }
     let Some(budget) = max_bytes.checked_sub('…'.len_utf8()) else { return };
     { 
-        dst.0.push_str(bstd::safety::truncate_utf8(text, budget));
-        dst.0.push('…');
+        dst.push_str(bstd::safety::truncate_utf8(text, budget));
+        dst.push('…');
     }
 }
 
@@ -1285,12 +1282,12 @@ fn completion_words_and_description_bounds() {
     assert!(workspace_target("café-cli"));
     assert!(!valid_github_target("github:../../a"));
     assert!(valid_github_target("github:owner/repo.rs"));
-    let mut desc = guard(Text::new(), blaze_own::testing::heap().alloc());
+    let mut desc = Text::new();
     push_truncated_str(&mut desc, "ééé", 5);
     assert_eq!(desc.as_str(), "é…");
     push_truncated_str(&mut desc, "abc", 2);
     assert_eq!(desc.as_str(), "é…");
-    let mut short = guard(Text::new(), blaze_own::testing::heap().alloc());
+    let mut short = Text::new();
     push_truncated_str(&mut short, "\u{10000}a", 4);
     assert_eq!(short.as_str(), "…");
     push_truncated_str(&mut short, "é", 2);
@@ -1367,7 +1364,7 @@ fn collect_member_dirs<'a>(
     root: &Dir<ReadWrite>,
     workspace: bstd::toml::Item<'_, '_, '_>,
     alloc: Alloc<'a>,
-) -> Scratch<'a, Guarded<'a, Text>> {
+) -> Scratch<Text> {
     let mut dirs = { Scratch::new(alloc) };
     let Some(members) = workspace.get("members").filter(|v| v.is_array()) else { return dirs };
     fn normalize<'d>(item: bstd::toml::Item<'d, '_, '_>) -> Option<&'d str> {
@@ -1417,7 +1414,7 @@ fn collect_member_dirs<'a>(
         }
     }
     dirs.as_mut_slice().sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
-    dirs.dedup_with(drop);
+    dirs.dedup();
     dirs
 }
 
@@ -1482,7 +1479,7 @@ fn resolve_workspace_packages<'a>(
     visit_workspace(cx, &fs.root(), frame, alloc, |_, manifest, name| {
         if name.starts_with(query) && workspace_target(name) {
             let description = manifest.get("package").and_then(|p| p.get("description")).and_then(|v| v.as_str());
-            let mut desc = guard(Text::new(), alloc);
+            let mut desc = Text::new();
             push_truncated_str(&mut desc, description.unwrap_or(""), MAX_DESC_BYTES);
             push_grouped(out, name, desc.as_str(), "packages", alloc);
         }
@@ -1570,7 +1567,7 @@ fn resolve_workspace_bins<'a>(
         if name.starts_with(query) && workspace_target(name) && has_main(cx, &root, src.as_str()) {
             push_grouped(out, name, "default binary", "bins", alloc);
         }
-        { src.0.push_str("/bin"); }
+        { src.push_str("/bin"); }
         let Some(entries) = workspace_entries(cx, &root, src.as_str()) else { return };
         for i in 0..entries.len().min(MAX_DIRECTORY_ENTRIES) {
             if out.len() >= limit {
@@ -1703,7 +1700,7 @@ mod tests {
     use bstd::path::Path;
     use bstd::test::BUDGET;
 
-    use super::{Text, complete, completions, guard, man};
+    use super::{Text, complete, completions, man};
 
     fn sim_with(args: &[&str], envs: &[(&str, &str)]) -> Io {
         let mut world = SimWorld::new(42, Limits::USUAL);
@@ -1796,9 +1793,9 @@ mod tests {
             ("x", super::MAX_PATH_BYTES + 1),
         ] {
             let alloc = heap.alloc();
-            let mut line = guard(Text::new(), alloc);
+            let mut line = Text::new();
             for _ in 0..count {
-                line.0.push_str(chunk);
+                line.push_str(chunk);
             }
             let io = sim_with(&["blaze", "__complete", "--line", line.as_str()], &[]);
             drop(line);
@@ -1811,13 +1808,13 @@ mod tests {
             check_stdout(&io, |out| assert!(out.is_empty()));
         }
         let alloc = heap.alloc();
-        let mut path = guard(Text::new(), alloc);
-        path.0.push_str("a");
+        let mut path = Text::new();
+        path.push_str("a");
         for _ in 1..super::MAX_PATH_DEPTH {
-            path.0.push_str("/a");
+            path.push_str("/a");
         }
         let at_limit = super::bounded_path(path.as_str());
-        path.0.push_str("/a");
+        path.push_str("/a");
         let past_limit = super::bounded_path(path.as_str());
         drop(path);
         assert!(at_limit);

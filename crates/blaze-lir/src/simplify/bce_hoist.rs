@@ -1580,7 +1580,7 @@ fn find_version_plan<'a, A: Allocator + Copy>(
         return None;
     }
     BrandedAlloc::scope(alloc, |balloc| {
-    let value_info = LinearGuard::new(ValueInfo::analyze(*view, balloc), |v| v.free(balloc));
+    let value_info = ValueInfo::analyze(*view, balloc);
     let mut defined = None;
 
     // Order candidate loops outermost-first (descending block count, deterministic tie-break on header).

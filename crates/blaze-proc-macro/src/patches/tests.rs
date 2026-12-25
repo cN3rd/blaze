@@ -567,7 +567,7 @@ fn multiversion_is_total_and_preserves_input_origins() {
     let shared = heap().shared();
     assert!(patched_module_exports("multiversion_no_op", shared).is_none());
     let exports = patched_module_exports(label, shared).required("synthetic exports");
-    let exports = exports.0.as_slice();
+    let exports = exports.as_slice();
     assert_eq!(exports.len(), 1);
     assert_eq!(exports[0].name, "multiversion");
     assert_eq!(exports[0].kind, ProcKind::Attr);

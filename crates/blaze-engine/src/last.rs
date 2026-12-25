@@ -46,23 +46,23 @@ use crate::engine::{CellId, Phase, Planned};
 
 // Only Copy columns can be released without a separate teardown for each element.
 pub(crate) fn guard_column<T: Copy>(
-    #[blaze::consumes] values: Vec<T>,
+     values: Vec<T>,
     alloc: Alloc<'_>,
-) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>)> {
-    LinearGuard::new(values, move |v: Vec<T>| v.drop_with(alloc))
+) -> Vec<T> {
+    values
 }
 
 pub(crate) fn guarded_column<T: Copy>(
     capacity: usize,
     alloc: Alloc<'_>,
-) -> LinearGuard<Vec<T>, impl FnOnce(Vec<T>)> {
+) -> Vec<T> {
     guard_column({ Vec::with_capacity(capacity) }, alloc)
 }
 
 pub(crate) fn try_guarded_column<T: Copy>(
     capacity: usize,
     alloc: Alloc<'_>,
-) -> Result<LinearGuard<Vec<T>, impl FnOnce(Vec<T>)>, blaze_own::AllocFailure> {
+) -> Result<Vec<T>, blaze_own::AllocFailure> {
     Ok(guard_column({ <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }?, alloc))
 }
 
@@ -72,7 +72,7 @@ pub(crate) fn collect_column<T: Copy>(
 ) -> Result<Vec<T>, blaze_own::AllocFailure> {
     let mut out = guard_column(Vec::new(), alloc);
     out.extend(values);
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// A row's fixed fields, as the last answer has them (its lists are asked apart).

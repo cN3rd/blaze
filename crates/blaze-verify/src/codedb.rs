@@ -193,14 +193,7 @@ impl<'id> UnprovenUnsafeResult<'id> {
 
     #[inline]
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.hits.drop_with(*alloc.alloc());
-    }
-}
-
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for UnprovenUnsafeResult<'id> {
-    #[inline]
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
+        drop(self.hits);
     }
 }
 
@@ -232,14 +225,7 @@ impl<'id> SpecImpactResult<'id> {
 
     #[inline]
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.affected_callers.drop_with(*alloc.alloc());
-    }
-}
-
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for SpecImpactResult<'id> {
-    #[inline]
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
+        drop(self.affected_callers);
     }
 }
 
@@ -279,14 +265,7 @@ impl<'id> HotUnverifiedResult<'id> {
 
     #[inline]
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.entries.drop_with(*alloc.alloc());
-    }
-}
-
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for HotUnverifiedResult<'id> {
-    #[inline]
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
+        drop(self.entries);
     }
 }
 
@@ -556,10 +535,7 @@ impl<'id> CodeDb<'id> {
         let record = self.item(item_id)?;
         // Dense IDs reflect registration order. Order only this caller's dependencies
         // by full symbol, breaking ties between equal names by contract digest.
-        let mut callees = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<(&str, SpecDigest)>| v.drop_with(*alloc.alloc()),
-        );
+        let mut callees = CompactVec::new();
         let edges = self.call_edges.as_slice();
         let first = edges.partition_point(|edge| edge.caller < item_id);
         for edge in edges.iter().skip(first).take_while(|edge| edge.caller == item_id) {
@@ -710,10 +686,7 @@ impl<'id> CodeDb<'id> {
         &self,
         alloc: &BrandedAlloc<'id, Alloc<'_>>,
     ) -> Result<UnprovenUnsafeResult<'id>, CodeDbError> {
-        let mut hits = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<UnprovenUnsafeHit>| v.drop_with(*alloc.alloc()),
-        );
+        let mut hits = CompactVec::new();
 
         for rec in self.items.as_slice() {
             let obs = self.item_obligations(rec);
@@ -729,7 +702,7 @@ impl<'id> CodeDb<'id> {
             }
         }
 
-        let raw = LinearGuard::dismiss(hits);
+        let raw = hits;
         Ok(UnprovenUnsafeResult { _brand: PhantomData, hits: raw })
     }
 
@@ -779,27 +752,19 @@ impl<'id> CodeDb<'id> {
         let _ = self.item(callee_id)?;
 
         let mut affected =
-            LinearGuard::new(CompactVec::new(), move |v: CompactVec<ItemId>| {
-                v.drop_with(*alloc.alloc());
-            });
+            CompactVec::new();
 
         if change == SpecChange::BodyOnly {
-            let raw = LinearGuard::dismiss(affected);
+            let raw = affected;
             return Ok(SpecImpactResult { _brand: PhantomData, affected_callers: raw });
         }
 
         let scratch = *alloc.alloc();
-        let mut visited = LinearGuard::new(
-            {  blaze_own::cap::try_from_elem(false, self.items.len()) }
-                .map_err(|_| CodeDbError::AllocFailure)?,
-            move |v: CompactVec<bool>| v.drop_with(scratch),
-        );
+        let mut visited = {  blaze_own::cap::try_from_elem(false, self.items.len()) }
+            .map_err(|_| CodeDbError::AllocFailure)?;
         // Index incoming edges once. Each newly visited caller also acts as a queue entry.
-        let mut incoming = LinearGuard::new(
-            {  blaze_own::cap::try_to_vec(self.call_edges.as_slice()) }
-                .map_err(|_| CodeDbError::AllocFailure)?,
-            move |v: CompactVec<CallEdge>| v.drop_with(scratch),
-        );
+        let mut incoming = {  blaze_own::cap::try_to_vec(self.call_edges.as_slice()) }
+            .map_err(|_| CodeDbError::AllocFailure)?;
         incoming.as_mut_slice().sort_unstable_by_key(|edge| edge.callee);
         let edges = incoming.as_slice();
         let mut next = Some(callee_id);
@@ -825,7 +790,7 @@ impl<'id> CodeDb<'id> {
         }
 
         affected.as_mut_slice().sort_unstable();
-        let raw = LinearGuard::dismiss(affected);
+        let raw = affected;
         Ok(SpecImpactResult { _brand: PhantomData, affected_callers: raw })
     }
 
@@ -838,13 +803,10 @@ impl<'id> CodeDb<'id> {
         limit: u32,
         alloc: &BrandedAlloc<'id, Alloc<'_>>,
     ) -> Result<HotUnverifiedResult<'id>, CodeDbError> {
-        let mut entries = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<HotUnverifiedEntry>| v.drop_with(*alloc.alloc()),
-        );
+        let mut entries = CompactVec::new();
 
         if limit == 0 {
-            let raw = LinearGuard::dismiss(entries);
+            let raw = entries;
             return Ok(HotUnverifiedResult { _brand: PhantomData, entries: raw });
         }
 
@@ -874,23 +836,17 @@ impl<'id> CodeDb<'id> {
             entries.truncate(limit_usize);
         }
 
-        let raw = LinearGuard::dismiss(entries);
+        let raw = entries;
         Ok(HotUnverifiedResult { _brand: PhantomData, entries: raw })
     }
 
     /// Releases all backing buffers explicitly.
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.items.drop_with(*alloc.alloc());
-        self.current_keys.drop_with(*alloc.alloc());
-        self.names.drop_with(*alloc.alloc());
-        self.obligations.drop_with(*alloc.alloc());
-        self.call_edges.drop_with(*alloc.alloc());
+        drop(self.items);
+        drop(self.current_keys);
+        drop(self.names);
+        drop(self.obligations);
+        drop(self.call_edges);
     }
 }
 
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for CodeDb<'id> {
-    #[inline]
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
-    }
-}

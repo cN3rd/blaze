@@ -239,7 +239,7 @@ fn walk(
 /// Returns the allocation failure after releasing any partially collected frame.
 pub fn painted_in(world: WorldRef<'_>) -> Result<cap::Vec<(u64, Painted)>, AllocFailure> using alloc: Alloc<'_> {
     let Some(frame) = world.try_get::<&Paint>(|p| p.frame) else { return Ok(cap::Vec::new()) };
-    let mut out = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<(u64, Painted)>| v.drop_with(alloc));
+    let mut out = cap::Vec::new();
     let mut failure = None;
     world.new_query::<&Painted>().each_entity(|e, p| {
         if failure.is_none() && p.frame == frame {
@@ -255,7 +255,7 @@ pub fn painted_in(world: WorldRef<'_>) -> Result<cap::Vec<(u64, Painted)>, Alloc
     // Unstable is enough: a key ends in the root (its entity index, unique among live entities) and the paint sequence
     // within that root, which no two painted nodes share.
     out.sort_unstable_by_key(|(_, p)| p.key());
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 harness_native_api::module!(

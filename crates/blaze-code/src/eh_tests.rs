@@ -55,7 +55,7 @@ fn rows_round_trip_and_every_break_is_refused() {
     let frame = Frame { x_pairs: 0b10001, d_pairs: 0b0010 };
     let rows = [row(24, 60, Action::Cleanup), row(40, 0, Action::Continue), row(48, 64, Action::Catch)];
     let pads = rows.map(Row::pad);
-    let mut raw_bytes = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+    let mut raw_bytes = CapVec::new();
     encode_raw_pads(&pads, &mut raw_bytes);
     let read = must_ok(unwind::from_raw_rows(Some(frame), &raw_bytes, 24 * 4, false), "decode raw unwind rows");
     assert_eq!(read.frame(), Some(frame));
@@ -297,9 +297,9 @@ fn expected(row: Row) -> Found {
 fn check(insts: u32, frame: Frame, rows: &[Row], planted: &[Row], unlisted: &[u32]) -> Result<Unwound, (u32, Found, Found)> {
     let alloc = blaze_own::testing::heap().alloc();
     let read = must_ok(unwind::of_rows(Some(frame), planted, insts * 4), "validate planted unwind rows");
-    let mut out = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+    let mut out = CapVec::new();
     let placed = Placed { entry_at: ENTRY_AT, code_at: CODE_AT, personality: Some(PERSONALITY) };
-    let made = must_ok(eh::entry(&read, placed, &mut (&mut *out, alloc)), "encode unwind entry");
+    let made = must_ok(eh::entry(&read, placed, &mut out), "encode unwind entry");
     let b = out;
     let body = unwind_at(&b, CODE_AT + u64::from(frame.prologue()));
     assert_eq!((body.pc_begin, body.pc_range), (CODE_AT, u64::from(insts) * 4));
@@ -329,9 +329,9 @@ fn three_functions_read_back() {
     let alloc = blaze_own::testing::heap().alloc();
     // One: a frame and no pads: `zR`, no personality, no LSDA.
     let read = must_ok(unwind::of_rows(Some(Frame::PLAIN), &[], 8 * 4), "validate plain frame");
-    let mut out = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+    let mut out = CapVec::new();
     let placed = Placed { entry_at: ENTRY_AT, code_at: CODE_AT, personality: None };
-    let made = must_ok(eh::entry(&read, placed, &mut (&mut *out, alloc)), "encode plain frame entry");
+    let made = must_ok(eh::entry(&read, placed, &mut out), "encode plain frame entry");
     assert_eq!(made.lsda, None);
     let at0 = unwind_at(&out, CODE_AT);
     assert_eq!((at0.cfa, at0.saved.len(), at0.personality, at0.lsda), ((31, 0), 0, None, None));
@@ -354,10 +354,10 @@ fn three_functions_read_back() {
 
     // No frame, no entry; a landing with no routine, refused.
     let read = must_ok(unwind::of_rows(None, &[], 4 * 4), "validate empty rows without a frame");
-    assert_eq!(eh::entry(&read, placed, &mut (&mut *out, alloc)), Err(EhError::NoFrame));
+    assert_eq!(eh::entry(&read, placed, &mut out), Err(EhError::NoFrame));
     let one_row = [row(20, 40, Action::Cleanup)];
     let read = must_ok(unwind::of_rows(Some(Frame::PLAIN), &one_row, 16 * 4), "validate cleanup row");
-    assert_eq!(eh::entry(&read, placed, &mut (&mut *out, alloc)), Err(EhError::NoPersonality));
+    assert_eq!(eh::entry(&read, placed, &mut out), Err(EhError::NoPersonality));
 }
 
 #[test]
@@ -368,9 +368,9 @@ fn x86_64_eh_entry_encodes_sysv_amd64_cfa_and_lsda() {
     assert_eq!(frame.x64_prologue(), 7);
     let rows = [Row { start: 7, len: 5, landing: 19, action: Action::Cleanup }];
     let u = must_ok(unwind::of_rows_x86_64(Some(frame), &rows, 32), "validate x86-64 unwind rows");
-    let mut out = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+    let mut out = CapVec::new();
     let placed = Placed { entry_at: ENTRY_AT, code_at: CODE_AT, personality: Some(PERSONALITY) };
-    let made = must_ok(eh::entry(&u, placed, &mut (&mut *out, alloc)), "encode x86-64 entry");
+    let made = must_ok(eh::entry(&u, placed, &mut out), "encode x86-64 entry");
     let entry_state = unwind_at(&out, CODE_AT);
     assert_eq!((entry_state.cfa, &entry_state.saved[..]), ((7, 8), &[(16, -8)][..]));
     let after_push_rbp = unwind_at(&out, CODE_AT + 1);
@@ -398,12 +398,12 @@ fn a_pad_one_instruction_late_is_caught() {
 #[test]
 fn placed_ranges_must_fit_through_the_end_of_the_entry() {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut out = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+    let mut out = CapVec::new();
     let plain = must_ok(unwind::of_rows(Some(Frame::PLAIN), &[], 32), "validate plain frame");
     let placed = Placed { entry_at: ENTRY_AT, code_at: u64::MAX - 31, personality: None };
-    assert_eq!(eh::entry(&plain, placed, &mut (&mut *out, alloc)), Err(EhError::TooLarge { what: "code end" }));
+    assert_eq!(eh::entry(&plain, placed, &mut out), Err(EhError::TooLarge { what: "code end" }));
     let placed = Placed { entry_at: u64::MAX - 7, code_at: CODE_AT, personality: None };
-    assert_eq!(eh::entry(&plain, placed, &mut (&mut *out, alloc)), Err(EhError::TooLarge { what: "entry end" }));
+    assert_eq!(eh::entry(&plain, placed, &mut out), Err(EhError::TooLarge { what: "entry end" }));
 
     // Ten rows take 130 bytes, crossing the first ULEB length boundary.
     let mut rows = [row(8, 48, Action::Catch); 10];
@@ -412,28 +412,28 @@ fn placed_ranges_must_fit_through_the_end_of_the_entry() {
     }
     let u = must_ok(unwind::of_rows(Some(Frame::PLAIN), &rows, 52), "validate ten catch rows");
     let mut at = Placed { entry_at: ENTRY_AT, code_at: CODE_AT, personality: Some(PERSONALITY) };
-    let made = must_ok(eh::entry(&u, at, &mut (&mut *out, alloc)), "encode ten catch rows");
+    let made = must_ok(eh::entry(&u, at, &mut out), "encode ten catch rows");
     let offset = must_some(made.lsda, "expected LSDA offset");
     let lsda = ENTRY_AT + must_ok(u64::try_from(offset), "LSDA offset fits u64");
     assert_eq!(find_action(&out, lsda, CODE_AT, CODE_AT + 48), Found::Catch(CODE_AT + 48));
     at.entry_at = u64::MAX - must_ok(u64::try_from(out.len()), "entry length fits u64");
-    assert_eq!(eh::entry(&u, at, &mut (&mut *out, alloc)), Ok(made));
+    assert_eq!(eh::entry(&u, at, &mut out), Ok(made));
     at.entry_at += 1;
-    assert_eq!(eh::entry(&u, at, &mut (&mut *out, alloc)), Err(EhError::TooLarge { what: "entry end" }));
+    assert_eq!(eh::entry(&u, at, &mut out), Err(EhError::TooLarge { what: "entry end" }));
 }
 
 #[test]
 #[should_panic(expected = "invalid AArch64 frame bits")]
 fn a64_program_rejects_unknown_saves() {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut out = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
-    eh::frame_program(Frame { x_pairs: 32, d_pairs: 0 }, &mut (&mut *out, alloc));
+    let mut out = CapVec::new();
+    eh::frame_program(Frame { x_pairs: 32, d_pairs: 0 }, &mut out);
 }
 
 #[test]
 #[should_panic(expected = "System V AMD64 has no saved D pairs")]
 fn x64_program_rejects_arm_saves() {
     let alloc = blaze_own::testing::heap().alloc();
-    let mut out = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
-    eh::x64_frame_program(Frame { x_pairs: 0, d_pairs: 1 }, &mut (&mut *out, alloc));
+    let mut out = CapVec::new();
+    eh::x64_frame_program(Frame { x_pairs: 0, d_pairs: 1 }, &mut out);
 }

@@ -49,7 +49,7 @@ pub struct CallAt<'p> {
 /// and refuses a path leaving it by name. Returns how many findings were filed.
 ///
 /// A `span` past the list's end is cut at its end: the list is the run's own, never another's.
-pub fn file_left_reads<'a, S: SourceTexts<'a> + ?Sized>(sources: &S, krate: usize, call: CallAt<'_>, reads: &Reads<'_>, span: Range<usize>, alloc: Alloc<'_>) -> u32 {
+pub fn file_left_reads<'a, S: SourceTexts<'a> + ?Sized>(sources: &S, krate: usize, call: CallAt<'_>, reads: &Reads, span: Range<usize>, alloc: Alloc<'_>) -> u32 {
     let Some(env) = sources.crate_env(krate) else { return 0 };
     let seen = env.seen();
     let tree = served_tree(env.read_folder(), seen);
@@ -68,15 +68,15 @@ pub fn file_left_reads<'a, S: SourceTexts<'a> + ?Sized>(sources: &S, krate: usiz
         if span.iter().take(index).any(|it| it.kind == ReadKind::ProcMacro && reads.subject(it).strip_prefix("file:") == Some(in_tree)) {
             continue;
         }
-        let mut path = guard(String::new(), alloc);
+        let mut path = String::new();
         {
             if let Some(tree) = tree {
-                path.0.push_str(tree);
-                path.0.push('/');
+                path.push_str(tree);
+                path.push('/');
             }
-            path.0.push_str(in_tree);
+            path.push_str(in_tree);
         }
-        sources.left_package(krate, LeftPackage { from: call.from, at: call.at, call: call.call, shape: call.shape, path: &path.0 });
+        sources.left_package(krate, LeftPackage { from: call.from, at: call.at, call: call.call, shape: call.shape, path: &path });
         filed = filed.saturating_add(1);
     }
     filed

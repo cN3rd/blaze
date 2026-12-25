@@ -541,7 +541,7 @@ pub(crate) struct Resolved<'p, 'a> {
     pub(crate) values: GuardedVec<'a, GuardedString<'a>>,
     /// Each tree a value is under, with the producer that serves it, in the order met (one
     /// tree may be named twice; the callers sort and keep each once).
-    pub(crate) serve: Scratch<'a, (DepMount<'p>, &'p DepProducer)>,
+    pub(crate) serve: Scratch<(DepMount<'p>, &'p DepProducer)>,
 }
 
 /// THE one resolution of a reader's `DEP_*` values (D112, brief N8): each value's tree (a
@@ -610,7 +610,7 @@ fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str, alloc: Alloc<'_>
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut total_bytes: usize = 0;
     let mut stack = Scratch::new(alloc);
-    stack.push(guard(CapString::new(), alloc));
+    stack.push(CapString::new());
     let fault = |rel: &str, why: super::TreeFault| match why {
         super::TreeFault::Outside(_) => DepViewError::Outside {
             links: links.to_owned(),
@@ -620,7 +620,7 @@ fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str, alloc: Alloc<'_>
         super::TreeFault::Io { .. } | super::TreeFault::Special(_) | super::TreeFault::Submodule { .. } => snapshot(rel, why.to_string()),
     };
     while let Some(rel_dir) = stack.pop() {
-        let parent = rel_dir.0.as_str();
+        let parent = rel_dir.as_str();
         let Some(Node::Folder(entries)) = tree.node(parent).map_err(|why| fault(parent, why))? else {
             return Err(snapshot(parent, "expected a directory".into()));
         };
@@ -631,24 +631,24 @@ fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str, alloc: Alloc<'_>
             if name == ".git" || name == "target" {
                 continue;
             }
-            let mut rel = guard(CapString::new(), alloc);
-            if !rel_dir.0.is_empty() {
-                rel.0.push_str(rel_dir.0.as_str());
-                rel.0.push('/');
+            let mut rel = CapString::new();
+            if !rel_dir.is_empty() {
+                rel.push_str(rel_dir.as_str());
+                rel.push('/');
             }
-            rel.0.push_str(name);
+            rel.push_str(name);
             if kind == Filetype::Directory {
                 // Directory symlinks can lead back to an ancestor even in an empty tree.
                 if directories >= MAX_MEMBER_MOUNT_FILES {
-                    return Err(snapshot(rel.0.as_str(), format!("directory limit {MAX_MEMBER_MOUNT_FILES} exceeded")));
+                    return Err(snapshot(rel.as_str(), format!("directory limit {MAX_MEMBER_MOUNT_FILES} exceeded")));
                 }
                 directories += 1;
                 stack.push(rel);
             } else if kind == Filetype::RegularFile {
                 if files.len() >= MAX_MEMBER_MOUNT_FILES {
-                    return Err(snapshot(rel.0.as_str(), format!("file limit {MAX_MEMBER_MOUNT_FILES} exceeded")));
+                    return Err(snapshot(rel.as_str(), format!("file limit {MAX_MEMBER_MOUNT_FILES} exceeded")));
                 }
-                let name = rel.0.as_str();
+                let name = rel.as_str();
                 let (path, _) = super::disk_node(&base, name, blaze_own::planted::NoPlant)
                     .map_err(|why| fault(name, why))?
                     .ok_or_else(|| snapshot(name, "file disappeared".into()))?;
@@ -659,11 +659,11 @@ fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str, alloc: Alloc<'_>
                 }
                 total_bytes += size;
                 let bytes = crate::include_reads::read_bytes(file, &meta).map_err(|error| snapshot(name, format!("read: {error}")))?;
-                let mut full = guard(CapString::new(), alloc);
-                full.0.push_str(dir);
-                full.0.push('/');
-                full.0.push_str(rel.0.as_str());
-                files.push((full.0.as_str().into(), bytes));
+                let mut full = CapString::new();
+                full.push_str(dir);
+                full.push('/');
+                full.push_str(rel.as_str());
+                files.push((full.as_str().into(), bytes));
             }
         }
     }

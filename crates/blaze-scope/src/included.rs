@@ -41,7 +41,7 @@ pub(crate) struct TokenSource<'a> {
 }
 
 impl TokenSource<'_> {
-    pub(crate) fn supplied(&self, reads: &blaze_expand::Reads<'_>) -> bool {
+    pub(crate) fn supplied(&self, reads: &blaze_expand::Reads) -> bool {
         reads.list().iter().any(|read| {
             read.kind == blaze_expand::ReadKind::IncludeStr && reads.subject(read) == self.written
         })

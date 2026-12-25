@@ -174,14 +174,7 @@ impl<'id> PrunedObligation<'id> {
     /// Releases the backing vector explicitly.
     #[inline]
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.kept_assumptions.drop_with(*alloc.alloc());
-    }
-}
-
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for PrunedObligation<'id> {
-    #[inline]
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
+        drop(self.kept_assumptions);
     }
 }
 
@@ -207,16 +200,9 @@ impl<'id> TheoryPartition<'id> {
     /// Releases all three bucket vectors explicitly.
     #[inline]
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.linear_int.drop_with(*alloc.alloc());
-        self.bit_vector.drop_with(*alloc.alloc());
-        self.nonlinear_arith.drop_with(*alloc.alloc());
-    }
-}
-
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for TheoryPartition<'id> {
-    #[inline]
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
+        drop(self.linear_int);
+        drop(self.bit_vector);
+        drop(self.nonlinear_arith);
     }
 }
 
@@ -324,14 +310,7 @@ impl<'id> VcSet<'id> {
     /// Releases the backing vector explicitly.
     #[inline]
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.obligations.drop_with(*alloc.alloc());
-    }
-}
-
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for VcSet<'id> {
-    #[inline]
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
+        drop(self.obligations);
     }
 }
 
@@ -546,9 +525,7 @@ fn finish_vcs<'id>(
 ) -> Result<VcSet<'id>, VerifyError> {
     vc_gen.ir.check_vc_cap(after.len())?;
 
-    let mut out = LinearGuard::new(CompactVec::new(), move |v: CompactVec<VcObligation>| {
-        v.drop_with(*alloc.alloc());
-    });
+    let mut out = CompactVec::new();
     ({  out.try_reserve(after.len()) })
         .map_err(|_| VerifyError::AllocFailure)?;
 
@@ -568,7 +545,7 @@ fn finish_vcs<'id>(
             });
     }
 
-    let obligations = LinearGuard::dismiss(out);
+    let obligations = out;
     Ok(VcSet { _brand: PhantomData, obligations, steps_used: vc_gen.budget.used() })
 }
 
@@ -853,7 +830,7 @@ impl<'a, 'id> VcGen<'a, 'id> {
                     let g = self.ir.implies(not_cond, ob.pred)?;
                     combined.push(PendingOb { kind: ob.kind, pred: g });
                 }
-                swap_linear(obs, &mut *combined);
+                core::mem::swap(obs, &mut combined);
                 Ok(())
             }
             Stmt::While { invariant, cond, body } => {
@@ -940,7 +917,7 @@ impl<'a, 'id> VcGen<'a, 'id> {
                     result.push(PendingOb { kind: ob.kind, pred: guarded });
                 }
 
-                swap_linear(obs, &mut *result);
+                core::mem::swap(obs, &mut result);
                 Ok(())
             }
         }
@@ -1465,10 +1442,7 @@ pub(crate) fn prune_context_for_slice_budgeted<'id>(
         }
     }
 
-    let mut kept_guard = LinearGuard::new(
-        CompactVec::new(),
-        move |v: CompactVec<PredId>| v.drop_with(*alloc.alloc()),
-    );
+    let mut kept_guard = CompactVec::new();
     let mut kept_count = 0u32;
     let mut pruned_count = 0u32;
     for (&flag, &(hyp, _)) in kept_flags.as_slice().iter().zip(all_assumptions.as_slice().iter()) {
@@ -1482,7 +1456,7 @@ pub(crate) fn prune_context_for_slice_budgeted<'id>(
 
     Ok(PrunedObligation {
         _brand: PhantomData,
-        kept_assumptions: LinearGuard::dismiss(kept_guard),
+        kept_assumptions: kept_guard,
         goal,
         stats: PruneStats { kept_assumptions: kept_count, pruned_assumptions: pruned_count },
         slice: target_slice,
@@ -1510,15 +1484,12 @@ pub(crate) fn partition_obligations_by_theory_budgeted<'id>(
     steps: &mut StepBudget,
     alloc: &BrandedAlloc<'id, Alloc<'_>>,
 ) -> Result<TheoryPartition<'id>, VerifyError> {
-    let mut part = LinearGuard::new(
-        TheoryPartition {
-            _brand: PhantomData,
-            linear_int: CompactVec::new(),
-            bit_vector: CompactVec::new(),
-            nonlinear_arith: CompactVec::new(),
-        },
-        move |p: TheoryPartition<'id>| p.free(alloc),
-    );
+    let mut part = TheoryPartition {
+        _brand: PhantomData,
+        linear_int: CompactVec::new(),
+        bit_vector: CompactVec::new(),
+        nonlinear_arith: CompactVec::new(),
+    };
     for &ob in obligations {
         let slice = classify_goal_theory(ir, ob.pred, steps)?;
         let bucket = match slice {
@@ -1528,7 +1499,7 @@ pub(crate) fn partition_obligations_by_theory_budgeted<'id>(
         };
         bucket.push(ob);
     }
-    Ok(LinearGuard::dismiss(part))
+    Ok(part)
 }
 
 // ============================================================================
@@ -1620,7 +1591,7 @@ fn propagate_bindings_in<'id>(
         budget.step()?;
         b.validate(ir)?;
         for var in [b.current, b.prophecy] {
-            if !seen.try_insert(var).map_err(|_| VerifyError::AllocFailure)? {
+            if !seen.insert(var) {
                 return Err(VerifyError::InvalidVar { var, count: ir.var_count() });
             }
         }

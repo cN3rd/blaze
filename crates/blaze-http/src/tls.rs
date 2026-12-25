@@ -133,15 +133,15 @@ fn record_progress_handles_split_lengths_and_coalesced_headers() {
 
 pub(crate) enum Session<'a> {
     Plain,
-    Tls(LinearGuard<cap::Box<TlsSession<'a>>, fn(cap::Box<TlsSession<'a>>)>),
+    Tls(cap::Box<TlsSession<'a>>),
 }
 
 impl<'a> Session<'a> {
     /// Start a native TLS 1.3 session with `host` (DNS name or IP literal without brackets).
     pub(crate) fn tls(tls: &Tls, host: &str, alloc: SharedAlloc<'a>) -> Result<Session<'a>, TlsError> {
-        fn release(#[blaze::consumes] session: cap::Box<TlsSession<'_>>) {
+        fn release( session: cap::Box<TlsSession<'_>>) {
             let local = session.grant.local();
-            session.drop_with(local);
+            drop(session);
         }
 
         tls.0.alpn.map_err(blaze_tls::TlsError::Handshake)?;
@@ -160,7 +160,7 @@ impl<'a> Session<'a> {
         };
         let session = { let alloc = alloc.local(); cap::Box::try_new(session, alloc) }
             .map_err(|refused| TlsError::OutOfMemory(refused.why))?;
-        Ok(Session::Tls(LinearGuard::new(session, release)))
+        Ok(Session::Tls(session))
     }
 
     pub(crate) fn reusable(&self) -> bool {
@@ -205,7 +205,7 @@ impl<'a> Session<'a> {
     /// Drain queued TLS wire records (handshake flight and/or sealed application plaintext) into `out`.
     pub(crate) fn outgoing(&mut self, out: &mut Scratch<'_, u8>) -> Result<(), TlsError> {
         let Session::Tls(s) = self else { return Ok(()) };
-        let TlsSession { conn, pending_send, pending_offset, .. } = &mut ***s;
+        let TlsSession { conn, pending_send, pending_offset, .. } = &mut **s;
 
         let full = blaze_tls::TlsError::BufferFull;
         loop {
@@ -254,7 +254,7 @@ impl<'a> Session<'a> {
             }
             Session::Tls(s) => s,
         };
-        let TlsSession { conn, tls, incoming, .. } = &mut ***s;
+        let TlsSession { conn, tls, incoming, .. } = &mut **s;
         let mut input = bytes;
         let mut closed = false;
         while !input.is_empty() {

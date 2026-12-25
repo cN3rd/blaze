@@ -597,7 +597,7 @@ fn impl_questions_answer_alike_in_any_order_and_look_each_bucket_up_once() {
         assert_eq!(bytes(&again), bytes(&written), "crate {krate}: the buckets depend on the rows' order");
         // Chunked filing (`file_impl_rows_chunk` + `finish_impl_tables`) must match single-pass byte-for-byte.
         let chunk_size = (rows.len() / 3).max(1);
-        let mut chunks = Covariant::new(CapVec::new(), g);
+        let mut chunks = CapVec::new();
         for slice in rows.chunks(chunk_size) {
             let chunk = blaze_ladder::front2::buckets::file_impl_rows_chunk(records, krate, slice, g).unwrap_or_else(|e| panic!("crate {krate} chunk: {e}"));
             {  chunks.push(chunk); }

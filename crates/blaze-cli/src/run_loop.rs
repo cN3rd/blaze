@@ -787,7 +787,7 @@ mod tests {
         clock: StepClock,
         ahead_len: usize,
         alloc: Alloc<'a>,
-        peer_got: Scratch<'a, u8>,
+        peer_got: Scratch<u8>,
         done: bool,
     }
 

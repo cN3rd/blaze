@@ -131,7 +131,7 @@ impl IndexAuth {
 }
 
 /// What the machine asks its driver to do.
-pub enum IndexEffect<'a, F: FnOnce(CapVec<u8>)> {
+pub enum IndexEffect<'a> {
     /// Read the cache record of `file` ([`Index::path`] under the registry's folder): answer
     /// with [`Index::read`].
     Read { file: u32 },
@@ -150,7 +150,7 @@ pub enum IndexEffect<'a, F: FnOnce(CapVec<u8>)> {
     },
     /// Keep `record` as `file`'s cache record, whole or not at all (the directory grant's
     /// `publish`), and keep its bytes for the answer: answer with [`Index::written`].
-    Write { file: u32, record: LinearGuard<CapVec<u8>, F> },
+    Write { file: u32, record: CapVec<u8> },
 }
 
 /// An answer to [`IndexEffect::Http`].
@@ -341,12 +341,12 @@ impl Drop for Index<'_> {
             self.files.clear(); self.files.shrink_to_fit();
             self.asks.clear(); self.asks.shrink_to_fit();
             self.ask_files.clear(); self.ask_files.shrink_to_fit();
-            blaze_own::replace_linear(&mut self.reads, VecDeque::new()).free(alloc);
-            blaze_own::replace_linear(&mut self.ready, VecDeque::new()).free(alloc);
+            core::mem::replace(&mut self.reads, VecDeque::new()).free(alloc);
+            core::mem::replace(&mut self.ready, VecDeque::new()).free(alloc);
             while let Some((_, record)) = self.writes.pop_front() {
                 drop(record);
             }
-            blaze_own::replace_linear(&mut self.writes, VecDeque::new()).free(alloc);
+            core::mem::replace(&mut self.writes, VecDeque::new()).free(alloc);
         }
     }
 }
@@ -451,7 +451,7 @@ impl<'a> Index<'a> {
                     None => {
                         let next = batch_index(index.files.len())?;
                         let name = String::try_from_str_in(spelling.as_str(), alloc).map_err(Refused::Alloc)?;
-                        let _prior = by_spelling.try_insert(name, next).map_err(|error| Refused::Alloc(error.why))?;
+                        let _prior = by_spelling.insert(name, next);
                         index.add_file(next, spelling.as_str(), ask_id)?;
                         next
                     }
@@ -491,7 +491,7 @@ impl<'a> Index<'a> {
 
     /// The next effect to do at `now`, or `None` until a completion comes or
     /// [`Index::next_deadline`] passes.
-    pub fn poll(&mut self, now: u64) -> Option<IndexEffect<'a, impl FnOnce(CapVec<u8>) + use<'a>>> {
+    pub fn poll(&mut self, now: u64) -> Option<IndexEffect<'a>> {
         self.expire(now);
         if let Some(file) = self.reads.pop_front() {
             self.files.get_mut(file.widen_to::<usize>())?.phase = Phase::Reading;
@@ -500,7 +500,7 @@ impl<'a> Index<'a> {
         let write = { self.writes.pop_front() };
         if let Some((file, record)) = write {
             let alloc = self.alloc;
-            let record = LinearGuard::new(record, move |bytes| bytes.drop_with(alloc));
+            let record = record;
             self.files.get_mut(file.widen_to::<usize>())?.phase = Phase::Writing;
             return Some(IndexEffect::Write { file, record });
         }
@@ -572,7 +572,7 @@ impl<'a> Index<'a> {
         }
     }
 
-    fn ask<F: FnOnce(CapVec<u8>)>(&mut self, file: u32, now: u64) -> Result<Option<IndexEffect<'a, F>>, AllocFailure> {
+    fn ask(&mut self, file: u32, now: u64) -> Result<Option<IndexEffect<'a>>, AllocFailure> {
         let alloc = self.alloc;
         let Some(state) = self.files.get_mut(file.widen_to::<usize>()) else { return Ok(None) };
         let mut url = String::try_with_capacity_in(self.base.len() + state.path.len(), alloc)?;
@@ -598,7 +598,7 @@ impl<'a> Index<'a> {
         };
         let token_sent = authorization.is_some();
         let deadline = now.saturating_add(self.limits.ask_ns);
-        self.asked.try_insert((deadline, file)).map_err(|error| error.why)?;
+        self.asked.insert((deadline, file));
         state.seq += 1;
         state.token_sent = token_sent;
         state.phase = Phase::Asked { seq: state.seq, deadline, conditional: condition.is_some() };
@@ -645,12 +645,12 @@ impl<'a> Index<'a> {
                 let spelling = state.spelling.as_str();
                 match line::parse_in(spelling, bytes, validator, self.file_limits, self.alloc) {
                     Ok(record) => {
-                        let entry = (file, LinearGuard::dismiss(record));
+                        let entry = (file, record);
                         let queued = { let alloc = self.alloc; self.writes.try_push_back(entry, alloc) };
                         match queued {
                             Ok(()) => state.phase = Phase::WriteQueued,
                             Err(error) => {
-                                error.value.1.drop_with(self.alloc);
+                                drop(error.value.1);
                                 self.fail_alloc(file, error.why);
                             }
                         }
@@ -814,7 +814,7 @@ mod test_debug {
 
     use super::*;
 
-    impl<F: FnOnce(CapVec<u8>)> fmt::Debug for IndexEffect<'_, F> {
+    impl fmt::Debug for IndexEffect<'_> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {
                 IndexEffect::Read { file } => f.debug_struct("Read").field("file", file).finish(),

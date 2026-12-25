@@ -183,7 +183,7 @@ impl ValidationReport {
             EvalOutcome::Equivalent => {}
             EvalOutcome::Inconclusive => self.inconclusive_cases += 1,
             EvalOutcome::Counterexample(ce) => {
-                if let Some(old) = blaze_own::replace_linear(&mut self.counterexample, Some(ce)) {
+                if let Some(old) = core::mem::replace(&mut self.counterexample, Some(ce)) {
                     drop(old.args)
                 }
             }
@@ -400,7 +400,7 @@ fn eval_pair<A: Allocator + Copy>(
         OutcomeVerdict::Equivalent => EvalOutcome::Equivalent,
         OutcomeVerdict::Inconclusive => EvalOutcome::Inconclusive,
         OutcomeVerdict::Mismatch => EvalOutcome::Counterexample(Counterexample {
-            args: blaze_own::replace_linear(args_u64, Vec::new()),
+            args: core::mem::replace(args_u64, Vec::new()),
             before: summarize_outcome(&res_b, ret_bits),
             after: summarize_outcome(&res_a, ret_bits),
         }),
@@ -783,10 +783,8 @@ pub fn prove_i8_rewrite_exact<A: Allocator + Copy>(
 #[cfg(test)]
 pub(super) fn test_report(
     result: Result<ValidationReport, AllocFailure>,
-) -> blaze_own::LinearGuard<ValidationReport, fn(ValidationReport)> {
-    blaze_own::LinearGuard::new(super::sound_tests::must_ok_msg(result, "validator allocation"), |report| {
-        report.free_with(blaze_own::testing::TestHeap)
-    })
+) -> ValidationReport {
+    super::sound_tests::must_ok_msg(result, "validator allocation")
 }
 
 #[cfg(test)]
@@ -951,9 +949,9 @@ mod tests {
         let s_mul_sub =
             must_ok(superopt_a64(e_mul_sub.func.view(), SuperoptOpts::apple_silicon(), |_| true, alloc));
         let rep = test_report(prove_i8_rewrite_exact(mul_sub.view(), s_mul_sub.func.view(), 10_000, alloc));
-        assert!(rep.exhaustive, "expected exhaustive i8 proof: {:?}", &*rep);
+        assert!(rep.exhaustive, "expected exhaustive i8 proof: {:?}", &rep);
         assert_eq!(rep.cases_checked, 256);
-        assert!(rep.counterexample.is_none(), "unexpected counterexample: {:?}", &*rep);
+        assert!(rep.counterexample.is_none(), "unexpected counterexample: {:?}", &rep);
 
         // 2. `x / 10` (unsigned division by constant) across all 256 i8 inputs.
         let udiv10 = build_i8_unary(|b, x| {
@@ -966,7 +964,7 @@ mod tests {
         let rep = test_report(prove_i8_rewrite_exact(udiv10.view(), s_udiv10.func.view(), 10_000, alloc));
         assert!(rep.exhaustive);
         assert_eq!(rep.cases_checked, 256);
-        assert!(rep.counterexample.is_none(), "udiv10 diverged: {:?}", &*rep);
+        assert!(rep.counterexample.is_none(), "udiv10 diverged: {:?}", &rep);
 
         // 3. `(x ^ y) ^ y` across ALL 65,536 pairs of i8 inputs!
         let xor_cancel = build_i8_binary(|b, x, y| {
@@ -979,7 +977,7 @@ mod tests {
         let rep = test_report(prove_i8_rewrite_exact(xor_cancel.view(), s_xor.func.view(), 10_000, alloc));
         assert!(rep.exhaustive);
         assert_eq!(rep.cases_checked, 65_536);
-        assert!(rep.counterexample.is_none(), "(x^y)^y diverged: {:?}", &*rep);
+        assert!(rep.counterexample.is_none(), "(x^y)^y diverged: {:?}", &rep);
 
         // 4. `(x & y) | (x & !y)` across ALL 65,536 pairs of i8 inputs!
         let bit_select = build_i8_binary(|b, x, y| {
@@ -994,7 +992,7 @@ mod tests {
         let rep = test_report(prove_i8_rewrite_exact(bit_select.view(), s_bs.func.view(), 10_000, alloc));
         assert!(rep.exhaustive);
         assert_eq!(rep.cases_checked, 65_536);
-        assert!(rep.counterexample.is_none(), "(x&y)|(x&!y) diverged: {:?}", &*rep);
+        assert!(rep.counterexample.is_none(), "(x&y)|(x&!y) diverged: {:?}", &rep);
     }
 
     #[test]
@@ -1045,7 +1043,7 @@ mod tests {
         let rep = test_report(validate_equivalence(if_func.view(), if_out.func.view(), opts, alloc));
         assert!(!rep.exhaustive);
         assert!(rep.cases_checked >= 676 + u64::from(opts.random_samples));
-        assert!(rep.counterexample.is_none(), "if_convert diverged: {:?}", &*rep);
+        assert!(rep.counterexample.is_none(), "if_convert diverged: {:?}", &rep);
 
         // 2. Validate `eliminate_redundant_checks` (BCE) on affine window bounds-check loop:
         //    `if n >= 1 { for i in 0..(n-1) { if i >= n { trap(); } if i+1 >= n { trap(); } acc += i+1; } }`
@@ -1091,7 +1089,7 @@ mod tests {
         let bce_out = must_ok(eliminate_redundant_checks(bce_func.view(), alloc));
         assert!(bce_out.stats.checks_eliminated >= 2);
         let rep = test_report(validate_equivalence(bce_func.view(), bce_out.func.view(), opts, alloc));
-        assert!(rep.counterexample.is_none(), "BCE diverged: {:?}", &*rep);
+        assert!(rep.counterexample.is_none(), "BCE diverged: {:?}", &rep);
 
         // 3. Validate `tail_duplicate_dispatch` on 4-opcode threaded VM dispatch loop.
         let vm_func = {
@@ -1150,7 +1148,7 @@ mod tests {
         let dup_out = must_ok(tail_duplicate_dispatch(vm_func.view(), alloc));
         assert_eq!(dup_out.stats.arms_duplicated, 4);
         let rep = test_report(validate_equivalence(vm_func.view(), dup_out.func.view(), opts, alloc));
-        assert!(rep.counterexample.is_none(), "tail_duplicate_dispatch diverged: {:?}", &*rep);
+        assert!(rep.counterexample.is_none(), "tail_duplicate_dispatch diverged: {:?}", &rep);
     }
 
     #[test]

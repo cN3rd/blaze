@@ -303,7 +303,7 @@ pub(crate) fn plan_hot_closure<'a>(
     root_indices: &[usize],
     policy: &HotBundlePolicy,
     alloc: Alloc<'a>,
-) -> (Scratch<'a, usize>, HotBundleSummary) {
+) -> (Scratch<usize>, HotBundleSummary) {
     let mut visited = {
         let mut visited = Scratch::with_capacity(nodes.len(), alloc);
         visited.resize(nodes.len(), false);

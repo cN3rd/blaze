@@ -195,7 +195,6 @@ impl BootstrapHop {
 }
 
 /// A [`BootstrapHop`] paired with its M-of-N Ed25519 release-quorum signatures.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct SignedBootstrapHop {
     pub hop: BootstrapHop,
@@ -211,17 +210,7 @@ impl fmt::Debug for SignedBootstrapHop {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for SignedBootstrapHop {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { hop: _, signatures } = self;
-        signatures.drop_with(alloc);
-    }
-}
-
 /// Ordered Merkle-chained sequence of signed bootstrap hops from genesis (`0`) to latest tip.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct BootstrapChain {
     pub hops: Vec<SignedBootstrapHop>,
@@ -232,15 +221,6 @@ impl fmt::Debug for BootstrapChain {
         f.debug_struct("BootstrapChain")
             .field("hop_count", &self.hops.len())
             .finish()
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for BootstrapChain {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { hops } = self;
-        hops.drop_with_alloc_elems(alloc);
     }
 }
 
@@ -458,14 +438,14 @@ pub fn sign_bootstrap_hop(
 {
     let cap = alloc;
     let body = hop.canonical_body();
-    let mut signatures = LinearGuard::new(Vec::<SignerSignature>::new(), |v| v.drop_with(cap));
+    let mut signatures = Vec::<SignerSignature>::new();
     for key in signing_keys {
         signatures.push(SignerSignature {
             signer_pubkey: *key.public_key(),
             signature: key.sign_parts(&[HOP_SIGN_DOMAIN, &body]),
         });
     }
-    SignedBootstrapHop { hop, signatures: LinearGuard::dismiss(signatures) }
+    SignedBootstrapHop { hop, signatures: signatures }
 }
 
 /// Verifies a single [`SignedBootstrapHop`]'s canonical `version_tag` and M-of-N Ed25519 quorum
@@ -674,7 +654,7 @@ pub fn encode_hop_chain(hops: &[SignedBootstrapHop], alloc: Alloc<'_>) -> Result
         }
     }
 
-    let mut out = LinearGuard::new(Vec::<u8>::with_capacity(total_bytes), |v| v.drop_with(cap));
+    let mut out = Vec::<u8>::with_capacity(total_bytes);
     out.extend_from_slice(&HOP_CHAIN_MAGIC);
     out.push(HOP_CHAIN_WIRE_VERSION);
     out.push(0u8); // reserved flags
@@ -702,7 +682,7 @@ pub fn encode_hop_chain(hops: &[SignedBootstrapHop], alloc: Alloc<'_>) -> Result
         }
     }
 
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Decodes and strictly validates a canonical `BZHC01` wire buffer into a [`BootstrapChain`].
@@ -744,9 +724,7 @@ pub fn decode_hop_chain(bytes: &[u8], alloc: Alloc<'_>) -> Result<BootstrapChain
     let hop_count = cur.wire.checked_reserve_count(hop_count, HOP_BODY_LEN + HOP_SIG_HEADER_LEN)
         .ok_or(HopChainCodecError::Truncated)?;
 
-    let mut hops = LinearGuard::new(Vec::<SignedBootstrapHop>::new(), |v| {
-        v.drop_with_alloc_elems(cap);
-    });
+    let mut hops = Vec::<SignedBootstrapHop>::new();
 
     for _ in 0..hop_count {
         let body = cur.take_exact::<HOP_BODY_LEN>()?;
@@ -767,19 +745,19 @@ pub fn decode_hop_chain(bytes: &[u8], alloc: Alloc<'_>) -> Result<BootstrapChain
         let sig_count = cur.wire.checked_reserve_count(sig_count, HOP_SIG_ENTRY_LEN)
             .ok_or(HopChainCodecError::Truncated)?;
 
-        let mut signatures = LinearGuard::new(Vec::<SignerSignature>::new(), |v| v.drop_with(cap));
+        let mut signatures = Vec::<SignerSignature>::new();
         for _ in 0..sig_count {
             let signer_pubkey = cur.take_exact::<32>()?;
             let signature = cur.take_exact::<64>()?;
             signatures.push(SignerSignature { signer_pubkey, signature });
         }
 
-        hops.push(SignedBootstrapHop { hop, signatures: LinearGuard::dismiss(signatures) });
+        hops.push(SignedBootstrapHop { hop, signatures: signatures });
     }
 
     if !cur.wire.is_empty() {
         return Err(HopChainCodecError::TrailingBytes { remaining: cur.wire.remaining() });
     }
 
-    Ok(BootstrapChain { hops: LinearGuard::dismiss(hops) })
+    Ok(BootstrapChain { hops: hops })
 }

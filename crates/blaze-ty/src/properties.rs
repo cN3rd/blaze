@@ -122,26 +122,6 @@ struct Planes {
     bits: [BitCol; PLANES],
 }
 
-impl<'a> DropWith<Alloc<'a>> for Planes {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        // Arm in reverse snapshot order so teardown follows snapshot order.
-        let [params, infer, primitive, copy, noncopy, sized, unsized_ty,
-            empty, inhabited, needs_drop, no_drop] = self.bits;
-        let _no_drop = guard(no_drop, alloc);
-        let _needs_drop = guard(needs_drop, alloc);
-        let _inhabited = guard(inhabited, alloc);
-        let _empty = guard(empty, alloc);
-        let _unsized_ty = guard(unsized_ty, alloc);
-        let _sized = guard(sized, alloc);
-        let _noncopy = guard(noncopy, alloc);
-        let _copy = guard(copy, alloc);
-        let _primitive = guard(primitive, alloc);
-        let _infer = guard(infer, alloc);
-        let _params = guard(params, alloc);
-    }
-}
-
 const END: u32 = u32::MAX;
 type Pending = [u32; 4];
 type ListUndo = (List, Summary, Pending);
@@ -150,15 +130,6 @@ struct Propagation {
     changes: Vec<(TyId, usize)>,
     summaries: Vec<ListUndo>,
     queue: Vec<(Node, Facts)>,
-}
-
-impl DropWith<Alloc<'_>> for Propagation {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let _changes = guard(self.changes, alloc);
-        let _summaries = guard(self.summaries, alloc);
-        let _queue = guard(self.queue, alloc);
-    }
 }
 
 pub(crate) struct TyProperties<'a> {

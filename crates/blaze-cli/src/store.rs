@@ -1247,10 +1247,10 @@ pub struct CommandStore<'m, 'r, D: Driver, S: Sharing = ToolchainCrates> {
     sharing: S,
     /// The toolchain's crates by their `CrateScope` subjects, sorted ([`Store::toolchain_crates`]):
     /// their records go under the toolchain's root ([`CommandStore::keep_toolchain`]).
-    toolchain: Scratch<'static, ContentId>,
+    toolchain: Scratch<ContentId>,
     /// The records of the toolchain alone this command read or put ([`Store::keep_with_toolchain`]),
     /// in the store's allocator: named by the toolchain's root at the answer's save.
-    toolchain_records: Scratch<'static, Key>,
+    toolchain_records: Scratch<Key>,
     remote: Option<Remote<'r>>,
     remote_cas: Option<remote_cas_client::RemoteCasRef<'r>>,
     mapped_all: bool,
@@ -2491,7 +2491,7 @@ struct HttpOrigin<'o> {
     /// bstd's client, reaching the origin's address alone (used for `http://` and simulated tests).
     http: Http,
     /// The URL's text, reused from ask to ask.
-    url: Scratch<'static, u8>,
+    url: Scratch<u8>,
 }
 
 impl<'o> HttpOrigin<'o> {
@@ -2544,7 +2544,7 @@ impl HttpOrigin<'_> {
     }
 
     // Object names contain digest hex, never a path from the network.
-    fn object_url<'a>(base: &Url, object: &Object, url: &'a mut Scratch<'static, u8>) -> Result<&'a str, OriginError> {
+    fn object_url<'a>(base: &Url, object: &Object, url: &'a mut Scratch<u8>) -> Result<&'a str, OriginError> {
         let name = object.name();
         url.clear();
         { 
@@ -2558,7 +2558,7 @@ impl HttpOrigin<'_> {
     #[cfg(feature = "fetch")]
     fn build_pooled_request(
         base: &Url,
-        url_buf: &mut Scratch<'static, u8>,
+        url_buf: &mut Scratch<u8>,
         object: &Object,
         at: u64,
         len: usize,

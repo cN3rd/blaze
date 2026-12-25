@@ -127,7 +127,7 @@ pub(crate) struct Span(usize, usize);
 
 impl Drop for ControlParser<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.buf, Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.buf, Vec::new()));
     }
 }
 
@@ -204,7 +204,7 @@ impl<'a> ControlParser<'a> {
 
     fn broken(&mut self) {
         self.state = State::Broken;
-        replace_linear(&mut self.buf, Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.buf, Vec::new()));
     }
 
     /// A `%` line is complete (control.zig:186 `parseNotification`).

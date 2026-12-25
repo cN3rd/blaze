@@ -1,7 +1,6 @@
 //! Unit tests and `blaze-sim` planted-bug DSTs proving all 9 `StatePlant` controls
 //! (rule 43 `dst-not-review`).
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
@@ -486,7 +485,7 @@ fn state_schema_hash_matches_runtime_and_root_queries_roundtrip() {
     let tab = { root.query_tab(StateQuery::Root, alloc) }.expect("query_tab");
     assert!(tab.as_str().contains("blaze-node"));
     assert!(tab.as_str().contains("hp:85"));
-    tab.drop_with(alloc);
+    drop(tab);
 
     // Canonical CBOR snapshot + verified restore.
     let snap = root.snapshot_cbor(CborLimits::SHIPPED).expect("snapshot");
@@ -537,11 +536,11 @@ fn state_schema_hash_matches_runtime_and_root_queries_roundtrip() {
     {
         let empty = diff_state_values(&val_a, &val_a, 0, alloc, alloc).expect("equal");
         assert!(empty.is_empty());
-        empty.drop_with_alloc_elems(alloc);
+        drop(empty);
         let limited = diff_state_values(&val_a, &val_b, 0, alloc, alloc);
         match limited {
             Ok(unexpected) => {
-                unexpected.drop_with_alloc_elems(alloc);
+                drop(unexpected);
                 panic!("diff should have reached the entry limit");
             }
             Err(error) => assert_eq!(error, StateError::DiffLimitExceeded { limit: 0 }),
@@ -554,7 +553,7 @@ fn state_schema_hash_matches_runtime_and_root_queries_roundtrip() {
         let diff_tab = diff_state_values_tab(entries.as_slice(), alloc, alloc).expect("diff tab");
         assert!(diff_tab.as_str().contains("/score"));
         drop(diff_tab);
-        entries.drop_with_alloc_elems(alloc);
+        drop(entries);
     }
 }
 
@@ -647,7 +646,7 @@ fn diff_schemas_auto_and_breaking_classification_is_exact() {
 
     let mut altered = auto.clone();
     while let Some(op) = altered.ops.pop() {
-        op.drop_with(alloc);
+        drop(op);
     }
     assert!(matches!(
         migrate_auto(snap_v1.cbor(), &altered, CborLimits::SHIPPED, alloc),
@@ -777,7 +776,7 @@ fn prompt_tab_and_synthesized_migration_verification() {
     assert!(prompt_tab.as_str().contains("SimpleV1"));
     assert!(prompt_tab.as_str().contains("SimpleV2"));
     assert!(prompt_tab.as_str().contains("breaking_deltas"));
-    prompt_tab.drop_with(alloc);
+    drop(prompt_tab);
 
     let snap_v1 = root_v1.snapshot_cbor(CborLimits::SHIPPED).expect("snap v1");
 
@@ -855,11 +854,11 @@ impl<'a> Handler<VfsTxEffect<blaze_own::Alloc<'a>>> for MockTxDriver<'a> {
 
     fn discard(
         &mut self,
-        #[blaze::consumes] request: VfsTxEffect<Alloc<'a>>,
+         request: VfsTxEffect<Alloc<'a>>,
     ) -> Result<(), Self::Error> {
         match request {
-            VfsTxEffect::RequestLlmMigration { prompt_tab, .. } => prompt_tab.drop_with(self.alloc),
-            VfsTxEffect::CompileAndVerifyMigration { source_rust, .. } => source_rust.drop_with(self.alloc),
+            VfsTxEffect::RequestLlmMigration { prompt_tab, .. } => drop(prompt_tab),
+            VfsTxEffect::CompileAndVerifyMigration { source_rust, .. } => drop(source_rust),
             VfsTxEffect::AtomicCommitAndFlipVfs { lease, .. } | VfsTxEffect::AbortTx { lease, .. } => {
                 let _ = lease.abort();
                 self.aborted_count += 1;
@@ -871,10 +870,10 @@ impl<'a> Handler<VfsTxEffect<blaze_own::Alloc<'a>>> for MockTxDriver<'a> {
         Ok(())
     }
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: VfsTxEffect<Alloc<'a>>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<VfsTxEvent<'_, Alloc<'a>>>) -> Out,
+         request: VfsTxEffect<Alloc<'a>>,
+         deliver: impl FnOnce(Perform<VfsTxEvent<'_, Alloc<'a>>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let ev = match request {
             VfsTxEffect::RunBlazeCheck { .. } => VfsTxEvent::BlazeCheckDone { result: Ok(()) },
@@ -885,11 +884,11 @@ impl<'a> Handler<VfsTxEffect<blaze_own::Alloc<'a>>> for MockTxDriver<'a> {
                 VfsTxEvent::AutoDryRunDone { result: Ok(plan.plan_digest) }
             }
             VfsTxEffect::RequestLlmMigration { prompt_tab, .. } => {
-                prompt_tab.drop_with(self.alloc);
+                drop(prompt_tab);
                 VfsTxEvent::SynthesizedSourceReady { source_rust: "fn migrate(v: V1) -> V2 { .. }" }
             }
             VfsTxEffect::CompileAndVerifyMigration { source_rust, v2, .. } => {
-                source_rust.drop_with(self.alloc);
+                drop(source_rust);
                 VfsTxEvent::SynthesizedVerifyDone { result: Ok(v2.0) }
             }
             VfsTxEffect::AtomicCommitAndFlipVfs { lease, .. } => {
@@ -1084,7 +1083,7 @@ fn reload_rejects_inconsistent_synthesis_prompt_before_staging() {
         if change_count {
             prompt_spec.auto_ops_count += 1;
         } else {
-            prompt_spec.breaking.pop().expect("breaking change").drop_with(alloc);
+            drop(prompt_spec.breaking.pop().expect("breaking change"));
         }
         assert!(matches!(
             host.step(ReloadEvent::VfsFlipped {
@@ -1430,13 +1429,13 @@ fn run_state_dst(tape: &Tape, plant: StatePlant) -> Result<(), Broken<StateBroke
                 next_ev = Some(VfsTxEvent::AutoDryRunDone { result: Ok(plan.plan_digest) });
             }
             VfsTxEffect::RequestLlmMigration { prompt_tab, .. } => {
-                prompt_tab.drop_with(alloc);
+                drop(prompt_tab);
                 next_ev = Some(VfsTxEvent::SynthesizedSourceReady {
                     source_rust: "fn migrate() {}",
                 });
             }
             VfsTxEffect::CompileAndVerifyMigration { source_rust, v2, .. } => {
-                source_rust.drop_with(alloc);
+                drop(source_rust);
                 migration_check_passed = true;
                 next_ev = Some(VfsTxEvent::SynthesizedVerifyDone { result: Ok(v2.0) });
             }
@@ -1482,12 +1481,7 @@ fn run_state_dst(tape: &Tape, plant: StatePlant) -> Result<(), Broken<StateBroke
     }
 
     // 5b. Launch `in_flight_count` active turns on V1.
-    let mut active_permits = LinearGuard::new(
-        cap::Vec::<crate::TurnPermit<Alloc<'_>>>::new(),
-        move |permits| permits.into_iter().rev().for_each(|permit| {
-            permit.finish();
-        }),
-    );
+    let mut active_permits = cap::Vec::<crate::TurnPermit<Alloc<'_>>>::new();
     let mut submitted_events = crate::scratch(alloc);
     let mut executed_events = crate::scratch(alloc);
     // No growth can unwind between receiving a linear permit and guarding it.
@@ -1849,7 +1843,7 @@ fn comptime_reflection_bridge_builds_schema_and_raw_layout() {
     { 
         let enum_layout =
             RawEnumLayout::try_new("AnimState", 8, 4, 0, 1, &variants).expect("enum layout");
-        let enum_layout = LinearGuard::new(enum_layout, move |layout| layout.drop_with(storage));
+        let enum_layout = enum_layout;
         assert_ne!(enum_layout.layout_id.0, 0);
         let mut variant = *enum_layout.variants.first().expect("idle variant");
         assert_eq!(enum_layout.variant_name(&variant).expect("name"), "Idle");
@@ -2822,13 +2816,8 @@ fn run_hot_patch_dst(tape: &Tape, plant: HotPatchPlant) -> Result<(), Broken<Hot
 
     // D4. Active caller frames prevent premature code-page retirement!
     // Keep the issuing session available to release outstanding pins on any oracle failure.
-    let mut pinned = LinearGuard::new(
-        (&mut session, cap::Vec::<crate::CallerFrameToken<Alloc<'_>>>::new()),
-        move |(session, frames)| frames.into_iter().rev().for_each(|token| {
-            session.exit_frame(token).expect("release pinned frame");
-        }),
-    );
-    let (session, held_frames) = &mut *pinned;
+    let mut held_frames = cap::Vec::new();
+    let session = &mut session;
     // Reserve before acquiring any pins so a failed growth cannot strand a token.
     held_frames.reserve(active_frames_to_hold);
     for _ in 0..active_frames_to_hold {

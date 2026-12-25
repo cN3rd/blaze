@@ -194,7 +194,7 @@ pub(crate) fn ordered_packages<'s, 'a>(lock: &'s Lock<'a>, alloc: Alloc<'_>) -> 
     let mut packages = crate::scratch(alloc);
     packages.extend(lock.packages.iter().enumerate());
     packages.sort_by(|(_, a), (_, b)| package_order(a, b));
-    LinearGuard::dismiss(packages)
+    packages
 }
 
 /// Every source of `lock` and every outside path dependency, checked: the refusals, and the
@@ -207,7 +207,7 @@ pub fn check(
     trees: &mut dyn Trees,
     alloc: Alloc<'_>,
 ) -> (Vec<PinRefused>, Vec<Pinned>) {
-    let packages = LinearGuard::new(ordered_packages(lock, alloc), |v: Vec<_>| v.drop_with(alloc));
+    let packages = ordered_packages(lock, alloc);
     check_packages(&packages, outside, pins, settings, trees, alloc)
 }
 
@@ -279,8 +279,8 @@ pub(crate) fn check_packages(
         }
     }
     refused.sort_by(|a, b| (a.package(), a.to_string()).cmp(&(b.package(), b.to_string())));
-    refused.dedup_with(drop);
+    refused.dedup();
     passed.sort();
-    passed.dedup_with(drop);
-    (LinearGuard::dismiss(refused), LinearGuard::dismiss(passed))
+    passed.dedup();
+    (refused, passed)
 }

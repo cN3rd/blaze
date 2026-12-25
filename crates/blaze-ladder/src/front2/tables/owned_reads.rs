@@ -102,9 +102,9 @@ pub struct OwnedRecorderOpts<'a> {
 /// One owner's reads: distinct, in the order first offered; sorted when asked
 /// ([`OwnedRecorder::reads_of`]). Also accumulates per-module 128-bit `ModBloom` masks on
 /// [`ReadSink::binding`] so heads/signatures can attach exact reader blooms.
-struct Slot<'a> {
-    reads: Covariant<'a, Vec<TableRead>>,
-    mod_blooms: Covariant<'a, Vec<(ItemKey, u128)>>,
+struct Slot {
+    reads: Vec<TableRead>,
+    mod_blooms: Vec<(ItemKey, u128)>,
     full: bool,
 }
 
@@ -114,11 +114,11 @@ pub struct OwnedRecorder<'a> {
     owning: Owning,
     /// Each owner's slot, by its want's bytes.
     by_owner: RefCell<Covariant<'a, Map<[u8; WANT_BYTES], u32>>>,
-    slots: RefCell<Covariant<'a, Vec<Slot<'a>>>>,
+    slots: RefCell<Vec<Slot>>,
     /// Every (slot, read) kept, for the repeat's O(1) answer.
     seen: RefCell<Covariant<'a, Set<(u32, TableRead)>>>,
     /// The owners entered, innermost last, by slot.
-    stack: RefCell<Covariant<'a, Vec<u32>>>,
+    stack: RefCell<Vec<u32>>,
     /// The (slot, read) offered last: a run of one cell answered by this compare alone.
     last: Cell<Option<(u32, TableRead)>>,
     /// Reads offered, repeats too.
@@ -130,9 +130,9 @@ pub struct OwnedRecorder<'a> {
     /// function of the read alone): a names lookup hashes nothing here on a repeat.
     binding_keys: RefCell<BindingKeys<'a>>,
     /// Reusable scratch buffer for sorting one owner's reads in [`OwnedRecorder::reads_of`].
-    sort_buf: RefCell<Covariant<'a, Vec<TableRead>>>,
+    sort_buf: RefCell<Vec<TableRead>>,
     /// Reusable scratch buffer for delivering one owner's blooms in [`OwnedRecorder::mod_blooms_of`].
-    bloom_buf: RefCell<Covariant<'a, Vec<(ItemKey, u128)>>>,
+    bloom_buf: RefCell<Vec<(ItemKey, u128)>>,
 }
 
 impl<'a> OwnedRecorder<'a> {
@@ -141,15 +141,15 @@ impl<'a> OwnedRecorder<'a> {
             alloc: o.alloc,
             owning: o.owning,
             by_owner: RefCell::new(Covariant::new(Map::new(), o.alloc)),
-            slots: RefCell::new(Covariant::new(Vec::new(), o.alloc)),
+            slots: RefCell::new(Vec::new()),
             seen: RefCell::new(Covariant::new(Set::new(), o.alloc)),
-            stack: RefCell::new(Covariant::new(Vec::new(), o.alloc)),
+            stack: RefCell::new(Vec::new()),
             last: Cell::new(None),
             offered: Cell::new(0),
             broken: Cell::new(None),
             binding_keys: RefCell::new(BindingKeys::new_in(o.alloc)),
-            sort_buf: RefCell::new(Covariant::new(Vec::new(), o.alloc)),
-            bloom_buf: RefCell::new(Covariant::new(Vec::new(), o.alloc)),
+            sort_buf: RefCell::new(Vec::new()),
+            bloom_buf: RefCell::new(Vec::new()),
         }
     }
 
@@ -185,7 +185,7 @@ impl<'a> OwnedRecorder<'a> {
             return Err(why);
         }
         let Some(at) = self.by_owner.borrow().get().0.get(&want_bytes(cell)).copied() else { return Ok(()) };
-        let mut sorted = core::mem::replace(&mut *self.sort_buf.borrow_mut(), Covariant::new(Vec::new(), self.alloc));
+        let mut sorted = core::mem::replace(&mut *self.sort_buf.borrow_mut(), Vec::new());
         {
             let slots = self.slots.borrow();
             let Some(slot) = usize::try_from(at).ok().and_then(|i| slots.as_slice().get(i)) else {
@@ -219,7 +219,7 @@ impl<'a> OwnedRecorder<'a> {
             return Err(why);
         }
         let Some(at) = self.by_owner.borrow().get().0.get(&want_bytes(cell)).copied() else { return Ok(()) };
-        let mut buf = core::mem::replace(&mut *self.bloom_buf.borrow_mut(), Covariant::new(Vec::new(), self.alloc));
+        let mut buf = core::mem::replace(&mut *self.bloom_buf.borrow_mut(), Vec::new());
         {
             let slots = self.slots.borrow();
             let Some(slot) = usize::try_from(at).ok().and_then(|i| slots.as_slice().get(i)) else {
@@ -261,7 +261,7 @@ impl<'a> OwnedRecorder<'a> {
             return None;
         };
         { let alloc = self.alloc;
-            slots.push(Slot { reads: Covariant::new(Vec::new(), alloc), mod_blooms: Covariant::new(Vec::new(), alloc), full: false });
+            slots.push(Slot { reads: Vec::new(), mod_blooms: Vec::new(), full: false });
             self.by_owner.borrow_mut().insert(key, at, alloc);
         }
         Some(at)
@@ -545,13 +545,13 @@ mod mod_bloom_tests {
         rec.binding(m1, Namespace::Types, "OuterOnly");
         rec.leave();
 
-        let mut outer_blooms = Covariant::new(Vec::new(), alloc);
+        let mut outer_blooms = Vec::new();
         crate::must_ok(rec.mod_blooms_of(outer, &mut |m, b| { outer_blooms.push((m, b)) }), "outer blooms");
         assert_eq!(outer_blooms.len(), 2);
         assert_eq!(outer_blooms[0], (m1, name_bloom_bits(Namespace::Types, "OuterOnly")));
         assert_eq!(outer_blooms[1], (m2, name_bloom_bits(Namespace::Types, "Foo")));
 
-        let mut inner_blooms = Covariant::new(Vec::new(), alloc);
+        let mut inner_blooms = Vec::new();
         crate::must_ok(rec.mod_blooms_of(inner, &mut |m, b| { inner_blooms.push((m, b)) }), "inner blooms");
         assert_eq!(inner_blooms.len(), 1);
         assert_eq!(
@@ -566,8 +566,8 @@ mod mod_bloom_tests {
         planted.binding(m1, Namespace::Values, "bar");
         planted.leave();
         planted.leave();
-        let mut p_outer = Covariant::new(Vec::new(), alloc);
-        let mut p_inner = Covariant::new(Vec::new(), alloc);
+        let mut p_outer = Vec::new();
+        let mut p_inner = Vec::new();
         crate::must_ok(planted.mod_blooms_of(outer, &mut |m, b| { p_outer.push((m, b)) }), "planted outer");
         crate::must_ok(planted.mod_blooms_of(inner, &mut |m, b| { p_inner.push((m, b)) }), "planted inner");
         assert_eq!(p_outer.as_slice(), &[(m1, name_bloom_bits(Namespace::Values, "bar"))]);

@@ -593,7 +593,7 @@ impl<T, A: Allocator, F: FnMut(Joined<T>)> Run<'_, '_, T, A, F> {
 
 impl<T> Task<'_, T> {
     /// The task ended inline or was reported done by the ring, so no wait is needed.
-    #[blaze::consumes]
+    
     fn take_ended(self, index: u32) -> Joined<T> {
         let Task { name, held, unfinished, .. } = self;
         unfinished.finished();
@@ -716,7 +716,7 @@ use super::{Depth, HelpPlant, Helped, Joining, drive};
             let mut at = 0;
             while at < self.open.len() {
                 if self.ran[crate::int::idx(self.open[at])] {
-                    let index = self.open.remove_swap(at);
+                    let index = self.open.swap_remove(at);
                     self.delivered.push(index);
                     delivered += 1;
                 } else {

@@ -463,7 +463,7 @@ mod tests {
         use blaze_own::{DropWith, LinearGuard, cap};
 
         let alloc = blaze_own::testing::heap().alloc();
-        let mut lines = LinearGuard::new(cap::Vec::<String>::new(), |lines| lines.drop_with(alloc));
+        let mut lines = cap::Vec::<String>::new();
         let started = Instant::now();
         let counts = table(&names, Duration::from_secs(1), &mut rung, &mut |line| {
             lines.push(line.to_string());

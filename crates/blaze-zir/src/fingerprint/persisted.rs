@@ -20,8 +20,8 @@ pub fn verify_file_items_cutoff(
     stats
 }
 
-fn cutoff_rows<'a>(file: FileItemsView<'_>, alloc: Alloc<'a>) -> Guarded<'a, Vec<CutoffRow>> {
-    let mut rows = guard(Vec::<CutoffRow>::with_capacity(file.len()), alloc);
+fn cutoff_rows<'a>(file: FileItemsView<'_>, alloc: Alloc<'a>) -> Vec<CutoffRow> {
+    let mut rows = Vec::<CutoffRow>::with_capacity(file.len());
     // FileItemsView stores a u32 row count.
     for (index, entry) in (0u32..u32::MAX).zip(file.items()) {
         rows.push(CutoffRow {

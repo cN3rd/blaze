@@ -66,7 +66,6 @@ impl Machine {
 pub const MACHINE_V1: Machine = Machine { cpus: 1, page: 16384, memory: 8 << 30 };
 
 /// A program by its pinned bytes' SHA-256 and where the guest sees it; never a host path.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct Tool {
     pub name: String,
@@ -76,7 +75,6 @@ pub struct Tool {
 
 /// One entry of the read grant, by content. A folder whole (`Tree`) is a coarse proof covering
 /// all under it.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub enum Input {
     File { path: String, digest: ContentId },
@@ -122,7 +120,6 @@ pub(crate) fn valid_tool_name(name: &str) -> bool {
 }
 
 /// A spawned command as a record. Field order is the encoding's order and the key's.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct SpawnRequest {
     /// The step's key: seeds the guest's clock and randomness.
@@ -149,7 +146,6 @@ pub struct SpawnRequest {
 }
 
 /// Why a request was not made. Each names the entry it refused.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub enum RequestError {
     /// The environment names one variable twice.
@@ -207,18 +203,6 @@ impl fmt::Debug for RequestError {
 
 impl core::error::Error for RequestError {}
 
-impl DropWith<Alloc<'_>> for RequestError {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        match self {
-            Self::EnvTwice { name } | Self::ToolTwice { name } => name.drop_with(alloc),
-            Self::ReadTwice { path } | Self::WriteTwice { path } | Self::PresentTwice { path }
-            | Self::Path { path, .. } => path.drop_with(alloc),
-            Self::FixedEnv { .. } => {}
-        }
-    }
-}
-
 /// Sorts by key and copies only the key needed for a duplicate diagnostic.
 fn sort_once<T>(items: &mut [T], key: fn(&T) -> &str) -> Option<String> {
     items.sort_unstable_by(|a, b| key(a).cmp(key(b)));
@@ -240,21 +224,18 @@ impl SpawnRequest {
         personality: Personality,
         machine: Machine,
         userland: ContentId,
-        #[blaze::consumes] program: Tool,
-        #[blaze::consumes] tools: Vec<Tool>,
-        #[blaze::consumes] args: Vec<String>,
-        #[blaze::consumes] env: Vec<(String, String)>,
-        #[blaze::consumes] cwd: String,
-        #[blaze::consumes] stdin: Vec<u8>,
-        #[blaze::consumes] reads: Vec<Input>,
-        #[blaze::consumes] writes: Vec<String>,
-        #[blaze::consumes] present: Vec<(String, ContentId)>,
+         program: Tool,
+         tools: Vec<Tool>,
+         args: Vec<String>,
+         env: Vec<(String, String)>,
+         cwd: String,
+         stdin: Vec<u8>,
+         reads: Vec<Input>,
+         writes: Vec<String>,
+         present: Vec<(String, ContentId)>,
         alloc: Alloc<'_>,
     ) -> Result<SpawnRequest, RequestError> {
-        let mut request = LinearGuard::new(
-            Self { step, personality, machine, userland, program, tools, args, env, cwd, stdin, reads, writes, present },
-            |request| request.drop_with(alloc),
-        );
+        let mut request = Self { step, personality, machine, userland, program, tools, args, env, cwd, stdin, reads, writes, present };
         if !request.machine.is_valid() {
             return Err(RequestError::Path {
                 what: "machine",
@@ -314,7 +295,7 @@ impl SpawnRequest {
         if let Some((what, path)) = request.ill_formed_path() {
             return Err(RequestError::Path { what, path: String::from(path) });
         }
-        Ok(LinearGuard::dismiss(request))
+        Ok(request)
     }
 
     /// Return the field and offending path together, without scanning it twice.
@@ -342,7 +323,7 @@ impl SpawnRequest {
 
     /// Append the layout word and fields in declared order. On allocation
     /// refusal the caller's original bytes are unchanged.
-    pub fn encode(&self, out: &mut GuardedVec<'_, u8>) -> Result<(), blaze_own::AllocFailure> {
+    pub fn encode(&self, out: &mut GuardedVec<u8>) -> Result<(), blaze_own::AllocFailure> {
         crate::append_record(out, |sink| self.write_record(sink))
     }
 
@@ -414,14 +395,11 @@ impl SpawnRequest {
         }
         let userland = take.id()?;
         let program = take_tool(&mut take, "program", alloc)?;
-        let mut request = LinearGuard::new(
-            Self {
-                step, personality, machine, userland, program,
-                tools: Vec::new(), args: Vec::new(), env: Vec::new(), cwd: String::new(),
-                stdin: Vec::new(), reads: Vec::new(), writes: Vec::new(), present: Vec::new(),
-            },
-            |request| request.drop_with(alloc),
-        );
+        let mut request = Self {
+            step, personality, machine, userland, program,
+            tools: Vec::new(), args: Vec::new(), env: Vec::new(), cwd: String::new(),
+            stdin: Vec::new(), reads: Vec::new(), writes: Vec::new(), present: Vec::new(),
+        };
         take.record_list(&mut request.tools, |take| { take_tool(take, "tools", alloc) })?;
         take.record_list(&mut request.args, |take| {
             let arg = take.str("args")?;
@@ -485,7 +463,7 @@ impl SpawnRequest {
         if let Some((field, _)) = request.ill_formed_path() {
             return Err(Malformed::NotCanonical { field });
         }
-        Ok(LinearGuard::dismiss(request))
+        Ok(request)
     }
 }
 
@@ -496,12 +474,9 @@ fn put_tool(put: &mut Put<'_, impl RecordBytes>, tool: &Tool) {
 }
 
 fn decode_pair(first: &str, second: &str, alloc: Alloc<'_>) -> Result<(String, String), Malformed> {
-    let first = LinearGuard::new(
-        blaze_own::cap::try_to_owned(first).map_err(Malformed::Allocation)?,
-        |text| text.drop_with(alloc),
-    );
+    let first = blaze_own::cap::try_to_owned(first).map_err(Malformed::Allocation)?;
     let second = blaze_own::cap::try_to_owned(second).map_err(Malformed::Allocation)?;
-    Ok((LinearGuard::dismiss(first), second))
+    Ok((first, second))
 }
 
 fn take_tool(take: &mut Take<'_>, field: &'static str, alloc: Alloc<'_>) -> Result<Tool, Malformed> {
@@ -513,41 +488,6 @@ fn take_tool(take: &mut Take<'_>, field: &'static str, alloc: Alloc<'_>) -> Resu
     let guest_path = take.str(field)?;
     let (name, guest_path) = decode_pair(name, guest_path, alloc)?;
     Ok(Tool { name, digest, guest_path })
-}
-
-impl DropWith<Alloc<'_>> for Tool {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.name.drop_with(alloc);
-        self.guest_path.drop_with(alloc);
-    }
-}
-
-impl DropWith<Alloc<'_>> for Input {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        match self {
-            Self::File { path, .. } | Self::Tree { path, .. } => path.drop_with(alloc),
-        }
-    }
-}
-
-impl DropWith<Alloc<'_>> for SpawnRequest {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.program.drop_with(alloc);
-        self.tools.drop_with_alloc_elems(alloc);
-        self.args.drop_with_alloc_elems(alloc);
-        self.env.into_iter().rev().for_each(|(name, value)| {
-            name.drop_with(alloc);
-            value.drop_with(alloc);
-        });
-        self.cwd.drop_with(alloc);
-        self.stdin.drop_with(alloc);
-        self.reads.drop_with_alloc_elems(alloc);
-        self.writes.drop_with_alloc_elems(alloc);
-        self.present.into_iter().rev().for_each(|(path, _)| path.drop_with(alloc));
-    }
 }
 
 impl fmt::Debug for Tool {

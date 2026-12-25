@@ -12,7 +12,6 @@
 #![register_tool(blaze)]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_api::{ARequest, AResponse, Response, ResponseError, decode_response_json, encode_request_json};
 use blaze_data::ToValue;
@@ -195,14 +194,8 @@ fn run_over_reader(
     let mut owns_workspace = false;
     let outcome: Result<Status, CliError> = BrandedAlloc::scope(raw_alloc, |brand_alloc| { let alloc = raw_alloc;
         let mut core = McpCore::new();
-        let session = blaze_own::cap::String::from(session_rel.0.as_str());
-        let mut repl = LinearGuard::new(
-            ReplDriver::new(guarded::guard(session, raw_alloc), raw_alloc),
-            |r: ReplDriver<'_, '_>| {
-                owns_workspace = r.owns_workspace();
-                r.free(brand_alloc);
-            },
-        );
+        let session = blaze_own::cap::String::from(session_rel.as_str());
+        let mut repl = ReplDriver::new(session, raw_alloc);
         let mut line_buf = guarded::Scratch::with_capacity(4096, alloc);
 
         loop {
@@ -310,7 +303,7 @@ fn run_over_reader(
     if owns_workspace {
         // Reject links anywhere in the session path after evaluation.
         let root = fs.root();
-        let path = Path::new(session_rel.0.as_str())?;
+        let path = Path::new(session_rel.as_str())?;
         if root.entries_confined(cx, &path)?.is_none() {
             return outcome;
         }
@@ -419,7 +412,6 @@ fn main() -> Exit {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use super::{
         BufReader, BufReaderOpts, CliError, Cx, Frame, Io, MAX_MESSAGE_BYTES, McpCore,
         Response, Step, ToolInput, decode_sibling_reply, guarded, read_bounded_line,
@@ -569,7 +561,7 @@ use super::{
                         assert_eq!(index, 1, "only the initialized notification is silent");
                     }
                     Step::Reply(r) => {
-                        replies.push(guarded::guard(r, alloc));
+                        replies.push(r);
                         assert!(matches!(index, 0 | 2), "unexpected immediate reply");
                     }
                     Step::CallEval { id, code, .. } => {
@@ -592,9 +584,9 @@ use super::{
             let [initialize, tools] = replies.as_slice() else {
                 return Err("expected initialize and tools/list replies");
             };
-            assert!(initialize.0.as_str().contains("\"protocolVersion\":\"2025-03-26\""));
-            assert!(tools.0.as_str().contains("\"blaze_eval\""));
-            assert!(tools.0.as_str().contains("\"blaze_rpc\""));
+            assert!(initialize.as_str().contains("\"protocolVersion\":\"2025-03-26\""));
+            assert!(tools.as_str().contains("\"blaze_eval\""));
+            assert!(tools.as_str().contains("\"blaze_rpc\""));
             Ok(())
         }
     }

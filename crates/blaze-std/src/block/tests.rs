@@ -107,16 +107,16 @@ fn plan(tape: &Tape) -> Plan {
 /// A device the suite runs on, and how its power is lost.
 trait Rig: Sized {
     type D: Device;
-    fn block(#[blaze::consumes] &mut self) -> &mut Block<Self::D, BlockPlant>;
+    fn block( &mut self) -> &mut Block<Self::D, BlockPlant>;
     /// The power lost, and the device opened again (consumes self on error).
-    #[blaze::consumes]
+    
     fn crash(self, cx: &Cx) -> Result<Self, Broken<Conform>>;
     /// Whether discard is built on it.
     fn discards(&self) -> bool;
     /// The block with a latent error at the start.
     fn bad(&self) -> Option<u64>;
     /// The device finished.
-    #[blaze::consumes]
+    
     fn finish(self, cx: &Cx);
 }
 
@@ -146,7 +146,7 @@ impl Room {
 }
 
 /// The whole device read unit by unit, and the unit a latent error kept unread.
-fn image<#[blaze::linear] R: Rig>(rig: &mut R, cx: &Cx, unit_blocks: u64, bad: Option<u64>) -> Result<(Vec<u8>, Option<u64>), Broken<Conform>> {
+fn image<R: Rig>(rig: &mut R, cx: &Cx, unit_blocks: u64, bad: Option<u64>) -> Result<(Vec<u8>, Option<u64>), Broken<Conform>> {
     let facts = rig.block().facts();
     let unit = usize::try_from(unit_blocks * facts.logical.bytes()).expect("test unit fits");
     let units = facts.size.0 / unit_blocks;
@@ -170,7 +170,7 @@ fn image<#[blaze::linear] R: Rig>(rig: &mut R, cx: &Cx, unit_blocks: u64, bad: O
 }
 
 /// The programme on `rig`, judged; `plant` is the grant's (the model's is the rig's own).
-fn run<#[blaze::linear] R: Rig>(plan: &Plan, mut rig: R, cx: &Cx, plant: BlockPlant) -> Result<(), Broken<Conform>> {
+fn run<R: Rig>(plan: &Plan, mut rig: R, cx: &Cx, plant: BlockPlant) -> Result<(), Broken<Conform>> {
     let facts = rig.block().facts();
     let logical = facts.logical;
     let unit_blocks = facts.atomic_write.0;
@@ -216,7 +216,7 @@ fn run<#[blaze::linear] R: Rig>(plan: &Plan, mut rig: R, cx: &Cx, plant: BlockPl
 }
 
 #[expect(clippy::too_many_arguments, reason = "test conformance step helper")]
-fn step_non_crash<#[blaze::linear] R: Rig>(
+fn step_non_crash<R: Rig>(
     op: Op,
     rig: &mut R,
     cx: &Cx,
@@ -333,7 +333,7 @@ impl Rig for SimRig {
         &mut self.block
     }
 
-    #[blaze::consumes]
+    
     fn crash(mut self, _cx: &Cx) -> Result<Self, Broken<Conform>> {
         self.block.device_mut().device().crash();
         Ok(self)
@@ -347,7 +347,7 @@ impl Rig for SimRig {
         self.bad
     }
 
-    #[blaze::consumes]
+    
     fn finish(self, _cx: &Cx) {}
 }
 
@@ -383,7 +383,7 @@ impl Rig for FileRig {
         &mut self.block
     }
 
-    #[blaze::consumes]
+    
     fn crash(self, cx: &Cx) -> Result<Self, Broken<Conform>> {
         let FileRig { io, dir, block, plant, simulated } = self;
         block.into_device().close_unsynced();
@@ -403,7 +403,7 @@ impl Rig for FileRig {
         None
     }
 
-    #[blaze::consumes]
+    
     fn finish(self, cx: &Cx) {
         let FileRig { block, .. } = self;
         if let Err(why) = block.into_device().close(cx) {

@@ -735,7 +735,7 @@ impl<'a> RecordIndex<'a> {
 impl Drop for RecordIndex<'_> {
     fn drop(&mut self) {
         while let Some((_, worker, rows)) = self.pages.pop() {
-            rows.drop_with(worker.local());
+            drop(rows);
         }
         {  self.pages.clear(); self.pages.shrink_to_fit() };
     }
@@ -1446,8 +1446,8 @@ impl PageEncodeJob<'_, '_, '_> {
         } else {
             (Vec::new_in(out_alloc), PageMetadata::empty(out_alloc))
         };
-        let empty = blaze_own::brand::replace_linear(&mut records.files, LinearGuard::dismiss(file_digests));
-        empty.drop_with(out_alloc.local());
+        let empty = blaze_own::brand::replace_linear(&mut records.files, file_digests);
+        drop(empty);
         Ok(PageBuiltOut { index: self.index, byte_len, key, bytes, crc, records, changed })
     }
 }
@@ -1706,7 +1706,7 @@ fn split_weighted_ranges<'a, K: Copy>(
     total_weight: usize,
     shard_count: usize,
     alloc: SharedAlloc<'a>,
-) -> impl core::ops::Deref<Target = CapVec<(K, K)>> {
+) -> CapVec<(K, K)> {
     let mut shards = guarded_column(shard_count, alloc.local());
     let target = (total_weight / shard_count.max(1)).max(1);
     let mut cur_lo: Option<K> = None;
@@ -2277,18 +2277,18 @@ fn estimate_whole_bits(
 
 // Jobs and their results contain borrows and ordinary Rust owners. The guard
 // drops unconsumed jobs on early return and releases the backing allocation.
-fn job_buffer<J>(capacity: usize, alloc: SharedAlloc<'_>) -> LinearGuard<CapVec<J>, impl FnOnce(CapVec<J>)> {
+fn job_buffer<J>(capacity: usize, alloc: SharedAlloc<'_>) -> CapVec<J> {
     let local = alloc.local();
-    LinearGuard::new({  CapVec::with_capacity(capacity) }, move |v: CapVec<J>| v.drop_with(local))
+    {  CapVec::with_capacity(capacity) }
 }
 
 /// Reorders weighted jobs so heaviest jobs are distributed evenly across binary-split subtrees
 /// (bit-reversal placement of descending-weight order) preventing tail stragglers in divide-and-conquer
 /// parallel pools while keeping output order independent of job order (Rule 100).
 fn balance_weighted_jobs<J>(
-    mut weighted: LinearGuard<CapVec<(u64, J)>, impl FnOnce(CapVec<(u64, J)>)>,
+    mut weighted: CapVec<(u64, J)>,
     alloc: SharedAlloc<'_>,
-) -> LinearGuard<CapVec<J>, impl FnOnce(CapVec<J>)> {
+) -> CapVec<J> {
     let n = weighted.len();
     let mut out = job_buffer(n, alloc);
     if n >= 16 {
@@ -3215,7 +3215,7 @@ pub fn decode_root_with<'a, 'g>(root: Sealed<'_>, get: impl FnMut(Key) -> Got<'g
         if key == Key::default() {
             return Err(PagesError::Total { page: ROOT_PAGE, field: "task chunk key" });
         }
-        task_chunks.try_push(key).map_err(|r| PagesError::allocation(ROOT_PAGE, "task chunk keys", r.why))?;
+        task_chunks.push(key);
     }
     let root = if !is_radix {
         if bits > RADIX_FLAT_MAX_BITS {
@@ -3388,8 +3388,7 @@ pub fn decode_compact_at<'a, 'g>(
             }
         }
         if force_owe && !kept.answer.owed_tasks.contains_key(&name) {
-            let _ = kept.answer.owed_tasks.try_insert(name, crate::RowFacts::of(row).planned(name))
-                .map_err(|r| PagesError::allocation(content_page_of(name, root.bits), "owed task", r.why))?;
+            let _ = kept.answer.owed_tasks.insert(name, crate::RowFacts::of(row).planned(name));
         }
     }
     Ok(kept)
@@ -3417,8 +3416,7 @@ fn restore_pages<'a, 'g>(
     let mut kept = Kept::new_in(alloc);
     kept.answer.serial = root.serial;
     for (&file, &place) in root.places.iter() {
-        let _ = kept.places.try_insert(file, place)
-            .map_err(|r| PagesError::allocation(ROOT_PAGE, "file places", r.why))?;
+        let _ = kept.places.insert(file, place);
     }
     let mut reader_pairs = guarded_column(0, alloc.local());
     // File pages can precede their rows. Keep only borrowed views until the
@@ -3440,8 +3438,7 @@ fn restore_pages<'a, 'g>(
             None => page.restore(&mut kept, &mut reader_pairs, alloc),
         }?;
         if page.entries(FILES).next().is_some() {
-            let _ = file_pages.try_insert(index, page)
-                .map_err(|r| PagesError::allocation(index, "file pages", r.why))?;
+            let _ = file_pages.insert(index, page);
         }
         Ok(())
     };

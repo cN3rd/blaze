@@ -147,7 +147,7 @@ impl<'s> Far<'s> {
 }
 
 impl Far<'_> {
-    #[blaze::consumes]
+    
     pub(super) fn free(self) {
         { 
             drop(self.pending);

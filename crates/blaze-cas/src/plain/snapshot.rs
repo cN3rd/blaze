@@ -477,7 +477,7 @@ pub struct Snapshot<A: Allocator> {
 
 impl<A: Allocator> Drop for Snapshot<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.listed, Vec::new()).drop_with(Erased::new(&self.alloc).handle());
+        drop(core::mem::replace(&mut self.listed, Vec::new()));
     }
 }
 

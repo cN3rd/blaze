@@ -131,7 +131,6 @@ pub(crate) enum DeferredOp<'a> {
 }
 
 /// Nested FIFO command queue supporting Flecs 4.2 `defer_begin` / `defer_end` semantics.
-#[blaze::linear]
 pub(crate) struct DeferQueue<'a> {
     pub(crate) depth: u32,
     pub(crate) ops: cap::Vec<DeferredOp<'a>>,
@@ -155,18 +154,8 @@ impl<'a> DeferQueue<'a> {
     }
 }
 
-impl<'a, C: crate::guarded::ReleaseIn<'a>> DropWith<C> for DeferQueue<'a> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { ops, .. } = self;
-        cx.buffer(ops);
-    }
-}
-
 /// Linear RAII proof token returned by [`World::defer_guard`], enforcing that every opened
 /// deferred block is paired with an explicit [`DeferGuard::end`] flush.
-#[blaze::linear]
 #[must_use]
 pub struct DeferGuard {
     _private: (),
@@ -180,7 +169,7 @@ impl DeferGuard {
 
     /// Close the deferred scope and flush queued operations when defer depth reaches `0`.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn end<'a>(self, world: &mut World<'a>, alloc: Alloc<'a>) -> Result<(), EcsError> {
         let Self { _private: () } = self;
         world.defer_end(alloc)

@@ -494,14 +494,14 @@ impl TestSlotBytes {
 use blaze_fetch::p2p_swarm::PeerState;
 use blaze_fetch::stream_exec::SecurityFailure;
 
-fn must_ok<#[blaze::linear] T, #[blaze::linear] E>(res: Result<T, E>, msg: &str) -> T {
+fn must_ok<T, E>(res: Result<T, E>, msg: &str) -> T {
     match res {
         Ok(v) => v,
         Err(_e) => panic!("{msg}"),
     }
 }
 
-fn must_err<#[blaze::linear] T, #[blaze::linear] E>(res: Result<T, E>, msg: &str) -> E {
+fn must_err<T, E>(res: Result<T, E>, msg: &str) -> E {
     match res {
         Ok(_v) => panic!("{msg}"),
         Err(e) => e,
@@ -571,41 +571,35 @@ fn stream_exec_driver_launches_main_after_startup_spine_while_hot_and_cold_strea
             PgoSlotWeight { slot_id: 6, weight: 900 },
             PgoSlotWeight { slot_id: 3, weight: 300 },
         ];
-        let bundle = LinearGuard::new(
-            must_ok(
-                blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
-                    "app-pkg",
-                    "app-bin",
-                    SAMPLE_TARGET,
-                    payloads.as_slice(),
-                    &[0, 1],
-                    &pgo,
-                    blaze_ids::b3::hash(b"cap-1"),
-                    blaze_ids::b3::hash(b"att-1"),
-                    64,
-                    alloc,
-                ),
-                "pack",
+        let bundle = must_ok(
+            blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
+                "app-pkg",
+                "app-bin",
+                SAMPLE_TARGET,
+                payloads.as_slice(),
+                &[0, 1],
+                &pgo,
+                blaze_ids::b3::hash(b"cap-1"),
+                blaze_ids::b3::hash(b"att-1"),
+                64,
+                alloc,
             ),
-            |b| b.free(alloc),
+            "pack",
         );
 
         let mut transport = InMemoryStreamTransport::new(bundle.payload_bytes());
         let mut store = InMemoryChunkStore::new();
-        let mut driver = LinearGuard::new(
-            must_ok(
-                StreamExecDriver::start_from_header(
-                    bundle.header_bytes(),
-                    "https://pkg.ix.dev/app-bin.bzst01.bin",
-                    Some((bundle.package(), bundle.bin(), bundle.target())),
-                    PeerStats::default_origin_cdn(),
-                    &[],
-                    &mut store,
-                    alloc,
-                ),
-                "start driver",
+        let mut driver = must_ok(
+            StreamExecDriver::start_from_header(
+                bundle.header_bytes(),
+                "https://pkg.ix.dev/app-bin.bzst01.bin",
+                Some((bundle.package(), bundle.bin(), bundle.target())),
+                PeerStats::default_origin_cdn(),
+                &[],
+                &mut store,
+                alloc,
             ),
-            |d| d.free(alloc),
+            "start driver",
         );
 
         let mut now_us = 0u64;
@@ -659,40 +653,34 @@ fn stream_exec_driver_cold_slot_fault_preempts_with_priority_range_fetch_and_ded
                 shared_dep: false,
             });
         }
-        let bundle = LinearGuard::new(
-            must_ok(
-                blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
-                    "cold-pkg",
-                    "cold-bin",
-                    SAMPLE_TARGET,
-                    payloads.as_slice(),
-                    &[0, 1],
-                    &[],
-                    blaze_ids::b3::hash(b"cap-2"),
-                    blaze_ids::b3::hash(b"att-2"),
-                    64,
-                    alloc,
-                ),
-                "pack",
+        let bundle = must_ok(
+            blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
+                "cold-pkg",
+                "cold-bin",
+                SAMPLE_TARGET,
+                payloads.as_slice(),
+                &[0, 1],
+                &[],
+                blaze_ids::b3::hash(b"cap-2"),
+                blaze_ids::b3::hash(b"att-2"),
+                64,
+                alloc,
             ),
-            |b| b.free(alloc),
+            "pack",
         );
         let mut transport = InMemoryStreamTransport::new(bundle.payload_bytes());
         let mut store = InMemoryChunkStore::new();
-        let mut driver = LinearGuard::new(
-            must_ok(
-                StreamExecDriver::start_from_header(
-                    bundle.header_bytes(),
-                    "https://pkg.ix.dev/cold-bin.bzst01.bin",
-                    Some((bundle.package(), bundle.bin(), bundle.target())),
-                    PeerStats::default_origin_cdn(),
-                    &[],
-                    &mut store,
-                    alloc,
-                ),
-                "start",
+        let mut driver = must_ok(
+            StreamExecDriver::start_from_header(
+                bundle.header_bytes(),
+                "https://pkg.ix.dev/cold-bin.bzst01.bin",
+                Some((bundle.package(), bundle.bin(), bundle.target())),
+                PeerStats::default_origin_cdn(),
+                &[],
+                &mut store,
+                alloc,
             ),
-            |d| d.free(alloc),
+            "start",
         );
         let mut now_us = 0u64;
         let _ = must_ok(
@@ -749,23 +737,20 @@ fn stream_exec_driver_second_run_is_zero_network_bytes_direct_mmap() {
             SlotPayload { slot_id: 2, bytes: bufs[2].as_slice(), shared_dep: false },
             SlotPayload { slot_id: 3, bytes: bufs[3].as_slice(), shared_dep: false },
         ];
-        let bundle = LinearGuard::new(
-            must_ok(
-                blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
-                    "warm-pkg",
-                    "warm-bin",
-                    SAMPLE_TARGET,
-                    &payloads,
-                    &[0],
-                    &[],
-                    blaze_ids::b3::hash(b"cap-3"),
-                    blaze_ids::b3::hash(b"att-3"),
-                    64,
-                    alloc,
-                ),
-                "pack",
+        let bundle = must_ok(
+            blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
+                "warm-pkg",
+                "warm-bin",
+                SAMPLE_TARGET,
+                &payloads,
+                &[0],
+                &[],
+                blaze_ids::b3::hash(b"cap-3"),
+                blaze_ids::b3::hash(b"att-3"),
+                64,
+                alloc,
             ),
-            |b| b.free(alloc),
+            "pack",
         );
 
         let mut transport = InMemoryStreamTransport::new(bundle.payload_bytes());
@@ -774,20 +759,17 @@ fn stream_exec_driver_second_run_is_zero_network_bytes_direct_mmap() {
 
         // Run 1 (cold): downloads all 4 chunks into local `~/.blaze/store` chunk cache.
         {
-            let mut drv1 = LinearGuard::new(
-                must_ok(
-                    StreamExecDriver::start_from_header(
-                        bundle.header_bytes(),
-                        "https://pkg.ix.dev/warm-bin.bzst01.bin",
-                        Some((bundle.package(), bundle.bin(), bundle.target())),
-                        PeerStats::default_origin_cdn(),
-                        &[],
-                        &mut store,
-                        alloc,
-                    ),
-                    "run1 start",
+            let mut drv1 = must_ok(
+                StreamExecDriver::start_from_header(
+                    bundle.header_bytes(),
+                    "https://pkg.ix.dev/warm-bin.bzst01.bin",
+                    Some((bundle.package(), bundle.bin(), bundle.target())),
+                    PeerStats::default_origin_cdn(),
+                    &[],
+                    &mut store,
+                    alloc,
                 ),
-                |d| d.free(alloc),
+                "run1 start",
             );
             let _ = must_ok(
                 drv1.pump_until_launch(&mut transport, &mut store, &mut now_us, alloc),
@@ -802,20 +784,17 @@ fn stream_exec_driver_second_run_is_zero_network_bytes_direct_mmap() {
 
         // Run 2 (warm): 0 HTTP requests, 0 network bytes, instant DirectMmap!
         transport.reset_counters();
-        let mut drv2 = LinearGuard::new(
-            must_ok(
-                StreamExecDriver::start_from_header(
-                    bundle.header_bytes(),
-                    "https://pkg.ix.dev/warm-bin.bzst01.bin",
-                    Some((bundle.package(), bundle.bin(), bundle.target())),
-                    PeerStats::default_origin_cdn(),
-                    &[],
-                    &mut store,
-                    alloc,
-                ),
-                "run2 start",
+        let mut drv2 = must_ok(
+            StreamExecDriver::start_from_header(
+                bundle.header_bytes(),
+                "https://pkg.ix.dev/warm-bin.bzst01.bin",
+                Some((bundle.package(), bundle.bin(), bundle.target())),
+                PeerStats::default_origin_cdn(),
+                &[],
+                &mut store,
+                alloc,
             ),
-            |d| d.free(alloc),
+            "run2 start",
         );
         let ready2 = must_ok(
             drv2.pump_until_launch(&mut transport, &mut store, &mut now_us, alloc),
@@ -838,7 +817,7 @@ fn stream_exec_driver_ten_binary_monorepo_fetches_zero_sibling_bytes_and_reuses_
         let shared_std = TestSlotBytes::make(99, 0, 64);
         let shared_bstd = TestSlotBytes::make(99, 1, 64);
 
-        let mut index = LinearGuard::new(MonorepoIndex::new(), |m| m.free(alloc));
+        let mut index = MonorepoIndex::new();
         let mut pkg_names = [FixedString::<32>::new(); 10];
         let mut bin_names = [FixedString::<32>::new(); 10];
         let mut hdr_urls = [FixedString::<96>::new(); 10];
@@ -860,23 +839,20 @@ fn stream_exec_driver_ten_binary_monorepo_fetches_zero_sibling_bytes_and_reuses_
                 SlotPayload { slot_id: 1, bytes: shared_bstd.as_slice(), shared_dep: true },
                 SlotPayload { slot_id: 2, bytes: uniq_bufs[i].as_slice(), shared_dep: false },
             ];
-            let b = LinearGuard::new(
-                must_ok(
-                    blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
-                        pkg_names[i].as_str(),
-                        bin_names[i].as_str(),
-                        SAMPLE_TARGET,
-                        &slots,
-                        &[0, 2],
-                        &[],
-                        blaze_ids::b3::hash(b"cap-mono"),
-                        blaze_ids::b3::hash(b"att-mono"),
-                        64,
-                        alloc,
-                    ),
-                    "pack mono",
+            let b = must_ok(
+                blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
+                    pkg_names[i].as_str(),
+                    bin_names[i].as_str(),
+                    SAMPLE_TARGET,
+                    &slots,
+                    &[0, 2],
+                    &[],
+                    blaze_ids::b3::hash(b"cap-mono"),
+                    blaze_ids::b3::hash(b"att-mono"),
+                    64,
+                    alloc,
                 ),
-                |x| x.free(alloc),
+                "pack mono",
             );
             let bref = must_ok(b.binary_ref(hdr_urls[i].as_str()), "bref");
             must_ok(
@@ -899,10 +875,7 @@ fn stream_exec_driver_ten_binary_monorepo_fetches_zero_sibling_bytes_and_reuses_
 
         // Round-trip `monorepo-index.bzmi` through BZMI01 encode/decode (Rule 74!).
         let bzmi = { let alloc = erased.handle(); must_ok(encode_monorepo_index(&index, alloc), "bzmi") };
-        let decoded_index = LinearGuard::new(
-            must_ok(decode_monorepo_index(bzmi.0.as_slice(), alloc), "decode bzmi"),
-            |m| m.free(alloc),
-        );
+        let decoded_index = must_ok(decode_monorepo_index(bzmi.as_slice(), alloc), "decode bzmi");
         assert_eq!(decoded_index.len(), 10);
 
         // Run binary #7: fetches ONLY bin-7 header + chunks (0 bytes for the 9 sibling binaries!).
@@ -911,23 +884,20 @@ fn stream_exec_driver_ten_binary_monorepo_fetches_zero_sibling_bytes_and_reuses_
         t7.register_header(hdr_urls[7].as_str(), target7_hdr.as_slice());
         let mut now_us = 0u64;
         {
-            let mut drv7 = LinearGuard::new(
-                must_ok(
-                    StreamExecDriver::start_from_monorepo_index(
-                        &decoded_index,
-                        "pkg-7",
-                        "bin-7",
-                        SAMPLE_TARGET,
-                        "https://pkg.ix.dev/mono/bin-7.bin",
-                        PeerStats::default_origin_cdn(),
-                        &[],
-                        &mut t7,
-                        &mut store,
-                        alloc,
-                    ),
-                    "start bin-7",
+            let mut drv7 = must_ok(
+                StreamExecDriver::start_from_monorepo_index(
+                    &decoded_index,
+                    "pkg-7",
+                    "bin-7",
+                    SAMPLE_TARGET,
+                    "https://pkg.ix.dev/mono/bin-7.bin",
+                    PeerStats::default_origin_cdn(),
+                    &[],
+                    &mut t7,
+                    &mut store,
+                    alloc,
                 ),
-                |d| d.free(alloc),
+                "start bin-7",
             );
             let _ = must_ok(
                 drv7.pump_until_launch(&mut t7, &mut store, &mut now_us, alloc),
@@ -946,23 +916,20 @@ fn stream_exec_driver_ten_binary_monorepo_fetches_zero_sibling_bytes_and_reuses_
         // downloading ONLY binary #3's single unique 64 B chunk!
         let mut t3 = InMemoryStreamTransport::new(target3_payload.as_slice());
         t3.register_header(hdr_urls[3].as_str(), target3_hdr.as_slice());
-        let mut drv3 = LinearGuard::new(
-            must_ok(
-                StreamExecDriver::start_from_monorepo_index(
-                    &decoded_index,
-                    "pkg-3",
-                    "bin-3",
-                    SAMPLE_TARGET,
-                    "https://pkg.ix.dev/mono/bin-3.bin",
-                    PeerStats::default_origin_cdn(),
-                    &[],
-                    &mut t3,
-                    &mut store,
-                    alloc,
-                ),
-                "start bin-3",
+        let mut drv3 = must_ok(
+            StreamExecDriver::start_from_monorepo_index(
+                &decoded_index,
+                "pkg-3",
+                "bin-3",
+                SAMPLE_TARGET,
+                "https://pkg.ix.dev/mono/bin-3.bin",
+                PeerStats::default_origin_cdn(),
+                &[],
+                &mut t3,
+                &mut store,
+                alloc,
             ),
-            |d| d.free(alloc),
+            "start bin-3",
         );
         let ready3 = must_ok(
             drv3.pump_until_launch(&mut t3, &mut store, &mut now_us, alloc),
@@ -982,23 +949,20 @@ fn stream_exec_driver_tampered_chunk_and_unattested_header_trigger_security_refu
     BrandedAlloc::scope(&counting, |alloc| {
         let b0 = TestSlotBytes::make(14, 0, 64);
         let slots = [SlotPayload { slot_id: 0, bytes: b0.as_slice(), shared_dep: false }];
-        let bundle = LinearGuard::new(
-            must_ok(
-                blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
-                    "sec-pkg",
-                    "sec-bin",
-                    SAMPLE_TARGET,
-                    &slots,
-                    &[0],
-                    &[],
-                    blaze_ids::b3::hash(b"cap-sec"),
-                    blaze_ids::b3::hash(b"att-sec"),
-                    64,
-                    alloc,
-                ),
-                "pack",
+        let bundle = must_ok(
+            blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
+                "sec-pkg",
+                "sec-bin",
+                SAMPLE_TARGET,
+                &slots,
+                &[0],
+                &[],
+                blaze_ids::b3::hash(b"cap-sec"),
+                blaze_ids::b3::hash(b"att-sec"),
+                64,
+                alloc,
             ),
-            |b| b.free(alloc),
+            "pack",
         );
 
         // 1. Unattested header MUST abort loudly with SecurityRefusal before any chunk fetch!
@@ -1044,20 +1008,17 @@ fn stream_exec_driver_tampered_chunk_and_unattested_header_trigger_security_refu
         // 2. 1-bit tampered chunk from OriginCdn MUST abort with SecurityRefusal & store 0 bytes!
         let mut transport = InMemoryStreamTransport::new(bundle.payload_bytes());
         transport.tamper_origin_offset = Some(0);
-        let mut drv = LinearGuard::new(
-            must_ok(
-                StreamExecDriver::start_from_header(
-                    bundle.header_bytes(),
-                    "https://pkg.ix.dev/sec-bin.bin",
-                    Some((bundle.package(), bundle.bin(), bundle.target())),
-                    PeerStats::default_origin_cdn(),
-                    &[],
-                    &mut store,
-                    alloc,
-                ),
-                "start",
+        let mut drv = must_ok(
+            StreamExecDriver::start_from_header(
+                bundle.header_bytes(),
+                "https://pkg.ix.dev/sec-bin.bin",
+                Some((bundle.package(), bundle.bin(), bundle.target())),
+                PeerStats::default_origin_cdn(),
+                &[],
+                &mut store,
+                alloc,
             ),
-            |d| d.free(alloc),
+            "start",
         );
         let mut now_us = 0u64;
         let err_tamper = must_err(
@@ -1090,23 +1051,20 @@ fn stream_exec_driver_p2p_prefers_fast_lan_peer_and_bans_tampered_peer_cleanly()
             SlotPayload { slot_id: 2, bytes: bufs[2].as_slice(), shared_dep: false },
             SlotPayload { slot_id: 3, bytes: bufs[3].as_slice(), shared_dep: false },
         ];
-        let bundle = LinearGuard::new(
-            must_ok(
-                blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
-                    "p2p-pkg",
-                    "p2p-bin",
-                    SAMPLE_TARGET,
-                    &payloads,
-                    &[0, 1],
-                    &[],
-                    blaze_ids::b3::hash(b"cap-p2p"),
-                    blaze_ids::b3::hash(b"att-p2p"),
-                    64,
-                    alloc,
-                ),
-                "pack",
+        let bundle = must_ok(
+            blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
+                "p2p-pkg",
+                "p2p-bin",
+                SAMPLE_TARGET,
+                &payloads,
+                &[0, 1],
+                &[],
+                blaze_ids::b3::hash(b"cap-p2p"),
+                blaze_ids::b3::hash(b"att-p2p"),
+                64,
+                alloc,
             ),
-            |b| b.free(alloc),
+            "pack",
         );
 
         // Configure 2 LAN peers: Peer 1 (malicious, faster initial RTT) + Peer 2 (honest fast LAN).
@@ -1128,20 +1086,17 @@ fn stream_exec_driver_p2p_prefers_fast_lan_peer_and_bans_tampered_peer_cleanly()
         let mut transport = InMemoryStreamTransport::new(bundle.payload_bytes());
         transport.tamper_peer = Some(PeerId(1)); // Peer 1 serves 1-bit tampered chunk!
         let mut store = InMemoryChunkStore::new();
-        let mut drv = LinearGuard::new(
-            must_ok(
-                StreamExecDriver::start_from_header(
-                    bundle.header_bytes(),
-                    "https://pkg.ix.dev/p2p-bin.bin",
-                    Some((bundle.package(), bundle.bin(), bundle.target())),
-                    PeerStats::default_origin_cdn(),
-                    peers.as_slice(),
-                    &mut store,
-                    alloc,
-                ),
-                "start p2p",
+        let mut drv = must_ok(
+            StreamExecDriver::start_from_header(
+                bundle.header_bytes(),
+                "https://pkg.ix.dev/p2p-bin.bin",
+                Some((bundle.package(), bundle.bin(), bundle.target())),
+                PeerStats::default_origin_cdn(),
+                peers.as_slice(),
+                &mut store,
+                alloc,
             ),
-            |d| d.free(alloc),
+            "start p2p",
         );
 
         let mut now_us = 0u64;
@@ -1219,37 +1174,28 @@ fn stream_exec_driver_bzbt01_single_flight_incremental_launch_and_tamper_refusal
                 shared_dep: false,
             });
         }
-        let bundle = LinearGuard::new(
-            must_ok(
-                blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
-                    "boot-pkg",
-                    "tool",
-                    SAMPLE_TARGET,
-                    payloads.as_slice(),
-                    &[0, 1],
-                    &[PgoSlotWeight { slot_id: 5, weight: 700 }],
-                    blaze_ids::b3::hash(b"cap-boot"),
-                    blaze_ids::b3::hash(b"att-boot"),
-                    64,
-                    alloc,
-                ),
-                "pack",
+        let bundle = must_ok(
+            blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
+                "boot-pkg",
+                "tool",
+                SAMPLE_TARGET,
+                payloads.as_slice(),
+                &[0, 1],
+                &[PgoSlotWeight { slot_id: 5, weight: 700 }],
+                blaze_ids::b3::hash(b"cap-boot"),
+                blaze_ids::b3::hash(b"att-boot"),
+                64,
+                alloc,
             ),
-            |b| b.free(alloc),
+            "pack",
         );
         let erased = blaze_own::Erased::new(&counting);
         let att_json = br#"{"predicateType":"https://slsa.dev/provenance/v1"}"#;
-        let boot_wire = LinearGuard::new(
-            must_ok({ let alloc = erased.handle(); encode_boot_stream(&bundle, att_json, alloc) }, "encode bzbt01"),
-            |v| v.drop_with(erased.handle()),
-        );
+        let boot_wire = must_ok({ let alloc = erased.handle(); encode_boot_stream(&bundle, att_json, alloc) }, "encode bzbt01");
 
         // 1. Feed 37 bytes at a time -> launches main() well BEFORE full stream EOF!
         let mut store = InMemoryChunkStore::new();
-        let mut session = LinearGuard::new(
-            must_ok(BootStreamSession::new(url.as_str()), "new session"),
-            |s| s.free(alloc),
-        );
+        let mut session = must_ok(BootStreamSession::new(url.as_str()), "new session");
         let mut launch_ready: Option<StreamLaunchReady> = None;
         let mut launch_offset = 0usize;
         let mut off = 0usize;
@@ -1302,10 +1248,7 @@ fn stream_exec_driver_bzbt01_single_flight_incremental_launch_and_tamper_refusal
         let flip_at = bad_wire.len() - 5;
         bad_wire.as_mut_slice()[flip_at] ^= 0x01;
         let mut bad_store = InMemoryChunkStore::new();
-        let mut bad_session = LinearGuard::new(
-            must_ok(BootStreamSession::new(url.as_str()), "bad session"),
-            |s| s.free(alloc),
-        );
+        let mut bad_session = must_ok(BootStreamSession::new(url.as_str()), "bad session");
         let err = must_err(
             bad_session.feed_network_slice(
                 bad_wire.as_slice(),
@@ -1343,23 +1286,20 @@ fn stream_exec_driver_happy_eyeballs_cancels_loser_and_recovers_from_dead_lan_pe
             SlotPayload { slot_id: 2, bytes: bufs[2].as_slice(), shared_dep: false },
             SlotPayload { slot_id: 3, bytes: bufs[3].as_slice(), shared_dep: false },
         ];
-        let bundle = LinearGuard::new(
-            must_ok(
-                blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
-                    "dead-lan-pkg",
-                    "dead-lan-bin",
-                    SAMPLE_TARGET,
-                    &payloads,
-                    &[0],
-                    &[],
-                    blaze_ids::b3::hash(b"cap-dead"),
-                    blaze_ids::b3::hash(b"att-dead"),
-                    64,
-                    alloc,
-                ),
-                "pack",
+        let bundle = must_ok(
+            blaze_fetch::stream_exec::pack_stream_bundle_with_chunk_size(
+                "dead-lan-pkg",
+                "dead-lan-bin",
+                SAMPLE_TARGET,
+                &payloads,
+                &[0],
+                &[],
+                blaze_ids::b3::hash(b"cap-dead"),
+                blaze_ids::b3::hash(b"att-dead"),
+                64,
+                alloc,
             ),
-            |b| b.free(alloc),
+            "pack",
         );
 
         // Configure 1 LAN peer that dies with connection reset right after launch!
@@ -1369,20 +1309,17 @@ fn stream_exec_driver_happy_eyeballs_cancels_loser_and_recovers_from_dead_lan_pe
         };
         let mut transport = InMemoryStreamTransport::new(bundle.payload_bytes());
         let mut store = InMemoryChunkStore::new();
-        let mut drv = LinearGuard::new(
-            must_ok(
-                StreamExecDriver::start_from_header(
-                    bundle.header_bytes(),
-                    "https://pkg.ix.dev/dead-lan-bin.bin",
-                    Some((bundle.package(), bundle.bin(), bundle.target())),
-                    PeerStats::default_origin_cdn(),
-                    peers.as_slice(),
-                    &mut store,
-                    alloc,
-                ),
-                "start",
+        let mut drv = must_ok(
+            StreamExecDriver::start_from_header(
+                bundle.header_bytes(),
+                "https://pkg.ix.dev/dead-lan-bin.bin",
+                Some((bundle.package(), bundle.bin(), bundle.target())),
+                PeerStats::default_origin_cdn(),
+                peers.as_slice(),
+                &mut store,
+                alloc,
             ),
-            |d| d.free(alloc),
+            "start",
         );
 
         // StartupSpine chunk 0: LAN peer wins Happy-Eyeballs race -> proactively cancels OriginCdn!

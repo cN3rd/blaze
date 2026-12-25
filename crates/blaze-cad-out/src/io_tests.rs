@@ -374,7 +374,7 @@ fn step_refuses_invalid_inputs() {
 
 struct GuardedDecodedEntry<'a, F: FnOnce(cap::Vec<u8>)> {
     name: &'a str,
-    data: LinearGuard<cap::Vec<u8>, F>,
+    data: cap::Vec<u8>,
 }
 
 /// Independent strict ZIP reader verifying LFH, CDH, EOCD, fixed DOS timestamps == 0, and CRC-32.
@@ -554,7 +554,7 @@ fn obj_roundtrip_verified_mesh_and_materials() {
 
         let loaded = checked(read_obj(&bytes_a, obj_read_opts(unit)), "obj read");
         let counts = (loaded.corners.len(), loaded.role_count);
-        loaded.drop_with(heap());
+        drop(loaded);
         assert_eq!(counts, (12, 2));
 
         let welded = checked(read_obj_welded(&bytes_a, obj_read_opts(unit)), "obj read welded");
@@ -629,7 +629,7 @@ fn stl_binary_and_ascii_roundtrip() {
         ), "binary stl write"), heap());
         let loaded = checked(read_stl(&bin, stl_read_opts(unit)), "binary stl read");
         let details = (loaded.format, loaded.corners.len());
-        loaded.drop_with(heap());
+        drop(loaded);
         assert_eq!(details, (StlFormat::Binary, 12));
 
         let welded = checked(read_stl_welded(&bin, stl_read_opts(unit), heap()), "binary stl weld");
@@ -646,7 +646,7 @@ fn stl_binary_and_ascii_roundtrip() {
     tricky_bin[0..6].copy_from_slice(b"solid ");
     let loaded_tricky = checked(read_stl(&tricky_bin, stl_read_opts(StlUnit::Metres)), "tricky binary stl");
     let tricky_details = (loaded_tricky.format, loaded_tricky.corners.len());
-    loaded_tricky.drop_with(heap());
+    drop(loaded_tricky);
     assert_eq!(tricky_details, (StlFormat::Binary, 12));
 
     // ASCII STL round-trip of a tetrahedron (with scientific notation + leading '+' + CRLF).
@@ -683,7 +683,7 @@ endsolid tetra\r\n";
 
     let loaded_ascii = checked(read_stl(ascii, stl_read_opts(StlUnit::Millimetres)), "ascii stl read");
     let ascii_details = (loaded_ascii.format, loaded_ascii.corners.len());
-    loaded_ascii.drop_with(heap());
+    drop(loaded_ascii);
     assert_eq!(ascii_details, (StlFormat::Ascii, 4));
 
     let welded_ascii = checked(read_stl_welded(ascii, stl_read_opts(StlUnit::Millimetres), heap()), "ascii stl weld");

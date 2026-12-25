@@ -469,7 +469,7 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
             add_bindings(f, &pats, depth, expected, &used, &mut seen, &mut out, &mut steps)?;
         }
         let len = crate::table_index(out.cands.len())?.checked_sub(first).ok_or(table_limit)?;
-        out.holes.try_push(Hole { at, expected, first, len }).map_err(|r| table_alloc(r.why))?;
+        out.holes.push(Hole { at, expected, first, len });
     }
     out.steps = steps;
     Ok(out)
@@ -505,8 +505,7 @@ fn add_bindings<'a>(
                     let ty = f.local_ty.get(p.ix()).copied().ok_or(CheckError::Malformed(Malformed::Pat(p)))?;
                     if fits(f.types, ty, expected)? {
                         let unused = !*used.get(p.ix()).ok_or(CheckError::Malformed(Malformed::Pat(p)))?;
-                        out.cands.try_push(Cand { taken: Taken::Local(p), name: f.body.pat_range(p), ty, unused, depth })
-                            .map_err(|r| table_alloc(r.why))?;
+                        out.cands.push(Cand { taken: Taken::Local(p), name: f.body.pat_range(p), ty, unused, depth });
                     }
                 }
                 Pat::Tuple { elems, .. } | Pat::Slice { elems, .. } | Pat::TupleStruct { elems, .. } => {

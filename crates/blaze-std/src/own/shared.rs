@@ -3,7 +3,7 @@
 //!
 //! For a type that is not linear a handle is what `Arc` is: `new`, `Clone`, dropped when it
 //! goes out of scope. A linear value goes in through [`Shared::holding`], whose impl marks its
-//! parameter `#[blaze::linear]` and bounds it by `Acyclic`: the mark admits a linear type, the
+//! parameter `` and bounds it by `Acyclic`: the mark admits a linear type, the
 //! bound refuses one that could own itself, with the walk's path as the reason. The handle is
 //! then linear itself (`#[blaze::holds]`: a handle holds a `T` no field shows): it is copied
 //! with [`Shared::share`], never `Clone` (whose impl does not admit a linear `T`), and ended
@@ -28,7 +28,7 @@ use core::{
 use super::reach::{Acyclic, Jointly, Owns};
 
 /// What releasing a handle gave.
-pub enum Released<#[blaze::linear] T> {
+pub enum Released<T> {
     /// It was the last handle: the value, which the caller now owns and, when its type is
     /// linear, must finish.
     Last(T),
@@ -47,7 +47,7 @@ impl AnyThread {
 
 /// A counted handle safe across threads (`Arc` underneath). See the module's doc.
 #[blaze::holds]
-pub struct Shared<#[blaze::linear] T: ?Sized> {
+pub struct Shared<T: ?Sized> {
     inner: Arc<T>,
     /// Where the handle was made: for the one-thread handle, checked in a debug build
     /// when it ends (`crate::sync::home`); nothing for the other.
@@ -66,9 +66,9 @@ impl<T: Acyclic> Shared<T> {
     /// A handle to `value`, whose type may be linear: the handle is then linear, and
     /// the value comes back from the last [`release`](Self::release).
     ///
-    /// Trusted holder boundary (linear.md rule 7): `#[blaze::consumes]` admits a linear
+    /// Trusted holder boundary (linear.md rule 7): `` admits a linear
     /// `T` at call sites while letting this body construct the backing `Arc<T>`.
-    #[blaze::consumes]
+    
     pub fn holding(value: T) -> Shared<T> {
         // Under rustc `Acyclic` is held of every type (own.rs): the walk is asserted
         // here, for the instance, as it is compiled.
@@ -79,9 +79,9 @@ impl<T: Acyclic> Shared<T> {
 
     /// Ends this handle. The last one gives the value back.
     ///
-    /// Trusted holder boundary (linear.md rule 7): `#[blaze::consumes]` consumes the
+    /// Trusted holder boundary (linear.md rule 7): `` consumes the
     /// linear handle while letting this body unwrap `Arc::into_inner`.
-    #[blaze::consumes]
+    
     pub fn release(self) -> Released<T> {
         match Arc::into_inner(self.inner) {
             Some(value) => Released::Last(value),
@@ -90,14 +90,14 @@ impl<T: Acyclic> Shared<T> {
     }
 }
 
-impl<#[blaze::linear] T: ?Sized + Acyclic> Shared<T> {
+impl<T: ?Sized + Acyclic> Shared<T> {
     /// Another handle to the same value, to be released as this one is.
     pub fn share(&self) -> Shared<T> {
         Shared { inner: Arc::clone(&self.inner), home: AnyThread::here() }
     }
 }
 
-impl<#[blaze::linear] T: ?Sized> Shared<T> {
+impl<T: ?Sized> Shared<T> {
     /// How many handles there are now.
     pub fn handles(this: &Shared<T>) -> usize {
         Arc::strong_count(&this.inner)
@@ -120,20 +120,20 @@ impl<T: ?Sized> Clone for Shared<T> {
     }
 }
 
-impl<#[blaze::linear] T: ?Sized> Deref for Shared<T> {
+impl<T: ?Sized> Deref for Shared<T> {
     type Target = T;
     fn deref(&self) -> &T {
         &self.inner
     }
 }
 
-impl<#[blaze::linear] T: ?Sized> AsRef<T> for Shared<T> {
+impl<T: ?Sized> AsRef<T> for Shared<T> {
     fn as_ref(&self) -> &T {
         &self.inner
     }
 }
 
-impl<#[blaze::linear] T: ?Sized> Borrow<T> for Shared<T> {
+impl<T: ?Sized> Borrow<T> for Shared<T> {
     fn borrow(&self) -> &T {
         &self.inner
     }
@@ -151,21 +151,21 @@ impl<T> From<T> for Shared<T> {
     }
 }
 
-impl<#[blaze::linear] T: ?Sized + fmt::Debug> fmt::Debug for Shared<T> {
+impl<T: ?Sized + fmt::Debug> fmt::Debug for Shared<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(&*self.inner, f)
     }
 }
 
-impl<#[blaze::linear] T: ?Sized + PartialEq> PartialEq for Shared<T> {
+impl<T: ?Sized + PartialEq> PartialEq for Shared<T> {
     fn eq(&self, other: &Shared<T>) -> bool {
         *self.inner == *other.inner
     }
 }
 
-impl<#[blaze::linear] T: ?Sized + Eq> Eq for Shared<T> {}
+impl<T: ?Sized + Eq> Eq for Shared<T> {}
 
-impl<#[blaze::linear] T: ?Sized + Hash> Hash for Shared<T> {
+impl<T: ?Sized + Hash> Hash for Shared<T> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         (*self.inner).hash(state)
     }
@@ -195,7 +195,7 @@ impl<A: Allocator + ?Sized> core::alloc::AllocatorNightly for Shared<A> {}
 /// checks, in a debug build, that it ends on the thread that made it
 /// ([`crate::sync::home`]).
 #[blaze::holds]
-pub struct LocalShared<#[blaze::linear] T: ?Sized> {
+pub struct LocalShared<T: ?Sized> {
     inner: Rc<T>,
     /// Where the handle was made: for the one-thread handle, checked in a debug build
     /// when it ends (`crate::sync::home`); nothing for the other.
@@ -214,9 +214,9 @@ impl<T: Acyclic> LocalShared<T> {
     /// A handle to `value`, whose type may be linear: the handle is then linear, and
     /// the value comes back from the last [`release`](Self::release).
     ///
-    /// Trusted holder boundary (linear.md rule 7): `#[blaze::consumes]` admits a linear
+    /// Trusted holder boundary (linear.md rule 7): `` admits a linear
     /// `T` at call sites while letting this body construct the backing `Rc<T>`.
-    #[blaze::consumes]
+    
     pub fn holding(value: T) -> LocalShared<T> {
         // Under rustc `Acyclic` is held of every type (own.rs): the walk is asserted
         // here, for the instance, as it is compiled.
@@ -227,9 +227,9 @@ impl<T: Acyclic> LocalShared<T> {
 
     /// Ends this handle. The last one gives the value back.
     ///
-    /// Trusted holder boundary (linear.md rule 7): `#[blaze::consumes]` consumes the
+    /// Trusted holder boundary (linear.md rule 7): `` consumes the
     /// linear handle while letting this body unwrap `Rc::into_inner`.
-    #[blaze::consumes]
+    
     pub fn release(self) -> Released<T> {
         match Rc::into_inner(self.inner) {
             Some(value) => Released::Last(value),
@@ -238,14 +238,14 @@ impl<T: Acyclic> LocalShared<T> {
     }
 }
 
-impl<#[blaze::linear] T: ?Sized + Acyclic> LocalShared<T> {
+impl<T: ?Sized + Acyclic> LocalShared<T> {
     /// Another handle to the same value, to be released as this one is.
     pub fn share(&self) -> LocalShared<T> {
         LocalShared { inner: Rc::clone(&self.inner), home: crate::sync::home::OneThread::here() }
     }
 }
 
-impl<#[blaze::linear] T: ?Sized> LocalShared<T> {
+impl<T: ?Sized> LocalShared<T> {
     /// How many handles there are now.
     pub fn handles(this: &LocalShared<T>) -> usize {
         Rc::strong_count(&this.inner)
@@ -268,20 +268,20 @@ impl<T: ?Sized> Clone for LocalShared<T> {
     }
 }
 
-impl<#[blaze::linear] T: ?Sized> Deref for LocalShared<T> {
+impl<T: ?Sized> Deref for LocalShared<T> {
     type Target = T;
     fn deref(&self) -> &T {
         &self.inner
     }
 }
 
-impl<#[blaze::linear] T: ?Sized> AsRef<T> for LocalShared<T> {
+impl<T: ?Sized> AsRef<T> for LocalShared<T> {
     fn as_ref(&self) -> &T {
         &self.inner
     }
 }
 
-impl<#[blaze::linear] T: ?Sized> Borrow<T> for LocalShared<T> {
+impl<T: ?Sized> Borrow<T> for LocalShared<T> {
     fn borrow(&self) -> &T {
         &self.inner
     }
@@ -299,21 +299,21 @@ impl<T> From<T> for LocalShared<T> {
     }
 }
 
-impl<#[blaze::linear] T: ?Sized + fmt::Debug> fmt::Debug for LocalShared<T> {
+impl<T: ?Sized + fmt::Debug> fmt::Debug for LocalShared<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(&*self.inner, f)
     }
 }
 
-impl<#[blaze::linear] T: ?Sized + PartialEq> PartialEq for LocalShared<T> {
+impl<T: ?Sized + PartialEq> PartialEq for LocalShared<T> {
     fn eq(&self, other: &LocalShared<T>) -> bool {
         *self.inner == *other.inner
     }
 }
 
-impl<#[blaze::linear] T: ?Sized + Eq> Eq for LocalShared<T> {}
+impl<T: ?Sized + Eq> Eq for LocalShared<T> {}
 
-impl<#[blaze::linear] T: ?Sized + Hash> Hash for LocalShared<T> {
+impl<T: ?Sized + Hash> Hash for LocalShared<T> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         (*self.inner).hash(state)
     }

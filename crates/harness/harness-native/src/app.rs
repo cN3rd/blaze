@@ -2686,7 +2686,7 @@ impl App {
         let alloc = self.alloc;
         let painted = with alloc = alloc { harness_native_ui_draw::painted_in(self.world.world_ref()) };
         let painted = match painted {
-            Ok(items) => blaze_own::LinearGuard::new(items, |v| blaze_own::DropWith::drop_with(v, alloc)),
+            Ok(items) => items,
             Err(cause) => {
                 eprintln!("harness-native: collecting painted nodes: {cause}");
                 return;

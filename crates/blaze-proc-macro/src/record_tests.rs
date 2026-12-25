@@ -907,7 +907,7 @@ fn proc_macro_reuses_caller_sim_io_without_opening_native_worlds() {
 
         let (_dirs, files) = crate::native_script::walk_tree(&out_dir, alloc).required("walk_tree on Sim");
         bstd::test::assert_eq!(files.len(), 1);
-        bstd::test::assert_eq!(files[0].0.as_str(), "gen.h");
+        bstd::test::assert_eq!(files[0].as_str(), "gen.h");
 
         let mut outputs = blaze_build_script::Outputs::new_in("/target/out", alloc);
         let stored = crate::native_script::store_out_dir(

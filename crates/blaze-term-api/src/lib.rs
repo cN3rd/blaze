@@ -22,7 +22,6 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -38,11 +37,11 @@ fn formatted(args: fmt::Arguments<'_>, alloc: Alloc<'_>) -> String {
             Ok(())
         }
     }
-    let mut out = LinearGuard::new(String::new(), |s| s.drop_with(alloc));
+    let mut out = String::new();
     if fmt::write(&mut Sink(&mut out, alloc), args).is_err() {
         return core::convert::identity::<&str>("terminal API diagnostic formatting failed").into();
     }
-    LinearGuard::dismiss(out)
+    out
 }
 
 mod protocol;
@@ -119,7 +118,6 @@ impl fmt::Display for EntityKind {
 
 /// Stable identifier of a terminal entity.
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub struct EntityId {
     pub kind: EntityKind,
     pub id: String,
@@ -170,7 +168,6 @@ impl EntityId {
 
 /// Visual representation source for a registered symbol.
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub enum SymbolSource {
     Svg {
         markup: String,
@@ -209,13 +206,10 @@ impl SymbolSource {
                 monochrome: *monochrome,
             },
             Self::FontGlyph { font_name, font_data_b64, codepoint, tint } => {
-                let name = LinearGuard::new(
-                    font_name.as_deref().map(|s| blaze_own::cap::try_to_owned(s)).transpose()?,
-                    |s| s.drop_with(alloc),
-                );
+                let name = font_name.as_deref().map(|s| blaze_own::cap::try_to_owned(s)).transpose()?;
                 let data = font_data_b64.as_deref().map(|s| blaze_own::cap::try_to_owned(s)).transpose()?;
                 SymbolSource::FontGlyph {
-                    font_name: LinearGuard::dismiss(name),
+                    font_name: name,
                     font_data_b64: data,
                     codepoint: *codepoint,
                     tint: *tint,
@@ -233,7 +227,6 @@ impl SymbolSource {
 
 /// Registered symbol mapped to a Private Use Area codepoint.
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub struct SymbolRecord {
     pub name: String,
     pub codepoint: u32,
@@ -245,10 +238,10 @@ pub struct SymbolRecord {
 impl SymbolRecord {
     /// Deep-clone this symbol record into `alloc`.
     pub fn try_clone_in(&self, alloc: Alloc<'_>) -> Result<SymbolRecord, AllocFailure> {
-        let name = LinearGuard::new(blaze_own::cap::try_to_owned(self.name.as_str())?, |s| s.drop_with(alloc));
+        let name = blaze_own::cap::try_to_owned(self.name.as_str())?;
         let source = self.source.try_clone_in(alloc)?;
         Ok(SymbolRecord {
-            name: LinearGuard::dismiss(name),
+            name: name,
             codepoint: self.codepoint,
             width_cells: self.width_cells,
             source,
@@ -264,7 +257,6 @@ impl SymbolRecord {
 
 /// Metadata bound to a specific [`EntityId`].
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub struct EntityMeta {
     pub id: EntityId,
     pub symbol: Option<String>,
@@ -278,7 +270,7 @@ pub struct EntityMeta {
 
 impl EntityMeta {
     /// Create an empty metadata record for `id` with no optional fields set.
-    pub fn new(#[blaze::consumes] id: EntityId) -> Self {
+    pub fn new( id: EntityId) -> Self {
         Self {
             id,
             symbol: None,
@@ -293,23 +285,23 @@ impl EntityMeta {
 
     /// Deep-clone this entity metadata into `alloc`.
     pub fn try_clone_in(&self, alloc: Alloc<'_>) -> Result<EntityMeta, AllocFailure> {
-        let mut copy = LinearGuard::new(Self::new(self.id.try_clone_in()?), |m| m.drop_with(alloc));
+        let mut copy = Self::new(self.id.try_clone_in()?);
         copy.attrs.try_reserve_exact(self.attrs.len())?;
         for (k, v) in self.attrs.iter() {
-            let key = LinearGuard::new(blaze_own::cap::try_to_owned(k.as_str())?, |s| s.drop_with(alloc));
+            let key = blaze_own::cap::try_to_owned(k.as_str())?;
             let value = blaze_own::cap::try_to_owned(v.as_str())?;
-            copy.attrs.push((LinearGuard::dismiss(key), value));
+            copy.attrs.push((key, value));
         }
         let clone_text = |text: &Option<String>| {
             text.as_deref().map(|s| blaze_own::cap::try_to_owned(s)).transpose()
         };
-        replace_linear(&mut copy.symbol, clone_text(&self.symbol)?).drop_with(alloc);
-        replace_linear(&mut copy.display_name, clone_text(&self.display_name)?).drop_with(alloc);
-        replace_linear(&mut copy.badge, clone_text(&self.badge)?).drop_with(alloc);
-        replace_linear(&mut copy.hint_path, clone_text(&self.hint_path)?).drop_with(alloc);
+        drop(core::mem::replace(&mut copy.symbol, clone_text(&self.symbol)?));
+        drop(core::mem::replace(&mut copy.display_name, clone_text(&self.display_name)?));
+        drop(core::mem::replace(&mut copy.badge, clone_text(&self.badge)?));
+        drop(core::mem::replace(&mut copy.hint_path, clone_text(&self.hint_path)?));
         copy.color = self.color;
         copy.revision = self.revision;
-        Ok(LinearGuard::dismiss(copy))
+        Ok(copy)
     }
 }
 
@@ -322,7 +314,6 @@ pub struct ServerMeta<'a> {
 
 /// Result of handling an inbound OSC 7770 payload.
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub struct OscOutcome {
     pub mutated: bool,
     pub reply_osc: Option<String>,
@@ -331,7 +322,6 @@ pub struct OscOutcome {
 
 /// Typed protocol and registry errors.
 #[derive(PartialEq, Eq)]
-#[blaze::linear]
 pub enum ApiError {
     Allocation(AllocFailure),
     TooLarge { len: usize, max: usize },
@@ -446,73 +436,6 @@ impl fmt::Debug for OscOutcome {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for EntityId {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { id, kind: _ } = self;
-        id.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for SymbolSource {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            Self::Svg { markup, .. } => markup.drop_with(alloc),
-            Self::FontGlyph { font_name, font_data_b64, .. } => {
-                font_name.drop_with(alloc);
-                font_data_b64.drop_with(alloc);
-            }
-            Self::Png { data_b64 } => data_b64.drop_with(alloc),
-            Self::Text { text } => text.drop_with(alloc),
-        }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for SymbolRecord {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { name, source, .. } = self;
-        name.drop_with(alloc);
-        source.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for EntityMeta {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { id, symbol, display_name, badge, hint_path, attrs, .. } = self;
-        id.drop_with(alloc);
-        symbol.drop_with(alloc);
-        display_name.drop_with(alloc);
-        badge.drop_with(alloc);
-        hint_path.drop_with(alloc);
-        attrs.drop_with_alloc_elems(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for OscOutcome {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { reply_osc, response_json, .. } = self;
-        reply_osc.drop_with(alloc);
-        response_json.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for ApiError {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        match self {
-            Self::Allocation(_) | Self::TooLarge { .. } | Self::CapacityExceeded { .. } | Self::CodepointOutOfRange { .. } => {}
-            Self::InvalidJson(text) | Self::UnknownOp(text) => text.drop_with(alloc),
-            Self::InvalidField { reason, .. } | Self::InvalidBase64 { reason, .. } => reason.drop_with(alloc),
-            Self::CodepointInUse { owner, .. } => owner.drop_with(alloc),
-            Self::NotFound { key, .. } => key.drop_with(alloc),
-        }
-    }
-}
-
 /// Parse `"#rrggbb"` (alpha = `0xFF`) or `"#rrggbbaa"` into RGBA bytes.
 pub fn parse_hex_color(s: &str) -> Option<[u8; 4]> {
     let hex = s.strip_prefix('#')?;
@@ -543,7 +466,7 @@ pub fn format_hex_color(rgba: [u8; 4]) -> String {
 /// Wrap a JSON payload in an OSC 7770 ST-terminated escape sequence: `\x1b]7770;<json>\x1b\\`.
 pub fn encode_osc_7770_json(json: &str, alloc: Alloc<'_>) -> Result<String, AllocFailure> {
     let out = <String as blaze_own::cap::TryAlloc>::try_reserved(json.len().saturating_add(12).min(MAX_MESSAGE_BYTES))?;
-    let mut out = LinearGuard::new(out, |s| s.drop_with(alloc));
+    let mut out = out;
     Ok::<_, blaze_own::AllocFailure>(out.push_str("\x1b]7770;"))?;
     // Keep the body ASCII so even a byte-oriented terminal cannot see a
     // UTF-8 continuation byte as an 8-bit ST. JSON escapes use UTF-16 units.
@@ -563,7 +486,7 @@ pub fn encode_osc_7770_json(json: &str, alloc: Alloc<'_>) -> Result<String, Allo
         }
     }
     Ok::<_, blaze_own::AllocFailure>(out.push_str("\x1b\\"))?;
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 pub(crate) fn parse_strict_u64(s: &str) -> Option<u64> {

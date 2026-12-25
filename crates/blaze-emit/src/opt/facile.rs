@@ -1536,10 +1536,7 @@ fn analyze_graph(
     }).sum::<usize>();
     let mut stack_events = [(0u32, 0u8, false); 7 * FACILE_MAX_INSTS];
     let overflow_len = if capacity > stack_events.len() { capacity } else { 0 };
-    let mut overflow = LinearGuard::new(
-        BrandedVec::from_elem_in(alloc, (0u32, 0u8, false), overflow_len),
-        |v| v.free(alloc),
-    );
+    let mut overflow = BrandedVec::from_elem_in(alloc, (0u32, 0u8, false), overflow_len);
     let events = if overflow_len == 0 {
         stack_events.get_mut(..capacity)?
     } else {

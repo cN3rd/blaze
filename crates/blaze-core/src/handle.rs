@@ -121,7 +121,7 @@ pub type MapId<'io> = Handle<'io, MapKind>;
 pub type LockId<'io> = Handle<'io, LockKind>;
 
 // ---------------------------------------------------------------------------
-// Typestate handle tokens (`#[blaze::handle]`, `#[blaze::linear]` where closable)
+// Typestate handle tokens (`#[blaze::handle]`, `` where closable)
 // ---------------------------------------------------------------------------
 
 /// File/directory access mode: read-only.
@@ -143,7 +143,6 @@ pub struct ReadWrite;
 /// request) or handed on to the next state. Writable files start in [`Unflushed`] and transition
 /// to [`Flushed`] only through `file.flush()`.
 #[blaze::handle]
-#[blaze::linear]
 #[derive(Debug)]
 pub struct File<'io, Mode> {
     id: FileId<'io>,
@@ -170,7 +169,7 @@ impl<'io, Mode> File<'io, Mode> {
     }
 
     /// Consumes this linear file handle into its raw [`FileId`] (driver/request boundary only).
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_id(self) -> FileId<'io> {
         self.id
@@ -220,7 +219,6 @@ impl<'io, Mode> Dir<'io, Mode> {
 
 /// Linear handle to an open stream connection in driver scope `'io`.
 #[blaze::handle]
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Conn<'io> {
     id: ConnId<'io>,
@@ -245,7 +243,7 @@ impl<'io> Conn<'io> {
         self.id.fixed_file_slot()
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_id(self) -> ConnId<'io> {
         self.id
@@ -256,7 +254,6 @@ impl<'io> Conn<'io> {
 ///
 /// Must be consumed via `listener.unlisten()` (emitting [`crate::request::Unlisten`]).
 #[blaze::handle]
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Listener<'io> {
     id: ListenerId<'io>,
@@ -281,7 +278,7 @@ impl<'io> Listener<'io> {
         self.id.fixed_file_slot()
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_id(self) -> ListenerId<'io> {
         self.id
@@ -290,7 +287,6 @@ impl<'io> Listener<'io> {
 
 /// Linear handle to a bound datagram socket in driver scope `'io`.
 #[blaze::handle]
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Socket<'io> {
     id: SocketId<'io>,
@@ -315,7 +311,7 @@ impl<'io> Socket<'io> {
         self.id.fixed_file_slot()
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_id(self) -> SocketId<'io> {
         self.id
@@ -326,7 +322,6 @@ impl<'io> Socket<'io> {
 ///
 /// Must be consumed via `lock.unlock()` (emitting [`crate::request::Unlock`]).
 #[blaze::handle]
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Lock<'io> {
     id: LockId<'io>,
@@ -346,7 +341,7 @@ impl<'io> Lock<'io> {
         self.id
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_id(self) -> LockId<'io> {
         self.id
@@ -355,7 +350,6 @@ impl<'io> Lock<'io> {
 
 /// Linear handle to a spawned child process in driver scope `'io`.
 #[blaze::handle]
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Child<'io> {
     id: ChildId<'io>,
@@ -375,7 +369,7 @@ impl<'io> Child<'io> {
         self.id
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_id(self) -> ChildId<'io> {
         self.id
@@ -509,9 +503,9 @@ fn slot_index(slot: u32) -> Option<usize> {
 impl<K, V, P: Planted<HandleTablePlant>> Drop for HandleTable<'_, K, V, P> {
     fn drop(&mut self) {
         // Release both index buffers before running arbitrary V destructors.
-        replace_linear(&mut self.free_list, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.planted_task_slots, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.slots, Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.free_list, Vec::new()));
+        drop(core::mem::replace(&mut self.planted_task_slots, Vec::new()));
+        drop(core::mem::replace(&mut self.slots, Vec::new()));
     }
 }
 
@@ -821,8 +815,8 @@ use core::num::NonZeroU32;
                         HandleTableOpts { brand, max_slots: 16, alloc },
                         plant,
                     );
-                let mut live = LinearGuard::new(Vec::<(TaskId, Handle<'_, FileKind>, u64)>::new(), |v| v.drop_with(alloc));
-                let mut dead = LinearGuard::new(Vec::<Handle<'_, FileKind>>::new(), |v| v.drop_with(alloc));
+                let mut live = Vec::<(TaskId, Handle<'_, FileKind>, u64)>::new();
+                let mut dead = Vec::<Handle<'_, FileKind>>::new();
                 let mut next_val: u64 = 1;
 
                 let ops = tape.below(48, "ops");

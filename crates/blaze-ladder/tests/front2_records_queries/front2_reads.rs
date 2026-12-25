@@ -70,7 +70,7 @@ struct Lists {
 
 /// A whole list's rows, checked sorted by fact bytes with no fact twice.
 fn rows_of(name: &str, verdict: &BodyVerdict<'_>) -> Vec<Read> {
-    let list: &BodyReads<'_> = verdict.facts.as_ref().unwrap_or_else(|e| panic!("`{name}`'s read list: {e}"));
+    let list: &BodyReads = verdict.facts.as_ref().unwrap_or_else(|e| panic!("`{name}`'s read list: {e}"));
     assert_eq!(list.reach, Reach::Whole, "`{name}`'s check finished, so its list is whole: {verdict:?}");
     assert!(list.rows.windows(2).all(|w| w[0].fact.bytes() < w[1].fact.bytes()), "`{name}`'s list is sorted by fact with no fact twice: {:?}", list.rows);
     assert!(list.rows.iter().all(|row| row.answer.is_some()), "`{name}`'s whole list has an answer for every fact: {:?}", list.rows);

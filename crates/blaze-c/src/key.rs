@@ -621,7 +621,7 @@ impl<'a> ReadList<'a> {
         i32::try_from(bytes).map_err(|error| ReadsError::RecordTooLarge { bytes, error })?;
         let mut out = Writer::new(WriterOpts { schema: reads_schema(), alloc: crate::RecordIn(alloc), capacity: Some(bytes) });
         let rows = {
-            let mut rows = crate::scoped(Vec::<ReadRow>::with_capacity(self.entries.len()), alloc);
+            let mut rows = Vec::<ReadRow>::with_capacity(self.entries.len());
             for e in self.entries.iter() {
                 rows.push(ReadRow {
                     digest: e.digest.unwrap_or_default(),

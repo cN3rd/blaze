@@ -2,7 +2,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use blaze_own::{Arena, LinearGuard, cap::String};
 
@@ -428,7 +427,7 @@ fn unescape_str_literal<'a>(
     if !inner.contains('\\') {
         return Ok(inner);
     }
-    let mut out = LinearGuard::new(String::new(), drop);
+    let mut out = String::new();
     let mut chars = inner.chars();
     while let Some(ch) = chars.next() {
         let decoded = if ch == '\\' {

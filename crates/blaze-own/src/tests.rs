@@ -46,7 +46,6 @@
 use crate::cap::{SharedSliceIn, SharedStrIn};
 use crate::cap::BTreeMapCompat;
 use crate::cap::BTreeSetCompat;
-use crate::cap::VacantEntryCompat;
 use crate::cap::DequeCompat;
 use crate::cap::DequeInCompat;
 use crate::boxed::BoxSliceCompat;
@@ -428,16 +427,16 @@ fn vec_case_in<A: Allocator + core::alloc::AllocatorNightly + Copy>(tape: &Tape,
                 2 => same("pop", ours.pop().map(|t| t.value).into_iter(), model.pop().into_iter())?,
                 3 => {
                     let at = tape.index(len + 1, "at");
-                    ours.insert_shift(at, Token::new(v));
+                    ours.insert(at, Token::new(v));
                     model.insert(at, v);
                 }
                 4 if len > 0 => {
                     let at = tape.index(len, "at");
-                    same("remove", [ours.remove_shift(at).value].into_iter(), [model.remove(at)].into_iter())?;
+                    same("remove", [ours.remove(at).value].into_iter(), [model.remove(at)].into_iter())?;
                 }
                 5 if len > 0 => {
                     let at = tape.index(len, "at");
-                    let (o, m) = (ours.remove_swap(at).value, model.swap_remove(at));
+                    let (o, m) = (ours.swap_remove(at).value, model.swap_remove(at));
                     same("swap_remove", [o].into_iter(), [m].into_iter())?;
                 }
                 6 => {
@@ -632,12 +631,11 @@ fn vec_try_forms_leave_the_vector_as_it_was() -> Result<(), Broke> {
     let alloc = Counting::new();
     let mut v = ten(&alloc);
     alloc.refuse_after(0);
-    let Err(refused) = v.try_push(Token::new(10)) else {
-        return Err(Broke::Oracle(String::from("a refused allocation still pushed")));
-    };
-    same("the refused value", [refused.value.value].into_iter(), [10].into_iter())?;
-    drop(refused);
-    same("after a refused push", v.iter().map(|t| t.value), 0..10)?;
+    // std's `push` cannot refuse: room for one more is what is refused.
+    if v.try_reserve(1).is_ok() {
+        return Err(Broke::Oracle(String::from("a refused allocation still reserved")));
+    }
+    same("after a refused reserve", v.iter().map(|t| t.value), 0..10)?;
     if v.try_reserve(usize::MAX).is_ok() {
         return Err(Broke::Oracle(String::from("an overflowing reserve succeeded")));
     }
@@ -1378,12 +1376,12 @@ fn deque_case_in<A: Allocator + Copy>(tape: &Tape, alloc: A) -> Result<(), Broke
                 5 => same("pop_front", ours.pop_front().map(|t| t.value).into_iter(), model.pop_front().into_iter())?,
                 6 => {
                     let at = tape.index(len + 1, "at");
-                    ours.insert_shift(at, Token::new(v));
+                    ours.insert(at, Token::new(v));
                     model.insert(at, v);
                 }
                 7 => {
                     let at = tape.index(len + 1, "at");
-                    same("remove", ours.remove_shift(at).map(|t| t.value).into_iter(), model.remove(at).into_iter())?;
+                    same("remove", ours.remove(at).map(|t| t.value).into_iter(), model.remove(at).into_iter())?;
                 }
                 8 => {
                     let to = tape.index(len + 1, "len");
@@ -1571,7 +1569,7 @@ fn vec_stable_sort_matches_std(tape: &Tape) -> Result<(), Broke> {
         ours.push((key, seq));
         theirs.push((key, seq));
     }
-    ours.sort_stable_by(|a, b| a.0.cmp(&b.0), &scratch);
+    ours.sort_by(|a, b| a.0.cmp(&b.0));
     theirs.sort_by(|a, b| a.0.cmp(&b.0));
     same("Vec::sort_stable_by", ours.iter().copied(), theirs.iter().copied())?;
     scratch.check()?;
@@ -1585,36 +1583,28 @@ fn vec_sort_stable_by_matches_std() {
     blaze_sim::check(cases(200), vec_stable_sort_matches_std);
 }
 
-/// A refused scratch block is an error and the vector is as it was; a panic in `cmp` loses and
-/// doubles no value.
+/// A panic in `cmp` loses and doubles no value (std's stable sort takes its scratch from the
+/// global heap, so there is no refused-scratch half).
 #[test]
-fn vec_sort_stable_by_refused_and_panicking() -> Result<(), Broke> {
+fn vec_sort_stable_by_panicking() -> Result<(), Broke> {
     let alloc = Counting::new();
-    let scratch = Counting::new();
     let mut v: Vec<u32, &Counting> = Vec::new_in(&alloc);
     v.extend((0..40u32).rev());
-    scratch.refuse_after(0);
-    if v.try_sort_stable_by(|a, b| a.cmp(b), &scratch).is_ok() {
-        return Err(Broke::Oracle(String::from("a refused scratch block sorted")));
-    }
-    same("the vector after a refused sort", v.iter().copied(), (0..40u32).rev())?;
     let mut calls = 0;
     panics(|| {
-        v.sort_stable_by(
+        v.sort_by(
             |a, b| {
                 calls += 1;
-                if calls == 50 {
+                if calls == 20 {
                     panic!("cmp panics");
                 }
                 a.cmp(b)
             },
-            &scratch,
         )
     })?;
     let mut seen: StdVec<u32> = v.iter().copied().collect();
     seen.sort_unstable();
     same("the values after a panicking sort", seen.into_iter(), 0..40u32)?;
-    scratch.check()?;
     drop(v);
     alloc.check()
 }
@@ -2114,9 +2104,9 @@ fn vec_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
         for n in 0..9 {
             let value = crate::try_box_in(n, alloc)?;
             step(&mut v, boxed_values, |v| {
-                v.try_push(value).map_err(|refused| {
-                    if *refused.value == n { Why::from(refused) } else { Why::Changed(String::from("another value came back")) }
-                })
+                v.try_reserve(1).map_err(crate::AllocFailure::from)?;
+                v.push(value);
+                Ok::<(), crate::AllocFailure>(())
             })?;
         }
         step(&mut v, boxed_values, |v| v.try_reserve(40).map_err(crate::AllocFailure::from))?;
@@ -2145,9 +2135,17 @@ fn deque_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
             let value = crate::try_box_in(n, alloc)?;
             // Pushes at both ends and pops at the front, so growth meets every wrap.
             if n % 3 == 0 {
-                step(&mut d, deque_values, |d| d.try_push_front(value))?;
+                step(&mut d, deque_values, |d| {
+                    d.try_reserve(1).map_err(crate::AllocFailure::from)?;
+                    d.push_front(value);
+                    Ok::<(), crate::AllocFailure>(())
+                })?;
             } else {
-                step(&mut d, deque_values, |d| d.try_push_back(value))?;
+                step(&mut d, deque_values, |d| {
+                    d.try_reserve(1).map_err(crate::AllocFailure::from)?;
+                    d.push_back(value);
+                    Ok::<(), crate::AllocFailure>(())
+                })?;
             }
             if n % 4 == 3 {
                 let _front = d.pop_front();
@@ -2221,8 +2219,8 @@ fn box_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
 fn every_failure_catches_a_swallowed_refusal_and_a_leak() -> Result<(), Broke> {
     // Controls (rule 53): a run that ignores a refusal, and one that forgets a block.
     let swallowed = every_failure(&System, |alloc| {
-        let mut v = Vec::new_in(alloc);
-        let _ignored = v.try_push(1u8);
+        let mut v = Vec::<u8, _>::new_in(alloc);
+        let _ignored = v.try_reserve(1);
         Ok::<(), AllocFailure>(())
     });
     if !matches!(swallowed, Err(EveryFailure::Swallowed { at: 0 })) {
@@ -2336,12 +2334,15 @@ fn inline_holds_collections_on_the_stack_and_refuses_when_full() -> Result<(), B
         // The newest block grows in place (4, 8, 16, 32 values), so the vector fills all 256
         // bytes; growing to 64 is refused.
         let refused = loop {
-            match v.try_push(pushed) {
-                Ok(()) => pushed += 1,
+            match v.try_reserve(1) {
+                Ok(()) => {
+                    v.push(pushed);
+                    pushed += 1;
+                }
                 Err(refused) => break refused,
             }
         };
-        if refused.value != pushed || pushed != 32 {
+        if pushed != 32 {
             return Err(Broke::Oracle(format!("{pushed} pushes then {refused:?}")));
         }
         if words(&v) != (0..pushed).collect::<StdVec<_>>() {
@@ -2588,12 +2589,13 @@ fn make_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
         // Deep copies: a vector of strings, each string copied too.
         let mut names = Vec::try_with_capacity_in(3, alloc).map_err(crate::AllocFailure::from)?;
         for name in ["zero", "one", "two"] {
-            names.try_push(OwnString::try_from_str_in(name, alloc)?)?;
+            names.push(OwnString::try_from_str_in(name, alloc)?);
         }
         let names_copy = names.try_clone_in(alloc)?;
         let mut deque = VecDeque::new_in(alloc);
+        deque.try_reserve(9).map_err(crate::AllocFailure::from)?;
         for n in 0..9u64 {
-            deque.try_push_back(n)?;
+            deque.push_back(n);
         }
         let deque_copy = deque.try_clone_in(alloc)?;
         let one = crate::try_box_in(8u64, alloc)?;

@@ -58,16 +58,16 @@ impl Fragment {
 }
 
 /// An expansion's tokens as the parser reads them.
-pub struct ParserWords<'a> {
+pub struct ParserWords {
     /// One word per parser token, then [`parser::Tokens::PAD`] words of `EOF`: read with
     /// `parser::Tokens::new(&words, true)`.
-    pub words: GuardedVec<'a, u32>,
+    pub words: GuardedVec<u32>,
     /// For each token of the stream, the word it starts (a lifetime's name and an invisible
     /// group's delimiters start none of their own); one past the last at the stream's length.
-    pub word_at: GuardedVec<'a, u32>,
+    pub word_at: GuardedVec<u32>,
 }
 
-impl ParserWords<'_> {
+impl ParserWords {
     /// The nonempty source-token range of each parser word. Invisible delimiters
     /// are skipped; a lifetime spans its apostrophe and name.
     pub fn source_tokens<'s>(
@@ -89,11 +89,11 @@ impl ParserWords<'_> {
 }
 
 /// The parser's words for `stream`, in `alloc`.
-pub fn parser_words<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> ParserWords<'a> {
+pub fn parser_words<'a>(stream: &TokenStream<'_>, alloc: Alloc<'a>) -> ParserWords {
     {
         let count = stream.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<u32>());
-        let mut words = GuardedVec::new(guard(Vec::with_capacity(count + parser::Tokens::PAD), alloc));
-        let mut word_at = GuardedVec::new(guard(Vec::with_capacity(count + 1), alloc));
+        let mut words = GuardedVec::new(Vec::with_capacity(count + parser::Tokens::PAD));
+        let mut word_at = GuardedVec::new(Vec::with_capacity(count + 1));
         emit_words(stream, |word| words.push(word), |at| word_at.push(at));
         ParserWords { words, word_at }
     }
@@ -191,14 +191,14 @@ pub struct BodyWord {
 
 /// An expansion as a body's lowering reads it in place: the parser's words, and for each of
 /// them (in order, one each) its source text and local hygiene.
-pub struct BodyWords<'a> {
-    pub parser: ParserWords<'a>,
-    pub words: GuardedVec<'a, BodyWord>,
-    pub text: crate::GuardedString<'a>,
+pub struct BodyWords {
+    pub parser: ParserWords,
+    pub words: GuardedVec<BodyWord>,
+    pub text: crate::GuardedString,
 }
 
-impl<'a> BodyWords<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> BodyWords<'a> {
+impl<'a> BodyWords {
+    pub fn new_in(alloc: Alloc<'a>) -> BodyWords {
         BodyWords {
             parser: ParserWords { words: GuardedVec::empty(alloc), word_at: GuardedVec::empty(alloc) },
             words: GuardedVec::empty(alloc),
@@ -208,12 +208,12 @@ impl<'a> BodyWords<'a> {
 }
 
 /// `stream` as [`BodyWords`], its own marks named by `this` (the key of the call it expands).
-pub fn body_words<'a>(stream: &TokenStream<'_>, this: ContentId, alloc: Alloc<'a>) -> BodyWords<'a> {
+pub fn body_words<'a>(stream: &TokenStream<'_>, this: ContentId, alloc: Alloc<'a>) -> BodyWords {
     let parser = parser_words(stream, alloc);
     let tokens = stream.tokens();
     {
         let count = tokens.len().min(crate::limit::OUTPUT_BYTES / core::mem::size_of::<BodyWord>());
-        let mut words: GuardedVec<'a, BodyWord> = GuardedVec::new(guard(Vec::with_capacity(count), alloc));
+        let mut words: GuardedVec<BodyWord> = GuardedVec::new(Vec::with_capacity(count));
         let mut text = crate::GuardedString::new_in(alloc);
         let mut glued = false;
         for range in parser.source_tokens(stream) {

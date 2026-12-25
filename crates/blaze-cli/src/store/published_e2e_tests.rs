@@ -383,7 +383,7 @@ impl bstd::error::Why for CrashNext {
     }
 }
 
-fn harness<E: core::fmt::Display>(what: &str, #[blaze::consumes] error: E) -> Broke {
+fn harness<E: core::fmt::Display>(what: &str,  error: E) -> Broke {
     Broke::Harness(format!("{what}: {error}"))
 }
 

@@ -805,9 +805,7 @@ fn decode_message_in_planted<A: Allocator + Copy>(
         let qtype = RecordType::from_u16(read_u16(packet, next_pos)?);
         let qclass = RecordClass::from_u16(read_u16(packet, next_pos + 2)?);
         pos = next_pos + 4;
-        if let Err(refused) = questions.try_push(Question { name, qtype, qclass }) {
-            return Err(DnsError::Alloc(refused.why));
-        }
+        questions.push(Question { name, qtype, qclass });
     }
 
     let answers = decode_records_section(
@@ -872,9 +870,7 @@ fn decode_records_section<A: Allocator + Copy>(
             plant_skip_loop_check,
         )?;
         *pos = rdata_end;
-        if let Err(refused) = records.try_push(Record { name, rtype, rclass, ttl, rdata }) {
-            return Err(DnsError::Alloc(refused.why));
-        }
+        records.push(Record { name, rtype, rclass, ttl, rdata });
     }
     Ok(records)
 }
@@ -970,9 +966,7 @@ fn decode_rdata<A: Allocator + Copy>(
                 };
                 let mut chunk = Vec::try_with_capacity_in(len, alloc).map_err(blaze_own::AllocFailure::from)?;
                 chunk.try_extend_from_slice(slice)?;
-                if let Err(refused) = chunks.try_push(chunk) {
-                    return Err(DnsError::Alloc(refused.why));
-                }
+                chunks.push(chunk);
                 cur = data_end;
             }
             Ok(RData::Txt(chunks))
@@ -1209,7 +1203,7 @@ fn decode_name_in_planted<A: Allocator + Copy>(
     let mut out = String::new_in(alloc);
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
-    let mut visited_segments = LinearGuard::new(cap::Vec::<(usize, usize)>::new(), move |v| v.drop_with(scratch));
+    let mut visited_segments = cap::Vec::<(usize, usize)>::new();
     let mut seg_start = start;
     let mut cur = start;
     let mut end_after_name: Option<usize> = None;
@@ -1348,7 +1342,7 @@ mod tests {
     fn encode_and_decode_standard_query() {
         let h = heap();
         let alloc = h.alloc();
-        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut wire = cap::Vec::<u8>::new();
         assert_eq!({ encode_query_into(0x1234, "example.com", RecordType::A, true, &mut wire) }, Ok(()));
 
         let decoded = match decode_message_in(wire.as_slice(), DnsLimits::USUAL, alloc) {
@@ -1504,7 +1498,7 @@ mod tests {
             additionals,
         };
 
-        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut wire = cap::Vec::<u8>::new();
         assert_eq!({ encode_message_into(&msg, &mut wire) }, Ok(()));
 
         let decoded = match decode_message_in(wire.as_slice(), DnsLimits::USUAL, alloc) {
@@ -1614,7 +1608,7 @@ mod tests {
         );
 
         // Label > 63 bytes refused on encode.
-        let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut wire = cap::Vec::<u8>::new();
         let mut long_label = OwnString::new_in(alloc);
         for _ in 0..64 {
             long_label.push('a');
@@ -1844,7 +1838,7 @@ mod tests {
             }
 
             let original = Message { header, questions, answers, authorities, additionals };
-            let mut wire = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+            let mut wire = cap::Vec::<u8>::new();
             ({ encode_message_into(&original, &mut wire) }).map_err(|e| {
                 Broke::Oracle(format_in!(alloc, "encode_message_into failed: {e}").as_str().into())
             })?;

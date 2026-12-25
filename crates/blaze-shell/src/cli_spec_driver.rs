@@ -342,7 +342,7 @@ fn probe_man_summary(
         let text = run_man_stdout(topic, remaining)?;
         let parsed = parse_man_summary_in(&text, alloc)?;
         let trimmed = parsed.as_str().trim().to_owned();
-        parsed.drop_with(alloc);
+        drop(parsed);
         if trimmed.is_empty() { None } else { Some(trimmed) }
     };
 

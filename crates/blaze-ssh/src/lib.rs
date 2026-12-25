@@ -41,15 +41,15 @@ const MAX_LINE_BYTES: usize = 65_536;
 /// Owned SSH data. The cleanup callback accepts any grant lifetime so that messages
 /// remain covariant in their allocator borrow. Nested entries own their own guards.
 pub struct Guarded<'a, T> {
-    inner: LinearGuard<(T, Alloc<'a>), for<'b> fn((T, Alloc<'b>))>,
+    inner: T,
 }
 
-impl<'a, T: for<'b> DropWith<Alloc<'b>>> Guarded<'a, T> {
-    fn guard(#[blaze::consumes] value: T) -> Self using alloc: Alloc<'a> {
-        fn release<T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] (value, alloc): (T, Alloc<'_>)) {
-            value.drop_with(alloc);
+impl<'a, T> Guarded<'a, T> {
+    fn guard( value: T) -> Self using alloc: Alloc<'a> {
+        fn release<T>( (value, alloc): (T, Alloc<'_>)) {
+            drop(value);
         }
-        Self { inner: LinearGuard::new((value, alloc), release::<T>) }
+        Self { inner: value }
     }
 
     fn data_mut(&mut self) -> &mut T {
@@ -122,7 +122,7 @@ impl<'a, T> Guarded<'a, Vec<T>> {
     }
 
     /// Drops the rejected entry and leaves the list unchanged on allocation failure.
-    pub fn try_push(&mut self, #[blaze::consumes] value: T) -> Result<(), AllocFailure> {
+    pub fn try_push(&mut self,  value: T) -> Result<(), AllocFailure> {
         with alloc = self.alloc() { self.data_mut().try_push(value).map_err(|refused| refused.why) }
     }
 }

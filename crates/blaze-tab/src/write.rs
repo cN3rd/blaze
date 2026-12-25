@@ -102,7 +102,7 @@ impl<A: Allocator> WriteError<A> {
 impl<A: Allocator> Drop for WriteError<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.storage);
-        replace_linear(&mut self.path, cap::String::new()).drop_with(storage.handle());
+        drop(core::mem::replace(&mut self.path, cap::String::new()));
     }
 }
 
@@ -166,8 +166,8 @@ struct Columns<'v, 'a, A: Allocator> {
 
 impl<A: Allocator> Drop for Columns<'_, '_, A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.positions, cap::BTreeMap::new()).drop_with(self.alloc);
-        drop(replace_linear(&mut self.cells, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.positions, cap::BTreeMap::new()));
+        drop(core::mem::replace(&mut self.cells, cap::Vec::new()));
     }
 }
 
@@ -265,10 +265,8 @@ fn render<'a, A: Allocator>(
     options: WriteOptions,
     alloc: Alloc<'a>,
 ) -> Result<(), WriteError<Alloc<'a>>> {
-    let mut frames = LinearGuard::new(cap::Vec::<WriteFrame<'_, 'a, A>>::new(), move |frames| {
-        drop(frames)
-    });
-    let stack = &mut *frames;
+    let mut frames = cap::Vec::<WriteFrame<'_, 'a, A>>::new();
+    let stack = &mut frames;
     let mut pending: Option<&Value<A>> = Some(value);
     let mut depth: usize = 0;
     let mut tables = TableSizes::default();

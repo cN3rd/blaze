@@ -103,10 +103,10 @@ pub struct Run<A: Allocator> {
 impl<A: Allocator> Drop for Run<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.items, cap::Vec::new()).drop_with(storage.handle());
-        replace_linear(&mut self.queue, cap::VecDeque::new()).drop_with(storage.handle());
-        replace_linear(&mut self.order, cap::Vec::new()).drop_with(storage.handle());
-        replace_linear(&mut self.typed, cap::String::new()).drop_with(storage.handle());
+        drop(core::mem::replace(&mut self.items, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.queue, cap::VecDeque::new()));
+        drop(core::mem::replace(&mut self.order, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.typed, cap::String::new()));
     }
 }
 
@@ -184,12 +184,12 @@ impl<A: Allocator + Copy> Run<A> {
         let storage = Erased::new(&alloc);
         let queue = with alloc = storage.handle() { cap::VecDeque::with_capacity(capacity) };
         // Cloning the id or allocating the items can unwind before Run owns the queue.
-        let queue = LinearGuard::new(queue, |q| q.drop_with(storage.handle()));
+        let queue = queue;
         Run {
             course: course.id.clone_in(alloc),
             of,
             items: with alloc = storage.handle() { cap::Vec::with_capacity(capacity) },
-            queue: LinearGuard::dismiss(queue),
+            queue: queue,
             picked: None,
             typed: cap::String::new(),
             order: cap::Vec::new(),
@@ -470,7 +470,7 @@ mod tests {
         assert_eq!((m.recalled, m.missed, m.due), (0, 1, 3), "right on the second look is not a recall");
         let heap = blaze_own::testing::heap().alloc();
         let due = with alloc = heap { expect_ok(p.due(&c, 3)) };
-        let due = LinearGuard::new(due, |v| v.drop_with(heap));
+        let due = due;
         assert_eq!(due.len(), p.due_count(&c, 3));
         assert!(due.as_slice() == [("l", "c")]);
         Ok(())
@@ -486,10 +486,10 @@ mod tests {
             let storage = Erased::new(failing);
             let heap = storage.handle();
             let checks = with alloc = heap { progress.shaky(&c) }?;
-            let checks = LinearGuard::new(checks, |v| v.drop_with(heap));
+            let checks = checks;
             assert!(checks.as_slice() == [("l", "c")]);
             let prompt = with alloc = heap { crate::tutor::steps(&c, lesson, &checks) }?;
-            prompt.drop_with(heap);
+            drop(prompt);
             Ok::<(), blaze_own::AllocFailure>(())
         });
         assert!(expect_ok(points) > 0);
@@ -506,7 +506,7 @@ mod tests {
         let heap = blaze_own::testing::heap().alloc();
         let checks = |day| {
             let due = with alloc = heap { expect_ok(p.due(&c, day)) };
-            LinearGuard::new(due, |v| v.drop_with(heap))
+            due
         };
         assert!(Run::review(&c, &checks(0), 1, H).is_none(), "nothing is due the day it was learned");
         let due = checks(1);

@@ -37,20 +37,6 @@ pub struct SvgArt {
     pub layers: cap::Vec<Layer>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for Layer {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.segs.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for SvgArt {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.layers.drop_with_alloc_elems(alloc);
-    }
-}
-
 /// Why an SVG did not parse, naming the element, attribute or byte offset. `'s` is the SVG
 /// text's: the error quotes the offending piece of it.
 #[derive(Clone, Copy, PartialEq)]
@@ -502,7 +488,7 @@ pub fn parse_svg<'s, 'a>(svg: &'s str) -> Result<Scoped<'a, SvgArt>, SvgError<'s
     }
     let mut view = None;
     let mut root_fill = Some([0.0, 0.0, 0.0, 1.0]);
-    let mut layers = LinearGuard::new(cap::Vec::<Layer>::new(), |layers| layers.drop_with_alloc_elems(alloc));
+    let mut layers = cap::Vec::<Layer>::new();
     let mut rest = svg;
     while let Some(at) = rest.find('<') {
         rest = rest.get(at..).ok_or(SvgError::UnclosedTag)?;
@@ -569,7 +555,7 @@ pub fn parse_svg<'s, 'a>(svg: &'s str) -> Result<Scoped<'a, SvgArt>, SvgError<'s
             }
             continue;
         }
-        let mut segs = LinearGuard::new(cap::Vec::<Seg>::new(), |segs| segs.drop_with(alloc));
+        let mut segs = cap::Vec::<Seg>::new();
         match name {
             "path" => parse_path_d(attr("d")?.ok_or(SvgError::PathWithoutD)?, &mut segs)?,
             "rect" => {
@@ -626,14 +612,14 @@ pub fn parse_svg<'s, 'a>(svg: &'s str) -> Result<Scoped<'a, SvgArt>, SvgError<'s
         let even_odd = matches!(attr("fill-rule")?, Some("evenodd"));
         let stroke = faded(stroke, "stroke-opacity")?.filter(|_| width > 0.0).map(|c| (c, width));
         let fill = faded(fill, "fill-opacity")?;
-        let layer = Layer { segs: LinearGuard::dismiss(segs), fill, even_odd, stroke };
+        let layer = Layer { segs: segs, fill, even_odd, stroke };
         if let Err(refused) = layers.try_push(layer) {
-            refused.value.drop_with(alloc);
+            drop(refused.value);
             return Err(SvgError::Alloc(refused.why));
         }
     }
     let view = view.ok_or(SvgError::NoSvg)?;
-    Ok(Scoped::new(SvgArt { view, layers: LinearGuard::dismiss(layers) }, alloc))
+    Ok(Scoped::new(SvgArt { view, layers: layers }, alloc))
 }
 
 /// The attribute name `k` as the tag's own text spells it (so an error borrows only the SVG).

@@ -145,9 +145,7 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody<SharedAll
                 10
             };
             let body_entry = BodyWeight { body: mb.id, weight: body_w };
-            let mut sites = LinearGuard::new(Vec::new(), move |v: Vec<SiteEntry>| {
-                { let alloc = Alloc::from(alloc); drop(v) }
-            });
+            let mut sites = Vec::new();
             for b in 0..summary.blocks {
                 let block = Block(b);
                 let kind = view.block_kind(block);

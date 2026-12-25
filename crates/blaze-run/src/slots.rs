@@ -220,20 +220,11 @@ struct Placed {
 }
 
 /// One retired body and the threads that have not cleared it.
-#[blaze::linear]
 struct Batch {
     /// The epoch the publish that unlinked it published, after its stores.
     stamp: u64,
     body: Body,
     waiting: Set<ThreadId>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for Batch {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        self.waiting.drop_with(cx);
-    }
 }
 
 /// A body as the core knows it: what a program counter in the area names.
@@ -258,7 +249,6 @@ soa! {
 }
 
 /// The table of one program. See the module's documentation.
-#[blaze::linear]
 pub struct Slots<'id> {
     table: Rows<'id>,
     bodies: Vec<Placed>,
@@ -354,7 +344,7 @@ impl<'id> Slots<'id> {
         tier: Tier,
         code: CodeRef,
         alloc: &BrandedAlloc<'id, Alloc<'_>>,
-        out: &mut GuardedVec<'_, Write>,
+        out: &mut GuardedVec<Write>,
     ) -> Result<Body, Error> {
         let at = slot.index();
         let missing = Error::NoSlot { slot, slots: self.slots() };
@@ -429,17 +419,17 @@ impl<'id> Slots<'id> {
     }
 
     /// Turns `watch` on for `slot`: its slot word becomes the stub for the slot's whole watch.
-    pub fn observe(&mut self, slot: SlotId, watch: Watch, out: &mut GuardedVec<'_, Write>) -> Result<(), Error> {
+    pub fn observe(&mut self, slot: SlotId, watch: Watch, out: &mut GuardedVec<Write>) -> Result<(), Error> {
         self.watch(slot, watch, true, out)
     }
 
     /// Turns `watch` off for `slot`: its slot word becomes the stub for what is still watched,
     /// or, with nothing left, the body word as it is now (never one remembered from before).
-    pub fn plain(&mut self, slot: SlotId, watch: Watch, out: &mut GuardedVec<'_, Write>) -> Result<(), Error> {
+    pub fn plain(&mut self, slot: SlotId, watch: Watch, out: &mut GuardedVec<Write>) -> Result<(), Error> {
         self.watch(slot, watch, false, out)
     }
 
-    fn watch(&mut self, slot: SlotId, watch: Watch, on: bool, out: &mut GuardedVec<'_, Write>) -> Result<(), Error> {
+    fn watch(&mut self, slot: SlotId, watch: Watch, on: bool, out: &mut GuardedVec<Write>) -> Result<(), Error> {
         let at = slot.index();
         let missing = Error::NoSlot { slot, slots: self.slots() };
         let (slots, bodies, watches) = self.table.columns_mut();
@@ -545,7 +535,7 @@ impl<'id> Slots<'id> {
     pub fn collect(
         &mut self,
         alloc: &BrandedAlloc<'id, Alloc<'_>>,
-        out: &mut GuardedVec<'_, Write>,
+        out: &mut GuardedVec<Write>,
     ) -> usize {
         let mut kept = 0;
         #[cfg(test)]
@@ -565,7 +555,7 @@ impl<'id> Slots<'id> {
             } else {
                 { 
                     if let Some([dst, .., src]) = self.batches.get_mut(kept..=at) {
-                        blaze_own::swap_linear(dst, src);
+                        core::mem::swap(dst, src);
                     }
                 }
                 kept += 1;
@@ -575,26 +565,19 @@ impl<'id> Slots<'id> {
         let freed = self.batches.len() - kept;
         while self.batches.len() > kept {
             let last = self.batches.len() - 1;
-            self.batches.swap_remove(last).drop_with(*alloc.alloc());
+            drop(self.batches.swap_remove(last));
         }
         freed
     }
 
     /// Consumes the table, freeing every buffer in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
         self.table.free(alloc);
         let raw = *alloc.alloc();
-        self.bodies.drop_with(raw);
-        self.batches.drop_with_alloc_elems(raw);
-        self.threads.drop_with(raw);
+        drop(self.bodies);
+        drop(self.batches);
+        drop(self.threads);
     }
 }
 
-impl<'a, 'id, 'mem> DropWith<&'a BrandedAlloc<'id, Alloc<'mem>>> for Slots<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a BrandedAlloc<'id, Alloc<'mem>>) {
-        self.free(cx);
-    }
-}

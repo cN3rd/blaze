@@ -1777,14 +1777,7 @@ pub(super) fn encode_page_from_sources<'a>(
     if entries == 0 {
         return Ok((SVec::new_in(out_alloc), PageMetadata::empty(out_alloc)));
     }
-    let mut dicts = LinearGuard::new(
-        DictBuilder::new_with_tasks_in(tasks, alloc),
-        |d: DictBuilder<'_, '_, '_>| {
-            d.names.drop_with(alloc);
-            d.cells.drop_with(alloc);
-            d.ids.drop_with(alloc);
-        },
-    );
+    let mut dicts = DictBuilder::new_with_tasks_in(tasks, alloc);
     let mut varint_arena = guarded_column(0, alloc);
     let mut bloom_arena = guarded_column(0, alloc);
     let mut u32_buf = guarded_column(0, alloc);

@@ -190,7 +190,7 @@ impl<T: Ord, A: Allocator> Heap4<T, A> {
 
     /// Adds `value`; refused with it back and nothing changed when there is no room.
     pub fn try_push(&mut self, value: T) -> Result<(), Refused<T>> {
-        self.data.try_push(value)?;
+        self.data.push(value);
         let last = self.data.len() - 1;
         // SAFETY: `last` is the slot just pushed.
         unsafe { self.sift_up(last) };

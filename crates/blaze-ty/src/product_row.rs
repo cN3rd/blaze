@@ -546,8 +546,8 @@ impl<'a, 's> ProductRow<'a, 's> {
             }
         }
 
-        let mut merged = guard(Vec::<SlotKey<'s>>::new(), alloc);
-        let merged_lacks = &mut merged.0;
+        let mut merged = Vec::<SlotKey<'s>>::new();
+        let merged_lacks = &mut merged;
         if let (Some(lhs), Some(rhs)) = (self.tail, other.tail) {
             let left = !plan.lhs_only.is_empty();
             let right = !plan.rhs_only.is_empty();
@@ -637,8 +637,8 @@ pub(crate) fn layout_fields<'a>(
     fields: impl ExactSizeIterator<Item = (u32, u32)>,
     alloc: Alloc<'a>,
 ) -> ProductLayout<'a> {
-    let mut scratch = { guard(Vec::<(usize, u32, u32)>::with_capacity(fields.len()), alloc) };
-    let order = &mut scratch.0;
+    let mut scratch = { Vec::<(usize, u32, u32)>::with_capacity(fields.len()) };
+    let order = &mut scratch;
     for (idx, (size, align)) in fields.enumerate() {
         assert!(align.is_power_of_two(), "invalid product field alignment");
         order.push((idx, size, align));

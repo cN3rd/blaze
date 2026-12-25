@@ -66,7 +66,7 @@ fn asks_of(i: usize) -> [usize; 2] {
     [i % FNS, (i * 7 + 1) % FNS]
 }
 
-fn holders(f: usize) -> Scratch<'static, usize> {
+fn holders(f: usize) -> Scratch<usize> {
     { let alloc = Alloc::global();
         let mut out = Scratch::new(alloc);
         out.extend((0..TESTS).filter(|&i| asks_of(i).contains(&f)));
@@ -136,9 +136,9 @@ struct World {
     versions: [u64; FNS],
     /// The versions when the head was last written: what "moved since the head" is against.
     seen: [u64; FNS],
-    head: Option<GuardedVec<'static, u8>>,
-    postings: Option<GuardedVec<'static, u8>>,
-    store: Scratch<'static, (Address, Slot, GuardedVec<'static, u8>)>,
+    head: Option<GuardedVec<u8>>,
+    postings: Option<GuardedVec<u8>>,
+    store: Scratch<(Address, Slot, GuardedVec<u8>)>,
     fail: Option<usize>,
     hang: Option<usize>,
     unbuilt: Option<usize>,
@@ -184,12 +184,12 @@ impl World {
 
 /// What one request did, as the runner saw it.
 struct Seen {
-    runs: Scratch<'static, usize>,
-    ended: Scratch<'static, usize>,
-    killed: Scratch<'static, usize>,
-    not_run: Scratch<'static, usize>,
-    flaky: Scratch<'static, TestId>,
-    text: Scratch<'static, u8>,
+    runs: Scratch<usize>,
+    ended: Scratch<usize>,
+    killed: Scratch<usize>,
+    not_run: Scratch<usize>,
+    flaky: Scratch<TestId>,
+    text: Scratch<u8>,
     status: Status,
 }
 
@@ -203,7 +203,7 @@ fn harness(error: LoopError) -> Broke {
     Broke::Harness(format!("the loop refused: {error}"))
 }
 
-fn sorted(values: &[usize]) -> Scratch<'static, usize> {
+fn sorted(values: &[usize]) -> Scratch<usize> {
     { let alloc = Alloc::global();
         let mut out = Scratch::with_capacity(values.len(), alloc);
         out.extend_from_slice(values);
@@ -245,7 +245,7 @@ fn request(tape: &Tape, world: &mut World, plant: Plant) -> Result<Seen, Broke> 
     {
         let mut machine = TestLoop::new(config, g).map_err(harness)?;
         machine.plant = plant;
-        let mut out: Scratch<'_, Effect<'_>> = { let alloc = g; Scratch::new(alloc) };
+        let mut out: Scratch<Effect> = { let alloc = g; Scratch::new(alloc) };
         machine.begin(&mut out).map_err(harness)?;
         let mut inbox = { let alloc = g; Scratch::new(alloc) };
         {  inbox.push(Pending::Checked) };

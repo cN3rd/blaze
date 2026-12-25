@@ -373,17 +373,9 @@ pub struct Scene<'a> {
 }
 
 /// Children in scene order, shared by the GLB and Flecs writers.
-#[blaze::linear]
 pub(crate) struct Children {
     start: Vec<u32>,
     kids: Vec<u32>,
-}
-
-impl DropWith<Alloc<'_>> for Children {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.start.drop_with(alloc);
-        self.kids.drop_with(alloc);
-    }
 }
 
 impl Children {
@@ -391,7 +383,7 @@ impl Children {
         parts: &[Part<'_>],
         scratch: Alloc<'a>,
         overflow: E,
-    ) -> Result<LinearGuard<Self, impl FnOnce(Self) + 'a>, E> {
+    ) -> Result<Self, E> {
         let n = parts.len();
         let part_count: u32 = crate::checked_int(n, overflow)?;
         let mut start = crate::work_vec::<u32>(n.checked_add(1).ok_or(overflow)?, scratch)?;
@@ -421,8 +413,8 @@ impl Children {
             }
         }
         let children = Self {
-            start: LinearGuard::dismiss(start),
-            kids: LinearGuard::dismiss(kids),
+            start: start,
+            kids: kids,
         };
         Ok(crate::guard(children, scratch))
     }

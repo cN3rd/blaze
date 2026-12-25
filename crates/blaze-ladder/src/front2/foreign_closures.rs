@@ -47,10 +47,10 @@ pub enum RowRefusal {
 }
 
 /// Each closure of each body checked clean in this command, by owner and ordinal.
-pub struct ClosureRows<'a> {
+pub struct ClosureRows {
     /// `(owner, first row, row count)`, sorted by owner.
-    owners: OwnedVec<'a, (ItemKey, usize, u32)>,
-    rows: OwnedVec<'a, Row>,
+    owners: Vec<(ItemKey, usize, u32)>,
+    rows: Vec<Row>,
 }
 
 /// Why `closure(owner, ordinal)` has no answer from this table.
@@ -75,9 +75,9 @@ impl fmt::Display for Missing {
     }
 }
 
-impl<'a> ClosureRows<'a> {
-    pub fn new_in(alloc: blaze_own::Alloc<'a>) -> ClosureRows<'a> {
-        ClosureRows { owners: OwnedVec::new_in(alloc), rows: OwnedVec::new_in(alloc) }
+impl ClosureRows {
+    pub fn new_in(alloc: blaze_own::Alloc<'_>) -> ClosureRows {
+        ClosureRows { owners: Vec::new(), rows: Vec::new() }
     }
 
     pub fn clear(&mut self) {
@@ -124,9 +124,9 @@ impl<'a> ClosureRows<'a> {
                 },
                 Err(e) => Err(RowRefusal::Copy(build_error_text(&e))),
             };
-            self.rows.push_in(Row { ordinal, got });
+            self.rows.push(Row { ordinal, got });
         }
-        self.owners.insert_shift_in(at, (owner, first, count));
+        self.owners.insert(at, (owner, first, count));
     }
 
     /// The kind and signature (in the store's table) of closure `ordinal` of `owner`.
@@ -200,7 +200,7 @@ fn places_env(
     let Ok(identity) = from.list(args) else {
         return Err(malformed);
     };
-    let mut params: OwnedVec<'_, PTy> = OwnedVec::with_capacity_in(identity.len(), scratch);
+    let mut params: OwnedVec<'_, PTy> = Vec::with_capacity(identity.len());
     for &arg in identity {
         let Ok(node) = from.node(arg) else {
             return Err(malformed);
@@ -208,7 +208,7 @@ fn places_env(
         let Ok(p) = into.intern(node) else {
             return Err(blaze_build::BuildError::Malformed { what: "a closure's facts table is full" });
         };
-        params.push_in(p);
+        params.push(p);
     }
     blaze_build::copy_written(from, upvars, &params, body, into, scratch)
 }

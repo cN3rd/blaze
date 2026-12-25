@@ -107,7 +107,6 @@ impl LtHash16 {
 }
 
 /// A set of content IDs. Re-expand a removed ID to keep storage at one ID per member.
-#[blaze::linear]
 pub struct LtHashSet {
     members: Set<ContentId>,
     state: LtHash16,
@@ -164,15 +163,7 @@ impl LtHashSet {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for LtHashSet {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.members.drop_with(alloc);
-    }
-}
-
 /// A content-ID map that caches each binding's contribution for replacement and removal.
-#[blaze::linear]
 pub struct LtHashMap {
     entries: Map<ContentId, (ContentId, LtHash16)>,
     state: LtHash16,
@@ -235,13 +226,6 @@ impl LtHashMap {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.state = LtHash16::ZERO;
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for LtHashMap {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.entries.drop_with(alloc);
     }
 }
 
@@ -381,8 +365,8 @@ mod tests {
             set.clear();
             assert!(set.is_empty());
             assert!(set.state().is_zero());
-            fresh.drop_with(alloc);
-            set.drop_with(alloc);
+            drop(fresh);
+            drop(set);
         }
     }
 
@@ -415,8 +399,8 @@ mod tests {
             map.clear();
             assert!(map.is_empty());
             assert!(map.state().is_zero());
-            fresh.drop_with(alloc);
-            map.drop_with(alloc);
+            drop(fresh);
+            drop(map);
         }
     }
 }

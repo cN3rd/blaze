@@ -113,7 +113,7 @@ pub fn make_lir_stub_entry<'a, 'd>(
     tls: &[ItemKey],
     direct_calls: &mut [[u8; 32]],
     vtables: &mut [VtableDatum<'_>],
-    reads: &ReadList<'_>,
+    reads: &ReadList,
     alloc: Alloc<'a>,
 ) -> Result<EntryBuffer<'a>, CodeRecordError> {
     declared.sort_unstable_by(|a, b| (a.tabled, a.name).cmp(&(b.tabled, b.name)));
@@ -127,7 +127,7 @@ pub fn make_lir_stub_entry<'a, 'd>(
     };
 
     {
-        let mut out = EntryBuffer::new(CapVec::new(), alloc);
+        let mut out = EntryBuffer::new();
         out.extend_from_slice(LIR_STUB_MAGIC);
         out.extend_from_slice(&ENTRY_FORM.to_le_bytes());
 
@@ -507,12 +507,12 @@ struct EdgeEntry {
 /// arenas so [`Walk::begin_from_cached_edges`] expands unchanged rows in `O(deg)` without
 /// decoding bodies or invoking [`Make::verify_keyed`].
 pub struct WalkEdgeCache<'a> {
-    entries: Covariant<'a, CapVec<EdgeEntry>>,
-    callee_rows: Covariant<'a, CapVec<(ItemKey, u32, u32)>>,
-    name_arena: Covariant<'a, CapVec<u8>>,
-    statics: Covariant<'a, CapVec<ItemKey>>,
-    vtables: Covariant<'a, CapVec<Symbol>>,
-    thread_locals: Covariant<'a, CapVec<ItemKey>>,
+    entries: CapVec<EdgeEntry>,
+    callee_rows: CapVec<(ItemKey, u32, u32)>,
+    name_arena: CapVec<u8>,
+    statics: CapVec<ItemKey>,
+    vtables: CapVec<Symbol>,
+    thread_locals: CapVec<ItemKey>,
     index: Covariant<'a, Map<([u8; 32], [u8; 32]), u32>>,
 }
 
@@ -527,12 +527,12 @@ impl<'a> WalkEdgeCache<'a> {
     /// Creates an empty edge cache backed by `alloc`.
     pub fn new_in(alloc: Alloc<'a>) -> WalkEdgeCache<'a> {
         WalkEdgeCache {
-            entries: Covariant::new(CapVec::new(), alloc),
-            callee_rows: Covariant::new(CapVec::new(), alloc),
-            name_arena: Covariant::new(CapVec::new(), alloc),
-            statics: Covariant::new(CapVec::new(), alloc),
-            vtables: Covariant::new(CapVec::new(), alloc),
-            thread_locals: Covariant::new(CapVec::new(), alloc),
+            entries: CapVec::new(),
+            callee_rows: CapVec::new(),
+            name_arena: CapVec::new(),
+            statics: CapVec::new(),
+            vtables: CapVec::new(),
+            thread_locals: CapVec::new(),
             index: Covariant::new(Map::new(), alloc),
         }
     }
@@ -587,10 +587,10 @@ impl<'a> WalkEdgeCache<'a> {
 
         let (mut sorted_callees, mut sorted_statics, mut sorted_vtables, mut sorted_tls) = {
             (
-                Covariant::new(<[_]>::to_vec(callees), scratch),
-                Covariant::new(<[_]>::to_vec(statics), scratch),
-                Covariant::new(<[_]>::to_vec(vtables), scratch),
-                Covariant::new(<[_]>::to_vec(thread_locals), scratch),
+                <[_]>::to_vec(callees),
+                <[_]>::to_vec(statics),
+                <[_]>::to_vec(vtables),
+                <[_]>::to_vec(thread_locals),
             )
         };
         sorted_callees.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
@@ -635,7 +635,6 @@ impl<'a> WalkEdgeCache<'a> {
             total_name_bytes = next;
         }
 
-        let alloc = self.entries.get().1;
         for &(tabled, name) in sorted_callees.iter() {
             let at = u32::try_from(self.name_arena.len())
                 .map_err(|_| EntryError::Truncated { what: "WalkEdgeCache name offset" })?;
@@ -656,6 +655,7 @@ impl<'a> WalkEdgeCache<'a> {
                 vtables: (vtable_start, vtable_len),
                 thread_locals: (tls_start, tls_len),
             });
+            let alloc = self.index.get().1;
             self.index.insert(key, entry_idx, alloc);
         }
         Ok(true)
@@ -663,9 +663,9 @@ impl<'a> WalkEdgeCache<'a> {
 
     /// Encodes the entire edge cache into a deterministic `BLZCEG01` byte image (entries sorted
     /// ascending by `(symbol, content_digest)`, Rule 25).
-    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Result<Covariant<'b, CapVec<u8>>, EntryError> {
+    pub fn encode<'b>(&self, alloc: Alloc<'b>) -> Result<CapVec<u8>, EntryError> {
         let mut order = {
-            let mut order = Covariant::new(CapVec::with_capacity(self.entries.len()), alloc);
+            let mut order = CapVec::with_capacity(self.entries.len());
             order.extend(0..self.entries.len());
             order
         };
@@ -683,7 +683,7 @@ impl<'a> WalkEdgeCache<'a> {
         });
 
         {
-            let mut out = Covariant::new(CapVec::new(), alloc);
+            let mut out = CapVec::new();
             out.extend_from_slice(CALL_EDGES_MAGIC);
             out.extend_from_slice(&ENTRY_FORM.to_le_bytes());
             let entry_count = u32::try_from(order.len())
@@ -936,11 +936,11 @@ pub fn instance_key(
         }
     }
     {
-        let mut items = Covariant::new(CapVec::new(), alloc);
+        let mut items = CapVec::new();
         each_item(name, |item| items.push(item)).ok()?;
         items.sort_unstable();
         dedup_sorted(&mut items);
-        let mut facts = Covariant::new(CapVec::with_capacity(items.len()), alloc);
+        let mut facts = CapVec::with_capacity(items.len());
         for &item in items.iter() {
             facts.push(ids.crate_fact(item)?);
         }
@@ -1059,20 +1059,20 @@ pub fn each_item(name: &[u8], mut each: impl FnMut(ItemKey)) -> Result<(), NameE
 
 /// The instances one entry declares, copied out of its bytes: (tabled fn, name) rows over one
 /// text; and the statics and thread-locals it declares, by item key.
-pub struct DeclaredList<'a> {
-    rows: Covariant<'a, CapVec<(ItemKey, usize, usize)>>,
-    text: Covariant<'a, CapVec<u8>>,
-    statics: Covariant<'a, CapVec<ItemKey>>,
-    thread_locals: Covariant<'a, CapVec<ItemKey>>,
+pub struct DeclaredList {
+    rows: CapVec<(ItemKey, usize, usize)>,
+    text: CapVec<u8>,
+    statics: CapVec<ItemKey>,
+    thread_locals: CapVec<ItemKey>,
 }
 
-impl<'a> DeclaredList<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> DeclaredList<'a> {
+impl<'a> DeclaredList {
+    pub fn new_in(alloc: Alloc<'a>) -> DeclaredList {
         DeclaredList {
-            rows: Covariant::new(CapVec::new(), alloc),
-            text: Covariant::new(CapVec::new(), alloc),
-            statics: Covariant::new(CapVec::new(), alloc),
-            thread_locals: Covariant::new(CapVec::new(), alloc),
+            rows: CapVec::new(),
+            text: CapVec::new(),
+            statics: CapVec::new(),
+            thread_locals: CapVec::new(),
         }
     }
 
@@ -1144,7 +1144,7 @@ pub trait Form {
         Ok(None)
     }
     /// Appends each instance `entry` declares to `out`, in the entry's order.
-    fn declared(&self, entry: &[u8], out: &mut DeclaredList<'_>) -> Result<(), EntryError>;
+    fn declared(&self, entry: &[u8], out: &mut DeclaredList) -> Result<(), EntryError>;
     /// The rows of `entry`'s read list (code_reads.rs): a found entry with any is taken only
     /// when [`Make::verify`] says it holds. A form whose entries hold no read list (the walk's
     /// model forms) has none to say: 0.
@@ -1169,7 +1169,7 @@ impl Form for EntryForm {
         Ok(None)
     }
 
-    fn declared(&self, entry: &[u8], out: &mut DeclaredList<'_>) -> Result<(), EntryError> {
+    fn declared(&self, entry: &[u8], out: &mut DeclaredList) -> Result<(), EntryError> {
         if entry.starts_with(&STATIC_ENTRY_MAGIC) {
             let view = StaticEntryView::read(entry)?;
             view.each_declared(
@@ -1212,7 +1212,7 @@ impl Form for EntryForm {
 }
 
 impl EntryView<'_> {
-    pub fn append_declared(&self, out: &mut DeclaredList<'_>) -> Result<(), EntryError> {
+    pub fn append_declared(&self, out: &mut DeclaredList) -> Result<(), EntryError> {
         self.each_declared(
             |d| {
                 out.push(d.tabled, d.name);
@@ -1647,14 +1647,14 @@ blaze_own::soa! {
 pub struct Walk<'a> {
     alloc: Alloc<'a>,
     rows: WalkRows<Alloc<'a>>,
-    depth_nodes: Covariant<'a, CapVec<DepthNode>>,
-    arena: Covariant<'a, CapVec<u8>>,
+    depth_nodes: CapVec<DepthNode>,
+    arena: CapVec<u8>,
     /// The declared rows of every row done, in each entry's order.
-    edges: Covariant<'a, CapVec<u32>>,
+    edges: CapVec<u32>,
     /// Open addressing over `rows.symbols()` by a symbol's first eight bytes (a symbol is a content
     /// digest: its bytes are the hash, so the table has no seed); 0 is empty, else the row + 1.
     /// A power of two long, at most half full.
-    slots: Covariant<'a, CapVec<u32>>,
+    slots: CapVec<u32>,
     /// The deepest an item may instantiate itself down one declarer chain: rustc's
     /// `recursion_limit` ([`DEFAULT_RECURSION_LIMIT`] until [`Walk::set_recursion_limit`]).
     recursion_limit: u32,
@@ -1684,28 +1684,28 @@ pub const DEFAULT_RECURSION_LIMIT: u32 = 128;
 /// and argument references, the arguments bounded by the cap's nodes.
 pub const WALK_MOST_NAME: usize = crate::symbols::NAME_MOST_BYTES + 24 + 4 * blaze_own::blaze_int::idx(crate::symbols::NAME_MOST_NODES);
 
-/// Reusable output for a make. Grow it with the allocator returned by `entry.get().1`.
-pub type EntryBuffer<'a> = Covariant<'a, CapVec<u8>>;
+/// Reusable, self-freeing output for a make.
+pub type EntryBuffer<'a> = CapVec<u8>;
 
 /// The buffers one step of the walk ([`Walk::one`]) fills, made once by the caller and reused
 /// by every step, so a step allocates nothing once they have grown.
-pub struct Scratch<'a> {
+pub struct Scratch {
     /// The instance name of the row being done (copied out of the walk's arena).
-    name: Covariant<'a, CapVec<u8>>,
+    name: CapVec<u8>,
     /// The entry the maker made in the last step; empty when that step made nothing.
-    made: EntryBuffer<'a>,
-    facts: Covariant<'a, CapVec<Read>>,
-    items: Covariant<'a, CapVec<ItemKey>>,
-    declared: DeclaredList<'a>,
+    made: EntryBuffer<'static>,
+    facts: CapVec<Read>,
+    items: CapVec<ItemKey>,
+    declared: DeclaredList,
 }
 
-impl<'a> Scratch<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Scratch<'a> {
+impl Scratch {
+    pub fn new_in(alloc: Alloc<'_>) -> Scratch {
         Scratch {
-            name: Covariant::new(CapVec::new(), alloc),
-            made: EntryBuffer::new(CapVec::new(), alloc),
-            facts: Covariant::new(CapVec::new(), alloc),
-            items: Covariant::new(CapVec::new(), alloc),
+            name: CapVec::new(),
+            made: EntryBuffer::new(),
+            facts: CapVec::new(),
+            items: CapVec::new(),
             declared: DeclaredList::new_in(alloc),
         }
     }
@@ -1751,10 +1751,10 @@ impl<'a> Walk<'a> {
         Walk {
             alloc,
             rows: WalkRows::new_in(alloc),
-            depth_nodes: Covariant::new(CapVec::new(), alloc),
-            arena: Covariant::new(CapVec::new(), alloc),
-            edges: Covariant::new(CapVec::new(), alloc),
-            slots: Covariant::new(CapVec::new(), alloc),
+            depth_nodes: CapVec::new(),
+            arena: CapVec::new(),
+            edges: CapVec::new(),
+            slots: CapVec::new(),
             recursion_limit: DEFAULT_RECURSION_LIMIT,
             most_name_items: 0,
             verified: 0,
@@ -1930,7 +1930,7 @@ impl<'a> Walk<'a> {
     fn grow<E>(&mut self, most: usize) -> Result<(), WalkError<E>> {
         let len = self.slots.len().checked_mul(2).ok_or(WalkError::Cap { most })?.max(16);
         { 
-            self.slots = Covariant::new(CapVec::from_iter(core::iter::repeat_n(0, len)), self.alloc);
+            self.slots = CapVec::from_iter(core::iter::repeat_n(0, len));
         }
         for (row, symbol) in self.rows.symbols().iter().enumerate() {
             if let Err(at) = self.find(symbol) {
@@ -2125,7 +2125,7 @@ impl<'a> Walk<'a> {
         grant: &M::Grant,
         form: &dyn Form,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<One<'w>, WalkError<M::Error>> {
         scratch.made.clear();
         // The same three parts the pool drives apart (D194: begin and finish on the relay, the
@@ -2189,7 +2189,7 @@ impl<'a> Walk<'a> {
         verify: &mut M,
         form: &dyn Form,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<Begun<'w>, WalkError<M::Error>> {
         Ok(match self.start(row, ids, store, builder, producer, verify, form, most, scratch)? {
             Began::Stepped(stepped) => Begun::Stepped(One { stepped, declared: self.declared(row) }),
@@ -2214,7 +2214,7 @@ impl<'a> Walk<'a> {
         store: &dyn CodeStore,
         form: &dyn Form,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<PlacedStep, WalkError<E>> {
         match self.rows.how().get(row).copied() {
             Some(How::Done(stepped)) => return Ok(PlacedStep::Stepped(stepped)),
@@ -2261,7 +2261,7 @@ impl<'a> Walk<'a> {
         form: &dyn Form,
         edge_cache: &WalkEdgeCache<'_>,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<Begun<'w>, WalkError<M::Error>> {
         Ok(match self.start_from_cached_edges(row, ids, store, builder, producer, verify, form, edge_cache, most, scratch)? {
             Began::Stepped(stepped) => Begun::Stepped(One { stepped, declared: self.declared(row) }),
@@ -2282,7 +2282,7 @@ impl<'a> Walk<'a> {
         form: &dyn Form,
         edge_cache: &WalkEdgeCache<'_>,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<Began, WalkError<M::Error>> {
         match self.rows.how().get(row).copied() {
             Some(How::Done(stepped)) => return Ok(Began::Stepped(stepped)),
@@ -2331,10 +2331,10 @@ impl<'a> Walk<'a> {
         let tabled_col = self.rows.tabled();
         let names = self.rows.names();
         let mut callees = {
-            Covariant::new(CapVec::with_capacity(declared_rows.len()), scratch)
+            CapVec::with_capacity(declared_rows.len())
         };
-        let mut statics = Covariant::new(CapVec::new(), scratch);
-        let mut thread_locals = Covariant::new(CapVec::new(), scratch);
+        let mut statics = CapVec::new();
+        let mut thread_locals = CapVec::new();
         for &child_u32 in declared_rows {
             let Ok(child) = usize::try_from(child_u32) else {
                 continue;
@@ -2379,7 +2379,7 @@ impl<'a> Walk<'a> {
         store: &mut dyn CodeStore,
         form: &dyn Form,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<One<'w>, WalkError<E>> {
         self.finish_with_poly(pending, made, None, ids, store, form, most, scratch)
     }
@@ -2395,7 +2395,7 @@ impl<'a> Walk<'a> {
         store: &mut dyn CodeStore,
         form: &dyn Form,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<One<'w>, WalkError<E>> {
         let row = pending.row();
         let stepped = self.end(pending, made, artifact, ids, store, form, most, &mut scratch.declared)?;
@@ -2431,7 +2431,7 @@ impl<'a> Walk<'a> {
         ids: &dyn BodyIds,
         builder: &Builder,
         producer: &ProducerId<CodeBuilder>,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<Result<CodeKey, Unkeyed>, WalkError<E>> {
         let Scratch { name, made: _, facts, items, declared } = scratch;
         let tabled = self.rows.tabled().get(row).copied().unwrap_or(ItemKey(0));
@@ -2487,7 +2487,7 @@ impl<'a> Walk<'a> {
         verify: &mut M,
         form: &dyn Form,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<Began, WalkError<M::Error>> {
         let Scratch { name, made: _, facts: _, items, declared } = scratch;
         // Found: through the key's pointer to its content key (a key of an older walk may hold
@@ -2575,7 +2575,7 @@ impl<'a> Walk<'a> {
         verify: &mut M,
         form: &dyn Form,
         most: usize,
-        scratch: &mut Scratch<'a>,
+        scratch: &mut Scratch,
     ) -> Result<Began, WalkError<M::Error>> {
         match self.rows.how().get(row).copied() {
             Some(How::Done(stepped)) => return Ok(Began::Stepped(stepped)),
@@ -2673,7 +2673,7 @@ impl<'a> Walk<'a> {
         store: &mut dyn CodeStore,
         form: &dyn Form,
         most: usize,
-        declared: &mut DeclaredList<'a>,
+        declared: &mut DeclaredList,
     ) -> Result<Stepped, WalkError<E>> {
         let row = self.begun(&pending)?;
         let Pending { order, keyed, mut class, .. } = pending;
@@ -2723,7 +2723,7 @@ impl<'a> Walk<'a> {
 
     /// Row `row` done as `stepped`: the rows `declared` names reached, in the entry's order; on
     /// a refusal the row's edges so far are dropped and its `How` is left as it was.
-    fn reach_declared<E>(&mut self, row: usize, stepped: Stepped, most: usize, declared: &DeclaredList<'_>) -> Result<(), WalkError<E>> {
+    fn reach_declared<E>(&mut self, row: usize, stepped: Stepped, most: usize, declared: &DeclaredList) -> Result<(), WalkError<E>> {
         let start = self.edges.len();
         let by = u32::try_from(row).map_err(|_| WalkError::Cap { most })?;
         let instances = (0..declared.len()).map(|i| {
@@ -2765,7 +2765,7 @@ impl<'a> Walk<'a> {
 
 /// Returns `true` iff every declared callee (and its name's items), static, and thread-local in
 /// `declared` belongs to a toolchain crate under `ids`.
-fn declared_all_toolchain(declared: &DeclaredList<'_>, ids: &dyn BodyIds) -> bool {
+fn declared_all_toolchain(declared: &DeclaredList, ids: &dyn BodyIds) -> bool {
     for i in 0..declared.len() {
         let (callee, callee_name) = declared.row(i);
         if !is_synthetic_item_key(callee) && ids.class(callee) != CodeClass::Toolchain {
@@ -2929,8 +2929,8 @@ use super::{
     const CALLS: [(u128, &[(u128, Option<u128>)]); 5] =
         [(MAIN, &[(HELPER, None), (TWICE, Some(APP)), (PLAIN, None)]), (HELPER, &[]), (TWICE, &[(LEAF, None)]), (PLAIN, &[(LEAF, None)]), (LEAF, &[])];
 
-    fn name_of<'a>(item: u128, arg: Option<u128>, alloc: Alloc<'a>) -> Covariant<'a, CapVec<u8>> {
-        let mut out = Covariant::new(CapVec::new(), alloc);
+    fn name_of<'a>(item: u128, arg: Option<u128>, alloc: Alloc<'a>) -> CapVec<u8> {
+        let mut out = CapVec::new();
         out.extend_from_slice(&item.to_le_bytes());
         match arg {
             None => out.extend_from_slice(&0u32.to_le_bytes()),
@@ -2952,7 +2952,7 @@ use super::{
     struct Toy;
 
     impl Form for Toy {
-        fn declared(&self, entry: &[u8], out: &mut DeclaredList<'_>) -> Result<(), EntryError> {
+        fn declared(&self, entry: &[u8], out: &mut DeclaredList) -> Result<(), EntryError> {
             let mut at = 0;
             while at < entry.len() {
                 let mut wide = [0u8; 16];
@@ -3009,15 +3009,15 @@ use super::{
 
     /// The statics model: `main` (crate `app`) names static `S` (crate `app`), whose value
     /// points at static `T` (crate `lib`). The maker counts its calls of each kind.
-    struct StaticModel<'a> {
+    struct StaticModel {
         fns: usize,
-        statics: Covariant<'a, CapVec<ItemKey>>,
+        statics: CapVec<ItemKey>,
     }
 
     const S: u128 = 0xA0E1;
     const T: u128 = 0xB0E2;
 
-    impl Make for StaticModel<'_> {
+    impl Make for StaticModel {
         type Error = NameError;
         type Grant = Fixture;
         fn make(&mut self, _grant: &Fixture, tabled: ItemKey, _name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), NameError> {
@@ -3088,15 +3088,15 @@ use super::{
         let alloc = erased.handle();
         let mut store = MemoryStore::new_in(alloc);
         let producer = blaze_ids::producer::Producers::for_tests(b"d106 walk model").get::<CodeBuilder>();
-        let run = |ids: &StaticIds, store: &mut MemoryStore<'_>| {
+        let run = |ids: &StaticIds, store: &mut MemoryStore| {
             let mut walk = Walk::new_in(alloc);
-            let mut model = StaticModel { fns: 0, statics: Covariant::new(CapVec::new(), alloc) };
+            let mut model = StaticModel { fns: 0, statics: CapVec::new() };
             let entry = name_of(MAIN, None, alloc);
             crate::must_ok(walk.run((ItemKey(MAIN), &entry), ids, store, &builder(), &producer, &mut model, &Toy, 64), "the statics model walks");
             let (statics, kinds) = {
-                let mut kinds = Covariant::new(CapVec::new(), alloc);
+                let mut kinds = CapVec::new();
                 kinds.extend((0..walk.len()).map(|r| (walk.kind(r), walk.symbol(r))));
-                let mut statics = Covariant::new(CapVec::new(), alloc);
+                let mut statics = CapVec::new();
                 statics.extend(model.statics.iter().map(|k| k.0));
                 (statics, kinds)
             };
@@ -3202,7 +3202,7 @@ use super::{
     }
 
     /// One run of the model program over `store`: its counts and the maker's calls.
-    fn run_once(ids: &Ids, store: &mut MemoryStore<'_>, alloc: blaze_own::Alloc<'_>) -> (Counts, usize) {
+    fn run_once(ids: &Ids, store: &mut MemoryStore, alloc: blaze_own::Alloc<'_>) -> (Counts, usize) {
         let mut walk = Walk::new_in(alloc);
         let mut model = Model { alloc, calls: 0 };
         let entry = name_of(MAIN, None, alloc);
@@ -3302,7 +3302,7 @@ use super::{
         let erased = blaze_own::Erased::new(&frame);
         let alloc = erased.handle();
         let mut name = name_of(TWICE, Some(APP), alloc);
-        let mut items = Covariant::new(CapVec::new(), alloc);
+        let mut items = CapVec::new();
         crate::must_ok(each_item(&name, |item| items.push(item)), "a well-formed name");
         assert_eq!(items.as_slice(), &[ItemKey(TWICE), ItemKey(APP)]);
         // The node's tag is at byte 24 (key 16, argument count 4, node count 4).
@@ -3326,7 +3326,7 @@ use super::{
         let tabled = ItemKey(LEAF);
         let key = |name: &[u8]| instance_key(crate::symbols::fn_symbol_of_name(name), tabled, name, &ids, &builder, &producer, alloc);
 
-        let mut items = Covariant::new(CapVec::new(), alloc);
+        let mut items = CapVec::new();
         for synthetic in blaze_build::synthetic_item::FIXED_KEYS.iter().copied().chain([
             blaze_build::synthetic_item::witness_byval_foreign_key(0),
             blaze_build::synthetic_item::witness_byval_foreign_key(4),
@@ -3366,7 +3366,7 @@ use super::{
             args: blaze_typeck::List::EMPTY,
         };
         let witness = crate::must_ok(blaze_build::instance::witness_body_instance(tabled, erased_args, &[bound], &mut ground), "construct witness body instance");
-        let mut encoded = Covariant::new(CapVec::new(), alloc);
+        let mut encoded = CapVec::new();
         crate::must_ok(crate::symbols::encode_instance_into(witness.item, witness.args, ground.view(), &mut encoded, alloc), "encode witness body");
         assert!(key(encoded.as_slice()).is_some(), "could not key a layout-only witness body");
         let mut walk = Walk::new_in(alloc);
@@ -3443,7 +3443,7 @@ use super::{
             assert_eq!(tabled.0, R, "the recursion model has one fn");
             let depth = u32::from_le_bytes([name[20], name[21], name[22], name[23]]) - 1;
             if depth + 1 < self.stop {
-                let mut callee = Covariant::new(CapVec::new(), self.alloc);
+                let mut callee = CapVec::new();
                 r_name(depth + 1, &mut callee);
                 { 
                     entry.extend_from_slice(&R.to_le_bytes());
@@ -3482,7 +3482,7 @@ use super::{
                 walk.set_recursion_limit(limit);
             }
             let mut model = RecModel { alloc, stop };
-            let mut root = Covariant::new(CapVec::new(), alloc);
+            let mut root = CapVec::new();
             r_name(0, &mut root);
             let ran = walk.run((ItemKey(R), &root), &ids, &mut store, &builder(), &producer, &mut model, &Toy, 1 << 16);
             (ran, walk.len())
@@ -3567,7 +3567,7 @@ use super::{
         let builder = builder();
         let producer = model_producer();
         let entry = name_of(MAIN, None, alloc);
-        let mut printed = Covariant::new(blaze_own::cap::String::new(), alloc);
+        let mut printed = blaze_own::cap::String::new();
         for recorded in [true, false] {
             let mut ids = Ids::new([0, 0]);
             ids.recorded = recorded;
@@ -3583,7 +3583,7 @@ use super::{
             let mut scratch = Scratch::new_in(alloc);
             crate::must_ok(split.root::<NameError>((ItemKey(MAIN), &entry), 64), "main is reached");
             loop {
-                let mut wave = Covariant::new(CapVec::new(), alloc);
+                let mut wave = CapVec::new();
                 for row in 0..split.len() {
                     if split.how(row) != How::Waiting {
                         continue;
@@ -3594,7 +3594,7 @@ use super::{
                         Begun::Make(pending) => pending,
                     };
                     assert_eq!(split.how(row), How::Making);
-                    let mut made = EntryBuffer::new(CapVec::new(), alloc);
+                    let mut made = EntryBuffer::new();
                     crate::must_ok(pending.order().make(&mut split_model, &GRANT, split.name(row), &mut made), "made apart from the walk");
                     wave.push((pending, made));
                 }
@@ -3609,7 +3609,7 @@ use super::{
             assert_eq!((split.len(), split_model.calls, split_store.puts), (serial.len(), serial_model.calls, serial_store.puts));
             let declared = |walk: &Walk<'_>, row: usize| {
                 {
-                    let mut out = Covariant::new(CapVec::new(), alloc);
+                    let mut out = CapVec::new();
                     out.extend(walk.declared(row).iter().map(|&c| walk.symbol(blaze_own::blaze_int::idx(c))));
                     out
                 }
@@ -3669,7 +3669,7 @@ use super::{
                 panic!("a failed canonical publication must not expose an instance cache hit");
             };
             let instance_key = crate::must_some(pending.key(), "a keyed row");
-            let mut made = EntryBuffer::new(CapVec::new(), alloc);
+            let mut made = EntryBuffer::new();
             crate::must_ok(pending.order().make(&mut model, &GRANT, walk.name(row), &mut made), "make the row");
             let artifact = PolyCanonicalArtifact::Publish {
                 key: poly_key,
@@ -3817,7 +3817,7 @@ use super::{
         let builder = builder();
         let producer = model_producer();
         let entry = name_of(MAIN, None, alloc);
-        let mut expected = EntryBuffer::new(CapVec::new(), alloc);
+        let mut expected = EntryBuffer::new();
         crate::must_ok(Model { alloc, calls: 0 }.make(&Fixture(()), ItemKey(MAIN), &entry, &mut expected), "main's entry");
         assert!(!expected.is_empty(), "main's entry declares its callees");
 
@@ -3849,12 +3849,12 @@ use super::{
     /// declared callees are all toolchain items stays `CodeClass::Toolchain`.
     #[test]
     fn toolchain_fn_declaring_program_item_is_classified_as_program() {
-        struct RecordingStore<'a> {
-            inner: MemoryStore<'a>,
-            put_classes: Covariant<'a, CapVec<(CodeKey, CodeClass)>>,
-            point_classes: Covariant<'a, CapVec<(CodeKey, CodeClass)>>,
+        struct RecordingStore {
+            inner: MemoryStore,
+            put_classes: CapVec<(CodeKey, CodeClass)>,
+            point_classes: CapVec<(CodeKey, CodeClass)>,
         }
-        impl CodeStore for RecordingStore<'_> {
+        impl CodeStore for RecordingStore {
             fn get(&self, key: CodeKey) -> Result<Option<&[u8]>, StoreError> {
                 self.inner.get(key)
             }
@@ -3905,8 +3905,8 @@ use super::{
         let entry = name_of(MAIN, None, alloc);
         let mut store = RecordingStore {
             inner: MemoryStore::new_in(alloc),
-            put_classes: Covariant::new(CapVec::new(), alloc),
-            point_classes: Covariant::new(CapVec::new(), alloc),
+            put_classes: CapVec::new(),
+            point_classes: CapVec::new(),
         };
         let mut model = Model { alloc, calls: 0 };
         let mut walk = Walk::new_in(alloc);
@@ -3923,8 +3923,8 @@ use super::{
         let plain_name = name_of(PLAIN, None, alloc);
         let mut tool_store = RecordingStore {
             inner: MemoryStore::new_in(alloc),
-            put_classes: Covariant::new(CapVec::new(), alloc),
-            point_classes: Covariant::new(CapVec::new(), alloc),
+            put_classes: CapVec::new(),
+            point_classes: CapVec::new(),
         };
         let mut walk_tool = Walk::new_in(alloc);
         let plain_root = crate::must_ok(walk_tool.root::<NameError>((ItemKey(PLAIN), &plain_name), 64), "plain reached");
@@ -3932,7 +3932,7 @@ use super::{
         else {
             panic!("empty store found plain");
         };
-        let mut made = EntryBuffer::new(CapVec::new(), alloc);
+        let mut made = EntryBuffer::new();
         crate::must_ok(pending.order().make(&mut model, &GRANT, &plain_name, &mut made), "plain made");
         crate::must_ok(walk_tool.finish::<NameError>(pending, &made, &ids_tool, &mut tool_store, &Toy, 64, &mut scratch), "plain finished");
         assert_eq!(tool_store.put_classes.len(), 1);
@@ -3969,13 +3969,13 @@ use super::{
         // 2. Populated stub with unsorted/duplicate inputs canonicalizes and round-trips losslessly.
         let mut vt_datum_a = Datum::new_in(Place::ReadOnly, 8, alloc);
         vt_datum_a.bytes.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
-        let mut vt_bytes_a = crate::guarded::OwnedVec::new_in(alloc);
-        crate::must_ok(vt_datum_a.seal(), "seal vt_a").encode(&mut (&mut *vt_bytes_a, alloc));
+        let mut vt_bytes_a = Vec::new();
+        crate::must_ok(vt_datum_a.seal(), "seal vt_a").encode(&mut vt_bytes_a);
 
         let mut vt_datum_b = Datum::new_in(Place::ReadOnly, 8, alloc);
         vt_datum_b.bytes.extend_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2]);
-        let mut vt_bytes_b = crate::guarded::OwnedVec::new_in(alloc);
-        crate::must_ok(vt_datum_b.seal(), "seal vt_b").encode(&mut (&mut *vt_bytes_b, alloc));
+        let mut vt_bytes_b = Vec::new();
+        crate::must_ok(vt_datum_b.seal(), "seal vt_b").encode(&mut vt_bytes_b);
 
         let mut declared = [
             Declared { tabled: ItemKey(0x20), name: b"beta" },
@@ -4025,23 +4025,23 @@ use super::{
         assert_eq!(view.reads_count(), 2);
 
         {
-            let mut got_decl = Covariant::new(CapVec::new(), alloc);
+            let mut got_decl = CapVec::new();
             crate::must_ok(view.each_declared(|d| { got_decl.push((d.tabled, d.name)); Ok(()) }, |e| e), "each_declared");
             assert_eq!(got_decl.as_slice(), &[(ItemKey(0x10), &b"alpha"[..]), (ItemKey(0x20), &b"beta"[..])]);
 
-            let mut got_statics = Covariant::new(CapVec::new(), alloc);
+            let mut got_statics = CapVec::new();
             view.each_static(|k| got_statics.push(k));
             assert_eq!(got_statics.as_slice(), &[ItemKey(0x100), ItemKey(0x300)]);
 
-            let mut got_tls = Covariant::new(CapVec::new(), alloc);
+            let mut got_tls = CapVec::new();
             view.each_thread_local(|k| got_tls.push(k));
             assert_eq!(got_tls.as_slice(), &[ItemKey(0x200), ItemKey(0x400)]);
 
-            let mut got_calls = Covariant::new(CapVec::new(), alloc);
+            let mut got_calls = CapVec::new();
             view.each_direct_call(|s| got_calls.push(s));
             assert_eq!(got_calls.as_slice(), &[sym_a, sym_b]);
 
-            let mut got_vts = Covariant::new(CapVec::new(), alloc);
+            let mut got_vts = CapVec::new();
             crate::must_ok(view.each_vtable_bytes(|s, b| { got_vts.push((s, b)); Ok(()) }, |e| e), "each_vtable_bytes");
             assert_eq!(got_vts.as_slice(), &[(vt_sym_a, vt_bytes_a.as_slice()), (vt_sym_b, vt_bytes_b.as_slice())]);
 
@@ -4061,23 +4061,23 @@ use super::{
         // 3. Corruption, truncation, trailing bytes, and bad magic/form are refused (Rule 3).
         assert_eq!(LirStubView::read(&stub[..stub.len() - 1]).err(), Some(EntryError::Truncated { what: "LIR stub read-list answer" }));
         {
-            let mut with_trailing = Covariant::new(<[_]>::to_vec(stub.as_slice()), alloc);
+            let mut with_trailing = <[_]>::to_vec(stub.as_slice());
             with_trailing.push(0);
             assert_eq!(LirStubView::read(with_trailing.as_slice()).err(), Some(EntryError::Trailing));
-            let mut bad_magic = Covariant::new(<[_]>::to_vec(stub.as_slice()), alloc);
+            let mut bad_magic = <[_]>::to_vec(stub.as_slice());
             bad_magic[0] ^= 0xFF;
             assert_eq!(LirStubView::read(bad_magic.as_slice()).err(), Some(EntryError::Magic));
-            let mut bad_form = Covariant::new(<[_]>::to_vec(stub.as_slice()), alloc);
+            let mut bad_form = <[_]>::to_vec(stub.as_slice());
             bad_form[8] = bad_form[8].wrapping_add(1);
             assert!(matches!(LirStubView::read(bad_form.as_slice()).err(), Some(EntryError::Form { .. })));
         }
     }
 
-    struct CountingStore<'a> {
-        inner: MemoryStore<'a>,
+    struct CountingStore {
+        inner: MemoryStore,
         gets: Cell<usize>,
     }
-    impl CodeStore for CountingStore<'_> {
+    impl CodeStore for CountingStore {
         fn get(&self, key: CodeKey) -> Result<Option<&[u8]>, StoreError> {
             self.gets.set(self.gets.get() + 1);
             self.inner.get(key)
@@ -4097,7 +4097,7 @@ use super::{
         declared_calls: Cell<usize>,
     }
     impl Form for VerifyingToy {
-        fn declared(&self, entry: &[u8], out: &mut DeclaredList<'_>) -> Result<(), EntryError> {
+        fn declared(&self, entry: &[u8], out: &mut DeclaredList) -> Result<(), EntryError> {
             self.declared_calls.set(self.declared_calls.get() + 1);
             Toy.declared(entry, out)
         }
@@ -4180,10 +4180,10 @@ use super::{
         // Corruption / truncation / trailing refusal (Rule 3).
         assert_eq!(WalkEdgeCache::decode(&encoded[..encoded.len() - 1], alloc).err(), Some(EntryError::Truncated { what: "BLZCEG01 thread-locals" }));
         {
-            let mut trailing = Covariant::new(<[_]>::to_vec(encoded.as_slice()), alloc);
+            let mut trailing = <[_]>::to_vec(encoded.as_slice());
             trailing.push(0);
             assert_eq!(WalkEdgeCache::decode(trailing.as_slice(), alloc).err(), Some(EntryError::Trailing));
-            let mut bad_magic = Covariant::new(<[_]>::to_vec(encoded.as_slice()), alloc);
+            let mut bad_magic = <[_]>::to_vec(encoded.as_slice());
             bad_magic[0] ^= 0xFF;
             assert_eq!(WalkEdgeCache::decode(bad_magic.as_slice(), alloc).err(), Some(EntryError::Magic));
         }
@@ -4202,7 +4202,7 @@ use super::{
             let mut model = VerifyingModel { inner: Model { alloc, calls: 0 }, verify_calls: 0 };
             let form = VerifyingToy { declared_calls: Cell::new(0) };
             let mut scratch = Scratch::new_in(alloc);
-            let mut made = EntryBuffer::new(CapVec::new(), alloc);
+            let mut made = EntryBuffer::new();
             let mut at = crate::must_ok(walk.root::<NameError>((ItemKey(MAIN), &entry), 64), "root");
             while at < walk.len() {
                 if walk.how(at) == How::Waiting {
@@ -4261,7 +4261,7 @@ use super::{
             let mut model = VerifyingModel { inner: Model { alloc, calls: 0 }, verify_calls: 0 };
             let form = VerifyingToy { declared_calls: Cell::new(0) };
             let mut scratch = Scratch::new_in(alloc);
-            let mut made = EntryBuffer::new(CapVec::new(), alloc);
+            let mut made = EntryBuffer::new();
             let mut at = crate::must_ok(walk.root::<NameError>((ItemKey(MAIN), &entry), 64), "root");
             while at < walk.len() {
                 if walk.how(at) == How::Waiting {
@@ -4298,11 +4298,11 @@ use super::{
     ///    `step_placed` hits the restored entry with `placed_evictions() == 0`.
     #[test]
     fn step_placed_recovers_from_evicted_content_key_by_recomputing() {
-        struct EvictableStore<'a> {
-            inner: MemoryStore<'a>,
+        struct EvictableStore {
+            inner: MemoryStore,
             evicted: Option<CodeKey>,
         }
-        impl CodeStore for EvictableStore<'_> {
+        impl CodeStore for EvictableStore {
             fn get(&self, key: CodeKey) -> Result<Option<&[u8]>, StoreError> {
                 if self.evicted == Some(key) {
                     return Ok(None);

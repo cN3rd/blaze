@@ -76,18 +76,11 @@ pub struct PngOpts<'a, 's> {
 
 /// Pixels decoded from a PNG file, row by row from the top, left to right.
 #[derive(PartialEq, Eq, Debug)]
-#[blaze::linear]
 pub struct DecodedPng {
     pub width: u32,
     pub height: u32,
     pub kind: PngKind,
     pub pixels: cap::Vec<u8>,
-}
-
-impl DropWith<Alloc<'_>> for DecodedPng {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.pixels.drop_with(alloc);
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -141,7 +134,7 @@ impl From<AllocFailure> for PngError {
 pub fn png<'a>(
     image: Image<'_>,
     opts: PngOpts<'a, '_>,
-) -> Result<LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + use<'a>>, PngError> {
+) -> Result<cap::Vec<u8>, PngError> {
     Ok(crate::guard(png_planted(image, opts, NoPlant)?, opts.alloc))
 }
 
@@ -212,7 +205,7 @@ pub fn png_planted<'a>(
 ) -> Result<cap::Vec<u8>, PngError> {
     let mut out = crate::work_vec(0, opts.alloc)?;
     write_png(image, opts, plant, Bytes::new(&mut out, opts.alloc))?;
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 fn write_png(
@@ -518,5 +511,5 @@ pub fn decode_png<'a>(
         }
         prior = row;
     }
-    Ok(DecodedPng { width, height, kind, pixels: LinearGuard::dismiss(pixels) })
+    Ok(DecodedPng { width, height, kind, pixels: pixels })
 }

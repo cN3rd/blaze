@@ -345,8 +345,7 @@ fn set_planted<A: Allocator + Copy>(
         }
         Value::List(list) => {
             if last_token == "-" {
-                list.try_push(value)
-                    .map_err(|r| PointerError::Alloc(r.why))?;
+                list.push(value);
                 return Ok(());
             }
             let Some(idx) = parse_array_index(last_token) else {
@@ -417,7 +416,7 @@ fn remove_planted<A: Allocator + Copy>(
             if idx >= list.len() {
                 return Ok(None);
             }
-            Ok(Some(list.remove_shift(idx)))
+            Ok(Some(list.remove(idx)))
         }
         Value::Null
         | Value::Bool(_)
@@ -683,8 +682,8 @@ fn merge_maps<A: Allocator + Copy + core::alloc::AllocatorClone>(
     storage: A,
     alloc: Alloc<'_>,
 ) -> Result<Value<A>, PointerError> {
-    let mut stack = LinearGuard::new(CapVec::<MergeFrame<A>>::new(), move |v| v.drop_with(alloc));
-    let mut pending = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+    let mut stack = CapVec::<MergeFrame<A>>::new();
+    let mut pending = CapVec::new();
     stack.push(merge_frame(None, root_target_map, root_patch_map, &mut pending, storage)?);
 
     loop {
@@ -788,7 +787,7 @@ pub fn query<'a, A: Allocator + Copy>(
     let erased = Erased::new(&out_alloc);
     let scratch = erased.handle();
     { let alloc = scratch;
-        let mut steps = LinearGuard::new(CapVec::new(), move |v| v.drop_with(scratch));
+        let mut steps = CapVec::new();
         parse_jsonpath_into(expr, limits.most_segments, &mut steps)?;
         eval_parsed_path(root, steps.as_slice(), expr, limits, out_alloc, alloc)
     }
@@ -811,12 +810,12 @@ fn eval_parsed_path<'a, A: Allocator + Copy>(
         return Err(PointerError::TooManyMatches { limit: 0 });
     }
     let mut result = Vec::new_in(storage);
-    let mut scratch = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
-    let mut worklist = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+    let mut scratch = CapVec::new();
+    let mut worklist = CapVec::new();
     // Alternate frontiers so the last step always writes directly into the public result.
     let mut in_result = steps.len() % 2 == 0;
     if in_result {
-        result.try_push(root).map_err(|r| PointerError::Alloc(r.why))?;
+        result.push(root);
     } else {
         scratch.push(root);
     }
@@ -926,10 +925,10 @@ fn push_match<'a, A: Allocator>(
         return Err(PointerError::TooManyMatches { limit: most_matches });
     }
     match out {
-        Matches::Result(v) => v.try_push(val),
-        Matches::Scratch(v) => Ok(v.push(val)),
+        Matches::Result(v) => v.push(val),
+        Matches::Scratch(v) => v.push(val),
     }
-    .map_err(|r| PointerError::Alloc(r.why))
+    Ok(())
 }
 
 fn apply_selector<'a, A: Allocator>(

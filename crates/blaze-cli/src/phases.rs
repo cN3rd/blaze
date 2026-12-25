@@ -450,7 +450,7 @@ impl Phases {
             err.line(cx, format_args!("blaze: {}", tally.lowerings))?;
         }
         if let Some(top) = self.top_compile.as_ref().filter(|top| !top.is_empty()) {
-            let mut tables = crate::guarded::guard(blaze_own::cap::String::new(), blaze_own::Alloc::of(cx.frame()));
+            let mut tables = blaze_own::cap::String::new();
             crate::compile_stats::format_top_fn_tables(&mut tables, top)
                 .map_err(|_| crate::CliError::Text { what: "formatting the top functions by compile time" })?;
             for line in tables.as_str().lines() {

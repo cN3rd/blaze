@@ -96,11 +96,11 @@ pub struct AsyncInteriors<'a> {
     /// Why the record's table could not be forked, when it could not.
     table: Option<tc::CheckError>,
     /// Per async block lowered, its exact interior in `out`, in the order lowered.
-    exact: Covariant<'a, CapVec<(tc::ExprId, tc::PTy)>>,
+    exact: CapVec<(tc::ExprId, tc::PTy)>,
     /// The same stored fields before their types are deduplicated into the tuple.
-    fields: Covariant<'a, CapVec<(tc::ExprId, tc::PTy, Storage)>>,
-    awaits: Covariant<'a, CapVec<(tc::ExprId, tc::ExprId)>>,
-    refused: Covariant<'a, CapVec<(tc::ExprId, tc::CheckError)>>,
+    fields: CapVec<(tc::ExprId, tc::PTy, Storage)>,
+    awaits: CapVec<(tc::ExprId, tc::ExprId)>,
+    refused: CapVec<(tc::ExprId, tc::CheckError)>,
 }
 
 #[derive(Clone, Copy)]
@@ -118,10 +118,10 @@ impl<'a> AsyncInteriors<'a> {
             wanted: !done.stalled.is_empty(),
             out: None,
             table: None,
-            exact: Covariant::new(CapVec::new(), alloc),
-            fields: Covariant::new(CapVec::new(), alloc),
-            awaits: Covariant::new(CapVec::new(), alloc),
-            refused: Covariant::new(CapVec::new(), alloc),
+            exact: CapVec::new(),
+            fields: CapVec::new(),
+            awaits: CapVec::new(),
+            refused: CapVec::new(),
         }
     }
 
@@ -198,7 +198,7 @@ impl<'a> AsyncInteriors<'a> {
 /// layout. An owner the place analysis did not decide gives its whole-binding rows.
 fn storage_tuple<'a>(
     w: &AsyncWitness<Alloc<'a>>, done: &tc::Checked<'_>, block: tc::ExprId,
-    out: &mut tc::PortableTys<'a>, fields: &mut Covariant<'a, CapVec<(tc::ExprId, tc::PTy, Storage)>>,
+    out: &mut tc::PortableTys<'a>, fields: &mut CapVec<(tc::ExprId, tc::PTy, Storage)>,
     alloc: Alloc<'a>,
 ) -> Result<tc::PTy, tc::CheckError> {
     let invalid = tc::CheckError::Malformed(tc::Malformed::Expr(block));
@@ -210,7 +210,7 @@ fn storage_tuple<'a>(
     if rows != u32_idx(w.args()) {
         return Err(invalid);
     }
-    let mut types = guard(CapVec::new(), alloc);
+    let mut types = CapVec::new();
     for f in done.env_fields_by::<tc::Places>(block) {
         let place = f.place_ty(done).ok_or(invalid)?;
         done.types.view().node(place)?;
@@ -222,7 +222,7 @@ fn storage_tuple<'a>(
         { 
             fields.push((block, ty, Storage::Capture(f.base)));
         }
-        types.0.push(ty);
+        types.push(ty);
     }
     // A binding the layout still moves whole beside its places (blaze-typeck env_fields.rs
     // `moved_whole_beside_places`): what the state holds until the stage-2 switch.
@@ -232,7 +232,7 @@ fn storage_tuple<'a>(
         { 
             fields.push((block, ty, Storage::Capture(p)));
         }
-        types.0.push(ty);
+        types.push(ty);
     }
     for l in w.args().checked_add(1).ok_or(invalid)?..w.locals() {
         let source = if saved.is_saved(blaze_flow::Local(l)) {
@@ -254,22 +254,22 @@ fn storage_tuple<'a>(
         { 
             fields.push((block, ty, source));
         }
-        types.0.push(ty);
+        types.push(ty);
     }
-    types.0.sort_unstable();
-    dedup_sorted(&mut types.0);
-    let list = out.intern_list(types.0.as_slice())?;
+    types.sort_unstable();
+    dedup_sorted(&mut types);
+    let list = out.intern_list(types.as_slice())?;
     out.intern(tc::PNode::Tuple(list))
 }
 
 /// What deciding a body's stalled goals gave, filed into its type verdict by [`Decision::file`].
-pub enum Decision<'a> {
+pub enum Decision {
     /// No goal stalled.
     Nothing,
     /// Every stalled goal holds on its exact interior: nothing to file.
     Proved,
     /// The goals that fail there: an E0277 each, as the check files a diagnostic.
-    Findings(Covariant<'a, CapVec<BodyDiagnostic<'a>>>),
+    Findings(CapVec<BodyDiagnostic>),
     /// The decision asked questions the world cannot answer yet (as a check's gaps).
     Gaps(Vec<Gap, Global>),
     /// Not decided: `INTERIOR_GAP` for a future whose body was not lowered, or why.
@@ -278,7 +278,7 @@ pub enum Decision<'a> {
     Reads(ReadsError),
 }
 
-impl<'a> Decision<'a> {
+impl<'a> Decision {
     /// Files the decision into the body's type verdict (after `file_borrow_reads`, which made
     /// the digest over the decision's rows). A verdict that is not an answer has no digest.
     pub fn file(self, verdict: &mut BodyVerdict<'a>) {
@@ -286,7 +286,7 @@ impl<'a> Decision<'a> {
             Decision::Nothing | Decision::Proved => {}
             Decision::Findings(found) => {
                 { 
-                    verdict.diagnostics.extend(found.into_items());
+                    verdict.diagnostics.extend(found.into_iter());
                 }
                 verdict.diagnostics.sort_by_key(|d| (d.start, d.end, d.code));
             }
@@ -321,7 +321,7 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
     reads: &mut impl Extend<Read>,
     scratch: Alloc<'_>,
     alloc: Alloc<'a>,
-) -> Decision<'a> {
+) -> Decision {
     let done = exec.checked();
     let written = exec.body();
     let Some(row) = done.stalled.first() else {
@@ -362,10 +362,10 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
     // decision's own `OpaqueHiddenUnknown` gaps (opaque_auto.rs `after_auto_gap`), each round
     // adding one opaque or ending, so the rounds are bounded by the opaques it can name.
     let mut leaks = r.store.hidden.new_leaks();
-    leaks.extend_from_slice_in(r.store.hidden.leaking());
+    leaks.extend_from_slice(r.store.hidden.leaking());
     for _ in 0..MOST_ROUNDS {
         r.store.hidden.set_leaking(&leaks);
-        let mut failed_fields = guard(CapVec::new(), scratch);
+        let mut failed_fields = CapVec::new();
         let mut slot = r.store.round_scratch.take();
         let round = super::check::with_round_scratch(&mut slot, |round| {
             let tys = body.tys.view(&r.store.tys)?;
@@ -373,7 +373,7 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             let world = world_at(r, &scope);
             let got = done.decide_stalled_with_storage_in(&view, out, interiors.exact.as_slice(), &world, round, scratch, |d, block, field| {
                 { 
-                    failed_fields.0.push((d, block, field));
+                    failed_fields.push((d, block, field));
                 }
             });
             Ok((got, world.fills.into_inner(), world.gaps.into_inner()))
@@ -483,11 +483,11 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             Ok(h) => h,
             Err(why) => return check(why),
         };
-        let mut diagnostics = { Covariant::new(CapVec::with_capacity(found.len()), alloc) };
+        let mut diagnostics = { CapVec::with_capacity(found.len()) };
         for d in found.iter() {
             let about = super::check::diag_about_held(r, scope.spell, tys, &written, d, why, &held);
-            let mut text = { Covariant::new(str::to_owned(&about), alloc) };
-            let mut notes = Covariant::new(CapVec::new(), alloc);
+            let mut text = { str::to_owned(&about) };
+            let mut notes = CapVec::new();
             // The places the chain's held values name, as data (rule 19: which value, where).
             let steps = d.why.and_then(|w| why.get(u32_idx(w.start)..u32_idx(w.start).saturating_add(u32_idx(w.len)))).unwrap_or(&[]);
             for step in steps {
@@ -498,7 +498,7 @@ pub fn decide_stalled_goals<'n, 'a, S: NamesSource<'n>>(
             }
             // With no chain, the failed field's storage as the decision named it.
             if steps.is_empty() {
-                if let Some(&(_, block, field)) = failed_fields.0.iter().find(|(finding, _, _)| finding == d) {
+                if let Some(&(_, block, field)) = failed_fields.iter().find(|(finding, _, _)| finding == d) {
                     if let Err(why) = {
                             interiors.describe_storage(block, field, &written, lowered_view.item(), &mut text)
                         }
@@ -701,8 +701,8 @@ fn main() {}
             "missing fixture function `local_send`",
         );
 
-        let mut reads = guard(CapVec::new(), alloc);
-        let mut decision: Option<Decision<'_>> = None;
+        let mut reads = CapVec::new();
+        let mut decision: Option<Decision> = None;
         let mut stalled = 0;
         let mut verdict = world.check_then(local, Stalls::Decide, alloc, |r, lowered, done| {
             stalled = done.stalled.len();
@@ -719,7 +719,7 @@ fn main() {}
                 }
             }
             let exec = crate::must_some(tc::CheckedExecBody::from_published(&view, done), "published fixture");
-            decision = Some(decide_stalled_goals(r, lowered, &exec, &interiors, &mut ExtendScratch(&mut reads.0, alloc), alloc, alloc));
+            decision = Some(decide_stalled_goals(r, lowered, &exec, &interiors, &mut ExtendScratch(&mut reads, alloc), alloc, alloc));
         });
         // The check stalled the block's `Send` on its superset interior: the `Stalls::Gap`
         // entry gave `INTERIOR_GAP` for this body before the witness decided it.

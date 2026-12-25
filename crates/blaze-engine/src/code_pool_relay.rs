@@ -324,15 +324,11 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
             return Err(RelayError::PrivateKey(key));
         }
         let due = now.0.saturating_add(self.opts.code_wait);
-        self.due.try_insert((due, child.0))
-            .map_err(|err| RelayError::Pool(PoolError::Allocation { column: "deadlines", cause: err.why }))?;
+        self.due.insert((due, child.0));
         // A key the pool has never seen is made by this ask's order; otherwise it is made or
         // being made already, and this ask only waits for it.
         if existing.is_none() {
-            if let Err(err) = self.orders.try_insert(key, order) {
-                self.due.remove(&(due, child.0));
-                return Err(RelayError::Pool(PoolError::Allocation { column: "orders", cause: err.why }));
-            }
+            self.orders.insert(key, order);
         }
         self.askers.get_mut(child.0).ok_or(RelayError::UnknownChild(child))?.asked = Some(Asked { key, started: now.0, due });
         let prior_slot = self.pool.children.get(child.0).ok_or(RelayError::UnknownChild(child))?.slots.contains_key(&key);
@@ -374,19 +370,17 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
                 self.kept_order.try_reserve(1)
                     .map_err(|cause| RelayError::Pool(PoolError::Allocation { column: "kept order", cause: blaze_own::AllocFailure::from(cause) }))?;
             }
-            self.entries.try_insert(key, Entry {
+            self.entries.insert(key, Entry {
                 made: Some(made), charge: len, refusal: None, unkeyed,
                 #[cfg(test)]
                 answered: 0,
-            }).map_err(|err| RelayError::Pool(PoolError::Allocation { column: "entries", cause: err.why }))?;
+            });
             // Reserve the map node before eviction. Undo this unpublished
             // entry on Full or if an evicted payload's destructor unwinds.
-            let mut staged = LinearGuard::new(&mut *self, |relay: &mut Self| {
-                drop(relay.entries.remove(&key));
-            });
+            let mut staged = &mut *self;
             staged.make_room(key, len)?;
             let held = staged.held.checked_add(len).ok_or(RelayError::InconsistentEntry(key))?;
-            let relay = LinearGuard::dismiss(staged);
+            let relay = staged;
             if !unkeyed {
                 relay.kept_order.push_back(key);
             }
@@ -403,11 +397,11 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
         self.expire(now)?;
         let (key, unkeyed, asked) = self.owned(worker)?;
         if !unkeyed || asked {
-            self.entries.try_insert(key, Entry {
+            self.entries.insert(key, Entry {
                 made: None, charge: 0, refusal: Some(why), unkeyed,
                 #[cfg(test)]
                 answered: 0,
-            }).map_err(|err| RelayError::Pool(PoolError::Allocation { column: "entries", cause: err.why }))?;
+            });
         }
         *self.building.get_mut(worker.0).ok_or(RelayError::NotOwner { worker })? = None;
         self.feed(now, Event::Finished { worker, key, result: Finished::Refused(Cause::Build(key.0)) })?;
@@ -544,29 +538,14 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
         }
         // Pop an idle prefix directly. Past a pinned entry, compact once in FIFO order,
         // even if dropping an evicted payload unwinds. The map owns the live entries.
-        let mut compact = LinearGuard::new((&mut *self, 0usize), |(relay, scanned): (&mut Self, usize)| {
-            // Pack survivors against the untouched suffix. Walking backwards keeps
-            // write >= read, so no move overwrites a key we still need to inspect.
-            let mut write = scanned;
-            for read in (0..scanned).rev() {
-                if let Some(key) = relay.kept_order.get(read).copied().filter(|key| relay.entries.contains_key(key)) {
-                    write -= 1;
-                    if let Some(slot) = relay.kept_order.get_mut(write) {
-                        *slot = key;
-                    }
-                }
-            }
-            for _ in 0..write {
-                let _ = relay.kept_order.pop_front();
-            }
-        });
-        let (relay, scanned) = &mut *compact;
+        let relay = self;
+        let mut scanned = 0usize;
         while relay.held > target {
-            let key = *relay.kept_order.get(*scanned).ok_or(RelayError::Pool(PoolError::Capacity("eviction queue")))?;
+            let key = *relay.kept_order.get(scanned).ok_or(RelayError::Pool(PoolError::Capacity("eviction queue")))?;
             let invalid = RelayError::InconsistentEntry(key);
             let id = relay.pool.find(key).ok_or(invalid)?;
             if relay.pinned(id) || !relay.pool.can_evict(id) {
-                *scanned += 1;
+                scanned += 1;
                 continue;
             }
             let blaze_own::btree::Entry::Occupied(entry) = relay.entries.entry(key) else {
@@ -575,12 +554,12 @@ impl<'a, J, E, M: KeptEntry> Relay<'a, J, E, M> {
             let remaining = relay.held.checked_sub(entry.get().charge).ok_or(invalid)?;
             // Commit only after every lookup, and debit before the payload can unwind.
             relay.pool.evict_ready(id).ok_or(invalid)?;
-            if *scanned == 0 {
+            if scanned == 0 {
                 if relay.kept_order.pop_front() != Some(key) {
                     return Err(invalid);
                 }
             } else {
-                *scanned += 1;
+                scanned += 1;
             }
             let removed = entry.remove();
             relay.held = remaining;

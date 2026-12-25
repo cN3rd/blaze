@@ -263,7 +263,7 @@ impl<'a> Fake<'a> {
         let mut i = 0;
         while i < self.flying.len() {
             if self.flying[i].due() <= self.now {
-                let it = self.flying.remove_shift(i);
+                let it = self.flying.remove(i);
                 out.push(self.deliver(it));
             } else {
                 i += 1;

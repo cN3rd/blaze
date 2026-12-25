@@ -22,20 +22,10 @@ use super::{AdtCopyArgs, ClosureCopy, CopyWalk, Facts, Identity, Role, pty_is_co
 /// The structural accesses and control flow from a checked body.
 ///
 /// The production region lowering supplies the lifetime relations separately.
-#[blaze::linear]
 pub struct EmittedBorrowAir<'m> {
     pub air: Flow<Alloc<'m>>,
     pub locals_by_pat: Vec<(PatId, Local)>,
     pub identities: Vec<Identity>,
-}
-
-impl DropWith<Alloc<'_>> for EmittedBorrowAir<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.locals_by_pat.drop_with(alloc);
-        self.identities.drop_with(alloc);
-        drop(self.air);
-    }
 }
 
 /// Keep allocation failures distinct from malformed input and flow builder errors.
@@ -90,7 +80,7 @@ fn with_operands<A: Allocator>(
     f: impl for<'id> FnOnce(&BrandedAlloc<'id, A>, &mut BrandedVec<'id, Operand>) -> Emit<()>,
 ) -> Emit<()> {
     BrandedAlloc::scope(alloc, |cx| {
-        let mut ops = LinearGuard::new(BrandedVec::<Operand>::new(), |v| v.free(cx));
+        let mut ops = BrandedVec::<Operand>::new();
         f(cx, &mut ops)
     })
 }
@@ -180,8 +170,8 @@ pub fn emit_structural_air<'m, F: Facts>(
     let air = lower.builder.finish().map_err(BorrowAirError::Flow)?;
     Ok(Guarded::new(EmittedBorrowAir {
         air,
-        locals_by_pat: LinearGuard::dismiss(locals_by_pat),
-        identities: LinearGuard::dismiss(identities),
+        locals_by_pat: locals_by_pat,
+        identities: identities,
     }, alloc))
 }
 
@@ -626,7 +616,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
         // Each alternative initializes that local on its own CFG predecessor.
         let mut named = Guarded::new(blaze_hash::cap::Map::<crate::Name, Local>::new(), alloc);
         let mut alternatives = false;
-        let mut work = LinearGuard::new(BrandedVec::<Task>::new(), |v| v.free(cx));
+        let mut work = BrandedVec::<Task>::new();
         let incoming = root_source.map_or(self.pat_ty(root)?, |s| s.1);
         work.try_push(cx, Task::Bind(root, root_source.map(|s| s.0), incoming)).map_err(|r| BorrowAirError::Allocation(r.why))?;
         while let Some(task) = work.pop() {
@@ -801,7 +791,7 @@ impl<'m, F: Facts> Lower<'_, '_, '_, 'm, F> {
                         return Err(INVALID);
                     }
                     let join = self.builder.block();
-                    let mut targets = LinearGuard::new(BrandedVec::<Block>::new(), |v| v.free(cx));
+                    let mut targets = BrandedVec::<Block>::new();
                     for _ in alts {
                         targets.try_push(cx, self.builder.block()).map_err(|r| BorrowAirError::Allocation(r.why))?;
                     }

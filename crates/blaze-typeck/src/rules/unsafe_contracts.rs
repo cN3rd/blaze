@@ -202,7 +202,7 @@ pub(crate) fn check_scoped_unsafe_block<'a>(
     }
 
     if !errors.is_empty() {
-        return Ok(Err(LinearGuard::dismiss(errors)));
+        return Ok(Err(errors));
     }
 
     Ok(Ok(ScopedUnsafeOutcome {
@@ -418,7 +418,6 @@ pub(crate) struct ObligationDischarge {
 
 /// Complete discharge report returned by [`discharge_safety_contract`].
 #[derive(Debug, PartialEq, Eq)]
-#[blaze::linear]
 pub(crate) struct ContractDischargeReport {
     /// Expression id of the contract site.
     pub expr: ExprId,
@@ -436,13 +435,6 @@ pub(crate) struct ContractDischargeReport {
     /// Explicit runtime assertion sites emitted for undischarged Tier-4 obligations (empty when
     /// statically discharged or capability-denied).
     pub runtime_asserts: Vec<RuntimeAssertSite>,
-}
-
-impl DropWith<Alloc<'_>> for ContractDischargeReport {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.discharges.drop_with(alloc);
-        self.runtime_asserts.drop_with(alloc);
-    }
 }
 
 /// Discharges `predicate` against `proofs` in strict tier priority:
@@ -546,7 +538,7 @@ pub(crate) fn discharge_safety_contract<'a, A: Allocator>(
             zero_unsafe_needed: false,
             elided_caps,
             remaining_caps,
-            discharges: LinearGuard::dismiss(discharges),
+            discharges: discharges,
             runtime_asserts: Vec::new(),
         });
     }
@@ -577,8 +569,8 @@ pub(crate) fn discharge_safety_contract<'a, A: Allocator>(
                     zero_unsafe_needed: false,
                     elided_caps,
                     remaining_caps,
-                    discharges: LinearGuard::dismiss(discharges),
-                    runtime_asserts: LinearGuard::dismiss(runtime_asserts),
+                    discharges: discharges,
+                    runtime_asserts: runtime_asserts,
                 });
             }
         }
@@ -590,7 +582,7 @@ pub(crate) fn discharge_safety_contract<'a, A: Allocator>(
         zero_unsafe_needed,
         elided_caps,
         remaining_caps,
-        discharges: LinearGuard::dismiss(discharges),
+        discharges: discharges,
         runtime_asserts: Vec::new(),
     })
 }
@@ -693,7 +685,7 @@ mod tests {
         let Ok(Err(errs)) = result else {
             panic!("unsafe(bounds) must refuse FFI, TRANSMUTE, and ASM privilege escalation");
         };
-        let errs = crate::zir::Guarded::new(errs, alloc);
+        let errs = errs;
         assert_eq!(
             errs.as_slice(),
             &[
@@ -729,7 +721,7 @@ mod tests {
             ops: &valid_ops,
         };
         let result = { check_scoped_unsafe_block(&ok_block, alloc) };
-        let Ok(Ok(outcome)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
+        let Ok(Ok(outcome)) = result.map(|verdict| verdict.map_err(|v| drop(v))) else {
             panic!("scoped block covering all exercised capabilities must pass");
         };
         assert_eq!(
@@ -778,7 +770,7 @@ mod tests {
                 callees: &[],
             },
             alloc) };
-        let Ok(Ok(pure_proof)) = result.map(|verdict| verdict.map_err(|v| v.drop_with(alloc))) else {
+        let Ok(Ok(pure_proof)) = result.map(|verdict| verdict.map_err(|v| drop(v))) else {
             panic!("pure item must mint PureProof");
         };
 
@@ -1034,7 +1026,7 @@ mod tests {
                 BuildProfile::ReleaseStrict,
                 alloc,
             )
-        }.map(|report| report.drop_with(alloc));
+        }.map(|report| drop(report));
         assert_eq!(
             strict,
             Err(UnsafeContractError::UndischargedObligation {

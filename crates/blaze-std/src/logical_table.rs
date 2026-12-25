@@ -258,7 +258,7 @@ pub const fn choose_layout_from_pgo(
 // 3. Push Error (preserves linear `T` on failure)
 // ---------------------------------------------------------------------------
 
-/// Fallible push failure for [`Table::try_push`], returning ownership of `value` so `#[blaze::linear]`
+/// Fallible push failure for [`Table::try_push`], returning ownership of `value` so ``
 /// rows are never silently dropped.
 #[derive(Debug, PartialEq, Eq)]
 pub enum TablePushError<T> {
@@ -396,21 +396,6 @@ impl<T> Index<RowId<T>> for Table<T> {
 impl<T> IndexMut<RowId<T>> for Table<T> {
     #[inline]
     fn index_mut(&mut self, id: RowId<T>) -> &mut T { &mut self.rows.as_mut_slice()[id.index()] }
-}
-
-impl<'a, T> DropWith<Alloc<'a>> for Table<T> {
-    #[inline]
-    fn drop_with(self, alloc: Alloc<'a>) { self.rows.drop_with(alloc); }
-}
-
-impl<'a, T> DropWith<Bump<'a>> for Table<T> {
-    #[inline]
-    fn drop_with(self, bump: Bump<'a>) { self.rows.drop_with(bump); }
-}
-
-impl<'a, T> DropWith<Arena<'a>> for Table<T> {
-    #[inline]
-    fn drop_with(self, arena: Arena<'a>) { self.rows.drop_with(arena); }
 }
 
 impl<T> Table<T> {
@@ -925,7 +910,7 @@ use core::mem::size_of;
             assert_eq!(removed.hp, 110);
             assert_eq!(tbl.len(), 1);
             assert_eq!(tbl[a].x, 5);
-            tbl.drop_with(handle);
+            drop(tbl);
         }
     }
 

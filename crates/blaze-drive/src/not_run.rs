@@ -25,18 +25,10 @@ pub enum Cause {
 }
 
 /// The tasks that did not run because of one cause, sorted by name (so by kind first).
-#[blaze::linear]
 #[derive(Debug)]
 pub struct NotRun {
     pub cause: Cause,
     pub waited: Vec<Name>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for NotRun {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.waited.drop_with(alloc);
-    }
 }
 
 /// Grouping requires storage and an acyclic chain of waits.
@@ -63,8 +55,8 @@ impl core::fmt::Display for NotRunError {
 /// Release the returned groups with `drop_with_alloc_elems(alloc)` to free each waited list.
 pub fn by_cause(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<NotRun>, NotRunError> {
     let sorted = { waited_pairs(failures, alloc) }?;
-    let pairs = LinearGuard::new(sorted, |v: Vec<(Cause, Name)>| v.drop_with(alloc));
-    let mut result = LinearGuard::new(Vec::new(), |v: Vec<NotRun>| v.drop_with_alloc_elems(alloc));
+    let pairs = sorted;
+    let mut result = Vec::<NotRun>::new();
     for &(cause, name) in pairs.iter() {
         if let Some(group) = result.last_mut().filter(|group| group.cause == cause) {
             if group.waited.last() != Some(&name) {
@@ -77,7 +69,7 @@ pub fn by_cause(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<NotRun
         let waited = { blaze_own::cap::try_to_vec(&[name]) }.map_err(NotRunError::Alloc)?;
         result.push(NotRun { cause, waited });
     }
-    Ok(LinearGuard::dismiss(result))
+    Ok(result)
 }
 
 fn waited_pairs(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<(Cause, Name)>, NotRunError> {
@@ -91,7 +83,7 @@ fn waited_pairs(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<(Cause
     // Keep traversal state with its edge. The sorted edge array stays fixed
     // throughout the walk, so the path can hold direct references to its cells.
     type Edge = (Name, Option<Name>, core::cell::Cell<State>);
-    let mut on = LinearGuard::new(Vec::new(), |v: Vec<Edge>| v.drop_with(alloc));
+    let mut on = Vec::new();
     for failure in failures {
         let waited = match failure.why {
             Why::Waited { on } => Some(on),
@@ -104,8 +96,8 @@ fn waited_pairs(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<(Cause
     // Resolve every outgoing edge before publishing a task's preferred cause.
     // Following only the first edge hides rings through a later wait.
     type Frame<'a> = (&'a Edge, &'a [Edge], Option<Cause>);
-    let mut path = LinearGuard::new(Vec::new(), |v: Vec<Frame<'_>>| v.drop_with(alloc));
-    let mut pairs = LinearGuard::new(Vec::new(), |v: Vec<(Cause, Name)>| v.drop_with(alloc));
+    let mut path = Vec::new();
+    let mut pairs = Vec::new();
     let edges = |name: Name| {
         let start = on.partition_point(|edge| edge.0 < name);
         let tail = on.get(start..)?;
@@ -150,7 +142,7 @@ fn waited_pairs(failures: &[TaskFailure], alloc: Alloc<'_>) -> Result<Vec<(Cause
         }
     }
     pairs.sort_unstable();
-    Ok(LinearGuard::dismiss(pairs))
+    Ok(pairs)
 }
 
 #[cfg(test)]

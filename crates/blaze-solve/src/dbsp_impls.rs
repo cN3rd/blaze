@@ -132,7 +132,6 @@ pub enum ZSetError {
 
 /// A finitely supported signed relation. The dense entry column is important
 /// when iterating a delta immediately after many retractions.
-#[blaze::linear]
 pub struct ZSet<K> {
     weights: OrderMap<K, ZWeight>,
 }
@@ -244,15 +243,7 @@ impl<K: Copy + Eq + Hash> ZSet<K> {
             let narrow = ZWeight::try_from(weight).map_err(|cause| ZSetError::WeightOutOfRange { value: weight, cause })?;
             result.0.set_weight(key, narrow, alloc);
         }
-        Ok(LinearGuard::dismiss(result).0)
-    }
-}
-
-impl<'a, K> DropWith<Alloc<'a>> for ZSet<K> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { weights } = self;
-        weights.drop_with(alloc);
+        Ok(result.0)
     }
 }
 
@@ -277,11 +268,11 @@ pub fn bilinear_join(
             continue;
         }
         let mut first = guard(Map::<(TraitId, SelfHeadKey), usize>::new(), alloc);
-        let mut links = guard(Vec::<(ZEntry<ImplKey>, Option<usize>)>::new(), alloc);
+        let mut links = Vec::<(ZEntry<ImplKey>, Option<usize>)>::new();
         for a in left.entries() {
             for head in a.key.head.query_heads() {
-                let prev = first.0.insert((a.key.trait_id, head), links.0.len(), alloc);
-                links.0.push((a, prev));
+                let prev = first.0.insert((a.key.trait_id, head), links.len(), alloc);
+                links.push((a, prev));
             }
         }
         for b in right.entries() {
@@ -289,7 +280,7 @@ pub fn bilinear_join(
             for head in core::iter::once(b.key.head).chain(blanket) {
                 let mut link = first.0.get(&(b.key.trait_id, head)).copied();
                 while let Some(i) = link {
-                    let &(a, prev) = links.0.as_slice().get(i).ok_or(ZSetError::DeltaCountOverflow)?;
+                    let &(a, prev) = links.as_slice().get(i).ok_or(ZSetError::DeltaCountOverflow)?;
                     // Each pair occurs at most once per product, so three i32
                     // products fit even when the final weight needs cancellation.
                     ZSet::add_wide(&mut wide.0, (a.key, b.key), i128::from(a.weight) * i128::from(b.weight), alloc)?;
@@ -308,7 +299,6 @@ pub enum DbspPlant {
     ForgetNegativeRetraction,
 }
 
-#[blaze::linear]
 struct Bucket {
     impls: Vec<Def>,
     columns: Vec<u8>,
@@ -351,16 +341,6 @@ impl Bucket {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for Bucket {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { impls, columns, .. } = self;
-        impls.drop_with(alloc);
-        columns.drop_with(alloc);
-    }
-}
-
-#[blaze::linear]
 struct TraitImpls<'storage> {
     rows: OrderMap<SelfHeadKey, Guarded<'storage, ZSet<ImplRow>>>,
     // Exactly the occupied integer heads, including arbitrary bit widths.
@@ -456,19 +436,8 @@ impl<'storage> TraitImpls<'storage> {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for TraitImpls<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { rows, int_heads, blankets, buckets } = self;
-        blankets.drop_with(alloc);
-        rows.drop_with(alloc);
-        int_heads.drop_with(alloc);
-        buckets.drop_with(alloc);
-    }
-}
-
 // OrderMap has no entry API. Populate a missing bucket before publishing it.
-pub(crate) fn update_bucket<'storage, K: Eq + Hash, #[blaze::linear] V: for<'a> DropWith<Alloc<'a>>, R>(
+pub(crate) fn update_bucket<'storage, K: Eq + Hash, V, R>(
     map: &mut OrderMap<K, Guarded<'storage, V>>,
     key: K,
     make: impl FnOnce() -> V,
@@ -493,7 +462,6 @@ enum Dependency {
 /// Integrated impl rows, materialized query buckets and reverse cached-goal
 /// reads. Mutating operations use the same storage allocator for the index's
 /// lifetime, and each guarded map value retains it for cleanup.
-#[blaze::linear]
 pub struct DbspImplIndex<'storage> {
     impls: OrderMap<TraitId, Guarded<'storage, TraitImpls<'storage>>>,
     active_impls: Set<Def>,
@@ -680,7 +648,7 @@ impl<'storage> DbspImplIndex<'storage> {
         }
         let mut invalid = guard(Set::<u128>::new(), alloc);
         self.invalidate_impl_join(touched, blankets, retired.iter().chain(added.iter()).copied(), &mut invalid.0, alloc);
-        let mut rows = guard(Vec::<ImplRow>::new(), alloc);
+        let mut rows = Vec::<ImplRow>::new();
         for &trait_id in blankets.iter() {
             if let Some(impls) = self.impls.get_mut(&trait_id) {
                 impls.0.refresh_blankets(alloc);
@@ -692,7 +660,7 @@ impl<'storage> DbspImplIndex<'storage> {
         }
         for &(trait_id, head) in touched.iter() {
             if let Some(impls) = self.impls.get_mut(&trait_id) {
-                impls.0.refresh(head, &mut rows.0, alloc);
+                impls.0.refresh(head, &mut rows, alloc);
             }
         }
         for &(trait_id, _) in touched.iter() {
@@ -702,7 +670,7 @@ impl<'storage> DbspImplIndex<'storage> {
         }
         stats.delta_impls_applied = applied;
         stats.invalidated_goals = stats.invalidated_goals.saturating_add(crate::len64(invalid.0.len()));
-        Ok(LinearGuard::dismiss(invalid).0)
+        Ok(invalid.0)
     }
 
     /// The support projection of the bilinear join for an impl-only update.
@@ -744,18 +712,6 @@ impl<'storage> DbspImplIndex<'storage> {
             result.insert(digest, alloc);
             self.retract_goal(digest, alloc);
         }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for DbspImplIndex<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { impls, active_impls, readers, trait_readers, reads } = self;
-        impls.drop_with(alloc);
-        active_impls.drop_with(alloc);
-        readers.drop_with(alloc);
-        trait_readers.drop_with(alloc);
-        reads.drop_with(alloc);
     }
 }
 

@@ -430,7 +430,7 @@ pub struct Table {
 
 impl Table {
     pub fn new_in(alloc: Alloc<'static>) -> Table {
-        Table { asked: OwnedVec::new_in(alloc), tys: OwnedVec::new_in(alloc), running: [None; MOST_NESTED] }
+        Table { asked: Vec::new(), tys: Vec::new(), running: [None; MOST_NESTED] }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -446,7 +446,7 @@ impl Table {
     /// Keeps `ask` for [`eval_asked`]; one asked twice is kept once.
     pub fn ask(&mut self, ask: QAsk) {
         if !self.asked.as_slice().iter().any(|a| a.need == ask.need) {
-            self.asked.push_in(ask);
+            self.asked.push(ask);
         }
     }
 
@@ -648,7 +648,7 @@ pub fn substitute_mapped<'a, 'h, H: Heads + ?Sized>(
     self_ty: Option<QSelf>,
     text: &str,
     alloc: Alloc<'a>,
-    mut edits: Option<&mut crate::guarded::Covariant<'static, blaze_own::cap::Vec<super::anon::TextEdit>>>,
+    mut edits: Option<&mut blaze_own::cap::Vec<super::anon::TextEdit>>,
 ) -> Result<Option<String<Alloc<'a>>>, Stop<'h>> {
     let mut out = String::new_in(alloc);
     let mut copied = 0usize;
@@ -773,7 +773,7 @@ pub fn eval_asked<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey)
         match out {
             Ok((bits, ty)) => {
                 r.store.maps.file_bits(need, bits);
-                r.store.maps.qpaths.borrow_mut().tys.push_in((need, ty));
+                r.store.maps.qpaths.borrow_mut().tys.push((need, ty));
             }
             Err(e) if e.infra_head_error().is_some() => {
                 return Some(Err(e));
@@ -880,7 +880,7 @@ pub fn first<'n, S: NamesSource<'n>>(consts: &mut Consts<'n>, r: &mut Records<'_
     match out {
         Ok((bits, ty)) => {
             r.store.maps.file_bits(c, bits);
-            r.store.maps.qpaths.borrow_mut().tys.push_in((c, ty));
+            r.store.maps.qpaths.borrow_mut().tys.push((c, ty));
         }
         Err(e) => {
             use core::fmt::Write as _;

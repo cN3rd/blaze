@@ -66,7 +66,7 @@ const F64: PNode = PNode::Float(blaze_typeck::FloatTy::F64);
 fn f64_lit(b: &mut BodyBuf, x: f64) -> ExprId {
     let e = b.e(Expr::Lit(Lit::Float(Some(blaze_typeck::FloatTy::F64))));
     { 
-        b.lits.0.push((e, u128::from(x.to_bits())));
+        b.lits.push((e, u128::from(x.to_bits())));
     }
     e
 }

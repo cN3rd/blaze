@@ -5,18 +5,16 @@ use blaze_own::{DropWith, FixedString, LinearGuard, cap::String, testing::heap};
 
 use crate::{MdBlock, MdStyle, PreviewBody, PreviewDoc, PreviewLimits, TokenKind, build_preview};
 
-fn preview(name: &str, bytes: &[u8]) -> LinearGuard<PreviewDoc, fn(PreviewDoc)> {
+fn preview(name: &str, bytes: &[u8]) -> PreviewDoc {
     let size = u64::try_from(bytes.len()).expect("fixture length");
     let doc = { let alloc = heap().alloc();
         build_preview(name, bytes, size, PreviewLimits::SHIPPED, alloc)
     };
-    LinearGuard::new(doc, |doc| doc.drop_with(heap().alloc()))
+    doc
 }
 
-fn repeated(unit: &str) -> LinearGuard<String, fn(String)> {
-    let mut text = LinearGuard::<String, fn(String)>::new(String::new(), |s| {
-        s.drop_with(heap().alloc())
-    });
+fn repeated(unit: &str) -> String {
+    let mut text = String::new();
     { 
         for _ in 0..4096 {
             Ok::<_, blaze_own::AllocFailure>(text.push_str(unit)).expect("fixture allocation");
@@ -65,7 +63,7 @@ fn lockfile_prefix_does_not_invent_workspace_packages() {
         let raw = {
             build_preview("Cargo.lock", prefix.as_bytes(), size, PreviewLimits::SHIPPED, heap)
         };
-        let doc = LinearGuard::new(raw, |doc| doc.drop_with(heap));
+        let doc = raw;
         if first.is_empty() {
             assert!(matches!(&doc.body, PreviewBody::Code { truncated: true, .. }));
         } else {
@@ -280,11 +278,11 @@ fn shell_hash_mid_word_is_not_comment() {
     let raw = match result {
         Ok(lines) => lines,
         Err(prefix) => {
-            prefix.value.drop_with_alloc_elems(alloc);
+            drop(prefix.value);
             panic!("highlighting failed: {:?}", prefix.why);
         }
     };
-    let lines = LinearGuard::new(raw, |lines| lines.drop_with_alloc_elems(alloc));
+    let lines = raw;
     assert_eq!(lines.len(), 1);
     assert!(!lines[0].spans.iter().any(|s| s.kind == TokenKind::Comment && s.text.as_str().contains("#life")));
     assert!(lines[0].spans.iter().any(|s| s.kind == TokenKind::Comment && s.text.as_str().contains("# actual comment")));
@@ -301,7 +299,7 @@ fn fence_allocation_failure_keeps_only_complete_blocks() {
             Ok(blocks) => (blocks, Ok(())),
             Err(prefix) => (prefix.value, Err(prefix.why)),
         };
-        let blocks = LinearGuard::new(blocks, |v| v.drop_with_alloc_elems(alloc));
+        let blocks = blocks;
         if outcome.is_ok() {
             assert_eq!(blocks.len(), 2);
         } else {
@@ -325,7 +323,7 @@ fn table_allocation_failures_release_rows_and_cells() {
         let result = {
             crate::try_build_preview(sniff, csv, size, PreviewLimits::SHIPPED, alloc)
         };
-        let doc = LinearGuard::new(result?, |doc| doc.drop_with(alloc));
+        let doc = result?;
         assert!(matches!(&doc.body, PreviewBody::Table(table) if table.rows.len() == 2));
         Ok::<(), blaze_own::AllocFailure>(())
     }).expect("refused CSV allocation");
@@ -342,7 +340,7 @@ fn unmatched_openers_preserve_text_and_allow_other_inline_styles() {
             crate::markdown::parse_inline(text.as_str(), heap)
         };
         let raw = result.expect("inline text allocation");
-        let spans = LinearGuard::new(raw, |spans| spans.drop_with_alloc_elems(heap));
+        let spans = raw;
         assert_eq!(spans.len(), 2);
         assert_eq!(spans[0].text.as_str(), &text.as_str()[..prefix_len]);
         assert_eq!(spans[0].style, MdStyle::Plain);
@@ -387,7 +385,7 @@ shared = { workspace = true }
 fn toml_dependency_cells_bound_retained_capacity() {
     let heap = blaze_own::testing::heap().alloc();
     let long = repeated("λ");
-    let mut text = LinearGuard::new(String::new(), |s| s.drop_with(heap));
+    let mut text = String::new();
     for part in [
         "[dependencies]\na = { path = \"", long.as_str(),
         "\" }\nb = { version = \"", long.as_str(), "\" }",
@@ -400,7 +398,7 @@ fn toml_dependency_cells_bound_retained_capacity() {
         let raw = {
             build_preview("Cargo.toml", text.as_bytes(), size, limits, heap)
         };
-        let doc = LinearGuard::new(raw, |doc| doc.drop_with(heap));
+        let doc = raw;
         let PreviewBody::KeyValues(kv) = &doc.body else { panic!("expected manifest") };
         let rows = &kv.table.as_ref().expect("dependencies").rows;
         for (cell, expected) in [(&rows[0][1], path), (&rows[1][1], version)] {
@@ -435,7 +433,7 @@ fn release_nested_previews_and_rejected_tables() {
         ] {
             let size = u64::try_from(text.len()).expect("fixture length");
             let doc = { build_preview(name, text.as_bytes(), size, limits, heap) };
-            doc.drop_with(heap);
+            drop(doc);
             counting.assert_empty();
         }
     }

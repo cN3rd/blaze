@@ -3,7 +3,6 @@
 //! Kept in a separate file gated behind `#[cfg(not(blaze_stage0_rustc))]` so the one-time
 //! Stage-0 `rustc` bootstrap never parses Blaze's `using` clause syntax.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::String as CapString;
 use blaze_own::{Alloc, Arena, Bump, DropWith, ParseIn};
 
@@ -11,7 +10,6 @@ use super::{FromHexAscii, ParseError, digit_value, quoted_span};
 
 /// A quoted string's text: borrowed from the input when it had no escape, else owned with zero
 /// stored allocator (`blaze_own::cap::String`).
-#[blaze::linear]
 pub enum Unquoted<'a> {
     Borrowed(&'a str),
     Owned(CapString),
@@ -31,7 +29,7 @@ impl Unquoted<'_> {
 
     /// Releases any owned buffer via the active `using alloc: Alloc<'_>` capability.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self) {
         match self {
             Unquoted::Borrowed(_) => {}
@@ -41,44 +39,11 @@ impl Unquoted<'_> {
 
     /// Consumes the value without deallocating (for O(1) bulk-reclaimed bump arenas).
     #[inline]
-    #[blaze::consumes]
+    
     pub fn drop_in_bump(self) {
         match self {
             Unquoted::Borrowed(_) => {}
             Unquoted::Owned(text) => drop(text),
-        }
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for Unquoted<'_> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        match self {
-            Unquoted::Borrowed(_) => {}
-            Unquoted::Owned(text) => text.drop_with(cx),
-        }
-    }
-}
-
-impl<'a> DropWith<Bump<'a>> for Unquoted<'_> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Bump<'a>) {
-        match self {
-            Unquoted::Borrowed(_) => {}
-            Unquoted::Owned(text) => text.drop_with(cx),
-        }
-    }
-}
-
-impl<'a> DropWith<Arena<'a>> for Unquoted<'_> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Arena<'a>) {
-        match self {
-            Unquoted::Borrowed(_) => {}
-            Unquoted::Owned(text) => text.drop_with(cx),
         }
     }
 }

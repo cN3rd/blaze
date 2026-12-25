@@ -2,7 +2,6 @@
 //! error, an unresolved import, and the type checker's unknown name with its fix, and of their
 //! closing lines.
 
-use blaze_own::cap::StringCompat;
 use std::str::FromStr;
 use super::plain::{
     Plain, PlainClosing, View, agent_into as agent, agent_closing_into as agent_closing, json_into as json,

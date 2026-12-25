@@ -40,7 +40,6 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
@@ -303,7 +302,7 @@ impl<A: Allocator + fmt::Debug> fmt::Debug for Captures<A> {
 
 impl<A: Allocator> Drop for Captures<A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.groups, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.groups, cap::Vec::new()));
     }
 }
 
@@ -355,8 +354,8 @@ pub struct Regex<A: Allocator> {
 impl<A: Allocator> Drop for Regex<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.nfa.storage);
-        replace_linear(&mut self.named_captures, cap::Vec::new()).drop_with(erased.handle());
-        replace_linear(&mut self.capture_names, cap::String::new()).drop_with(erased.handle());
+        drop(core::mem::replace(&mut self.named_captures, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.capture_names, cap::String::new()));
     }
 }
 
@@ -413,7 +412,7 @@ impl<A: Allocator> Regex<A> {
                 nfa,
                 named_captures: blaze_own::cap::try_to_vec(ast.named_captures.as_slice())
                     .map_err(RegexError::alloc)?,
-                capture_names: replace_linear(&mut ast.capture_names, cap::String::new()),
+                capture_names: core::mem::replace(&mut ast.capture_names, cap::String::new()),
             })
         }
     }
@@ -515,7 +514,7 @@ impl<A: Allocator> Regex<A> {
     ) -> Result<cap::Vec<Match>, RegexError> {
         let max_steps = self.scan_limit(text, max_steps);
         let mut vm = PikeVmScratch::for_scan(self.nfa.state_count(), 2, alloc)?;
-        let mut out = LinearGuard::new(cap::Vec::<Match>::new(), move |v| v.drop_with(alloc));
+        let mut out = cap::Vec::<Match>::new();
         let mut remaining = max_steps;
         let mut search_pos = 0usize;
 
@@ -535,7 +534,7 @@ impl<A: Allocator> Regex<A> {
                 break;
             }
         }
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     /// Find the leftmost-first match and all capturing group spans in `text`.
@@ -586,10 +585,7 @@ impl<A: Allocator> Regex<A> {
         let slots = if uses_captures { self.nfa.num_slots() } else { 2 };
         let max_steps = self.scan_limit(text, max_steps);
         let mut vm = PikeVmScratch::for_scan(self.nfa.state_count(), slots, alloc)?;
-        let mut out = LinearGuard::new(
-            <cap::String as blaze_own::cap::TryAlloc>::try_reserved(text.len().min(INITIAL_ITEMS)).map_err(blaze_own::AllocFailure::from).map_err(RegexError::alloc)?,
-            move |v| v.drop_with(alloc),
-        );
+        let mut out = <cap::String as blaze_own::cap::TryAlloc>::try_reserved(text.len().min(INITIAL_ITEMS)).map_err(blaze_own::AllocFailure::from).map_err(RegexError::alloc)?;
         let mut remaining = max_steps;
         let mut search_pos = 0usize;
         let mut last_copied = 0usize;
@@ -627,7 +623,7 @@ impl<A: Allocator> Regex<A> {
         if let Some(tail) = text.get(last_copied..) {
             Ok::<_, blaze_own::AllocFailure>(out.push_str(tail)).map_err(RegexError::alloc)?;
         }
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     /// Split `text` on every non-overlapping match, returning borrowed slices of `text`.
@@ -640,7 +636,7 @@ impl<A: Allocator> Regex<A> {
     ) -> Result<cap::Vec<&'t str>, RegexError> {
         let max_steps = self.scan_limit(text, max_steps);
         let mut vm = PikeVmScratch::for_scan(self.nfa.state_count(), 2, alloc)?;
-        let mut out = LinearGuard::new(cap::Vec::<&'t str>::new(), move |v| v.drop_with(alloc));
+        let mut out = cap::Vec::<&'t str>::new();
         let mut remaining = max_steps;
         let mut search_pos = 0usize;
         let mut last_end = 0usize;
@@ -665,7 +661,7 @@ impl<A: Allocator> Regex<A> {
         }
         let tail = text.get(last_end..).unwrap_or("");
         out.push(tail);
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 }
 

@@ -133,10 +133,10 @@ fn close_of(tokens: &[blaze_expand::Token], open: usize) -> Option<usize> {
 /// The cfg atoms `text` (one item's, its attributes included) evaluates under `cfg`, sorted by
 /// atom, once each. A superset of what its lowering asks (a predicate inside a macro's
 /// definition is read too): a superset only recomputes more, never shares wrongly.
-pub fn cfg_reads<'a>(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)], alloc: Alloc<'a>) -> Result<Covariant<'a, Vec<CfgRead>>, CfgReadError> {
+pub fn cfg_reads<'a>(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)], alloc: Alloc<'a>) -> Result<Vec<CfgRead>, CfgReadError> {
     let stream = lex(text, edition, alloc).map_err(|_| CfgReadError::Lex)?;
     let tokens = stream.tokens();
-    let mut out: Covariant<'a, Vec<CfgRead>> = Covariant::new(Vec::new(), alloc);
+    let mut out: Vec<CfgRead> = Vec::new();
     let ident = |i: usize| {
         let token = tokens.get(i)?;
         matches!(token.kind, TokenKind::Ident { .. }).then(|| stream.text_of(token))
@@ -219,20 +219,20 @@ impl Relative for PrefixSwap {
 /// TODAY'S FORM: each own item's checker key mapped through its place: its file's path and its
 /// item chain (blaze-zir `item_chain`), sorted by key for a binary search. An item a macro
 /// wrote (no file of its own) and a member of a trait or impl are not mapped: they stay absolute.
-pub struct ByPlace<'a> {
+pub struct ByPlace {
     pub own: u64,
     pub own_crate: u128,
     pub root: u128,
-    rows: Covariant<'a, Vec<(u128, u128)>>,
+    rows: Vec<(u128, u128)>,
 }
 
-impl<'a> ByPlace<'a> {
+impl<'a> ByPlace {
     /// The places of crate `krate` of `names`.
-    pub fn of_names(names: &Names<'_>, krate: usize, alloc: Alloc<'a>) -> Option<ByPlace<'a>> {
+    pub fn of_names(names: &Names<'_>, krate: usize, alloc: Alloc<'a>) -> Option<ByPlace> {
         let owner = names.try_krate(krate)?;
         let key = owner.key;
         let own_crate = u128::from_be_bytes(key.0.fingerprint().0.to_le_bytes());
-        let mut rows = Covariant::new(Vec::new(), alloc);
+        let mut rows = Vec::new();
         for (lib, _module, place) in names.items(krate) {
             let At::File(file) = place.at else { continue };
             let Some((text, outline)) = names.outline_at(place.krate, place.at) else { continue };
@@ -251,7 +251,7 @@ impl<'a> ByPlace<'a> {
     }
 }
 
-impl Relative for ByPlace<'_> {
+impl Relative for ByPlace {
     fn relative(&self, key: u128) -> u128 {
         if key == self.own_crate {
             return SELF_CRATE;
@@ -288,14 +288,14 @@ pub fn shared_key<R: Relative>(base: &UnitBase<'_, R>, item: u128, text: &str) -
 /// A record's read list in relative form: the cfg atoms its text evaluates, then the facts its
 /// check read with every key relative; each sorted, once each.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SharedReads<'a> {
-    pub cfg: Covariant<'a, Vec<CfgRead>>,
-    pub facts: Covariant<'a, Vec<Read>>,
+pub struct SharedReads {
+    pub cfg: Vec<CfgRead>,
+    pub facts: Vec<Read>,
 }
 
 /// `facts` (a body's read list, reads.rs) with each key made relative, beside `cfg`.
-pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Covariant<'a, Vec<CfgRead>>, facts: &[Read], alloc: Alloc<'a>) -> SharedReads<'a> {
-    let mut out: Covariant<'a, Vec<Read>> = { Covariant::new(Vec::with_capacity(facts.len()), alloc) };
+pub fn relative_reads<'a, R: Relative>(base: &UnitBase<'_, R>, cfg: Vec<CfgRead>, facts: &[Read], alloc: Alloc<'a>) -> SharedReads {
+    let mut out: Vec<Read> = { Vec::with_capacity(facts.len()) };
     for r in facts {
         out.push(Read { fact: Fact { kind: r.fact.kind, key: base.relative.relative(r.fact.key), detail: r.fact.detail }, answer: r.answer });
     }
@@ -319,7 +319,7 @@ pub enum Look<'v, V> {
 /// The first read of `filed` that `today` does not answer alike, as a [`Look`]; `None` when all do.
 /// For a fact that `today`'s check did not happen to ask (e.g. a post-typeck pass skipped after an
 /// error), `replay` may answer whether `filed`'s fact still holds in today's world.
-fn moved<'v, V>(filed: &SharedReads<'_>, today: &SharedReads<'_>, replay: &mut impl FnMut(&Read) -> bool) -> Option<Look<'v, V>> {
+fn moved<'v, V>(filed: &SharedReads, today: &SharedReads, replay: &mut impl FnMut(&Read) -> bool) -> Option<Look<'v, V>> {
     if filed.cfg != today.cfg {
         let at = filed.cfg.iter().zip(today.cfg.iter()).position(|(a, b)| a != b).unwrap_or(filed.cfg.len().min(today.cfg.len()));
         let atom = filed.cfg.as_slice().get(at).or(today.cfg.as_slice().get(at)).map_or(0, |c| c.atom);
@@ -340,17 +340,17 @@ fn moved<'v, V>(filed: &SharedReads<'_>, today: &SharedReads<'_>, replay: &mut i
 /// Shared records: (key, reads, value) rows sorted by key (two records under one key differ in
 /// their reads: a body checked under two cfg outcomes). The in-memory form of the store's rows
 /// for this proof; the store files the same rows by the same keys.
-pub struct SharedRecords<'a, V> {
-    rows: Covariant<'a, Vec<(ContentId, SharedReads<'a>, V)>>,
+pub struct SharedRecords<V> {
+    rows: Vec<(ContentId, SharedReads, V)>,
 }
 
-impl<'a, V> SharedRecords<'a, V> {
-    pub fn new_in(alloc: Alloc<'a>) -> SharedRecords<'a, V> {
-        SharedRecords { rows: Covariant::new(Vec::new(), alloc) }
+impl<'a, V> SharedRecords<V> {
+    pub fn new_in(alloc: Alloc<'a>) -> SharedRecords<V> {
+        SharedRecords { rows: Vec::new() }
     }
 
     /// Files a record; its place keeps the rows sorted by key.
-    pub fn file(&mut self, key: ContentId, reads: SharedReads<'a>, value: V) {
+    pub fn file(&mut self, key: ContentId, reads: SharedReads, value: V) {
         let at = self.rows.partition_point(|(k, _, _)| k.0 <= key.0);
         { 
             self.rows.insert(at, (key, reads, value));
@@ -360,14 +360,14 @@ impl<'a, V> SharedRecords<'a, V> {
     /// The record under `key` whose reads `today` answers alike (module docs: until a replay
     /// answers filed facts in today's world, `today` is the read list of today's own check, so
     /// this proves WHICH records may be shared, not yet the saving).
-    pub fn look(&self, key: ContentId, today: &SharedReads<'_>) -> Look<'_, V> {
+    pub fn look(&self, key: ContentId, today: &SharedReads) -> Look<'_, V> {
         self.look_with(key, today, |_| false)
     }
 
     /// [`Self::look`], falling back to `replay` for any filed fact not present in `today.facts`
     /// (for example when `today`'s check had a type error and skipped a post-typeck pass that
     /// `filed`'s clean check ran).
-    pub fn look_with(&self, key: ContentId, today: &SharedReads<'_>, mut replay: impl FnMut(&Read) -> bool) -> Look<'_, V> {
+    pub fn look_with(&self, key: ContentId, today: &SharedReads, mut replay: impl FnMut(&Read) -> bool) -> Look<'_, V> {
         let start = self.rows.partition_point(|(k, _, _)| k.0 < key.0);
         let mut first: Option<Look<'_, V>> = None;
         for (k, reads, value) in self.rows.iter().skip(start) {

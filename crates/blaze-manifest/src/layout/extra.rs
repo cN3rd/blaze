@@ -233,7 +233,7 @@ impl<'l, 'a, 'id> Passing<'l, 'a, 'id> {
             let mut reported = BTreeMap::new_in(alloc);
             let mut roots = BTreeMap::new_in(alloc);
             let scratch = self.scratch;
-            let mut duplicates = LinearGuard::new(BrandedVec::new(), |v| v.free(&scratch));
+            let mut duplicates = BrandedVec::new();
             for raw in package.extras.iter().filter(|raw| raw.kind == kind) {
                 match self.written(found, raw, &found_extras) {
                     Ok(target) => {

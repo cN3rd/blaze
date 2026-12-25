@@ -178,7 +178,7 @@ enum State<'io, 'a> {
 /// Intentionally abandons a linear [`Lock`] handle without issuing [`FsRequest::Unlock`] ONLY
 /// under the [`RefUpdatePlant::SkipUnlockOnError`] DST planted-bug seam, so
 /// `DriverHandler::finish_task` proves it catches leaked handles (rules 43 & 53).
-#[blaze::consumes]
+
 #[inline]
 fn abandon_lock_for_planted_bug(_lock: Lock<'_>) {}
 

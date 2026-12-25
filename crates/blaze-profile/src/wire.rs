@@ -47,7 +47,6 @@ const AFTER_APPS_BYTES: usize = 8 + 8 + 4 + PIN_COUNT_BYTES;
 const CONTRACT_FIXED_BYTES: usize = 4 + AFTER_APPS_BYTES;
 
 /// Owned serialized `BZEX01` wire image paired with its BLAKE3 root digest.
-#[blaze::linear]
 pub struct EncodedProfile<'id> {
     _brand: Brand<'id>,
     // The contract and payload slab each fit u32, but their concatenation may exceed it.
@@ -62,39 +61,22 @@ impl<'id> EncodedProfile<'id> {
         self.bytes.as_slice()
     }
 
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
-        self.bytes.drop_with(Erased::new(alloc.alloc()).handle());
-    }
-}
-
-impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for EncodedProfile<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.free(alloc);
+        drop(self.bytes);
     }
 }
 
 /// Decoded and cryptographically verified [`ProfileStore`] alongside its wire [`ProfileDigest`].
-#[blaze::linear]
 pub struct DecodedProfile<'id> {
     pub store: ProfileStore<'id>,
     pub root_digest: ProfileDigest,
 }
 
 impl<'id> DecodedProfile<'id> {
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         self.store.free(alloc);
-    }
-}
-
-impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for DecodedProfile<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.free(alloc);
     }
 }
 
@@ -235,18 +217,12 @@ fn encode<'id>(
         .and_then(|n| n.checked_add(payload_len))
         .ok_or(ProfileError::WireLimitExceeded)?;
 
-    let mut out = LinearGuard::new(
-        <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_wire_len).map_err(blaze_own::AllocFailure::from)?,
-        |v| v.drop_with(alloc),
-    );
+    let mut out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total_wire_len).map_err(blaze_own::AllocFailure::from)?;
 
     out.try_resize(MANIFEST_HEADER_LEN, 0u8)?;
 
     // Section 1: Deduplicated live CodeRecord pages sorted strictly ascending by CodeRecordHash.
-    let mut sorted_pages = LinearGuard::new(
-        <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(registry.live_page_count()).map_err(blaze_own::AllocFailure::from)?,
-        |v| v.drop_with(alloc),
-    );
+    let mut sorted_pages = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(registry.live_page_count()).map_err(blaze_own::AllocFailure::from)?;
     for (page_id, record_hash, _) in registry.live_pages_iter() {
         sorted_pages.push((record_hash, page_id));
     }
@@ -270,10 +246,7 @@ fn encode<'id>(
     }
 
     // Section 2: Installed AppManifests sorted strictly ascending by AppHash.
-    let mut sorted_apps = LinearGuard::new(
-        <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(registry.app_count()).map_err(blaze_own::AllocFailure::from)?,
-        |v| v.drop_with(alloc),
-    );
+    let mut sorted_apps = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(registry.app_count()).map_err(blaze_own::AllocFailure::from)?;
     for manifest in registry.installed_apps() {
         sorted_apps.push(manifest.root_hash);
     }
@@ -363,7 +336,7 @@ fn encode<'id>(
         let page = registry.read_verified_page(page_id).ok_or(ProfileError::WireTruncated)?;
         out.try_extend_from_slice(page.bytes())?;
     }
-    Ok(EncodedProfile { _brand: brand, bytes: LinearGuard::dismiss(out), root_digest })
+    Ok(EncodedProfile { _brand: brand, bytes: out, root_digest })
 }
 
 /// Bounds-checked cursor over untrusted wire bytes.
@@ -505,8 +478,8 @@ fn decode<'id, A: Allocator>(
     if expected < payloads.remaining() {
         return Err(ProfileError::WireTrailingBytes { remaining: payloads.remaining() - expected });
     }
-    let mut registry = LinearGuard::new(SharedCodeRegistry::new(), |r| r.free(brand));
-    let mut log = LinearGuard::new(GenerationLog::new(), |l| l.free(brand));
+    let mut registry = SharedCodeRegistry::new();
+    let mut log = GenerationLog::new();
 
     // Section 1: Deduplicated CodeRecord pages (strictly ascending by CodeRecordHash).
     let mut prev_page_hash: Option<CodeRecordHash> = None;
@@ -577,10 +550,7 @@ fn decode<'id, A: Allocator>(
         }
         let tail = apps_left * MIN_APP_WIRE_BYTES + AFTER_APPS_BYTES;
         cur.check_count_fits(ref_count, MIN_REF_WIRE_BYTES, tail)?;
-        let mut refs = LinearGuard::new(
-            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(ref_count).map_err(blaze_own::AllocFailure::from)?,
-            |v| v.drop_with(alloc),
-        );
+        let mut refs = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(ref_count).map_err(blaze_own::AllocFailure::from)?;
         for _ in 0..ref_count {
             let record_hash = CodeRecordHash::from_bytes(cur.read_hash32()?);
             let page = registry.read_verified_page_by_hash(&record_hash)
@@ -601,7 +571,7 @@ fn decode<'id, A: Allocator>(
             root_hash,
             app_name,
             target_triple,
-            LinearGuard::dismiss(refs),
+            refs,
             alloc,
         )?;
     }
@@ -639,10 +609,7 @@ fn decode<'id, A: Allocator>(
         let tail = generations_left * MIN_GEN_WIRE_BYTES + PIN_COUNT_BYTES;
         cur.check_count_fits(change_count, MIN_CHANGE_WIRE_BYTES, hash_bytes + tail)?;
 
-        let mut changes = LinearGuard::new(
-            <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(change_count).map_err(blaze_own::AllocFailure::from)?,
-            |v| v.drop_with(alloc),
-        );
+        let mut changes = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(change_count).map_err(blaze_own::AllocFailure::from)?;
         for _ in 0..change_count {
             let cmd = cur.read_str(MAX_NAME_LEN)?;
             let value = if cur.read_bool()? {
@@ -692,8 +659,8 @@ fn decode<'id, A: Allocator>(
     }
 
     let store = ProfileStore::from_parts(
-        LinearGuard::dismiss(registry),
-        LinearGuard::dismiss(log),
+        registry,
+        log,
     );
     Ok(DecodedProfile { store, root_digest: ProfileDigest(header.root) })
 }

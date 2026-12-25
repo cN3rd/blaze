@@ -128,23 +128,12 @@ fn signed_shift_count<T: Copy>(
 
 /// Nested expressions append after their parent's mark. Commit each completed
 /// operand list to AIR as one contiguous range, then reuse that suffix.
-#[blaze::linear]
 pub(super) struct ExprScratch {
     pub(super) operands: CapVec<Operand>,
     activations: CapVec<u32>,
     fields: CapVec<StructField>,
     spreads: CapVec<(AirTy, Option<usize>)>,
     ground: CapVec<PTy>,
-}
-
-impl DropWith<Alloc<'_>> for ExprScratch {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.operands.drop_with(alloc);
-        self.activations.drop_with(alloc);
-        self.fields.drop_with(alloc);
-        self.spreads.drop_with(alloc);
-        self.ground.drop_with(alloc);
-    }
 }
 
 impl ExprScratch {
@@ -1783,11 +1772,11 @@ impl<'a, 'b, A: Allocator + Copy + core::alloc::AllocatorClone> Lower<'a, 'b, '_
         for live in ordered.iter_mut() {
             live.cleanup = None;
         }
-        blaze_own::swap_linear(&mut self.work.0.live, &mut *ordered);
+        core::mem::swap(&mut self.work.0.live, &mut ordered);
         let result = self.run_defers(0, span, alloc)
             .and_then(|()| self.drop_entries(mark, span))
             .and_then(|()| self.emit(StmtKind::TailCall { callee, args }, span));
-        blaze_own::swap_linear(&mut self.work.0.live, &mut *ordered);
+        core::mem::swap(&mut self.work.0.live, &mut ordered);
         result
     }
 
@@ -4930,7 +4919,7 @@ mod record_multi_spread_tests {
                 Ok(air) => air,
                 Err(err) => panic!("lower record fixture: {err:?}"),
             };
-            let air = LinearGuard::new(air, |air| air.drop_with(alloc));
+            let air = air;
             let verified_body = match air.body.verify() {
                 Ok(body) => body,
                 Err(err) => panic!("verify record fixture: {err:?}"),
@@ -5001,7 +4990,7 @@ mod record_multi_spread_tests {
                 Ok(air) => air,
                 Err(err) => panic!("lower record fixture: {err:?}"),
             };
-            let air = LinearGuard::new(air, |air| air.drop_with(alloc));
+            let air = air;
             let verified_body = match air.body.verify() {
                 Ok(body) => body,
                 Err(err) => panic!("verify record fixture: {err:?}"),

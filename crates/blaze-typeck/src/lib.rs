@@ -112,22 +112,22 @@ fn table_index16(n: usize) -> Result<u16, CheckError> {
 /// Keep the allocation grant with the lexical cleanup, including early exits.
 fn scratch_vec<'a, T>(
     alloc: Alloc<'a>,
-) -> blaze_own::LinearGuard<blaze_own::cap::Vec<T>, impl FnOnce(blaze_own::cap::Vec<T>) + 'a> {
-    blaze_own::LinearGuard::new(blaze_own::cap::Vec::<T>::new(), move |v| v.drop_with(alloc))
+) -> blaze_own::cap::Vec<T> {
+    blaze_own::cap::Vec::<T>::new()
 }
 
 /// Keep the outer buffer and each row's owned allocations under one cleanup.
-fn guard_nested_vec<'a, T: blaze_own::DropWith<Alloc<'a>>>(
-    #[blaze::consumes] rows: blaze_own::cap::Vec<T>,
+fn guard_nested_vec<'a, T>(
+     rows: blaze_own::cap::Vec<T>,
     alloc: Alloc<'a>,
-) -> blaze_own::LinearGuard<blaze_own::cap::Vec<T>, impl FnOnce(blaze_own::cap::Vec<T>) + 'a> {
-    blaze_own::LinearGuard::new(rows, move |rows| rows.drop_with_alloc_elems(alloc))
+) -> blaze_own::cap::Vec<T> {
+    rows
 }
 
 /// An unsuccessful push leaves ownership of the row with the caller.
-fn push_linear<'a, T: blaze_own::DropWith<Alloc<'a>>>(
+fn push_linear<T>(
     rows: &mut blaze_own::cap::Vec<T>,
-    #[blaze::consumes] row: T
+     row: T
 ) -> Result<(), CheckError> {
     Ok(rows.push(row))
 }
@@ -381,7 +381,7 @@ pub fn check_with_typed_lints<'a, W: World, C: TypeCtx>(
     if matches!(&outcome, Outcome::Need(_)) {
         findings.clear();
     }
-    Ok((outcome, blaze_own::LinearGuard::dismiss(findings)))
+    Ok((outcome, findings))
 }
 
 /// Independently select which side tables to keep. Inputs and policy always
@@ -396,7 +396,6 @@ pub struct CheckExtras<'s> {
 
 /// Only successfully bound labeled calls need storage. All other calls are
 /// in source order. Neither column includes a method receiver.
-#[blaze::linear]
 struct CallBindings(blaze_hash::cap::OrderMap<ExprId, ArgBindingPlan>);
 
 impl CallBindings {
@@ -414,21 +413,12 @@ impl CallBindings {
 
     fn rollback(&mut self, len: usize, alloc: Alloc<'_>) {
         while self.0.len() > len && let Some((_, plan)) = self.0.pop() {
-            plan.drop_with(alloc);
+            drop(plan);
         }
     }
 }
 
-impl DropWith<Alloc<'_>> for CallBindings {
-    #[blaze::consumes]
-    fn drop_with(mut self, alloc: Alloc<'_>) {
-        self.rollback(0, alloc);
-        self.0.drop_with(alloc);
-    }
-}
-
 /// A successfully bound labeled call. Unlabeled calls use source order.
-#[blaze::linear]
 pub struct CallArgBinding {
     pub call: ExprId,
     pub plan: ArgBindingPlan,
@@ -441,31 +431,14 @@ impl CallArgBinding {
     }
 }
 
-impl DropWith<Alloc<'_>> for CallArgBinding {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.plan.drop_with(alloc);
-    }
-}
-
 /// Label edits and the binding plans used by view inference.
-#[blaze::linear]
 pub struct NamedArgsReport {
     pub fixes: CapVec<NamedArgFix>,
     /// Sorted by call ID. Pass the entire slice to `infer_private_method_view_with_bindings`.
     pub bindings: CapVec<CallArgBinding>,
 }
 
-impl DropWith<Alloc<'_>> for NamedArgsReport {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.fixes.drop_with(alloc);
-        self.bindings.drop_with_alloc_elems(alloc);
-    }
-}
-
 /// Companion output for a single body. Release it with `drop_with(alloc)`.
-#[blaze::linear]
 pub struct CheckExtrasReport {
     pub named_fixes: CapVec<NamedArgFix>,
     pub bindings: CapVec<CallArgBinding>,
@@ -493,14 +466,6 @@ impl CheckExtrasReport {
     }
 }
 
-impl DropWith<Alloc<'_>> for CheckExtrasReport {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.named_fixes.drop_with(alloc);
-        self.bindings.drop_with_alloc_elems(alloc);
-    }
-}
-
 /// Check once with labels and arithmetic enabled together. A suspended check
 /// returns an empty report. Argument expressions must be unique and in bounds.
 pub fn check_with_extras<'a, W: World, C: TypeCtx>(
@@ -522,7 +487,7 @@ pub fn check_with_extras<'a, W: World, C: TypeCtx>(
         }
         previous = Some(spec.expr);
     }
-    let mut report = LinearGuard::new(CheckExtrasReport::new(), |r: CheckExtrasReport| r.drop_with(alloc));
+    let mut report = CheckExtrasReport::new();
     let config = CheckExtras { named_specs: Some(&sorted), ..extras };
     let (outcome, _) = run_with_reports(
         body, Reads::new_in(world, alloc), ty, hints, Plant::None, stalled::Interior::Gap,
@@ -531,7 +496,7 @@ pub fn check_with_extras<'a, W: World, C: TypeCtx>(
     if matches!(&outcome, Outcome::Need(_)) {
         return Ok((outcome, CheckExtrasReport::new()));
     }
-    Ok((outcome, LinearGuard::dismiss(report)))
+    Ok((outcome, report))
 }
 
 /// Supply source labels by argument expression, in any order. Each expression can
@@ -603,7 +568,7 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
                 }
                 report.bindings.sort_unstable_by_key(|binding| binding.call);
                 if extras.collect_named {
-                    core::mem::swap(&mut report.named_fixes, m.named_fixes.value_mut());
+                    core::mem::swap(&mut report.named_fixes, &mut m.named_fixes);
                 }
             }
             let done = writeback_boxed(m, &mut log)?;

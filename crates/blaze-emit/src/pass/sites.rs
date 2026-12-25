@@ -76,7 +76,6 @@ pub(crate) struct WordRow {
 
 /// What the pass keeps in the record form, beside the code: every vector is the caller's, made
 /// before the pass in the allocator it named.
-#[blaze::linear]
 pub(crate) struct Form<A: Allocator> {
     /// In the order emitted, so by offset.
     pub(crate) sites: Vec<SiteRow>,
@@ -125,7 +124,7 @@ impl<A: Allocator> Form<A> {
         }
     }
 
-    #[blaze::consumes]
+    
     pub(crate) fn free(self) {
         { 
             drop(self.sites);

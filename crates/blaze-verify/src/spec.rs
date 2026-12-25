@@ -58,9 +58,9 @@ impl<'id> SpecEnv<'id> {
     }
 
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.specs.drop_with(*alloc.alloc());
-        self.lemmas.drop_with(*alloc.alloc());
-        self.params.drop_with(*alloc.alloc());
+        drop(self.specs);
+        drop(self.lemmas);
+        drop(self.params);
     }
 
     pub fn spec_def(&self, symbol: FuncSymId) -> Option<SpecDef> {
@@ -191,12 +191,6 @@ impl<'id> SpecEnv<'id> {
     }
 }
 
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for SpecEnv<'id> {
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum UnfoldFuel {
     Zero,
@@ -225,13 +219,7 @@ pub struct SpecInstantiation<'id> {
 
 impl<'id> SpecInstantiation<'id> {
     pub fn free(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.unfolded_spec_digests.drop_with(*alloc.alloc());
-    }
-}
-
-impl<'id> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for SpecInstantiation<'id> {
-    fn drop_with(self, alloc: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.free(alloc);
+        drop(self.unfolded_spec_digests);
     }
 }
 
@@ -252,7 +240,7 @@ struct Walk<'a, C> {
 
 impl<C> Drop for Walk<'_, C> {
     fn drop(&mut self) {
-        replace_linear(&mut self.pending, Vec::new()).drop_with(*self.seen.allocator());
+        drop(core::mem::replace(&mut self.pending, Vec::new()));
     }
 }
 
@@ -279,7 +267,7 @@ impl<'a, C: Copy + Ord> Walk<'a, C> {
     ) -> Result<Option<(C, Call)>, VerifyError> {
         while let Some((ctx, item)) = self.pending.pop() {
             steps.step()?;
-            if self.seen.try_insert((ctx, item)).map_err(|_| VerifyError::AllocFailure)? {
+            if self.seen.insert((ctx, item)) {
                 if let Some(node) = item {
                     children(ir, node, |child| self.push(ctx, Some(child)))?;
                     if let Node::Expr(id) = node {
@@ -329,7 +317,7 @@ fn argument_key(
             Some(&id) => id,
             None => {
                 let id = prefixes.len().checked_add(1).ok_or(VerifyError::AllocFailure)?;
-                let _previous = prefixes.try_insert(key, id).map_err(|_| VerifyError::AllocFailure)?;
+                let _previous = prefixes.insert(key, id);
                 id
             }
         };
@@ -383,16 +371,13 @@ pub fn instantiate_spec_definitions<'id>(
     steps: &mut StepBudget,
     alloc: &BrandedAlloc<'id, Alloc<'_>>,
 ) -> Result<SpecInstantiation<'id>, VerifyError> {
-    let mut result = LinearGuard::new(
-        SpecInstantiation {
-            pred,
-            unfolded_spec_digests: CompactVec::new(),
-            residual_spec_sym: None,
-            unfold_count: 0,
-            brand: PhantomData,
-        },
-        |r: SpecInstantiation<'id>| r.free(alloc),
-    );
+    let mut result = SpecInstantiation {
+        pred,
+        unfolded_spec_digests: CompactVec::new(),
+        residual_spec_sym: None,
+        unfold_count: 0,
+        brand: PhantomData,
+    };
     let scratch = *alloc.alloc();
     let mut walk = Walk::new(scratch);
     let mut prefixes = BTreeMap::new_in(scratch);
@@ -404,7 +389,7 @@ pub fn instantiate_spec_definitions<'id>(
     while let Some((remaining, call)) = walk.next(ir, steps)? {
         if let Some(def) = env.spec_def(call.func) {
             let args = argument_key(&mut prefixes, ir.app_args(call.start, call.len))?;
-            if calls.try_insert((call.func, args, remaining)).map_err(|_| VerifyError::AllocFailure)? {
+            if calls.insert((call.func, args, remaining)) {
                 match remaining.consume() {
                     None => {
                         if result.residual_spec_sym.is_none() {
@@ -415,7 +400,7 @@ pub fn instantiate_spec_definitions<'id>(
                         // Public callers can construct an environment without the
                         // module driver's termination pass. Even one equation
                         // f(x) = 1 + f(x) would make every goal provable.
-                        if checked.try_insert(call.func).map_err(|_| VerifyError::AllocFailure)? {
+                        if checked.insert(call.func) {
                             let mut limits = ir.limits();
                             limits.max_steps = limits.max_steps.min(steps.limit() - steps.used());
                             let termination = crate::solver::verify_spec_def_termination(
@@ -439,7 +424,7 @@ pub fn instantiate_spec_definitions<'id>(
                             None => equation,
                         };
                         hypotheses.push(equation);
-                        if digests.try_insert(def.definition_digest).map_err(|_| VerifyError::AllocFailure)? {
+                        if digests.insert(def.definition_digest) {
                             result.unfolded_spec_digests.push(def.definition_digest);
                         }
                         walk.push(next, Some(Node::Expr(body)))?;
@@ -450,5 +435,5 @@ pub fn instantiate_spec_definitions<'id>(
     }
     result.unfold_count = u32::try_from(hypotheses.len()).map_err(|_| VerifyError::AllocFailure)?;
     result.pred = imply_definitions(ir, &mut hypotheses, pred)?;
-    Ok(LinearGuard::dismiss(result))
+    Ok(result)
 }

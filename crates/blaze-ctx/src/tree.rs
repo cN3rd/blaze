@@ -620,8 +620,8 @@ impl<'a> CtxIndex<'a> {
                     reindexed = reindexed.saturating_add(1);
                 }
             }
-            excluded.drop_with(alloc);
-            prev_crates.drop_with(alloc);
+            drop(excluded);
+            drop(prev_crates);
             crates.sort_unstable_by(|a, b| a.name.cmp(&b.name).then_with(|| a.path.cmp(&b.path)));
 
             // 2. Docs.
@@ -638,7 +638,7 @@ impl<'a> CtxIndex<'a> {
                     reindexed = reindexed.saturating_add(1);
                 }
             }
-            prev_docs.drop_with(alloc);
+            drop(prev_docs);
             docs.sort_unstable_by(|a, b| a.path.cmp(&b.path));
 
             // 3. KB notes (`agents/kb/{facts,dead_ends,baselines}.jsonl`).
@@ -693,7 +693,7 @@ impl<'a> CtxIndex<'a> {
                     }
                 }
             }
-            anchors.drop_with(alloc);
+            drop(anchors);
             notes.sort_unstable_by(|a, b| {
                 (&a.path, a.line, &a.id).cmp(&(&b.path, b.line, &b.id))
             });
@@ -732,9 +732,9 @@ impl<'a> CtxIndex<'a> {
                         removed = removed.saturating_add(1);
                     }
                 }
-                alive_note_ids.drop_with(alloc);
+                drop(alive_note_ids);
             }
-            alive_paths.drop_with(alloc);
+            drop(alive_paths);
 
             // Fast path: when an existing index matches 100% of hashes with zero additions/changes/removals,
             // reuse its prebuilt graph edges directly without re-running edge discovery.
@@ -1231,7 +1231,7 @@ fn drain_sorted_text<'a>(mut set: BTreeSet<Text<'a>>) -> Scratch<'a, Text<'a>> u
     while let Some(value) = set.pop_first() {
         out.push(value);
     }
-    set.drop_with(alloc);
+    drop(set);
     out
 }
 
@@ -1515,7 +1515,7 @@ fn parse_doc<'a>(snap: &FileSnapshot<'_>, hash: [u8; 32]) -> DocNode<'a> using a
             linked_vec.push(l);
         }
     }
-    linked_docs.drop_with(alloc);
+    drop(linked_docs);
 
     DocNode {
         id: Text::formatted(format_args!("doc:{}", snap.path)),
@@ -2020,7 +2020,7 @@ fn build_domains<'a>(
             acc.crates.push((deg, Text::from_str(c.name.as_str())));
         }
     }
-    in_degree.drop_with(alloc);
+    drop(in_degree);
     for d in docs {
         ensure(&mut by_domain, d.domain.as_str());
         if let Some(acc) = by_domain.get_mut(d.domain.as_str()) {
@@ -2074,7 +2074,7 @@ fn build_domains<'a>(
         });
     }
 
-    by_domain.drop_with(alloc);
+    drop(by_domain);
     out.sort_unstable_by(|a, b| {
         b.crate_count
             .cmp(&a.crate_count)

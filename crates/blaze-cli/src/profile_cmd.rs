@@ -176,11 +176,11 @@ pub(crate) fn with_profile<'id, T>(
             if home.stat(cx, &Path::new(CURRENT_FILE)?)?.is_some() {
                 return Err(ProfileCliError::Input("profile.bzex01 is missing while current exists"));
             }
-            let mut profile = LinearGuard::new(ProfileStore::new(), |profile| profile.free(alloc));
+            let mut profile = ProfileStore::new();
             return action(&mut profile);
         }
         home.read_all_confined(cx, &path, &mut wire)?;
-        let mut decoded = LinearGuard::new(ProfileStore::decode_wire(alloc, wire.as_slice())?, |profile| profile.free(alloc));
+        let mut decoded = ProfileStore::decode_wire(alloc, wire.as_slice())?;
         reconcile_profile(cx, home, &decoded.store, wire.as_slice())?;
         action(&mut decoded.store)
     })();
@@ -197,7 +197,7 @@ fn publish_profile<'id>(
     alloc: &BrandedAlloc<'id, StoreAlloc>,
     profile: &ProfileStore<'id>,
 ) -> Result<(), ProfileCliError> {
-    let wire = LinearGuard::new(profile.encode_wire(alloc)?, |wire| wire.free(alloc));
+    let wire = profile.encode_wire(alloc)?;
     let path = Path::new(PROFILE_FILE)?;
     home.publish_synced(cx, &path, Content::bytes(wire.as_bytes()))?;
     reconcile_profile(cx, home, profile, wire.as_bytes())
@@ -668,10 +668,7 @@ pub(crate) fn execute_profile_command<'id>(
                 return Ok(ProfileOutput::Resolved(profile.resolve_command(alloc, dir.as_str(), command)?));
             }
             ProfileAction::Gc { keep_ancestors, dry_run } => {
-                let plan = LinearGuard::new(
-                    profile.plan_gc(alloc, GcPolicy { keep_recent_ancestors: keep_ancestors })?,
-                    |plan| plan.free(alloc),
-                );
+                let plan = profile.plan_gc(alloc, GcPolicy { keep_recent_ancestors: keep_ancestors })?;
                 if dry_run {
                     return Ok(ProfileOutput::Gc(ReclaimReport {
                         reclaimed_generations: u64::try_from(plan.dead_generations.len()).unwrap_or(u64::MAX),

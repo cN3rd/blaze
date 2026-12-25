@@ -56,7 +56,7 @@ fn check(fx: &Fx, view: BodyView<'_>, active: ActiveLintMask, source: Option<&st
     let (outcome, findings) =
         check_with_typed_lints(&view, fx, &mut tys, &Needs::new_in(alloc), active, source, alloc).unwrap();
     use blaze_own::DropWith;
-    let findings = blaze_own::LinearGuard::new(findings, |v| v.drop_with(alloc));
+    let findings = findings;
     let Outcome::Done(checked) = outcome else { panic!("fixture world should answer every question") };
     assert!(checked.diags.is_empty(), "{:?}", checked.diags);
     std::vec::Vec::from(findings.as_slice())

@@ -9,7 +9,6 @@
 #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::ops::{BitAnd, BitOr};
 
@@ -140,7 +139,6 @@ pub enum EventOp {
 /// Compile-time erased linear async dependency table (Cypress PLDI '25 + Mojo `TilePipeline`).
 ///
 /// The [`CompactVec`] grows under [`Alloc`] and is released through [`DropWith`].
-#[blaze::linear]
 pub struct EventArray {
     /// Ordered sequence of linear `Signal` and `Wait` event operations.
     pub ops: CompactVec<EventOp>,
@@ -222,7 +220,7 @@ impl EventArray {
     }
 
     /// Frees the underlying event buffer in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.ops);
     }
@@ -232,14 +230,6 @@ impl Default for EventArray {
     #[inline]
     fn default() -> Self {
         Self::new()
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for EventArray {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        {  self.free() }
     }
 }
 
@@ -1474,7 +1464,6 @@ pub type NodeColumns = (NodeKind, RangeU32, EffectMask, Uniformity, NumericPolic
 pub type RegionColumns = (RegionKind, RangeU32, RangeU32, RangeU32);
 
 /// Unified RVSDG module backed by [`Soa`] tables and compact side pools.
-#[blaze::linear]
 pub struct AirGpuModule {
     /// Function descriptors.
     pub funcs: CompactVec<AirGpuFunc>,
@@ -2007,7 +1996,7 @@ impl AirGpuModule {
     }
 
     /// Frees every SoA table and side pool owned by this module in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         drop(self.funcs);
         drop(self.shared_tiles);
@@ -2021,14 +2010,6 @@ impl AirGpuModule {
         drop(self.switch_arms);
         drop(self.fused_stages);
         self.events.free();
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for AirGpuModule {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
     }
 }
 

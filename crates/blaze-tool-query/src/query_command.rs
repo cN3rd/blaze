@@ -27,7 +27,7 @@ use crate::CliError;
 use blaze_tool_rt::auth::{AuthError, RedactedToken, resolve_opt_in_code_db_auth};
 use blaze_tool_rt::checkout::{Checkout, checkout};
 use blaze_tool_rt::cli_util::format_usage_text;
-use blaze_tool_rt::guarded::{Guarded, format_into, format_scratch, guard};
+use blaze_tool_rt::guarded::{format_into, format_scratch};
 
 const MAX_RESPONSE_BYTES: u32 = 8 * 1024 * 1024;
 const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
@@ -368,25 +368,25 @@ fn has_unsafe_tab_control(text: &str) -> bool {
     text.chars().any(|ch| ch.is_control() && !matches!(ch, '\t' | '\n'))
 }
 
-fn sanitize_single_line<'a>(raw: &str, alloc: Alloc<'a>) -> Option<Guarded<'a, CapString>> {
+fn sanitize_single_line<'a>(raw: &str, alloc: Alloc<'a>) -> Option<CapString> {
     if has_unsafe_control(raw) {
         return None;
     }
-    let mut out = guard(CapString::with_capacity(raw.len().min(MAX_ERROR_BODY_BYTES)), alloc);
+    let mut out = CapString::with_capacity(raw.len().min(MAX_ERROR_BODY_BYTES));
     let mut prev_ws = false;
     for ch in raw.chars() {
         if matches!(ch, '\r' | '\n' | '\t' | '\u{2028}' | '\u{2029}') {
-            if !prev_ws && !out.0.is_empty() {
-                out.0.push(' ');
+            if !prev_ws && !out.is_empty() {
+                out.push(' ');
                 prev_ws = true;
             }
         } else {
-            out.0.push(ch);
+            out.push(ch);
             prev_ws = false;
         }
     }
-    let len = out.0.as_str().trim_end_matches(' ').len();
-    out.0.truncate(len);
+    let len = out.as_str().trim_end_matches(' ').len();
+    out.truncate(len);
     (len != 0).then_some(out)
 }
 
@@ -537,16 +537,16 @@ fn validate_ok_response<'a>(
     }
 }
 
-struct ServerError<'a> {
-    code: Option<Guarded<'a, CapString>>,
-    detail: Option<Guarded<'a, CapString>>,
+struct ServerError {
+    code: Option<CapString>,
+    detail: Option<CapString>,
 }
 
 fn parse_server_error<'a>(
     bytes: &[u8],
     token: &RedactedToken,
     alloc: Alloc<'a>,
-) -> ServerError<'a> {
+) -> ServerError {
     let empty = || ServerError { code: None, detail: None };
     let limits = Limits { most_bytes: MAX_ERROR_BODY_BYTES, ..Limits::DEFAULT };
     let Ok(mut reader) = Reader::new_in(bytes, limits, alloc) else {
@@ -616,7 +616,7 @@ fn parse_server_error<'a>(
                         Field::Error
                             if !decoded.chars().any(|ch| ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}')) =>
                         {
-                            code = Some(guard(CapString::from(decoded.as_str()), alloc));
+                            code = Some(CapString::from(decoded.as_str()));
                         }
                         Field::Detail => {
                             detail = sanitize_single_line(decoded.as_str(), alloc);
@@ -648,13 +648,13 @@ fn format_http_error<'a>(
     org: &str,
     token: &RedactedToken,
     alloc: Alloc<'a>,
-) -> Guarded<'a, CapString> {
+) -> CapString {
     let err = parse_server_error(body, token, alloc);
-    let code = err.code.as_ref().map(|s| s.0.as_str());
-    let detail = err.detail.as_ref().map(|s| s.0.as_str());
+    let code = err.code.as_ref().map(|s| s.as_str());
+    let detail = err.detail.as_ref().map(|s| s.as_str());
     let safe_org = if token.appears_in(org) { "[REDACTED]" } else { org };
-    let mut rendered = guard(CapString::new(), alloc);
-    let msg = &mut rendered.0;
+    let mut rendered = CapString::new();
+    let msg = &mut rendered;
     match (status, code) {
         (401, Some(_) | None) => {
             msg.push_str("blaze query: authentication failed (HTTP 401");
@@ -791,9 +791,9 @@ fn read_script_file(
 }
 
 fn login_fix(cx: &Cx, out: &Out, caps: Caps, alloc: Alloc<'_>) -> Result<Status, CliError> {
-    let mut rendered = blaze_tool_rt::guarded::guard(blaze_own::cap::String::new(), alloc);
+    let mut rendered = blaze_own::cap::String::new();
     frame::message(
-        &mut rendered.0,
+        &mut rendered,
         Severity::Error,
         "Semantic queries require blaze login to connect to your organization's ix Code DB",
         &[
@@ -803,7 +803,7 @@ fn login_fix(cx: &Cx, out: &Out, caps: Caps, alloc: Alloc<'_>) -> Result<Status,
         alloc,
     );
     frame::fix_box(
-        &mut rendered.0,
+        &mut rendered,
         &FixBox {
             title: "Connect to ix Code DB",
             options: &[
@@ -906,16 +906,16 @@ fn command_with_transport_and_stdin(
         ));
     }
 
-    let mut raw_expr = guard(CapString::new(), alloc);
+    let mut raw_expr = CapString::new();
     let expr = match (inline_expr, file_opt) {
         (Some("-"), None) | (None, Some("-")) | (None, None) => {
-            stdin.read(&mut raw_expr.0)?;
-            raw_expr.0.as_str()
+            stdin.read(&mut raw_expr)?;
+            raw_expr.as_str()
         }
         (Some(expr), None) => expr,
         (None, Some(path)) => {
-            read_script_file(cx, fs, path, &token, frame, &mut raw_expr.0, alloc)?;
-            raw_expr.0.as_str()
+            read_script_file(cx, fs, path, &token, frame, &mut raw_expr, alloc)?;
+            raw_expr.as_str()
         }
         (Some(_), Some(_)) => {
             return Err(CliError::Usage(
@@ -947,7 +947,7 @@ fn command_with_transport_and_stdin(
         &format_args!("blaze query: could not encode the request: {err:?}"),
     )))?;
     let url = format_scratch(alloc, format_args!("{origin}/_codedb/v1/orgs/{org}/exec"));
-    let request = CodeDbQueryRequest { url: url.0.as_str(), body: body.as_str(), format, token };
+    let request = CodeDbQueryRequest { url: url.as_str(), body: body.as_str(), format, token };
 
     let reply = match transport.post(cx, &request) {
         Ok(reply) => reply,
@@ -961,7 +961,7 @@ fn command_with_transport_and_stdin(
         let rendered = {
             format_http_error(reply.status, reply.body.as_slice(), org, &request.token, alloc)
         };
-        out.line(cx, rendered.0.as_str())?;
+        out.line(cx, rendered.as_str())?;
         return Ok(Status::FAILED);
     }
 

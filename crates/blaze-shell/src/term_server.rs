@@ -298,7 +298,7 @@ impl TermServer {
             Ok(bytes) if !bytes.is_empty() => match TermRegistry::decode_snapshot(&bytes, alloc) {
                 Ok(reg) => reg,
                 Err(e) => {
-                    let error = LinearGuard::new(e, |e| e.drop_with(alloc));
+                    let error = e;
                     eprintln!(
                         "blaze-shell: term-store {} failed to load ({}); starting empty",
                         store_path.display(), &*error
@@ -397,7 +397,7 @@ impl TermServer {
             let bytes = mutated.then(|| {
                 self.revision.store(reg.revision(), Ordering::Release);
                 let alloc = reg.allocator();
-                LinearGuard::new(reg.encode_snapshot(alloc), move |s| s.drop_with(alloc))
+                reg.encode_snapshot(alloc)
             });
             (value, bytes)
         };
@@ -419,7 +419,7 @@ impl TermServer {
             let alloc = reg.allocator();
             let (resp, mutated) = reg.apply_json(raw, self.server_meta(), alloc);
             let reply = resp.as_str().to_owned();
-            resp.drop_with(alloc);
+            drop(resp);
             Ok((reply, mutated))
         })
         .unwrap_or_else(|failure| match failure {
@@ -442,7 +442,7 @@ impl TermServer {
             let outcome = reg.apply_osc_7770(payload, self.server_meta(), alloc);
             let mutated = outcome.mutated;
             let reply = outcome.reply_osc.as_ref().map(|s| s.as_str().to_owned());
-            outcome.drop_with(alloc);
+            drop(outcome);
             Ok(((mutated, reply), mutated))
         })
         .unwrap_or_else(|failure| match failure {
@@ -586,16 +586,16 @@ impl TermServer {
         name: &str,
         requested_cp: Option<u32>,
         width_cells: u8,
-        #[blaze::consumes] source: SymbolSource,
+         source: SymbolSource,
     ) -> Result<SymbolSnapshot, String> using alloc: Alloc<'_> {
         // The lock can fail before update_registry invokes its callback.
-        let source = LinearGuard::new(source, |s| s.drop_with(alloc));
+        let source = source;
         self.update_registry(|reg| {
-            match reg.register_symbol(name, requested_cp, width_cells, LinearGuard::dismiss(source)) {
+            match reg.register_symbol(name, requested_cp, width_cells, source) {
                 Ok(rec) => Ok((SymbolSnapshot::from_record(rec), true)),
                 Err(e) => {
                     let reason = e.to_string();
-                    e.drop_with(alloc);
+                    drop(e);
                     Err(reason)
                 }
             }
@@ -613,15 +613,15 @@ impl TermServer {
 
     pub fn bind_entity(
         &self,
-        #[blaze::consumes] meta: EntityMeta,
+         meta: EntityMeta,
     ) -> Result<EntitySnapshot, String> using alloc: Alloc<'_> {
-        let meta = LinearGuard::new(meta, |m| m.drop_with(alloc));
+        let meta = meta;
         self.update_registry(|reg| {
-            match reg.bind_entity(LinearGuard::dismiss(meta)) {
+            match reg.bind_entity(meta) {
                 Ok(bound) => Ok((EntitySnapshot::from_meta(bound), true)),
                 Err(e) => {
                     let reason = e.to_string();
-                    e.drop_with(alloc);
+                    drop(e);
                     Err(reason)
                 }
             }
@@ -837,7 +837,7 @@ fn color_val(color: Option<[u8; 4]>) -> Value<'static> {
     let Some(rgba) = color else { return str_val("") };
     let alloc = Alloc::global();
     let hex = with alloc = alloc { format_hex_color(rgba) };
-    let hex = LinearGuard::new(hex, |s| s.drop_with(alloc));
+    let hex = hex;
     str_val(hex.as_str())
 }
 
@@ -1309,7 +1309,7 @@ fn exec_bind_subcommand(
     };
 
     if !bind {
-        let entity_id = LinearGuard::new(entity_id, |id| id.drop_with(alloc));
+        let entity_id = entity_id;
         let id = entity_id.id.as_str();
         let removed = server.unbind_entity(entity_id.kind, id)?;
         return Ok(make_record(&[
@@ -1319,14 +1319,14 @@ fn exec_bind_subcommand(
         ]));
     }
 
-    let mut meta = LinearGuard::new(EntityMeta::new(entity_id), |m| m.drop_with(alloc));
-    replace_linear(&mut meta.symbol, symbol.as_deref().map(|s| CapString::from_str(s))).drop_with(alloc);
-    replace_linear(&mut meta.display_name, display_name.as_deref().map(|s| CapString::from_str(s))).drop_with(alloc);
-    replace_linear(&mut meta.badge, badge.as_deref().map(|s| CapString::from_str(s))).drop_with(alloc);
+    let mut meta = EntityMeta::new(entity_id);
+    drop(core::mem::replace(&mut meta.symbol, symbol.as_deref().map(|s| CapString::from_str(s))));
+    drop(core::mem::replace(&mut meta.display_name, display_name.as_deref().map(|s| CapString::from_str(s))));
+    drop(core::mem::replace(&mut meta.badge, badge.as_deref().map(|s| CapString::from_str(s))));
     meta.color = color;
-    replace_linear(&mut meta.hint_path, hint_path.as_deref().map(|s| CapString::from_str(s))).drop_with(alloc);
+    drop(core::mem::replace(&mut meta.hint_path, hint_path.as_deref().map(|s| CapString::from_str(s))));
 
-    let bound = server.bind_entity(LinearGuard::dismiss(meta))?;
+    let bound = server.bind_entity(meta)?;
     Ok(make_record(&[
         ("kind", str_val(bound.kind.as_str())),
         ("id", str_val(&bound.id)),

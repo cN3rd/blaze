@@ -36,7 +36,7 @@ pub(crate) enum DeriveMoreMacro {
 
 /// derive_more's predicate (module docs' table): no derive_more attribute anywhere, no
 /// `#[cfg]` on members, and the shape each derive's emitter writes.
-pub(crate) fn plan_derive_more<'a>(stream: &TokenStream<'a>, macro_name: &str) -> Result<(ParsedAdt<'a>, DeriveMoreMacro), Declined> {
+pub(crate) fn plan_derive_more<'a>(stream: &TokenStream<'a>, macro_name: &str) -> Result<(ParsedAdt, DeriveMoreMacro), Declined> {
     let which = match macro_name {
         "From" => DeriveMoreMacro::From,
         "Into" => DeriveMoreMacro::Into,
@@ -96,7 +96,7 @@ pub(crate) fn plan_derive_more<'a>(stream: &TokenStream<'a>, macro_name: &str) -
 }
 
 /// derive_more's emitter over an accepted plan; `None` only for a bug.
-pub(crate) fn emit_derive_more(adt: &ParsedAdt<'_>, which: DeriveMoreMacro) -> Option<String> {
+pub(crate) fn emit_derive_more(adt: &ParsedAdt, which: DeriveMoreMacro) -> Option<String> {
     let name = &adt.name;
     let impl_g = adt.impl_generics(None);
     let ty_g = adt.ty_generics();

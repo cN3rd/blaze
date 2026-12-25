@@ -1,6 +1,5 @@
-//! Bind a capability container to its original allocator when it escapes a
-//! single call. Elements must have ordinary drop glue (including other guards).
-use blaze_own::cap::StringCompat;
+//! Own std-backed sequences directly; retain allocator guards only for containers
+//! that still need explicit teardown.
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
 use core::fmt;
@@ -10,14 +9,14 @@ use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
 
 // The callback accepts *any* allocator lifetime so the guard is covariant
 // in the allocator borrow. Only the original grant is ever installed.
-pub(crate) type Guard<'a, T> = LinearGuard<(T, Alloc<'a>), for<'b> fn((T, Alloc<'b>))>;
+pub(crate) type Guard<'a, T> = (T, Alloc<'a>);
 
-pub(crate) fn guard<'a, T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] value: T, alloc: Alloc<'a>) -> Guard<'a, T> {
-    fn release<T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] (value, alloc): (T, Alloc<'_>)) {
-        value.drop_with(alloc);
+pub(crate) fn guard<'a, T>( value: T, alloc: Alloc<'a>) -> Guard<'a, T> {
+    fn release<T>( (value, alloc): (T, Alloc<'_>)) {
+        drop(value);
     }
     let cleanup: for<'b> fn((T, Alloc<'b>)) = release::<T>;
-    LinearGuard::new((value, alloc), cleanup)
+    (value, alloc)
 }
 
 /// Snapshot-owned stdin, pipe or socket bytes. A snapshot may outlive its source.
@@ -71,12 +70,12 @@ pub enum InsertError {
     Allocation(AllocFailure),
 }
 
-/// An owned sequence. Only the slice is exposed, keeping storage paired with its grant.
-pub struct GuardedVec<'a, T>(Guard<'a, Vec<T>>);
+/// An owned sequence with ordinary drop glue.
+pub struct GuardedVec<T>(Vec<T>);
 
-impl<'a, T> GuardedVec<'a, T> {
+impl<'a, T> GuardedVec<T> {
     pub fn new(alloc: Alloc<'a>) -> Self {
-        Self(guard(Vec::new(), alloc))
+        Self(Vec::new())
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
@@ -86,7 +85,7 @@ impl<'a, T> GuardedVec<'a, T> {
     /// Reserve at most 1 MiB up front. Grow beyond that only as elements arrive.
     pub fn with_capacity(capacity: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
         let limit = (1usize << 20) / core::mem::size_of::<T>().max(1);
-        Ok(Self(guard(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity.min(limit))?, alloc)))
+        Ok(Self(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity.min(limit))?))
     }
 
     pub fn with_capacity_in(capacity: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
@@ -94,11 +93,11 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 
     pub fn as_slice(&self) -> &[T] {
-        self.0.0.as_slice()
+        self.0.as_slice()
     }
 
     pub fn as_mut_slice(&mut self) -> &mut [T] {
-        self.0.0.as_mut_slice()
+        self.0.as_mut_slice()
     }
 
     pub fn len(&self) -> usize {
@@ -121,47 +120,43 @@ impl<'a, T> GuardedVec<'a, T> {
         self.as_slice().get(index)
     }
 
-    fn alloc(&self) -> Alloc<'a> {
-        self.0.1
-    }
-
     // Leave element parameters unmarked so Blaze rejects raw linear values.
     // Teardown runs ordinary element drops and only frees the outer buffer.
     pub fn try_push(&mut self, value: T) -> Result<(), blaze_own::Refused<T>> {
-        {  Ok(self.0.0.push(value)) }
+        {  Ok(self.0.push(value)) }
     }
 
     pub(crate) fn push(&mut self, value: T) {
-        {  self.0.0.push(value) }
+        {  self.0.push(value) }
     }
 
     pub fn pop(&mut self) -> Option<T> {
-        self.0.0.pop()
+        self.0.pop()
     }
 
     pub(crate) fn try_reserve(&mut self, additional: usize) -> Result<(), AllocFailure> {
-        {  self.0.0.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
+        {  self.0.try_reserve(additional).map_err(blaze_own::AllocFailure::from) }
     }
 
     pub fn insert_shift(&mut self, index: usize, value: T) -> Result<(), InsertError> {
         if index > self.len() {
             return Err(InsertError::OutOfBounds { index, len: self.len() });
         }
-        self.0.0.insert(index, value);
+        self.0.insert(index, value);
         Ok(())
     }
 
     pub fn remove_shift(&mut self, index: usize) -> Option<T> {
         self.get(index)?;
-        Some(self.0.0.remove(index))
+        Some(self.0.remove(index))
     }
 
     pub(crate) fn truncate(&mut self, len: usize) {
-        self.0.0.truncate(len);
+        self.0.truncate(len);
     }
 
     pub fn clear(&mut self) {
-        self.0.0.clear();
+        self.0.clear();
     }
 
     pub fn dedup_by(&mut self, mut same: impl FnMut(&T, &T) -> bool) {
@@ -191,13 +186,13 @@ impl<'a, T> GuardedVec<'a, T> {
     }
 }
 
-impl<'a, T: Clone> GuardedVec<'a, T> {
+impl<'a, T: Clone> GuardedVec<T> {
     pub fn try_from_slice(values: &[T], alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        Ok(Self(guard(blaze_own::cap::try_to_vec(values)?, alloc)))
+        Ok(Self(blaze_own::cap::try_to_vec(values)?))
     }
 
     pub(crate) fn from_slice(values: &[T], alloc: Alloc<'a>) -> Self {
-        Self(guard(<[_]>::to_vec(values), alloc))
+        Self(<[_]>::to_vec(values))
     }
 
     pub(crate) fn from_slice_in(values: &[T], alloc: Alloc<'a>) -> Self {
@@ -205,23 +200,23 @@ impl<'a, T: Clone> GuardedVec<'a, T> {
     }
 
     pub fn from_elem(value: T, len: usize, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        Ok(Self(guard(blaze_own::cap::try_from_elem(value, len)?, alloc)))
+        Ok(Self(blaze_own::cap::try_from_elem(value, len)?))
     }
 
     pub fn try_extend_from_slice(&mut self, values: &[T]) -> Result<(), AllocFailure> {
-        {  self.0.0.try_extend_from_slice(values) }
+        {  self.0.try_extend_from_slice(values) }
     }
 
     pub(crate) fn extend_from_slice(&mut self, values: &[T]) {
-        {  self.0.0.extend_from_slice(values) }
+        {  self.0.extend_from_slice(values) }
     }
 
     pub fn resize(&mut self, len: usize, value: T) -> Result<(), AllocFailure> {
-        {  self.0.0.try_resize(len, value) }
+        {  self.0.try_resize(len, value) }
     }
 }
 
-impl<'s, T> IntoIterator for &'s GuardedVec<'_, T> {
+impl<'s, T> IntoIterator for &'s GuardedVec<T> {
     type Item = &'s T;
     type IntoIter = core::slice::Iter<'s, T>;
 
@@ -231,9 +226,9 @@ impl<'s, T> IntoIterator for &'s GuardedVec<'_, T> {
 }
 
 /// Pops in original order. Dropping the iterator releases all unread elements.
-pub struct IntoIter<'a, T>(GuardedVec<'a, T>);
+pub struct IntoIter<T>(GuardedVec<T>);
 
-impl<T> Iterator for IntoIter<'_, T> {
+impl<T> Iterator for IntoIter<T> {
     type Item = T;
 
     fn next(&mut self) -> Option<T> {
@@ -246,9 +241,9 @@ impl<T> Iterator for IntoIter<'_, T> {
     }
 }
 
-impl<'a, T> IntoIterator for GuardedVec<'a, T> {
+impl<'a, T> IntoIterator for GuardedVec<T> {
     type Item = T;
-    type IntoIter = IntoIter<'a, T>;
+    type IntoIter = IntoIter<T>;
 
     fn into_iter(mut self) -> Self::IntoIter {
         self.as_mut_slice().reverse();
@@ -256,32 +251,32 @@ impl<'a, T> IntoIterator for GuardedVec<'a, T> {
     }
 }
 
-impl<T: Clone> Clone for GuardedVec<'_, T> {
+impl<T: Clone> Clone for GuardedVec<T> {
     fn clone(&self) -> Self {
-        Self::from_slice_in(self.as_slice(), self.alloc())
+        Self(self.0.clone())
     }
 }
 
-impl<T: fmt::Debug> fmt::Debug for GuardedVec<'_, T> {
+impl<T: fmt::Debug> fmt::Debug for GuardedVec<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_slice(), f)
     }
 }
 
-impl<T: PartialEq> PartialEq for GuardedVec<'_, T> {
+impl<T: PartialEq> PartialEq for GuardedVec<T> {
     fn eq(&self, other: &Self) -> bool {
         self.as_slice() == other.as_slice()
     }
 }
 
-impl<T: Eq> Eq for GuardedVec<'_, T> {}
+impl<T: Eq> Eq for GuardedVec<T> {}
 
 /// Owned UTF-8 with teardown bound to the same grant used for growth.
-pub struct GuardedString<'a>(Guard<'a, String>);
+pub struct GuardedString(String);
 
-impl<'a> GuardedString<'a> {
+impl<'a> GuardedString {
     pub fn new(alloc: Alloc<'a>) -> Self {
-        Self(guard(String::new(), alloc))
+        Self(String::new())
     }
 
     pub fn new_in(alloc: Alloc<'a>) -> Self {
@@ -289,11 +284,11 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn try_from_str(text: &str, alloc: Alloc<'a>) -> Result<Self, AllocFailure> {
-        Ok(Self(guard(blaze_own::cap::try_to_owned(text)?, alloc)))
+        Ok(Self(blaze_own::cap::try_to_owned(text)?))
     }
 
     pub(crate) fn from_str(text: &str, alloc: Alloc<'a>) -> Self {
-        Self(guard(String::from(text), alloc))
+        Self(String::from(text))
     }
 
     pub(crate) fn from_str_in(text: &str, alloc: Alloc<'a>) -> Self {
@@ -301,7 +296,7 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn as_str(&self) -> &str {
-        self.0.0.as_str()
+        self.0.as_str()
     }
 
     pub fn as_bytes(&self) -> &[u8] {
@@ -317,68 +312,68 @@ impl<'a> GuardedString<'a> {
     }
 
     pub fn try_push_str(&mut self, text: &str) -> Result<(), AllocFailure> {
-        {  Ok::<_, blaze_own::AllocFailure>(self.0.0.push_str(text)) }
+        {  Ok::<_, blaze_own::AllocFailure>(self.0.push_str(text)) }
     }
 
     pub fn try_push(&mut self, ch: char) -> Result<(), AllocFailure> {
-        {  Ok(self.0.0.push(ch)) }
+        {  Ok(self.0.push(ch)) }
     }
 
     pub(crate) fn push_str(&mut self, text: &str) {
-        {  self.0.0.push_str(text) }
+        {  self.0.push_str(text) }
     }
 
     pub(crate) fn push(&mut self, ch: char) {
-        {  self.0.0.push(ch) }
+        {  self.0.push(ch) }
     }
 }
 
-impl Clone for GuardedString<'_> {
+impl Clone for GuardedString {
     fn clone(&self) -> Self {
-        Self::from_str_in(self.as_str(), self.0.1)
+        Self(self.0.clone())
     }
 }
 
-impl PartialEq for GuardedString<'_> {
+impl PartialEq for GuardedString {
     fn eq(&self, other: &Self) -> bool {
         self.as_str() == other.as_str()
     }
 }
 
-impl Eq for GuardedString<'_> {}
+impl Eq for GuardedString {}
 
-impl fmt::Write for GuardedString<'_> {
+impl fmt::Write for GuardedString {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         // fmt::Write has a single failure code. Fallible callers use try_push_str directly.
         if self.try_push_str(text).is_err() { Err(fmt::Error) } else { Ok(()) }
     }
 }
 
-impl fmt::Debug for GuardedString<'_> {
+impl fmt::Debug for GuardedString {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_str(), f)
     }
 }
 
-impl fmt::Display for GuardedString<'_> {
+impl fmt::Display for GuardedString {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
 }
 
-impl core::borrow::Borrow<str> for GuardedString<'_> {
+impl core::borrow::Borrow<str> for GuardedString {
     fn borrow(&self) -> &str {
         self.as_str()
     }
 }
 
-impl PartialOrd for GuardedString<'_> {
+impl PartialOrd for GuardedString {
     fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
         Some(self.cmp(other))
     }
 }
 
-impl Ord for GuardedString<'_> {
+impl Ord for GuardedString {
     fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         self.as_str().cmp(other.as_str())
     }

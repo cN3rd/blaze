@@ -644,7 +644,7 @@ fn hit_dock_tab<'a, A: Allocator + Copy + 'static>(
         }
 
         let tabs = dock.tabs_of(world, leaf_r.leaf, alloc)?;
-        let tabs = &tabs.0;
+        let tabs = &tabs;
         let mut tx = leaf_r.header.x + 6.0;
         for (idx, &tab) in tabs.as_slice().iter().enumerate() {
             let name = world.entity_name(tab).unwrap_or("Pane");

@@ -247,7 +247,7 @@ pub fn obj<'a>(parts: &[ObjPart<'_>], opts: ObjOpts<'a, '_>) -> Result<Vec<u8>, 
     if len_u64 > opts.max_bytes {
         return Err(ObjError::TooLarge { bytes: len_u64, most: opts.max_bytes });
     }
-    Ok(LinearGuard::dismiss(bytes))
+    Ok(bytes)
 }
 
 #[blaze::args]
@@ -268,7 +268,6 @@ pub struct ObjReadOpts<'a, 's> {
 
 /// Decoded Wavefront OBJ geometry in metres, ready to weld via [`LoadedObj::as_soup`].
 #[derive(Debug)]
-#[blaze::linear]
 pub struct LoadedObj {
     /// Raw `v` table converted into metres.
     pub positions: Vec<P3>,
@@ -290,19 +289,6 @@ pub struct LoadedObj {
     pub part_count: u32,
     /// Number of distinct `usemtl` material groups observed (at least 1 when non-empty).
     pub role_count: u32,
-}
-
-impl DropWith<Alloc<'_>> for LoadedObj {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.positions.drop_with(alloc);
-        self.normals.drop_with(alloc);
-        self.uvs.drop_with(alloc);
-        self.corners.drop_with(alloc);
-        self.corner_normals.drop_with(alloc);
-        self.corner_uvs.drop_with(alloc);
-        self.parts.drop_with(alloc);
-        self.roles.drop_with(alloc);
-    }
 }
 
 impl LoadedObj {
@@ -520,14 +506,14 @@ pub fn read_obj<'a>(bytes: &[u8], opts: ObjReadOpts<'a, '_>) -> Result<LoadedObj
     })?;
 
     Ok(LoadedObj {
-        positions: LinearGuard::dismiss(positions),
-        normals: LinearGuard::dismiss(normals),
-        uvs: LinearGuard::dismiss(uvs),
-        corners: LinearGuard::dismiss(corners),
-        corner_normals: LinearGuard::dismiss(corner_normals),
-        corner_uvs: LinearGuard::dismiss(corner_uvs),
-        parts: LinearGuard::dismiss(parts),
-        roles: LinearGuard::dismiss(roles),
+        positions: positions,
+        normals: normals,
+        uvs: uvs,
+        corners: corners,
+        corner_normals: corner_normals,
+        corner_uvs: corner_uvs,
+        parts: parts,
+        roles: roles,
         part_count,
         role_count,
     })
@@ -555,7 +541,7 @@ pub fn read_obj_welded<'a>(bytes: &[u8], opts: ObjReadOpts<'a, '_>) -> Result<We
         loaded.as_soup(),
         WeldOpts { twins: Twins::Keep, limits: mlimits, alloc: opts.alloc, scratch: opts.scratch },
     );
-    loaded.drop_with(opts.scratch);
+    drop(loaded);
     result.map_err(ObjReadError::Weld)
 }
 

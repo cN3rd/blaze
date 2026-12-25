@@ -9,15 +9,15 @@ use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, Refused, replace_lin
 
 /// Pushes a linear element onto `vec`, automatically tearing down the element on allocation
 /// refusal so no backing memory leaks on error paths.
-pub(crate) fn try_push_linear<T: for<'a> DropWith<Alloc<'a>>>(
-    #[blaze::consumes] vec: &mut Vec<T>,
-    #[blaze::consumes] value: T,
+pub(crate) fn try_push_linear<T>(
+     vec: &mut Vec<T>,
+     value: T,
     alloc: Alloc<'_>,
 ) -> Result<(), AllocFailure> {
     // Keep ownership through the only operation that can allocate or unwind.
-    let value = LinearGuard::new(value, |v| v.drop_with(alloc));
+    let value = value;
     vec.try_reserve(1)?;
-    vec.push(LinearGuard::dismiss(value));
+    vec.push(value);
     Ok(())
 }
 
@@ -51,13 +51,13 @@ pub(crate) fn sorted_map_get<'a, K: Ord, V>(map: &'a [(K, V)], key: &K) -> Optio
 
 /// Inserts or replaces `(key, value)` in a strictly sorted `(K, V)` [`Vec`].
 pub(crate) fn sorted_map_try_insert<K: Ord + Copy, V>(
-    #[blaze::consumes] map: &mut Vec<(K, V)>,
+     map: &mut Vec<(K, V)>,
     key: K,
-    #[blaze::consumes] value: V
+     value: V
 ) -> Result<Option<V>, Refused<(K, V)>> {
     let at = match map.as_slice().binary_search_by(|(k, _)| k.cmp(&key)) {
         Ok(at) => match map.get_mut(at) {
-            Some((_, existing)) => return Ok(Some(replace_linear(existing, value))),
+            Some((_, existing)) => return Ok(Some(core::mem::replace(existing, value))),
             None => at,
         },
         Err(at) => at,

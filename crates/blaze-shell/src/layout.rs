@@ -4590,7 +4590,7 @@ using alloc: Alloc<'a> {
     let mut rails = CapVec::new();
     push_git_tree_level(&items, 0, true, &mut rails, &mut out);
     rails.free();
-    items.drop_with_fn(alloc, |(_, segs)| segs.drop_with(alloc));
+    items.drop_with_fn(alloc, |(_, segs)| drop(segs));
     Scoped::new(out, alloc)
 }
 

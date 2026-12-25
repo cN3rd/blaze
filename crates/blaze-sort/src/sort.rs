@@ -23,7 +23,7 @@ pub(crate) fn with_scratch<T>(
 ) -> Result<(), AllocFailure> {
     BrandedAlloc::scope(alloc, |cx| {
         let storage = BrandedVec::<T>::try_with_capacity_in(cx, capacity)?;
-        let mut guard = LinearGuard::new(storage, |v| v.free(cx));
+        let mut guard = storage;
         run(&mut guard)
     })
 }
@@ -417,7 +417,7 @@ pub fn sort_unstable<T: Ord>(v: &mut [T]) {
 
 /// Core's unstable sort only permutes the slice, preserving every linear element
 /// even if the comparison panics.
-pub fn sort_unstable_by<T>(#[blaze::consumes] v: &mut [T], compare: impl FnMut(&T, &T) -> core::cmp::Ordering) {
+pub fn sort_unstable_by<T>( v: &mut [T], compare: impl FnMut(&T, &T) -> core::cmp::Ordering) {
     v.sort_unstable_by(compare);
 }
 

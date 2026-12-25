@@ -819,7 +819,7 @@ impl blaze_scope::task::Par for Threads {
         edition: blaze_surface::Edition,
         defaults: blaze_zir::Extensions,
         alloc: Alloc<'a>,
-        out: &mut blaze_scope::GuardedVec<'a, blaze_zir::file_items::Outline<'a>>,
+        out: &mut blaze_scope::GuardedVec<'a, blaze_zir::file_items::Outline>,
     ) -> Result<(), blaze_scope::resolve::NamesError<'a>> {
         if self.0 <= 1 || files.len() <= 1 {
             return blaze_scope::task::Par::outline_files(&blaze_scope::task::Serial, krate, files, edition, defaults, alloc, out);
@@ -970,7 +970,7 @@ impl KeptDir<'_> {
                 let file = blaze_zir::outline_auto_extensions(text, edition, blaze_zir::Bodies::Skipped, alloc)
                     .unwrap_or_else(|error| panic!("checkout file outline {path}: {error:?}"));
                 let surface = file.view().outline().surface();
-                blaze_zir::DropWith::drop_with(file, alloc);
+                drop(file);
                 must_some(surface, "source file surface").0
             }
             None => [0; 32],

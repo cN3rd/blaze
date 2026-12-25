@@ -1901,13 +1901,6 @@ impl ArchiveBuf {
     }
 }
 
-impl DropWith<Alloc<'_>> for ArchiveBuf {
-    #[inline]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.bytes.drop_with(alloc);
-    }
-}
-
 impl fmt::Debug for ArchiveBuf {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ArchiveBuf").field("len", &self.bytes.len()).finish()
@@ -1924,12 +1917,9 @@ pub struct ArchiveWriter {
 impl ArchiveWriter {
     /// Opens a fresh archive writer reserving the 24-byte `BZAR01` header.
     pub fn begin(with_digest: bool) -> Result<Self, ArchiveError> {
-        let mut bytes = LinearGuard::new(
-            CapVec::<u8>::new(),
-            move |v: CapVec<u8>| { drop(v) },
-        );
+        let mut bytes = CapVec::<u8>::new();
         bytes.try_resize(ARCHIVE_HEADER_LEN, 0u8)?;
-        Ok(Self { bytes: LinearGuard::dismiss(bytes), with_digest })
+        Ok(Self { bytes: bytes, with_digest })
     }
 
     /// Current write cursor position from byte 0 of the archive buffer.
@@ -2047,10 +2037,7 @@ impl ArchiveWriter {
     /// Finalizes the `BZAR01` header (and optional 64-bit BLAKE3 digest) and yields [`ArchiveBuf`].
     pub fn finish(self, root_offset: usize) -> Result<ArchiveBuf, ArchiveError>
     {
-        let mut bytes = LinearGuard::new(
-            self.bytes,
-            move |v: CapVec<u8>| { drop(v) },
-        );
+        let mut bytes = self.bytes;
         let total_len = bytes.len();
         if total_len < ARCHIVE_HEADER_LEN {
             return Err(ArchiveError::Truncated {
@@ -2092,14 +2079,7 @@ impl ArchiveWriter {
             ArchiveError::Truncated { needed: ARCHIVE_HEADER_LEN, available: total_len },
         )?;
         dst.copy_from_slice(&hdr);
-        Ok(ArchiveBuf { bytes: LinearGuard::dismiss(bytes) })
-    }
-}
-
-impl DropWith<Alloc<'_>> for ArchiveWriter {
-    #[inline]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.bytes.drop_with(alloc);
+        Ok(ArchiveBuf { bytes: bytes })
     }
 }
 
@@ -2109,13 +2089,10 @@ pub fn to_archive<T: ArchiveWrite>(
     with_digest: bool,
     alloc: Alloc<'_>,
 ) -> Result<ArchiveBuf, ArchiveError> {
-    let mut writer = LinearGuard::new(
-        ArchiveWriter::begin(with_digest)?,
-        move |w: ArchiveWriter| w.drop_with(alloc),
-    );
+    let mut writer = ArchiveWriter::begin(with_digest)?;
     let root_pos = writer.reserve_aligned(T::Archived::WIRE_SIZE, T::Archived::WIRE_ALIGN)?;
     value.write_archive(&mut writer, root_pos, alloc)?;
-    LinearGuard::dismiss(writer).finish(root_pos)
+    writer.finish(root_pos)
 }
 
 // ---------------------------------------------------------------------------
@@ -2297,7 +2274,6 @@ fn resolve_ptr_at<'a, U: ArchiveValidate>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
     use blaze_own::testing::heap;
@@ -2478,14 +2454,6 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
         method: HttpMethod,
     }
 
-    impl DropWith<Alloc<'_>> for OwnedPacket {
-        fn drop_with(self, alloc: Alloc<'_>) {
-            self.host.drop_with(alloc);
-            self.path.drop_with(alloc);
-            self.ids.drop_with(alloc);
-        }
-    }
-
     impl ArchiveWrite for PacketInput<'_> {
         type Archived = ArchivedPacket;
 
@@ -2524,26 +2492,17 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
             let meta_ref =
                 super::resolve_ptr_at::<ArchivedMeta>(bytes, bytes.len(), pos + META_OFF, pkt.meta)?;
 
-            let host = LinearGuard::new(
-                blaze_own::cap::try_to_owned(host_s)?,
-                move |s: CapString| { drop(s) },
-            );
-            let path = LinearGuard::new(
-                blaze_own::cap::try_to_owned(path_s)?,
-                move |s: CapString| { drop(s) },
-            );
-            let mut ids = LinearGuard::new(
-                CapVec::<u32>::new(),
-                move |v: CapVec<u32>| { drop(v) },
-            );
+            let host = blaze_own::cap::try_to_owned(host_s)?;
+            let path = blaze_own::cap::try_to_owned(path_s)?;
+            let mut ids = CapVec::<u32>::new();
             for item in ids_view.iter() {
                 ids.push(item.to_native());
             }
             let meta = ArchivedMeta::decode_at(bytes, meta_ref.pos(), alloc)?;
             Ok(OwnedPacket {
-                host: LinearGuard::dismiss(host),
-                path: LinearGuard::dismiss(path),
-                ids: LinearGuard::dismiss(ids),
+                host: host,
+                path: path,
+                ids: ids,
                 meta,
                 method: pkt.method.get(),
             })
@@ -2567,10 +2526,7 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
         };
 
         {
-            let buf = LinearGuard::new(
-                to_archive(&packet, true, alloc).expect("serialize Packet"),
-                move |b| b.drop_with(alloc),
-            );
+            let buf = to_archive(&packet, true, alloc).expect("serialize Packet");
 
             // Verify-once open performs zero heap allocations (no allocator parameter at all).
             let verified = access::<ArchivedPacket>(buf.as_bytes()).expect("access Packet");
@@ -2597,10 +2553,7 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
             assert_eq!(meta.get().port.to_native(), 443);
 
             // Opt-in owned materialization matches input bit-for-bit.
-            let owned = LinearGuard::new(
-                verified.materialize(alloc).expect("materialize Packet"),
-                move |p| p.drop_with(alloc),
-            );
+            let owned = verified.materialize(alloc).expect("materialize Packet");
             assert_eq!(owned.host.as_str(), packet.host);
             assert_eq!(owned.path.as_str(), packet.path);
             assert_eq!(owned.ids.as_slice(), packet.ids);
@@ -2623,17 +2576,11 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
         {
             // Build WITHOUT digest so structural validation rules are directly exercised
             // (not short-circuited by digest mismatch).
-            let clean = LinearGuard::new(
-                to_archive(&packet, false, alloc).expect("serialize no-digest"),
-                move |b| b.drop_with(alloc),
-            );
+            let clean = to_archive(&packet, false, alloc).expect("serialize no-digest");
             assert!(access::<ArchivedPacket>(clean.as_bytes()).is_ok());
 
             // 1. Tampered out-of-bounds RelPtr -> rejected.
-            let mut oob = LinearGuard::new(
-                blaze_own::cap::try_to_vec(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| { drop(v) },
-            );
+            let mut oob = blaze_own::cap::try_to_vec(clean.as_bytes()).expect("copy");
             let meta_field_pos = ARCHIVE_HEADER_LEN + META_OFF;
             oob.as_mut_slice()[meta_field_pos..meta_field_pos + 4]
                 .copy_from_slice(&99_999i32.to_le_bytes());
@@ -2643,10 +2590,7 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
             ));
 
             // 2. Tampered negative RelPtr -> rejected as NegativeRelOffset.
-            let mut neg = LinearGuard::new(
-                blaze_own::cap::try_to_vec(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| { drop(v) },
-            );
+            let mut neg = blaze_own::cap::try_to_vec(clean.as_bytes()).expect("copy");
             neg.as_mut_slice()[meta_field_pos..meta_field_pos + 4]
                 .copy_from_slice(&(-16i32).to_le_bytes());
             assert!(matches!(
@@ -2655,10 +2599,7 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
             ));
 
             // 3. Tampered zero/cyclic RelPtr -> rejected as CyclicPointer.
-            let mut cyc = LinearGuard::new(
-                blaze_own::cap::try_to_vec(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| { drop(v) },
-            );
+            let mut cyc = blaze_own::cap::try_to_vec(clean.as_bytes()).expect("copy");
             cyc.as_mut_slice()[meta_field_pos..meta_field_pos + 4]
                 .copy_from_slice(&0i32.to_le_bytes());
             assert!(matches!(
@@ -2667,10 +2608,7 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
             ));
 
             // 4. Tampered overlapping RelStr (`path` pointed into `host`'s byte range) -> rejected.
-            let mut overlap = LinearGuard::new(
-                blaze_own::cap::try_to_vec(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| { drop(v) },
-            );
+            let mut overlap = blaze_own::cap::try_to_vec(clean.as_bytes()).expect("copy");
             let path_field_pos = ARCHIVE_HEADER_LEN + PATH_OFF;
             // `host` starts at ARCHIVE_HEADER_LEN + 32; offset from `path_field_pos` is 24.
             overlap.as_mut_slice()[path_field_pos..path_field_pos + 4]
@@ -2681,10 +2619,7 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
             ));
 
             // 5. Tampered invalid UTF-8 bytes inside `RelStr` -> rejected as InvalidUtf8.
-            let mut bad_utf8 = LinearGuard::new(
-                blaze_own::cap::try_to_vec(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| { drop(v) },
-            );
+            let mut bad_utf8 = blaze_own::cap::try_to_vec(clean.as_bytes()).expect("copy");
             let host_target = ARCHIVE_HEADER_LEN + ArchivedPacket::WIRE_SIZE;
             bad_utf8.as_mut_slice()[host_target] = 0xFF;
             bad_utf8.as_mut_slice()[host_target + 1] = 0xFE;
@@ -2694,10 +2629,7 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
             ));
 
             // 6. Tampered enum discriminant byte -> rejected as InvalidDiscriminant.
-            let mut bad_enum = LinearGuard::new(
-                blaze_own::cap::try_to_vec(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| { drop(v) },
-            );
+            let mut bad_enum = blaze_own::cap::try_to_vec(clean.as_bytes()).expect("copy");
             bad_enum.as_mut_slice()[ARCHIVE_HEADER_LEN + METHOD_OFF] = 99;
             assert!(matches!(
                 access::<ArchivedPacket>(bad_enum.as_slice()),
@@ -2709,19 +2641,13 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
             ));
 
             // 7. Trailing unverified bytes past `payload_len` are truncated away on verify.
-            let mut trailing = LinearGuard::new(
-                blaze_own::cap::try_to_vec(clean.as_bytes()).expect("copy"),
-                move |v: CapVec<u8>| { drop(v) },
-            );
+            let mut trailing = blaze_own::cap::try_to_vec(clean.as_bytes()).expect("copy");
             trailing.try_extend_from_slice(&[0xAA; 32]).expect("append trailing");
             let verified_trimmed = access::<ArchivedPacket>(trailing.as_slice()).expect("trim");
             assert_eq!(verified_trimmed.as_bytes().len(), clean.len());
 
             // 8. With digest enabled, flipping any payload bit is caught immediately.
-            let mut signed = LinearGuard::new(
-                to_archive(&packet, true, alloc).expect("serialize with digest"),
-                move |b| b.drop_with(alloc),
-            );
+            let mut signed = to_archive(&packet, true, alloc).expect("serialize with digest");
             signed.as_mut_bytes()[ARCHIVE_HEADER_LEN + METHOD_OFF] ^= 1;
             assert!(matches!(
                 access::<ArchivedPacket>(signed.as_bytes()),
@@ -2742,10 +2668,7 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
         assert!(ArchivedMeta::IS_POD);
 
         {
-            let buf = LinearGuard::new(
-                to_archive(&meta, true, alloc).expect("serialize POD"),
-                move |b| b.drop_with(alloc),
-            );
+            let buf = to_archive(&meta, true, alloc).expect("serialize POD");
             let verified = access::<ArchivedMeta>(buf.as_bytes()).expect("POD fast path");
             assert_eq!(verified.root().trace_id.to_native(), 42);
             assert_eq!(verified.root().latency_ns.to_native(), 999);

@@ -288,14 +288,14 @@ impl<'a, 's> RecordTy<'a, 's> {
     /// e.g. `"depth,name,open"`.
     pub fn canonical_fields_str(&self, alloc: Alloc<'_>) -> String {
         let cap: usize = self.fields.iter().map(|f| f.name.len() + 1).sum();
-        let mut out = crate::guarded::guard(String::with_capacity(cap), alloc);
+        let mut out = String::with_capacity(cap);
         for (i, field) in self.fields.iter().enumerate() {
             if i > 0 {
-                out.0.push(',');
+                out.push(',');
             }
-            out.0.push_str(field.name);
+            out.push_str(field.name);
         }
-        blaze_own::replace_linear(&mut out.0, String::new())
+        core::mem::replace(&mut out, String::new())
     }
 
     /// Structural type equality (order-independent, lifetime-erased, defaults excluded).
@@ -946,8 +946,8 @@ mod tests {
 
         assert!(r1.same_structure(&r2));
         for record in [&r1, &r2] {
-            let fields = guard({ record.canonical_fields_str(a) }, a);
-            assert_eq!(fields.0.as_str(), "depth,name,open");
+            let fields = { record.canonical_fields_str(a) };
+            assert_eq!(fields.as_str(), "depth,name,open");
         }
         assert_eq!(r1.field_index("depth"), Some(0));
         assert_eq!(r1.field_index("name"), Some(1));
@@ -1145,8 +1145,8 @@ mod tests {
         let base = RecordTy::from_fields(&mut cx, &[("name", Ty::STR), ("depth", u32_ty)], a)?;
         let extra = RecordTy::from_fields(&mut cx, &[("open", Ty::BOOL)], a)?;
         let extended = base.extend(&extra, a)?;
-        let fields = guard({ extended.canonical_fields_str(a) }, a);
-        assert_eq!(fields.0.as_str(), "depth,name,open");
+        let fields = { extended.canonical_fields_str(a) };
+        assert_eq!(fields.as_str(), "depth,name,open");
 
         // Override replaces depth type and adds score.
         let ov = RecordTy::from_fields(&mut cx, &[("depth", i64_ty), ("score", u32_ty)], a)?;

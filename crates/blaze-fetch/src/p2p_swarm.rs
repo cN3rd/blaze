@@ -572,7 +572,6 @@ impl InFlightChunk {
 }
 
 /// Named return value of [`SwarmPeerScheduler::start`] (Rule 73: no anonymous tuples).
-#[blaze::linear]
 pub struct SwarmStartOutcome<'id> {
     pub scheduler: SwarmPeerScheduler<'id>,
     pub actions: CapVec<StreamAction>,
@@ -580,25 +579,16 @@ pub struct SwarmStartOutcome<'id> {
 }
 
 impl<'id> SwarmStartOutcome<'id> {
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let SwarmStartOutcome { scheduler, actions, .. } = self;
         let erased = Erased::new(alloc.alloc());
-        let _g = LinearGuard::new(actions, |v| v.drop_with(erased.handle()));
+        let _g = actions;
         scheduler.free(alloc);
     }
 }
 
-impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for SwarmStartOutcome<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a BrandedAlloc<'id, A>) {
-        self.free(cx);
-    }
-}
-
 /// SOTA Hybrid Latency/Throughput/Dead-Peer Cryptographic Chunk Scheduler over [`StreamExecMachine`].
-#[blaze::linear]
 pub struct SwarmPeerScheduler<'id> {
     machine: StreamExecMachine<'id>,
     origin_stats: PeerStats,
@@ -660,25 +650,19 @@ impl<'id> SwarmPeerScheduler<'id> {
 
         let erased = Erased::new(alloc.alloc());
         let grant = erased.handle();
-        let mut actions_guard = LinearGuard::new(
-            CapVec::new(),
-            move |v: CapVec<StreamAction>| v.drop_with(grant),
-        );
+        let mut actions_guard = CapVec::new();
         let (machine, launch_mode) = StreamExecMachine::start_into(
             verified_header,
             local_store_has_chunk,
             stream_plant,
-            &mut *actions_guard,
+            &mut actions_guard,
             alloc,
         )?;
-        let machine_guard = LinearGuard::new(machine, move |m| m.free(alloc));
+        let machine_guard = machine;
         let chunk_count = machine_guard.header().chunks().len();
         let in_flight = { 
-            LinearGuard::new(
-                blaze_own::cap::try_from_elem(InFlightChunk::EMPTY, chunk_count)
-                    .map_err(StreamExecError::allocation)?,
-                move |v: CapVec<InFlightChunk>| v.drop_with(grant),
-            )
+            blaze_own::cap::try_from_elem(InFlightChunk::EMPTY, chunk_count)
+                .map_err(StreamExecError::allocation)?
         };
 
         // Immediately advertise locally verified chunks so LAN peers can pull them with 0 barrier.
@@ -697,12 +681,12 @@ impl<'id> SwarmPeerScheduler<'id> {
         }
 
         let scheduler = SwarmPeerScheduler {
-            machine: LinearGuard::dismiss(machine_guard),
+            machine: machine_guard,
             origin_stats,
             peers: CapVec::new(),
             bitset_words: CapVec::new(),
             bloom_blocks: CapVec::new(),
-            in_flight: LinearGuard::dismiss(in_flight),
+            in_flight: in_flight,
             hedges_emitted: 0,
             cancellations_emitted: 0,
             steals_emitted: 0,
@@ -712,7 +696,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         };
         Ok(SwarmStartOutcome {
             scheduler,
-            actions: LinearGuard::dismiss(actions_guard),
+            actions: actions_guard,
             launch_mode,
         })
     }
@@ -959,7 +943,7 @@ impl<'id> SwarmPeerScheduler<'id> {
     pub fn plan_next_fetches<A: Allocator>(
         &mut self,
         now_us: u64,
-        #[blaze::consumes] out_actions: &mut impl ActionSink<'id, A>,
+         out_actions: &mut impl ActionSink<'id, A>,
         alloc: &BrandedAlloc<'id, A>,
     ) -> Result<usize, StreamExecError> {
         if self.machine.is_halted() || self.machine.is_complete() {
@@ -1187,7 +1171,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         &mut self,
         slot_id: u32,
         now_us: u64,
-        #[blaze::consumes] out_actions: &mut impl ActionSink<'id, A>,
+         out_actions: &mut impl ActionSink<'id, A>,
         alloc: &BrandedAlloc<'id, A>,
     ) -> Result<FaultResolution, StreamExecError> {
         let resolution = self.machine.on_lazy_slot_fault(slot_id)?;
@@ -1242,7 +1226,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         merkle_proof: impl Into<Option<&'proof MerkleProof>>,
         elapsed_us: u64,
         now_us: u64,
-        #[blaze::consumes] out_actions: &mut impl ActionSink<'id, A>,
+         out_actions: &mut impl ActionSink<'id, A>,
         alloc: &BrandedAlloc<'id, A>,
     ) -> Result<(), StreamExecError> {
         let merkle_proof = merkle_proof.into();
@@ -1595,7 +1579,7 @@ impl<'id> SwarmPeerScheduler<'id> {
         self.advertised_chunks
     }
 
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let SwarmPeerScheduler {
             machine,
@@ -1607,19 +1591,11 @@ impl<'id> SwarmPeerScheduler<'id> {
         } = self;
         let erased = Erased::new(alloc.alloc());
         let grant = erased.handle();
-        let _g1 = LinearGuard::new(in_flight, move |v| v.drop_with(grant));
-        let _g2 = LinearGuard::new(bloom_blocks, move |v| v.drop_with(grant));
-        let _g3 = LinearGuard::new(bitset_words, move |v| v.drop_with(grant));
-        let _g4 = LinearGuard::new(peers, move |v| v.drop_with(grant));
+        let _g1 = in_flight;
+        let _g2 = bloom_blocks;
+        let _g3 = bitset_words;
+        let _g4 = peers;
         machine.free(alloc);
-    }
-}
-
-impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for SwarmPeerScheduler<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a BrandedAlloc<'id, A>) {
-        self.free(cx);
     }
 }
 
@@ -1916,7 +1892,6 @@ struct RaceInFlightLeg {
 
 /// Sans-IO 0-RTT speculative multi-source racing coordinator for startup chunks, store-bundle
 /// segments, and function-granular code records across LAN peers and Cloudflare R2.
-#[blaze::linear]
 pub struct SpeculativeRaceCoordinator {
     sources: CapVec<RaceSourceEntry>,
     targets: CapVec<RaceTargetState>,
@@ -2549,7 +2524,7 @@ impl SpeculativeRaceCoordinator {
 
     /// Drains all emitted [`RaceAction`]s without leaving dangling entries behind.
     pub fn drain_actions(&mut self) -> CapVec<RaceAction> {
-        blaze_own::replace_linear(&mut self.actions, CapVec::new())
+        core::mem::replace(&mut self.actions, CapVec::new())
     }
 
     #[inline]
@@ -2577,20 +2552,9 @@ impl SpeculativeRaceCoordinator {
         None
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for SpeculativeRaceCoordinator {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { sources, targets, in_flight, actions, .. } = self;
-        sources.drop_with(alloc);
-        targets.drop_with(alloc);
-        in_flight.drop_with(alloc);
-        actions.drop_with(alloc);
+        drop(self);
     }
 }
 
@@ -2608,14 +2572,14 @@ use blaze_own::testing::{Counting, TestHeap};
 
     const TEST_TARGET: &str = "aarch64-apple-darwin";
 
-    fn must_ok<#[blaze::linear] T, E>(res: Result<T, E>, msg: &str) -> T {
+    fn must_ok<T, E>(res: Result<T, E>, msg: &str) -> T {
         match res {
             Ok(v) => v,
             Err(_) => panic!("{msg}"),
         }
     }
 
-    fn must_err<#[blaze::linear] T, E>(res: Result<T, E>, msg: &str) -> E {
+    fn must_err<T, E>(res: Result<T, E>, msg: &str) -> E {
         match res {
             Ok(_) => panic!("{msg}"),
             Err(e) => e,
@@ -2692,24 +2656,18 @@ use blaze_own::testing::{Counting, TestHeap};
             let erased = Erased::new(&counting);
             let grant = erased.handle();
             let buf = SlotBuf::make(1, 0);
-            let bundle = LinearGuard::new(
-                must_ok(
-                    pack_stream_bundle_with_chunk_size(
-                        "retry", "retry", TEST_TARGET,
-                        &[SlotPayload { slot_id: 0, bytes: &buf.buf, shared_dep: false }],
-                        &[0], &[], cap_digest(1), att_digest(1), 64, alloc,
-                    ),
-                    "pack",
+            let bundle = must_ok(
+                pack_stream_bundle_with_chunk_size(
+                    "retry", "retry", TEST_TARGET,
+                    &[SlotPayload { slot_id: 0, bytes: &buf.buf, shared_dep: false }],
+                    &[0], &[], cap_digest(1), att_digest(1), 64, alloc,
                 ),
-                |b| b.free(alloc),
+                "pack",
             );
             let hdr = must_ok(verify_stream_header(bundle.header_bytes(), true, alloc), "hdr");
-            let mut started = LinearGuard::new(
-                must_ok(
-                    SwarmPeerScheduler::start(hdr, |_| false, PeerStats::default_origin_cdn(), alloc),
-                    "start",
-                ),
-                |s| s.free(alloc),
+            let mut started = must_ok(
+                SwarmPeerScheduler::start(hdr, |_| false, PeerStats::default_origin_cdn(), alloc),
+                "start",
             );
             let scheduler = &mut started.scheduler;
             must_ok(
@@ -2718,11 +2676,8 @@ use blaze_own::testing::{Counting, TestHeap};
                 ),
                 "register",
             );
-            let mut actions = LinearGuard::new(
-                CapVec::new(),
-                move |v: CapVec<StreamAction>| v.drop_with(grant),
-            );
-            assert_eq!(must_ok(scheduler.plan_next_fetches(0, &mut *actions, alloc), "plan"), 2);
+            let mut actions = CapVec::new();
+            assert_eq!(must_ok(scheduler.plan_next_fetches(0, &mut actions, alloc), "plan"), 2);
             assert!(matches!(
                 scheduler.on_chunk_received_from(
                     ChunkSource::LanPeer(PeerId(1)), 0,
@@ -2737,8 +2692,8 @@ use blaze_own::testing::{Counting, TestHeap};
             assert_eq!(scheduler.cancellations_emitted(), 0);
             actions.clear();
             let cutoff = scheduler.origin_stats().startup_stall_timeout_us();
-            assert_eq!(must_ok(scheduler.plan_next_fetches(cutoff - 1, &mut *actions, alloc), "retry"), 0);
-            assert_eq!(must_ok(scheduler.on_tick(cutoff, &mut *actions, alloc), "tick"), 2);
+            assert_eq!(must_ok(scheduler.plan_next_fetches(cutoff - 1, &mut actions, alloc), "retry"), 0);
+            assert_eq!(must_ok(scheduler.on_tick(cutoff, &mut actions, alloc), "tick"), 2);
             assert!(matches!(
                 actions.as_slice(),
                 [
@@ -2770,30 +2725,24 @@ use blaze_own::testing::{Counting, TestHeap};
                     shared_dep: false,
                 }), "slot payload capacity exceeded");
             }
-            let bundle = LinearGuard::new(
-                must_ok(
-                    pack_stream_bundle_with_chunk_size(
-                        "swarm-pkg",
-                        "swarm-bin",
-                        TEST_TARGET,
-                        payloads.as_slice(),
-                        &[0, 1],
-                        &[PgoSlotWeight { slot_id: 2, weight: 500 }],
-                        cap_digest(1),
-                        att_digest(1),
-                        64,
-                        alloc,
-                    ),
-                    "pack",
+            let bundle = must_ok(
+                pack_stream_bundle_with_chunk_size(
+                    "swarm-pkg",
+                    "swarm-bin",
+                    TEST_TARGET,
+                    payloads.as_slice(),
+                    &[0, 1],
+                    &[PgoSlotWeight { slot_id: 2, weight: 500 }],
+                    cap_digest(1),
+                    att_digest(1),
+                    64,
+                    alloc,
                 ),
-                |b| b.free(alloc),
+                "pack",
             );
             let hdr = must_ok(verify_stream_header(bundle.header_bytes(), true, alloc), "hdr");
             let slow_origin = PeerStats::new(12_500_000, 30_000, 8);
-            let mut started = LinearGuard::new(
-                must_ok(SwarmPeerScheduler::start(hdr, |_| false, slow_origin, alloc), "start"),
-                |s| s.free(alloc),
-            );
+            let mut started = must_ok(SwarmPeerScheduler::start(hdr, |_| false, slow_origin, alloc), "start");
             let fast_lan = PeerStats::new(1_250_000_000, 200, 12);
             must_ok(
                 started.scheduler.register_peer_full(
@@ -2805,10 +2754,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 "register fast lan",
             );
 
-            let mut actions = LinearGuard::new(
-                CapVec::new(),
-                move |v: CapVec<StreamAction>| v.drop_with(grant),
-            );
+            let mut actions = CapVec::new();
             // A rejected first dispatch must leave the entire race available to retry.
             assert!(matches!(
                 started.scheduler.plan_next_fetches(0, &mut RefuseAction, alloc),
@@ -2817,7 +2763,7 @@ use blaze_own::testing::{Counting, TestHeap};
             assert_eq!(must_some(started.scheduler.peer_stats(PeerId(1)), "peer").in_flight_chunks, 0);
             assert_eq!(started.scheduler.origin_stats().in_flight_chunks, 0);
             let planned =
-                must_ok(started.scheduler.plan_next_fetches(0, &mut *actions, alloc), "plan");
+                must_ok(started.scheduler.plan_next_fetches(0, &mut actions, alloc), "plan");
             assert!(planned > 0);
 
             // Regime 1 Happy-Eyeballs at t=0: StartupSpine chunk 0 dispatched to BOTH LanPeer(1) AND OriginCdn!
@@ -2841,10 +2787,7 @@ use blaze_own::testing::{Counting, TestHeap};
             )));
 
             // LanPeer(1) delivers StartupSpine chunks 0 and 1 in 220 us -> immediately emits CancelTransfer for OriginCdn!
-            let mut deliver_actions = LinearGuard::new(
-                CapVec::new(),
-                move |v: CapVec<StreamAction>| v.drop_with(grant),
-            );
+            let mut deliver_actions = CapVec::new();
             for cid in [0u32, 1u32] {
                 must_ok(
                     started.scheduler.on_chunk_received_from(
@@ -2854,7 +2797,7 @@ use blaze_own::testing::{Counting, TestHeap};
                         must_some(bundle.proof(cid), "proof"),
                         220,
                         220,
-                        &mut *deliver_actions,
+                        &mut deliver_actions,
                         alloc,
                     ),
                     "deliver startup",
@@ -2890,31 +2833,25 @@ use blaze_own::testing::{Counting, TestHeap};
                 SlotPayload { slot_id: 2, bytes: &bufs[2].buf, shared_dep: false },
                 SlotPayload { slot_id: 3, bytes: &bufs[3].buf, shared_dep: false },
             ];
-            let bundle = LinearGuard::new(
-                must_ok(
-                    pack_stream_bundle_with_chunk_size(
-                        "dead-pkg",
-                        "dead-bin",
-                        TEST_TARGET,
-                        &payloads,
-                        &[0],
-                        &[],
-                        cap_digest(2),
-                        att_digest(2),
-                        64,
-                        alloc,
-                    ),
-                    "pack",
+            let bundle = must_ok(
+                pack_stream_bundle_with_chunk_size(
+                    "dead-pkg",
+                    "dead-bin",
+                    TEST_TARGET,
+                    &payloads,
+                    &[0],
+                    &[],
+                    cap_digest(2),
+                    att_digest(2),
+                    64,
+                    alloc,
                 ),
-                |b| b.free(alloc),
+                "pack",
             );
             let hdr = must_ok(verify_stream_header(bundle.header_bytes(), true, alloc), "hdr");
-            let mut started = LinearGuard::new(
-                must_ok(
-                    SwarmPeerScheduler::start(hdr, |_| false, PeerStats::default_origin_cdn(), alloc),
-                    "start",
-                ),
-                |s| s.free(alloc),
+            let mut started = must_ok(
+                SwarmPeerScheduler::start(hdr, |_| false, PeerStats::default_origin_cdn(), alloc),
+                "start",
             );
 
             // Peer 1 (fast LAN) accepts chunks 1, 2, 3, then silently dies (laptop closed)!
@@ -2930,11 +2867,8 @@ use blaze_own::testing::{Counting, TestHeap};
                 "peer 1",
             );
 
-            let mut actions = LinearGuard::new(
-                CapVec::new(),
-                move |v: CapVec<StreamAction>| v.drop_with(grant),
-            );
-            let _ = must_ok(started.scheduler.plan_next_fetches(0, &mut *actions, alloc), "plan t=0");
+            let mut actions = CapVec::new();
+            let _ = must_ok(started.scheduler.plan_next_fetches(0, &mut actions, alloc), "plan t=0");
 
             // Rejecting a timeout cancellation keeps that transfer live for the next tick.
             let initial = must_some(started.scheduler.peer_stats(PeerId(1)), "p1");
@@ -2954,7 +2888,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     must_some(bundle.proof(0), "p0"),
                     25_000,
                     25_000,
-                    &mut *actions,
+                    &mut actions,
                     alloc,
                 ),
                 "origin delivers startup chunk 0",
@@ -2974,7 +2908,7 @@ use blaze_own::testing::{Counting, TestHeap};
             // Advance virtual clock past Peer 1's Jacobson/Karels timeout -> Peer 1 goes Active -> Suspect -> DeadTransient,
             // CancelTransfer fires (either immediately when OriginCdn completes at t=25ms or on the t=30ms tick),
             // and OriginCdn steals chunks 1..=3!
-            let _ = must_ok(started.scheduler.on_tick(30_000, &mut *actions, alloc), "tick 30ms");
+            let _ = must_ok(started.scheduler.on_tick(30_000, &mut actions, alloc), "tick 30ms");
             assert!(matches!(
                 must_some(started.scheduler.peer_stats(PeerId(1)), "p1").state,
                 PeerState::DeadTransient { .. }
@@ -2996,7 +2930,7 @@ use blaze_own::testing::{Counting, TestHeap};
                         must_some(bundle.proof(cid), "p"),
                         25_000,
                         55_000,
-                        &mut *actions,
+                        &mut actions,
                         alloc,
                     ),
                     "origin delivers stolen chunk",
@@ -3023,31 +2957,25 @@ use blaze_own::testing::{Counting, TestHeap};
                 SlotPayload { slot_id: 2, bytes: &bufs[2].buf, shared_dep: false },
                 SlotPayload { slot_id: 3, bytes: &bufs[3].buf, shared_dep: false },
             ];
-            let bundle = LinearGuard::new(
-                must_ok(
-                    pack_stream_bundle_with_chunk_size(
-                        "tamper-pkg",
-                        "tamper-bin",
-                        TEST_TARGET,
-                        &payloads,
-                        &[0],
-                        &[],
-                        cap_digest(3),
-                        att_digest(3),
-                        64,
-                        alloc,
-                    ),
-                    "pack",
+            let bundle = must_ok(
+                pack_stream_bundle_with_chunk_size(
+                    "tamper-pkg",
+                    "tamper-bin",
+                    TEST_TARGET,
+                    &payloads,
+                    &[0],
+                    &[],
+                    cap_digest(3),
+                    att_digest(3),
+                    64,
+                    alloc,
                 ),
-                |b| b.free(alloc),
+                "pack",
             );
             let hdr = must_ok(verify_stream_header(bundle.header_bytes(), true, alloc), "hdr");
-            let mut started = LinearGuard::new(
-                must_ok(
-                    SwarmPeerScheduler::start(hdr, |_| false, PeerStats::default_origin_cdn(), alloc),
-                    "start",
-                ),
-                |s| s.free(alloc),
+            let mut started = must_ok(
+                SwarmPeerScheduler::start(hdr, |_| false, PeerStats::default_origin_cdn(), alloc),
+                "start",
             );
 
             let evil_stats = PeerStats::new(1_000_000_000, 100, 8);
@@ -3070,11 +2998,8 @@ use blaze_own::testing::{Counting, TestHeap};
                 "honest",
             );
 
-            let mut actions = LinearGuard::new(
-                CapVec::new(),
-                move |v: CapVec<StreamAction>| v.drop_with(grant),
-            );
-            let _ = must_ok(started.scheduler.plan_next_fetches(0, &mut *actions, alloc), "plan");
+            let mut actions = CapVec::new();
+            let _ = must_ok(started.scheduler.plan_next_fetches(0, &mut actions, alloc), "plan");
 
             // Malicious Peer 99 returns chunk 0 with 1 flipped bit!
             let mut bad = [0u8; 64];
@@ -3090,7 +3015,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     must_some(bundle.proof(0), "p0"),
                     120,
                     120,
-                    &mut *actions,
+                    &mut actions,
                     alloc,
                 ),
                 "peer tamper bans peer without crashing",
@@ -3102,7 +3027,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     == PeerState::BannedTamper
             );
             let _ = must_ok(
-                started.scheduler.on_tick(100_000_000, &mut *actions, alloc),
+                started.scheduler.on_tick(100_000_000, &mut actions, alloc),
                 "tick far future",
             );
             assert!(
@@ -3127,7 +3052,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     must_some(bundle.proof(0), "p0"),
                     300,
                     420,
-                    &mut *actions,
+                    &mut actions,
                     alloc,
                 ),
                 "honest deliver",
@@ -3146,7 +3071,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     must_some(bundle.proof(1), "p1"),
                     25_000,
                     25_500,
-                    &mut *actions,
+                    &mut actions,
                     alloc,
                 ),
                 "origin tamper MUST hard-abort with SecurityRefusal",
@@ -3176,38 +3101,29 @@ use blaze_own::testing::{Counting, TestHeap};
                 SlotPayload { slot_id: 2, bytes: &bufs[2].buf, shared_dep: false },
                 SlotPayload { slot_id: 3, bytes: &bufs[3].buf, shared_dep: false },
             ];
-            let bundle = LinearGuard::new(
-                must_ok(
-                    pack_stream_bundle_with_chunk_size(
-                        "bloom-pkg",
-                        "bloom-bin",
-                        TEST_TARGET,
-                        &payloads,
-                        &[0],
-                        &[],
-                        cap_digest(4),
-                        att_digest(4),
-                        64,
-                        alloc,
-                    ),
-                    "pack",
+            let bundle = must_ok(
+                pack_stream_bundle_with_chunk_size(
+                    "bloom-pkg",
+                    "bloom-bin",
+                    TEST_TARGET,
+                    &payloads,
+                    &[0],
+                    &[],
+                    cap_digest(4),
+                    att_digest(4),
+                    64,
+                    alloc,
                 ),
-                |b| b.free(alloc),
+                "pack",
             );
             let hdr = must_ok(verify_stream_header(bundle.header_bytes(), true, alloc), "hdr");
-            let mut started = LinearGuard::new(
-                must_ok(
-                    SwarmPeerScheduler::start(hdr, |_| false, PeerStats::default_origin_cdn(), alloc),
-                    "start",
-                ),
-                |s| s.free(alloc),
+            let mut started = must_ok(
+                SwarmPeerScheduler::start(hdr, |_| false, PeerStats::default_origin_cdn(), alloc),
+                "start",
             );
 
             // Peer 5 holds ONLY chunk 0 in its BLZBLM01 BloomHaveIndex.
-            let mut peer_bloom = LinearGuard::new(
-                {  must_ok(BloomHaveIndex::try_default_64k(), "bloom") },
-                move |b| b.drop_with(grant),
-            );
+            let mut peer_bloom = {  must_ok(BloomHaveIndex::try_default_64k(), "bloom") };
             peer_bloom.insert(&bundle.chunks()[0].digest);
             assert!(matches!(
                 started.scheduler.register_peer_bloom(
@@ -3234,11 +3150,8 @@ use blaze_own::testing::{Counting, TestHeap};
                 "reg bloom peer",
             );
 
-            let mut actions = LinearGuard::new(
-                CapVec::new(),
-                move |v: CapVec<StreamAction>| v.drop_with(grant),
-            );
-            let _ = must_ok(started.scheduler.plan_next_fetches(0, &mut *actions, alloc), "plan");
+            let mut actions = CapVec::new();
+            let _ = must_ok(started.scheduler.plan_next_fetches(0, &mut actions, alloc), "plan");
             for act in actions.as_slice() {
                 if let StreamAction::FetchChunkFrom { source, chunk_id, .. } = *act {
                     if chunk_id != 0 {
@@ -3276,31 +3189,25 @@ use blaze_own::testing::{Counting, TestHeap};
                     shared_dep: false,
                 }).map_err(|_full| oracle("slot payload capacity exceeded"))?;
             }
-            let bundle = LinearGuard::new(
-                pack_stream_bundle_with_chunk_size(
-                    "dst-swarm",
-                    "dst-bin",
-                    TEST_TARGET,
-                    payloads.as_slice(),
-                    &[0, 1],
-                    &[],
-                    cap_digest(9),
-                    att_digest(9),
-                    64,
-                    alloc,
-                )
-                .map_err(|cause| Broke::Oracle(format!("pack failed because {}", blaze_text::Shown(cause))))?,
-                |b| b.free(alloc),
-            );
+            let bundle = pack_stream_bundle_with_chunk_size(
+                "dst-swarm",
+                "dst-bin",
+                TEST_TARGET,
+                payloads.as_slice(),
+                &[0, 1],
+                &[],
+                cap_digest(9),
+                att_digest(9),
+                64,
+                alloc,
+            )
+            .map_err(|cause| Broke::Oracle(format!("pack failed because {}", blaze_text::Shown(cause))))?;
             let hdr = verify_stream_header(bundle.header_bytes(), true, alloc)
                 .map_err(|cause| Broke::Oracle(format!("verify hdr failed because {}", blaze_text::Shown(cause))))?;
             let origin_rtt = tape.int_in(20_000..=40_000, "origin_rtt_us");
             let slow_origin = PeerStats::new(10_000_000, origin_rtt, 8);
-            let mut started = LinearGuard::new(
-                SwarmPeerScheduler::start_planted(hdr, |_| false, slow_origin, plant, alloc)
-                    .map_err(|cause| Broke::Oracle(format!("start failed because {}", blaze_text::Shown(cause))))?,
-                |s| s.free(alloc),
-            );
+            let mut started = SwarmPeerScheduler::start_planted(hdr, |_| false, slow_origin, plant, alloc)
+                .map_err(|cause| Broke::Oracle(format!("start failed because {}", blaze_text::Shown(cause))))?;
 
             // Peer 1: fast LAN peer (200..=500 us RTT) holding all chunks.
             let lan_rtt = tape.int_in(200..=500, "lan_rtt_us");
@@ -3326,14 +3233,8 @@ use blaze_own::testing::{Counting, TestHeap};
                     .map_err(|cause| Broke::Oracle(format!("reg evil because {}", blaze_text::Shown(cause))))?;
             }
 
-            let mut actions = LinearGuard::new(
-                CapVec::new(),
-                move |v: CapVec<StreamAction>| v.drop_with(grant),
-            );
-            let mut pending = LinearGuard::new(
-                CapVec::new(),
-                move |v: CapVec<(ChunkSource, u32, u64)>| v.drop_with(grant),
-            );
+            let mut actions = CapVec::new();
+            let mut pending = CapVec::new();
             let mut now_us = 0u64;
             let mut first_startup_src: Option<ChunkSource> = None;
             let mut saw_startup_race = false;
@@ -3347,7 +3248,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 actions.clear();
                 let _ = started
                     .scheduler
-                    .plan_next_fetches(now_us, &mut *actions, alloc)
+                    .plan_next_fetches(now_us, &mut actions, alloc)
                     .map_err(|cause| Broke::Oracle(format!("plan failed because {}", blaze_text::Shown(cause))))?;
                 for act in actions.as_slice() {
                     match *act {
@@ -3410,7 +3311,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     actions.clear();
                     let _ = started
                         .scheduler
-                        .on_tick(now_us, &mut *actions, alloc)
+                        .on_tick(now_us, &mut actions, alloc)
                         .map_err(|cause| Broke::Oracle(format!("on_tick failed because {}", blaze_text::Shown(cause))))?;
                     for act in actions.as_slice() {
                         match *act {
@@ -3477,7 +3378,7 @@ use blaze_own::testing::{Counting, TestHeap};
                         bundle.proof(cid).ok_or_else(|| oracle("missing proof"))?,
                         elapsed,
                         now_us,
-                        &mut *actions,
+                        &mut actions,
                         alloc,
                     )
                     .map_err(|cause| Broke::Oracle(format!("deliver failed because {}", blaze_text::Shown(cause))))?;
@@ -3680,10 +3581,7 @@ use blaze_own::testing::{Counting, TestHeap};
                 return Err(oracle("expected org"));
             };
 
-            let mut coord = LinearGuard::new(
-                SpeculativeRaceCoordinator::new_planted(DeltaSyncLimits::SHIPPED, plant),
-                move |c: SpeculativeRaceCoordinator| c.drop_with(alloc),
-            );
+            let mut coord = SpeculativeRaceCoordinator::new_planted(DeltaSyncLimits::SHIPPED, plant);
             let lan_src = SourceId(1);
             let r2_src = SourceId(2);
             let evil_lan_src = SourceId(99);
@@ -3780,10 +3678,7 @@ use blaze_own::testing::{Counting, TestHeap};
                     tampered: bool,
                 }
                 let mut flights = FixedVec::<NetFlight, 8>::new();
-                let mut initial_acts = LinearGuard::new(
-                    coord.drain_actions(),
-                    move |v: CapVec<RaceAction>| v.drop_with(alloc),
-                );
+                let mut initial_acts = coord.drain_actions();
                 for act in initial_acts.as_slice() {
                     if let RaceAction::DispatchFetch { source_id, req_id, transport, .. } = *act {
                         let (rtt, dropped, tampered) = if source_id == evil_lan_src {
@@ -3821,10 +3716,7 @@ use blaze_own::testing::{Counting, TestHeap};
                             let _ = coord
                                 .on_tick(clock_us)
                                 .map_err(|cause| Broke::Oracle(format!("on_tick failed because {}", blaze_text::Shown(cause))))?;
-                            let retry_acts = LinearGuard::new(
-                                coord.drain_actions(),
-                                move |v: CapVec<RaceAction>| v.drop_with(alloc),
-                            );
+                            let retry_acts = coord.drain_actions();
                             for act in retry_acts.as_slice() {
                                 if let RaceAction::DispatchFetch {
                                     source_id,
@@ -3896,10 +3788,7 @@ use blaze_own::testing::{Counting, TestHeap};
                         }
                     }
 
-                    let acts = LinearGuard::new(
-                        coord.drain_actions(),
-                        move |v: CapVec<RaceAction>| v.drop_with(alloc),
-                    );
+                    let acts = coord.drain_actions();
                     for act in acts.as_slice() {
                         match *act {
                             RaceAction::CancelInFlight { source_id, req_id } => {

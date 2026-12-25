@@ -1196,7 +1196,7 @@ impl PendingOpens {
 
 impl Drop for PendingOpens {
     fn drop(&mut self) {
-        replace_linear(&mut self.queue, cap::VecDeque::new()).drop_with(self.grant.local());
+        drop(core::mem::replace(&mut self.queue, cap::VecDeque::new()));
     }
 }
 
@@ -1287,7 +1287,7 @@ fn serve(
 
 impl Drop for Routes {
     fn drop(&mut self) {
-        replace_linear(&mut self.closing, cap::Vec::new()).drop_with(self.alloc.local());
+        drop(core::mem::replace(&mut self.closing, cap::Vec::new()));
     }
 }
 

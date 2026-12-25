@@ -57,7 +57,7 @@ fn viewport_and_selection_keep_spaces_across_soft_wraps() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut t = term(4, 2, 100);
     t.feed(b"abc d");
-    let guard = |text: cap::String| LinearGuard::new(text, move |s: cap::String| s.drop_with(alloc));
+    let guard = |text: cap::String| text;
     assert_eq!(guard(expect_ok(t.text_in(alloc))).as_str(), "abc\nd");
     assert_eq!(guard(expect_ok(t.contents_between_in((0, 1), (1, 1), alloc))).as_str(), "bc d");
     t.feed(b"\r\nend");
@@ -77,7 +77,7 @@ fn default_cursor_is_not_explicit_and_alt_screen_survives() {
     assert!(b.alternate_screen());
     assert!(!b.cursor().visible);
     let text = expect_ok(b.text_in(alloc));
-    let text = LinearGuard::new(text, |s: cap::String| s.drop_with(alloc));
+    let text = text;
     assert_eq!(text.as_str(), "ALT");
 }
 

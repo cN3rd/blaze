@@ -63,20 +63,20 @@ use blaze_surface::{AttrKind, FileItemsView, ItemDetail, ItemKind, Rename, Writt
 // A partially constructed graph or scheduler can exit through any allocation or
 // validation. Keep each buffer guarded until its owning object takes over.
 fn guarded<'a, T>(
-    #[blaze::consumes] values: cap::Vec<T>,
+     values: cap::Vec<T>,
     alloc: Alloc<'a>,
-) -> LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a> {
-    LinearGuard::new(values, move |v| v.drop_with(alloc))
+) -> cap::Vec<T> {
+    values
 }
 
 // Every scratch buffer lives within the arena that backs it. Reclaim the
 // arena in bulk, including on a failed parse or an early demand refusal.
 fn scratch<'f, T>(
     capacity: usize,
-) -> Option<LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'f>> {
+) -> Option<cap::Vec<T>> {
     let buffer = {  <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) };
     let Ok(values) = buffer else { return None };
-    Some(LinearGuard::new(values, |v| drop(v)))
+    Some(values)
 }
 
 /// Dense crate index inside a [`LazyModuleGraph`].
@@ -250,9 +250,9 @@ pub struct LazyModuleGraph<A: Allocator> {
 
 impl<A: Allocator> Drop for LazyModuleGraph<A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.modules, cap::Vec::new()));
-        drop(replace_linear(&mut self.items, cap::Vec::new()));
-        drop(replace_linear(&mut self.crate_mods, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.modules, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.items, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.crate_mods, cap::Vec::new()));
     }
 }
 
@@ -373,10 +373,10 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
             Ok(LazyModuleGraph {
                 storage,
                 complete,
-                modules: LinearGuard::dismiss(modules),
-                items: LinearGuard::dismiss(items),
+                modules: modules,
+                items: items,
                 mod_edges,
-                crate_mods: LinearGuard::dismiss(crate_mods),
+                crate_mods: crate_mods,
                 item_fwd,
                 #[cfg(test)]
                 item_rev,
@@ -547,7 +547,7 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                 } else {
                     lazy_modules_skipped = lazy_modules_skipped.saturating_add(1);
                     lazy_heads_skipped = lazy_heads_skipped.saturating_add(m.head_count);
-                    skipped_module_files.try_push(m.file_name).map_err(|r| r.why)?;
+                    skipped_module_files.push(m.file_name);
                 }
             }
             skipped_module_files.sort_unstable();
@@ -622,7 +622,7 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
             for &id in edited.iter() {
                 if let Ok(pos) = id_to_slot.binary_search_by_key(&id.0, |&(k, _)| k) {
                     if let Some(&(_, slot)) = id_to_slot.get(pos) {
-                        if visited.try_insert(slot).map_err(|r| r.why)? {
+                        if visited.insert(slot) {
                             queue.push(slot);
                             out.push(id);
                         }
@@ -634,7 +634,7 @@ impl<A: Allocator + Copy> LazyModuleGraph<A> {
                 head = head.saturating_add(1);
                 for &dep_slot in self.item_rev.row(u) {
                     if let Some(item) = self.items.get(dep_slot) {
-                        if visited.try_insert(dep_slot).map_err(|r| r.why)? {
+                        if visited.insert(dep_slot) {
                             queue.push(dep_slot);
                             out.push(item.item_id);
                         }
@@ -865,9 +865,7 @@ where
                 {
                     let unraw = strip_raw_prefix(entry.name);
                     if !unraw.is_empty() {
-                        if local_types.try_insert(unraw).is_err() {
-                            return None;
-                        }
+                        local_types.insert(unraw);
                     }
                 }
                 ItemDetail::Impl => {
@@ -968,9 +966,7 @@ where
     let mut mentioned_idents: BTreeSet<&str, Alloc<'f>> = BTreeSet::new_in(arena.alloc());
     for &entry_item in entry_items.iter() {
         if !entry_item.is_empty() {
-            if mentioned_idents.try_insert(entry_item).is_err() {
-                return None;
-            }
+            mentioned_idents.insert(entry_item);
         }
     }
     // A deferred alias/inline-module chain contributes segments but no file edge.
@@ -1041,9 +1037,7 @@ where
                                 *matched_children.get_mut(ci)? = true;
                                 matched_any = true;
                                 if !mod_name.is_empty() {
-                                    if local_mod_map.try_push((mod_name, child_idx)).is_err() {
-                                        return None;
-                                    }
+                                    local_mod_map.push((mod_name, child_idx));
                                 }
                                 if is_macro_use {
                                     push_module_edge(idx, child_idx, EdgeKind::MacroCall, &mut mod_edges)?;
@@ -1056,9 +1050,7 @@ where
                             let candidates = range_in_sorted_by_key(mod_by_stem.as_slice(), mod_name);
                             for &(_, cand) in candidates {
                                 if files.get(cand)?.crate_id == f.crate_id {
-                                    if local_mod_map.try_push((mod_name, cand)).is_err() {
-                                        return None;
-                                    }
+                                    local_mod_map.push((mod_name, cand));
                                     if is_macro_use {
                                         push_module_edge(idx, cand, EdgeKind::MacroCall, &mut mod_edges)?;
                                         enqueue_module(cand, &mut pulled, &mut queue)?;
@@ -1103,11 +1095,8 @@ where
             }
             declared_children.extend(local_mod_map.iter().map(|&(name, child)| (idx, name, child)));
             // Keep source order among duplicate bindings, including ambiguous aliases.
-            if local_mod_map.try_sort_stable_by(|a, b| a.0.cmp(b.0), alloc).is_err()
-                || local_crate_aliases.try_sort_stable_by(|a, b| a.0.cmp(b.0), alloc).is_err()
-            {
-                return None;
-            }
+            local_mod_map.sort_by(|a, b| a.0.cmp(b.0));
+            local_crate_aliases.sort_by(|a, b| a.0.cmp(b.0));
 
             // Pass B: inspect `use` statements, macro calls, and item bodies/signatures.
             for entry in f.view.items() {
@@ -1126,7 +1115,7 @@ where
                             // Always record all segments in `mentioned_idents` (so enum globs like
                             // `use dep_lib::m02::Color::*;` always pull `m02`!).
                             for &seg in path_ref.segments.iter() {
-                                let Ok(inserted) = mentioned_idents.try_insert(seg) else { return None };
+                                let inserted = mentioned_idents.insert(seg);
                                 mentions_dirty |= inserted;
                             }
                             let glob_ctx = GlobResolveCtx {
@@ -1200,7 +1189,7 @@ where
                             }
                         } else {
                             for &seg in path_ref.segments.iter() {
-                                let Ok(inserted) = mentioned_idents.try_insert(seg) else { return None };
+                                let inserted = mentioned_idents.insert(seg);
                                 mentions_dirty |= inserted;
                                 for &(_, root_idx) in range_in_sorted_by_key(local_crate_aliases.as_slice(), seg) {
                                     push_module_edge(idx, root_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
@@ -1218,7 +1207,7 @@ where
                                 }
                             }
                             if let Some(alias) = path_ref.alias {
-                                let Ok(inserted) = mentioned_idents.try_insert(alias) else { return None };
+                                let inserted = mentioned_idents.insert(alias);
                                 mentions_dirty |= inserted;
                             }
                         }
@@ -1248,7 +1237,7 @@ where
                         &mut macro_call_scratch,
                     )?;
                     for &ident in ident_scratch.iter() {
-                        let Ok(inserted) = mentioned_idents.try_insert(ident) else { return None };
+                        let inserted = mentioned_idents.insert(ident);
                         mentions_dirty |= inserted;
                         for &(_, root_idx) in range_in_sorted_by_key(local_crate_aliases.as_slice(), ident) {
                             push_module_edge(idx, root_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
@@ -1321,7 +1310,7 @@ where
                         enqueue_module(target_idx, &mut glob_expanded, &mut glob_queue)?;
                     }
                     for &seg in segs.iter() {
-                        let Ok(inserted) = mentioned_idents.try_insert(seg) else { return None };
+                        let inserted = mentioned_idents.insert(seg);
                         mentions_dirty |= inserted;
                     }
                 }
@@ -1351,7 +1340,7 @@ where
                         enqueue_module(target_idx, &mut pulled, &mut queue)?;
                     }
                     for &seg in segs.iter() {
-                        let Ok(inserted) = mentioned_idents.try_insert(seg) else { return None };
+                        let inserted = mentioned_idents.insert(seg);
                         mentions_dirty |= inserted;
                     }
                 }
@@ -1571,12 +1560,12 @@ pub struct StreamingCoordinator<A: Allocator> {
 
 impl<A: Allocator> Drop for StreamingCoordinator<A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.units, cap::Vec::new()));
-        drop(replace_linear(&mut self.id_to_slot, cap::Vec::new()));
-        drop(replace_linear(&mut self.statuses, cap::Vec::new()));
-        drop(replace_linear(&mut self.remaining_deps, cap::Vec::new()));
-        drop(replace_linear(&mut self.critical_height, cap::Vec::new()));
-        drop(replace_linear(&mut self.ready_heap, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.units, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.id_to_slot, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.statuses, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.remaining_deps, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.critical_height, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.ready_heap, cap::Vec::new()));
     }
 }
 
@@ -1682,11 +1671,11 @@ impl<A: Allocator + Copy> StreamingCoordinator<A> {
             let ready_heap = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(n).map_err(blaze_own::AllocFailure::from)?;
             let mut coord = StreamingCoordinator {
                 storage,
-                units: LinearGuard::dismiss(units),
-                id_to_slot: LinearGuard::dismiss(id_to_slot),
-                statuses: LinearGuard::dismiss(statuses),
-                remaining_deps: LinearGuard::dismiss(in_degree),
-                critical_height: LinearGuard::dismiss(critical_height),
+                units: units,
+                id_to_slot: id_to_slot,
+                statuses: statuses,
+                remaining_deps: in_degree,
+                critical_height: critical_height,
                 forward,
                 ready_heap,
                 unfinished_by_stage,
@@ -1924,7 +1913,7 @@ pub struct LiveStreamingSession<A: Allocator> {
 
 impl<A: Allocator> Drop for LiveStreamingSession<A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.name_to_unit, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.name_to_unit, cap::Vec::new()));
     }
 }
 
@@ -1984,7 +1973,7 @@ impl<A: Allocator + Copy> LiveStreamingSession<A> {
             Ok(Self {
                 coord,
                 storage,
-                name_to_unit: LinearGuard::dismiss(name_to_unit),
+                name_to_unit: name_to_unit,
                 heads_while_names_pending: 0,
                 bodies_while_upstream_pending: 0,
             })
@@ -2131,8 +2120,8 @@ struct Adjacency<T, A: Allocator> {
 
 impl<T, A: Allocator> Drop for Adjacency<T, A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.offsets, cap::Vec::new()));
-        drop(replace_linear(&mut self.values, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.offsets, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.values, cap::Vec::new()));
     }
 }
 
@@ -2172,8 +2161,8 @@ impl<T: Copy, A: Allocator + Copy> Adjacency<T, A> {
             }
             Ok(Self {
                 storage,
-                offsets: LinearGuard::dismiss(offsets),
-                values: LinearGuard::dismiss(values),
+                offsets: offsets,
+                values: values,
             })
         }
     }

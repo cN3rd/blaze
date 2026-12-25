@@ -32,17 +32,9 @@ struct Edge<'n> {
 }
 
 /// A node of the export trie: an export's (flags, address) if a name ends here, and its edges.
-#[blaze::linear]
 struct Node<'n> {
     terminal: Option<(u64, u64)>,
     edges: Vec<Edge<'n>>,
-}
-
-impl<'n, 'a> DropWith<Alloc<'a>> for Node<'n> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.edges.drop_with(alloc);
-    }
 }
 
 /// Failure encoding a Mach-O `LC_DYLD_EXPORTS_TRIE` blob.
@@ -83,8 +75,8 @@ pub(crate) fn encode_export_trie<'n>(
     }
 
     // Each unique name adds one leaf, plus a branch only when splitting an edge.
-    let mut nodes = LinearGuard::new(<Vec::<Node<'n>> as blaze_own::cap::TryAlloc>::try_reserved(entries.len().saturating_add(1)).map_err(blaze_own::AllocFailure::from)
-        .map_err(TrieError::Alloc)?, move |v| v.drop_with_alloc_elems(alloc));
+    let mut nodes = <Vec::<Node<'n>> as blaze_own::cap::TryAlloc>::try_reserved(entries.len().saturating_add(1)).map_err(blaze_own::AllocFailure::from)
+        .map_err(TrieError::Alloc)?;
     nodes.push(Node { terminal: None, edges: Vec::new() });
     for &(name, flags, at) in entries.iter() {
         let terminal = Some((flags, at));
@@ -136,8 +128,8 @@ pub(crate) fn encode_export_trie<'n>(
     }
 
     // Preorder, children in name order.
-    let mut order = LinearGuard::new(<Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(nodes.len()).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
-    let mut stack = LinearGuard::new(<Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(1).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut order = <Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(nodes.len()).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
+    let mut stack = <Vec::<u32> as blaze_own::cap::TryAlloc>::try_reserved(1).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
     stack.push(0);
     while let Some(n) = stack.pop() {
         order.push(n);
@@ -165,7 +157,7 @@ pub(crate) fn encode_export_trie<'n>(
             None => Ok(0),
         }
     };
-    let mut offset = LinearGuard::new(<Vec::<u64> as blaze_own::cap::TryAlloc>::try_reserved(nodes.len()).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?, move |v| v.drop_with(alloc));
+    let mut offset = <Vec::<u64> as blaze_own::cap::TryAlloc>::try_reserved(nodes.len()).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
     offset.resize(nodes.len(), 0);
     let mut passes = 0u32;
     let total = loop {
@@ -207,7 +199,7 @@ pub(crate) fn encode_export_trie<'n>(
     };
 
     let total_usize = usize::try_from(total).map_err(|cause| TrieError::Integer { what: "export trie size", len: total, cause })?;
-    let mut trie = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut trie = Vec::<u8>::new();
     trie.try_reserve(total_usize).map_err(blaze_own::AllocFailure::from).map_err(TrieError::Alloc)?;
     for &n in order.iter() {
         let n_idx = node_index(n, "export trie node index")?;
@@ -237,5 +229,5 @@ pub(crate) fn encode_export_trie<'n>(
     if written != total {
         return Err(TrieError::Shape { what: "the export trie's size changed between its measure and its write", at: total });
     }
-    Ok(LinearGuard::dismiss(trie))
+    Ok(trie)
 }

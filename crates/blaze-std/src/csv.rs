@@ -227,12 +227,7 @@ pub fn parse_in<'a, A: Allocator + Copy>(
             } else {
                 parse_unquoted(text, bytes, &mut i, delim, row_num, col_num)?
             };
-            fields.try_push(field).map_err(|r| CsvError {
-                row: row_num,
-                col: col_num,
-                offset: i,
-                why: CsvWhy::Alloc(r.why),
-            })?;
+            fields.push(field);
 
             match bytes.get(i) {
                 None => break,
@@ -268,12 +263,7 @@ pub fn parse_in<'a, A: Allocator + Copy>(
                 Some(_) => {}
             }
         }
-        row_ends.try_push(fields.len()).map_err(|r| CsvError {
-            row: row_num,
-            col: col_num,
-            offset: i,
-            why: CsvWhy::Alloc(r.why),
-        })?;
+        row_ends.push(fields.len());
         row_num += 1;
     }
 

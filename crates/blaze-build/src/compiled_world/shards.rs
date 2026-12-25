@@ -87,7 +87,7 @@ fn allocation(error: AllocFailure) -> ShardError {
 fn shard_scratch<'a, T>(
     capacity: usize,
     alloc: Alloc<'a>,
-) -> Result<LinearGuard<CapVec<T>, impl FnOnce(CapVec<T>) + 'a>, ShardError> {
+) -> Result<CapVec<T>, ShardError> {
     let values = { <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity) }.map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
     Ok(scratch(values, alloc))
 }
@@ -366,7 +366,7 @@ pub struct ItemShardBuf<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for ItemShardBuf<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.bytes, CapVec::new()).drop_with(Erased::new(self.alloc).handle());
+        drop(core::mem::replace(&mut self.bytes, CapVec::new()));
     }
 }
 
@@ -444,7 +444,7 @@ fn encode_shard<A: Allocator + Copy>(
     body.get_mut(32..HEADER).ok_or(ShardError::HeaderBounds)?.copy_from_slice(&hash);
     let header = decode_header(body, tag)?;
     seal_frame(&mut bytes, tag).map_err(ShardError::Frame)?;
-    Ok(ItemShardBuf { alloc, bytes: LinearGuard::dismiss(bytes), header })
+    Ok(ItemShardBuf { alloc, bytes: bytes, header })
 }
 
 pub struct ShardSetBuilder<'a, A: Allocator + Copy> {
@@ -522,7 +522,7 @@ enum ShardEdit<'a> {
 
 impl<A: Allocator + Copy> Drop for ShardSet<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.shards, CapVec::new()).drop_with(self.manifest.alloc.handle());
+        drop(core::mem::replace(&mut self.shards, CapVec::new()));
     }
 }
 
@@ -752,7 +752,7 @@ pub struct ShardManifest<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for ShardManifest<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.indices, CapVec::new()).drop_with(self.alloc.handle());
+        drop(core::mem::replace(&mut self.indices, CapVec::new()));
     }
 }
 
@@ -765,7 +765,7 @@ struct ShardIndex<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for ShardIndex<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.entries, CapVec::new()).drop_with(Erased::new(self.alloc).handle());
+        drop(core::mem::replace(&mut self.entries, CapVec::new()));
     }
 }
 
@@ -951,7 +951,7 @@ pub struct ToolchainShard {
 
 impl Drop for ToolchainShard {
     fn drop(&mut self) {
-        replace_linear(&mut self.rows, CapVec::new()).drop_with(Erased::new(alloc::alloc::Global).handle());
+        drop(core::mem::replace(&mut self.rows, CapVec::new()));
     }
 }
 
@@ -1031,7 +1031,7 @@ impl ToolchainShard {
         if rows.is_empty() {
             return Err(ShardError::HeaderBounds);
         }
-        Ok(Self { rows: LinearGuard::dismiss(rows) })
+        Ok(Self { rows: rows })
     }
 
     pub fn lookup(&self, id: ContentId) -> Option<(ContentId, core::ops::Range<usize>)> {

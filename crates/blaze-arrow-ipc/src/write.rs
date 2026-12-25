@@ -123,7 +123,7 @@ fn schema_table<A: Allocator + Clone>(
     storage: &A,
 ) -> usize {
     let mut ids = dictionary_fields(fields).peekable();
-    let mut tables = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
+    let mut tables = cap::Vec::new();
     {  tables.reserve(fields.len().min(256)); }
     for (at, field) in fields.iter().enumerate() {
         let id = ids.next_if(|it| it.0 == at).map(|it| it.1);
@@ -167,9 +167,9 @@ struct Body<A: Allocator> {
 
 impl<A: Allocator> Drop for Body<A> {
     fn drop(&mut self) {
-        let _buffers = LinearGuard::new(replace_linear(&mut self.buffers, cap::Vec::new()), |v| drop(v));
-        let _nodes = LinearGuard::new(replace_linear(&mut self.nodes, cap::Vec::new()), |v| drop(v));
-        drop(replace_linear(&mut self.bytes, cap::Vec::new()));
+        let _buffers = core::mem::replace(&mut self.buffers, cap::Vec::new());
+        let _nodes = core::mem::replace(&mut self.nodes, cap::Vec::new());
+        drop(core::mem::replace(&mut self.bytes, cap::Vec::new()));
     }
 }
 
@@ -400,7 +400,7 @@ struct Dict<A: Allocator> {
 
 impl<A: Allocator> Drop for Dict<A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.slots, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.slots, cap::Vec::new()));
     }
 }
 
@@ -448,14 +448,14 @@ impl<A: Allocator + Clone> Dict<A> {
             let capacity = self.slots.len().checked_mul(2)
                 .filter(|len| core::alloc::Layout::array::<u32>(*len).is_ok())
                 .ok_or(IpcError::TooLarge { field, what: "dictionary table capacity overflow" })?;
-            let mut slots = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
+            let mut slots = cap::Vec::new();
             {  slots.try_resize(capacity, EMPTY)?; }
             for key in 0..self.values.len() {
                 let slot = Dict::place(&mut slots, &self.values, self.values.get(key))?;
                 let Ok(key) = u32::try_from(key) else { return Err(full) };
                 *slot = key;
             }
-            drop(replace_linear(&mut self.slots, LinearGuard::dismiss(slots)));
+            drop(core::mem::replace(&mut self.slots, slots));
         }
         Ok(key)
     }
@@ -467,7 +467,7 @@ impl<A: Allocator + Clone> Dict<A> {
             return Err(IpcError::FieldsDiffer);
         };
         let valid = column.list_offsets().is_none().then(|| column.validity()).flatten();
-        let mut ours = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
+        let mut ours = cap::Vec::new();
         { 
             ours.try_resize(values.len(), EMPTY)?;
             out.try_reserve(keys.len().min(4096)).map_err(blaze_own::AllocFailure::from)?;
@@ -504,9 +504,9 @@ impl<A: Allocator + Clone> Drop for StreamWriter<A> {
     fn drop(&mut self) {
         // A field or metadata string can run a user allocator's destructor.
         // Keep the remaining buffers guarded even if that destructor unwinds.
-        let _dicts = LinearGuard::new(replace_linear(&mut self.dicts, cap::Vec::new()), |v| drop(v));
-        let _metadata = LinearGuard::new(replace_linear(&mut self.metadata, cap::Vec::new()), |v| drop(v));
-        drop(replace_linear(&mut self.fields, cap::Vec::new()));
+        let _dicts = core::mem::replace(&mut self.dicts, cap::Vec::new());
+        let _metadata = core::mem::replace(&mut self.metadata, cap::Vec::new());
+        drop(core::mem::replace(&mut self.fields, cap::Vec::new()));
     }
 }
 
@@ -567,7 +567,7 @@ impl<A: Allocator + Clone> StreamWriter<A> {
     fn messages(&mut self, batch: &Batch<A>, out: &mut Vec<u8, A>) -> Result<(), IpcError> {
         self.begin(out)?;
         let storage = &self.alloc;
-        let mut keys = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
+        let mut keys = cap::Vec::new();
         for dict in self.dicts.iter_mut() {
             dict.rekey(batch.columns().get(dict.field).ok_or(IpcError::FieldsDiffer)?, &mut keys, storage)?;
             let from = dict.sent.unwrap_or(0);
@@ -637,7 +637,7 @@ pub fn file<A: Allocator + Clone>(
 ) -> Result<Vec<u8, A>, IpcError> {
     let mut writer = StreamWriter::new(fields, metadata, alloc.clone());
     let storage = &alloc;
-    let mut keyed = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
+    let mut keyed = cap::Vec::new();
     for batch in batches {
         if batch.fields() != writer.fields.as_slice() {
             return Err(IpcError::FieldsDiffer);
@@ -650,7 +650,7 @@ pub fn file<A: Allocator + Clone>(
     out.try_extend_from_slice(&MAGIC)?;
     out.try_extend_from_slice(&[0; 2])?;
     writer.begin(&mut out)?;
-    let mut bytes = LinearGuard::new(cap::Vec::new(), move |v| drop(v));
+    let mut bytes = cap::Vec::new();
     for dict in writer.dicts.iter() {
         let block = dictionary_message(&mut out, dict.id, false, &dict.values, 0, dict.field, storage)?;
         {  block_bytes(block, &mut bytes)?; }

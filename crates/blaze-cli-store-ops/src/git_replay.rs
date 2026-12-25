@@ -158,14 +158,14 @@ pub trait ReplayFs: Sync {
     fn index_matches_head(
         &self,
         head: Oid,
-        index: &ParsedIndex<'_, '_>,
+        index: &ParsedIndex<'_>,
     ) -> Result<bool, BypassReason>;
     fn stat_file(&self, path: &str) -> io::Result<FileStat>;
     fn read_file_bytes(&self, path: &str) -> io::Result<Vec<u8>>;
     /// Returns true if there is any relevant untracked input, including ignored source files.
-    fn list_untracked_relevant(&self, index: &ParsedIndex<'_, '_>) -> io::Result<bool>;
+    fn list_untracked_relevant(&self, index: &ParsedIndex<'_>) -> io::Result<bool>;
     /// The observed directory versions, when the caller must prove a command did not span edits.
-    fn listing_digest(&self, _index: &ParsedIndex<'_, '_>) -> io::Result<Option<[u8; 32]>> {
+    fn listing_digest(&self, _index: &ParsedIndex<'_>) -> io::Result<Option<[u8; 32]>> {
         Ok(None)
     }
     /// A per-install keyed fingerprint of the current value; absence and empty are distinct.
@@ -617,7 +617,7 @@ impl OsGitReplay {
         Ok(key)
     }
 
-    fn closed_inputs(&self, index: &ParsedIndex<'_, '_>) -> io::Result<bool> {
+    fn closed_inputs(&self, index: &ParsedIndex<'_>) -> io::Result<bool> {
         // The whole-check entry point has no complete trace for scripts, proc macros, path
         // dependencies, custom roots or source includes. Admit single-package manifests with
         // ordinary Rust module discovery, and leave the rest to the engine's leaf sweep.
@@ -941,7 +941,7 @@ impl ReplayFs for OsGitReplay {
     fn index_matches_head(
         &self,
         head: Oid,
-        index: &ParsedIndex<'_, '_>,
+        index: &ParsedIndex<'_>,
     ) -> Result<bool, BypassReason> {
         let mut object_source =
             GitObjectReader { root: self.common_dir.join("objects"), packs: Vec::new() };
@@ -1019,7 +1019,7 @@ impl ReplayFs for OsGitReplay {
         Ok(bytes)
     }
 
-    fn list_untracked_relevant(&self, index: &ParsedIndex<'_, '_>) -> io::Result<bool> {
+    fn list_untracked_relevant(&self, index: &ParsedIndex<'_>) -> io::Result<bool> {
         if self.require_closed_inputs && !self.closed_inputs(index)? {
             return Ok(true);
         }
@@ -1062,7 +1062,7 @@ impl ReplayFs for OsGitReplay {
         Ok(false)
     }
 
-    fn listing_digest(&self, index: &ParsedIndex<'_, '_>) -> io::Result<Option<[u8; 32]>> {
+    fn listing_digest(&self, index: &ParsedIndex<'_>) -> io::Result<Option<[u8; 32]>> {
         if !self.require_closed_inputs {
             return Ok(None);
         }
@@ -1583,7 +1583,7 @@ mod tests {
         fn index_matches_head(
             &self,
             head: Oid,
-            index: &ParsedIndex<'_, '_>,
+            index: &ParsedIndex<'_>,
         ) -> Result<bool, BypassReason> {
             Ok(head == HEAD
                 && index.entries.len() == 1
@@ -1603,7 +1603,7 @@ mod tests {
             }
         }
 
-        fn list_untracked_relevant(&self, index: &ParsedIndex<'_, '_>) -> io::Result<bool> {
+        fn list_untracked_relevant(&self, index: &ParsedIndex<'_>) -> io::Result<bool> {
             Ok(self.untracked.is_some_and(|path| {
                 let name = path.rsplit('/').next().unwrap_or(path);
                 is_relevant(path, name) && index.find_entry(path.as_bytes()).is_none()

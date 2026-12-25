@@ -146,7 +146,7 @@ pub fn per_call<'a>(t: &T<'a>) {
 }
 ";
 
-fn shown(item: &str, v: &BorrowVerdict<'_>) -> String {
+fn shown(item: &str, v: &BorrowVerdict) -> String {
     let found: Vec<String> = v.findings.iter().map(|d| format!("{} at {:?}: {}", d.code, item.get(crate::must_ok(usize::try_from(d.start), "source offset")..crate::must_ok(usize::try_from(d.end), "source offset")).unwrap_or("<out of range>"), d.text)).collect();
     format!("{found:?} refused {:?}", v.refused)
 }

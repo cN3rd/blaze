@@ -56,18 +56,9 @@ pub struct GuestOpts<'a> {
 }
 
 // A single grant releases both frames if a call is abandoned.
-#[blaze::linear]
 struct Frames {
     send: Vec<u8>,
     answer: Vec<u8>,
-}
-
-impl DropWith<Alloc<'_>> for Frames {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { send, answer } = self;
-        (send, answer).drop_with(alloc);
-    }
 }
 
 // Keep the request details lost by CallKind until we have verified its reply.
@@ -242,10 +233,9 @@ mod tests {
     use crate::wire::{split_frame, write_answer};
 
     fn reply(guest: &mut Guest<'_>, answer: Answer<'_>) -> Result<(), GuestError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut frame = guard(Vec::new(), alloc);
-        write_answer(&answer, &mut frame.0, guest.wire).unwrap();
-        let (body, _) = split_frame(&frame.0, guest.wire).unwrap().unwrap();
+        let mut frame = Vec::new();
+        write_answer(&answer, &mut frame, guest.wire).unwrap();
+        let (body, _) = split_frame(&frame, guest.wire).unwrap().unwrap();
         guest.step(Nanos(0), GuestEvent::Frame(body))
     }
 

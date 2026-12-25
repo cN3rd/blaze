@@ -245,7 +245,7 @@ fn sorted<T: Ord>(items: &[T], what: &'static str) -> Result<(), WireError> {
 
 /// The report's bytes, in `alloc`. Refuses a list or a text over its cap and a list not sorted
 /// or with a name twice (the child sorts them first: `child::Asks`).
-pub fn encode<'b>(report: &Report<'_>, alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, WireError> {
+pub fn encode<'b>(report: &Report<'_>, alloc: Alloc<'b>) -> Result<GuardedVec<u8>, WireError> {
     let (outcome, place, refusal, text) = match report.outcome {
         Outcome::Returned => (RETURNED, None, 0, ""),
         Outcome::Panicked { message, at } => (PANICKED, at, 0, message),

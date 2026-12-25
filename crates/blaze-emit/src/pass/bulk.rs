@@ -123,9 +123,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
             Some(Ok(n)) => {
                 self.ld(X9, a);
                 self.ld(X10, b);
-                let mut to_end = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<u32>::new(), |v| {
-                    {  drop(v); }
-                });
+                let mut to_end = blaze_own::cap::Vec::<u32>::new();
                 for (off, size) in pieces(n) {
                     // (`mem` takes `FAR`, `x16`, for an offset past its immediates, never `x0`, `x1`.)
                     self.mem(true, size, X0, X9, off);

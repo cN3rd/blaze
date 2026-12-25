@@ -77,7 +77,7 @@ struct Rows<'a, T>(CapVec<CompactVec<T>>, Alloc<'a>);
 
 impl<T> Drop for Rows<'_, T> {
     fn drop(&mut self) {
-        replace_linear(&mut self.0, CapVec::new()).drop_with_alloc_elems(self.1);
+        drop(core::mem::replace(&mut self.0, CapVec::new()));
     }
 }
 
@@ -170,23 +170,12 @@ enum CachedLock {
 
 // Stage all four replacement rows together. After the swaps this owns the
 // previous answer's rows instead, including when a package is answered twice.
-struct PackageRows<'a> {
-    alloc: Alloc<'a>,
+struct PackageRows {
     holds: CompactVec<(bool, bool)>,
     cached: CompactVec<CachedLock>,
     sorted: CapVec<LockId>,
     paths: CompactVec<LockId>,
     aliases: CompactVec<usize>,
-}
-
-impl Drop for PackageRows<'_> {
-    fn drop(&mut self) {
-        let _holds = Scoped::new(replace_linear(&mut self.holds, CompactVec::new()), self.alloc);
-        let _cached = Scoped::new(replace_linear(&mut self.cached, CompactVec::new()), self.alloc);
-        let _sorted = Scoped::new(replace_linear(&mut self.sorted, CapVec::new()), self.alloc);
-        let _paths = Scoped::new(replace_linear(&mut self.paths, CompactVec::new()), self.alloc);
-        let _aliases = Scoped::new(replace_linear(&mut self.aliases, CompactVec::new()), self.alloc);
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -525,7 +514,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         }
         for (idx, slot) in self.answers.iter_mut().enumerate() {
             let id = u32::try_from(idx).map_err(UnitError::IndexOverflow)?;
-            match blaze_own::replace_linear(slot, Answer::Pending) {
+            match core::mem::replace(slot, Answer::Pending) {
                 Answer::Pending => {}
                 Answer::Unavailable => dst.package(LockId(id), None)?,
                 Answer::Read(package) => dst.package(LockId(id), Some(package))?,
@@ -558,11 +547,11 @@ impl<'l, 'a> Resolution<'l, 'a> {
         { let alloc = self.alloc; self.record_package(id, package, alloc) }
     }
 
-    fn set_answer(&mut self, id: LockId, #[blaze::consumes] mut answer: Answer<'a>) -> Result<(), UnitError<'a>> {
+    fn set_answer(&mut self, id: LockId,  mut answer: Answer<'a>) -> Result<(), UnitError<'a>> {
         let slot = self.answers.values.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?;
         // The displaced package leaves in the owned local. Its Scratch columns
         // each carry their own teardown grant, including after a pass transfer.
-        swap_linear(slot, &mut answer);
+        core::mem::swap(slot, &mut answer);
         Ok(())
     }
 
@@ -595,7 +584,6 @@ impl<'l, 'a> Resolution<'l, 'a> {
         package.extras.sort_unstable_by(|a, b| (a.kind, &a.name).cmp(&(b.kind, &b.name)));
         let capacity = package.deps.len().min(crate::MAX_INITIAL_CAPACITY);
         let mut staged = PackageRows {
-            alloc,
             holds: <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(capacity).map_err(blaze_own::AllocFailure::from).map_err(UnitError::Allocation)?,
             cached: CompactVec::new(),
             sorted: CapVec::new(),
@@ -658,10 +646,10 @@ impl<'l, 'a> Resolution<'l, 'a> {
         }
         aliases.extend(0..package.deps.len());
         aliases.as_mut_slice().sort_unstable_by_key(|&e| (package.deps.get(e).map(|dep| dep.key.as_str()), e));
-        swap_linear(self.aliases.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, aliases);
-        swap_linear(self.patch_paths.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, paths);
-        swap_linear(self.cached_locked.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, cached);
-        swap_linear(self.holds.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, holds);
+        core::mem::swap(self.aliases.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, aliases);
+        core::mem::swap(self.patch_paths.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, paths);
+        core::mem::swap(self.cached_locked.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, cached);
+        core::mem::swap(self.holds.0.get_mut(id.index()).ok_or(UnitError::RootUnanswered { root: id })?, holds);
         self.set_answer(id, Answer::Read(package))
     }
 
@@ -984,7 +972,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         }
         let mut requested = BTreeSet::new_in(alloc);
         for text in ask.features.iter() {
-            if !requested.try_insert(text.as_str()).map_err(|refused| UnitError::Allocation(refused.why))? {
+            if !requested.insert(text.as_str()) {
                 continue;
             }
             let missing = || match String::try_from_str_in(text.as_str(), self.alloc) {
@@ -1100,7 +1088,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
         let side = n.side;
         let index = n.index();
         let no_dep = |name: &str| UnitError::NoSuchDependency { package: package.name.clone(), dep: own(name, self.alloc) };
-        if matches!(value, V::Dep(_) | V::DepFeature(_, _, _)) && !st.expanded.try_insert((index, value)).map_err(|refused| UnitError::Allocation(refused.why))? {
+        if matches!(value, V::Dep(_) | V::DepFeature(_, _, _)) && !st.expanded.insert((index, value)) {
             return Ok(());
         }
         match value {
@@ -1264,7 +1252,6 @@ impl<'l, 'a> Resolution<'l, 'a> {
         let mut unavailable: Scratch<'a, LockId> = scratch(alloc);
         let mut keys: Scratch<'a, Key> = scratch(alloc);
         let mut numbering = UnitNumbering {
-            alloc,
             index: BTreeMap::new(),
             order: CapVec::new(),
             new_id: CapVec::new(),
@@ -1291,7 +1278,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
             let at = keys.len();
             keys.try_push(key)?;
             {
-                let _previous = index.try_insert(key, at).map_err(|refused| UnitError::Allocation(refused.why))?;
+                let _previous = index.insert(key, at);
             }
             tmp.try_push(Tmp { target, deps: scratch(alloc), build_script: None })?;
             Ok(at)
@@ -1475,7 +1462,7 @@ impl<'l, 'a> Resolution<'l, 'a> {
                 (false, Some(_) | None) | (true, None) => None,
             };
             let unit = tmp.values.get_mut(at).ok_or(UnitError::RootUnanswered { root: id })?;
-            swap_linear(&mut unit.deps, &mut deps);
+            core::mem::swap(&mut unit.deps, &mut deps);
             unit.build_script = build_script;
         }
         if !needs.is_empty() {
@@ -1724,21 +1711,11 @@ impl Target<'_, '_> {
 
 // Traversal indices are remapped to sorted unit IDs, then package IDs are
 // deduplicated for the metadata column. A refusal at any phase releases all.
-struct UnitNumbering<'a> {
-    alloc: Alloc<'a>,
+struct UnitNumbering {
     index: BTreeMap<Key, usize>,
     order: CapVec<usize>,
     new_id: CapVec<u32>,
     ids: CapVec<LockId>,
-}
-
-impl Drop for UnitNumbering<'_> {
-    fn drop(&mut self) {
-        let _index = Scoped::new(replace_linear(&mut self.index, BTreeMap::new()), self.alloc);
-        let _order = Scoped::new(replace_linear(&mut self.order, CapVec::new()), self.alloc);
-        let _new_id = Scoped::new(replace_linear(&mut self.new_id, CapVec::new()), self.alloc);
-        let _ids = Scoped::new(replace_linear(&mut self.ids, CapVec::new()), self.alloc);
-    }
 }
 
 struct Tmp<'s, 'a> {

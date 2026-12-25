@@ -227,7 +227,7 @@ pub(crate) fn parse_top_level_items(
             });
         }
     }
-    zir.drop_with(alloc);
+    drop(zir);
     items
 }
 
@@ -619,7 +619,7 @@ fn extract_file_attrs_header(source: &str, extensions: Extensions, alloc: Alloc<
             }
         }
     }
-    zir.drop_with(alloc);
+    drop(zir);
     header
 }
 
@@ -952,6 +952,6 @@ fn tokenize_with_zir(source: &str, extensions: Extensions, alloc: Alloc<'_>) -> 
         let view = zir.view();
         collect_zir_tokens(source, view.raw_tokens, view.token_ranges)
     };
-    zir.drop_with(alloc);
+    drop(zir);
     tokens
 }

@@ -263,8 +263,8 @@ impl<A: Allocator + Copy> Progress<A> {
         include: impl Fn(&str) -> bool,
         rank: impl Fn(&Memory) -> Option<K>,
     ) -> Result<cap::Vec<(&'c str, &'c str)>, AllocFailure> using alloc: Alloc<'_> {
-        let mut ranked = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        let mut key = LinearGuard::new(cap::String::new(), |s| s.drop_with(alloc));
+        let mut ranked = cap::Vec::new();
+        let mut key = cap::String::new();
         for lesson in course.lessons.iter() {
             key.clear();
             key.try_push_str(&course.id)?;
@@ -283,9 +283,9 @@ impl<A: Allocator + Copy> Progress<A> {
             }
         }
         ranked.sort_unstable();
-        let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut out = cap::Vec::new();
         out.try_extend_from_iter(ranked.iter().map(|&(_, l, c)| (l, c)))?;
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 }
 

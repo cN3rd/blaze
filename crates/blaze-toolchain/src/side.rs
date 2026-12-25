@@ -142,9 +142,9 @@ pub fn cut_triples<'t>(
     if targets.is_empty() && macros.is_none() {
         return Err(CutRefused::NothingAsked);
     }
-    let mut out = LinearGuard::new(Vec::new(), move |v: Vec<&str>| v.drop_with(alloc));
+    let mut out = Vec::new();
     let mut recorded = {
-        LinearGuard::new(blaze_own::cap::try_to_vec(recorded).map_err(CutRefused::Alloc)?, move |v: Vec<&str>| v.drop_with(alloc))
+        blaze_own::cap::try_to_vec(recorded).map_err(CutRefused::Alloc)?
     };
     recorded.sort_unstable();
     let asked = targets
@@ -160,7 +160,7 @@ pub fn cut_triples<'t>(
     }
     out.sort_unstable();
     out.dedup();
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Why a side's sysroot is not in a manifest.
@@ -291,12 +291,12 @@ use blaze_own::cap::Vec;
             Ok(value) => value,
             Err(err) => panic!("both recorded: {err:?}"),
         };
-        let one = LinearGuard::new(one, move |v| v.drop_with(alloc));
+        let one = one;
         let two = match cut_triples(&[SideTriple::target(MACRO_TRIPLE), SideTriple::target("aarch64-apple-darwin")], Some(SideTriple::macros()), &RECORDED, alloc) {
             Ok(value) => value,
             Err(err) => panic!("both recorded: {err:?}"),
         };
-        let two = LinearGuard::new(two, move |v| v.drop_with(alloc));
+        let two = two;
         assert_eq!(one.as_slice(), ["aarch64-apple-darwin", MACRO_TRIPLE]);
         assert_eq!(two.as_slice(), one.as_slice());
     }
@@ -311,21 +311,21 @@ use blaze_own::cap::Vec;
     fn a_target_the_pinned_answers_lack_is_refused_by_name() {
         let alloc = blaze_own::testing::heap().alloc();
         let refused = cut_triples(&[SideTriple::target("riscv64gc-unknown-linux-gnu")], None, &RECORDED, alloc);
-        assert_eq!(refused.map(|v| v.drop_with(alloc)), Err(CutRefused::NotRecorded { side: SideName::Target, triple: "riscv64gc-unknown-linux-gnu" }));
+        assert_eq!(refused.map(drop), Err(CutRefused::NotRecorded { side: SideName::Target, triple: "riscv64gc-unknown-linux-gnu" }));
         let without_wasi = {
-            let mut triples = LinearGuard::new(Vec::new(), move |v: Vec<&str>| v.drop_with(alloc));
+            let mut triples = Vec::new();
             triples.extend(RECORDED.iter().copied().filter(|t| *t != MACRO_TRIPLE));
             triples
         };
         let refused = cut_triples(&[SideTriple::target("aarch64-apple-darwin")], Some(SideTriple::macros()), &without_wasi, alloc);
-        assert_eq!(refused.map(|v| v.drop_with(alloc)), Err(CutRefused::NotRecorded { side: SideName::Macro, triple: MACRO_TRIPLE }));
-        assert_eq!(cut_triples(&[], None, &RECORDED, alloc).map(|v| v.drop_with(alloc)), Err(CutRefused::NothingAsked));
+        assert_eq!(refused.map(drop), Err(CutRefused::NotRecorded { side: SideName::Macro, triple: MACRO_TRIPLE }));
+        assert_eq!(cut_triples(&[], None, &RECORDED, alloc).map(drop), Err(CutRefused::NothingAsked));
         // Control: a recorded target is taken.
         let target = match cut_triples(&[SideTriple::target("aarch64-apple-darwin")], None, &RECORDED, alloc) {
             Ok(value) => value,
             Err(err) => panic!("recorded target: {err:?}"),
         };
-        target.drop_with(alloc);
+        drop(target);
     }
 
     /// The macro side is read only from its own triple's units: a manifest cut for the target

@@ -52,8 +52,6 @@ use blaze_own::Alloc;
 use blaze_build_script::guarded::GuardedVec;
 #[cfg(unix)]
 use blaze_own::Heap;
-#[cfg(unix)]
-use crate::guarded::{SharedGuarded, shared_guard};
 
 use crate::host::CallContext;
 #[cfg(unix)]
@@ -334,7 +332,8 @@ struct ConfinedWorker {
     child: Option<LinkedChild>,
     raw_stdout: Option<OwnedFd>,
     raw_stderr: Option<OwnedFd>,
-    incoming: SharedGuarded<'static, blaze_own::cap::Vec<u8>>,
+    incoming: blaze_own::cap::Vec<u8>,
+    shared: SharedAlloc<'static>,
 }
 
 #[cfg(unix)]
@@ -379,14 +378,15 @@ impl ConfinedWorker {
             child: Some(started.child),
             raw_stdout,
             raw_stderr,
-            incoming: shared_guard(blaze_own::cap::Vec::new(), shared),
+            incoming: blaze_own::cap::Vec::new(),
+            shared,
         };
 
         let mut stderr_tail = GuardedVec::new_in(alloc);
         let started_at = Instant::now();
         match worker.read_frame(started_at, WORKER_INIT_DEADLINE, &mut stderr_tail) {
             Ok((tag, payload)) => match WorkerTag::from_byte(tag) {
-                Some(WorkerTag::ReadyOk) if payload.is_empty() && worker.incoming.0.is_empty() => Ok(worker),
+                Some(WorkerTag::ReadyOk) if payload.is_empty() && worker.incoming.is_empty() => Ok(worker),
                 Some(WorkerTag::ReadyErr) => {
                     let msg = core::str::from_utf8(&payload).map(str::to_owned).unwrap_or_else(|error| {
                         format!("invalid UTF-8 in worker ReadyErr: {}", error)
@@ -419,7 +419,7 @@ impl ConfinedWorker {
 
     /// Returns `true` when this pooled worker's socket has not received hangup/EOF.
     fn is_alive(&self) -> bool {
-        if !self.incoming.0.is_empty() {
+        if !self.incoming.is_empty() {
             return false;
         }
         let fd = blaze_sys::Fd::new(self.host_fd.as_raw_fd());
@@ -448,7 +448,7 @@ impl ConfinedWorker {
     }
 
     fn send_frame(&self, tag: HostTag, payload: &[u8], started_at: Instant, deadline: Duration) -> Result<(), String> {
-        let frame = encode_frame(tag.byte(), payload, self.incoming.1.local())?;
+        let frame = encode_frame(tag.byte(), payload, self.shared.local())?;
         let fd = blaze_sys::Fd::new(self.host_fd.as_raw_fd());
         write_all_nonblocking(fd, &frame, started_at, deadline)
     }
@@ -463,11 +463,11 @@ impl ConfinedWorker {
         let mut read_buf = [0u8; 16 * 1024];
         loop {
             self.drain_pipes(stderr_tail);
-            if let Some((tag, payload, consumed)) = try_split_frame(&self.incoming.0)? {
-                let owned = GuardedVec::from_slice_in(payload, self.incoming.1.local());
-                let keep = self.incoming.0.len() - consumed;
-                self.incoming.0.copy_within(consumed.., 0);
-                self.incoming.0.truncate(keep);
+            if let Some((tag, payload, consumed)) = try_split_frame(&self.incoming)? {
+                let owned = GuardedVec::from_slice_in(payload, self.shared.local());
+                let keep = self.incoming.len() - consumed;
+                self.incoming.copy_within(consumed.., 0);
+                self.incoming.truncate(keep);
                 return Ok((tag, owned));
             }
             if started_at.elapsed() >= deadline {
@@ -486,7 +486,7 @@ impl ConfinedWorker {
                 Ok(0) => return Err("worker closed IPC socket unexpectedly (EOF)".to_owned()),
                 Ok(n) => { 
                     let chunk = read_buf.get(..n).ok_or("invalid IPC read count")?;
-                    self.incoming.0.try_extend_from_slice(chunk).map_err(|error| format!("buffering IPC frame: {error}"))?;
+                    self.incoming.try_extend_from_slice(chunk).map_err(|error| format!("buffering IPC frame: {error}"))?;
                 },
                 Err(blaze_sys::Errno::Intr | blaze_sys::Errno::Again) => continue,
                 Err(errno) => return Err(format!("read failed (errno {})", errno.raw())),
@@ -815,11 +815,11 @@ impl ConfinedWorkerPool {
                 WorkerTag::ComptimeFrame => {
                     let rc = handle_comptime_frame(call_ctx, &req);
                     let mut reply = GuardedVec::new_in(alloc);
-                    if rc == 0 && call_ctx.comptime_reply.0.len() > MAX_FRAME_BYTES - 2 {
+                    if rc == 0 && call_ctx.comptime_reply.len() > MAX_FRAME_BYTES - 2 {
                         call_ctx.stop = Some(Stop("comptime reply exceeds IPC frame limit".to_owned()));
                     } else if rc == 0 {
                         reply.push(1u8);
-                        reply.extend_from_slice(call_ctx.comptime_reply.0.as_slice());
+                        reply.extend_from_slice(call_ctx.comptime_reply.as_slice());
                     } else {
                         reply.push(0u8);
                     }
@@ -874,7 +874,7 @@ impl ConfinedWorkerPool {
             }
         }
 
-        if end == WorkerEnd::Completed && !worker.incoming.0.is_empty() {
+        if end == WorkerEnd::Completed && !worker.incoming.is_empty() {
             call_ctx.stop.get_or_insert_with(|| Stop("unexpected bytes after expansion result".to_owned()));
             end = WorkerEnd::Failed;
         }
@@ -1694,7 +1694,7 @@ mod tests {
     #[cfg(unix)]
     use super::{
         ConfinedWorker, GuardedVec, Instant, PM_WORKER_FD, WORKER_INIT_DEADLINE, WorkerCallCtx,
-        WorkerTag, shared_guard, worker_cb_dispatch, worker_cb_reply, worker_read_frame,
+        WorkerTag, worker_cb_dispatch, worker_cb_reply, worker_read_frame,
     };
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     use super::{SandboxError, check_platform_confinement, run_worker_main};
@@ -1787,7 +1787,8 @@ mod tests {
             child: None,
             raw_stdout: None,
             raw_stderr: None,
-            incoming: shared_guard(blaze_own::cap::Vec::new(), shared),
+            incoming: blaze_own::cap::Vec::new(),
+            shared,
         };
         let tag = WorkerTag::ReadyErr.byte();
         writer.write_all(&encode_frame(tag, b"first", alloc).required("encode frame")).required("write frame");

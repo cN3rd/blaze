@@ -101,19 +101,19 @@ const ACCESS3_EXECUTE: u32 = 0x20;
 const WRITE_VERF: [u8; 8] = *b"BGITVFS1";
 
 /// Sans-IO TCP record-marking framer for one SunRPC connection.
-pub struct Nfs3Conn<'a> {
-    rx_buf: Guarded<'a, CapVec<u8>>,
+pub struct Nfs3Conn {
+    rx_buf: CapVec<u8>,
     rx_pos: usize,
-    assembled: Guarded<'a, CapVec<u8>>,
+    assembled: CapVec<u8>,
     over_limit: bool,
 }
 
-impl<'a> Nfs3Conn<'a> {
-    pub fn new(alloc: Alloc<'a>) -> Nfs3Conn<'a> {
+impl<'a> Nfs3Conn {
+    pub fn new(alloc: Alloc<'a>) -> Nfs3Conn {
         Nfs3Conn {
-            rx_buf: guard(CapVec::with_capacity(8192), alloc),
+            rx_buf: CapVec::with_capacity(8192),
             rx_pos: 0,
-            assembled: guard(CapVec::new(), alloc),
+            assembled: CapVec::new(),
             over_limit: false,
         }
     }
@@ -121,17 +121,17 @@ impl<'a> Nfs3Conn<'a> {
     /// Append raw bytes read from a TCP socket. Poll before queuing more than two
     /// maximum records. Exceeding this limit permanently fails the connection.
     pub fn feed_bytes(&mut self, bytes: &[u8]) {
-        let pending = self.rx_buf.0.len() - self.rx_pos;
+        let pending = self.rx_buf.len() - self.rx_pos;
         if self.over_limit || pending.saturating_add(bytes.len()) > 2 * (MOST_RPC_RECORD_BYTES + 4) {
             self.over_limit = true;
             return;
         }
-        if self.rx_pos > 0 && self.rx_buf.0.len() + bytes.len() > 2 * (MOST_RPC_RECORD_BYTES + 4) {
-            self.rx_buf.0.copy_within(self.rx_pos.., 0);
-            self.rx_buf.0.truncate(pending);
+        if self.rx_pos > 0 && self.rx_buf.len() + bytes.len() > 2 * (MOST_RPC_RECORD_BYTES + 4) {
+            self.rx_buf.copy_within(self.rx_pos.., 0);
+            self.rx_buf.truncate(pending);
             self.rx_pos = 0;
         }
-        self.rx_buf.0.extend_from_slice(bytes);
+        self.rx_buf.extend_from_slice(bytes);
     }
 
     /// Append framed replies to `tx_out`. Close the connection on a framing or input
@@ -152,14 +152,14 @@ impl<'a> Nfs3Conn<'a> {
         let start = tx_out.len();
         let mut reply_body = Scratch::new(alloc);
         while tx_out.len() - start < 16 * MOST_RPC_RECORD_BYTES {
-            let pending = self.rx_buf.0.as_slice().get(self.rx_pos..).ok_or(())?;
+            let pending = self.rx_buf.as_slice().get(self.rx_pos..).ok_or(())?;
             let Some(header) = crate::read_array::<4>(pending) else {
                 break;
             };
             let hdr = u32::from_be_bytes(header);
             let is_last = (hdr & 0x8000_0000) != 0;
             let frag_len = crate::index32(hdr & 0x7fff_ffff);
-            if self.assembled.0.len().saturating_add(frag_len) > MOST_RPC_RECORD_BYTES {
+            if self.assembled.len().saturating_add(frag_len) > MOST_RPC_RECORD_BYTES {
                 self.over_limit = true;
                 return Err(());
             }
@@ -168,20 +168,20 @@ impl<'a> Nfs3Conn<'a> {
             };
             self.rx_pos += 4 + frag_len;
 
-            let call = if self.assembled.0.is_empty() && is_last {
+            let call = if self.assembled.is_empty() && is_last {
                 // Fast path: single-fragment record (99.9% of NFSv3 RPCs), zero copy!
                 fragment
             } else {
                 { 
-                    self.assembled.0.extend_from_slice(fragment);
+                    self.assembled.extend_from_slice(fragment);
                 }
                 if !is_last {
                     continue;
                 }
-                self.assembled.0.as_slice()
+                self.assembled.as_slice()
             };
             handle_rpc_call(call, vfs, store, now_sec, &mut reply_body, alloc);
-            self.assembled.0.clear();
+            self.assembled.clear();
             if !reply_body.is_empty() {
                 if reply_body.len() > MOST_RPC_RECORD_BYTES {
                     self.over_limit = true;
@@ -200,13 +200,13 @@ impl<'a> Nfs3Conn<'a> {
 
         // Compact consumed prefix when half-empty.
         if self.rx_pos > 0 {
-            if self.rx_pos == self.rx_buf.0.len() {
-                self.rx_buf.0.clear();
+            if self.rx_pos == self.rx_buf.len() {
+                self.rx_buf.clear();
                 self.rx_pos = 0;
             } else if self.rx_pos >= 65536 {
-                let rem = self.rx_buf.0.len() - self.rx_pos;
-                self.rx_buf.0.copy_within(self.rx_pos.., 0);
-                self.rx_buf.0.truncate(rem);
+                let rem = self.rx_buf.len() - self.rx_pos;
+                self.rx_buf.copy_within(self.rx_pos.., 0);
+                self.rx_buf.truncate(rem);
                 self.rx_pos = 0;
             }
         }

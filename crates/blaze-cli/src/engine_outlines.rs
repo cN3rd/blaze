@@ -52,7 +52,7 @@ const MAX_PREPARSE_SOURCE_BYTES: u64 = 256 << 20;
 const MAX_SINGLE_PREPARSE_BYTES: u64 = 16 << 20;
 
 struct PreparsedOutlinesInner {
-    entries: SharedMap<OutlineCacheKey, SharedOutline<'static>, SharedAlloc<'static>>,
+    entries: SharedMap<OutlineCacheKey, SharedOutline, SharedAlloc<'static>>,
     preparsed_files: AtomicU64,
     preparsed_bytes: AtomicU64,
     preparse_ns: AtomicU64,
@@ -97,7 +97,7 @@ impl PreparsedOutlines {
         edition: Edition,
         defaults: Extensions,
         alloc: Alloc<'a>,
-    ) -> Option<Outline<'a>> {
+    ) -> Option<Outline> {
         let key = OutlineCacheKey::of(text, edition, defaults);
         let pin = self.0.entries.pin();
         if let Some(cached) = pin.get(&key) {
@@ -110,7 +110,7 @@ impl PreparsedOutlines {
     }
 
     /// Lock-free lookup by precomputed [`OutlineCacheKey`], copying into `alloc`.
-    pub(crate) fn get_key_into<'a>(&self, key: &OutlineCacheKey, alloc: Alloc<'a>) -> Option<Outline<'a>> {
+    pub(crate) fn get_key_into<'a>(&self, key: &OutlineCacheKey, alloc: Alloc<'a>) -> Option<Outline> {
         let pin = self.0.entries.pin();
         if let Some(cached) = pin.get(key) {
             self.0.hits.fetch_add(1, Ordering::Relaxed);
@@ -124,7 +124,7 @@ impl PreparsedOutlines {
     /// Inserts a parsed [`SharedOutline`] under `key` if absent and under [`MAX_PREPARSE_FILES`].
     /// Returns `true` only when this call inserted a fresh entry (preventing double-counting on
     /// concurrent races over identical content).
-    pub(crate) fn insert_key(&self, key: OutlineCacheKey, outline: SharedOutline<'static>) -> bool {
+    pub(crate) fn insert_key(&self, key: OutlineCacheKey, outline: SharedOutline) -> bool {
         let pin = self.0.entries.pin();
         pin.insert_if_under_cap(key, outline, MAX_PREPARSE_FILES).is_ok()
     }

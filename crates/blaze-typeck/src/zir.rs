@@ -70,11 +70,11 @@ impl From<CheckError> for Refused {
 
 /// Why an item's ZIR body could not be lowered and converted for type checking.
 #[derive(Debug)]
-pub enum ZirTypeckError<'a> {
+pub enum ZirTypeckError {
     /// The item is absent from the ZIR directory.
     NoItem(usize),
     /// The body's cfg or value names are not known yet.
-    Lower(blaze_zir::body::Need<'a>),
+    Lower(blaze_zir::body::Need),
     /// The parser or body lowerer diagnosed an error at this item-relative range.
     LoweringDiag { kind: DiagKind, range: blaze_surface::Range },
     /// The body lowerer could not represent a form or expand a macro.
@@ -129,7 +129,7 @@ pub fn lower_zir_item_to_typeck<'a>(
     tys: &mut PortableTys<'_>,
     types: &mut dyn Types,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError<'a>> {
+) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError> {
     if zir.item_source_range(item).is_none() {
         return Err(ZirTypeckError::NoItem(item));
     }
@@ -148,7 +148,7 @@ pub fn lower_zir_item_to_typeck_expanding<'a>(
     tys: &mut PortableTys<'_>,
     types: &mut dyn Types,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError<'a>> {
+) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError> {
     if zir.item_source_range(item).is_none() {
         return Err(ZirTypeckError::NoItem(item));
     }
@@ -165,7 +165,7 @@ fn typeck_item<'a>(
     tys: &mut PortableTys<'_>,
     types: &mut dyn Types,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError<'a>> {
+) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError> {
     check_lowering(&view)?;
     let mut body = to_typeck(&view, owner, tys, types, alloc).map_err(ZirTypeckError::Typeck)?;
     // Body replay skips root parameter types. Read the signature's own type
@@ -197,7 +197,7 @@ fn record_param_callables(
         if let Some(ty) = Param::decode(row)?.ty
             && let Some(contract) = callable_annotation(signature, ty)?
         {
-            out.try_push((slot, contract)).map_err(|r| tc::error::table_alloc(r.why))?;
+            out.push((slot, contract));
         }
     }
     Ok(())
@@ -222,7 +222,7 @@ fn callable_annotation(view: &ZirBodyView<'_>, ty: TypeId) -> Result<Option<tc::
     }
 }
 
-pub(crate) fn check_lowering<'a>(view: &ZirBodyView<'_>) -> Result<(), ZirTypeckError<'a>> {
+pub(crate) fn check_lowering<'a>(view: &ZirBodyView<'_>) -> Result<(), ZirTypeckError> {
     // Error recovery can retain a body root. Surface lowering failures before returning
     // the converted body, which does not include the ZIR diagnostic columns.
     let site = |range| view.site(range).map_err(|error| ZirTypeckError::Typeck(error.into()));
@@ -679,25 +679,25 @@ pub enum PathNs {
 }
 
 /// An owned conversion result paired with one teardown capability for all its columns.
-pub struct Guarded<'a, T: DropWith<Alloc<'a>>> {
-    inner: LinearGuard<(T, Alloc<'a>), fn((T, Alloc<'a>))>,
+pub struct Guarded<'a, T> {
+    inner: (T, Alloc<'a>),
     // Cache replay can reconstruct syntax without borrowing the original type table.
     pub(crate) projected: Option<blaze_own::Box<BodyMetadata<'a>, Alloc<'a>>>,
 }
 
-impl<'a, T: DropWith<Alloc<'a>>> Guarded<'a, T> {
-    pub(crate) fn new(#[blaze::consumes] value: T, alloc: Alloc<'a>) -> Self {
-        let release: fn((T, Alloc<'a>)) = |(value, alloc)| value.drop_with(alloc);
-        Self { inner: LinearGuard::new((value, alloc), release), projected: None }
+impl<'a, T> Guarded<'a, T> {
+    pub(crate) fn new( value: T, alloc: Alloc<'a>) -> Self {
+        let release: fn((T, Alloc<'a>)) = |(value, alloc)| drop(value);
+        Self { inner: (value, alloc), projected: None }
     }
 
     // A public mutable reference would let callers swap storage independently of its allocator.
-    pub(crate) fn value_mut(#[blaze::consumes] &mut self) -> &mut T {
+    pub(crate) fn value_mut( &mut self) -> &mut T {
         &mut self.inner.0
     }
 }
 
-impl<'a, T: DropWith<Alloc<'a>>> core::ops::Deref for Guarded<'a, T> {
+impl<'a, T> core::ops::Deref for Guarded<'a, T> {
     type Target = T;
 
     fn deref(&self) -> &T {
@@ -706,7 +706,6 @@ impl<'a, T: DropWith<Alloc<'a>>> core::ops::Deref for Guarded<'a, T> {
 }
 
 /// A body in blaze-typeck's form: the columns [`TypeckBody::view`] lends.
-#[blaze::linear]
 pub struct TypeckBody {
     pub owner: ItemKey,
     pub fn_mode: blaze_zir::FnMode,
@@ -840,65 +839,6 @@ pub struct InlineForSite {
     pub iter: ExprId,
     pub body: ExprId,
     pub kind: InlineForKind,
-}
-
-impl DropWith<Alloc<'_>> for TypeckBody {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.params.drop_with(alloc);
-        self.exprs.drop_with(alloc);
-        self.source_exprs.drop_with(alloc);
-        self.source_pats.drop_with(alloc);
-        self.expr_ranges.drop_with(alloc);
-        self.pats.drop_with(alloc);
-        self.pat_ranges.drop_with(alloc);
-        self.stmts.drop_with(alloc);
-        self.expr_lists.drop_with(alloc);
-        self.pat_lists.drop_with(alloc);
-        self.stmt_lists.drop_with(alloc);
-        self.arms.drop_with(alloc);
-        self.field_inits.drop_with(alloc);
-        self.field_pats.drop_with(alloc);
-        self.paths.drop_with(alloc);
-        self.path_marks.drop_with(alloc);
-        self.path_ns.drop_with(alloc);
-        self.segments.drop_with(alloc);
-        self.segment_ranges.drop_with(alloc);
-        self.type_lists.drop_with(alloc);
-        self.type_list_ranges.drop_with(alloc);
-        self.method_name_ranges.drop_with(alloc);
-        self.opt_types.drop_with(alloc);
-        self.fmt_uses.drop_with(alloc);
-        self.asm_pieces.drop_with(alloc);
-        self.asm_operands.drop_with(alloc);
-        self.asm_clobbers.drop_with(alloc);
-        self.asm_text.drop_with(alloc);
-        self.call_arg_ints.drop_with(alloc);
-        self.legacy_args.drop_with(alloc);
-        self.unsafe_blocks.drop_with(alloc);
-        self.synthetic_matches.drop_with(alloc);
-        self.expr_editions.drop_with(alloc);
-        self.pat_editions.drop_with(alloc);
-        self.super_lets.drop_with(alloc);
-        self.ghost_lets.drop_with(alloc);
-        self.ghost_blocks.drop_with(alloc);
-        self.proof_blocks.drop_with(alloc);
-        self.region_stmts.drop_with(alloc);
-        self.with_stmts.drop_with(alloc);
-        self.with_blocks.drop_with(alloc);
-        self.pat_regions.drop_with(alloc);
-        self.expr_regions.drop_with(alloc);
-        self.const_gaps.drop_with(alloc);
-        self.record_expr_schemas.drop_with(alloc);
-        self.closure_param_regions.drop_with(alloc);
-        self.loop_marks.drop_with(alloc);
-        self.for_indices_loops.drop_with(alloc);
-        self.mut_method_bases.drop_with(alloc);
-        self.inline_fors.drop_with(alloc);
-        self.requires.drop_with(alloc);
-        self.decreases.drop_with(alloc);
-        self.recommends.drop_with(alloc);
-        self.ensures.drop_with(alloc);
-    }
 }
 
 impl Guarded<'_, TypeckBody> {
@@ -1970,7 +1910,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                     BlockKind::Unsafe => {
                         self.out.unsafe_blocks.push(e);
                         let hazards = self.v.block_hazards(e).unwrap_or(blaze_zir::UnsafeHazards::Invalid);
-                        self.tys.body.block_hazards.try_push((e, hazards)).map_err(|r| tc::error::table_alloc(r.why))?;
+                        self.tys.body.block_hazards.push((e, hazards));
                     }
                     BlockKind::Ghost => self.out.ghost_blocks.push(e),
                     BlockKind::Proof => self.out.proof_blocks.push(e),
@@ -2565,7 +2505,7 @@ impl Conv<'_, '_, '_, '_, '_> {
 
     fn record_callable(&mut self, expr: ExprId, ty: TypeId) -> Result<(), Refused> {
         if let Some(contract) = callable_annotation(self.v, ty)? {
-            self.tys.body.callables.try_push((expr, contract)).map_err(|r| tc::error::table_alloc(r.why))?;
+            self.tys.body.callables.push((expr, contract));
         }
         Ok(())
     }
@@ -2920,7 +2860,7 @@ pub fn to_typeck<'a>(
         let ed = mark.map_or(body_edition, |m| edition(m.edition));
         push_run(&mut c.out.expr_editions, id, ed, body_edition);
         if let Some(origin) = view.is_pattern_expr(id) {
-            c.tys.body.is_patterns.try_push((id, origin)).map_err(|r| tc::error::table_alloc(r.why))?;
+            c.tys.body.is_patterns.push((id, origin));
         }
         let e = c.expr(id, mark.is_some(), alloc)?;
         c.out.exprs.push(e);
@@ -3780,12 +3720,12 @@ fn visit_lacks_fields<'a>(
 pub fn extract_lacks_bounds<'a, 'v>(
     view: &ZirBodyView<'v>,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, Vec<LoweredLacks<'v>>>, Refused> {
-    let mut out = Guarded::new(Vec::<LoweredLacks<'v>>::new(), alloc);
+) -> Result<Vec<LoweredLacks<'v>>, Refused> {
+    let mut out = Vec::<LoweredLacks<'v>>::new();
     let mut append = |row_name: &'v str, bounds: List| -> Result<(), Refused> {
         for &brow in view.rows(bounds)? {
             visit_lacks_fields(view, Bound::decode(brow)?, |field| {
-                out.value_mut().push(LoweredLacks { row_name, field });
+                out.push(LoweredLacks { row_name, field });
             })?;
         }
         Ok(())
@@ -3835,10 +3775,7 @@ fn lower_record_type_in(
     use blaze_hash::cap::Map;
 
     // Override and omit by name in expected O(1). Canonical order is set after merging.
-    let mut merged = LinearGuard::new(
-        Map::<Name, (Option<&str>, PTy)>::with_capacity(rows.len().min(INITIAL_ROWS), alloc),
-        move |map: Map<Name, (Option<&str>, PTy)>| map.drop_with(alloc),
-    );
+    let mut merged = Map::<Name, (Option<&str>, PTy)>::with_capacity(rows.len().min(INITIAL_ROWS), alloc);
     let mut row_tail: Option<PTy> = None;
 
     for &row in rows {
@@ -4149,7 +4086,7 @@ mod record_ops_tests {
             }
             src.push_str(");");
             let result = alias_regions(src.as_str(), &mut [Name(0); 1]);
-            src.drop_with(alloc);
+            drop(src);
             assert_eq!(result.is_ok(), complete, "{nested} tuples and {leaves} leaves");
         }
     }
@@ -4159,14 +4096,6 @@ mod record_ops_tests {
         field_names: cap::Vec<(Name, usize, usize)>,
         text: cap::String,
         alloc: Alloc<'a>,
-    }
-
-    impl Drop for RecordTestTypes<'_> {
-        fn drop(&mut self) {
-            blaze_own::replace_linear(&mut self.aliases, cap::Vec::new()).drop_with(self.alloc);
-            blaze_own::replace_linear(&mut self.field_names, cap::Vec::new()).drop_with(self.alloc);
-            blaze_own::replace_linear(&mut self.text, cap::String::new()).drop_with(self.alloc);
-        }
     }
 
     impl<'a> RecordTestTypes<'a> {

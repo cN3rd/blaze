@@ -745,7 +745,7 @@ mod tests {
             Ok(air) => air,
             Err(err) => panic!("lower static borrow fixture: {err:?}"),
         };
-        let air = LinearGuard::new(air, |air| air.drop_with(alloc));
+        let air = air;
         let verified = match air.body.verify() {
             Ok(body) => body,
             Err(err) => panic!("verify static borrow fixture: {err:?}"),

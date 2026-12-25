@@ -528,7 +528,6 @@ blaze_format::record! {
 /// A record's paths while it is written: rows and their segments, in the order pushed. The
 /// writer pushes each path where the record's order reaches it, so the bytes are a function
 /// of the value written.
-#[blaze::linear]
 pub(crate) struct PathTable<'id> {
     pub(crate) rows: BrandedVecIdx<'id, PathRow, usize>,
     pub(crate) segments: BrandedVecIdx<'id, Text, usize>,
@@ -537,12 +536,9 @@ pub(crate) struct PathTable<'id> {
 impl<'id> PathTable<'id> {
     pub(crate) fn new_in<'cx, 'a>(
         cx: &'cx BrandedAlloc<'id, Alloc<'a>>,
-    ) -> LinearGuard<Self, impl FnOnce(Self) + 'cx> {
+    ) -> Self {
         let paths = Self { rows: BrandedVecIdx::new(), segments: BrandedVecIdx::new() };
-        LinearGuard::new(paths, move |table| {
-            let PathTable { rows, segments } = table;
-            (rows, segments).drop_with(cx);
-        })
+        paths
     }
 
     /// Pushes `path`, its segments' text into `strings`; its row's index.

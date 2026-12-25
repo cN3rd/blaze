@@ -100,10 +100,7 @@ pub fn post_process_hdr(
     if n == 0 {
         return Ok(cap::Vec::new());
     }
-    let mut out = LinearGuard::new(
-        with alloc = alloc { cap::Vec::<u8>::try_with_capacity(n * 4) }?,
-        move |v| v.drop_with(alloc),
-    );
+    let mut out = alloc = alloc { cap::Vec::<u8>::try_with_capacity(n * 4) }?;
     let short = || AllocFailure::CapacityOverflow {
         what: "HDR frame or bloom buffer too short",
         len: hdr.len(),
@@ -118,10 +115,7 @@ pub fn post_process_hdr(
         let bw = w / 2;
         let bh = h / 2;
         let bn = bw * bh;
-        let mut bright = LinearGuard::new(
-            with alloc = scratch { cap::Vec::<[f64; 3]>::try_with_capacity(bn) }?,
-            move |v| v.drop_with(scratch),
-        );
+        let mut bright = alloc = scratch { cap::Vec::<[f64; 3]>::try_with_capacity(bn) }?;
         let thresh = opts.bloom_threshold.max(0.05).min(f64::from(f32::MAX));
         let knee = thresh * 0.5;
 
@@ -152,7 +146,7 @@ pub fn post_process_hdr(
         let mut tight = match with alloc = scratch { cap::Vec::try_from_elem([0.0; 3], bn) } {
             Ok(buffer) => buffer,
             Err(error) => {
-                tmp.drop_with(scratch);
+                drop(tmp);
                 return Err(error);
             }
         };
@@ -167,8 +161,8 @@ pub fn post_process_hdr(
                 *halo = channel * 0.65 + *halo * 0.55;
             }
         }
-        tight.drop_with(scratch);
-        tmp.drop_with(scratch);
+        drop(tight);
+        drop(tmp);
         Some((wide, bw, bh))
     } else {
         None
@@ -213,7 +207,7 @@ pub fn post_process_hdr(
             with alloc = alloc { out.try_extend_from_slice(&[r, g, b, 255]) }?;
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// Fast deterministic 2-pass separable Gaussian-like blur of radius `r`.

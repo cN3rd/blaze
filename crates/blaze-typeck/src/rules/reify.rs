@@ -74,7 +74,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             return Ok(Reify::NoSig);
         };
         let mut all = self.list(inputs)?;
-        all.value_mut().push(output);
+        all.push(output);
         let list = self.mk_list(&all)?;
         let ty = self.mk(TyView::FnPtr(list, header))?;
         let ty = match self.reads.fn_effect_row(k)? {

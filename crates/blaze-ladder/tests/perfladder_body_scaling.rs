@@ -135,7 +135,7 @@ fn hashed_bytes(n: usize) -> u64 {
     let mut shelf = ImplShelf::new(ImplShelfOpts {});
     must_ok(shelf.put(input.key, &tables.records), "shared shelf");
     let table_id = impl_tables_out(&tables.records);
-    tables.records.drop_with(alloc);
+    drop(tables.records);
 
     let arena = Box::new(must_ok(SharedBump::new(16 << 20, Tag::Nameres), "group"));
     let scopes = CrateBodyScopes::default();

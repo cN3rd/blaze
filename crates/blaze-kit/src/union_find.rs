@@ -139,7 +139,7 @@ impl<K: Id, V, A: Allocator> UnionFind<K, V, A> {
                 return Err(Refused { value, why: blaze_own::AllocFailure::from(why) });
             }
         }
-        self.nodes.try_push(Node { parent: raw, rank: 0, value }).map_err(|r| Refused { value: r.value.value, why: r.why })?;
+        self.nodes.push(Node { parent: raw, rank: 0, value });
         if self.open > 0 {
             self.log.push(Undo::NewKey);
         }

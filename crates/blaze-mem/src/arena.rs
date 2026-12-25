@@ -51,13 +51,13 @@ pub(crate) fn copy_into_slots<'a, T: Copy>(slots: &'a mut [MaybeUninit<T>], valu
 pub(crate) fn collect_in<'a, T>(
     arena: blaze_own::Arena<'a>,
     items: impl IntoIterator<Item = T>,
-) -> LinearGuard<cap::Vec<T>, impl FnOnce(cap::Vec<T>) + 'a> {
+) -> cap::Vec<T> {
     let items = items.into_iter();
     { 
         let values = cap::Vec::<T>::with_capacity(items.size_hint().0);
         // Returning the top block rewinds the frame even when iteration unwinds.
         // DropWith<Arena> only drops elements and would retain every temporary buffer.
-        let mut out = LinearGuard::new(values, move |values| values.drop_with(arena.alloc()));
+        let mut out = values;
         out.extend(items);
         out
     }
@@ -501,7 +501,7 @@ impl<'a> ArenaLocal<'a> {
     /// Collects directly in this arena and freezes the initialized elements for its lifetime.
     pub fn keep<T>(&self, items: impl IntoIterator<Item = T>) -> &'a mut [T] {
         let values = collect_in(self.as_arena(), items);
-        let (ptr, len, _) = LinearGuard::dismiss(values).into_raw_parts();
+        let (ptr, len, _) = values.into_raw_parts();
         // SAFETY: construction here fixes the allocation to this local's arena, which lives
         // for 'a. Consuming the vector transfers exclusive access to its initialized prefix.
         unsafe { slice::from_raw_parts_mut(ptr, len) }

@@ -124,9 +124,9 @@ pub fn emit_json_spec_fix_box(
 
     let caps = diagnostic_caps(env, err, Choice::Auto).map_err(JsonSpecError::Env)?;
     let alloc = heap.alloc();
-    let mut rendered = guarded::guard(blaze_own::cap::String::new(), alloc);
+    let mut rendered = blaze_own::cap::String::new();
     let headline = blaze_own::text::format(cx.frame(), core::format_args!("invalid `{sub}` JSON spec: {detail}"));
-    message(&mut rendered.0, blaze_report::Severity::Error, headline.as_str(), &[], caps, alloc);
+    message(&mut rendered, blaze_report::Severity::Error, headline.as_str(), &[], caps, alloc);
     let options = [
         FixOption {
             label: "Pass a valid JSON spec",
@@ -141,7 +141,7 @@ pub fn emit_json_spec_fix_box(
             code_lines: &[],
         },
     ];
-    fix_box(&mut rendered.0, &FixBox { title: "fix", options: &options }, caps, alloc);
+    fix_box(&mut rendered, &FixBox { title: "fix", options: &options }, caps, alloc);
     if !rendered.is_empty() {
         err.write_all(cx, rendered.as_bytes()).map_err(JsonSpecError::Out)?;
     }

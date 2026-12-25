@@ -1,6 +1,5 @@
 //! Compare capability containers with their slice, text and map representations.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::{DropWith, LinearGuard, cap, testing};
 
@@ -51,12 +50,7 @@ fn a_box_writes_what_its_value_writes() {
             let text = cap::Box::new("boxed", alloc);
             assert_eq!(ToValue::to_value(&text, alloc), "boxed".to_value(alloc));
             text.free(alloc);
-            let mut list = LinearGuard::new(
-                cap::Box::new(cap::Vec::new(), alloc),
-                |b: cap::Box<cap::Vec<i64>>| {
-                    b.into_inner(alloc).drop_with(alloc)
-                },
-            );
+            let mut list = cap::Box::new(cap::Vec::new(), alloc);
             let empty = ToValue::to_value(&*list, alloc);
             list.extend_from_slice(&[1i64, -2]);
             assert!(empty.as_list().is_some_and(|items| items.is_empty()));

@@ -25,7 +25,7 @@ pub fn command_line<'a>(
     program: &std::path::Path,
     args: &[std::ffi::OsString],
     alloc: Alloc<'a>,
-) -> io::Result<LinearGuard<cap::Vec<u16>, impl FnOnce(cap::Vec<u16>) + 'a>>
+) -> io::Result<cap::Vec<u16>>
 {
     use std::os::windows::ffi::OsStrExt;
     // alloc: once per process spawned, which a CreateProcessW call dwarfs
@@ -33,7 +33,7 @@ pub fn command_line<'a>(
     // alloc: once per process spawned, which a CreateProcessW call dwarfs
     let args: Vec<Vec<u16>> = args.iter().map(|it| it.encode_wide().collect()).collect();
     let line = wide_command_line(&program, &args, alloc)?;
-    Ok(LinearGuard::new(line, move |v| v.drop_with(alloc)))
+    Ok(line)
 }
 
 /// The environment block of `env`, ending in two NULs.
@@ -41,7 +41,7 @@ pub fn command_line<'a>(
 pub fn environment<'a>(
     env: &[(std::ffi::OsString, std::ffi::OsString)],
     alloc: Alloc<'a>,
-) -> io::Result<LinearGuard<cap::Vec<u16>, impl FnOnce(cap::Vec<u16>) + 'a>>
+) -> io::Result<cap::Vec<u16>>
 {
     use std::os::windows::ffi::OsStrExt;
     // alloc: once per process spawned, which a CreateProcessW call dwarfs
@@ -49,7 +49,7 @@ pub fn environment<'a>(
         .map(|(name, value)| (name.encode_wide().collect(), value.encode_wide().collect()))
         .collect();
     let block = wide_environment(&units, alloc)?;
-    Ok(LinearGuard::new(block, move |v| v.drop_with(alloc)))
+    Ok(block)
 }
 
 /// [`command_line`] of a program and arguments in code units.
@@ -69,7 +69,7 @@ pub fn wide_command_line(
     }
     let units = <cap::Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(program.len().saturating_add(3).min(4096)).map_err(blaze_own::AllocFailure::from)
         .map_err(allocation)?;
-    let mut line = LinearGuard::new(units, move |v| v.drop_with(alloc));
+    let mut line = units;
     line.push(QUOTE);
     line.try_extend_from_slice(program).map_err(allocation)?;
     line.push(QUOTE);
@@ -78,7 +78,7 @@ pub fn wide_command_line(
         push_arg(&mut line, arg.as_ref())?;
     }
     line.push(0);
-    Ok(LinearGuard::dismiss(line))
+    Ok(line)
 }
 
 fn push_arg(line: &mut cap::Vec<u16>, arg: &[u16]) -> io::Result<()>
@@ -142,7 +142,7 @@ pub fn wide_environment<T: AsRef<[u16]>>(env: &[(T, T)], alloc: Alloc<'_>) -> io
     }
     by_name.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
     by_name.dedup_by(|later, kept| later.0 == kept.0);
-    let mut block = LinearGuard::new(cap::Vec::<u16>::new(), move |v| v.drop_with(alloc));
+    let mut block = cap::Vec::<u16>::new();
     for (_, _, name, value) in by_name {
         block.try_extend_from_slice(name).map_err(allocation)?;
         block.push(EQUALS);
@@ -153,7 +153,7 @@ pub fn wide_environment<T: AsRef<[u16]>>(env: &[(T, T)], alloc: Alloc<'_>) -> io
         block.push(0);
     }
     block.push(0);
-    Ok(LinearGuard::dismiss(block))
+    Ok(block)
 }
 
 /// Each code unit in upper case where that is one code unit, as Windows compares names.
@@ -191,7 +191,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let units = { wide_command_line(&wide(program), &args, alloc) }?;
         let line = units.as_slice().strip_suffix(&[0]).map(String::from_utf16);
-        units.drop_with(alloc);
+        drop(units);
         Ok(crate::ok(crate::some(line)))
     }
 
@@ -200,7 +200,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let block = { wide_environment(&units, alloc) }?;
         let text = String::from_utf16(block.as_slice());
-        block.drop_with(alloc);
+        drop(block);
         Ok(crate::ok(text))
     }
 
@@ -399,7 +399,7 @@ mod tests {
             let program = wide(r"C:\p q\a.exe");
             let alloc = blaze_own::testing::heap().alloc();
             let units = crate::ok({ wide_command_line(&program, &args, alloc) });
-            let units = LinearGuard::new(units, move |v| v.drop_with(alloc));
+            let units = units;
             let ours = units.as_slice();
             assert_eq!(&split(&ours[..ours.len() - 1]), &args);
             assert_eq!(&split(&reference_line(&program, &args)), &args);
@@ -423,7 +423,7 @@ mod tests {
             let expected = reference_environment(&env);
             let block = crate::ok({ wide_environment(&env, alloc) });
             let matches = block.as_slice() == expected.as_slice();
-            block.drop_with(alloc);
+            drop(block);
             assert!(matches, "environment differs from the reference for {env:?}");
         })
     }

@@ -91,7 +91,7 @@ impl<'a> Names<'a> {
 
     /// Slots survive refusal. Only declarations staged by this call failed
     /// to reach the child, so a retry must tell those pairs again.
-    fn discard_declarations(&mut self, out: &mut GuardedVec<'_, Effect>, first: usize) {
+    fn discard_declarations(&mut self, out: &mut GuardedVec<Effect>, first: usize) {
         for effect in out.iter().skip(first) {
             if let Effect::Declare { symbol, .. } = effect {
                 self.told.remove(symbol);
@@ -167,7 +167,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         symbol: Symbol,
         resolve: &impl Resolve,
         alloc: &BrandedAlloc<'id, A>,
-        told: &mut GuardedVec<'_, Effect>,
+        told: &mut GuardedVec<Effect>,
     ) -> Result<Result<SlotId, Symbol>, Error> {
         let Some(function) = resolve.resolve(symbol) else {
             return Ok(Err(symbol));
@@ -187,8 +187,8 @@ impl<'id, 'a> Parent<'id, 'a> {
         targets: &[Symbol],
         resolve: &impl Resolve,
         alloc: &BrandedAlloc<'id, A>,
-        callees: &mut GuardedVec<'_, SlotId>,
-        told: &mut GuardedVec<'_, Effect>,
+        callees: &mut GuardedVec<SlotId>,
+        told: &mut GuardedVec<Effect>,
     ) -> Result<Result<(), Symbol>, Error> {
         for target in targets {
             match self.name(*target, resolve, alloc, told) {
@@ -214,7 +214,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         resolve: &impl Resolve,
         now: Nanos,
         alloc: &BrandedAlloc<'id, A>,
-        out: &mut GuardedVec<'_, Effect>,
+        out: &mut GuardedVec<Effect>,
     ) -> Result<(), Error> {
         let first = out.len();
         match self.name(symbol, resolve, alloc, out)? {
@@ -240,7 +240,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         found: Option<Named<'_>>,
         resolve: &impl Resolve,
         alloc: &BrandedAlloc<'id, A>,
-        out: &mut GuardedVec<'_, Effect>,
+        out: &mut GuardedVec<Effect>,
     ) -> Result<(), Error> {
         self.check(slot)?;
         let State::Looking { .. } = self.state(slot) else {
@@ -287,7 +287,7 @@ impl<'id, 'a> Parent<'id, 'a> {
         now: Nanos,
         resolve: &impl Resolve,
         alloc: &BrandedAlloc<'id, A>,
-        out: &mut GuardedVec<'_, Effect>,
+        out: &mut GuardedVec<Effect>,
     ) -> Result<(), Error> {
         let (code, targets) = match ended {
             CompiledNamed::Need(keys) => return self.compiled(slot, Compiled::Need(keys), now, out),

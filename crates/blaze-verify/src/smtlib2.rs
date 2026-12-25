@@ -162,7 +162,7 @@ pub fn emit_smtlib2<W: Write>(
             } else {
                 pruned
             };
-            let pruned = LinearGuard::new(pruned, |p: PrunedObligation<'_>| p.free(balloc));
+            let pruned = pruned;
             emit_pruned_core(ir, &pruned, label, kind, out, scratch).map(|r| r.bytes_written)
         }),
     }
@@ -181,7 +181,7 @@ pub fn emit_smtlib2_isolated<W: Write>(
 ) -> Result<SmtEmitReport, SmtEmitError> {
     BrandedAlloc::scope(scratch, |balloc| {
         let pruned = prune_and_isolate_context(ir, pred, balloc).map_err(map_verify_err)?;
-        let pruned = LinearGuard::new(pruned, |p: PrunedObligation<'_>| p.free(balloc));
+        let pruned = pruned;
         emit_pruned_core(ir, &pruned, label, kind, out, scratch)
     })
 }
@@ -199,7 +199,7 @@ pub fn emit_smtlib2_for_slice<W: Write>(
 ) -> Result<SmtEmitReport, SmtEmitError> {
     BrandedAlloc::scope(scratch, |balloc| {
         let pruned = prune_context_for_slice(ir, pred, slice, balloc).map_err(map_verify_err)?;
-        let pruned = LinearGuard::new(pruned, |p: PrunedObligation<'_>| p.free(balloc));
+        let pruned = pruned;
         emit_pruned_core(ir, &pruned, label, kind, out, scratch)
     })
 }
@@ -859,9 +859,7 @@ fn bv_order_preserves_the_high_unsigned_bit() {
     let erased = Erased::new(Counting::new(TestHeap));
     let scratch = Alloc::of(&erased);
     let built = BrandedAlloc::scope(scratch, |alloc| -> Result<(), VerifyError> {
-        let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-            v.free(alloc);
-        });
+        let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
         let u = ir.add_var("u", IntSort::U64)?;
         let s = ir.add_var("s", IntSort::I64)?;
         let x = ir.var(u)?;
@@ -915,9 +913,7 @@ mod tests {
         let erased = Erased::new(Counting::new(TestHeap));
         let scratch = Alloc::of(&erased);
         let built = BrandedAlloc::scope(scratch, |alloc| -> Result<(), VerifyError> {
-            let mut ir = LinearGuard::new(VerifyIr::new(VerifyLimits::SHIPPED), |v: VerifyIr<'_>| {
-                v.free(alloc);
-            });
+            let mut ir = VerifyIr::new(VerifyLimits::SHIPPED);
             let lhs = ir.const_int(i128::from(i64::MIN))?;
             let var = ir.add_var("count", IntSort::I64)?;
             let dynamic = ir.var(var)?;

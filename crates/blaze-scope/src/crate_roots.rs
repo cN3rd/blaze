@@ -150,9 +150,9 @@ pub fn column_in<'a>(origins: &Result<&'a [u8], crate::expansion_origins::Origin
 pub fn remapped<'a>(column: OriginsRef<'_>, copies: &[Copied], alloc: Bump<'a>) -> Result<OriginsRef<'a>, RootsLost> {
     let a = alloc.alloc();
     let moved = remap(column, copies, a).map_err(|error| RootsLost::Column { error })?;
-    let mut bytes = guard(Vec::new(), a);
-    ({ moved.write(&mut bytes.0, a) }).map_err(|error| RootsLost::Column { error })?;
-    let bytes: &'a [u8] = alloc.alloc_slice_copy(&bytes.0);
+    let mut bytes = Vec::new();
+    ({ moved.write(&mut bytes, a) }).map_err(|error| RootsLost::Column { error })?;
+    let bytes: &'a [u8] = alloc.alloc_slice_copy(&bytes);
     OriginsRef::open(bytes).map(|(column, _)| column).map_err(|error| RootsLost::Column { error })
 }
 
@@ -186,7 +186,7 @@ pub struct Copied {
 /// `column` carried into a text made of `copies` (sorted by `to`, as written): each row wholly
 /// inside a copied slice, moved with it; a row of no copied slice is not in the new text. The
 /// rows stay sorted because the copies are written in order and do not overlap in the new text.
-pub fn remap<'a>(column: OriginsRef<'_>, copies: &[Copied], alloc: Alloc<'a>) -> Result<OriginColumn<'a>, ColumnError> {
+pub fn remap<'a>(column: OriginsRef<'_>, copies: &[Copied], alloc: Alloc<'a>) -> Result<OriginColumn, ColumnError> {
     let mut out = OriginColumn::new_in(alloc);
     for copy in copies {
         let copy_end = |start: u32| start.checked_add(copy.len).ok_or_else(|| ColumnError::TooLarge {

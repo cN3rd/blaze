@@ -666,8 +666,8 @@ pub struct HostDirEntry<'h> {
 
 /// Canonical virtual directory entry returned to the guest by `ReadDir`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VirtualDirEntry<'a> {
-    pub name: GuardedString<'a>,
+pub struct VirtualDirEntry {
+    pub name: GuardedString,
     pub kind: VirtualNodeKind,
     pub inode: VirtualInode,
     pub mtime_ns: u64,
@@ -688,17 +688,17 @@ pub struct VirtualStat {
 
 /// Internal canonical VFS node.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct VfsNode<'a> {
-    path: GuardedString<'a>,
+struct VfsNode {
+    path: GuardedString,
     kind: VirtualNodeKind,
     inode: VirtualInode,
-    bytes: GuardedVec<'a, u8>,
+    bytes: GuardedVec<u8>,
 }
 
 /// Result of resolving a guest path against `cwd` and the 4 mounted roots.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct ResolvedPath<'a> {
-    canonical: GuardedString<'a>,
+struct ResolvedPath {
+    canonical: GuardedString,
     mount: MountRoot,
 }
 
@@ -708,7 +708,7 @@ fn resolve_guest_path<'a>(
     cwd: &str,
     raw_path: &str,
     alloc: Alloc<'a>,
-) -> Result<ResolvedPath<'a>, SentryErrno> {
+) -> Result<ResolvedPath, SentryErrno> {
     if raw_path.is_empty() {
         return Err(SentryErrno::ENOENT);
     }
@@ -776,20 +776,18 @@ pub struct ReadLog<'a> {
 impl Clone for ReadLog<'_> {
     fn clone(&self) -> Self {
         { 
-            let mut entries = LinearGuard::new(Vec::with_capacity(self.entries.len()), |v: Vec<Seen>| {
-                v.drop_with_alloc_elems(self.alloc);
-            });
+            let mut entries = Vec::with_capacity(self.entries.len());
             for row in self.entries.iter() {
                 entries.push(row.with_path(String::from(row.path())));
             }
-            Self { entries: LinearGuard::dismiss(entries), alloc: self.alloc }
+            Self { entries: entries, alloc: self.alloc }
         }
     }
 }
 
 impl Drop for ReadLog<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.entries, Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(core::mem::replace(&mut self.entries, Vec::new()));
     }
 }
 
@@ -808,7 +806,7 @@ impl<'a> ReadLog<'a> {
 
     pub fn clear(&mut self) {
         while let Some(row) = self.entries.pop() {
-            row.drop_with(self.alloc);
+            drop(row);
         }
     }
 
@@ -841,12 +839,9 @@ impl<'a> ReadLog<'a> {
             return Err(SentryErrno::EINVAL);
         }
         let key = { 
-            let mut key = LinearGuard::new(
-                blaze_own::cap::try_to_owned("env:")?,
-                |s: String| s.drop_with(self.alloc),
-            );
+            let mut key = blaze_own::cap::try_to_owned("env:")?;
             Ok::<_, blaze_own::AllocFailure>(key.push_str(name))?;
-            LinearGuard::dismiss(key)
+            key
         };
         match value {
             Some(v) => self.push_bounded(Seen::Read { path: key, digest: env_digest(v.as_bytes()) }),
@@ -854,9 +849,9 @@ impl<'a> ReadLog<'a> {
         }
     }
 
-    fn push_bounded(&mut self, #[blaze::consumes] row: Seen) -> Result<(), SentryErrno> {
+    fn push_bounded(&mut self,  row: Seen) -> Result<(), SentryErrno> {
         if self.entries.len() >= MAX_READ_LOG_ENTRIES {
-            row.drop_with(self.alloc);
+            drop(row);
             return Err(SentryErrno::ENOSPC);
         }
         self.entries.push(row);
@@ -865,7 +860,7 @@ impl<'a> ReadLog<'a> {
 
     // Sort references so digesting a log never clones its paths. Only the exported
     // SpawnAnswer needs to own a copy of each distinct row.
-    fn sorted_rows<'scratch>(&self, alloc: Alloc<'scratch>) -> Result<GuardedVec<'scratch, &Seen>, AllocFailure> {
+    fn sorted_rows<'scratch>(&self, alloc: Alloc<'scratch>) -> Result<GuardedVec<&Seen>, AllocFailure> {
         let mut rows = GuardedVec::new(alloc);
         rows.try_reserve(self.entries.len())?;
         for row in self.entries.iter() {
@@ -880,13 +875,11 @@ impl<'a> ReadLog<'a> {
     /// [`crate::SpawnAnswer::new`].
     pub fn canonical_entries(&self, alloc: Alloc<'_>) -> Result<Vec<Seen>, AllocFailure> {
         let sorted = self.sorted_rows(alloc)?;
-        let mut out = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(sorted.len())?, move |v: Vec<Seen>| {
-            v.drop_with_alloc_elems(alloc);
-        });
+        let mut out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(sorted.len())?;
         for &row in sorted.iter() {
             out.push(row.with_path(blaze_own::cap::try_to_owned(row.path())?));
         }
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     /// Deterministic Rule-21 BLAKE3 digest over the canonical sorted, deduplicated read log.
@@ -1011,7 +1004,7 @@ pub enum TrapEvent<'t> {
 
 /// Deterministic reply returned from [`DeterministicSentry::handle_trap`] back to the guest.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TrapReply<'a> {
+pub enum TrapReply {
     Time {
         sec: u64,
         nsec: u64,
@@ -1020,13 +1013,13 @@ pub enum TrapReply<'a> {
         cntvct: u64,
         cntfrq: u64,
     },
-    Random(GuardedVec<'a, u8>),
+    Random(GuardedVec<u8>),
     Opened {
         fd: VirtualFd,
         inode: VirtualInode,
         kind: VirtualNodeKind,
         size: u64,
-        content: Option<GuardedVec<'a, u8>>,
+        content: Option<GuardedVec<u8>>,
     },
     WrittenBytes {
         bytes_written: u64,
@@ -1034,13 +1027,13 @@ pub enum TrapReply<'a> {
     },
     Closed,
     Stat(VirtualStat),
-    DirEntries(GuardedVec<'a, VirtualDirEntry<'a>>),
+    DirEntries(GuardedVec<VirtualDirEntry>),
     Uname(UnameInfo),
     Pid(u32),
     Tid(u32),
     SysInfo(SysInfoReply),
     FixedEnv(FixedEnvTable),
-    EnvValue(Option<GuardedString<'a>>),
+    EnvValue(Option<GuardedString>),
     Errno(SentryErrno),
 }
 
@@ -1050,46 +1043,46 @@ pub enum TrapReply<'a> {
 
 /// Proc-macro expansion request dispatched over the persistent worker micro-VM ring.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MacroExpandRpc<'a> {
+pub struct MacroExpandRpc {
     pub call_id: RpcCallId,
     pub step_key: ContentId,
     pub macro_id: ContentId,
-    pub macro_name: GuardedString<'a>,
-    pub input_tokens: GuardedVec<'a, u8>,
+    pub macro_name: GuardedString,
+    pub input_tokens: GuardedVec<u8>,
     pub cfg_digest: ContentId,
 }
 
 /// `Command::new` / build-script tool request dispatched over the persistent worker micro-VM ring.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SpawnToolRpc<'a> {
+pub struct SpawnToolRpc {
     pub call_id: RpcCallId,
     pub step_key: ContentId,
-    pub program: GuardedString<'a>,
+    pub program: GuardedString,
     pub program_digest: [u8; 32],
-    pub args: GuardedVec<'a, GuardedString<'a>>,
-    pub cwd: GuardedString<'a>,
-    pub stdin: GuardedVec<'a, u8>,
+    pub args: GuardedVec<GuardedString>,
+    pub cwd: GuardedString,
+    pub stdin: GuardedVec<u8>,
 }
 
 /// Pooled micro-VM RPC message framing proc-macro expansions, tool spawns, and ephemeral resets.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum GuestRpcMsg<'a> {
-    MacroExpand(MacroExpandRpc<'a>),
-    SpawnTool(SpawnToolRpc<'a>),
+pub enum GuestRpcMsg {
+    MacroExpand(MacroExpandRpc),
+    SpawnTool(SpawnToolRpc),
     ResetEphemeral {
         step_key: ContentId,
     },
     MacroExpandReply {
         call_id: RpcCallId,
-        output_tokens: GuardedVec<'a, u8>,
+        output_tokens: GuardedVec<u8>,
         read_log_digest: ContentId,
         output_digest: ContentId,
     },
     SpawnToolReply {
         call_id: RpcCallId,
         status: Status,
-        stdout: GuardedVec<'a, u8>,
-        stderr: GuardedVec<'a, u8>,
+        stdout: GuardedVec<u8>,
+        stderr: GuardedVec<u8>,
         read_log_digest: ContentId,
         output_digest: ContentId,
     },
@@ -1103,9 +1096,9 @@ pub enum GuestRpcMsg<'a> {
     },
 }
 
-impl<'a> GuestRpcMsg<'a> {
+impl<'a> GuestRpcMsg {
     /// Encodes `self` into a canonical little-endian binary frame reusing [`Put`].
-    pub fn encode(&self, out: &mut GuardedVec<'_, u8>) -> Result<(), AllocFailure> {
+    pub fn encode(&self, out: &mut GuardedVec<u8>) -> Result<(), AllocFailure> {
         crate::append_record(out, |sink| Put::record(sink, |put| self.write_fields(put)))
     }
 
@@ -1190,7 +1183,7 @@ impl<'a> GuestRpcMsg<'a> {
     }
 
     /// Decodes a canonical [`GuestRpcMsg`] frame reusing [`Take`].
-    pub fn decode<'b>(bytes: &[u8], alloc: Alloc<'b>) -> Result<GuestRpcMsg<'b>, Malformed> {
+    pub fn decode<'b>(bytes: &[u8], alloc: Alloc<'b>) -> Result<GuestRpcMsg, Malformed> {
         if bytes.len() > MAX_RPC_FRAME_BYTES {
             return Err(Malformed::NotCanonical { field: "rpc_frame" });
         }
@@ -1462,9 +1455,9 @@ pub struct EphemeralResetSummary {
 
 /// An open descriptor inside the Sentry's virtual descriptor table.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct OpenFdEntry<'a> {
+struct OpenFdEntry {
     fd: VirtualFd,
-    path: GuardedString<'a>,
+    path: GuardedString,
     mount: MountRoot,
     write_offset: Option<usize>,
 }
@@ -1480,16 +1473,16 @@ pub struct DeterministicSentry<'a> {
     step_key: ContentId,
     personality: Personality,
     machine: Machine,
-    cwd: GuardedString<'a>,
-    env: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)>,
+    cwd: GuardedString,
+    env: GuardedVec<(GuardedString, GuardedString)>,
     /// Canonical sorted read-only nodes (`/package`, `/workspace`), immutable across resets.
-    ro_nodes: GuardedVec<'a, VfsNode<'a>>,
+    ro_nodes: GuardedVec<VfsNode>,
     /// Initial seeded `/out` baseline restored on `reset_ephemeral_state`.
-    out_baseline: GuardedVec<'a, VfsNode<'a>>,
+    out_baseline: GuardedVec<VfsNode>,
     /// Active mutable `/out` nodes for the current invocation.
-    out_nodes: GuardedVec<'a, VfsNode<'a>>,
+    out_nodes: GuardedVec<VfsNode>,
     /// Active mutable `/tmp` nodes (wiped completely on `reset_ephemeral_state`).
-    tmp_nodes: GuardedVec<'a, VfsNode<'a>>,
+    tmp_nodes: GuardedVec<VfsNode>,
     /// Next synthetic inode number for dynamically created `/out` or `/tmp` nodes.
     ephemeral_inode_base: u64,
     next_ephemeral_inode: u64,
@@ -1498,7 +1491,7 @@ pub struct DeterministicSentry<'a> {
     /// Monotonic BLAKE3 PRNG block counter (reset to 0 on `reset_ephemeral_state`).
     prng_counter: u64,
     /// Open guest file descriptors for the current invocation.
-    open_fds: GuardedVec<'a, OpenFdEntry<'a>>,
+    open_fds: GuardedVec<OpenFdEntry>,
     next_fd: u32,
     /// Exact Rule-21 dependency read log for the current invocation.
     read_log: ReadLog<'a>,
@@ -1530,7 +1523,7 @@ impl<'a> DeterministicSentry<'a> {
         };
 
         // Merge caller env with the 5 enforced fixed env entries, refusing overrides.
-        let mut env: GuardedVec<'a, (GuardedString<'a>, GuardedString<'a>)> = GuardedVec::new(alloc);
+        let mut env: GuardedVec<(GuardedString, GuardedString)> = GuardedVec::new(alloc);
         for &(name, val) in opts.env {
             if name.len() >= MAX_PATH_LEN || val.len() >= MAX_PATH_LEN
                 || !crate::request::valid_env_entry(name, val)
@@ -1683,10 +1676,7 @@ impl<'a> DeterministicSentry<'a> {
             return Err(SentryInitError::InvalidRequest { field: "args" });
         }
         let grant = alloc;
-        let mut env_pairs = LinearGuard::new(
-            Vec::<(&str, &str)>::with_capacity(request.env.len()),
-            |pairs| pairs.drop_with(grant),
-        );
+        let mut env_pairs = Vec::<(&str, &str)>::with_capacity(request.env.len());
         for (k, v) in request.env.iter() {
             env_pairs.push((k.as_str(), v.as_str()));
         }
@@ -1773,11 +1763,11 @@ impl<'a> DeterministicSentry<'a> {
     }
 
     /// Deterministic virtual syscall / `hvc` trap handler.
-    pub fn handle_trap(&mut self, event: TrapEvent<'_>) -> TrapReply<'a> {
+    pub fn handle_trap(&mut self, event: TrapEvent<'_>) -> TrapReply {
         { let alloc = self.alloc; self.dispatch_trap(event, alloc) }
     }
 
-    fn dispatch_trap(&mut self, event: TrapEvent<'_>, alloc: Alloc<'a>) -> TrapReply<'a> {
+    fn dispatch_trap(&mut self, event: TrapEvent<'_>, alloc: Alloc<'a>) -> TrapReply {
         match event {
             TrapEvent::ClockGettime { clock_id: _ } => {
                 let tick = self.step_tick;
@@ -1835,11 +1825,11 @@ impl<'a> DeterministicSentry<'a> {
 
     /// Executes one persistent pooled RPC message (`MacroExpandRpc`, `SpawnToolRpc`, or
     /// `ResetEphemeral`), resetting ephemeral state cleanly before each invocation.
-    pub fn handle_rpc(&mut self, msg: &GuestRpcMsg<'_>) -> GuestRpcMsg<'a> {
+    pub fn handle_rpc(&mut self, msg: &GuestRpcMsg) -> GuestRpcMsg {
         { let alloc = self.alloc; self.dispatch_rpc(msg, alloc) }
     }
 
-    fn dispatch_rpc(&mut self, msg: &GuestRpcMsg<'_>, alloc: Alloc<'a>) -> GuestRpcMsg<'a> {
+    fn dispatch_rpc(&mut self, msg: &GuestRpcMsg, alloc: Alloc<'a>) -> GuestRpcMsg {
         match msg {
             GuestRpcMsg::ResetEphemeral { step_key } => {
                 let summary = self.reset_ephemeral_state(*step_key);
@@ -1957,18 +1947,16 @@ impl<'a> DeterministicSentry<'a> {
     /// Collects all files currently written under `/out` in canonical path-sorted order for
     /// [`crate::SpawnAnswer::written`].
     pub fn collect_written(&self, alloc: Alloc<'_>) -> Result<Vec<Written>, AllocFailure> {
-        let mut written = LinearGuard::new(Vec::new(), move |v: Vec<Written>| {
-            v.drop_with_alloc_elems(alloc);
-        });
+        let mut written = Vec::new();
         for node in self.out_nodes.iter() {
             if node.kind == VirtualNodeKind::File {
                 written.try_reserve(1)?;
-                let path = LinearGuard::new(blaze_own::cap::try_to_owned(node.path.as_str())?, move |s: String| s.drop_with(alloc));
+                let path = blaze_own::cap::try_to_owned(node.path.as_str())?;
                 let bytes = blaze_own::cap::try_to_vec(node.bytes.as_slice())?;
-                written.push(Written { path: LinearGuard::dismiss(path), bytes: Some(bytes) });
+                written.push(Written { path: path, bytes: Some(bytes) });
             }
         }
-        Ok(LinearGuard::dismiss(written))
+        Ok(written)
     }
 
     /// Canonical BLAKE3 digest over all files currently written under `/out`.
@@ -1992,7 +1980,7 @@ impl<'a> DeterministicSentry<'a> {
 
     // --- Internal Trap Implementations -------------------------------------
 
-    fn handle_get_random(&mut self, len: u16, alloc: Alloc<'a>) -> Result<GuardedVec<'a, u8>, SentryErrno> {
+    fn handle_get_random(&mut self, len: u16, alloc: Alloc<'a>) -> Result<GuardedVec<u8>, SentryErrno> {
         if len > MAX_GETRANDOM_LEN {
             self.refusal_count = self.refusal_count.saturating_add(1);
             return Err(SentryErrno::EINVAL);
@@ -2010,7 +1998,7 @@ impl<'a> DeterministicSentry<'a> {
         Ok(out)
     }
 
-    fn handle_open_at(&mut self, raw_path: &str, mode: OpenMode, alloc: Alloc<'a>) -> TrapReply<'a> {
+    fn handle_open_at(&mut self, raw_path: &str, mode: OpenMode, alloc: Alloc<'a>) -> TrapReply {
         let is_write = matches!(mode, OpenMode::WriteCreate | OpenMode::WriteTruncate);
         let resolved = match resolve_guest_path(self.cwd.as_str(), raw_path, alloc) {
             Ok(r) => r,
@@ -2103,7 +2091,7 @@ impl<'a> DeterministicSentry<'a> {
         TrapReply::Opened { fd, inode, kind, size, content }
     }
 
-    fn handle_write_file(&mut self, raw_path: &str, data: &[u8], alloc: Alloc<'a>) -> TrapReply<'a> {
+    fn handle_write_file(&mut self, raw_path: &str, data: &[u8], alloc: Alloc<'a>) -> TrapReply {
         let resolved = match resolve_guest_path(self.cwd.as_str(), raw_path, alloc) {
             Ok(r) => r,
             Err(_) => {
@@ -2127,7 +2115,7 @@ impl<'a> DeterministicSentry<'a> {
         }
     }
 
-    fn handle_write_fd(&mut self, fd: VirtualFd, data: &[u8]) -> TrapReply<'a> {
+    fn handle_write_fd(&mut self, fd: VirtualFd, data: &[u8]) -> TrapReply {
         let Some(entry) = self.open_fds.iter_mut().find(|entry| entry.fd == fd) else {
             return TrapReply::Errno(SentryErrno::EBADF);
         };
@@ -2168,7 +2156,7 @@ impl<'a> DeterministicSentry<'a> {
         }
     }
 
-    fn handle_close_fd(&mut self, fd: VirtualFd) -> TrapReply<'a> {
+    fn handle_close_fd(&mut self, fd: VirtualFd) -> TrapReply {
         let Some(idx) = self.open_fds.iter().position(|entry| entry.fd == fd) else {
             return TrapReply::Errno(SentryErrno::EBADF);
         };
@@ -2178,7 +2166,7 @@ impl<'a> DeterministicSentry<'a> {
         }
     }
 
-    fn handle_stat(&mut self, raw_path: &str, alloc: Alloc<'a>) -> TrapReply<'a> {
+    fn handle_stat(&mut self, raw_path: &str, alloc: Alloc<'a>) -> TrapReply {
         let resolved = match resolve_guest_path(self.cwd.as_str(), raw_path, alloc) {
             Ok(r) => r,
             Err(errno) => {
@@ -2237,7 +2225,7 @@ impl<'a> DeterministicSentry<'a> {
         })
     }
 
-    fn handle_readdir(&mut self, raw_path: &str, alloc: Alloc<'a>) -> TrapReply<'a> {
+    fn handle_readdir(&mut self, raw_path: &str, alloc: Alloc<'a>) -> TrapReply {
         let resolved = match resolve_guest_path(self.cwd.as_str(), raw_path, alloc) {
             Ok(r) => r,
             Err(errno) => {
@@ -2271,7 +2259,7 @@ impl<'a> DeterministicSentry<'a> {
             }
         }
 
-        let mut entries: GuardedVec<'a, VirtualDirEntry<'a>> = GuardedVec::new(alloc);
+        let mut entries: GuardedVec<VirtualDirEntry> = GuardedVec::new(alloc);
         let nodes = self.nodes_for_mount(resolved.mount);
         for node in nodes.iter() {
             if let Some(child_name) = direct_child_name(dir_path, node.path.as_str()) {
@@ -2297,7 +2285,7 @@ impl<'a> DeterministicSentry<'a> {
         raw_path: &str,
         host_entries: &[HostDirEntry<'_>],
         alloc: Alloc<'a>,
-    ) -> TrapReply<'a> {
+    ) -> TrapReply {
         let resolved = match resolve_guest_path(self.cwd.as_str(), raw_path, alloc) {
             Ok(r) => r,
             Err(errno) => {
@@ -2315,7 +2303,7 @@ impl<'a> DeterministicSentry<'a> {
         if host_entries.len() > MAX_VFS_ENTRIES {
             return TrapReply::Errno(SentryErrno::ENOSPC);
         }
-        let mut normalized: GuardedVec<'a, VirtualDirEntry<'a>> = GuardedVec::new(alloc);
+        let mut normalized: GuardedVec<VirtualDirEntry> = GuardedVec::new(alloc);
         for entry in host_entries {
             if entry.name == "." || entry.name == ".." {
                 continue;
@@ -2351,7 +2339,7 @@ impl<'a> DeterministicSentry<'a> {
         TrapReply::DirEntries(normalized)
     }
 
-    fn handle_get_env(&mut self, name: &str, alloc: Alloc<'a>) -> TrapReply<'a> {
+    fn handle_get_env(&mut self, name: &str, alloc: Alloc<'a>) -> TrapReply {
         for (fixed_name, fixed_val) in sentry_fixed_env() {
             if name == fixed_name {
                 return TrapReply::EnvValue(Some(GuardedString::from_str(fixed_val, alloc)));
@@ -2372,7 +2360,7 @@ impl<'a> DeterministicSentry<'a> {
 
     // --- VFS Helpers -------------------------------------------------------
 
-    fn alloc_fd(&mut self, path: GuardedString<'a>, mount: MountRoot, writable: bool) -> VirtualFd {
+    fn alloc_fd(&mut self, path: GuardedString, mount: MountRoot, writable: bool) -> VirtualFd {
         let fd = VirtualFd(self.next_fd);
         self.next_fd = self.next_fd.checked_add(1).unwrap_or(FIRST_GUEST_FD);
         self.open_fds.push(OpenFdEntry { fd, path, mount, write_offset: writable.then_some(0) });
@@ -2383,7 +2371,7 @@ impl<'a> DeterministicSentry<'a> {
         fd
     }
 
-    fn nodes_for_mount(&self, mount: MountRoot) -> &[VfsNode<'a>] {
+    fn nodes_for_mount(&self, mount: MountRoot) -> &[VfsNode] {
         match mount {
             MountRoot::Package | MountRoot::Workspace => self.ro_nodes.as_slice(),
             MountRoot::Out => self.out_nodes.as_slice(),
@@ -2396,7 +2384,7 @@ impl<'a> DeterministicSentry<'a> {
         mount: MountRoot,
         canonical: &str,
         alloc: Alloc<'a>,
-    ) -> Option<(VirtualInode, VirtualNodeKind, GuardedVec<'a, u8>)> {
+    ) -> Option<(VirtualInode, VirtualNodeKind, GuardedVec<u8>)> {
         let nodes = self.nodes_for_mount(mount);
         let Ok(at) = nodes.binary_search_by(|n| n.path.as_str().cmp(canonical)) else {
             return None;
@@ -2497,7 +2485,7 @@ impl<'a> DeterministicSentry<'a> {
 fn push_parent_dirs<'a>(
     canonical: &str,
     mount_prefix: &str,
-    out: &mut GuardedVec<'a, (GuardedString<'a>, VirtualNodeKind, GuardedVec<'a, u8>)>,
+    out: &mut GuardedVec<(GuardedString, VirtualNodeKind, GuardedVec<u8>)>,
     alloc: Alloc<'a>,
 ) -> Result<(), SentryInitError> {
     let mut cursor = canonical;
@@ -2519,12 +2507,12 @@ fn push_parent_dirs<'a>(
 }
 
 fn finalize_mount_nodes<'a>(
-    mut raw: GuardedVec<'a, (GuardedString<'a>, VirtualNodeKind, GuardedVec<'a, u8>)>,
+    mut raw: GuardedVec<(GuardedString, VirtualNodeKind, GuardedVec<u8>)>,
     start_inode: u64,
     alloc: Alloc<'a>,
-) -> Result<(GuardedVec<'a, VfsNode<'a>>, u64), SentryInitError> {
+) -> Result<(GuardedVec<VfsNode>, u64), SentryInitError> {
     raw.as_mut_slice().sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()).then_with(|| a.1.cmp(&b.1)));
-    let mut nodes: GuardedVec<'a, VfsNode<'a>> = GuardedVec::new(alloc);
+    let mut nodes: GuardedVec<VfsNode> = GuardedVec::new(alloc);
     let mut next_inode = start_inode;
     for (path, kind, bytes) in raw.into_iter() {
         if let Some(prev) = nodes.as_slice().last() {
@@ -2551,7 +2539,7 @@ fn direct_child_name<'p>(dir_path: &str, candidate: &'p str) -> Option<&'p str> 
     Some(child)
 }
 
-fn compute_readdir_digest(entries: &[VirtualDirEntry<'_>]) -> ContentId {
+fn compute_readdir_digest(entries: &[VirtualDirEntry]) -> ContentId {
     let mut hasher = Hasher::new(READDIR_LIST_DOMAIN);
     let count = u64::try_from(entries.len()).unwrap_or(u64::MAX);
     hasher.update(&count.to_le_bytes());

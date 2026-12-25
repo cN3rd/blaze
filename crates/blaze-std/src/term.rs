@@ -228,7 +228,6 @@ impl fmt::Debug for Term {
 
 /// The terminal held in raw mode, ended with [`RawMode::end`]. Linear (see the module's doc):
 /// a panic that drops one puts the terminal back without waiting.
-#[blaze::linear]
 #[must_use = "raw mode is ended with end(cx)"]
 pub struct RawMode {
     held: Held,
@@ -253,7 +252,7 @@ impl Drop for Held {
 impl RawMode {
     /// The terminal put back as it was. It is put back whatever `cx` says: a stopped task
     /// still leaves the terminal usable. The one way a `RawMode` ends.
-    #[blaze::consumes]
+    
     pub fn end(mut self, cx: &Cx) -> Result<(), TermError> {
         self.unfinished.finished();
         self.held.on = false;

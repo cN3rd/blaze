@@ -93,11 +93,10 @@ struct SparseStorage<A: Allocator> {
 impl<A: Allocator> Drop for SparseStorage<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        (
-            replace_linear(&mut self.dense, Vec::new()),
-            (replace_linear(&mut self.bits, Vec::new()), replace_linear(&mut self.pos, Vec::new())),
-        )
-        .drop_with(erased.handle());
+        drop((
+            core::mem::replace(&mut self.dense, Vec::new()),
+            (core::mem::replace(&mut self.bits, Vec::new()), core::mem::replace(&mut self.pos, Vec::new())),
+        ));
     }
 }
 
@@ -113,9 +112,9 @@ impl<I: Id, A: Allocator + Clone> SparseSet<I, A> {
         let words = ids / 64 + usize::from(ids % 64 != 0);
         let erased = Erased::new(&alloc);
         let bits = {  blaze_own::cap::try_from_elem(0, words) }?;
-        let bits = LinearGuard::new(bits, |v| v.drop_with(erased.handle()));
+        let bits = bits;
         let pos = {  blaze_own::cap::try_from_elem(0, ids) }?;
-        let bits = LinearGuard::dismiss(bits);
+        let bits = bits;
         let storage = SparseStorage { alloc, dense: Vec::new(), bits, pos };
         Ok(SparseSet { storage, head: 0, live: 0, _id: PhantomData })
     }

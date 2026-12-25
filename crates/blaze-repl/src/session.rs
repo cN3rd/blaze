@@ -14,7 +14,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
 use core::fmt;
@@ -60,7 +59,6 @@ fn push_hex_byte(out: &mut CompactString, byte: u8) {
 }
 
 /// One accumulated top-level item stored in `defs.rs` (zero stored allocator).
-#[blaze::linear]
 pub struct ItemEntry {
     pub key: ReplDefKey,
     pub src: CompactString,
@@ -79,20 +77,10 @@ impl ItemEntry {
         }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self) {
         self.key.free();
         drop(self.src);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for ItemEntry {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { 
-            self.free();
-        }
     }
 }
 
@@ -119,7 +107,6 @@ impl fmt::Debug for ItemEntry {
 }
 
 /// One persistent variable imported into a rendered cell's auto-prelude (zero stored allocator).
-#[blaze::linear]
 pub struct CellVarUse {
     pub name: CompactString,
     pub ty_text: CompactString,
@@ -128,20 +115,10 @@ pub struct CellVarUse {
 }
 
 impl CellVarUse {
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.name);
         drop(self.ty_text);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for CellVarUse {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { 
-            self.free();
-        }
     }
 }
 
@@ -164,7 +141,6 @@ pub struct RenderOpts<'a> {
 }
 
 /// Rendered incremental crate sources produced by [`render_cell`] (zero stored allocator).
-#[blaze::linear]
 pub struct RenderedCell {
     /// Cell turn number (`session.turn + 1`).
     pub turn: u64,
@@ -181,23 +157,13 @@ pub struct RenderedCell {
 }
 
 impl RenderedCell {
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.cargo_toml);
         drop(self.defs_rs);
         drop(self.state_rt_rs);
         drop(self.cell_rs);
         drop(self.main_rs);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for RenderedCell {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { 
-            self.free();
-        }
     }
 }
 
@@ -213,7 +179,6 @@ impl fmt::Debug for RenderedCell {
 }
 
 /// Pending variable binding staged for commit (zero stored allocator).
-#[blaze::linear]
 pub struct StagedBinding {
     pub name: CompactString,
     pub ty_text: CompactString,
@@ -222,20 +187,10 @@ pub struct StagedBinding {
 }
 
 impl StagedBinding {
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.name);
         drop(self.ty_text);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for StagedBinding {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { 
-            self.free();
-        }
     }
 }
 
@@ -243,7 +198,6 @@ impl<'a> DropWith<Alloc<'a>> for StagedBinding {
 ///
 /// Pass to [`ReplSession::commit`] / [`ReplSession::commit_with_slot`] on success, or pass to
 /// [`ReplSession::rollback`] on compile error / runtime panic.
-#[blaze::linear]
 pub struct StagedCell {
     pub next_turn: u64,
     pub snippet: Snippet,
@@ -258,23 +212,13 @@ pub struct StagedCell {
 }
 
 impl StagedCell {
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         self.snippet.free(alloc);
-        self.var_uses.drop_with_alloc_elems(alloc);
-        self.stale_var_names.drop_with_alloc_elems(alloc);
-        self.new_binding.drop_with(alloc);
-        self.rendered.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for StagedCell {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx;
-            self.free(alloc);
-        }
+        drop(self.var_uses);
+        drop(self.stale_var_names);
+        drop(self.new_binding);
+        drop(self.rendered);
     }
 }
 
@@ -300,7 +244,6 @@ impl fmt::Debug for StagedCell {
 }
 
 /// Summary returned by [`ReplSession::commit`] (zero stored allocator).
-#[blaze::linear]
 pub struct CommitOutcome {
     pub turn: u64,
     /// Slots evicted during this commit (moved, rebound, stale-type, or reset) to drop in runtime.
@@ -312,26 +255,15 @@ pub struct CommitOutcome {
 }
 
 impl CommitOutcome {
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.evicted_slots.drop_with_alloc_elems(alloc);
-        self.bound_var.drop_with(alloc);
-        self.moved_vars.drop_with_alloc_elems(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for CommitOutcome {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx;
-            self.free(alloc);
-        }
+        drop(self.evicted_slots);
+        drop(self.bound_var);
+        drop(self.moved_vars);
     }
 }
 
 /// Persistent sans-IO REPL session state (zero stored allocator; `56 B` header on 64-bit targets).
-#[blaze::linear]
 pub struct ReplSession {
     edition: ReplEdition,
     items: CompactVec<ItemEntry>,
@@ -529,7 +461,7 @@ impl ReplSession {
                     None,
                     opts,
                 );
-                cand_items.drop_with_alloc_elems(alloc);
+                drop(cand_items);
 
                 Ok(StagedCell {
                     next_turn,
@@ -590,7 +522,7 @@ impl ReplSession {
                     self.stage_eval_body(next_turn, src.as_str(), true, opts, alloc);
                 if self.turn >= MAX_TURNS && var_uses.iter().any(|u| u.access != VarAccess::Borrow) {
                     drop(src);
-                    var_uses.drop_with_alloc_elems(alloc);
+                    drop(var_uses);
                     rendered.free();
                     return Err(ReplError::SessionLimit);
                 }
@@ -685,24 +617,24 @@ impl ReplSession {
     ) -> CommitOutcome {
         let StagedCell { next_turn, snippet, var_uses, stale_var_names, new_binding, rendered } =
             staged;
-        stale_var_names.drop_with_alloc_elems(alloc);
-        rendered.drop_with(alloc);
+        drop(stale_var_names);
+        drop(rendered);
 
         let mut evicted_slots = CompactVec::new();
         let mut moved_vars = CompactVec::new();
         let bound_var = match snippet {
             empty @ Snippet::Empty => {
                 empty.free(alloc);
-                var_uses.drop_with_alloc_elems(alloc);
-                new_binding.drop_with(alloc);
+                drop(var_uses);
+                drop(new_binding);
                 None
             }
             Snippet::Meta(cmd @ MetaCommand::Reset) => {
                 cmd.free();
-                var_uses.drop_with_alloc_elems(alloc);
-                new_binding.drop_with(alloc);
+                drop(var_uses);
+                drop(new_binding);
                 let cleared = self.reset();
-                evicted_slots.drop_with_alloc_elems(alloc);
+                drop(evicted_slots);
                 return CommitOutcome {
                     turn: self.turn,
                     evicted_slots: cleared,
@@ -712,26 +644,26 @@ impl ReplSession {
             }
             Snippet::Meta(cmd @ MetaCommand::Edition(ed)) => {
                 cmd.free();
-                var_uses.drop_with_alloc_elems(alloc);
-                new_binding.drop_with(alloc);
+                drop(var_uses);
+                drop(new_binding);
                 self.edition = ed;
                 None
             }
             Snippet::Meta(other) => {
                 other.free();
-                var_uses.drop_with_alloc_elems(alloc);
-                new_binding.drop_with(alloc);
+                drop(var_uses);
+                drop(new_binding);
                 None
             }
             Snippet::Item { key, src } => {
-                var_uses.drop_with_alloc_elems(alloc);
-                new_binding.drop_with(alloc);
+                drop(var_uses);
+                drop(new_binding);
                 let mut affects_layout = defines_type(key.kind, src.as_str());
                 let self_hash = hash_item_tokens(src.as_str());
                 let entry = ItemEntry { key, src, self_hash, defined_turn: next_turn };
 
                 if let Some(item) = self.items.as_mut_slice().iter_mut().find(|it| it.key == entry.key) {
-                    let old = replace_linear(item, entry);
+                    let old = core::mem::replace(item, entry);
                     affects_layout |= defines_type(old.key.kind, old.src.as_str());
                     old.free();
                 } else {
@@ -753,12 +685,12 @@ impl ReplSession {
             }
             Snippet::Binding { name, ty_text, rhs, src, .. } => {
                 drop(name);
-                ty_text.drop_with(alloc);
+                drop(ty_text);
                 drop(rhs);
                 drop(src);
 
                 self.apply_moves(var_uses.as_slice(), &mut moved_vars, &mut evicted_slots, alloc);
-                var_uses.drop_with_alloc_elems(alloc);
+                drop(var_uses);
 
                 let bound = if let Some(sb) = new_binding {
                     let final_ty = match resolved_ty {
@@ -807,9 +739,9 @@ impl ReplSession {
             }
             Snippet::Expr { src } | Snippet::Stmts { src } => {
                 drop(src);
-                new_binding.drop_with(alloc);
+                drop(new_binding);
                 self.apply_moves(var_uses.as_slice(), &mut moved_vars, &mut evicted_slots, alloc);
-                var_uses.drop_with_alloc_elems(alloc);
+                drop(var_uses);
                 self.turn = next_turn;
                 None
             }
@@ -905,21 +837,11 @@ impl ReplSession {
     }
 
     /// Consume and free all session items, variables, and state slots in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.items.drop_with_alloc_elems(alloc);
-        self.vars.drop_with_alloc_elems(alloc);
+        drop(self.items);
+        drop(self.vars);
         self.state_table.free(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for ReplSession {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx;
-            self.free(alloc);
-        }
     }
 }
 

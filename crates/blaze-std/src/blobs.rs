@@ -128,24 +128,24 @@ impl fmt::Display for BlobsError {
 impl core::error::Error for BlobsError {}
 
 /// An object store beneath a directory: from [`Blobs::beneath`].
-pub struct Blobs<#[blaze::linear] P: Rights> {
+pub struct Blobs<P: Rights> {
     kv: Kv<P>,
 }
 
-impl<#[blaze::linear] P: Rights> Clone for Blobs<P> {
+impl<P: Rights> Clone for Blobs<P> {
     fn clone(&self) -> Blobs<P> {
         // clone: authority held, copied: refcounts.
         Blobs { kv: self.kv.clone() }
     }
 }
 
-impl<#[blaze::linear] P: Rights> fmt::Debug for Blobs<P> {
+impl<P: Rights> fmt::Debug for Blobs<P> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Blobs({:?})", self.kv)
     }
 }
 
-impl<#[blaze::linear] P: Rights> Blobs<P> {
+impl<P: Rights> Blobs<P> {
     /// The store whose blobs are the files of `dir`, with `dir`'s rights.
     pub fn beneath(dir: &Dir<P>) -> Blobs<P> {
         Blobs { kv: Kv::beneath(dir) }

@@ -34,7 +34,6 @@ impl Default for VimOpts {
 }
 
 /// Yanked / deleted text stored in the unnamed Vim register (`"`).
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct Register {
     pub text: String,
@@ -47,13 +46,6 @@ impl core::fmt::Debug for Register {
             .field("text", &self.text.as_str())
             .field("kind", &self.kind)
             .finish()
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for Register {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.text.drop_with(alloc);
     }
 }
 
@@ -78,17 +70,9 @@ pub enum Outcome {
     NormalEnter,
 }
 
-#[blaze::linear]
 struct UndoSnap {
     text: String,
     cursor: usize,
-}
-
-impl<'a> DropWith<Alloc<'a>> for UndoSnap {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.text.drop_with(alloc);
-    }
 }
 
 /// Bounded history. Evict the oldest snapshot in place, without shifting every
@@ -116,12 +100,12 @@ impl History {
         let i = self.last_index()?;
         let slot = self.slots.get_mut(i)?;
         self.len -= 1;
-        Some(replace_linear(slot, UndoSnap { text: String::new(), cursor: 0 }))
+        Some(core::mem::replace(slot, UndoSnap { text: String::new(), cursor: 0 }))
     }
 
     fn clear(&mut self, alloc: Alloc<'_>) {
         while let Some(snap) = self.pop() {
-            snap.drop_with(alloc);
+            drop(snap);
         }
         self.first = 0;
     }
@@ -138,7 +122,7 @@ impl History {
             let Some(i) = (self.first + self.len).checked_rem(self.slots.len()) else { return };
             let Some(slot) = self.slots.get_mut(i) else { return };
             let next = UndoSnap { text: core::convert::identity::<&str>(text).into(), cursor };
-            replace_linear(slot, next).drop_with(alloc);
+            drop(core::mem::replace(slot, next));
         }
         if self.len == limit {
             self.first = (self.first + 1) % limit;
@@ -173,7 +157,7 @@ enum Pending {
 
 /// Complete sans-IO Vim state machine.
 pub struct VimMachine<'a> {
-    storage: LinearGuard<VimStorage<'a>, for<'b> fn(VimStorage<'b>)>,
+    storage: VimStorage<'a>,
     opts: VimOpts,
     mode: Mode,
     cursor: usize,
@@ -200,12 +184,12 @@ struct VimStorage<'a> {
 
 impl<'a> VimMachine<'a> {
     pub fn new(opts: VimOpts, alloc: Alloc<'a>) -> Self {
-        fn release(#[blaze::consumes] storage: VimStorage<'_>) {
-            storage.register.drop_with(storage.alloc);
-            storage.undo_stack.slots.drop_with_alloc_elems(storage.alloc);
-            storage.redo_stack.slots.drop_with_alloc_elems(storage.alloc);
-            storage.recording_keys.drop_with(storage.alloc);
-            storage.last_dot.drop_with(storage.alloc);
+        fn release( storage: VimStorage<'_>) {
+            drop(storage.register);
+            drop(storage.undo_stack.slots);
+            drop(storage.redo_stack.slots);
+            drop(storage.recording_keys);
+            drop(storage.last_dot);
         }
         let release: for<'b> fn(VimStorage<'b>) = release;
         let storage = VimStorage {
@@ -217,7 +201,7 @@ impl<'a> VimMachine<'a> {
             last_dot: Vec::new(),
         };
         Self {
-            storage: LinearGuard::new(storage, release),
+            storage: storage,
             opts: VimOpts {
                 initial_mode: opts.initial_mode,
                 max_undo: opts.max_undo,
@@ -399,7 +383,7 @@ impl<'a> VimMachine<'a> {
             return false;
         };
         let alloc = self.storage.alloc;
-        let prev = LinearGuard::new(prev, move |snap| snap.drop_with(alloc));
+        let prev = prev;
         self.storage.redo_stack.save(self.opts.max_undo, buf.text(), self.cursor, alloc);
         let old_len = buf.text().len();
         buf.replace_range(0, old_len, prev.text.as_str());
@@ -413,7 +397,7 @@ impl<'a> VimMachine<'a> {
             return false;
         };
         let alloc = self.storage.alloc;
-        let next = LinearGuard::new(next, move |snap| snap.drop_with(alloc));
+        let next = next;
         self.storage.undo_stack.save(self.opts.max_undo, buf.text(), self.cursor, alloc);
         let old_len = buf.text().len();
         buf.replace_range(0, old_len, next.text.as_str());
@@ -453,8 +437,8 @@ impl<'a> VimMachine<'a> {
 
     fn finish_recording(&mut self) {
         if self.is_recording && self.replay == DotReplay::Idle && !self.storage.recording_keys.is_empty() {
-            let storage = &mut *self.storage;
-            swap_linear(&mut storage.last_dot, &mut storage.recording_keys);
+            let storage = &mut self.storage;
+            core::mem::swap(&mut storage.last_dot, &mut storage.recording_keys);
         }
         self.is_recording = false;
         self.storage.recording_keys.clear();
@@ -653,10 +637,7 @@ impl<'a> VimMachine<'a> {
                         self.push_undo_raw(text);
                         let alloc = self.storage.alloc;
                         {
-                            let mut rep = LinearGuard::new(
-                                String::with_capacity(bytes.min(MAX_INITIAL_EDIT_BYTES)),
-                                move |s| s.drop_with(alloc),
-                            );
+                            let mut rep = String::with_capacity(bytes.min(MAX_INITIAL_EDIT_BYTES));
                             for _ in 0..chars_replaced {
                                 rep.push(ch);
                             }
@@ -1184,7 +1165,7 @@ impl<'a> VimMachine<'a> {
                 self.push_undo_raw(text);
                 let alloc = self.storage.alloc;
                 {
-                    let mut joined = LinearGuard::new(String::new(), move |s| s.drop_with(alloc));
+                    let mut joined = String::new();
                     let mut end = first.end;
                     let mut cursor = end;
                     for _ in 0..joins {
@@ -1515,8 +1496,8 @@ impl<'a> VimMachine<'a> {
                     }
                     self.push_undo_raw(buf.text());
                     let alloc = self.storage.alloc;
-                    let paste = replace_linear(&mut self.storage.register.text, String::new());
-                    let mut paste = LinearGuard::new(paste, move |text| text.drop_with(alloc));
+                    let paste = core::mem::replace(&mut self.storage.register.text, String::new());
+                    let mut paste = paste;
                     self.storage.register.set(selected, sel_kind);
                     if linewise && !separator && selected.ends_with('\n') {
                         self.storage.register.text.push('\n');
@@ -1838,10 +1819,7 @@ impl<'a> VimMachine<'a> {
                 let slice = selected;
                 let alloc = self.storage.alloc;
                 {
-                    let mut out = LinearGuard::new(
-                        String::with_capacity(slice.len().min(MAX_INITIAL_EDIT_BYTES)),
-                        move |s| s.drop_with(alloc),
-                    );
+                    let mut out = String::with_capacity(slice.len().min(MAX_INITIAL_EDIT_BYTES));
                     for ch in slice.chars() {
                         if op == Operator::Lowercase || (op == Operator::ToggleCase && ch.is_uppercase()) {
                             for lower in ch.to_lowercase() {
@@ -1872,10 +1850,7 @@ impl<'a> VimMachine<'a> {
                 let alloc = self.storage.alloc;
                 {
                     let bytes = slice.len().saturating_add(16);
-                    let mut out = LinearGuard::new(
-                        String::with_capacity(bytes.min(MAX_INITIAL_EDIT_BYTES)),
-                        move |s| s.drop_with(alloc),
-                    );
+                    let mut out = String::with_capacity(bytes.min(MAX_INITIAL_EDIT_BYTES));
                     for (i, line) in slice.split('\n').enumerate() {
                         if i > 0 {
                             out.push('\n');
@@ -1925,10 +1900,7 @@ impl<'a> VimMachine<'a> {
         let single = self.storage.register.text.as_str();
         let alloc = self.storage.alloc;
         {
-            let mut payload = LinearGuard::new(
-                String::with_capacity(capacity.min(MAX_INITIAL_EDIT_BYTES)),
-                move |s| s.drop_with(alloc),
-            );
+            let mut payload = String::with_capacity(capacity.min(MAX_INITIAL_EDIT_BYTES));
 
             match reg_kind {
                 MotionKind::Charwise => {

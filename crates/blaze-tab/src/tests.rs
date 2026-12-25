@@ -3,7 +3,6 @@
 //! commas, typed `FromValue`/`ToValue` API, adversarial error and depth tests, and a 50-item
 //! CI diagnostic byte-size comparison against compact JSON (`blaze-json`).
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
@@ -22,7 +21,7 @@ fn heap() -> Alloc<'static> {
 type V = Value<Alloc<'static>>;
 
 #[track_caller]
-fn ok<#[blaze::linear] T, E: core::fmt::Debug>(result: Result<T, E>) -> T {
+fn ok<T, E: core::fmt::Debug>(result: Result<T, E>) -> T {
     match result {
         Ok(value) => value,
         Err(error) => panic!("expected success, got {error:?}"),
@@ -446,7 +445,7 @@ fn typed_api_round_trip_and_strict_errors() {
         match crate::write_typed_with(list.as_slice(), shallow, alloc) {
             Err(err) => assert_eq!(err.what, WriteWhat::TooDeep { most: 1 }),
             Ok(text) => {
-                text.drop_with(a);
+                drop(text);
                 panic!("typed writer exceeded the depth limit");
             }
         }

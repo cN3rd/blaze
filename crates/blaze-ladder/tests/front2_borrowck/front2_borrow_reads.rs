@@ -121,7 +121,7 @@ struct Version {
 
 fn seen(name: &str, verdict: &BodyVerdict<'_>) -> Seen {
     assert!(verdict.is_clean(), "`{name}`'s types are clean: {verdict:?}");
-    let list: &BodyReads<'_> = verdict.facts.as_ref().unwrap_or_else(|e| panic!("`{name}`'s read list: {e}"));
+    let list: &BodyReads = verdict.facts.as_ref().unwrap_or_else(|e| panic!("`{name}`'s read list: {e}"));
     assert_eq!(list.reach, Reach::Whole, "`{name}`'s list is whole: {verdict:?}");
     assert!(list.rows.windows(2).all(|w| w[0].fact.bytes() < w[1].fact.bytes()), "`{name}`'s list is sorted with no fact twice: {:?}", list.rows);
     let digest = verdict.reads.clone().unwrap_or_else(|| panic!("`{name}`'s finished check has a digest: {verdict:?}"));

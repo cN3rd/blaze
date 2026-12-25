@@ -189,7 +189,7 @@ impl<'w> Walk<'_, '_, 'w> {
         // Storage starts empty and only receives empty vectors here. Even on
         // unwind, clear removes all Reached values (Copy, no destructors) before
         // the non-panicking swap_linear, so no world borrow becomes 'static.
-        unsafe { swap_linear(&mut *stored, &mut *self.reached) };
+        unsafe { core::mem::swap(&mut *stored, &mut *self.reached) };
     }
 
     /// The slot of `key`, if the walk has reached it.

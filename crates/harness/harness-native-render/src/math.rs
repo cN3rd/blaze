@@ -78,7 +78,7 @@ impl<'a> FormulaText<'a> {
 
 impl Drop for FormulaText<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.text, cap::String::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.text, cap::String::new()));
     }
 }
 

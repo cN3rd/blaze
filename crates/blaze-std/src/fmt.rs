@@ -11,7 +11,6 @@
 //! }
 //! ```
 
-use blaze_own::cap::StringCompat;
 use core::fmt::{self, Debug, Display, Write};
 
 use blaze_own::{AllocFailure, LinearGuard};
@@ -562,11 +561,9 @@ pub fn format_into<A: FmtArgs, F: FmtInput<A>>(
 /// Allocate the result through the caller's capability. Free any partial result on error.
 pub fn format<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, alloc: Alloc<'_>) -> Result<cap::String, FmtError>
 {
-    let mut buf = LinearGuard::new(cap::String::new(), |s| {
-        drop(s)
-    });
+    let mut buf = cap::String::new();
     format_into(&mut buf, fmt, args, alloc)?;
-    Ok(LinearGuard::dismiss(buf))
+    Ok(buf)
 }
 
 /// Print to the supplied output capability.
@@ -583,7 +580,6 @@ pub fn println<A: FmtArgs, F: FmtInput<A>>(fmt: F, args: A, out: &Out, cx: &Cx) 
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use super::{
         FmtError, FmtSpec, FmtSpecError, PrintError, PutSink, dbg, format, format_into, format_to,
         format_to_bytes, print, println, validate_fmt,

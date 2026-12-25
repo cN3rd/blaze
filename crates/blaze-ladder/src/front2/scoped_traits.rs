@@ -31,7 +31,7 @@ impl Clone for Scope {
 #[derive(Clone)]
 pub struct ScopedWitnessTable {
     root: Scope,
-    scopes: Covariant<'static, Vec<Scope>>,
+    scopes: Vec<Scope>,
 }
 
 impl Default for ScopedWitnessTable {
@@ -44,12 +44,12 @@ impl ScopedWitnessTable {
     pub fn new_in(alloc: Alloc<'static>) -> Self {
         Self {
             root: Scope(Covariant::new(Map::new(), alloc)),
-            scopes: Covariant::new(Vec::new(), alloc),
+            scopes: Vec::new(),
         }
     }
 
     pub fn push_scope(&mut self) {
-        let owner = self.scopes.get().1;
+        let owner = self.root.0.get().1;
         { 
             self.scopes.push(Scope(Covariant::new(Map::new(), owner)));
         }

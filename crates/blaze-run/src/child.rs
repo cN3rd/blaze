@@ -167,7 +167,7 @@ pub fn checked(path: &str) -> Result<&str, ChildError<'_>> {
 /// `bstd::procs::hermetic::seatbelt`'s; the policy differs (a build script reads only what
 /// its grant names). The exact filter forms (`local ip "localhost:*"`) are to verify by a
 /// test (fork_smoke's run applies this profile).
-pub fn seatbelt<'a, 's>(temp: &'s str, control: Option<&'s str>, alloc: Alloc<'a>) -> Result<GuardedString<'a>, ChildError<'s>> {
+pub fn seatbelt<'a, 's>(temp: &'s str, control: Option<&'s str>, alloc: Alloc<'a>) -> Result<GuardedString, ChildError<'s>> {
     let mut out = { GuardedString::new(alloc) };
     write_profile(temp, control, |text| out.push_str(text))?;
     Ok(out)
@@ -235,11 +235,11 @@ enum At {
 /// One forked child's machine.
 pub struct Child<'s, 'a> {
     spec: Spec<'s>,
-    profile: GuardedString<'a>,
+    profile: GuardedString,
     at: At,
     reads: Set<ReadName, FixedState, Alloc<'a>>,
     keep: Result<(), NotKept>,
-    refused: Option<(Refusal, GuardedString<'a>)>,
+    refused: Option<(Refusal, GuardedString)>,
     alloc: Alloc<'a>,
 }
 
@@ -313,7 +313,7 @@ impl<'s, 'a> Child<'s, 'a> {
         ending: Ending<'_>,
         entered: &mut [FnName],
         alloc: Alloc<'b>,
-    ) -> Result<GuardedVec<'b, u8>, ReportError<'s>> {
+    ) -> Result<GuardedVec<u8>, ReportError<'s>> {
         if matches!(self.at, At::Reported) {
             return Err(ReportError::Child(ChildError::Reported));
         }

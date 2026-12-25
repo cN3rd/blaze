@@ -26,7 +26,7 @@ fn instance(slot: SlotId) -> InstanceKey {
 }
 
 /// Gives each slot made hot to the tier; a second start of one is the oracle's finding.
-fn give(hot: &mut GuardedVec<'_, SlotId>, tier: &mut tier::Tier<'_, '_>, effects: &mut GuardedVec<'_, tier::Effect>) -> Result<(), Broke> {
+fn give(hot: &mut GuardedVec<SlotId>, tier: &mut tier::Tier<'_, '_>, effects: &mut GuardedVec<tier::Effect>) -> Result<(), Broke> {
     for slot in hot.drain(..) {
         match tier.hot(slot, instance(slot), effects) {
             Ok(()) => {}
@@ -44,22 +44,19 @@ fn heated(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     BrandedAlloc::scope(heap, |alloc| {
         let mut heat = { Heat::new(SLOTS, HeatConfig { bound: 40 }, heap).map_err(harness)? };
         heat.plant = plant;
-        let mut tier = LinearGuard::new(
-            tier::Tier::new(SLOTS, 2, Snapshot(0), alloc).map_err(harness)?,
-            |t| t.free(alloc),
-        );
+        let mut tier = tier::Tier::new(SLOTS, 2, Snapshot(0), alloc).map_err(harness)?;
         // Each count stub's counter, as the stub counts it down, while its stub is in.
         let mut counters: [Option<u32>; idx(SLOTS)] = [Some(heat.bound()); idx(SLOTS)];
         let mut crossed = BTreeSet::new();
         let mut hot = GuardedVec::new_in(heap);
         let mut effects = GuardedVec::new_in(heap);
-        let mut running: GuardedVec<'static, Job> = GuardedVec::default();
+        let mut running: GuardedVec<Job> = GuardedVec::default();
         let mut optimized: BTreeMap<SlotId, u32> = BTreeMap::new();
         let mut snapshot = Snapshot(0);
         // Jobs whose optimizer lacked a record, and the records being made.
         let mut lacked = BTreeSet::new();
         let mut blocked = BTreeSet::new();
-        let mut makes: GuardedVec<'static, RecordKey> = GuardedVec::default();
+        let mut makes: GuardedVec<RecordKey> = GuardedVec::default();
         let steps = tape.range(1..200, "steps");
         let mut step = 0;
         while step < steps || !running.is_empty() || !makes.is_empty() {
@@ -110,7 +107,7 @@ fn heated(tape: &Tape, plant: Plant) -> Result<(), Broke> {
                 }
                 // An event queued before the stub was off, handed over late.
                 3 if !crossed.is_empty() => {
-                    let late: GuardedVec<'static, SlotId> = crossed.iter().copied().collect();
+                    let late: GuardedVec<SlotId> = crossed.iter().copied().collect();
                     heat.reached(late[tape.index(late.len(), "late")], &mut hot).map_err(harness)?;
                     give(&mut hot, &mut tier, &mut effects)?;
                 }
@@ -179,7 +176,7 @@ impl Optimizer for InlinesAll {
         instance: InstanceKey,
         callees: &[Callee],
         alloc: Alloc<'a>,
-    ) -> Result<Made<'a, Optimized<'a>>, Why> {
+    ) -> Result<Made<Optimized>, Why> {
         let mut inlined = GuardedVec::with_capacity(callees.len(), alloc);
         inlined.extend(callees.iter().map(|callee| Inlined { instance: callee.instance, code: callee.code }));
         let mut code = instance.0;
@@ -199,10 +196,7 @@ fn reloaded(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             Function { instance: instance(h), code: CodeId(key(12)) },
         ];
         // Run one: f is hot; the optimizer absorbs g and h at their identities of run one.
-        let mut tier = LinearGuard::new(
-            tier::Tier::new(3, 1, Snapshot(0), alloc).map_err(harness)?,
-            |t| t.free(alloc),
-        );
+        let mut tier = tier::Tier::new(3, 1, Snapshot(0), alloc).map_err(harness)?;
         let mut effects = GuardedVec::new_in(heap);
         tier.hot(f, instance(f), &mut effects).map_err(harness)?;
         let Some(tier::Effect::Optimize(job)) = effects.pop() else {
@@ -232,10 +226,7 @@ fn reloaded(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             second[2].code = CodeId(key(22));
         }
         let config = ParentConfig { workers: 2, compile_bound: Nanos(1 << 40), most_waiters: 8 };
-        let mut parent = LinearGuard::new(
-            Parent::new(&second, config, alloc).map_err(harness)?,
-            |p| p.free(alloc),
-        );
+        let mut parent = Parent::new(&second, config, alloc).map_err(harness)?;
         parent.plant = plant;
         let mut out = GuardedVec::new_in(heap);
         parent.start(&[f], &[], Nanos(0), &mut out).map_err(harness)?;
@@ -258,7 +249,7 @@ fn reloaded(tape: &Tape, plant: Plant) -> Result<(), Broke> {
                 "f ran {published:?} with g edited {g_edited}, h edited {h_edited}: a stale optimized record used, or a good one not"
             )
         })?;
-        oracle(tier::usable(&record.inlined, &*parent).is_ok() != stale, || "usable disagrees".into())
+        oracle(tier::usable(&record.inlined, &parent).is_ok() != stale, || "usable disagrees".into())
     })
 }
 
@@ -276,10 +267,7 @@ fn the_oracle_catches_an_optimized_record_trusted_unchecked() {
 fn wrong_instance_cannot_publish_and_empty_need_releases_the_worker() {
     let heap = blaze_own::testing::heap().alloc();
     BrandedAlloc::scope(heap, |alloc| {
-        let mut tier = LinearGuard::new(
-            must_ok(tier::Tier::new(2, 1, Snapshot(0), alloc), "tier"),
-            |t| t.free(alloc),
-        );
+        let mut tier = must_ok(tier::Tier::new(2, 1, Snapshot(0), alloc), "tier");
         let mut out = GuardedVec::new_in(heap);
         for slot in [SlotId(0), SlotId(1)] {
             must_ok(tier.hot(slot, instance(slot), &mut out), "hot");
@@ -305,10 +293,7 @@ fn wrong_instance_cannot_publish_and_empty_need_releases_the_worker() {
 fn shared_needs_and_inlined_bodies_count_each_job_once() {
     let heap = blaze_own::testing::heap().alloc();
     BrandedAlloc::scope(heap, |alloc| {
-        let mut tier = LinearGuard::new(
-            must_ok(tier::Tier::new(128, 128, Snapshot(0), alloc), "tier"),
-            |t| t.free(alloc),
-        );
+        let mut tier = must_ok(tier::Tier::new(128, 128, Snapshot(0), alloc), "tier");
         let mut out = GuardedVec::new_in(heap);
         let a = RecordKey(key(1));
         let b = RecordKey(key(2));

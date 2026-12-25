@@ -3,7 +3,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use core::cmp::Ordering;
 
 use blaze_own::cap::{CompactString, CompactVec};
@@ -94,7 +93,6 @@ struct Row {
 
 // Both lengths are bounded by u32 limits. Keep one allocator for growth and teardown
 // as the buffers move between ReadList, Checked and Refused.
-#[blaze::linear]
 struct Buffers<'a> {
     text: CompactString,
     rows: CompactVec<Row>,
@@ -103,19 +101,19 @@ struct Buffers<'a> {
 
 /// What a run saw, in the order it saw it, until [`ReadList::under`] puts it in canonical order.
 pub struct ReadList<'a> {
-    buffers: LinearGuard<Buffers<'a>, for<'b> fn(Buffers<'b>)>,
+    buffers: Buffers<'a>,
     limits: Limits,
 }
 
 impl<'a> ReadList<'a> {
     pub fn new(opts: ReadListOpts<'a>) -> ReadList<'a> {
-        fn release(#[blaze::consumes] buffers: Buffers<'_>) {
+        fn release( buffers: Buffers<'_>) {
             let Buffers { text, rows, alloc } = buffers;
-            (text, rows).drop_with(alloc);
+            drop((text, rows));
         }
         let buffers = Buffers { text: CompactString::new(), rows: CompactVec::new(), alloc: opts.alloc };
         let release: for<'b> fn(Buffers<'b>) = release;
-        ReadList { buffers: LinearGuard::new(buffers, release), limits: opts.limits }
+        ReadList { buffers: buffers, limits: opts.limits }
     }
 
     pub fn limits(&self) -> Limits {
@@ -125,7 +123,7 @@ impl<'a> ReadList<'a> {
     /// Records one lookup. Nothing is checked here but the caps: the check is [`ReadList::under`].
     pub fn push(&mut self, root: RootId, path: RelPath<'_>, seen: Seen) -> Result<(), Full> {
         let most = self.limits.most_entries;
-        let buffers = &mut *self.buffers;
+        let buffers = &mut self.buffers;
         if u32::try_from(buffers.rows.len()).map_or(true, |n| n >= most) {
             return Err(Full::Entries { most });
         }
@@ -174,7 +172,7 @@ impl<'a> ReadList<'a> {
 
     /// [`ReadList::under`] with a plant for the simulation's controls (plant.rs).
     pub fn under_planted(mut self, roots: &Roots<'_>, plant: impl Planted<RootsPlant>) -> Result<Checked<'a>, Refused<'a>> {
-        let Buffers { text, rows, .. } = &mut *self.buffers;
+        let Buffers { text, rows, .. } = &mut self.buffers;
         for row in rows.iter().copied() {
             let path = path_of(text, &row);
             let Some(root) = roots.get(row.root) else {
@@ -309,7 +307,7 @@ impl<'a> Checked<'a> {
     pub fn into_list(self) -> ReadList<'a> {
         // Restore the text budget of duplicate observations before allowing more pushes.
         let mut list = self.list;
-        let Buffers { text, rows, alloc } = &mut *list.buffers;
+        let Buffers { text, rows, alloc } = &mut list.buffers;
         // Kept rows are disjoint, so their combined length still fits most_text.
         let kept = rows.iter().map(|row| row.len).sum::<u32>();
         if kept.to_usize() < text.len() {

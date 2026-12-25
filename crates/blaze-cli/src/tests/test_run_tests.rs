@@ -106,7 +106,7 @@ fn tests_record(n: usize) -> &'static [u8] {
 /// What the zygote's channel and its reap carry.
 enum Item {
     Ready,
-    Ended(Finished<'static>),
+    Ended(Finished),
     Closed,
     Exited(Status),
 }
@@ -128,11 +128,11 @@ struct SimChild {
 struct SimZygote<'t> {
     tape: &'t Tape,
     now: Nanos,
-    scripts: Scratch<'static, Script>,
+    scripts: Scratch<Script>,
     /// After how many results it dies.
     dies_after: Option<usize>,
     pool: Option<Pool<'static>>,
-    children: Scratch<'static, SimChild>,
+    children: Scratch<SimChild>,
     next_child: u32,
     width: u32,
     placed_at: Option<Nanos>,
@@ -141,9 +141,9 @@ struct SimZygote<'t> {
     last_sent: Nanos,
     reap: Option<(Nanos, Status)>,
     reaped: bool,
-    heard: Scratch<'static, Item>,
+    heard: Scratch<Item>,
     /// How many times each row was asked.
-    asks: Scratch<'static, u32>,
+    asks: Scratch<u32>,
     /// Results put on the channel.
     sent: usize,
     /// The second process starts later in the same plan batch (e.g. a cold launch).
@@ -162,7 +162,7 @@ impl<'t> SimZygote<'t> {
         }
     }
 
-    fn new(tape: &'t Tape, scripts: Scratch<'static, Script>, dies_after: Option<usize>) -> SimZygote<'t> {
+    fn new(tape: &'t Tape, scripts: Scratch<Script>, dies_after: Option<usize>) -> SimZygote<'t> {
         let g = Alloc::global();
         let asks = { let alloc = g;
             let mut asks = Scratch::with_capacity(scripts.len(), alloc);
@@ -682,7 +682,7 @@ fn runner_drains_ready_completions_before_declaring_zygote_silent() {
         now: Nanos,
         step: u8,
         answer_row_zero_on_drain: bool,
-        batch: Scratch<'static, WaveItem>,
+        batch: Scratch<WaveItem>,
         rows: [Option<TestId>; 2],
     }
 

@@ -100,7 +100,7 @@ impl core::error::Error for PostingsError {}
 
 /// The record's bytes for `pairs`, in any order and with repeats: sorted and each once, so equal
 /// sets give equal bytes. The buffer is in `alloc`.
-pub fn encode<'b>(pairs: &[(Ask, TestId)], alloc: Alloc<'b>) -> Result<GuardedVec<'b, u8>, PostingsError> {
+pub fn encode<'b>(pairs: &[(Ask, TestId)], alloc: Alloc<'b>) -> Result<GuardedVec<u8>, PostingsError> {
     let mut scratch;
     let rows = if pairs.iter().zip(pairs.iter().skip(1)).all(|(a, b)| a < b) {
         pairs

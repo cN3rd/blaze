@@ -88,8 +88,8 @@ fn is_head(segment: &str) -> bool {
 }
 
 /// A copy of `segments` in `alloc`.
-fn copy<'a>(segments: &[&'a str], alloc: Alloc<'a>) -> Covariant<'a, Vec<&'a str>> {
-    Covariant::new({ <[_]>::to_vec(segments) }, alloc)
+fn copy<'a>(segments: &[&'a str], alloc: Alloc<'a>) -> Vec<&'a str> {
+    { <[_]>::to_vec(segments) }
 }
 
 /// Where a `use`'s path is read: the module, whether from the global root, the path, and the
@@ -97,7 +97,7 @@ fn copy<'a>(segments: &[&'a str], alloc: Alloc<'a>) -> Covariant<'a, Vec<&'a str
 pub struct Start<'a> {
     pub abs: bool,
     pub at: LibKey,
-    pub path: Covariant<'a, Vec<&'a str>>,
+    pub path: Vec<&'a str>,
     /// The crate of the macro that wrote the path's first segment when that segment is a
     /// `$crate` (or an opaque `crate`): its token's mark's, by the one resolver-by-mark
     /// (blaze-scope `crate_roots::root_by_mark`, [`Row::first_mark`]). `None`: the body's
@@ -139,7 +139,7 @@ pub struct UseAt<'a> {
     /// through the globs around it, else at the body's module.
     pub start: Option<Start<'a>>,
     /// The path as written (without the `*` of a glob).
-    pub written: Covariant<'a, Vec<&'a str>>,
+    pub written: Vec<&'a str>,
     /// What a refusal names: the body's item and the `use`'s place in it.
     pub item: LibKey,
     pub range: Range,
@@ -151,7 +151,7 @@ pub struct Hit<'a> {
     pub abs: bool,
     pub at: LibKey,
     /// The import's path with the name as its last segment (a named import's: its path).
-    pub path: Covariant<'a, Vec<&'a str>>,
+    pub path: Vec<&'a str>,
     pub target: Target,
     /// The crate [`Self::path`]'s first segment `$crate` names ([`Start::dollar`]).
     pub dollar: Option<CrateItemKey>,
@@ -182,7 +182,7 @@ fn through<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, globs: &[(&UseAt<'a>, S
                 Ok(_) | Err(_) => return Err(gap(TARGET)),
             }
         }
-        let mut path = Covariant::new({ Vec::with_capacity(start.path.len() + 1) }, alloc);
+        let mut path = { Vec::with_capacity(start.path.len() + 1) };
         path.extend_from_slice(&start.path);
         path.push(name);
         let target = match start.walk(paths, &path, ns) {
@@ -225,7 +225,7 @@ fn start_of<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses: 
             continue;
         }
         depth = current.depth;
-        let mut group = Covariant::new(Vec::new(), alloc);
+        let mut group = Vec::new();
         while let Some(entry) = uses.get(at).filter(|entry| entry.depth == depth) {
             if let (None, Some(s)) = (entry.bound, &entry.start) {
                 group.push((entry, s.again(alloc)));
@@ -267,7 +267,7 @@ pub fn lookup<'n, 'a, S: NamesSource<'n>>(paths: &Paths<S>, module: LibKey, uses
                 Ok(_) | Err(_) => return Err(LocalGap { item: u.item, form: NAMED_TARGET, range: u.range }),
             }
         }
-        let mut globs = Covariant::new(Vec::new(), alloc);
+        let mut globs = Vec::new();
         for u in block.iter().filter(|u| u.bound.is_none()) {
             let start = start_of(paths, module, uses, u, alloc)?;
             globs.push((u, start));
@@ -312,7 +312,7 @@ fn row_start<'n, 'l, 'a, S: NamesSource<'n>>(
 where
     'l: 'a,
 {
-    let mut path: Covariant<'a, Vec<&'a str>> = Covariant::new(Vec::new(), alloc);
+    let mut path: Vec<&'a str> = Vec::new();
     let Some(&first) = row.path.first() else { return Ok(Some(Start { abs: row.abs, at: module, path, dollar: None })) };
     if !super::scope_table::invocation_name(row.abs, first, row.first_mark) {
         path.extend_from_slice(row.path);
@@ -368,7 +368,7 @@ where
     if is_head(name) {
         return Ok(None);
     }
-    let mut uses = Covariant::new(Vec::new(), alloc);
+    let mut uses = Vec::new();
     let mut has_glob_or_direct = false;
     let explicit_is_use = explicit.is_some_and(|e| e.kind == LocalKind::Use);
     let mut body = owner;
@@ -439,15 +439,15 @@ where
 /// while the body is lowered, before its local items are kept): the scan of the body's text
 /// and each written block's module ([`blaze_scope::blocks::block_modules`]). No modules when
 /// the body is no item or member of the library (a local item's own body).
-pub struct PatternBlocks<'a> {
-    nested: Nested<'a>,
-    modules: Option<super::scope_table::OwnedHandBlocks<'a>>,
+pub struct PatternBlocks {
+    nested: Nested,
+    modules: Option<super::scope_table::OwnedHandBlocks>,
 }
 
-impl<'a> PatternBlocks<'a> {
+impl<'a> PatternBlocks {
     /// Of the body `owner` whose text is `text`, the item `item` (a member's: its container)
     /// of crate `krate`.
-    pub fn of<'n, S: NamesSource<'n>>(names: S, locals: &super::locals::Locals<'n>, keys: &super::keys::Keys, krate: usize, item: LibKey, owner: ItemKey, text: &str, alloc: Alloc<'a>) -> PatternBlocks<'a> {
+    pub fn of<'n, S: NamesSource<'n>>(names: S, locals: &super::locals::Locals<'n>, keys: &super::keys::Keys, krate: usize, item: LibKey, owner: ItemKey, text: &str, alloc: Alloc<'a>) -> PatternBlocks {
         let nested = { blaze_zir::nested::scan(text, alloc) };
         // The library's block modules, the one answer `Locals::keep` and `body::lower_at` take too.
         let modules = names.crate_key(krate).and_then(|crate_key| locals.body_block_modules(names, keys, crate_key, item, owner, text, &nested, alloc).0);
@@ -466,7 +466,7 @@ pub fn by_uses<'n, 'a, S: NamesSource<'n>>(
     paths: &Paths<S>,
     module: LibKey,
     item: LibKey,
-    blocks: &PatternBlocks<'_>,
+    blocks: &PatternBlocks,
     view: &blaze_zir::body::ZirBodyView<'_>,
     name: &'a str,
     block_uses: &[BlockUse<'a>],
@@ -476,14 +476,14 @@ pub fn by_uses<'n, 'a, S: NamesSource<'n>>(
 ) -> Result<Option<Target>, LocalGap> {
     // The body's scope table (super::scope_table), built at the first `use` whose path starts
     // with an item of a block.
-    let mut table: Option<super::scope_table::ScopeTable<'a>> = None;
-    let mut uses = Covariant::new(Vec::new(), alloc);
+    let mut table: Option<super::scope_table::ScopeTable> = None;
+    let mut uses = Vec::new();
     // (the name a named import binds, its path, whether from the root): what a later `use`
     // path may start with.
     // (.., and the crate its first segment `$crate` names: [`Start::dollar`]).
-    let mut named = Covariant::new(Vec::new(), alloc);
+    let mut named = Vec::new();
     // Each import's (its `use`'s scope, where shown, its first segment's `$crate`).
-    let mut leaves_of = Covariant::new(Vec::new(), alloc);
+    let mut leaves_of = Vec::new();
     for u in block_uses {
         // Where the `use` is shown in the body's item, for a refusal's words.
         let range: Range = u.shown;
@@ -515,7 +515,7 @@ pub fn by_uses<'n, 'a, S: NamesSource<'n>>(
             };
             if let Some(b) = bound {
                 {
-                    let path = Covariant::new(<[_]>::to_vec(&leaf.segments), alloc);
+                    let path = <[_]>::to_vec(&leaf.segments);
                     named.push((b, path, leaf.abs, dollar));
                 };
             }
@@ -531,7 +531,7 @@ pub fn by_uses<'n, 'a, S: NamesSource<'n>>(
             continue;
         }
         let Some((&first, tail)) = entry.written.split_first() else {
-            entry.start = Some(Start { abs: false, at: module, path: Covariant::new(Vec::new(), alloc), dollar: None });
+            entry.start = Some(Start { abs: false, at: module, path: Vec::new(), dollar: None });
             continue;
         };
         if is_head(first) {

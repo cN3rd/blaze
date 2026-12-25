@@ -56,7 +56,6 @@ pub struct DecomposeOpts<'a, 's> {
 }
 
 #[derive(Debug)]
-#[blaze::linear]
 pub struct ConvexPiece {
     pub hull: Hull,
     pub cell: Aabb,
@@ -64,29 +63,14 @@ pub struct ConvexPiece {
     pub concavity: f64,
 }
 
-impl DropWith<Alloc<'_>> for ConvexPiece {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.hull.drop_with(alloc);
-    }
-}
-
 #[derive(Debug)]
-#[blaze::linear]
 pub struct Decomposition {
     pub pieces: Vec<ConvexPiece>,
 }
 
 impl Decomposition {
-    fn keep(&mut self, #[blaze::consumes] piece: ConvexPiece) -> Result<(), AllocFailure> {
+    fn keep(&mut self,  piece: ConvexPiece) -> Result<(), AllocFailure> {
         Ok(self.pieces.push(piece))
-    }
-}
-
-impl DropWith<Alloc<'_>> for Decomposition {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.pieces.drop_with_alloc_elems(alloc);
     }
 }
 
@@ -471,7 +455,7 @@ impl Ctx<'_, '_, '_> {
                 let Some(concavity) = hull.checked_volume().and_then(|volume| {
                     self.grid.volume(&cell).map(|inside| volume - inside)
                 }) else {
-                    hull.drop_with(alloc);
+                    drop(hull);
                     return Err(DecomposeError::InvalidHull { cell });
                 };
                 Ok(Some(ConvexPiece { hull, cell, concavity }))
@@ -539,7 +523,7 @@ pub fn decompose<'a>(mesh: &Verified<'_>, opts: DecomposeOpts<'a, '_>) -> Result
         let room = done.pieces.len().checked_add(stack.len()).and_then(|n| n.checked_add(2))
             .is_some_and(|n| n <= at(opts.limits.most_pieces));
         if current.concavity <= allowed || depth >= opts.limits.most_split_depth || !room {
-            done.keep(LinearGuard::dismiss(current))?;
+            done.keep(current)?;
             continue;
         }
         let mut best: Option<(f64, usize, f64)> = None;
@@ -558,7 +542,7 @@ pub fn decompose<'a>(mesh: &Verified<'_>, opts: DecomposeOpts<'a, '_>) -> Result
                     if let Some(p) = ctx.piece(half, s)? {
                         pieces += 1;
                         sum += p.concavity;
-                        p.drop_with(s);
+                        drop(p);
                     }
                 }
                 if pieces == 2 && best.map_or(true, |(b_sum, _, _)| sum < b_sum) {
@@ -567,7 +551,7 @@ pub fn decompose<'a>(mesh: &Verified<'_>, opts: DecomposeOpts<'a, '_>) -> Result
             }
         }
         let Some((_, axis, fraction)) = best else {
-            done.keep(LinearGuard::dismiss(current))?;
+            done.keep(current)?;
             continue;
         };
         let (a, b) = halves(current.cell, axis, fraction)?;
@@ -577,5 +561,5 @@ pub fn decompose<'a>(mesh: &Verified<'_>, opts: DecomposeOpts<'a, '_>) -> Result
             push(&mut stack, (crate::vecs::guard(p, opts.alloc), depth + 1))?;
         }
     }
-    Ok(LinearGuard::dismiss(done))
+    Ok(done)
 }

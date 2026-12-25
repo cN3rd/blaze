@@ -778,7 +778,7 @@ impl<C: Columns> crate::cap::Soa<C> {
     /// Evaluates `keep` for every row before mutating (a panic in `keep` leaves `self` unchanged).
     /// Scratch flags are allocated from `alloc` and freed before returning.
     pub fn retain(
-        #[blaze::consumes] &mut self,
+         &mut self,
         mut keep: impl FnMut(&Self, usize) -> bool,
         alloc: Alloc<'_>,
     ) {
@@ -786,7 +786,7 @@ impl<C: Columns> crate::cap::Soa<C> {
         if len == 0 {
             return;
         }
-        let mut kept = LinearGuard::new(CompactVec::with_capacity(len), |v| v.drop_with(alloc));
+        let mut kept = CompactVec::with_capacity(len);
         for row in 0..len {
             kept.push(keep(self, row));
         }
@@ -796,7 +796,7 @@ impl<C: Columns> crate::cap::Soa<C> {
     /// Sorts the rows by `key(self, row)`, stable, permuting every column once through a temporary
     /// scratch buffer allocated from `alloc` and freed before returning.
     pub fn sort_by_key<K: Ord>(
-        #[blaze::consumes] &mut self,
+         &mut self,
         mut key: impl FnMut(&Self, usize) -> K,
         alloc: Alloc<'_>,
     ) {
@@ -805,12 +805,12 @@ impl<C: Columns> crate::cap::Soa<C> {
             return;
         }
         let raw_alloc = &alloc;
-        let mut keyed = LinearGuard::new(CompactVec::with_capacity(len), |v| v.drop_with(alloc));
+        let mut keyed = CompactVec::with_capacity(len);
         for row in 0..len {
             keyed.push((key(self, row), row));
         }
         keyed.as_mut_slice().sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
-        let mut order = LinearGuard::new(CompactVec::with_capacity(len), |v| v.drop_with(alloc));
+        let mut order = CompactVec::with_capacity(len);
         for &(_, row) in keyed.as_slice() {
             order.push(row);
         }
@@ -834,7 +834,7 @@ impl<C: Columns> crate::cap::Soa<C> {
     ///
     /// Panic-safe: if `f` unwinds on one row, all earlier unconsumed rows are still passed to `f`.
     pub fn clear_with(
-        #[blaze::consumes] &mut self,
+         &mut self,
         f: impl FnMut(C),
     ) {
         let cols = self.raw.cols();
@@ -880,13 +880,13 @@ pub trait CapCopyRows<'id, C: Columns>: Sized {
         len: usize,
     ) -> Result<Self, AllocFailure>;
     fn resize<A: Allocator>(
-        #[blaze::consumes] &mut self,
+         &mut self,
         alloc: &BrandedAlloc<'id, A>,
         new_len: usize,
         row: C,
     );
     fn try_resize<A: Allocator>(
-        #[blaze::consumes] &mut self,
+         &mut self,
         alloc: &BrandedAlloc<'id, A>,
         new_len: usize,
         row: C,
@@ -914,7 +914,7 @@ impl<'id, C: Columns + Copy> CapCopyRows<'id, C> for crate::cap::Soa<C> {
     #[track_caller]
     #[inline]
     fn resize<A: Allocator>(
-        #[blaze::consumes] &mut self,
+         &mut self,
         alloc: &BrandedAlloc<'id, A>,
         new_len: usize,
         row: C,
@@ -925,7 +925,7 @@ impl<'id, C: Columns + Copy> CapCopyRows<'id, C> for crate::cap::Soa<C> {
 
     #[inline]
     fn try_resize<A: Allocator>(
-        #[blaze::consumes] &mut self,
+         &mut self,
         alloc: &BrandedAlloc<'id, A>,
         new_len: usize,
         row: C,

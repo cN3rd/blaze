@@ -34,7 +34,6 @@ enum Step {
 
 /// A linear batch of file changes beneath a [`Dir<ReadWrite>`]: finished with
 /// [`Txn::commit_synced`], [`Txn::commit_barrier`], [`Txn::commit_unsynced`] or [`Txn::abort`].
-#[blaze::linear]
 #[must_use = "a file transaction is finished with commit_synced(cx), commit_barrier(cx), commit_unsynced(cx, unsynced) or abort(cx)"]
 pub struct Txn<'dir> {
     dir: &'dir Dir<ReadWrite>,
@@ -110,7 +109,7 @@ impl<'dir> Txn<'dir> {
     /// Commits all staged operations durably: flushes every staged temp (`Effect::SyncExisting`) before
     /// renaming any target, executes all renames and removals, then syncs each unique affected
     /// parent directory ONCE (`Effect::SyncDir`).
-    #[blaze::consumes]
+    
     pub fn commit_synced(self, cx: &Cx) -> Result<Committed, FsError> {
         self.commit_durable(cx, false)
     }
@@ -118,13 +117,13 @@ impl<'dir> Txn<'dir> {
     /// Commits all staged operations with an ordering barrier (`Effect::Barrier`: `F_BARRIERFSYNC`
     /// on macOS, `fdatasync` on Linux) per staged temp before renaming, then syncs each unique
     /// affected parent directory ONCE (`Effect::SyncDir`).
-    #[blaze::consumes]
+    
     pub fn commit_barrier(self, cx: &Cx) -> Result<Committed, FsError> {
         self.commit_durable(cx, true)
     }
 
     /// Commits all staged operations without waiting for the device.
-    #[blaze::consumes]
+    
     pub fn commit_unsynced(self, cx: &Cx, unsynced: Unsynced) -> Result<Committed, FsError> {
         let Txn { dir, steps, unfinished } = self;
         unfinished.finished();
@@ -151,7 +150,7 @@ impl<'dir> Txn<'dir> {
     }
 
     /// Aborts the transaction, removing any staged temporary files without altering any target.
-    #[blaze::consumes]
+    
     pub fn abort(self, cx: &Cx) -> Result<(), FsError> {
         let Txn { dir, steps, unfinished } = self;
         unfinished.finished();

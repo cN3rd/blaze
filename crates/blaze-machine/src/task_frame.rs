@@ -34,7 +34,6 @@ fn next_frame_id() -> Result<u64, FrameBusy> {
 /// stopped accessing the buffer. A cancellation request's own CQE is insufficient.
 /// Each ticket carries the submitting frame's unique owner id so cross-frame completions are
 /// rejected by construction.
-#[blaze::linear]
 #[must_use = "return this ticket to the submitting frame after DMA drains"]
 #[derive(Debug, PartialEq, Eq)]
 pub struct DmaTicket {
@@ -213,7 +212,7 @@ impl<A, M, P: Planted<TaskFramePlant>> TaskFrame<A, M, P> {
 
     /// Record a terminal DMA completion, returning a misrouted ticket so the caller
     /// can still drain the original frame.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn try_complete_dma(&mut self, ticket: DmaTicket) -> Result<(), DmaTicket> {
         if self.frame_id == 0 || ticket.frame_id != self.frame_id || ticket.id >= self.next_ticket {

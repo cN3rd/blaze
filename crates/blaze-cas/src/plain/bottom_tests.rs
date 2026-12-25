@@ -69,7 +69,7 @@ impl fmt::Display for Bottomed {
     }
 }
 
-fn broke<E: fmt::Display>(what: &'static str, #[blaze::consumes] why: E) -> Broken<Bottomed> {
+fn broke<E: fmt::Display>(what: &'static str,  why: E) -> Broken<Bottomed> {
     Broken::Oracle(Bottomed::Broke { what, why: why.to_string() })
 }
 
@@ -160,13 +160,6 @@ struct Plan {
     rounds: cap::Vec<Round>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for Plan {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.rounds.drop_with(alloc);
-    }
-}
-
 fn plan(tape: &Tape, cuts: bool) -> Plan {
     let seed = tape.next_u64("sim seed");
     let mut rounds = cap::Vec::with_capacity(6);
@@ -189,7 +182,7 @@ struct Ledger {
 }
 
 /// Every key the ledger knows, and one never put, read and judged.
-fn judge<R: Rig>(#[blaze::consumes] store: &mut Driven<R, System>, ledger: &Ledger) -> Result<(), Broken<Bottomed>> {
+fn judge<R: Rig>( store: &mut Driven<R, System>, ledger: &Ledger) -> Result<(), Broken<Bottomed>> {
     for key_n in 0..=ledger.next {
         let found = store.get(&key(key_n)).map_err(|e| broke("a read", e))?;
         let bytes = found.map(|found| store.got(found).bytes);
@@ -211,7 +204,7 @@ fn judge<R: Rig>(#[blaze::consumes] store: &mut Driven<R, System>, ledger: &Ledg
 }
 
 /// The store over `bottom`, opened.
-fn store<R: Rig>(#[blaze::consumes] bottom: R, opens: u64) -> Result<Driven<R, System>, Broken<Bottomed>> {
+fn store<R: Rig>( bottom: R, opens: u64) -> Result<Driven<R, System>, Broken<Bottomed>> {
     match Driven::with(bottom, Path::new("/sim"), cfg(opens), System) {
         Ok(store) => Ok(store),
         Err(error) => Err(broke("opening the store", error)),
@@ -220,7 +213,7 @@ fn store<R: Rig>(#[blaze::consumes] bottom: R, opens: u64) -> Result<Driven<R, S
 
 /// A power cut: the store and the bottom let go of, the simulation crashed, both opened again,
 /// and the head the new open read judged against the last two generations.
-fn crash<R: Rig>(#[blaze::consumes] open: Driven<R, System>, plant: BottomPlant, opens: &mut u64) -> Result<Driven<R, System>, Broken<Bottomed>> {
+fn crash<R: Rig>( open: Driven<R, System>, plant: BottomPlant, opens: &mut u64) -> Result<Driven<R, System>, Broken<Bottomed>> {
     let bottom = open.into_driver();
     let heads = bottom.heads();
     let mut sim = bottom.into_inner();
@@ -236,13 +229,6 @@ fn crash<R: Rig>(#[blaze::consumes] open: Driven<R, System>, plant: BottomPlant,
 }
 
 struct Readback(cap::Vec<Option<cap::Vec<u8>>>);
-
-impl<'a> DropWith<Alloc<'a>> for Readback {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.0.drop_with_alloc_elems(alloc);
-    }
-}
 
 /// The programme on `R`: what each judging read saw, for the differential check.
 fn run<R: Rig>(plan: &Plan, plant: BottomPlant) -> Result<Readback, Broken<Bottomed>> {

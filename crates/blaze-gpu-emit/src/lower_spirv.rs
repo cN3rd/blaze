@@ -281,7 +281,6 @@ const GLSL_UMAX: u32 = 41;
 const GLSL_SMAX: u32 = 42;
 
 /// Zero-stored-allocator SPIR-V 1.6 binary module (`CompactVec<u32>`).
-#[blaze::linear]
 pub struct SpirvModule {
     pub words: CompactVec<u32>,
 }
@@ -293,17 +292,9 @@ impl SpirvModule {
     }
 
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.words);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for SpirvModule {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.words.drop_with(alloc);
     }
 }
 
@@ -606,8 +597,7 @@ impl<'a> SpvCtx<'a> {
                 emit_inst(self.sec_types, OP_TYPE_FUNCTION, &[id, ret])?;
             }
         }
-        let _previous = self.type_cache.try_insert(key, id)
-            .map_err(|r| LowerGpuError::Allocation(r.why))?;
+        let _previous = self.type_cache.insert(key, id);
         Ok(id)
     }
 
@@ -718,8 +708,7 @@ impl<'a> SpvCtx<'a> {
                 cid
             }
         };
-        let _previous = self.const_cache.try_insert(key, id)
-            .map_err(|r| LowerGpuError::Allocation(r.why))?;
+        let _previous = self.const_cache.insert(key, id);
         Ok(id)
     }
 
@@ -1695,10 +1684,10 @@ pub fn emit_spirv(
     let mut uses_i64 = false;
     let mut uses_i64_atomics = false;
     let mut uses_f64 = false;
-    let mut locals = LinearGuard::new(CompactVec::<ValId>::new(), |v| v.drop_with(alloc));
+    let mut locals = CompactVec::<ValId>::new();
     {
         let mut scan_stack =
-            LinearGuard::new(CompactVec::<RegionId>::new(), |v| v.drop_with(alloc));
+            CompactVec::<RegionId>::new();
         scan_stack.push(root);
         while let Some(rid) = scan_stack.pop() {
             for &value in module.region_params(rid).iter().chain(module.region_results(rid)) {
@@ -1807,25 +1796,25 @@ pub fn emit_spirv(
         }
     }
 
-    let mut sec_caps = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    let mut sec_ext_import = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    let mut sec_entry = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    let mut sec_exec_mode = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    let mut sec_decor = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    let mut sec_types = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    let mut sec_func_vars = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
-    let mut sec_body = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+    let mut sec_caps = CompactVec::<u32>::new();
+    let mut sec_ext_import = CompactVec::<u32>::new();
+    let mut sec_entry = CompactVec::<u32>::new();
+    let mut sec_exec_mode = CompactVec::<u32>::new();
+    let mut sec_decor = CompactVec::<u32>::new();
+    let mut sec_types = CompactVec::<u32>::new();
+    let mut sec_func_vars = CompactVec::<u32>::new();
+    let mut sec_body = CompactVec::<u32>::new();
 
     let mut type_cache =
-        LinearGuard::new(BTreeMap::<SpvTyKey, u32>::new(), |v| v.drop_with(alloc));
+        BTreeMap::<SpvTyKey, u32>::new();
     let mut const_cache =
-        LinearGuard::new(BTreeMap::<SpvConstKey, u32>::new(), |v| v.drop_with(alloc));
-    let mut val_vars = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+        BTreeMap::<SpvConstKey, u32>::new();
+    let mut val_vars = CompactVec::<u32>::new();
     val_vars.try_resize(module.val_count(), 0).map_err(LowerGpuError::Allocation)?;
     let mut buf_infos =
-        LinearGuard::new(CompactVec::<Option<BufInfo>>::new(), |v| v.drop_with(alloc));
+        CompactVec::<Option<BufInfo>>::new();
     buf_infos.try_resize(module.val_count(), None).map_err(LowerGpuError::Allocation)?;
-    let mut iface_vars = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+    let mut iface_vars = CompactVec::<u32>::new();
 
     emit_inst(&mut sec_caps, OP_CAPABILITY, &[CAP_SHADER])?;
     if uses_i64 {
@@ -2020,7 +2009,7 @@ pub fn emit_spirv(
     let entry_lbl = ctx.fresh_id()?;
 
     // 5. Iterative RVSDG region lowering into structured SPIR-V blocks (zero Relooper!).
-    let mut stack = LinearGuard::new(CompactVec::<SpvFrame>::new(), |v| v.drop_with(alloc));
+    let mut stack = CompactVec::<SpvFrame>::new();
     stack.push(SpvFrame { region: root, next_node: 0, finish: SpvFinish::FuncRoot });
 
     while let Some(top) = stack.as_mut_slice().last_mut() {
@@ -2093,7 +2082,7 @@ pub fn emit_spirv(
                     let merge_lbl = ctx.fresh_id()?;
 
                     let mut sw_ops =
-                        LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+                        CompactVec::<u32>::new();
                     sw_ops.try_reserve(2 + 3 * arm_slice.len()).map_err(blaze_own::AllocFailure::from).map_err(LowerGpuError::Allocation)?;
                     sw_ops.push(sc_ssa);
                     sw_ops.push(default_lbl);
@@ -2455,12 +2444,12 @@ pub fn emit_spirv(
     }
 
     // Prepend OpFunction + entry OpLabel before `sec_func_vars` + `sec_body`.
-    let mut fn_hdr = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+    let mut fn_hdr = CompactVec::<u32>::new();
     emit_inst(&mut fn_hdr, OP_FUNCTION, &[void_ty, fn_id, 0, fn_ty])?;
     emit_inst(&mut fn_hdr, OP_LABEL, &[entry_lbl])?;
 
     // Assemble final word stream in exact SPIR-V 1.6 section order.
-    let mut words = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+    let mut words = CompactVec::<u32>::new();
     let bound = ctx.next_id;
     words.try_extend_from_slice(&[SPIRV_MAGIC, SPIRV_VERSION_1_6, BLAZE_GENERATOR_ID, bound, 0])
         .map_err(LowerGpuError::Allocation)?;
@@ -2479,7 +2468,7 @@ pub fn emit_spirv(
         words.try_extend_from_slice(section).map_err(LowerGpuError::Allocation)?;
     }
 
-    Ok(SpirvModule { words: LinearGuard::dismiss(words) })
+    Ok(SpirvModule { words: words })
 }
 
 fn note_scalar_caps(ty: Option<AirGpuTy>, uses_i64: &mut bool, uses_f64: &mut bool) {
@@ -2759,15 +2748,15 @@ pub fn validate_spirv(
     const DEF_PARAM: u32 = u32::MAX - 2;
 
     let bound_len = u32_to_usize(bound);
-    let mut def_block = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+    let mut def_block = CompactVec::<u32>::new();
     let Ok(()) = def_block.try_resize(bound_len, DEF_NONE) else {
         return Err(SpirvValidationError::InsufficientStorage { word_offset: 3 });
     };
-    let mut def_order = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+    let mut def_order = CompactVec::<u32>::new();
     let Ok(()) = def_order.try_resize(bound_len, 0) else {
         return Err(SpirvValidationError::InsufficientStorage { word_offset: 3 });
     };
-    let mut label_to_block = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+    let mut label_to_block = CompactVec::<u32>::new();
     let Ok(()) = label_to_block.try_resize(bound_len, DEF_NONE) else {
         return Err(SpirvValidationError::InsufficientStorage { word_offset: 3 });
     };
@@ -2780,22 +2769,19 @@ pub fn validate_spirv(
         FloatType(u8),
         IntValue(u8),
     }
-    let mut literals = LinearGuard::new(CompactVec::<Literal>::new(), |v| v.drop_with(alloc));
+    let mut literals = CompactVec::<Literal>::new();
     let Ok(()) = literals.try_resize(bound_len, Literal::Other) else {
         return Err(SpirvValidationError::InsufficientStorage { word_offset: 3 });
     };
 
     // Branch operands arrive in block order. Record each block's start so the CFG
     // builder can visit its successors directly on each pass, including empty rows.
-    let mut edge_offsets = LinearGuard::new(CompactVec::<usize>::new(), |v| v.drop_with(alloc));
-    let mut fn_edges = LinearGuard::new(CompactVec::<(usize, u32)>::new(), |v| v.drop_with(alloc));
-    let mut fn_merges = LinearGuard::new(CompactVec::<(usize, u32)>::new(), |v| v.drop_with(alloc));
-    let mut fn_uses = LinearGuard::new(
-        CompactVec::<(usize, u16, u32, u32, u32)>::new(),
-        |v| v.drop_with(alloc),
-    );
+    let mut edge_offsets = CompactVec::<usize>::new();
+    let mut fn_edges = CompactVec::<(usize, u32)>::new();
+    let mut fn_merges = CompactVec::<(usize, u32)>::new();
+    let mut fn_uses = CompactVec::<(usize, u16, u32, u32, u32)>::new();
 
-    let mut string = LinearGuard::new(CompactVec::<u8>::new(), |v| v.drop_with(alloc));
+    let mut string = CompactVec::<u8>::new();
     let mut at = 5usize;
     let mut prev_section = 0u8;
     let mut in_function = false;
@@ -3380,7 +3366,6 @@ pub fn validate_spirv(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::StringCompat;
 use super::*;
     use crate::gpu::{EffectMask, NumericPolicy, RegionKind, SwitchArm, Uniformity};
     use crate::verify_module;
@@ -3391,7 +3376,7 @@ use super::*;
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let mut words = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+            let mut words = CompactVec::<u32>::new();
             words.extend_from_slice(&[SPIRV_MAGIC, SPIRV_VERSION_1_6, 0, 9, 0]);
             emit_inst_str(&mut words, OP_EXTENSION, &[], "abcé", &[])?;
             assert!(validate_spirv(words.as_slice(), alloc).is_ok());
@@ -3452,7 +3437,7 @@ use super::*;
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
-            let mut words = LinearGuard::new(CompactVec::<u32>::new(), |v| v.drop_with(alloc));
+            let mut words = CompactVec::<u32>::new();
             words.extend_from_slice(&[SPIRV_MAGIC, SPIRV_VERSION_1_6, 0, 8, 0]);
             emit_inst(&mut words, OP_TYPE_INT, &[1, 32])?;
             assert!(matches!(
@@ -3486,8 +3471,8 @@ use super::*;
         { let alloc = erased.handle();
             for src in [ScalarTy::F32, ScalarTy::F64] {
                 for dst in [ScalarTy::I32, ScalarTy::U32, ScalarTy::I64, ScalarTy::U64] {
-                    let mut m_guard = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
-                    let m = &mut *m_guard;
+                    let mut m_guard = AirGpuModule::new();
+                    let m = &mut m_guard;
                     let u = Uniformity::Uniform;
                     let pure = EffectMask::PURE;
                     let root = m.create_region(RegionKind::FuncRoot, &[(AirGpuTy::Scalar(src), u, pure)], alloc);
@@ -3500,7 +3485,7 @@ use super::*;
                     m.seal_region(root, &[cast], &[]);
                     m.push_func("guarded_cast", root, true, [1, 1, 1]);
                     let verified = verify_module(&m, alloc).map_err(|e| e.describe())?;
-                    let spv = LinearGuard::new(emit_spirv(&m, &verified, 0, GpuEmitOpts::new(), alloc).map_err(|e| e.describe())?, |v| v.drop_with(alloc));
+                    let spv = emit_spirv(&m, &verified, 0, GpuEmitOpts::new(), alloc).map_err(|e| e.describe())?;
                     let words = spv.as_words();
                     validate_spirv(words, alloc).map_err(|e| e.describe())?;
                     let mut at = 5;
@@ -3551,8 +3536,8 @@ use super::*;
                 (BinaryOp::Min, MonoidOp::Min, 79, OP_F_ORD_LESS_THAN),
                 (BinaryOp::Max, MonoidOp::Max, 80, OP_F_ORD_GREATER_THAN),
             ] {
-                let mut m_guard = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
-                let m = &mut *m_guard;
+                let mut m_guard = AirGpuModule::new();
+                let m = &mut m_guard;
                 let u = Uniformity::Uniform;
                 let pure = EffectMask::PURE;
                 let read = EffectMask::READ_MEM;
@@ -3590,7 +3575,7 @@ use super::*;
                 m.seal_region(root, &[mul, binary, pipeline], &[m.node_outputs(pipeline)[1]]);
                 m.push_func("extrema", root, true, [1, 1, 1]);
                 let verified = verify_module(&m, alloc).map_err(|e| e.describe())?;
-                let spv = LinearGuard::new(emit_spirv(&m, &verified, 0, GpuEmitOpts::new(), alloc).map_err(|e| e.describe())?, |v| v.drop_with(alloc));
+                let spv = emit_spirv(&m, &verified, 0, GpuEmitOpts::new(), alloc).map_err(|e| e.describe())?;
                 let words = spv.as_words();
                 validate_spirv(words, alloc).map_err(|e| e.describe())?;
                 let mut at = 5;
@@ -3636,8 +3621,8 @@ use super::*;
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
             for i in 0..5 {
-                let mut m_guard = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
-                let m = &mut *m_guard;
+                let mut m_guard = AirGpuModule::new();
+                let m = &mut m_guard;
                 let port = (AirGpuTy::F64, Uniformity::Uniform, EffectMask::PURE);
                 let root = m.create_region(RegionKind::FuncRoot, &[port], alloc);
                 let arg = m.region_params(root)[0];
@@ -3677,8 +3662,8 @@ use super::*;
                 (AirGpuTy::I32, ScalarTy::U64, OP_S_CONVERT),
                 (AirGpuTy::U32, ScalarTy::I64, OP_U_CONVERT),
             ] {
-                let mut m_guard = LinearGuard::new(AirGpuModule::new(), |v| v.drop_with(alloc));
-                let m = &mut *m_guard;
+                let mut m_guard = AirGpuModule::new();
+                let m = &mut m_guard;
                 let uniform = Uniformity::Uniform;
                 let pure = EffectMask::PURE;
                 let ptr = AirGpuTy::Ptr { space: AddrSpace::Constant, elem: ScalarTy::U32 };
@@ -3718,8 +3703,8 @@ use super::*;
                 m.seal_region(root, &[cast, switch], &[m.node_outputs(switch)[0]]);
                 m.push_func("wide", root, true, [1, 1, 1]);
                 let verified = verify_module(&m, alloc).map_err(|e| e.describe())?;
-                let mut spv = LinearGuard::new(emit_spirv(&m, &verified, 0, GpuEmitOpts::new(), alloc)
-                    .map_err(|e| e.describe())?, |v| v.drop_with(alloc));
+                let mut spv = emit_spirv(&m, &verified, 0, GpuEmitOpts::new(), alloc)
+                    .map_err(|e| e.describe())?;
                 let words = spv.as_words();
                 validate_spirv(words, alloc).map_err(|e| e.describe())?;
                 let mut at = 5;

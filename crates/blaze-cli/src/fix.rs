@@ -125,7 +125,7 @@ impl core::fmt::Display for Id {
 /// shares with another finding's id. Findings with the same whole id are one finding printed
 /// twice (one per configuration): they share their length.
 pub(crate) fn lengths(listed: &mut [Listed<'_>], frame: &Frame) {
-    let mut order: GuardedVec<'_, &mut Id> = GuardedVec::with_capacity_in(listed.len(), frame.arena().alloc());
+    let mut order: GuardedVec<&mut Id> = GuardedVec::with_capacity_in(listed.len(), frame.arena().alloc());
     order.extend(listed.iter_mut().map(|row| &mut row.id).filter(|id| id.is_shown()));
     order.sort_unstable_by_key(|id| id.full);
     // Both neighbours constrain the whole run of identical ids.
@@ -219,7 +219,7 @@ pub(crate) fn text_id(text: &[u8]) -> blaze_ids::ContentId {
 
 /// [`item_of`] over an outline its caller made (one a file, whatever its findings' count):
 /// `None` for a file that is not Rust.
-pub(crate) fn item_in(outline: Option<&blaze_zir::file_items::Outline<'_>>, text: &str, at: u32) -> (u32, u32, u64) {
+pub(crate) fn item_in(outline: Option<&blaze_zir::file_items::Outline>, text: &str, at: u32) -> (u32, u32, u64) {
     if let Some(outline) = outline {
         if let Some(item) = crate::work::item_holding(outline, at) {
             return (item.range.start, item.range.end, crate::work::item_chain(outline, item, text));
@@ -307,14 +307,14 @@ impl Writer for InPlace {
 }
 
 /// What `--fix` applied: the findings fixed, in file order.
-pub(crate) struct Applied<'f> {
-    pub fixed: GuardedVec<'f, Id>,
+pub(crate) struct Applied {
+    pub fixed: GuardedVec<Id>,
     pub files: u32,
 }
 
 /// The findings `selectors` choose, each with a fix, or the refusal.
-fn choose<'s, 'a, 'l, 'f>(listed: &'l [Listed<'f>], selectors: &[&'s str], frame: &'a Frame) -> Result<GuardedVec<'a, &'l Listed<'f>>, Refusal<'s>> {
-    let mut chosen: GuardedVec<'a, &'l Listed<'f>> = GuardedVec::new_in(frame.arena().alloc());
+fn choose<'s, 'a, 'l, 'f>(listed: &'l [Listed<'f>], selectors: &[&'s str], frame: &'a Frame) -> Result<GuardedVec<&'l Listed<'f>>, Refusal<'s>> {
+    let mut chosen: GuardedVec<&'l Listed<'f>> = GuardedVec::new_in(frame.arena().alloc());
     // Each finding contributes at most three labels, and each ID can match at
     // most FULL distinct prefixes. Visit a selector's matching range just once.
     let mut labels = GuardedVec::with_capacity_in(listed.len().saturating_mul(3), frame.arena().alloc());
@@ -381,7 +381,7 @@ fn choose<'s, 'a, 'l, 'f>(listed: &'l [Listed<'f>], selectors: &[&'s str], frame
 
 /// `blaze check --fix <selector>...` on the findings this command's check listed: every refusal
 /// decided first, then each file replaced through `W`. `Ok(Err(..))` wrote nothing.
-pub(crate) fn apply<'f, 's, W: Writer>(cx: &Cx, root: &Dir<ReadWrite>, writer: &W, listed: &[Listed<'f>], selectors: &[&'s str], frame: &'f Frame) -> Result<Result<Applied<'f>, Refusal<'s>>, CliError> {
+pub(crate) fn apply<'f, 's, W: Writer>(cx: &Cx, root: &Dir<ReadWrite>, writer: &W, listed: &[Listed<'f>], selectors: &[&'s str], frame: &'f Frame) -> Result<Result<Applied, Refusal<'s>>, CliError> {
     let mut chosen = match choose(listed, selectors, frame) {
         Ok(chosen) => chosen,
         Err(refusal) => return Ok(Err(refusal)),
@@ -397,7 +397,7 @@ pub(crate) fn apply<'f, 's, W: Writer>(cx: &Cx, root: &Dir<ReadWrite>, writer: &
     }
     // Each file as it is now must be the text the ids were made from: read once, here, and
     // kept for the write below (a finding holds its file's digest, never its text).
-    let mut texts: GuardedVec<'_, &[u8]> = GuardedVec::new_in(frame.arena().alloc());
+    let mut texts: GuardedVec<&[u8]> = GuardedVec::new_in(frame.arena().alloc());
     let groups = || crate::adjacent_runs(chosen.as_slice(), |a, b| a.path == b.path);
     for group in groups() {
         let first = group.first().ok_or_else(|| CliError::Text { what: "empty file fix group" })?;
@@ -426,7 +426,7 @@ pub(crate) fn apply<'f, 's, W: Writer>(cx: &Cx, root: &Dir<ReadWrite>, writer: &
     for group in groups() {
         let first = group.first().ok_or_else(|| CliError::Text { what: "empty file fix group" })?;
         let text = texts.next().ok_or_else(|| CliError::Text { what: "missing validated file for a fix" })?;
-        let mut bytes: GuardedVec<'_, u8> = GuardedVec::with_capacity_in(text.len(), frame.arena().alloc());
+        let mut bytes: GuardedVec<u8> = GuardedVec::with_capacity_in(text.len(), frame.arena().alloc());
         let mut from = 0usize;
         for finding in group {
             let Some(change) = finding.fix else { return Ok(Err(Refusal::NoFix { id: finding.id, code: finding.code() })) };

@@ -532,7 +532,7 @@ pub enum Rule {
     /// Blaze `using (...)` lexical capabilities apply (deny-by-default):
     /// `blaze::manual_cap_threading`, rules/manual_cap_threading.rs.
     ManualCapThreading = 90,
-    /// Raw transfer/stream/connection handle structs declared without `#[blaze::linear]`
+    /// Raw transfer/stream/connection handle structs declared without ``
     /// (deny-by-default): `blaze::non_linear_transfer`, rules/non_linear_transfer.rs.
     NonLinearTransfer = 91,
     /// Imperative search/predicate flag loops (`let mut found = false; for ... { if ... { found = true; break; } }`
@@ -1440,21 +1440,25 @@ pub type Findings<'a> = LintOutput<'a, FindingColumns>;
 
 /// Read-only access to a result whose buffers share one teardown capability.
 /// Only the producer may grow the buffers, using the same allocator that releases them.
-pub struct LintOutput<'a, T>(LinearGuard<(T, Alloc<'a>), for<'b> fn((T, Alloc<'b>))>);
+pub struct LintOutput<'a, T>((T, Alloc<'a>));
 
 impl<'a, T> LintOutput<'a, T> {
-    fn keep(#[blaze::consumes] value: T, alloc: Alloc<'a>) -> Self
-    where
-        T: for<'b> DropWith<Alloc<'b>>,
+    fn keep_std(value: T, alloc: Alloc<'a>) -> Self {
+        fn release<T>((value, _alloc): (T, Alloc<'_>)) {
+            drop(value);
+        }
+        Self((value, alloc))
+    }
+    fn keep( value: T, alloc: Alloc<'a>) -> Self
     {
-        fn release<T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] (value, alloc): (T, Alloc<'_>)) {
-            value.drop_with(alloc);
+        fn release<T>( (value, alloc): (T, Alloc<'_>)) {
+            drop(value);
         }
         let release: for<'b> fn((T, Alloc<'b>)) = release::<T>;
-        Self(LinearGuard::new((value, alloc), release))
+        Self((value, alloc))
     }
 
-    fn columns_mut(#[blaze::consumes] &mut self) -> &mut T {
+    fn columns_mut( &mut self) -> &mut T {
         &mut self.0.0
     }
 
@@ -1471,25 +1475,12 @@ impl<T> core::ops::Deref for LintOutput<'_, T> {
     }
 }
 
-#[blaze::linear]
 pub struct FindingColumns {
     pub list: Vec<Finding>,
     pub args: Vec<Arg>,
     pub fixes: Vec<Fix>,
     pub edits: Vec<Edit>,
     pub text: Vec<u8>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for FindingColumns {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { list, args, fixes, edits, text } = self;
-        list.drop_with(alloc);
-        args.drop_with(alloc);
-        fixes.drop_with(alloc);
-        edits.drop_with(alloc);
-        text.drop_with(alloc);
-    }
 }
 
 impl<'a> Findings<'a> {
@@ -2656,7 +2647,7 @@ fn finish_scratch(
 
 fn copy_children<'a>(scratch: &Scratch<'a>) -> Result<LintOutput<'a, Vec<Scope>>, LintError> {
     { 
-        Ok(LintOutput::keep(blaze_own::cap::try_to_vec(scratch.children())?, scratch.alloc))
+        Ok(LintOutput::keep_std(blaze_own::cap::try_to_vec(scratch.children())?, scratch.alloc))
     }
 }
 

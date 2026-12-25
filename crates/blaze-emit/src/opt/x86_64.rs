@@ -3053,34 +3053,28 @@ fn emit_opt_x64_inner<'a>(
     };
 
     // 1. Precompute block ownership, use counts, constants, and loop depths (single-slab SoAs).
-    let mut inst_soa = LinearGuard::new(
-        X64InstTable::from_elem_in(
-            balloc,
-            X64InstRow {
-                inst_block: 0,
-                use_count: 0,
-                const_u64: None,
-                fusion: X64Fusion::None,
-                flags: 0,
-                slot_folded: 0,
-                imm_uses: 0,
-                last_use: 0,
-                use_weight: 0,
-                loc_of: X64Loc::None,
-                hint: u8::MAX,
-                phi_partner: u32::MAX,
-            },
-            len,
-        ),
-        |v| v.free(balloc),
+    let mut inst_soa = X64InstTable::from_elem_in(
+        balloc,
+        X64InstRow {
+            inst_block: 0,
+            use_count: 0,
+            const_u64: None,
+            fusion: X64Fusion::None,
+            flags: 0,
+            slot_folded: 0,
+            imm_uses: 0,
+            last_use: 0,
+            use_weight: 0,
+            loc_of: X64Loc::None,
+            hint: u8::MAX,
+            phi_partner: u32::MAX,
+        },
+        len,
     );
-    let mut blk_soa = LinearGuard::new(
-        X64BlockTable::from_elem_in(
-            balloc,
-            X64BlockRow { depth: 0, is_loop_header: false, byte_off: 0 },
-            blocks,
-        ),
-        |v| v.free(balloc),
+    let mut blk_soa = X64BlockTable::from_elem_in(
+        balloc,
+        X64BlockRow { depth: 0, is_loop_header: false, byte_off: 0 },
+        blocks,
     );
     let entry_params = view.params(Block(0));
     let sret_param: Option<usize> = func_sig
@@ -3089,10 +3083,7 @@ fn emit_opt_x64_inner<'a>(
         .enumerate()
         .find_map(|(k, p)| (ParamKind::from_byte(p.kind) == Some(ParamKind::Sret)).then_some(entry_params.start + k))
         .filter(|&p| p < entry_params.end);
-    let mut call_sites = LinearGuard::new(
-        BrandedVec::<(usize, X64Abi)>::with_capacity_in(balloc, (len / 16).min(blocks.saturating_mul(2))),
-        |v| v.free(balloc),
-    );
+    let mut call_sites = BrandedVec::<(usize, X64Abi)>::with_capacity_in(balloc, (len / 16).min(blocks.saturating_mul(2)));
     let mut used_callee = [false; 16];
     let mut used_callee_xmm = [false; 16];
     let mut num_spills = 0u32;
@@ -3133,10 +3124,7 @@ fn emit_opt_x64_inner<'a>(
             }
         }
         let depth_len = if fast_mode { 0 } else { blocks.saturating_add(1) };
-        let mut depth_delta = LinearGuard::new(
-            BrandedVec::from_elem_in(balloc, 0i64, depth_len),
-            |v| v.free(balloc),
-        );
+        let mut depth_delta = BrandedVec::from_elem_in(balloc, 0i64, depth_len);
         for b in 0..blocks {
             let b_u32 = u32_of(b);
             for inst in view.block(Block(b_u32)) {
@@ -3751,10 +3739,7 @@ fn emit_opt_x64_inner<'a>(
         // `(tstart, max_term)` and answer `max { term | v < tstart <= last_use[v] }` with an
         // iterative bottom-up max-segment tree (instant O(0) exit for acyclic functions, O(1)
         // fast-skip for every block-local value).
-        let mut header_max_term = LinearGuard::new(
-            BrandedVec::from_elem_in(balloc, 0usize, blocks),
-            |v| v.free(balloc),
-        );
+        let mut header_max_term = BrandedVec::from_elem_in(balloc, 0usize, blocks);
         let mut n_active_headers = 0usize;
         for b in 0..blocks {
             let term = view.terminator(Block(u32_of(b)));
@@ -3774,10 +3759,7 @@ fn emit_opt_x64_inner<'a>(
             });
         }
         if n_active_headers > 0 {
-            let mut headers = LinearGuard::new(
-                BrandedVec::<(usize, usize)>::with_capacity_in(balloc, n_active_headers),
-                |v| v.free(balloc),
-            );
+            let mut headers = BrandedVec::<(usize, usize)>::with_capacity_in(balloc, n_active_headers);
             for tb in 0..blocks {
                 let max_term = at_usize(&header_max_term, tb);
                 if max_term > 0 {
@@ -3790,10 +3772,7 @@ fn emit_opt_x64_inner<'a>(
                 }
             }
             let h_len = headers.len();
-            let mut seg = LinearGuard::new(
-                BrandedVec::from_elem_in(balloc, 0usize, h_len.saturating_mul(2)),
-                |v| v.free(balloc),
-            );
+            let mut seg = BrandedVec::from_elem_in(balloc, 0usize, h_len.saturating_mul(2));
             for (i, &(_, max_term)) in headers.iter().enumerate() {
                 set_at(&mut seg, h_len + i, max_term);
             }
@@ -3914,10 +3893,7 @@ fn emit_opt_x64_inner<'a>(
             }
         }
 
-        let active_set = || LinearGuard::new(
-            BrandedVec::<ActiveX64>::with_capacity_in(balloc, 16),
-            move |v| v.free(balloc),
-        );
+        let active_set = || BrandedVec::<ActiveX64>::with_capacity_in(balloc, 16);
         let mut active_gpr = active_set();
         let mut active_xmm = active_set();
         let mut gpr_used = [false; 16];
@@ -11924,8 +11900,8 @@ mod tests {
             Some((prof_favor_b.as_view(), Bpg2BodyKey::from(sym))),
             alloc,
         ), "x64 emit favoring arm_b succeeds");
-        prof_favor_b.drop_with(alloc);
-        prof_favor_a.drop_with(alloc);
+        drop(prof_favor_b);
+        drop(prof_favor_a);
 
         let tag_a = 0x1357_2469u32.to_le_bytes();
         let tag_b = 0x2469_1357u32.to_le_bytes();

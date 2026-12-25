@@ -134,7 +134,6 @@ unsafe impl<N: Portable> Portable for ModuleInfo<N> {}
 ///
 /// Grow and release the outer columns with one allocator. Paths and
 /// macro allowlists retain their own grants when moved into a declaration.
-#[blaze::linear]
 #[derive(PartialEq, Debug)]
 pub struct DeclsBuilder<'alloc, N> {
     pub items: Vec<DeclaredItem<N, Path<'alloc, N>>>,
@@ -143,18 +142,6 @@ pub struct DeclsBuilder<'alloc, N> {
     pub extern_crates: Vec<ExternCrateDecl<N, Path<'alloc, N>, NameList<'alloc, N>>>,
     pub macro_rules: Vec<MacroRulesDecl<N>>,
     pub calls: Vec<MacroCallDecl<Path<'alloc, N>>>,
-}
-
-impl<N> DropWith<Alloc<'_>> for DeclsBuilder<'_, N> {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        let Self { items, mods, uses, extern_crates, macro_rules, calls } = self;
-        items.drop_with(alloc);
-        mods.drop_with(alloc);
-        uses.drop_with(alloc);
-        extern_crates.drop_with(alloc);
-        macro_rules.drop_with(alloc);
-        calls.drop_with(alloc);
-    }
 }
 
 /// What a macro call's expansion adds to its module: the same shape as the module's own text.
@@ -615,7 +602,7 @@ impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
     /// The working form of a [`ModuleDecls`] record, its names borrowed from the record, in
     /// `alloc`: equal to the builder that wrote it.
     pub fn from(view: &ModuleDeclsView<'a>, alloc: Alloc<'alloc>) -> Self {
-        let mut out = LinearGuard::new(DeclsBuilder::new(), |builder| builder.drop_with(alloc));
+        let mut out = DeclsBuilder::new();
         let items = view.items();
         out.items.reserve(items.len());
         for it in items {
@@ -669,7 +656,7 @@ impl<'alloc, 'a> DeclsBuilder<'alloc, &'a str> {
                 role: c.role,
             });
         }
-        LinearGuard::dismiss(out)
+        out
     }
 }
 

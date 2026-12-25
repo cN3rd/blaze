@@ -206,9 +206,9 @@ pub struct PlantedDecoder<A: Allocator, P> {
 
 impl<A: Allocator, P> Drop for PlantedDecoder<A, P> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.tt, Vec::new()));
-        drop(replace_linear(&mut self.selectors, Vec::new()));
-        drop(replace_linear(&mut self.huffman, Vec::new()));
+        drop(core::mem::replace(&mut self.tt, Vec::new()));
+        drop(core::mem::replace(&mut self.selectors, Vec::new()));
+        drop(core::mem::replace(&mut self.huffman, Vec::new()));
     }
 }
 

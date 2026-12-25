@@ -145,7 +145,7 @@ impl<I: Id, T, A: Allocator> Table<I, T, A> {
         let Some(id) = self.next_id() else {
             return Err(Refused { value, why: overflow(type_name::<Self>(), self.values.len(), 1) });
         };
-        self.values.try_push(value)?;
+        self.values.push(value);
         Ok(id)
     }
 
@@ -356,7 +356,7 @@ pub(crate) struct TableWords<A: Allocator> {
 impl<A: Allocator> Drop for TableWords<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        replace_linear(&mut self.words, cap::Vec::new()).drop_with(erased.handle());
+        drop(core::mem::replace(&mut self.words, cap::Vec::new()));
     }
 }
 

@@ -97,8 +97,8 @@ fn all_hfa_widths_reach_the_lir_signature() -> Result<(), crate::BuildError> {
         assert_eq!(pass, Pass::Hfa { ty, count: 4 });
         let (params, returns) = crate::abi::sig_scratch(&[pass], &[], pass, cx.scratch);
         let expected = [blaze_lir::builder::Param::of(ty); 4];
-        assert_eq!(params.0.as_slice(), &expected);
-        assert_eq!(returns.0.as_slice(), &expected);
+        assert_eq!(params.as_slice(), &expected);
+        assert_eq!(returns.as_slice(), &expected);
     }
     Ok(())
 }

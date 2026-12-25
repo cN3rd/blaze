@@ -106,7 +106,7 @@ fn parents<'a>(
     parent.resize(lock.packages.len(), None);
     let mut seen = crate::scratch(alloc);
     seen.resize(lock.packages.len(), false);
-    let mut queue = LinearGuard::new(VecDeque::new(), |q: VecDeque<_>| q.drop_with(alloc));
+    let mut queue = VecDeque::new();
     for &(at, it) in packages {
         if it.source == Source::Path && (members.is_empty() || members.iter().any(|m| m.as_str() == it.name.as_str())) {
             if let Some(marked) = seen.get_mut(at) {
@@ -136,7 +136,7 @@ fn parents<'a>(
         queue.extend(children.iter().copied(), alloc);
         children.clear();
     }
-    LinearGuard::dismiss(parent)
+    parent
 }
 
 fn chain(lock: &Lock<'_>, parent: &[Option<usize>], at: usize, out: &mut CapVec<String>) {
@@ -157,13 +157,10 @@ fn chain(lock: &Lock<'_>, parent: &[Option<usize>], at: usize, out: &mut CapVec<
 /// The audit.
 pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
     let Input { lock, members, outside, pins, settings, database, trees, index, today } = input;
-    let mut findings = LinearGuard::new(CapVec::new(), |v: CapVec<Finding>| v.drop_with_alloc_elems(alloc));
+    let mut findings = CapVec::new();
     let mut not_checked = crate::scratch(alloc);
-    let packages = LinearGuard::new(ordered_packages(lock, alloc), |v: CapVec<_>| v.drop_with(alloc));
-    let parent = LinearGuard::new(
-        parents(lock, &packages, members, &mut not_checked, alloc),
-        |v: CapVec<_>| v.drop_with(alloc),
-    );
+    let packages = ordered_packages(lock, alloc);
+    let parent = parents(lock, &packages, members, &mut not_checked, alloc);
     let mut pinned_facts = crate::scratch(alloc);
     // The locked package a refusal is about: the least version of that name from that source,
     // so it does not depend on the order of the lock's packages.
@@ -192,8 +189,8 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
 
     // Sources.
     let (refused, pinned) = check_packages(&packages, outside, pins, settings, trees, alloc);
-    let refused = LinearGuard::new(refused, |v: CapVec<_>| v.drop_with(alloc));
-    let mut pinned = LinearGuard::new(pinned, |v: CapVec<_>| v.drop_with(alloc));
+    let refused = refused;
+    let mut pinned = pinned;
     for why in refused.iter() {
         let at = find(why);
         let version = at.map(|(_, it)| it.version.to_string()).unwrap_or_default();
@@ -210,7 +207,7 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
             chain(lock, &parent, at, &mut finding.chain);
         }
         findings.reserve(1);
-        findings.push(LinearGuard::dismiss(finding));
+        findings.push(finding);
     }
     pinned.reverse();
     while let Some(pin) = pinned.pop() {
@@ -249,7 +246,7 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
             let mut finding = Finding::new(Severity::Error, WEAK_SOURCE_PIN, "advisory database", "", why.said, alloc);
             finding.title = "an advisory database that is not its pin".to_owned();
             findings.reserve(1);
-            findings.push(LinearGuard::dismiss(finding));
+            findings.push(finding);
             not_checked.push(format!("advisories: the database at `{}` was not read, as it is not its pin", why.path));
             None
         }
@@ -320,7 +317,7 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
                     finding.accepted = accept.cloned();
                     finding.expired = expired.map(|it| it.to_string());
                     findings.reserve(1);
-                    findings.push(LinearGuard::dismiss(finding));
+                    findings.push(finding);
                 }
             }
             if elsewhere > 0 {
@@ -357,7 +354,7 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
             finding.advisory = Some(accept.id.clone());
             finding.accepted = Some(accept.clone());
             findings.reserve(1);
-            findings.push(LinearGuard::dismiss(finding));
+            findings.push(finding);
         }
     }
 
@@ -400,7 +397,7 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
                     finding.title = "registry checksum mismatch".to_owned();
                     chain(lock, &parent, at, &mut finding.chain);
                     findings.reserve(1);
-                    findings.push(LinearGuard::dismiss(finding));
+                    findings.push(finding);
                 }
                 match said {
                     Yanked::No => {}
@@ -420,7 +417,7 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
                         finding.title = "a yanked version".to_owned();
                         chain(lock, &parent, at, &mut finding.chain);
                         findings.reserve(1);
-                        findings.push(LinearGuard::dismiss(finding));
+                        findings.push(finding);
                     }
                     Yanked::NotChecked(why) => {
                         missing += 1;
@@ -436,9 +433,9 @@ pub fn audit(input: Input<'_>, alloc: Alloc<'_>) -> Report {
     not_checked.push("reachability: whether the build reaches an advisory's affected functions".to_owned());
     Report::new(
         today.to_string(), lock.packages.len(), facts,
-        LinearGuard::dismiss(not_checked),
-        LinearGuard::dismiss(pinned_facts),
-        LinearGuard::dismiss(findings),
+        not_checked,
+        pinned_facts,
+        findings,
         alloc,
     )
 }

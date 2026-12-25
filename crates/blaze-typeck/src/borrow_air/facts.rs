@@ -1080,9 +1080,9 @@ fn read_shape_in<A: Allocator + Copy>(
     out.skel.clear();
     let mut projections = false;
     // The work list of [`under`], whose order does not matter (a count and a set).
-    let mut scratch = LinearGuard::new(BrandedVec::<PTy>::new(), |v| v.free(cx));
+    let mut scratch = BrandedVec::<PTy>::new();
     // A work list in the lowering's order: popped last first, so children go in reversed.
-    let mut stack = LinearGuard::new(BrandedVec::<PTy>::new(), |v| v.free(cx));
+    let mut stack = BrandedVec::<PTy>::new();
     // RegionCol::lay charges the signature root and all its children together.
     let mut steps = 1u32;
     // A projection or object can encode many slots in a single mark. Charge

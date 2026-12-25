@@ -251,32 +251,16 @@ struct Slot {
     live: Option<Box<Handle>>,
 }
 
-impl DropWith<Alloc<'static>> for Slot {
-    #[blaze::consumes]
-    fn drop_with(self, capability: Alloc<'static>) {
-        if let Some(handle) = self.live {
-            Handle::release(handle, capability);
-        }
-    }
-}
-
 struct Registry {
     capability: Alloc<'static>,
     slots: Vec<Slot>,
     vacant: Option<usize>,
 }
 
-impl DropWith<Alloc<'static>> for Registry {
-    #[blaze::consumes]
-    fn drop_with(self, capability: Alloc<'static>) {
-        self.slots.drop_with_alloc_elems(capability);
-    }
-}
-
 impl Registry {
-    fn insert(&mut self, #[blaze::consumes] handle: Box<Handle>) -> *mut Handle {
+    fn insert(&mut self,  handle: Box<Handle>) -> *mut Handle {
         let capability = self.capability;
-        let pending = LinearGuard::new(handle, |h| Handle::release(h, capability));
+        let pending = handle;
         let index = self.vacant.unwrap_or(self.slots.len());
         if index > usize::from(u16::MAX) {
             return ptr::null_mut();
@@ -284,7 +268,7 @@ impl Registry {
         if self.vacant.is_none() {
             let empty = Slot { generation: 1, next: None, live: None };
             if let Err(refused) = (with alloc = capability { self.slots.try_push(empty) }) {
-                refused.value.drop_with(capability);
+                drop(refused.value);
                 return ptr::null_mut();
             }
         }
@@ -295,7 +279,7 @@ impl Registry {
             return ptr::null_mut();
         }
         self.vacant = slot.next.take();
-        slot.live = Some(LinearGuard::dismiss(pending));
+        slot.live = Some(pending);
         ptr::without_provenance_mut((usize::from(slot.generation) << 16) | index)
     }
 
@@ -388,19 +372,10 @@ pub struct Handle {
 
 impl Handle {
     // Box::drop_with frees its block but does not run contextual teardown on the payload.
-    fn release(#[blaze::consumes] handle: Box<Self>, capability: Alloc<'static>) {
-        with alloc = capability {
-            handle.into_inner().drop_with(capability);
+    fn release( handle: Box<Self>, capability: Alloc<'static>) {
+        with alloc = drop(capability {
+            handle.into_inner());
         }
-    }
-}
-
-impl DropWith<Alloc<'static>> for Handle {
-    #[blaze::consumes]
-    fn drop_with(self, capability: Alloc<'static>) {
-        self.inputs.drop_with_alloc_elems(capability);
-        self.wgsl_buf.drop_with(capability);
-        self.app.drop_with(capability);
     }
 }
 
@@ -433,7 +408,7 @@ pub extern "C" fn explorer_new() -> *mut Handle {
     match boxed {
         Ok(b) => registry.insert(b),
         Err(refused) => {
-            refused.value.drop_with(capability);
+            drop(refused.value);
             ptr::null_mut()
         }
     }
@@ -458,13 +433,13 @@ pub unsafe extern "C" fn explorer_alloc(h: *mut Handle, len: usize) -> *mut u8 {
             return ptr::null_mut();
         };
         // Empty inputs also need a distinct allocation for host lookup.
-        let mut input = LinearGuard::new(input, |v| v.drop_with(capability));
+        let mut input = input;
         if input.try_resize(len, 0).is_err() {
             return ptr::null_mut();
         }
         let ptr = input.as_mut_ptr();
-        if let Err(refused) = handle.inputs.try_push(LinearGuard::dismiss(input)) {
-            refused.value.drop_with(capability);
+        if let Err(refused) = handle.inputs.try_push(input) {
+            drop(refused.value);
             return ptr::null_mut();
         }
         ptr
@@ -484,7 +459,7 @@ pub unsafe extern "C" fn explorer_free(h: *mut Handle, ptr: *mut u8, len: usize)
         b.as_slice().as_ptr() == ptr.cast_const() && b.len() == len
     });
     if let Some(index) = index {
-        handle.inputs.remove_swap(index).drop_with(capability);
+        drop(handle.inputs.remove_swap(index));
     }
 }
 
@@ -608,7 +583,7 @@ impl core::fmt::Write for ShaderWriter<'_> {
             }
             Err(AllocFailure::Refused { .. }) => {
                 // Return the partial buffer to the arena under memory pressure.
-                replace_linear(self.0, String::new()).drop_with(capability);
+                drop(core::mem::replace(self.0, String::new()));
                 Err(core::fmt::Error)
             }
         }
@@ -901,10 +876,7 @@ mod tests {
 
         let token = explorer_new();
         assert!(!token.is_null());
-        let owner = LinearGuard::new(token, |h| {
-            // SAFETY: this guard is the sole owner and outlives every input view and Access.
-            unsafe { explorer_drop(h) };
-        });
+        let owner = token;
         // SAFETY: the token stays live until the final drop, and the only write
         // is to its three-byte input allocation before borrowing the registry.
         let ptr = unsafe { explorer_alloc(token, 3) };

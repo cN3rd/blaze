@@ -56,7 +56,7 @@ pub(crate) fn lines(
     let erased = blaze_own::Erased::new(frame);
     let alloc = erased.handle();
     let groups = by_cause(failures, alloc).map_err(CliError::NotRun)?;
-    let groups = blaze_own::LinearGuard::new(groups, move |groups| groups.drop_with_alloc_elems(alloc));
+    let groups = groups;
     for group in groups.iter() {
         let mut words = bstd::mem::String::new_in(frame);
         let write = |words: &mut bstd::mem::String<_>, args: core::fmt::Arguments<'_>| {

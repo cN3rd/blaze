@@ -130,17 +130,9 @@ pub type Exported<'a> = crate::Owned<'a, ExportedData>;
 
 /// Encoded GLB and per-part counts sharing one allocation grant.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct ExportedData {
     pub glb: Vec<u8>,
     pub counts: Vec<PartCount>,
-}
-
-impl DropWith<Alloc<'_>> for ExportedData {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        (self.glb, self.counts).drop_with(alloc);
-    }
 }
 
 impl ExportedData {
@@ -214,10 +206,10 @@ fn hull_to_mesh<'s>(hull: &Hull, alloc: Alloc<'s>) -> Result<Mesh<'s>, ModelErro
     let mut accum = with alloc = alloc { Vec::try_from_elem([0.0; 3], n_pts) }
         .map_err(crate::allocation("collider hull normals"))?;
     let normals = hull_normals(hull, accum.as_mut_slice(), alloc);
-    accum.drop_with(alloc);
+    drop(accum);
     let normals = normals?;
     let mesh = hull_columns(hull, normals.as_slice(), alloc);
-    normals.drop_with(alloc);
+    drop(normals);
     mesh
 }
 
@@ -240,12 +232,12 @@ fn hull_normals(hull: &Hull, accum: &mut [[f64; 3]], alloc: Alloc<'_>) -> Result
         let n = if len > 0.0 && len.is_finite() {
             narrow([x / len, y / len, z / len])
         } else {
-            normals.drop_with(alloc);
+            drop(normals);
             return Err(ModelError::Argument { function: "hull_to_mesh", arg: "normal", accepted: "a finite, nonzero hull normal" });
         };
         let pushed = with alloc = alloc { normals.try_push(n) };
         if let Err(err) = pushed {
-            normals.drop_with(alloc);
+            drop(normals);
             return Err(crate::push_failure("collider hull normals")(err));
         }
     }
@@ -260,7 +252,7 @@ fn hull_columns<'s>(hull: &Hull, normals: &[[f32; 3]], alloc: Alloc<'s>) -> Resu
     let roles = match roles {
         Ok(roles) => roles,
         Err(err) => {
-            parts.drop_with(alloc);
+            drop(parts);
             return Err(crate::allocation("collider hull roles")(err));
         }
     };
@@ -277,8 +269,8 @@ fn hull_columns<'s>(hull: &Hull, normals: &[[f32; 3]], alloc: Alloc<'s>) -> Resu
         creases: &[],
     };
     let vecs = MeshVecs::copy_from(columns, alloc);
-    roles.drop_with(alloc);
-    parts.drop_with(alloc);
+    drop(roles);
+    drop(parts);
     Mesh::new(vecs.map_err(crate::allocation("collider hull columns"))?).map_err(ModelError::Shape)
 }
 
@@ -317,7 +309,7 @@ pub(super) fn append_lods<'s>(
         lods.try_push(ReadyLod { mesh, error: level.error, switch_distance: level.switch_distance })
             .map_err(crate::push_failure(what))
     });
-    chain.drop_with(s);
+    drop(chain);
     result
 }
 
@@ -350,13 +342,13 @@ pub(super) fn append_colliders<'s>(
         ColliderMode::ConvexHull => {
             let hull = convex_hull(view.positions(), HullOpts { limits: MeshLimits::SHIPPED, alloc: s, scratch: s })?;
             let result = append(&hull);
-            hull.drop_with(s);
+            drop(hull);
             result
         }
         ColliderMode::Decompose { concavity, rays } => {
             let decomp = decompose(base, DecomposeOpts { concavity, rays, limits: MeshLimits::SHIPPED, alloc: s, scratch: s })?;
             let result = decomp.pieces.iter().try_for_each(|piece| append(&piece.hull));
-            decomp.drop_with(s);
+            drop(decomp);
             result
         }
     }
@@ -554,18 +546,10 @@ pub struct ExportStlOpts<'a, 's, 't> {
 }
 
 /// What [`export_stl`] made: the binary STL bytes and the part's triangle counts.
-#[blaze::linear]
 #[derive(Debug)]
 pub struct ExportedStl {
     pub stl: Vec<u8>,
     pub count: PartCount,
-}
-
-impl<'a> DropWith<Alloc<'a>> for ExportedStl {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.stl.drop_with(alloc);
-    }
 }
 
 /// A part as a standard binary STL (verified closed manifold mesh, meshed in its own frame with
@@ -744,7 +728,7 @@ pub fn export_section_svg<'a, K: Ex, P: Planted<CadPlant>>(
     let mut storage = with alloc = s { Vec::try_from_elem(0.0, slots) }
         .map_err(crate::allocation("the section's sample grid and coordinates"))?;
     let result = sample(storage.as_mut_slice());
-    storage.drop_with(s);
+    drop(storage);
     result
 }
 
@@ -804,7 +788,7 @@ pub fn picture_exported_scene<'a>(
     let mut world: Vec<Matrix> = match world {
         Ok(world) => world,
         Err(err) => {
-            parts.drop_with(scratch);
+            drop(parts);
             return Err(crate::allocation("scene preview transforms")(err));
         }
     };
@@ -830,9 +814,9 @@ pub fn picture_exported_scene<'a>(
         }
         Ok(())
     });
-    world.drop_with(scratch);
+    drop(world);
     let result = built.and_then(|()| render_mesh_scene(parts.as_slice(), scene.materials, view, o).map_err(ModelError::Picture));
-    parts.drop_with(scratch);
+    drop(parts);
     result
 }
 

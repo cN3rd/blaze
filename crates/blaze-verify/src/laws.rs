@@ -801,7 +801,7 @@ pub fn check_law_obligation<'id>(
 
     let mut limits = VerifyLimits::SHIPPED;
     limits.max_steps = fuel.max_steps;
-    let mut ir = LinearGuard::new(VerifyIr::new(limits), |x: VerifyIr<'_>| x.free(alloc));
+    let mut ir = VerifyIr::new(limits);
 
     let Some((pred, witness_vars, arity)) = build_algebraic_law_pred(&mut ir, ob.law.kind, form)?
     else {
@@ -812,8 +812,8 @@ pub fn check_law_obligation<'id>(
         });
     };
 
-    let verdict = LinearGuard::new(prove_pred(&ir, pred, alloc), |v: Verdict<'_>| v.free(alloc));
-    match &*verdict {
+    let verdict = prove_pred(&ir, pred, alloc);
+    match &verdict {
         Verdict::Proved(proof) => {
             let digest = ob.digest();
             Ok(LawCheckResult::DischargedAuto {
@@ -851,7 +851,7 @@ pub fn check_law_obligation<'id>(
         Verdict::Unknown { hint, .. } => Ok(LawCheckResult::NeedsProof {
             obligation_digest: ob.digest(),
             reason: NeedsProofReason::SolverUnknown,
-            hint: Some(*hint),
+            hint: Some(hint.clone()),
         }),
     }
 }

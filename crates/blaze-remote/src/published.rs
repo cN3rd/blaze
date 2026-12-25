@@ -201,7 +201,7 @@ use core::fmt;
             return Err(LayOutError::TooMany { records: crate::wide(candidates.len()) });
         }
         // 1. Kept by the proof alone.
-        let mut kept = LinearGuard::new(cap::Vec::<(&Candidate<'_>, Publishable)>::new(), |v| v.drop_with(alloc));
+        let mut kept = cap::Vec::<(&Candidate<'_>, Publishable)>::new();
         let mut left_out = 0u32;
         kept.reserve_exact(candidates.len());
         for candidate in candidates {
@@ -228,10 +228,10 @@ use core::fmt;
         // 3. Cut by size, in key order: the cut depends on the sorted run alone.
         // Each sealed by `crate::segment::make`, the one home of making a segment (a std vector
         // in `alloc` until blaze-cas's `seal_segment` writes blaze-own's).
-        let mut segments = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
-        let mut refs = LinearGuard::new(cap::Vec::<&[u8]>::new(), |v| v.drop_with(alloc));
+        let mut segments = cap::Vec::new();
+        let mut refs = cap::Vec::<&[u8]>::new();
         {
-            let mut records = LinearGuard::new(cap::Vec::<(RecordRef, &[u8])>::new(), |v| v.drop_with(alloc));
+            let mut records = cap::Vec::<(RecordRef, &[u8])>::new();
             let mut held = 0u64;
             for &(candidate, _proof) in kept.iter() {
                 let len = crate::wide(candidate.bytes.len());
@@ -255,7 +255,7 @@ use core::fmt;
         // 4. Sealed into the origin's objects.
         let mut objects = Vec::new_in(alloc);
         publish_bound(Namespace::PUBLIC, layout.generation, signer, bound, refs.as_slice(), layout.page_entries, alloc, |sealed| {
-            objects.try_push(sealed).map_err(|error| error.why)
+            Ok(objects.push(sealed))
         }).map_err(LayOutError::Publish)?;
         let Ok(published) = u32::try_from(kept.len()) else {
             return Err(LayOutError::TooMany { records: crate::wide(kept.len()) });

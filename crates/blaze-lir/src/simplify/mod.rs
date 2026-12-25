@@ -202,7 +202,7 @@ impl<T> AsMut<[T]> for crate::GuardedVec<'_, T> {
 }
 
 #[cfg(any(test, feature = "cert"))]
-use blaze_own::{Alloc, DropWith, cap, replace_linear};
+use blaze_own::{Alloc, cap};
 
 /// Bridge the explicit allocator to the capability-free `fmt::Write` trait.
 #[cfg(any(test, feature = "cert"))]
@@ -224,21 +224,14 @@ impl fmt::Write for CapStrWriter<'_> {
 }
 
 #[cfg(any(test, feature = "cert"))]
-impl Drop for CapStrWriter<'_> {
-    fn drop(&mut self) {
-        replace_linear(&mut self.0, cap::String::new()).drop_with(self.1);
-    }
-}
-
-#[cfg(any(test, feature = "cert"))]
 fn cap_str_writer<'a>(alloc: Alloc<'a>, capacity: usize) -> CapStrWriter<'a> {
     let buf = { cap::String::with_capacity(capacity) };
     CapStrWriter(buf, alloc)
 }
 
 #[cfg(any(test, feature = "cert"))]
-fn cert_text<'a>(alloc: Alloc<'a>, args: fmt::Arguments<'_>) -> blaze_cert::Guarded<'a, cap::String> {
-    let mut text = { blaze_cert::Guarded::from_str("", alloc) };
+fn cert_text(_alloc: Alloc<'_>, args: fmt::Arguments<'_>) -> cap::String {
+    let mut text = cap::String::new();
     blaze_own::text::format_into(&mut text, args);
     text
 }

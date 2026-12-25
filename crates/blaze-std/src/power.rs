@@ -90,7 +90,6 @@ impl fmt::Debug for Power {
 }
 
 /// The machine held awake, ended with [`Awake::end`]. Linear (see the module's doc).
-#[blaze::linear]
 #[must_use = "a hold on the machine's sleep is ended with end(cx)"]
 pub struct Awake {
     hold: Hold,
@@ -121,7 +120,7 @@ impl Drop for Hold {
 
 impl Awake {
     /// The hold let go, whatever `cx` says. The one way an `Awake` ends.
-    #[blaze::consumes]
+    
     pub fn end(mut self, cx: &Cx) -> Result<(), PowerError> {
         self.unfinished.finished();
         cx.event("bstd::power: hold on sleep ended");

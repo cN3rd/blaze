@@ -1337,21 +1337,10 @@ unsafe fn resolve_one(ctx: *mut JitSession<'_, '_>, id: usize) -> Result<usize> 
     // directories touches no allocator, but destruction uses the front's bump.
     // Stage-0 captures by pointer without disarming outer drop flags; take out
     // of an Option inside each locked callback so neither path double-drops.
-    let mut pending = Some(LinearGuard::new(body, move |body| {
-        let mut body = Some(body);
-        // SAFETY: this resolver owns the Compiling state until commit or error.
-        unsafe {
-            locked(ctx, |session| {
-                if let Some(f) = session.functions.get_mut(id) {
-                    f.state = FnState::Uncompiled;
-                }
-                drop(body.take());
-            });
-        }
-    }));
+    let mut pending = Some(body);
     let scratch = HeapArena::new();
     let (bytes, kind) = codegen::emit_one_record(
-        &**pending.as_ref().ok_or_else(|| "missing pending JIT body".to_owned())?,
+        &*pending.as_ref().ok_or_else(|| "missing pending JIT body".to_owned())?,
         TargetSpec::host_default(), cache, tier, scratch.alloc(),
     ).map_err(|err| format!("{err}"))?;
     // SAFETY: reacquire before touching any session data or dropping the body.
@@ -1364,7 +1353,7 @@ unsafe fn resolve_one(ctx: *mut JitSession<'_, '_>, id: usize) -> Result<usize> 
             claimed.state = FnState::Uncompiled;
             let symbol = claimed.symbol;
             let guard = pending.take().ok_or_else(|| "missing pending JIT body".to_owned())?;
-            drop(LinearGuard::dismiss(guard));
+            drop(guard);
             session.complete(id, symbol, bytes.as_slice(), kind)
         })
     }

@@ -92,7 +92,6 @@ pub const LENT_READ_MAX: ByteLen = ByteLen(64 * 1024);
 
 /// Caller-owned DMA buffer backed by an explicit caller allocator (`blaze_own::cap::Vec`), moved into
 /// a request and returned in its answer (zero global heap allocation).
-#[blaze::linear]
 #[derive(Debug)]
 pub struct DmaBuf<'a> {
     alloc: Alloc<'a>,
@@ -102,7 +101,7 @@ pub struct DmaBuf<'a> {
 
 impl Drop for DmaBuf<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.bytes, Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.bytes, Vec::new()));
     }
 }
 
@@ -138,7 +137,7 @@ impl<'a> DmaBuf<'a> {
     }
 
     /// Tags this DMA buffer with a registered `io_uring` fixed-buffer index.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn with_registered_index(mut self, index: FixedBufIndex) -> Self {
         self.buf_index = Some(index);
@@ -194,7 +193,7 @@ impl<'a> DmaBuf<'a> {
     }
 
     /// Consumes this linear buffer explicitly (freeing through its named allocator).
-    #[blaze::consumes]
+    
     #[inline]
     pub fn release(self) {
         drop(self);
@@ -367,7 +366,6 @@ pub struct FillRandomOpts<'a> {
 // Typed linear filesystem & host requests implementing `blaze_machine::Request`
 // ---------------------------------------------------------------------------
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct OpenWrite<'io> {
     pub(crate) dir: Dir<'io, ReadWrite>,
@@ -380,7 +378,6 @@ impl<'io> Request for OpenWrite<'io> {
     type Answer<'s> = Result<File<'io, Unflushed>, FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct OpenRead<'io> {
     pub(crate) dir: Dir<'io, ReadOnly>,
@@ -388,7 +385,7 @@ pub struct OpenRead<'io> {
 }
 
 impl<'io> OpenRead<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_parts(self) -> (Dir<'io, ReadOnly>, FileName) {
         (self.dir, self.path)
@@ -399,14 +396,13 @@ impl<'io> Request for OpenRead<'io> {
     type Answer<'s> = Result<File<'io, ReadOnly>, FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Close<'io> {
     pub(crate) file: FileId<'io>,
 }
 
 impl<'io> Close<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub(crate) const fn into_file(self) -> FileId<'io> {
         self.file
@@ -417,7 +413,6 @@ impl<'io> Request for Close<'io> {
     type Answer<'s> = Result<(), FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Read<'io> {
     pub(crate) file: FileId<'io>,
@@ -426,7 +421,7 @@ pub struct Read<'io> {
 }
 
 impl<'io> Read<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_parts(self) -> (FileId<'io>, ByteOffset, ByteLen) {
         (self.file, self.at, self.len)
@@ -437,7 +432,6 @@ impl<'io> Request for Read<'io> {
     type Answer<'s> = Result<&'s [u8], FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct ReadInto<'io, 'a> {
     pub(crate) file: FileId<'io>,
@@ -446,7 +440,7 @@ pub struct ReadInto<'io, 'a> {
 }
 
 impl<'io, 'a> ReadInto<'io, 'a> {
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_parts(self) -> (FileId<'io>, ByteOffset, DmaBuf<'a>) {
         (self.file, self.at, self.buf)
@@ -457,7 +451,6 @@ impl<'io, 'a> Request for ReadInto<'io, 'a> {
     type Answer<'s> = Result<FilledBuf<'a>, BufError<'a, FsError>>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct WriteFrom<'io, 'a> {
     pub(crate) file: FileId<'io>,
@@ -472,7 +465,6 @@ impl<'io, 'a> Request for WriteFrom<'io, 'a> {
 /// Consumes an [`Unflushed`] file handle and returns `(File<'io, Flushed>, FlushedProof)` once
 /// durable on disk, or hands back the [`Unflushed`] handle beside the error so the caller can
 /// close it linearly.
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Flush<'io> {
     pub(crate) file: File<'io, Unflushed>,
@@ -482,7 +474,6 @@ impl<'io> Request for Flush<'io> {
     type Answer<'s> = Result<(File<'io, Flushed>, FlushedProof), (File<'io, Unflushed>, FsError)>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct ReadAll<'io, 'a> {
     pub(crate) dir: Dir<'io, ReadOnly>,
@@ -492,7 +483,7 @@ pub struct ReadAll<'io, 'a> {
 }
 
 impl<'io, 'a> ReadAll<'io, 'a> {
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_parts(self) -> (Dir<'io, ReadOnly>, FileName, MaxBytes, DmaBuf<'a>) {
         (self.dir, self.path, self.max, self.buf)
@@ -503,7 +494,6 @@ impl<'io, 'a> Request for ReadAll<'io, 'a> {
     type Answer<'s> = Result<FilledBuf<'a>, BufError<'a, FsError>>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct RenameFlushed<'io> {
     pub(crate) dir: Dir<'io, ReadWrite>,
@@ -515,7 +505,6 @@ impl<'io> Request for RenameFlushed<'io> {
     type Answer<'s> = Result<(), FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct RenameUnsynced<'io> {
     pub(crate) dir: Dir<'io, ReadWrite>,
@@ -524,7 +513,7 @@ pub struct RenameUnsynced<'io> {
 }
 
 impl<'io> RenameUnsynced<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_parts(self) -> (Dir<'io, ReadWrite>, FileName, FileName) {
         (self.dir, self.from, self.to)
@@ -535,14 +524,13 @@ impl<'io> Request for RenameUnsynced<'io> {
     type Answer<'s> = Result<(), FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct SyncDir<'io> {
     pub(crate) dir: Dir<'io, ReadWrite>,
 }
 
 impl<'io> SyncDir<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_dir(self) -> Dir<'io, ReadWrite> {
         self.dir
@@ -553,7 +541,6 @@ impl<'io> Request for SyncDir<'io> {
     type Answer<'s> = Result<(), FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Stat<'io> {
     pub(crate) dir: Dir<'io, ReadOnly>,
@@ -561,7 +548,7 @@ pub struct Stat<'io> {
 }
 
 impl<'io> Stat<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_parts(self) -> (Dir<'io, ReadOnly>, FileName) {
         (self.dir, self.path)
@@ -572,7 +559,6 @@ impl<'io> Request for Stat<'io> {
     type Answer<'s> = Result<Option<Meta>, FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct List<'io> {
     pub(crate) scope: Dir<'io, ReadOnly>,
@@ -580,7 +566,7 @@ pub struct List<'io> {
 }
 
 impl<'io> List<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_parts(self) -> (Dir<'io, ReadOnly>, DirName) {
         (self.scope, self.dir)
@@ -591,7 +577,6 @@ impl<'io> Request for List<'io> {
     type Answer<'s> = Result<Listing, FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Remove<'io> {
     pub(crate) dir: Dir<'io, ReadWrite>,
@@ -599,7 +584,7 @@ pub struct Remove<'io> {
 }
 
 impl<'io> Remove<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_parts(self) -> (Dir<'io, ReadWrite>, FileName) {
         (self.dir, self.path)
@@ -610,7 +595,6 @@ impl<'io> Request for Remove<'io> {
     type Answer<'s> = Result<(), FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct MakeDir<'io> {
     pub(crate) dir: Dir<'io, ReadWrite>,
@@ -618,7 +602,7 @@ pub struct MakeDir<'io> {
 }
 
 impl<'io> MakeDir<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_parts(self) -> (Dir<'io, ReadWrite>, FileName) {
         (self.dir, self.path)
@@ -629,7 +613,6 @@ impl<'io> Request for MakeDir<'io> {
     type Answer<'s> = Result<(), FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct RemoveDir<'io> {
     pub(crate) dir: Dir<'io, ReadWrite>,
@@ -637,7 +620,7 @@ pub struct RemoveDir<'io> {
 }
 
 impl<'io> RemoveDir<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_parts(self) -> (Dir<'io, ReadWrite>, FileName) {
         (self.dir, self.path)
@@ -648,7 +631,6 @@ impl<'io> Request for RemoveDir<'io> {
     type Answer<'s> = Result<(), FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Truncate<'io> {
     pub(crate) file: FileId<'io>,
@@ -656,7 +638,7 @@ pub struct Truncate<'io> {
 }
 
 impl<'io> Truncate<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_parts(self) -> (FileId<'io>, ByteOffset) {
         (self.file, self.len)
@@ -667,7 +649,6 @@ impl<'io> Request for Truncate<'io> {
     type Answer<'s> = Result<(), FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Lock<'io> {
     pub(crate) dir: Dir<'io, ReadWrite>,
@@ -676,7 +657,7 @@ pub struct Lock<'io> {
 }
 
 impl<'io> Lock<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_parts(self) -> (Dir<'io, ReadWrite>, FileName, LockMode) {
         (self.dir, self.path, self.mode)
@@ -687,14 +668,13 @@ impl<'io> Request for Lock<'io> {
     type Answer<'s> = Result<LockOutcome<'io>, FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Unlock<'io> {
     pub(crate) lock: LockId<'io>,
 }
 
 impl<'io> Unlock<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_lock(self) -> LockId<'io> {
         self.lock
@@ -705,7 +685,6 @@ impl<'io> Request for Unlock<'io> {
     type Answer<'s> = Result<(), FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct CopyData<'io> {
     pub(crate) dir: Dir<'io, ReadWrite>,
@@ -714,7 +693,7 @@ pub struct CopyData<'io> {
 }
 
 impl<'io> CopyData<'io> {
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_parts(self) -> (Dir<'io, ReadWrite>, FileName, FileName) {
         (self.dir, self.from, self.to)
@@ -725,7 +704,6 @@ impl<'io> Request for CopyData<'io> {
     type Answer<'s> = Result<ByteOffset, FsError>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct WriteDurable<'io, 'a> {
     pub(crate) dir: Dir<'io, ReadWrite>,
@@ -734,7 +712,7 @@ pub struct WriteDurable<'io, 'a> {
 }
 
 impl<'io, 'a> WriteDurable<'io, 'a> {
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_parts(self) -> (Dir<'io, ReadWrite>, FileName, DmaBuf<'a>) {
         (self.dir, self.path, self.buf)
@@ -745,7 +723,6 @@ impl<'io, 'a> Request for WriteDurable<'io, 'a> {
     type Answer<'s> = Result<DmaBuf<'a>, BufError<'a, FsError>>;
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct Sleep {
     pub(crate) after: Duration,
@@ -757,7 +734,7 @@ impl Sleep {
         Self { after: opts.after }
     }
 
-    #[blaze::consumes]
+    
     #[inline]
     pub const fn into_after(self) -> Duration {
         self.after
@@ -768,7 +745,6 @@ impl Request for Sleep {
     type Answer<'s> = ();
 }
 
-#[blaze::linear]
 #[derive(Debug)]
 pub struct FillRandom<'a> {
     pub(crate) buf: DmaBuf<'a>,
@@ -877,7 +853,7 @@ impl<'io, Mode> File<'io, Mode> {
     }
 
     /// Consumes the linear `File` handle into a [`Close`] request.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn close(self) -> Close<'io> {
         Close { file: self.into_id() }
@@ -897,7 +873,7 @@ impl<'io> File<'io, Unflushed> {
 
     /// Consumes `File<'io, Unflushed>` into a [`Flush`] request that mints `File<'io, Flushed>`
     /// and a [`FlushedProof`] on success.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn flush(self) -> Flush<'io> {
         Flush { file: self }
@@ -906,7 +882,7 @@ impl<'io> File<'io, Unflushed> {
 
 impl<'io> LockHandle<'io> {
     /// Consumes this linear advisory file lock into an [`Unlock`] request.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn unlock(self) -> Unlock<'io> {
         Unlock { lock: self.into_id() }
@@ -917,7 +893,6 @@ impl<'io> LockHandle<'io> {
 // Unified request/answer unions for Rust-edition machines & `DriverHandler`
 // ---------------------------------------------------------------------------
 
-#[blaze::linear]
 #[derive(Debug)]
 pub enum FsRequest<'io, 'a> {
     OpenWrite(OpenWrite<'io>),
@@ -972,7 +947,6 @@ impl<'io, 'a> Request for FsRequest<'io, 'a> {
 }
 
 /// Unified typed IO request union spanning filesystem, network, clock, and randomness.
-#[blaze::linear]
 #[derive(Debug)]
 pub enum IoRequest<'io, 'a> {
     // Filesystem

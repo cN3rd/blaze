@@ -577,7 +577,7 @@ fn expanding_begins_once_for_lexed_and_folded_paths() -> Result<(), std::string:
         }
 
         fn expand_body<'out>(
-            &mut self, _: body::BodyCall<'_>, _: &mut dyn body::Cfg, _: &mut body::BodyOut<'out>,
+            &mut self, _: body::BodyCall<'_>, _: &mut dyn body::Cfg, _: &mut body::BodyOut,
             _alloc: Alloc<'out>,
         ) -> body::Expansion {
             panic!("a path is not a macro call")
@@ -822,7 +822,7 @@ fn item_body_feed_matches_eager_outlined_and_text_inputs() -> Result<(), std::st
     struct Calls(u32);
     impl body::Expand for Calls {
         fn expand_body<'out>(
-            &mut self, call: body::BodyCall<'_>, _: &mut dyn body::Cfg, _: &mut body::BodyOut<'out>,
+            &mut self, call: body::BodyCall<'_>, _: &mut dyn body::Cfg, _: &mut body::BodyOut,
             _alloc: Alloc<'out>,
         ) -> body::Expansion {
             assert_eq!(call.path, "add::one");
@@ -1546,7 +1546,6 @@ fn item_attributes_are_structured_and_borrowed_after_round_trip() -> Result<(), 
     {
         let file = guard(ZirFile::parse(r#"
             #[repr(C, align(0x20), packed(2))]
-            #[blaze::linear]
             struct Packet { #[blaze::capability] value: u64 }
             #[repr(transparent)] struct Handle(u64);
             #[repr(u16)] enum Tag { First, Last }
@@ -1709,7 +1708,7 @@ fn repr_syntax_hints_round_trip_before_layout_validation() -> Result<(), std::st
 fn metadata_and_digests_are_invariant_under_trivia_siblings_and_outlining() -> Result<(), std::string::String> {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let source = "#[repr(C, align(16))] #[blaze::linear] struct S(u64); #[blaze::pure] fn value() -> i64 { 7 }";
+        let source = "#[repr(C, align(16))] struct S(u64); #[blaze::pure] fn value() -> i64 { 7 }";
         let eager = guard(ZirFile::parse(source, alloc).map_err(test_error)?, alloc);
         let outline = guard(lower_file(source.as_bytes(), Edition::CURRENT, Extensions::NONE, alloc).map_err(test_error)?, alloc);
         assert_eq!(&*eager.item_metadata, &*outline.item_metadata);
@@ -1722,7 +1721,7 @@ fn metadata_and_digests_are_invariant_under_trivia_siblings_and_outlining() -> R
             assert_eq!(eager.item_sig_hash[item], shifted.item_sig_hash[item + 1]);
             assert_eq!(eager.item_body_hash[item], shifted.item_body_hash[item + 1]);
         }
-        let changed = guard(ZirFile::parse("#[blaze::linear] struct S(u64); #[blaze::noalloc] fn value() -> i64 { 7 }", alloc)
+        let changed = guard(ZirFile::parse("struct S(u64); #[blaze::noalloc] fn value() -> i64 { 7 }", alloc)
             .map_err(test_error)?, alloc);
         let function = eager.item_count() - 1;
         assert_ne!(eager.item_sig_hash[function], changed.item_sig_hash[function]);
@@ -2030,7 +2029,7 @@ mod effects {
         struct NoCalls;
         impl body::Expand for NoCalls {
             fn expand_body<'out>(
-                &mut self, _: body::BodyCall<'_>, _: &mut dyn body::Cfg, _: &mut body::BodyOut<'out>,
+                &mut self, _: body::BodyCall<'_>, _: &mut dyn body::Cfg, _: &mut body::BodyOut,
                 _alloc: Alloc<'out>,
             ) -> body::Expansion {
                 body::Expansion::Unsupported

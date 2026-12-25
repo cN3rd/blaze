@@ -612,12 +612,12 @@ pub fn wav_in(sr: u32, frames: &[[f32; 2]]) -> Result<blaze_own::cap::Vec<u8>, b
 using alloc: blaze_own::Alloc<'_> {
     let capacity = 44usize.saturating_add(frames.len().min(MAX_WAV_FRAMES) * 4);
     let bytes = blaze_own::cap::Vec::try_with_capacity(capacity)?;
-    let mut b = blaze_own::LinearGuard::new(bytes, |v| blaze_own::DropWith::drop_with(v, alloc));
+    let mut b = bytes;
     b.try_extend_from_slice(&wav_header(sr, frames))?;
     for &s in frames.iter().take(MAX_WAV_FRAMES).flatten() {
         b.try_extend_from_slice(&pcm(s))?;
     }
-    Ok(blaze_own::LinearGuard::dismiss(b))
+    Ok(b)
 }
 
 /// Standard-library form for callers without an allocator capability.
@@ -667,7 +667,7 @@ mod wav_tests {
         let new = with alloc = alloc { super::wav_in(48_000, &frames) }?;
         let old = super::wav(48_000, &frames);
         let same = new.as_slice() == old.as_slice();
-        blaze_own::DropWith::drop_with(new, alloc);
+        drop(new);
         assert!(same);
         assert!(&old[..4] == b"RIFF" && &old[8..16] == b"WAVEfmt " && &old[36..40] == b"data");
         assert!(old.len() == 44 + 8);

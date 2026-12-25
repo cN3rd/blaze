@@ -168,7 +168,7 @@ pub(super) fn set_last_alone(out: &mut Out<'_, '_>) {
 /// transcriber's memo: the context for a token of `origin`, whose [`source_key`] is given.
 pub(super) fn copy_frags(
     out: &mut Out<'_, '_>,
-    view: &View<'_, '_>,
+    view: &View<'_>,
     count: u32,
     frag: impl Fn(u32) -> Option<Toks>,
     alone: bool,

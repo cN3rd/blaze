@@ -485,7 +485,6 @@ const _: () = assert!(core::mem::size_of::<Children<'_>>() == 32);
 /// Compact Struct-of-Arrays AST arena with **zero stored allocators** (`128 B` header).
 ///
 /// Every column is a [`CompactVec`] freed via [`Ast::free`] or [`DropWith::drop_with`].
-#[blaze::linear]
 pub struct Ast {
     tags: CompactVec<NodeKind>,
     flags: CompactVec<u16>,
@@ -1368,10 +1367,7 @@ impl Ast {
         if self.get(root).is_none() {
             return Err(AstError::InvalidNode { id: root });
         }
-        let mut stack = LinearGuard::new(
-            CompactVec::new(),
-            move |v: CompactVec<(NodeId, u16)>| v.drop_with(alloc),
-        );
+        let mut stack = CompactVec::new();
         stack.try_push((root, 0u16))?;
         let mut visited: usize = 0;
         let mut remaining = at(MAX_WALK_WORK);
@@ -1415,7 +1411,7 @@ impl Ast {
     }
 
     /// Releases every SoA column back to `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         self.tags.free();
         self.flags.free();
@@ -1428,10 +1424,3 @@ impl Ast {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for Ast {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free() }
-    }
-}

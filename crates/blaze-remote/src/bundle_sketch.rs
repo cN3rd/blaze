@@ -126,12 +126,12 @@ pub(crate) fn decode_frame<'a>(
     mut bytes: &[u8],
     symbols: usize,
     alloc: Alloc<'a>,
-) -> Result<LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'a>, Error> {
+) -> Result<cap::Vec<u8>, Error> {
     let len = batch_len(symbols)?;
     if bytes.len() != frame_len(symbols)? {
         return Err(Error::Frame);
     }
-    let mut batch = LinearGuard::new(cap::Vec::new(), move |v: cap::Vec<u8>| v.drop_with(alloc));
+    let mut batch = cap::Vec::new();
     batch.try_reserve_exact(len).map_err(blaze_own::AllocFailure::from).map_err(capacity)?;
     for start in (0..len).step_by(GROUP_BYTES) {
         let group = Group::new((len - start).min(GROUP_BYTES))?;
@@ -183,7 +183,7 @@ pub(crate) fn encode(
         return Err(Error::Capacity);
     }
     let mut encoder = Encoder::new(keys, alloc)?;
-    let mut frame = LinearGuard::new(cap::Vec::new(), |v: cap::Vec<blaze_cas::iblt::CodedSymbol>| v.drop_with(alloc));
+    let mut frame = cap::Vec::new();
     let mut batch = Vec::new_in(alloc);
     let mut at = 0;
     while at < symbol_limit(segments) {

@@ -82,7 +82,7 @@ fn push_unique_id(vec: &mut cap::Vec<Id>, id: Id) -> Result<(), EcsError> {
 }
 
 fn add_spec_unique<const N: usize>(
-    #[blaze::consumes] spec: QuerySpec,
+     spec: QuerySpec,
     cids: &[ComponentId; N]
 ) -> Result<QuerySpec, EcsError> {
     const { assert!(N <= 4); }
@@ -978,7 +978,6 @@ impl<'r, T0: 'static, T1: 'static, T2: 'static, T3: 'static> Split<'r, (&'r mut 
 // -----------------------------------------------------------------------------
 
 /// Chainable filtered typed query builder created by [`World::query`].
-#[blaze::linear]
 pub struct TypedQuery<'w, 'a, Q: QueryFetch> {
     world: &'w mut World<'a>,
     spec: QuerySpec,
@@ -992,13 +991,13 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     }
 
     /// Exclude entities carrying component or typed tag `T`.
-    pub fn without<T: 'static>(#[blaze::consumes] self) -> Result<Self, EcsError>
+    pub fn without<T: 'static>( self) -> Result<Self, EcsError>
 {
         self.without_component::<T>()?.without_tag::<T>()
     }
 
     /// Exclude entities carrying component `T`.
-    pub fn without_component<T: 'static>(#[blaze::consumes] self) -> Result<Self, EcsError>
+    pub fn without_component<T: 'static>( self) -> Result<Self, EcsError>
 {
         let Self { world, mut spec, _marker } = self;
         if let Some(cid) = world.component_id::<T>() {
@@ -1008,7 +1007,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     }
 
     /// Exclude entities carrying typed tag `T`.
-    pub fn without_tag<T: 'static>(#[blaze::consumes] self) -> Result<Self, EcsError>
+    pub fn without_tag<T: 'static>( self) -> Result<Self, EcsError>
 {
         let Self { world, mut spec, _marker } = self;
         if let Some(tag) = world.tag_entity_id::<T>() {
@@ -1018,7 +1017,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     }
 
     /// Require entities carrying component `T` without fetching its data.
-    pub fn with_component<T: 'static>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+    pub fn with_component<T: 'static>( self, alloc: Alloc<'a>) -> Result<Self, EcsError>
 {
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
@@ -1028,7 +1027,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     }
 
     /// Require entities carrying typed tag `T`.
-    pub fn with_tag<T: 'static>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+    pub fn with_tag<T: 'static>( self, alloc: Alloc<'a>) -> Result<Self, EcsError>
 {
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
@@ -1039,7 +1038,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 
     /// Require entities carrying typed relation pair `(R, target)`.
     pub fn with_relation<R: Relation>(
-        #[blaze::consumes] self,
+         self,
         target: Entity,
         alloc: Alloc<'a>,
     ) -> Result<Self, EcsError>
@@ -1053,7 +1052,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 
     /// Exclude entities carrying typed relation pair `(R, target)`.
     pub fn without_relation<R: Relation>(
-        #[blaze::consumes] self,
+         self,
         target: Entity
     ) -> Result<Self, EcsError>
 {
@@ -1065,7 +1064,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     }
 
     /// Require entities carrying any target for typed relation `(R, *)`.
-    pub fn with_any_relation<R: Relation>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+    pub fn with_any_relation<R: Relation>( self, alloc: Alloc<'a>) -> Result<Self, EcsError>
 {
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
@@ -1076,7 +1075,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     }
 
     /// Exclude entities carrying any target for typed relation `(R, *)`.
-    pub fn without_any_relation<R: Relation>(#[blaze::consumes] self) -> Result<Self, EcsError>
+    pub fn without_any_relation<R: Relation>( self) -> Result<Self, EcsError>
 {
         let Self { world, mut spec, _marker } = self;
         if let Some(rel) = world.relation_entity_id::<R>() {
@@ -1087,7 +1086,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     }
 
     /// Enable topological parent-before-child cascade ordering over pair relation `R` (`ChildOf`).
-    pub fn cascade<R: Relation>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+    pub fn cascade<R: Relation>( self, alloc: Alloc<'a>) -> Result<Self, EcsError>
 {
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
@@ -1098,14 +1097,14 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 
     /// Enable topological parent-before-child cascade ordering over Flecs 4.2 `Parent` storage.
     #[inline]
-    pub fn cascade_parent(#[blaze::consumes] self) -> Self {
+    pub fn cascade_parent( self) -> Self {
         let Self { world, spec, _marker } = self;
         Self { world, spec: spec.cascade_parent(), _marker }
     }
 
     /// Filter to rows whose component `T` changed strictly after `since_tick`.
     pub fn changed_since<T: 'static>(
-        #[blaze::consumes] self,
+         self,
         since_tick: u64,
         alloc: Alloc<'a>,
     ) -> Result<Self, EcsError>
@@ -1118,7 +1117,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     }
 
     /// Partition results by target of relation `R`.
-    pub fn group_by<R: Relation>(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<Self, EcsError>
+    pub fn group_by<R: Relation>( self, alloc: Alloc<'a>) -> Result<Self, EcsError>
 {
         let Self { world, spec, _marker } = self;
         let spec = guard(spec, alloc);
@@ -1129,13 +1128,13 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 
     /// Include `Prefab`-tagged entities in results (excluded by default).
     #[inline]
-    pub fn include_prefabs(#[blaze::consumes] self) -> Self {
+    pub fn include_prefabs( self) -> Self {
         let Self { world, spec, _marker } = self;
         Self { world, spec: spec.include_prefabs(true), _marker }
     }
 
     /// Freeze this typed query into an incrementally-synced [`CachedQuery`].
-    pub fn build_cached(#[blaze::consumes] self, alloc: Alloc<'a>) -> Result<CachedQuery, EcsError>
+    pub fn build_cached( self, alloc: Alloc<'a>) -> Result<CachedQuery, EcsError>
 {
         let Self { world, spec, .. } = self;
         let spec = guard(spec, alloc);
@@ -1172,7 +1171,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 
     /// Iterate all matching enabled entities yielding `Q::Item<'_>`.
     #[inline]
-    pub fn each(#[blaze::consumes] self, f: impl for<'r> FnMut(Q::Item<'r>), alloc: Alloc<'_>) -> Result<(), EcsError>
+    pub fn each( self, f: impl for<'r> FnMut(Q::Item<'r>), alloc: Alloc<'_>) -> Result<(), EcsError>
 {
         let Self { world, spec, .. } = self;
         let spec = guard(spec, alloc);
@@ -1182,7 +1181,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     /// Iterate all matching non-empty archetype tables yielding contiguous SoA `Q::Chunk<'_>`.
     #[inline]
     pub fn each_chunk(
-        #[blaze::consumes] self,
+         self,
         f: impl for<'r> FnMut(Q::Chunk<'r>),
         alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
@@ -1195,7 +1194,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
     /// Iterate all matching enabled entities yielding `(Entity, Q::Item<'_>)`.
     #[inline]
     pub fn each_with_entity(
-        #[blaze::consumes] self,
+         self,
         f: impl for<'r> FnMut(Entity, Q::Item<'r>),
         alloc: Alloc<'_>,
     ) -> Result<(), EcsError>
@@ -1207,14 +1206,14 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 
     /// Count matching live enabled entities.
     #[inline]
-    pub fn count(#[blaze::consumes] self, alloc: Alloc<'_>) -> Result<usize, EcsError> {
+    pub fn count( self, alloc: Alloc<'_>) -> Result<usize, EcsError> {
         let Self { world, spec, .. } = self;
         let spec = guard(spec, alloc);
         world.count_filtered::<Q>(&spec.0)
     }
 
     /// Return the first matching [`Entity`] for this query, if any.
-    pub fn first_entity(#[blaze::consumes] self, alloc: Alloc<'_>) -> Result<Option<Entity>, EcsError>
+    pub fn first_entity( self, alloc: Alloc<'_>) -> Result<Option<Entity>, EcsError>
 {
         let Self { world, spec, .. } = self;
         let spec = guard(spec, alloc);
@@ -1230,7 +1229,7 @@ impl<'w, 'a, Q: QueryFetch> TypedQuery<'w, 'a, Q> {
 
     /// Explicitly discard this query builder without executing it.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         let Self { spec, .. } = self;
         spec.free(alloc);

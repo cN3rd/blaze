@@ -274,10 +274,7 @@ fn drive<'a>(
 
     let mut res = Resolution::new(lock, target_desc, host_desc, ask, resolver, alloc);
     let mut members: Buffer<'a, Member<'a>> = Buffer::new_in(alloc);
-    let mut member_dirs = LinearGuard::new(
-        { cap::Vec::<Option<&'a str>>::from_iter(core::iter::repeat_n(None, lock.packages.len())) },
-        |v| drop(v),
-    );
+    let mut member_dirs = { cap::Vec::<Option<&'a str>>::from_iter(core::iter::repeat_n(None, lock.packages.len())) };
 
     for m in ws.members.iter().chain(ws.path_packages.iter()) {
         let id = find_path_lock_id(
@@ -377,15 +374,10 @@ fn drive<'a>(
     let workspace = StageWorkspace { root: &workspace_root, bump };
     let mut cli: Option<StageEnvTable<'a>> = None;
     let empty: &'a [(&'a str, &'a str)] = &[];
-    let mut vars = LinearGuard::new(
-        { cap::Vec::<&'a [(&'a str, &'a str)]>::from_iter(core::iter::repeat_n(empty, unit_crates_val.crates.len())) },
-        |v| drop(v),
-    );
+    let mut vars = { cap::Vec::<&'a [(&'a str, &'a str)]>::from_iter(core::iter::repeat_n(empty, unit_crates_val.crates.len())) };
     let mut generated: Buffer<'a, Option<(String, Generated<'a>)>> =
         Buffer::from_elem_in(None, unit_crates_val.crates.len(), alloc);
-    let mut captures = LinearGuard::new(
-        cap::BTreeMap::<(String, ContentId), Capture<'a>>::new(), |m| drop(m),
-    );
+    let mut captures = cap::BTreeMap::<(String, ContentId), Capture<'a>>::new();
     let build_root = Path::new(out_dir.unwrap_or("target/blaze-bootstrap"));
     let out_path = match args.out.as_ref() {
         Some(explicit) => PathBuf::from(explicit.as_str()),
@@ -462,9 +454,7 @@ fn drive<'a>(
 
     let mut places: Buffer<'a, (String, SourcePlace<'a>)> = Buffer::with_capacity_in(crates.crates.len(), alloc);
     let mut envs: Buffer<'a, CrateEnv<'a>> = Buffer::with_capacity_in(crates.crates.len(), alloc);
-    let mut loaded_packs = LinearGuard::new(
-        cap::BTreeMap::<u32, PackView<'a>>::new(), |m| drop(m),
-    );
+    let mut loaded_packs = cap::BTreeMap::<u32, PackView<'a>>::new();
     for (index, c) in crates.crates.iter().enumerate() {
         let env = crates.env_of(index, graph, bump).map_err(|err| {
             BootstrapError::Units(fmt_msg(format_args!("environment of {}: {err}", c.name), alloc))
@@ -707,7 +697,7 @@ fn capture_exclusion<'a>(
         if !path_parts_start_with(output.as_slice(), base.as_slice()) {
             return Ok(None);
         }
-        let mut rel = LinearGuard::new(cap::String::new(), |s| s.drop_in_bump());
+        let mut rel = cap::String::new();
         let alloc = bump.alloc();
         for part in output.iter().skip(base.len()) {
             if !rel.is_empty() { rel.push('/'); }
@@ -760,7 +750,7 @@ fn capture_tree<'a>(
     tree: &StageWorkspace<'_, 'a>, outputs: Option<&[PathBuf]>,
 ) -> Result<(ScriptInputs<'a>, Generated<'a>), BootstrapError<'a>> {
     let bump = tree.bump;
-    let mut exclusions = LinearGuard::new(cap::Vec::<&'a str>::new(), |v| drop(v));
+    let mut exclusions = cap::Vec::<&'a str>::new();
     if let Some(paths) = outputs {
         exclusions.push(".git");
         exclusions.push("target");
@@ -773,7 +763,7 @@ fn capture_tree<'a>(
     let excluded: &'a [&'a str] = bump.alloc_slice_copy(exclusions.as_slice());
     let rows = tree_rows(tree, excluded)?;
     let mut key = Hasher::new("blaze-bootstrap capture tree 1");
-    let mut files = LinearGuard::new(cap::Vec::<(&'a str, &'a [u8])>::new(), |v| drop(v));
+    let mut files = cap::Vec::<(&'a str, &'a [u8])>::new();
     for &(path, directory) in rows.iter() {
         key.part(path.as_bytes()).part(&[u8::from(directory)]);
         if !directory {
@@ -833,10 +823,7 @@ fn script_inputs<'a, R: Records<'a>>(
 ) -> Result<Buffer<'a, Option<ScriptInputs<'a>>>, BootstrapError<'a>> {
     let bump = workspace.bump;
     let alloc = bump.alloc();
-    let mut needed = LinearGuard::new(
-        { cap::Vec::<bool>::from_iter(core::iter::repeat_n(false, graph.units.len())) },
-        |v| drop(v),
-    );
+    let mut needed = { cap::Vec::<bool>::from_iter(core::iter::repeat_n(false, graph.units.len())) };
     let invalid_unit = |id: UnitId| BootstrapError::UnitGraph(fmt_msg(
         format_args!("invalid script input unit u{}", id.0), alloc,
     ));
@@ -872,10 +859,7 @@ fn script_inputs<'a, R: Records<'a>>(
         outputs.push(cwd.join(dir));
     }
     let manifest = ContentId::of("blaze-bootstrap workspace manifest 1", &workspace.read_file("Cargo.toml")?);
-    let mut trees = LinearGuard::new(
-        { cap::Vec::<Option<ScriptInputs<'a>>>::from_iter(core::iter::repeat_n(None, members.len())) },
-        |v| drop(v),
-    );
+    let mut trees = { cap::Vec::<Option<ScriptInputs<'a>>>::from_iter(core::iter::repeat_n(None, members.len())) };
     for &id in topo {
         if !*needed.get(id.index()).ok_or_else(|| invalid_unit(id))? {
             continue;
@@ -1159,7 +1143,7 @@ impl<'a> WorkspaceFs<'a> for StageWorkspace<'_, 'a> {
         let listing = stage_directory(&full).map_err(|err| BootstrapError::Io(fmt_msg(
             format_args!("stage directory {}: {err}", full.display()), self.bump.alloc(),
         )))?;
-        let mut rows = LinearGuard::new(cap::Vec::<(&'a str, bool)>::new(), |v| drop(v));
+        let mut rows = cap::Vec::<(&'a str, bool)>::new();
         // Stage 0 exposes only the entries returned by the host's directory read.
         #[cfg(mblaze)]
         let listing = listing.flatten();
@@ -1762,7 +1746,7 @@ impl<'a> SourceTexts<'a> for OfflineTexts<'a> {
                 let Ok(storage) = storage else {
                     return Found::Unknown(self.unread(path, String::from("cannot allocate offline source path")));
                 };
-                let mut full = LinearGuard::new(storage, move |s| s.drop_with(alloc));
+                let mut full = storage;
                 full.push_str(dir.as_str());
                 full.push_str(rest);
                 match view.read_bump(full.as_str(), self.bump) {

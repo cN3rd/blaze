@@ -1476,8 +1476,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             };
             if let Err(violation) = verdict {
                 *enabled = false;
-                self.typed_findings.try_push(TypedFinding::PodInvariant { adt, kind, violation, at })
-                    .map_err(|r| crate::error::table_alloc(r.why))?;
+                self.typed_findings.push(TypedFinding::PodInvariant { adt, kind, violation, at });
             }
         }
         Ok(())

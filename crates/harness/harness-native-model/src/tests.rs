@@ -57,7 +57,7 @@ fn session_names_from_the_wire_shape() {
     use blaze_own::{DropWith, LinearGuard};
     for (source, expected) in [(CHAT, crate::UNTITLED_CHAT), (NAMED, "build the site"), (SUB, "reviewer")] {
         let result = with alloc = alloc { session_name(&read(source)) };
-        let name = LinearGuard::new(expect_ok(result), |s| s.drop_with(alloc));
+        let name = expect_ok(result);
         assert_eq!(name.as_str(), expected);
     }
 }

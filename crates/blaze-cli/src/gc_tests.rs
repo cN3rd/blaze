@@ -29,7 +29,7 @@ fn key(n: u32) -> CasKey {
     CasKey(ContentId::of("blaze cli gc test key", &n.to_le_bytes()))
 }
 
-fn payload(n: u32, size: usize) -> crate::guarded::Scratch<'static, u8> {
+fn payload(n: u32, size: usize) -> crate::guarded::Scratch<u8> {
     let alloc = blaze_own::testing::heap().alloc();
     {
         let mut out = crate::guarded::Scratch::with_capacity(size, alloc);
@@ -1149,7 +1149,7 @@ mod runs_dst {
     }
 
     impl RunsFolder for Folder<'_> {
-        fn files<'f>(&self, frame: &'f Frame) -> Seen<blaze_run::guarded::GuardedVec<'f, RunsFile<'f>>> {
+        fn files<'f>(&self, frame: &'f Frame) -> Seen<blaze_run::guarded::GuardedVec<RunsFile<'f>>> {
             self.moves();
             if self.tape.one_in(6, "the listing fails") {
                 self.log.borrow_mut().failed += 1;

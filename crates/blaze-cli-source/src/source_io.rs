@@ -520,7 +520,7 @@ fn bulk_fs_error(err: BulkError, rel: &str) -> FsError {
 pub fn read_host_file_bytes<'a>(
     path: &str,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, u8>, ReadFileError> {
+) -> Result<Scratch<u8>, ReadFileError> {
     let bytes = path.as_bytes();
     if bytes.is_empty() || bytes.contains(&0) {
         return Err(ReadFileError::InvalidPath);

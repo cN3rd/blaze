@@ -148,7 +148,7 @@ impl Elf64Phdr {
 
 /// One relocated `PT_LOAD` segment ready to map into guest virtual memory.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LoadSegment<'a> {
+pub struct LoadSegment {
     /// Page-aligned guest virtual start address.
     pub vaddr_start: u64,
     /// Page-aligned byte length covering `[vaddr_start .. vaddr_start + map_len)`.
@@ -158,12 +158,12 @@ pub struct LoadSegment<'a> {
     /// Linux `PROT_READ | PROT_WRITE | PROT_EXEC` protection mask.
     pub prot: u32,
     /// Segment file bytes (`p_filesz`); trailing `p_memsz - p_filesz` is zero-filled BSS.
-    pub file_bytes: GuardedVec<'a, u8>,
+    pub file_bytes: GuardedVec<u8>,
     /// Total in-memory segment size (`p_memsz`).
     pub memsz: u64,
 }
 
-impl LoadSegment<'_> {
+impl LoadSegment {
     fn end(&self) -> Result<u64, ElfError> {
         self.vaddr_start.checked_add(self.map_len).ok_or(ElfError::AddressOverflow)
     }
@@ -193,7 +193,7 @@ pub struct TlsTemplate {
 
 /// Fully parsed and relocated AArch64 ELF64 binary image (sans-IO, ready to map).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LoadedElfImage<'a> {
+pub struct LoadedElfImage {
     pub header: Elf64Header,
     pub load_bias: u64,
     pub entry_va: u64,
@@ -204,22 +204,22 @@ pub struct LoadedElfImage<'a> {
     /// Highest page-aligned virtual address after all `PT_LOAD` segments (initial `brk`).
     pub brk_base: u64,
     /// Optional dynamic linker path from `PT_INTERP` (e.g. `"/lib/ld-linux-aarch64.so.1"`).
-    pub interp_path: Option<GuardedString<'a>>,
+    pub interp_path: Option<GuardedString>,
     /// Optional `PT_TLS` template.
     pub tls: Option<TlsTemplate>,
     /// Whether `PT_GNU_STACK` requested executable stack (default `false`, W^X safe).
     pub stack_exec: bool,
     /// All `PT_LOAD` segments in file order, then any separate process header page.
-    pub segments: GuardedVec<'a, LoadSegment<'a>>,
+    pub segments: GuardedVec<LoadSegment>,
 }
 
 /// Complete process image ready for EL0 execution (main executable + optional interpreter + stack).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProcessImage<'a> {
+pub struct ProcessImage {
     /// Main executable image.
-    pub main: LoadedElfImage<'a>,
+    pub main: LoadedElfImage,
     /// Optional loaded interpreter (`PT_INTERP`) image.
-    pub interp: Option<LoadedElfImage<'a>>,
+    pub interp: Option<LoadedElfImage>,
     /// Initial EL0 `PC` (interpreter entry if dynamic, else main entry).
     pub start_pc: u64,
     /// Initial EL0 `SP` (strictly 16-byte aligned).
@@ -229,7 +229,7 @@ pub struct ProcessImage<'a> {
     /// Stack region length in bytes.
     pub stack_size: u64,
     /// Initialized stack bytes to write at `start_sp` (`start_sp + stack_bytes.len() == stack_top`).
-    pub stack_bytes: GuardedVec<'a, u8>,
+    pub stack_bytes: GuardedVec<u8>,
     /// Initial program break (`brk`) after main executable `PT_LOAD` segments.
     pub brk_base: u64,
 }
@@ -320,7 +320,7 @@ pub fn load_elf64<'a>(
     pie_base: u64,
     page_size: u64,
     alloc: Alloc<'a>,
-) -> Result<LoadedElfImage<'a>, ElfError> {
+) -> Result<LoadedElfImage, ElfError> {
     let header = parse_elf64_header(bytes)?;
     let load_bias = if header.elf_type == ET_DYN { pie_base } else { 0 };
     let table = header.program_headers(bytes)?;
@@ -330,8 +330,8 @@ pub fn load_elf64<'a>(
         return Err(ElfError::BadPhdrTable);
     }
 
-    let mut segments: GuardedVec<'a, LoadSegment<'a>> = GuardedVec::new(alloc);
-    let mut interp_path: Option<GuardedString<'a>> = None;
+    let mut segments: GuardedVec<LoadSegment> = GuardedVec::new(alloc);
+    let mut interp_path: Option<GuardedString> = None;
     let mut tls: Option<TlsTemplate> = None;
     let mut tls_bytes: &[u8] = &[];
     let mut stack_exec = None;
@@ -539,7 +539,7 @@ pub struct InitialStackParams<'p> {
 pub fn build_initial_stack<'a>(
     params: &InitialStackParams<'_>,
     alloc: Alloc<'a>,
-) -> Result<(u64, GuardedVec<'a, u8>), ElfError> {
+) -> Result<(u64, GuardedVec<u8>), ElfError> {
     if (params.stack_top & 0xF) != 0 || params.stack_top > LINUX_USER_END
         || !matches!(params.page_size, 4096 | 16384 | 65536)
     {
@@ -669,7 +669,7 @@ pub fn build_process_image<'a>(
     uid: u64,
     gid: u64,
     alloc: Alloc<'a>,
-) -> Result<ProcessImage<'a>, ElfError> {
+) -> Result<ProcessImage, ElfError> {
     let mut main = load_elf64(main_elf, DEFAULT_PIE_BASE, LINUX_PAGE_SIZE, alloc)?;
     if main.interp_path.is_some() != interp_elf.is_some() {
         return Err(ElfError::BadPhdrTable);

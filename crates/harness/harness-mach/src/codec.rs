@@ -157,12 +157,6 @@ impl core::error::Error for DecodeError {}
 /// A buffer a receive fills: the largest message plus the trailer, 8-aligned, in the allocator it was made in.
 pub struct RecvBuf(Vec<u64>);
 
-impl<'a> DropWith<Alloc<'a>> for RecvBuf {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.0.drop_with(alloc);
-    }
-}
-
 impl RecvBuf {
     pub const LEN: usize = HEADER + BODY_COUNT + PORT_DESC * MAX_PORTS + LEN + MAX_BODY + TRAILER;
     const WORDS: usize = (Self::LEN + 7) / 8;
@@ -286,13 +280,13 @@ mod tests {
         let cases: [(&[u32], &[u8]); 3] = [(&[], &[]), (&[5], b"x"), (&[7, 9, 11], &long)];
         for (ports, body) in cases {
             let (sent, size) = with alloc = alloc { encode_for_send(3, ports, body) }?;
-            let sent = LinearGuard::new(sent, move |v: Vec<u32>| v.drop_with(alloc));
+            let sent = sent;
             let mut renamed: FixedVec<u32, MAX_PORTS> = FixedVec::new();
             for p in ports {
                 assert!(renamed.push(p + 100).is_ok());
             }
             let received = with alloc = alloc { as_received(&sent, &renamed) };
-            let received = LinearGuard::new(received, move |v: Vec<u8>| v.drop_with(alloc));
+            let received = received;
             assert_eq!(sent.len() * 4, idx(size));
             assert_eq!(word(&received, 4), Ok(size));
             assert_eq!(decode(&received).map(|d| (d.body, d.ports)), Ok((body, renamed)));
@@ -305,10 +299,10 @@ mod tests {
         static LARGE: [u8; MAX_BODY + 1] = [0; MAX_BODY + 1];
         let alloc = blaze_own::testing::heap().alloc();
         let result = with alloc = alloc { encode(3, &[5; MAX_PORTS + 1], &[]) };
-        let error = result.map(|words| words.drop_with(alloc));
+        let error = result.map(|words| drop(words));
         assert_eq!(error, Err(SendError::TooBig { body: 0, ports: MAX_PORTS + 1 }));
         let result = with alloc = alloc { encode(3, &[], &LARGE) };
-        let error = result.map(|words| words.drop_with(alloc));
+        let error = result.map(|words| drop(words));
         assert_eq!(error, Err(SendError::TooBig { body: LARGE.len(), ports: 0 }));
     }
 
@@ -316,10 +310,10 @@ mod tests {
     fn refuses_null_and_dead_send_rights() -> Result<(), SendError> {
         let alloc = blaze_own::testing::heap().alloc();
         let sent = with alloc = alloc { encode(3, &[5], b"") }?;
-        let sent = LinearGuard::new(sent, move |v: Vec<u32>| v.drop_with(alloc));
+        let sent = sent;
         for name in [crate::MACH_PORT_NULL, u32::MAX] {
             let bytes = with alloc = alloc { as_received(&sent, &[name]) };
-            let bytes = LinearGuard::new(bytes, move |v: Vec<u8>| v.drop_with(alloc));
+            let bytes = bytes;
             assert_eq!(decode(&bytes).err(), Some(DecodeError::InvalidName { i: 0, name }));
         }
         Ok(())
@@ -330,11 +324,11 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let (sent, wire_size) = with alloc = alloc { encode_for_send(3, &[], b"hi") }?;
         let mut bytes = with alloc = alloc { as_received(&sent, &[]) };
-        sent.drop_with(alloc);
+        drop(sent);
         let expected = bytes.len();
         assert_eq!(idx(wire_size), expected);
         with alloc = alloc { bytes.extend_from_slice(&[0, 0, 0, 0, 8, 0, 0, 0]) };
-        let mut b = LinearGuard::new(bytes, move |v: Vec<u8>| v.drop_with(alloc));
+        let mut b = bytes;
         assert_eq!(decode(&b).map(|d| d.body), Ok(b"hi".as_slice()));
         b[expected - 1] = 1;
         assert_eq!(decode(&b).err(), Some(DecodeError::Padding { at: expected - 1 }));
@@ -351,8 +345,8 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let sent = with alloc = alloc { encode(3, &[], b"hi") }?;
         let bytes = with alloc = alloc { as_received(&sent, &[]) };
-        let mut b = LinearGuard::new(bytes, move |v: Vec<u8>| v.drop_with(alloc));
-        sent.drop_with(alloc);
+        let mut b = bytes;
+        drop(sent);
         b[20] ^= 1;
         assert!(matches!(decode(&b), Err(DecodeError::Id { .. })));
         b[20] ^= 1;

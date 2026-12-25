@@ -57,7 +57,6 @@ struct Call {
 const _: () = assert!(core::mem::size_of::<Call>() == 8);
 
 /// The rows a function's calls make, kept in the record form's `Form`.
-#[blaze::linear]
 pub(crate) struct Rows<A: Allocator> {
     calls: Vec<Call>,
     /// Per block: whether it is cleanup code (the module's doc).
@@ -77,7 +76,7 @@ impl<A: Allocator> Rows<A> {
 }
 
 impl<A: Allocator> Rows<A> {
-    #[blaze::consumes]
+    
     pub(crate) fn free(self) {
         { 
             drop(self.calls);
@@ -121,9 +120,7 @@ impl<A: Allocator> Pass<'_, '_, A> {
         };
         rows.cleanup.clear();
         {  rows.cleanup.resize(blocks, false); }
-        let mut todo = blaze_own::LinearGuard::new(blaze_own::cap::Vec::<Block>::new(), |v| {
-            {  drop(v); }
-        });
+        let mut todo = blaze_own::cap::Vec::<Block>::new();
         for (block, cleanup) in (0..count).map(Block).zip(rows.cleanup.iter_mut()) {
             if matches!(view.block_kind(block), BlockKind::Cleanup | BlockKind::Terminate) {
                 *cleanup = true;

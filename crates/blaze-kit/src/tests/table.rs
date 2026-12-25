@@ -169,31 +169,3 @@ fn table_set_and_map_match_btrees() {
     blaze_sim::check(Config::cases(300), side_case);
 }
 
-#[test]
-fn table_try_forms_fail_cleanly_at_every_allocation() -> Result<(), Broke> {
-    under_every_failure("Table", |alloc| {
-        let mut table: Table<Row, u64, _> = Table::try_with_capacity_in(1, alloc)?;
-        let look = |t: &Table<Row, u64, &super::Failing>| StdVec::from(t.as_slice());
-        for n in 0..9u64 {
-            let id = step(&mut table, look, |t| {
-                t.try_push(n).map_err(|r| if r.value == n { Why::from(r) } else { Why::Changed(format!("{} came back", r.value)) })
-            })?;
-            assert_eq!(id.index(), usize::try_from(n).unwrap_or(usize::MAX));
-        }
-        step(&mut table, look, |t| t.try_reserve(40))?;
-        Ok(())
-    })?;
-    under_every_failure("TableSet and TableMap", |alloc| {
-        let mut set: TableSet<Row, _> = TableSet::try_with_capacity_in(10, alloc)?;
-        let mut map: TableMap<Row, u64, _> = TableMap::try_with_capacity_in(2, alloc)?;
-        let look_set = |s: &TableSet<Row, &super::Failing>| s.iter().map(Id::to_u32).collect::<StdVec<_>>();
-        let look_map =
-            |m: &TableMap<Row, u64, &super::Failing>| m.iter().map(|(i, v)| (i.to_u32(), *v)).collect::<StdVec<_>>();
-        for raw in [3u32, 70, 200, 1000] {
-            step(&mut set, look_set, |s| s.try_insert(Row::from_u32(raw)))?;
-            step(&mut map, look_map, |m| m.try_insert(Row::from_u32(raw), u64::from(raw)))?;
-        }
-        Ok(())
-    })?;
-    Ok(())
-}

@@ -141,14 +141,6 @@ impl fmt::Debug for PureIr {
     }
 }
 
-impl DropWith<Alloc<'_>> for PureIr {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.params.drop_with(alloc);
-        self.nodes.drop_with(alloc);
-        self.returns.drop_with(alloc);
-    }
-}
-
 impl Default for PureIr {
     #[inline]
     fn default() -> Self {
@@ -317,12 +309,6 @@ impl OwnedVerifiedPureIr {
     }
 }
 
-impl DropWith<Alloc<'_>> for OwnedVerifiedPureIr {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.ir.drop_with(alloc);
-    }
-}
-
 #[inline]
 fn check_ssa_ref(nodes: &[PureNode], node_idx: usize, target: PureValId) -> Result<PureTy, PureIrError> {
     let node = node_idx.trunc_u32();
@@ -484,9 +470,9 @@ pub fn apply_pure_transform<T: PureTransform>(
 ) -> Result<OwnedVerifiedPureIr, TransformError<T::Error>>
 {
     let raw = transform.transform(input, alloc).map_err(TransformError::Transform)?;
-    let raw = LinearGuard::new(raw, |ir: PureIr| ir.drop_with(alloc));
+    let raw = raw;
     verify_pure_ir(&raw).map_err(TransformError::Verify)?;
-    Ok(OwnedVerifiedPureIr { ir: LinearGuard::dismiss(raw) })
+    Ok(OwnedVerifiedPureIr { ir: raw })
 }
 
 // ============================================================================
@@ -720,7 +706,7 @@ pub fn decode_pure_ir_v1(bytes: &[u8], alloc: Alloc<'_>) -> Result<OwnedVerified
         });
     }
 
-    let mut ir = LinearGuard::new(PureIr::new(), |ir: PureIr| ir.drop_with(alloc));
+    let mut ir = PureIr::new();
     ir.version = version;
     ir.params.reserve(
         r.0.checked_reserve_count(int::idx(n_params), 1).ok_or(PureIrWireError::Truncated)?,
@@ -783,7 +769,7 @@ pub fn decode_pure_ir_v1(bytes: &[u8], alloc: Alloc<'_>) -> Result<OwnedVerified
         return Err(PureIrWireError::TrailingBytes);
     }
     verify_pure_ir(&ir).map_err(PureIrWireError::Verify)?;
-    Ok(OwnedVerifiedPureIr { ir: LinearGuard::dismiss(ir) })
+    Ok(OwnedVerifiedPureIr { ir: ir })
 }
 
 // ============================================================================
@@ -834,12 +820,6 @@ struct SimpBuilder {
     one_f64: Option<PureValId>,
     zero_f32: Option<PureValId>,
     one_f32: Option<PureValId>,
-}
-
-impl DropWith<Alloc<'_>> for SimpBuilder {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.ir.drop_with(alloc);
-    }
 }
 
 impl SimpBuilder {
@@ -1133,19 +1113,13 @@ impl PureTransform for ReverseGrad {
             }
         }
 
-        let mut b = LinearGuard::new(SimpBuilder::new(), |sb: SimpBuilder| sb.drop_with(alloc));
+        let mut b = SimpBuilder::new();
         b.ir.params.extend_from_slice(src.params.as_slice());
         b.ir.nodes.extend_from_slice(src.nodes.as_slice());
 
         let n = src.nodes.len();
-        let mut adjoints = LinearGuard::new(
-            Vec::<Option<PureValId>>::from_iter(core::iter::repeat_n(None, n)),
-            |v: Vec<Option<PureValId>>| v.drop_with(alloc),
-        );
-        let mut param_grads = LinearGuard::new(
-            Vec::<Option<PureValId>>::from_iter(core::iter::repeat_n(None, src.params.len())),
-            |v: Vec<Option<PureValId>>| v.drop_with(alloc),
-        );
+        let mut adjoints = Vec::<Option<PureValId>>::from_iter(core::iter::repeat_n(None, n));
+        let mut param_grads = Vec::<Option<PureValId>>::from_iter(core::iter::repeat_n(None, src.params.len()));
 
         let seed = b.const_float(out_ty, 1.0);
         adjoints[ret_id.index()] = Some(seed);
@@ -1285,7 +1259,7 @@ impl PureTransform for ReverseGrad {
             b.ir.push_return(grad);
         }
 
-        let sb = LinearGuard::dismiss(b);
+        let sb = b;
         Ok(sb.ir)
     }
 }
@@ -1330,18 +1304,12 @@ impl PureTransform for ForwardJvp {
             .ok()
             .filter(|&n| n.checked_mul(2).is_some())
             .ok_or(AutodiffError::ParamCountOverflow)?;
-        let mut b = LinearGuard::new(SimpBuilder::new(), |sb: SimpBuilder| sb.drop_with(alloc));
+        let mut b = SimpBuilder::new();
         b.ir.params.extend_from_slice(src.params.as_slice());
         b.ir.params.extend_from_slice(src.params.as_slice());
 
-        let mut primal = LinearGuard::new(
-            Vec::<PureValId>::with_capacity(src.nodes.len()),
-            |v: Vec<PureValId>| v.drop_with(alloc),
-        );
-        let mut tangent = LinearGuard::new(
-            Vec::<Option<PureValId>>::with_capacity(src.nodes.len()),
-            |v: Vec<Option<PureValId>>| v.drop_with(alloc),
-        );
+        let mut primal = Vec::<PureValId>::with_capacity(src.nodes.len());
+        let mut tangent = Vec::<Option<PureValId>>::with_capacity(src.nodes.len());
 
         for (idx, &PureNode { ty, op }) in src.nodes.iter().enumerate() {
             let (pv, tv) = match op {
@@ -1542,7 +1510,7 @@ impl PureTransform for ForwardJvp {
             b.ir.push_return(tangent[ret_id.index()].unwrap());
         }
 
-        let sb = LinearGuard::dismiss(b);
+        let sb = b;
         Ok(sb.ir)
     }
 }
@@ -1653,20 +1621,14 @@ impl PureTransform for IntervalBounds {
             return Err(AutodiffError::ParamCountOverflow);
         }
 
-        let mut b = LinearGuard::new(SimpBuilder::new(), |sb: SimpBuilder| sb.drop_with(alloc));
+        let mut b = SimpBuilder::new();
         for &p_ty in src.params.iter() {
             b.ir.params.push(p_ty);
             b.ir.params.push(p_ty);
         }
 
-        let mut lo_map = LinearGuard::new(
-            Vec::<Option<PureValId>>::with_capacity(src.nodes.len()),
-            |v: Vec<Option<PureValId>>| v.drop_with(alloc),
-        );
-        let mut hi_map = LinearGuard::new(
-            Vec::<Option<PureValId>>::with_capacity(src.nodes.len()),
-            |v: Vec<Option<PureValId>>| v.drop_with(alloc),
-        );
+        let mut lo_map = Vec::<Option<PureValId>>::with_capacity(src.nodes.len());
+        let mut hi_map = Vec::<Option<PureValId>>::with_capacity(src.nodes.len());
 
         for (idx, &PureNode { ty, op }) in src.nodes.iter().enumerate() {
             let pair = if !ty.is_float() {
@@ -1841,7 +1803,7 @@ impl PureTransform for IntervalBounds {
             b.ir.push_return(hi_map[ret_id.index()].unwrap());
         }
 
-        let sb = LinearGuard::dismiss(b);
+        let sb = b;
         Ok(sb.ir)
     }
 }
@@ -1946,10 +1908,7 @@ pub fn eval_pure_ir(
     }
 
     // Mark nodes reachable from `ir.returns` so dead integer divisions cannot fault evaluation.
-    let mut live = LinearGuard::new(
-        Vec::<bool>::from_iter(core::iter::repeat_n(false, ir.nodes.len())),
-        |v: Vec<bool>| v.drop_with(alloc),
-    );
+    let mut live = Vec::<bool>::from_iter(core::iter::repeat_n(false, ir.nodes.len()));
     for &ret_id in ir.returns.iter() {
         live[ret_id.index()] = true;
     }
@@ -1989,10 +1948,7 @@ pub fn eval_pure_ir(
         }
     }
 
-    let mut vals = LinearGuard::new(
-        Vec::<PureVal>::with_capacity(ir.nodes.len()),
-        |v: Vec<PureVal>| v.drop_with(alloc),
-    );
+    let mut vals = Vec::<PureVal>::with_capacity(ir.nodes.len());
 
     for (idx, &PureNode { ty: _, op }) in ir.nodes.iter().enumerate() {
         if !live[idx] {
@@ -2123,14 +2079,11 @@ pub fn eval_pure_ir(
         vals.push(v);
     }
 
-    let mut out = LinearGuard::new(
-        Vec::<PureVal>::with_capacity(ir.returns.len()),
-        |v: Vec<PureVal>| v.drop_with(alloc),
-    );
+    let mut out = Vec::<PureVal>::with_capacity(ir.returns.len());
     for &ret_id in ir.returns.iter() {
         out.push(vals[ret_id.index()]);
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -2163,19 +2116,11 @@ use blaze_own::cap::Vec;
     #[test]
     fn diamond_dag_reverse_grad_and_forward_jvp_agree_to_1e_12() {
         let alloc = heap().alloc();
-        let f = LinearGuard::new({ build_diamond_dag() }, |ir: PureIr| {
-            ir.drop_with(alloc);
-        });
+        let f = { build_diamond_dag() };
         let vf = verify_pure_ir(&f).expect("valid diamond DAG");
 
-        let grad = LinearGuard::new(
-            { apply_pure_transform(&vf, &ReverseGrad::new(), alloc).expect("VJP") },
-            |g| g.drop_with(alloc),
-        );
-        let jvp = LinearGuard::new(
-            { apply_pure_transform(&vf, &ForwardJvp::new(), alloc).expect("JVP") },
-            |j| j.drop_with(alloc),
-        );
+        let grad = { apply_pure_transform(&vf, &ReverseGrad::new(), alloc).expect("VJP") };
+        let jvp = { apply_pure_transform(&vf, &ForwardJvp::new(), alloc).expect("JVP") };
 
         // Algebraic simplification check: ReverseGrad must not emit redundant `1.0 * x` ops for
         // the unit seed cotangent; total nodes on this 7-node DAG should stay compact (<= 16).
@@ -2197,29 +2142,23 @@ use blaze_own::cap::Vec;
             let exact_dx = (y + blaze_math::cos(x)) * (x + y) + (x * y + blaze_math::sin(x));
             let exact_dy = x * (x + y) + (x * y + blaze_math::sin(x));
 
-            let g_out = LinearGuard::new(
-                {
-                    eval_pure_ir(&grad.verified(), &[PureVal::F64(x), PureVal::F64(y)], alloc)
-                        .expect("eval grad")
-                },
-                |v: Vec<PureVal>| v.drop_with(alloc),
-            );
+            let g_out = {
+                eval_pure_ir(&grad.verified(), &[PureVal::F64(x), PureVal::F64(y)], alloc)
+                    .expect("eval grad")
+            };
             let dx = g_out[0].as_f64().unwrap();
             let dy = g_out[1].as_f64().unwrap();
             assert!((dx - exact_dx).abs() < 1e-12, "dx mismatch: {dx} vs {exact_dx}");
             assert!((dy - exact_dy).abs() < 1e-12, "dy mismatch: {dy} vs {exact_dy}");
 
-            let j_out = LinearGuard::new(
-                {
-                    eval_pure_ir(
-                        &jvp.verified(),
-                        &[PureVal::F64(x), PureVal::F64(y), PureVal::F64(vx), PureVal::F64(vy)],
-                        alloc,
-                    )
-                    .expect("eval jvp")
-                },
-                |v: Vec<PureVal>| v.drop_with(alloc),
-            );
+            let j_out = {
+                eval_pure_ir(
+                    &jvp.verified(),
+                    &[PureVal::F64(x), PureVal::F64(y), PureVal::F64(vx), PureVal::F64(vy)],
+                    alloc,
+                )
+                .expect("eval jvp")
+            };
             let primal = j_out[0].as_f64().unwrap();
             let df = j_out[1].as_f64().unwrap();
             let dot = dx * vx + dy * vy;
@@ -2232,37 +2171,25 @@ use blaze_own::cap::Vec;
     fn higher_order_reverse_over_reverse_second_derivative() {
         let alloc = heap().alloc();
         // f(x) = x^3 + sin(x) => f'(x) = 3x^2 + cos(x) => f''(x) = 6x - sin(x)
-        let f = LinearGuard::new(
-            {
-                let mut ir = PureIr::new();
-                let x = ir.add_param(PureTy::F64);
-                let x3 = ir.push(PureTy::F64, PureOp::PowI { base: x, exp: 3 });
-                let sx = ir.push(PureTy::F64, PureOp::Sin(x));
-                let res = ir.push(PureTy::F64, PureOp::Add(x3, sx));
-                ir.set_returns(&[res]);
-                ir
-            },
-            |ir: PureIr| ir.drop_with(alloc),
-        );
+        let f = {
+            let mut ir = PureIr::new();
+            let x = ir.add_param(PureTy::F64);
+            let x3 = ir.push(PureTy::F64, PureOp::PowI { base: x, exp: 3 });
+            let sx = ir.push(PureTy::F64, PureOp::Sin(x));
+            let res = ir.push(PureTy::F64, PureOp::Add(x3, sx));
+            ir.set_returns(&[res]);
+            ir
+        };
         let vf = verify_pure_ir(&f).expect("valid f");
-        let df = LinearGuard::new(
-            { apply_pure_transform(&vf, &ReverseGrad::new(), alloc).expect("f'") },
-            |g| g.drop_with(alloc),
-        );
-        let d2f = LinearGuard::new(
-            {
-                apply_pure_transform(&df.verified(), &ReverseGrad::new(), alloc).expect("f''")
-            },
-            |g| g.drop_with(alloc),
-        );
+        let df = { apply_pure_transform(&vf, &ReverseGrad::new(), alloc).expect("f'") };
+        let d2f = {
+            apply_pure_transform(&df.verified(), &ReverseGrad::new(), alloc).expect("f''")
+        };
 
         for x in [-1.7_f64, 0.0, 0.9, 2.3] {
-            let out = LinearGuard::new(
-                {
-                    eval_pure_ir(&d2f.verified(), &[PureVal::F64(x)], alloc).expect("eval f''")
-                },
-                |v: Vec<PureVal>| v.drop_with(alloc),
-            );
+            let out = {
+                eval_pure_ir(&d2f.verified(), &[PureVal::F64(x)], alloc).expect("eval f''")
+            };
             let got = out[0].as_f64().unwrap();
             let exact = 6.0 * x - blaze_math::sin(x);
             assert!((got - exact).abs() < 1e-12, "f''({x}) = {got}, exact {exact}");
@@ -2274,34 +2201,25 @@ use blaze_own::cap::Vec;
         let alloc = heap().alloc();
 
         // g(x) = x^2 - 2x + 3 on [1, 3]
-        let g = LinearGuard::new(
-            {
-                let mut ir = PureIr::new();
-                let x = ir.add_param(PureTy::F64);
-                let x2 = ir.push(PureTy::F64, PureOp::PowI { base: x, exp: 2 });
-                let two = ir.const_f64(2.0);
-                let two_x = ir.push(PureTy::F64, PureOp::Mul(two, x));
-                let diff = ir.push(PureTy::F64, PureOp::Sub(x2, two_x));
-                let three = ir.const_f64(3.0);
-                let res = ir.push(PureTy::F64, PureOp::Add(diff, three));
-                ir.set_returns(&[res]);
-                ir
-            },
-            |ir: PureIr| ir.drop_with(alloc),
-        );
+        let g = {
+            let mut ir = PureIr::new();
+            let x = ir.add_param(PureTy::F64);
+            let x2 = ir.push(PureTy::F64, PureOp::PowI { base: x, exp: 2 });
+            let two = ir.const_f64(2.0);
+            let two_x = ir.push(PureTy::F64, PureOp::Mul(two, x));
+            let diff = ir.push(PureTy::F64, PureOp::Sub(x2, two_x));
+            let three = ir.const_f64(3.0);
+            let res = ir.push(PureTy::F64, PureOp::Add(diff, three));
+            ir.set_returns(&[res]);
+            ir
+        };
         let vg = verify_pure_ir(&g).expect("valid g");
-        let iv = LinearGuard::new(
-            { apply_pure_transform(&vg, &IntervalBounds::new(), alloc).expect("iv") },
-            |v| v.drop_with(alloc),
-        );
+        let iv = { apply_pure_transform(&vg, &IntervalBounds::new(), alloc).expect("iv") };
 
-        let bounds = LinearGuard::new(
-            {
-                eval_pure_ir(&iv.verified(), &[PureVal::F64(1.0), PureVal::F64(3.0)], alloc)
-                    .expect("eval iv")
-            },
-            |v: Vec<PureVal>| v.drop_with(alloc),
-        );
+        let bounds = {
+            eval_pure_ir(&iv.verified(), &[PureVal::F64(1.0), PureVal::F64(3.0)], alloc)
+                .expect("eval iv")
+        };
         let lo = bounds[0].as_f64().unwrap();
         let hi = bounds[1].as_f64().unwrap();
         assert!(lo <= hi, "inverted interval [{lo}, {hi}]");
@@ -2313,28 +2231,19 @@ use blaze_own::cap::Vec;
         }
 
         // Zero-crossing even power: x^2 on [-2, 3] must include 0.0 -> [0.0, 9.0].
-        let sq = LinearGuard::new(
-            {
-                let mut ir = PureIr::new();
-                let x = ir.add_param(PureTy::F64);
-                let x2 = ir.push(PureTy::F64, PureOp::PowI { base: x, exp: 2 });
-                ir.set_returns(&[x2]);
-                ir
-            },
-            |ir: PureIr| ir.drop_with(alloc),
-        );
+        let sq = {
+            let mut ir = PureIr::new();
+            let x = ir.add_param(PureTy::F64);
+            let x2 = ir.push(PureTy::F64, PureOp::PowI { base: x, exp: 2 });
+            ir.set_returns(&[x2]);
+            ir
+        };
         let vsq = verify_pure_ir(&sq).expect("valid sq");
-        let iv_sq = LinearGuard::new(
-            { apply_pure_transform(&vsq, &IntervalBounds::new(), alloc).expect("iv sq") },
-            |v| v.drop_with(alloc),
-        );
-        let sq_bounds = LinearGuard::new(
-            {
-                eval_pure_ir(&iv_sq.verified(), &[PureVal::F64(-2.0), PureVal::F64(3.0)], alloc)
-                    .expect("eval sq bounds")
-            },
-            |v: Vec<PureVal>| v.drop_with(alloc),
-        );
+        let iv_sq = { apply_pure_transform(&vsq, &IntervalBounds::new(), alloc).expect("iv sq") };
+        let sq_bounds = {
+            eval_pure_ir(&iv_sq.verified(), &[PureVal::F64(-2.0), PureVal::F64(3.0)], alloc)
+                .expect("eval sq bounds")
+        };
         assert_eq!(sq_bounds[0].as_f64().unwrap(), 0.0);
         assert_eq!(sq_bounds[1].as_f64().unwrap(), 9.0);
     }
@@ -2342,9 +2251,7 @@ use blaze_own::cap::Vec;
     #[test]
     fn planted_buggy_transform_and_wire_corruption_rejected() {
         let alloc = heap().alloc();
-        let f = LinearGuard::new({ build_diamond_dag() }, |ir: PureIr| {
-            ir.drop_with(alloc);
-        });
+        let f = { build_diamond_dag() };
         let vf = verify_pure_ir(&f).expect("valid diamond DAG");
 
         // Planted buggy transform: forward SSA ref.
@@ -2367,20 +2274,11 @@ use blaze_own::cap::Vec;
         assert_eq!(err, TransformError::Verify(PureIrError::OutOfOrderRef { node: 0, target: 1 }));
 
         // Wire round-trip + bad magic rejection.
-        let wire = LinearGuard::new(
-            { encode_pure_ir_v1(&vf) },
-            |w: Vec<u8>| w.drop_with(alloc),
-        );
-        let decoded = LinearGuard::new(
-            { decode_pure_ir_v1(wire.as_slice(), alloc).expect("decode") },
-            |d| d.drop_with(alloc),
-        );
-        assert_eq!(decoded.as_ir(), &*f);
+        let wire = { encode_pure_ir_v1(&vf) };
+        let decoded = { decode_pure_ir_v1(wire.as_slice(), alloc).expect("decode") };
+        assert_eq!(decoded.as_ir(), &f);
 
-        let mut bad = LinearGuard::new(
-            { wire.clone() },
-            |w: Vec<u8>| w.drop_with(alloc),
-        );
+        let mut bad = { wire.clone() };
         bad[0] = b'!';
         let werr = { decode_pure_ir_v1(bad.as_slice(), alloc).unwrap_err() };
         assert_eq!(werr, PureIrWireError::BadMagic);

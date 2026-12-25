@@ -229,10 +229,10 @@ use std::panic;
                         v.push(i);
                     }
                     let sum = v.iter().sum::<u64>();
-                    v.drop_with(bump);
+                    drop(v);
                     let txt = cap::String::from("nested-scratch");
                     let matches = txt.as_str() == "nested-scratch";
-                    txt.drop_with(bump);
+                    drop(txt);
                     assert!(matches);
                     sum
                 }
@@ -245,7 +245,7 @@ use std::panic;
             let second_inner = outer.nested(|inner2| {
                 let b = { let alloc = inner2.alloc(); cap::Box::new(7u64, alloc) };
                 let value = *b;
-                b.drop_with(inner2.bump());
+                drop(b);
                 value
             });
             assert_eq!(outer.used(), used_after_outer);
@@ -277,7 +277,7 @@ use std::panic;
             drop(owner);
             assert_eq!(drops.get(), 1);
             let owner = { let alloc = region.alloc(); cap::Box::new(CountDrop(&drops), alloc) };
-            owner.drop_with(region.bump());
+            drop(owner);
             assert_eq!(drops.get(), 2);
         });
         assert_eq!(drops.get(), 2);
@@ -320,7 +320,7 @@ use std::panic;
                 let mut v = cap::Vec::with_capacity(32);
                 v.extend_from_slice(&[5u64, 15, 25]);
                 let sum = v.iter().sum::<u64>();
-                v.drop_with(bump);
+                drop(v);
                 sum
             }
         });
@@ -421,11 +421,11 @@ use std::panic;
                     v.push(i);
                 }
                 let sum = v.iter().copied().sum::<u64>();
-                v.drop_with(arena);
+                drop(v);
                 let mut s = cap::String::from("region:");
                 let appended = Ok::<_, blaze_own::AllocFailure>(s.push_str("arena"));
                 let matches = s.as_str() == "region:arena";
-                s.drop_with(arena);
+                drop(s);
                 crate::ok(appended);
                 assert!(matches);
                 sum

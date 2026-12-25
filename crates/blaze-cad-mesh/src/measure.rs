@@ -57,24 +57,16 @@ pub fn area(view: &MeshView<'_>) -> f64 {
 /// Each triangle's connected component, the components numbered in the order of their first
 /// triangle. Two triangles are connected when they share an edge (a pair of positions).
 #[derive(Debug)]
-#[blaze::linear]
 pub struct Components {
     pub of_triangle: Vec<u32>,
     pub count: u32,
-}
-
-impl DropWith<Alloc<'_>> for Components {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.of_triangle.drop_with(alloc);
-    }
 }
 
 /// `view`'s components, in `alloc` (which also holds the scratch, freed before return).
 pub fn components<'a>(view: &MeshView<'_>, alloc: Alloc<'a>) -> Result<Components, AllocFailure> {
     let spots = spots(view.positions(), alloc)?;
     let halves = halves(view.triangles(), &spots.of_vertex, alloc);
-    spots.drop_with(alloc);
+    drop(spots);
     components_from(halves?.as_slice(), view.triangle_count(), alloc)
 }
 
@@ -229,7 +221,7 @@ pub fn topology(view: &MeshView<'_>, scratch: Alloc<'_>) -> Result<Topology, All
     }
     let comps = components_from(hs.as_slice(), triangles, scratch)?;
     let components = comps.count;
-    comps.drop_with(scratch);
+    drop(comps);
     let euler = i64::from(vertices) - i64::from(edges) + i64::from(triangles);
     let genus = if open_edges == 0 && non_manifold_edges == 0 {
         let two_g = 2 * i64::from(components) - euler;

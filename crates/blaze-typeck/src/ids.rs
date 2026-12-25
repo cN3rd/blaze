@@ -338,7 +338,7 @@ pub enum LangItem {
     Soa,
     // Tag 108 is retired. Keep every subsequent checked-record tag stable.
     /// `blaze_own::DropWith<C>` (`#[blaze::drop_with]` / `#[lang = "blaze_drop_with"]`): contextual
-    /// teardown trait for `#[blaze::linear]` types.
+    /// teardown trait for `` types.
     DropWith = 109,
     /// `Provide<C>` (`#[blaze::provide]` / `#[lang = "blaze_provide"]`): implicit capability
     /// conversion trait (`fn provide(&self) -> C`) for `using` clauses. Last, so earlier items

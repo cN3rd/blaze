@@ -379,7 +379,7 @@ pub(super) fn check<'n>(
         let (outcome, extra) = blaze_typeck::check_with_extras(
             &view, world, &mut infer, &Needs::new_in(scratch), extras, scratch,
         )?;
-        extra.drop_with(scratch);
+        drop(extra);
         Ok(outcome)
     })();
     for key in p.items.iter() {

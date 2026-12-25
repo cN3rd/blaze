@@ -60,10 +60,10 @@ impl<'u> Context<'u> {
     }
 
     pub(crate) fn finish(self, alloc: Alloc<'_>) {
-        self.blocks.drop_with(alloc);
-        self.pending.drop_with(alloc);
-        self.bindings.drop_with(alloc);
-        self.verbatim.drop_with(alloc);
+        drop(self.blocks);
+        drop(self.pending);
+        drop(self.bindings);
+        drop(self.verbatim);
     }
 
     pub(crate) fn bits(&self, i: usize) -> u16 {

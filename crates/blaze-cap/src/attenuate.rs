@@ -527,12 +527,12 @@ fn intersect_pairs<'id, T: Copy + Ord, A: Allocator>(
     intersect: impl Fn(&T, &T) -> Option<T>,
 ) -> Result<(), CapError> {
     let erased = Erased::new(alloc.alloc());
-    let mut seen = Scoped::new(BTreeSet::new(), erased.handle());
+    let mut seen = BTreeSet::new();
     for a in left.iter() {
         for b in right.iter() {
             if let Some(rule) = intersect(a, b) {
                 let fresh = { let alloc = erased.handle();
-                    seen.try_insert(rule).map_err(|r| CapError::Alloc(r.why))?
+                    seen.insert(rule)
                 };
                 if fresh {
                     out.try_extend_from_slice(&[rule])?;
@@ -544,24 +544,16 @@ fn intersect_pairs<'id, T: Copy + Ord, A: Allocator>(
 }
 
 /// One registered crate entry inside [`CrateCapabilityTable`].
-#[blaze::linear]
 struct CratePolicyEntry<'id> {
     crate_id: CrateId,
     crate_name: FixedName,
     policy: CapabilityPolicy<'id>,
 }
 
-impl<'id, 'a, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for CratePolicyEntry<'id> {
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.policy.free(alloc);
-    }
-}
-
 /// Per-crate capability isolation table mapping [`CrateId`] -> [`CapabilityPolicy`].
 ///
 /// Every transitive dependency defaults to [`CapabilityPolicy::pure_dependency`] (no host
 /// access) unless explicitly granted an attenuated subset of the root crate's policy.
-#[blaze::linear]
 pub struct CrateCapabilityTable<'id> {
     root_crate: CrateId,
     root_name: FixedName,
@@ -642,14 +634,14 @@ impl<'id> CrateCapabilityTable<'id> {
                     });
                 }
             }
-            let old = replace_linear(self, next.into_inner());
+            let old = core::mem::replace(self, next.into_inner());
             old.free(alloc);
             return Ok(());
         }
         // Replace existing entry if already registered.
         for entry in self.entries.as_mut_slice() {
             if entry.crate_id == crate_id {
-                let old = replace_linear(&mut entry.policy, attenuated.into_inner());
+                let old = core::mem::replace(&mut entry.policy, attenuated.into_inner());
                 old.free(alloc);
                 entry.crate_name = name;
                 return Ok(());
@@ -687,17 +679,11 @@ impl<'id> CrateCapabilityTable<'id> {
     }
 
     /// Frees the root policy and every registered crate policy in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let _root = Scoped::new(self.root_policy, alloc);
         let _default_dep = Scoped::new(self.default_dep_policy, alloc);
-        self.entries.drop_with_each(alloc);
-    }
-}
-
-impl<'id, 'a, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for CrateCapabilityTable<'id> {
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.free(alloc);
+        drop(self.entries);
     }
 }
 
@@ -705,7 +691,6 @@ impl<'id, 'a, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for CrateCapabili
 ///
 /// Each hostcall evaluates the calling crate's effective policy and either mints an
 /// unforgeable Rule-74 [`CapGrant`] token or returns a structured actionable [`CapDenied`].
-#[blaze::linear]
 pub struct CapabilityBroker<'id> {
     table: CrateCapabilityTable<'id>,
     grants_issued: u64,
@@ -909,15 +894,9 @@ impl<'id> CapabilityBroker<'id> {
     }
 
     /// Frees the broker and its capability table in `alloc`.
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         self.table.free(alloc);
-    }
-}
-
-impl<'id, 'a, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for CapabilityBroker<'id> {
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.free(alloc);
     }
 }
 

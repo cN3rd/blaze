@@ -705,7 +705,7 @@ fn folder_proc_worker_loop() {
                     primary_name: summary.primary_name.as_str().to_owned(),
                 },
             ));
-            summary.drop_with(alloc);
+            drop(summary);
         }
 
         if let Ok(mut cache) = watcher.cache.lock() {
@@ -1588,7 +1588,7 @@ mod tests {
                 );
             }
         }
-        s2.drop_with(alloc);
-        s1.drop_with(alloc);
+        drop(s2);
+        drop(s1);
     }
 }

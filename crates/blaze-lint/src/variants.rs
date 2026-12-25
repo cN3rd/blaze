@@ -100,7 +100,6 @@ pub struct Variants<'a> {
     has_large: bool,
 }
 
-#[blaze::linear]
 struct VariantTables {
     enums: Vec<EnumFact>,
     names: Vec<u8>,
@@ -109,10 +108,10 @@ struct VariantTables {
 }
 
 // The public owner releases all three tables through the one allocator used to gather them.
-type TablesGuard<'a> = LinearGuard<(VariantTables, Alloc<'a>), fn((VariantTables, Alloc<'a>))>;
+type TablesGuard<'a> = (VariantTables, Alloc<'a>);
 
 impl VariantTables {
-    fn release(#[blaze::consumes] owned: (Self, Alloc<'_>)) {
+    fn release( owned: (Self, Alloc<'_>)) {
         let (Self { enums, names, sites }, alloc) = owned;
         drop(enums);
         drop(names);
@@ -239,7 +238,7 @@ impl<'a> Variants<'a> {
     pub fn new_in(alloc: Alloc<'a>) -> Variants<'a> {
         let tables = VariantTables { enums: Vec::new(), names: Vec::new(), sites: Vec::new() };
         Variants {
-            tables: LinearGuard::new((tables, alloc), VariantTables::release as fn(_)),
+            tables: (tables, alloc),
             count_mask: 0,
             has_large: false,
         }
@@ -259,10 +258,10 @@ impl<'a> Variants<'a> {
         if !text.contains("enum") {
             return Ok(made);
         }
-        let mut toks = LinearGuard::new(Vec::<T>::new(), move |toks| toks.drop_with(alloc));
+        let mut toks = Vec::<T>::new();
         lex(text, &mut toks)?;
-        let mut frames = LinearGuard::new(Vec::<Frame>::new(), move |frames| frames.drop_with(alloc));
-        let mut open = LinearGuard::new(Vec::<Open>::new(), move |open| open.drop_with(alloc));
+        let mut frames = Vec::<Frame>::new();
+        let mut open = Vec::<Open>::new();
         let mut pending = Pending::None;
         let root = Frame { f: F::Block, module: ROOT, in_block: false, quiet: false };
         let word = |t: T| &text[crate::index(t.start)..crate::index(t.end)];
@@ -771,7 +770,7 @@ fn only_variant_separators_count() -> Result<(), LintError> {
 fn reject_excessive_variant_name_expansion_before_emitting() {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut src = LinearGuard::new(blaze_own::cap::String::new(), move |src| src.drop_with(alloc));
+        let mut src = blaze_own::cap::String::new();
         for _ in 0..2048 {
             src.push_str("enum E { A, B, C } const N: usize = 3;\n");
         }

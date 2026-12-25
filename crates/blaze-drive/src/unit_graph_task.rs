@@ -210,7 +210,7 @@ impl<'l, 'b, 'a> UnitGraphSession<'l, 'b, 'a> {
         ids.extend(bindings.map(|(id, _)| *id));
         ids.sort_unstable();
         let duplicate = ids.iter().zip(ids.iter().skip(1)).find_map(|(left, right)| (left == right).then_some(*left));
-        ids.drop_with(alloc);
+        drop(ids);
         if let Some(id) = duplicate {
             return Err(UnitGraphTaskError::InvalidLockId { id });
         }

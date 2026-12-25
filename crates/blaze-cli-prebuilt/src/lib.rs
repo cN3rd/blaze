@@ -522,42 +522,39 @@ pub fn encode_prebuilt_envelope<'a>(
     hdr: &PrebuiltEnvelopeHeader,
     payload: &[u8],
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, CapVec<u8>>, StreamDriverError> {
+) -> Result<CapVec<u8>, StreamDriverError> {
     let entries = hdr.manifest.entries();
     let entry_count =
         u16::try_from(entries.len()).map_err(|_| StreamDriverError::InvalidPrebuiltEnvelope)?;
     let payload_len =
         u32::try_from(payload.len()).map_err(|_| StreamDriverError::InvalidPrebuiltEnvelope)?;
 
-    let mut out = guard(
-        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(1024usize.saturating_add(payload.len()))
-            .map_err(|_| StreamDriverError::AllocFailure)?,
-        alloc,
-    );
-    out.0.try_extend_from_slice(&PREBUILT_ENVELOPE_MAGIC)
+    let mut out = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(1024usize.saturating_add(payload.len()))
+            .map_err(|_| StreamDriverError::AllocFailure)?;
+    out.try_extend_from_slice(&PREBUILT_ENVELOPE_MAGIC)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(&PREBUILT_ENVELOPE_VERSION.to_le_bytes())
+    out.try_extend_from_slice(&PREBUILT_ENVELOPE_VERSION.to_le_bytes())
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.push(hdr.stream_mode.to_u8());
+    out.push(hdr.stream_mode.to_u8());
     let kind_byte: u8 = match hdr.manifest.artifact_kind {
         ArtifactKind::StandaloneAot => 0,
         ArtifactKind::SignedJitRecords => 1,
     };
-    out.0.push(kind_byte);
+    out.push(kind_byte);
 
     // AttestedBuildManifest fields.
-    push_len16_str(&mut out.0, hdr.manifest.repo.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.commit_sha.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.workflow_ref.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.target_triple.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.blaze_version.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.package.as_str())?;
-    push_len16_str(&mut out.0, hdr.manifest.bin.as_str())?;
-    out.0.try_extend_from_slice(&hdr.manifest.bundle_blake3.0)
+    push_len16_str(&mut out, hdr.manifest.repo.as_str())?;
+    push_len16_str(&mut out, hdr.manifest.commit_sha.as_str())?;
+    push_len16_str(&mut out, hdr.manifest.workflow_ref.as_str())?;
+    push_len16_str(&mut out, hdr.manifest.target_triple.as_str())?;
+    push_len16_str(&mut out, hdr.manifest.blaze_version.as_str())?;
+    push_len16_str(&mut out, hdr.manifest.package.as_str())?;
+    push_len16_str(&mut out, hdr.manifest.bin.as_str())?;
+    out.try_extend_from_slice(&hdr.manifest.bundle_blake3.0)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(&hdr.manifest.slsa_predicate_digest)
+    out.try_extend_from_slice(&hdr.manifest.slsa_predicate_digest)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(&entry_count.to_le_bytes())
+    out.try_extend_from_slice(&entry_count.to_le_bytes())
         .map_err(|_| StreamDriverError::AllocFailure)?;
     for entry in entries {
         let ek: u8 = match entry.kind {
@@ -565,36 +562,36 @@ pub fn encode_prebuilt_envelope<'a>(
             EntryKind::Executable => 1,
             EntryKind::Symlink => 2,
         };
-        out.0.push(ek);
-        push_len16_str(&mut out.0, entry.path.as_str())?;
-        out.0.try_extend_from_slice(&entry.size_bytes.to_le_bytes())
+        out.push(ek);
+        push_len16_str(&mut out, entry.path.as_str())?;
+        out.try_extend_from_slice(&entry.size_bytes.to_le_bytes())
             .map_err(|_| StreamDriverError::AllocFailure)?;
-        out.0.try_extend_from_slice(&entry.blake3.0)
+        out.try_extend_from_slice(&entry.blake3.0)
             .map_err(|_| StreamDriverError::AllocFailure)?;
     }
 
     // OidcSlsaAttestation fields.
-    push_len16_str(&mut out.0, hdr.attestation.oidc_issuer.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.predicate_type.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.repo.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.commit_sha.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.workflow_ref.as_str())?;
-    push_len16_str(&mut out.0, hdr.attestation.target_triple.as_str())?;
-    out.0.try_extend_from_slice(&hdr.attestation.subject_sha256)
+    push_len16_str(&mut out, hdr.attestation.oidc_issuer.as_str())?;
+    push_len16_str(&mut out, hdr.attestation.predicate_type.as_str())?;
+    push_len16_str(&mut out, hdr.attestation.repo.as_str())?;
+    push_len16_str(&mut out, hdr.attestation.commit_sha.as_str())?;
+    push_len16_str(&mut out, hdr.attestation.workflow_ref.as_str())?;
+    push_len16_str(&mut out, hdr.attestation.target_triple.as_str())?;
+    out.try_extend_from_slice(&hdr.attestation.subject_sha256)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(&hdr.attestation.subject_blake3.0)
+    out.try_extend_from_slice(&hdr.attestation.subject_blake3.0)
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(&hdr.attestation.slsa_predicate_digest)
+    out.try_extend_from_slice(&hdr.attestation.slsa_predicate_digest)
         .map_err(|_| StreamDriverError::AllocFailure)?;
 
     // Optional stream URLs + attested payload bytes.
-    push_len16_str(&mut out.0, hdr.boot_stream_url.as_str())?;
-    push_len16_str(&mut out.0, hdr.header_url.as_str())?;
-    push_len16_str(&mut out.0, hdr.payload_url.as_str())?;
-    push_len16_str(&mut out.0, hdr.monorepo_index_url.as_str())?;
-    out.0.try_extend_from_slice(&payload_len.to_le_bytes())
+    push_len16_str(&mut out, hdr.boot_stream_url.as_str())?;
+    push_len16_str(&mut out, hdr.header_url.as_str())?;
+    push_len16_str(&mut out, hdr.payload_url.as_str())?;
+    push_len16_str(&mut out, hdr.monorepo_index_url.as_str())?;
+    out.try_extend_from_slice(&payload_len.to_le_bytes())
         .map_err(|_| StreamDriverError::AllocFailure)?;
-    out.0.try_extend_from_slice(payload)
+    out.try_extend_from_slice(payload)
         .map_err(|_| StreamDriverError::AllocFailure)?;
     Ok(out)
 }
@@ -1121,14 +1118,11 @@ pub fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
 fn encode_monorepo_index<'a>(
     index: &MonorepoIndex<'_>,
     alloc: Alloc<'a>,
-) -> Result<Guarded<'a, CapVec<u8>>, StreamDriverError> {
+) -> Result<CapVec<u8>, StreamDriverError> {
     let entries = index.entries();
     let count = u32::try_from(entries.len()).map_err(|_| StreamDriverError::InvalidMonorepoIndex)?;
-    let mut out = guard(
-        <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(BZMI_HEADER_BYTES + BZMI_TRAILER_BYTES)
-            .map_err(|_| StreamDriverError::AllocFailure)?,
-        alloc,
-    );
+    let mut out = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(BZMI_HEADER_BYTES + BZMI_TRAILER_BYTES)
+            .map_err(|_| StreamDriverError::AllocFailure)?;
     let mut hasher = blaze_ids::b3::Hasher::new();
     hasher.update(BZMI_TRAILER_DOMAIN);
 
@@ -1140,10 +1134,10 @@ fn encode_monorepo_index<'a>(
         dst.try_extend_from_slice(bytes).map_err(|_| StreamDriverError::AllocFailure)
     };
 
-    push_h(&mut out.0, &mut hasher, &MONOREPO_INDEX_MAGIC)?;
-    push_h(&mut out.0, &mut hasher, &MONOREPO_INDEX_VERSION.to_le_bytes())?;
-    push_h(&mut out.0, &mut hasher, &count.to_le_bytes())?;
-    push_h(&mut out.0, &mut hasher, &0u32.to_le_bytes())?;
+    push_h(&mut out, &mut hasher, &MONOREPO_INDEX_MAGIC)?;
+    push_h(&mut out, &mut hasher, &MONOREPO_INDEX_VERSION.to_le_bytes())?;
+    push_h(&mut out, &mut hasher, &count.to_le_bytes())?;
+    push_h(&mut out, &mut hasher, &0u32.to_le_bytes())?;
 
     for entry in entries {
         let pkg = entry.key.package.as_str().as_bytes();
@@ -1156,21 +1150,21 @@ fn encode_monorepo_index<'a>(
             u16::try_from(target.len()).map_err(|_| StreamDriverError::InvalidMonorepoIndex)?;
         let url_len = u16::try_from(url.len()).map_err(|_| StreamDriverError::InvalidMonorepoIndex)?;
 
-        push_h(&mut out.0, &mut hasher, &pkg_len.to_le_bytes())?;
-        push_h(&mut out.0, &mut hasher, &bin_len.to_le_bytes())?;
-        push_h(&mut out.0, &mut hasher, &target_len.to_le_bytes())?;
-        push_h(&mut out.0, &mut hasher, &url_len.to_le_bytes())?;
-        push_h(&mut out.0, &mut hasher, &entry.binary.header_digest)?;
-        push_h(&mut out.0, &mut hasher, &entry.binary.total_bytes.to_le_bytes())?;
-        push_h(&mut out.0, &mut hasher, &entry.binary.startup_bytes.to_le_bytes())?;
-        push_h(&mut out.0, &mut hasher, pkg)?;
-        push_h(&mut out.0, &mut hasher, bin)?;
-        push_h(&mut out.0, &mut hasher, target)?;
-        push_h(&mut out.0, &mut hasher, url)?;
+        push_h(&mut out, &mut hasher, &pkg_len.to_le_bytes())?;
+        push_h(&mut out, &mut hasher, &bin_len.to_le_bytes())?;
+        push_h(&mut out, &mut hasher, &target_len.to_le_bytes())?;
+        push_h(&mut out, &mut hasher, &url_len.to_le_bytes())?;
+        push_h(&mut out, &mut hasher, &entry.binary.header_digest)?;
+        push_h(&mut out, &mut hasher, &entry.binary.total_bytes.to_le_bytes())?;
+        push_h(&mut out, &mut hasher, &entry.binary.startup_bytes.to_le_bytes())?;
+        push_h(&mut out, &mut hasher, pkg)?;
+        push_h(&mut out, &mut hasher, bin)?;
+        push_h(&mut out, &mut hasher, target)?;
+        push_h(&mut out, &mut hasher, url)?;
     }
 
     let trailer = hasher.finalize();
-    out.0.try_extend_from_slice(&trailer)
+    out.try_extend_from_slice(&trailer)
         .map_err(|_| StreamDriverError::AllocFailure)?;
     Ok(out)
 }
@@ -1213,7 +1207,7 @@ fn decode_monorepo_index<'id, A: Allocator>(
         return Err(StreamDriverError::InvalidMonorepoIndex);
     }
 
-    let mut index = LinearGuard::new(MonorepoIndex::new(), move |m| m.free(alloc));
+    let mut index = MonorepoIndex::new();
     for _ in 0..count {
         let pkg_len = usize::from(u16::from_le_bytes(take_fixed(body, &mut pos, malformed)?));
         let bin_len = usize::from(u16::from_le_bytes(take_fixed(body, &mut pos, malformed)?));
@@ -1251,7 +1245,7 @@ fn decode_monorepo_index<'id, A: Allocator>(
     if pos != body.len() {
         return Err(StreamDriverError::InvalidMonorepoIndex);
     }
-    Ok(LinearGuard::dismiss(index))
+    Ok(index)
 }
 
 /// Validated P2P swarm peer parsed from `--peer <URL>` or `BLAZE_PEERS`.
@@ -1293,7 +1287,7 @@ pub fn collect_configured_peers<'a>(
     cli_peers: &[&str],
     env_peers: Option<&str>,
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, ConfiguredSwarmPeer>, StreamDriverError> {
+) -> Result<Scratch<ConfiguredSwarmPeer>, StreamDriverError> {
     let mut out = Scratch::new(alloc);
     let mut next_id = 1u32;
 
@@ -1895,7 +1889,6 @@ impl<'a> PendingFetches<'a> {
 
 /// End-to-end streaming execution driver bridging `MonorepoIndex`, `verify_stream_header`,
 /// `SwarmPeerScheduler`, `StreamExecMachine`, `StreamTransport`, and `StreamChunkStore`.
-#[blaze::linear]
 pub struct StreamExecDriver<'id> {
     // Reuse the scheduler's own action buffer for each batch and free both together.
     swarm: SwarmStartOutcome<'id>,
@@ -1926,12 +1919,9 @@ impl<'id> StreamExecDriver<'id> {
         alloc: &BrandedAlloc<'id, A>,
     ) -> Result<StreamExecDriver<'id>, StreamDriverError> {
         // Strict monorepo isolation: plan_fetch yields ONLY this single binary (0 sibling bytes!).
-        let plan = LinearGuard::new(
-            index
-                .plan_fetch(package, bin, target, alloc)
-                .map_err(StreamDriverError::Stream)?,
-            move |p| p.free(alloc),
-        );
+        let plan = index
+            .plan_fetch(package, bin, target, alloc)
+            .map_err(StreamDriverError::Stream)?;
         let target_entry = plan
             .targets()
             .first()
@@ -1993,7 +1983,7 @@ impl<'id> StreamExecDriver<'id> {
         )
         .map_err(StreamDriverError::Stream)?;
 
-        let mut swarm = LinearGuard::new(swarm, move |s| s.free(alloc));
+        let mut swarm = swarm;
         for act in swarm.actions.as_slice() {
             if let StreamAction::AdvertiseLocalChunk { digest, chunk_id } = *act {
                 chunk_store.advertise_local_chunk(&digest, chunk_id);
@@ -2013,7 +2003,7 @@ impl<'id> StreamExecDriver<'id> {
         }
 
         Ok(StreamExecDriver {
-            swarm: LinearGuard::dismiss(swarm),
+            swarm: swarm,
             background_start: 0,
             payload_url: stored_url,
         })
@@ -2509,17 +2499,9 @@ impl<'id> StreamExecDriver<'id> {
         Ok(woken_slots)
     }
 
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         self.swarm.free(alloc);
-    }
-}
-
-impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for StreamExecDriver<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a BrandedAlloc<'id, A>) {
-        self.free(cx);
     }
 }
 
@@ -2530,7 +2512,6 @@ impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for StreamExecDri
 /// pipes verified chunks into [`StreamExecDriver`] + [`StreamChunkStore`], and signals
 /// [`StreamLaunchReady`] the exact instant `StartupSpine` finishes while `HotCore` and `ColdTail`
 /// continue streaming in the background.
-#[blaze::linear]
 pub struct BootStreamSession<'id> {
     decoder: BootStreamDecoder<'id>,
     driver: Option<StreamExecDriver<'id>>,
@@ -2621,7 +2602,7 @@ impl<'id> BootStreamSession<'id> {
                             remaining_background_chunks: drv.scheduler().machine().total_remaining(),
                         });
                     }
-                    if let Some(old) = blaze_own::replace_linear(&mut self.driver, Some(drv)) {
+                    if let Some(old) = core::mem::replace(&mut self.driver, Some(drv)) {
                         old.free(alloc);
                     }
                 }
@@ -2691,21 +2672,13 @@ impl<'id> BootStreamSession<'id> {
         Ok(launch_ready)
     }
 
-    #[blaze::consumes]
+    
     fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let BootStreamSession { decoder, driver, .. } = self;
-        let _g = LinearGuard::new(decoder, move |d| d.free(alloc));
+        let _g = decoder;
         if let Some(drv) = driver {
             drv.free(alloc);
         }
-    }
-}
-
-impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for BootStreamSession<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a BrandedAlloc<'id, A>) {
-        self.free(cx);
     }
 }
 
@@ -2846,27 +2819,21 @@ pub fn emit_stream_bundle_to_dir(
             slots.push(SlotPayload { slot_id: sid, bytes: slice, shared_dep: false });
         }
 
-        let bundle = LinearGuard::new(
-            PgoSpinePlanner::pack(
-                &PgoSpinePackSpec {
-                    package,
-                    bin,
-                    target,
-                    slots: slots.as_slice(),
-                    profiles: profiles.as_slice(),
-                    cap_manifest_digest,
-                    attestation_digest,
-                    max_chunk_bytes: STREAM_CHUNK_SIZE,
-                },
-                ba,
-            )
-            .map_err(StreamDriverError::Stream)?,
-            |b| b.free(ba),
-        );
-        let header = LinearGuard::new(
-            verify_stream_header(bundle.header_bytes(), true, ba).map_err(StreamDriverError::Stream)?,
-            |h| h.free(ba),
-        );
+        let bundle = PgoSpinePlanner::pack(
+            &PgoSpinePackSpec {
+                package,
+                bin,
+                target,
+                slots: slots.as_slice(),
+                profiles: profiles.as_slice(),
+                cap_manifest_digest,
+                attestation_digest,
+                max_chunk_bytes: STREAM_CHUNK_SIZE,
+            },
+            ba,
+        )
+        .map_err(StreamDriverError::Stream)?;
+        let header = verify_stream_header(bundle.header_bytes(), true, ba).map_err(StreamDriverError::Stream)?;
         PgoSpinePlanner::verify_contiguous_offset_zero(&header).map_err(StreamDriverError::Stream)?;
 
         let key = StreamBinaryKey::try_new(package, bin, target).map_err(StreamDriverError::Stream)?;
@@ -2898,10 +2865,7 @@ pub fn emit_stream_bundle_to_dir(
             .map_err(|_: FsError| StreamDriverError::BundleIoFailed)?;
 
         // Also emit single-flight `BZBT01` framed boot stream for 0-RTT HTTP/3.
-        let boot_wire = LinearGuard::new(
-            { encode_boot_stream(&bundle, &[], alloc) }.map_err(StreamDriverError::Stream)?,
-            |v| v.drop_with(alloc),
-        );
+        let boot_wire = { encode_boot_stream(&bundle, &[], alloc) }.map_err(StreamDriverError::Stream)?;
         out_dir
             .publish(cx, &boot_path, Content::bytes(boot_wire.as_slice()), Durable::No)
             .map_err(|_: FsError| StreamDriverError::BundleIoFailed)?;
@@ -2934,7 +2898,7 @@ pub fn emit_stream_bundle_to_dir(
             Err(err) if err.kind == FsKind::NotFound => MonorepoIndex::new(),
             Err(_) => return Err(StreamDriverError::BundleIoFailed),
         };
-        let previous = LinearGuard::new(raw_index, |m| m.free(ba));
+        let previous = raw_index;
 
         let mut header_url = FixedString::<MAX_URL_BYTES>::new();
         let _ = header_url.str("cas://").str(hdr_name.as_str());
@@ -2944,7 +2908,7 @@ pub fn emit_stream_bundle_to_dir(
         let bin_ref = bundle
             .binary_ref(header_url.as_str())
             .map_err(StreamDriverError::Stream)?;
-        let mut index = LinearGuard::new(MonorepoIndex::new(), |m| m.free(ba));
+        let mut index = MonorepoIndex::new();
         for entry in previous.entries() {
             if entry.key != key {
                 index.register(
@@ -2958,7 +2922,7 @@ pub fn emit_stream_bundle_to_dir(
         index.register(package, bin, target, bin_ref).map_err(StreamDriverError::Stream)?;
         let encoded_index = { encode_monorepo_index(&index, alloc)? };
         out_dir
-            .publish(cx, &idx_path, Content::bytes(encoded_index.0.as_slice()), Durable::No)
+            .publish(cx, &idx_path, Content::bytes(encoded_index.as_slice()), Durable::No)
             .map_err(|_: FsError| StreamDriverError::BundleIoFailed)?;
 
         Ok(EmittedStreamBundle {
@@ -3114,10 +3078,7 @@ pub fn stream_and_verify_prebuilt_payload<'bytes, 'id, D: Driver, T: StreamTrans
             } else {
                 "https://pkg.ix.dev/v1/stream/local.bzst01.boot"
             };
-            let mut session = LinearGuard::new(
-                BootStreamSession::new(session_url)?,
-                |s: BootStreamSession<'id>| s.free(alloc),
-            );
+            let mut session = BootStreamSession::new(session_url)?;
 
             let mut launch_ready: Option<StreamLaunchReady> = None;
             let mut off = 0usize;
@@ -3179,10 +3140,7 @@ pub fn stream_and_verify_prebuilt_payload<'bytes, 'id, D: Driver, T: StreamTrans
                     artifact, plan, plan.monorepo_index_url.as_str(), transport,
                     chunk_store, &mut bzmi_bytes, scratch,
                 )?;
-                let index = LinearGuard::new(
-                    decode_monorepo_index(bzmi_bytes.as_slice(), alloc)?,
-                    |m: MonorepoIndex<'id>| m.free(alloc),
-                );
+                let index = decode_monorepo_index(bzmi_bytes.as_slice(), alloc)?;
                 StreamExecDriver::start_from_monorepo_index(
                     &index,
                     artifact.package(),
@@ -3211,10 +3169,7 @@ pub fn stream_and_verify_prebuilt_payload<'bytes, 'id, D: Driver, T: StreamTrans
                     alloc,
                 )?
             };
-            let mut driver = LinearGuard::new(
-                raw_driver,
-                |d: StreamExecDriver<'id>| d.free(alloc),
-            );
+            let mut driver = raw_driver;
 
             let ready = run_bzst01_streaming_package(
                 &mut driver, transport, chunk_store, alloc,

@@ -82,7 +82,6 @@ pub(crate) struct Nests<'a> {
     tables: Guarded<'a, NestTables>,
 }
 
-#[blaze::linear]
 struct NestTables {
     /// For each binder (`Arm::names + binder`), the innermost repetition around it, or [`NONE`].
     var_rep: CapVec<u32>,
@@ -93,18 +92,6 @@ struct NestTables {
     /// For each repetition, how many are around it.
     rep_depth: CapVec<u32>,
     arms: CapVec<ArmNest>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for NestTables {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { var_rep, direct, rep_parent, rep_depth, arms } = self;
-        let _arms = guard(arms, alloc);
-        let _rep_depth = guard(rep_depth, alloc);
-        let _rep_parent = guard(rep_parent, alloc);
-        let _direct = guard(direct, alloc);
-        let _var_rep = guard(var_rep, alloc);
-    }
 }
 
 impl<'a> Nests<'a> {
@@ -238,7 +225,6 @@ enum Event {
 }
 
 /// The bindings of one match, flat.
-#[blaze::linear]
 pub(crate) struct Flat<'p> {
     nests: &'p Nests<'p>,
     /// The arm's `Arm::names`, binder count and first repetition.
@@ -255,7 +241,6 @@ pub(crate) struct Flat<'p> {
     total: CapVec<u32>,
 }
 
-#[blaze::linear]
 struct ValuesOfBinder {
     fragments: CapVec<Fragment>,
     /// A single unseparated run instead of individual fragments. Its count is
@@ -385,7 +370,7 @@ impl Values for Flat<'_> {
 /// Whether two bindings are the same values: every binder's node, and under it every
 /// iteration's. The oracle's comparison of the two matchers.
 pub(crate) fn same<A: Values>(
-    a: &A, b: &Flat<'_>, binders: u32, frame: &Frame, view: &View<'_, '_>,
+    a: &A, b: &Flat<'_>, binders: u32, frame: &Frame, view: &View<'_>,
 ) -> bool {
     { let alloc = Alloc::of(frame);
         same_in(a, b, binders, view, alloc)
@@ -393,11 +378,11 @@ pub(crate) fn same<A: Values>(
 }
 
 fn same_in<A: Values>(
-    a: &A, b: &Flat<'_>, binders: u32, view: &View<'_, '_>,
+    a: &A, b: &Flat<'_>, binders: u32, view: &View<'_>,
     alloc: Alloc<'_>,
 ) -> bool {
-    let mut storage = guard(CapVec::<(A::Node, FlatNode)>::new(), alloc);
-    let work = &mut storage.0;
+    let mut storage = CapVec::<(A::Node, FlatNode)>::new();
+    let work = &mut storage;
     for binder in 0..binders {
         match (a.root(binder), b.root(binder)) {
             (Some(x), Some(y)) => {
@@ -439,7 +424,7 @@ fn same_in<A: Values>(
     true
 }
 
-fn tt_fragment(view: &View<'_, '_>, at: u32, end: u32) -> Fragment {
+fn tt_fragment(view: &View<'_>, at: u32, end: u32) -> Fragment {
     let whole = view.kind(at) == TokenKind::Open(Delim::Invisible) && view.close_of(at) + 1 == end;
     let origin = if whole { Origin::Ast } else { Origin::Raw };
     Fragment::Tokens { toks: Toks { at, end }, origin }
@@ -449,7 +434,7 @@ fn tt_fragment(view: &View<'_, '_>, at: u32, end: u32) -> Fragment {
 /// punct written Joint needs the correction. Inside trailing closes even a
 /// JointHidden punct might have been rejoined to the first close. These suffixes
 /// are disjoint across trees, including empty and invisible groups.
-fn needs_boundary(view: &View<'_, '_>, end: u32) -> bool {
+fn needs_boundary(view: &View<'_>, end: u32) -> bool {
     let mut last = end - 1;
     while matches!(view.kind(last), TokenKind::Close(_)) {
         last -= 1;
@@ -499,7 +484,7 @@ struct Under {
 }
 
 /// How `loc` takes the token under it, by the token alone.
-fn fit(view: &View<'_, '_>, def: Def<'_>, loc: Loc, under: Under, glued: &mut Option<u8>) -> Fit {
+fn fit(view: &View<'_>, def: Def<'_>, loc: Loc, under: Under, glued: &mut Option<u8>) -> Fit {
     let src = under.src;
     let token = (!src.is_empty()).then_some(src.at);
     let taken = |yes: bool| if yes { Fit::Token(NONE) } else { Fit::No };
@@ -554,7 +539,6 @@ pub(super) fn ambiguous(fragments: usize, tokens: usize) -> bool {
 }
 
 /// The linear matcher's lists, kept across the arms of a call.
-#[blaze::linear]
 pub(crate) struct Linear<'p> {
     work: CapVec<Thread>,
     next: CapVec<Thread>,
@@ -567,36 +551,6 @@ pub(crate) struct Linear<'p> {
     /// The input after each group the positions are inside.
     stack: CapVec<Level>,
     pub(crate) flat: Flat<'p>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for ValuesOfBinder {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.fragments.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for Flat<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let _total = guard(self.total, alloc);
-        let _offs = super::Elements(self.offs, alloc);
-        let _vals = super::Elements(self.vals, alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for Linear<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let _flat = guard(self.flat, alloc);
-        let _stack = guard(self.stack, alloc);
-        let _order = guard(self.order, alloc);
-        let _events = guard(self.events, alloc);
-        let _bb = guard(self.bb, alloc);
-        let _eof = guard(self.eof, alloc);
-        let _next = guard(self.next, alloc);
-        let _work = guard(self.work, alloc);
-    }
 }
 
 impl<'p> Linear<'p> {
@@ -653,7 +607,7 @@ impl<'p> Linear<'p> {
 pub(crate) fn match_<'f>(
     engine: &mut Engine<'_, '_, 'f>,
     arm_idx: usize,
-    view: &mut View<'_, 'f>,
+    view: &mut View<'_>,
     m: &mut Guarded<'f, Linear<'_>>,
 ) -> Result<Outcome, Refused> {
     { 
@@ -664,7 +618,7 @@ pub(crate) fn match_<'f>(
 fn match_in<'f>(
     engine: &mut Engine<'_, '_, 'f>,
     arm_idx: usize,
-    view: &mut View<'_, 'f>,
+    view: &mut View<'_>,
     m: &mut Linear<'_>
 ) -> Result<Outcome, Refused> {
     let program = engine.program;
@@ -890,7 +844,7 @@ fn match_in<'f>(
             for t in m.next.iter_mut() {
                 t.after = NONE;
             }
-            blaze_own::swap_linear(&mut m.work, &mut m.next);
+            core::mem::swap(&mut m.work, &mut m.next);
         } else {
             let (mut t, value, after) = m.bb.pop().ok_or(Refused::Invalid)?;
             let Loc::Var { binder, .. } = *program.locs.get(wide(t.dot)).ok_or(Refused::Invalid)? else {

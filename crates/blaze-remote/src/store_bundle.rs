@@ -237,10 +237,7 @@ fn pack_store_bundle_impl<A: Allocator + Copy>(
     // Validate every segment once, deduplicate by digest, and sort canonically ascending.
     let storage = Erased::new(alloc);
     let cx = storage.handle();
-    let mut unique = LinearGuard::new(
-        {  <CapVec::<(Described, usize)> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from)?,
-        |v| v.drop_with(cx),
-    );
+    let mut unique = {  <CapVec::<(Described, usize)> as blaze_own::cap::TryAlloc>::try_reserved(segments.len()) }.map_err(blaze_own::AllocFailure::from)?;
     for (idx, &raw_seg) in segments.iter().enumerate() {
         let described = check_segment(raw_seg)?;
         if described.namespace != meta.namespace {
@@ -728,8 +725,7 @@ pub fn parse_bundle_prefix_checked<A: Allocator + Copy>(
                 most: u64::from(u32::MAX),
             });
         };
-        entries
-            .try_push(BundleDirEntry {
+        entries.push(BundleDirEntry {
                 extent: edge.extent,
                 index: index_u32,
                 namespace: header.namespace,
@@ -737,8 +733,7 @@ pub fn parse_bundle_prefix_checked<A: Allocator + Copy>(
                 wire_len,
                 record_count,
                 wire_offset: wire_cursor,
-            })
-            .map_err(|r| r.why)?;
+            });
         wire_cursor = wire_end;
     }
 
@@ -836,13 +831,11 @@ pub fn plan_missing_segment_ranges<A: Allocator + Copy>(
             .filter(|last| seg_start - last.end_offset <= coalesce_gap_bytes)
         {
             last.end_offset = seg_end;
-            last.segment_indices.try_push(idx).map_err(|r| r.why)?;
+            last.segment_indices.push(idx);
         } else {
             let mut segment_indices = Vec::try_with_capacity_in(1, alloc).map_err(blaze_own::AllocFailure::from)?;
-            segment_indices.try_push(idx).map_err(|r| r.why)?;
-            ranges
-                .try_push(CoalescedSegmentRange { start_offset: seg_start, end_offset: seg_end, segment_indices })
-                .map_err(|r| r.why)?;
+            segment_indices.push(idx);
+            ranges.push(CoalescedSegmentRange { start_offset: seg_start, end_offset: seg_end, segment_indices });
         }
     }
 
@@ -1385,10 +1378,7 @@ where
     // Verify all segments before handing any verified segment to the sink.
     let storage = Erased::new(alloc);
     let cx = storage.handle();
-    let mut verified_all = LinearGuard::new(
-        {  <CapVec::<VerifiedWireSegment<'b, A>> as blaze_own::cap::TryAlloc>::try_reserved(prefix.entries.len()) }.map_err(blaze_own::AllocFailure::from)?,
-        |v| v.drop_with(cx),
-    );
+    let mut verified_all = {  <CapVec::<VerifiedWireSegment<'b, A>> as blaze_own::cap::TryAlloc>::try_reserved(prefix.entries.len()) }.map_err(blaze_own::AllocFailure::from)?;
     let mut remaining = header.executable_len;
     for (index, entry) in prefix.entries.as_slice().iter().enumerate() {
         let outside = || StoreBundleError::Malformed {
@@ -1928,7 +1918,7 @@ use blaze_cas::plain::{Namespace, check_segment};
         count: usize,
         alloc: Alloc<'a>,
     ) -> (StoreBundleMeta<'static>, StoreBundleSummary, OwnVec<u8, Alloc<'a>>) {
-        let mut segs = LinearGuard::new({ CapVec::with_capacity(count) }, |v| v.drop_with(alloc));
+        let mut segs = { CapVec::with_capacity(count) };
         for i in 0..u32::try_from(count).expect("fixture count") {
             let mut spans = OwnVec::with_capacity_in(512, alloc);
             for j in 0..128u32 {
@@ -1943,7 +1933,7 @@ use blaze_cas::plain::{Namespace, check_segment};
             let segment = make_segment(&[(SpanTable::TAG, spans.as_slice()), (Tag(3), body.as_slice())], alloc);
             segs.push(segment);
         }
-        let mut refs = LinearGuard::new({ CapVec::with_capacity(count) }, |v| v.drop_with(alloc));
+        let mut refs = { CapVec::with_capacity(count) };
         refs.extend(segs.iter().map(|s| s.as_slice()));
         let meta = StoreBundleMeta {
             namespace: Namespace::PUBLIC,

@@ -825,7 +825,7 @@ fn insert_prefix<V, A: Allocator>(
     value: V,
 ) -> Result<Option<V>, AllocFailure> {
     if arena.is_empty() {
-        arena.try_push(TrieNode::empty()).map_err(|refused| refused.why)?;
+        arena.push(TrieNode::empty());
     }
 
     let mut cur = 0;
@@ -835,7 +835,7 @@ fn insert_prefix<V, A: Allocator>(
             cur = idx;
         } else {
             let idx = arena.len();
-            arena.try_push(TrieNode::empty()).map_err(|refused| refused.why)?;
+            arena.push(TrieNode::empty());
             if let Some(parent) = arena.get_mut(cur) {
                 if right {
                     parent.right = Some(idx);

@@ -184,10 +184,10 @@ const LIB_ICONV_TBD: &[u8] =
     b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libiconv.2.dylib'\n...\n";
 
 #[cfg(feature = "native")]
-fn parse_dylibs_and_ordinals<'a>(out: &'a [u8]) -> TestResult<(common::TestGuard<CapVec<&'a str>>, common::TestGuard<CapVec<u16>>)> {
+fn parse_dylibs_and_ordinals<'a>(out: &'a [u8]) -> TestResult<(CapVec<&'a str>, CapVec<u16>)> {
     let ncmds = usize::try_from(r32(out, 16))?;
     let mut off = 32usize;
-    let mut dylibs = guard(CapVec::new());
+    let mut dylibs = CapVec::new();
     let mut fixups_off = None;
     for _ in 0..ncmds {
         let cmd = r32(out, off);
@@ -203,7 +203,7 @@ fn parse_dylibs_and_ordinals<'a>(out: &'a [u8]) -> TestResult<(common::TestGuard
     let fx = fixups_off.ok_or("missing LC_DYLD_CHAINED_FIXUPS")?;
     let imports_off = fx + usize::try_from(r32(out, fx + 8))?;
     let imports_count = usize::try_from(r32(out, fx + 16))?;
-    let mut ordinals = guard(CapVec::new());
+    let mut ordinals = CapVec::new();
     for k in 0..imports_count {
         let row = r64(out, imports_off + 16 * k);
         ordinals.push(u16::try_from(row & 0xFFFF)?);
@@ -302,7 +302,7 @@ fn calls_in_reach_are_direct() -> TestResult {
         Member { symbol: sym("main"), record: read_v2(main.as_slice()), tier: Some(Tier::Fast) },
         Member { symbol: sym("second"), record: read_v2(second.as_slice()), tier: Some(Tier::Fast) },
     ];
-    let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0, blaze_own::testing::heap().alloc())?, |layout| {  layout.free() });
+    let laid = lay_out(&members, &[], sym("main"), None, macho::plan(), 0, blaze_own::testing::heap().alloc())?;
     let home = |name: &str| laid.placed.iter().find(|p| p.symbol == sym(name)).unwrap_or_else(|| panic!("missing placement for {name}")).at;
     let (m, s) = (home("main"), home("second"));
     assert_eq!(laid.entry, m);
@@ -443,7 +443,7 @@ fn the_profile_orders_and_is_in_the_identity() -> TestResult {
         ];
         let hot = [sym("second")];
         let profile = Profile { digest: [7; 32], hot: &hot };
-        let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), Some(profile), elf::plan(), 0, blaze_own::testing::heap().alloc())?, |v| v.free());
+        let laid = lay_out(&members, &[], sym("main"), Some(profile), elf::plan(), 0, blaze_own::testing::heap().alloc())?;
         assert_eq!(laid.placed[0].symbol, sym("second"));
         let mut out = guard_bytes(CapVec::new());
         let profiled = export_records(&program(&fs, &[], Some(profile)), Platform::MacosArm64, &mut out, alloc)?;
@@ -468,7 +468,7 @@ fn statics_and_vtables_are_placed_and_fixed() -> TestResult {
         Data { target: vt, bytes: &table, align: 8, words: &words, outside: &[], place: DataPlace::ReadOnly },
     ];
     let members = [Member { symbol: sym("main"), record: read_v2(main.as_slice()), tier: Some(Tier::Fast) }];
-    let laid = LinearGuard::new(lay_out(&members, &data, sym("main"), None, macho::plan(), 0, blaze_own::testing::heap().alloc())?, |layout| {  layout.free() });
+    let laid = lay_out(&members, &data, sym("main"), None, macho::plan(), 0, blaze_own::testing::heap().alloc())?;
     let m = laid.entry;
     let x = |pc: u64| read32(&laid.text, pc - laid.text_at);
     let to = adrp_add_target(x(m), x(m + 4), m).ok_or("missing decoded ADRP/ADD address")?;
@@ -549,7 +549,7 @@ fn rust_tls_macho_and_elf_layout_and_determinism() -> TestResult {
             Member { symbol: sym("main"), record: read_v2(main_bytes.as_slice()), tier: Some(Tier::Fast) },
             Member { symbol: ender_sym, record: read_v2(ender_bytes.as_slice()), tier: Some(Tier::Fast) },
         ];
-        let laid = LinearGuard::new(lay_out_with_tls(
+        let laid = lay_out_with_tls(
             &members,
             &data,
             sym("main"),
@@ -559,7 +559,7 @@ fn rust_tls_macho_and_elf_layout_and_determinism() -> TestResult {
             Some(TlsPlan { descriptor: desc_sym, initial_root: 0 }),
             InitPlan::default(),
             alloc,
-        )?, |v| v.free());
+        )?;
         assert!(laid.has_tls);
         assert_eq!(laid.tls_count, 3);
         let m = laid.entry;
@@ -766,8 +766,8 @@ fn macho_const_segment_lands_at_const_at_when_eh_leaves_page_gap() -> TestResult
         let members = [Member { symbol: sym("main"), record: read_v2(main.as_slice()), tier: Some(Tier::Fast) }];
         let data = [Data { target: ro, bytes: &magic, align: 8, words: &[], outside: &[], place: DataPlace::ReadOnly }];
         let tail = 0x8000u64;
-        let laid = LinearGuard::new(lay_out(&members, &data, sym("main"), None, macho::plan_for(None), tail, alloc)?, |v| v.free());
-        let eh = LinearGuard::new(crate::eh_out::eh_sections(&laid, &members, None, Platform::MacosArm64)?, |v| v.free());
+        let laid = lay_out(&members, &data, sym("main"), None, macho::plan_for(None), tail, alloc)?;
+        let eh = crate::eh_out::eh_sections(&laid, &members, None, Platform::MacosArm64)?;
         let text_size = (eh.end() + 0x3FFF) & !0x3FFF;
         assert!(
             laid.const_at > text_size,
@@ -775,7 +775,7 @@ fn macho_const_segment_lands_at_const_at_when_eh_leaves_page_gap() -> TestResult
             laid.const_at
         );
 
-        let mut out = guard(blaze_own::cap::Vec::new());
+        let mut out = blaze_own::cap::Vec::new();
         macho::write(&laid, &eh, "const-gap", &[0u8; 32], &mut out, alloc)?;
         check::macho(&out)?;
         let const_at = usize::try_from(laid.const_at)?;
@@ -943,7 +943,7 @@ fn native_so_rejects_ambiguous_exports_and_overlapping_launcher_cells() {
     use crate::native_so::{SoError, write};
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let mut img = LinearGuard::new(linux_native_image(false, 0, 3), move |v| v.drop_with(alloc));
+        let mut img = linux_native_image(false, 0, 3);
         let mut out = guard_bytes(CapVec::new());
         write(&img, "libtest.so", &mut out, alloc).unwrap_or_else(|error| panic!("valid native tables: {error:?}"));
         img.exports.as_mut_slice().last_mut().unwrap_or_else(|| panic!("missing c_init")).0 = b"c_entry";
@@ -966,7 +966,7 @@ fn native_so_rejects_ambiguous_exports_and_overlapping_launcher_cells() {
 fn elf_native_merge_full_end_to_end() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let img = LinearGuard::new(linux_native_image(true, 0x3_0080, 3), move |v| v.drop_with(alloc));
+        let img = linux_native_image(true, 0x3_0080, 3);
         // `main` calls `c_entry` (defined by native image -> direct RELATIVE!) and `exit` (external).
         let main_rec = rec(
             &[STP, MOV_FP, ADRP_X16, LDR_X16, BLR_X16, ADRP_X16, LDR_X16, BLR_X16, LDP, RET],
@@ -1024,7 +1024,7 @@ fn elf_native_merge_full_end_to_end() -> TestResult {
 
         let phoff = usize::try_from(u64_at(32))?;
         let phnum = usize::from(u16_at(56));
-        let mut loads = guard(CapVec::new());
+        let mut loads = CapVec::new();
         let mut dynamic_ph = None;
         let mut tls_ph = None;
         let mut eh_ph = None;
@@ -1068,7 +1068,7 @@ fn elf_native_merge_full_end_to_end() -> TestResult {
 
         // Check `.dynamic` tags.
         let (dyn_off, dyn_len) = dynamic_ph.ok_or("missing PT_DYNAMIC")?;
-        let mut dyn_tags = guard(CapVec::new());
+        let mut dyn_tags = CapVec::new();
         let mut off = usize::try_from(dyn_off)?;
         while off < usize::try_from(dyn_off + dyn_len)? {
             let (t, v) = (u64_at(off), u64_at(off + 8));
@@ -1089,7 +1089,7 @@ fn elf_native_merge_full_end_to_end() -> TestResult {
         assert_eq!(find_tag(0x6FFF_FFF9), Some(5), "DT_RELACOUNT == 5");
         assert_eq!(find_tag(30), Some(0x8 | 0x10), "DT_FLAGS sets DF_BIND_NOW | DF_STATIC_TLS");
 
-        let mut needed_names = guard(CapVec::new());
+        let mut needed_names = CapVec::new();
         for &(t, v) in dyn_tags.iter() {
             if t == 1 {
                 needed_names.push(cstr(strtab + usize::try_from(v)?));
@@ -1101,7 +1101,7 @@ fn elf_native_merge_full_end_to_end() -> TestResult {
         let hash_off = vaddr_to_off(find_tag(4).ok_or("missing hash_off")?);
         let nsyms = usize::try_from(u32_at(hash_off + 4))?;
         assert_eq!(nsyms, 5, "null + 2 kept program imports + 2 native imports");
-        let mut sym_names = guard(CapVec::new());
+        let mut sym_names = CapVec::new();
         for s in 1..nsyms {
             let base = symtab + 24 * s;
             let name = cstr(strtab + usize::try_from(u32_at(base))?);
@@ -1115,7 +1115,7 @@ fn elf_native_merge_full_end_to_end() -> TestResult {
         assert!(sym_names.iter().any(|&(n, b)| n == b"weak_hook" && b == 2), "weak_hook keeps STB_WEAK");
 
         // Check every RELA entry and confirm every native relocated cell is zero in the file.
-        let mut relas = guard(CapVec::new());
+        let mut relas = CapVec::new();
         for r in 0..relasz / 24 {
             let base = rela_off + 24 * r;
             let r_off = u64_at(base);
@@ -1230,7 +1230,7 @@ fn elf_native_merge_coexists_with_rust_tls() -> TestResult {
     };
 
     // Case 1: 8B .tdata + 8B .tbss with 8-byte aligned tdata at 0x3_0088 (not 16-aligned -> copied into meta).
-    let img_unaligned = LinearGuard::new({ linux_native_image(true, 0x3_0088, 3) }, move |v| v.drop_with(alloc));
+    let img_unaligned = { linux_native_image(true, 0x3_0088, 3) };
     let prog1 = RecordsProgramIn {
         name: "tls-coexist-16",
         functions: &fs,
@@ -1258,7 +1258,7 @@ fn elf_native_merge_coexists_with_rust_tls() -> TestResult {
     // A read-only copy cannot receive the original template's loader fixups.
     for to in [NativeFixTo::rebase(0x1_0000), NativeFixTo::Import { index: 0, addend: 0 }] {
         {
-            let mut img = LinearGuard::new(linux_native_image(true, 0x3_0088, 3), move |v| v.drop_with(alloc));
+            let mut img = linux_native_image(true, 0x3_0088, 3);
             img.fixups.push(blaze_native::image::Fixup { at: 0x3_0088, to });
             let prog = RecordsProgramIn { natives: Some(&img), ..prog1 };
             assert!(matches!(export_records(&prog, Platform::LinuxArm64, &mut elf1, alloc),
@@ -1269,7 +1269,7 @@ fn elf_native_merge_coexists_with_rust_tls() -> TestResult {
     }
 
     // Case 2: 8B .tdata + 8B .tbss with 32-byte alignment (log2 = 5 -> p_align = 32, DESC.root = 32 + 16 = 48).
-    let img_align32 = LinearGuard::new({ linux_native_image(true, 0x3_0080, 5) }, move |v| v.drop_with(alloc));
+    let img_align32 = { linux_native_image(true, 0x3_0080, 5) };
     let prog2 = RecordsProgramIn { natives: Some(&img_align32), ..prog1 };
     let mut elf2 = guard_bytes(CapVec::new());
     ({ export_records(&prog2, Platform::LinuxArm64, &mut elf2, alloc) })?;
@@ -1280,7 +1280,7 @@ fn elf_native_merge_coexists_with_rust_tls() -> TestResult {
     assert_eq!(blaze_code::tls::aarch64_hosted_root_offset_from_pt_tls(32, 32), Some(32 + 16 + 8));
 
     // Control: native image with NO C TLS + Rust Space::Tls stays (0, 16, 16) with DESC.root = 16 | ROOT_OWN.
-    let img_no_tls = LinearGuard::new({ linux_native_image(false, 0x3_0078, 0) }, move |v| v.drop_with(alloc));
+    let img_no_tls = { linux_native_image(false, 0x3_0078, 0) };
     let prog3 = RecordsProgramIn { natives: Some(&img_no_tls), ..prog1 };
     let mut elf3 = guard_bytes(CapVec::new());
     ({ export_records(&prog3, Platform::LinuxArm64, &mut elf3, alloc) })?;
@@ -1305,7 +1305,7 @@ fn elf_native_merge_refusals_are_named() {
     let mut out = guard_bytes(CapVec::new());
 
     // 1. Missing Rust word export (`rust_cb` not in `exports`).
-    let img = LinearGuard::new({ linux_native_image(false, 0x3_0078, 0) }, move |v| v.drop_with(alloc));
+    let img = { linux_native_image(false, 0x3_0078, 0) };
     let prog = RecordsProgramIn { natives: Some(&img), ..program(&fs, &[], None) };
     assert_eq!(
         { export_records(&prog, Platform::LinuxArm64, &mut out, alloc) },
@@ -1319,7 +1319,7 @@ fn elf_native_merge_refusals_are_named() {
     );
 
     // 3. Mach-O ThreadVars non-empty in Linux image -> Shape.
-    let mut bad_tlv = LinearGuard::new({ linux_native_image(false, 0x3_0078, 0) }, move |v| v.drop_with(alloc));
+    let mut bad_tlv = { linux_native_image(false, 0x3_0078, 0) };
     for r in bad_tlv.regions.iter_mut() {
         if r.region == blaze_native::image::Region::ThreadVars {
             r.len = 24;
@@ -1388,11 +1388,11 @@ fn macho_emits_local_n_sect_function_symbols() -> TestResult {
         assert!(file.len().checked_sub(symoff).is_some_and(|room| nsyms <= room / 16));
         let alloc = blaze_own::testing::heap().alloc();
         let (indirect, entries) = {
-            let mut indirect = LinearGuard::new(CapVec::with_capacity(indirect_n), move |v| v.drop_with(alloc));
+            let mut indirect = CapVec::with_capacity(indirect_n);
             for k in 0..indirect_n {
                 indirect.push(u32_at(indirect_off + 4 * k));
             }
-            let mut entries = LinearGuard::new(CapVec::with_capacity(nsyms), move |v| v.drop_with(alloc));
+            let mut entries = CapVec::with_capacity(nsyms);
             for i in 0..nsyms {
                 entries.push(nlist(i));
             }
@@ -1412,7 +1412,7 @@ fn macho_emits_local_n_sect_function_symbols() -> TestResult {
         Member { symbol: sym("main"), record: read_v2(main.as_slice()), tier: Some(Tier::Fast) },
         Member { symbol: sym("second"), record: read_v2(second.as_slice()), tier: Some(Tier::Fast) },
     ];
-    let laid = LinearGuard::new(lay_out(&members, &[], main_sym, None, macho::plan(), 0, blaze_own::testing::heap().alloc())?, |layout| {  layout.free() });
+    let laid = lay_out(&members, &[], main_sym, None, macho::plan(), 0, blaze_own::testing::heap().alloc())?;
     let main_placed = laid.placed.iter().find(|p| p.symbol == main_sym).ok_or("missing main_placed")?;
     let second_placed = laid.placed.iter().find(|p| p.symbol == second_sym).ok_or("missing second_placed")?;
     let fn_off = main_placed.at - laid.text_at;
@@ -1752,7 +1752,7 @@ fn unused_strong_outside_target_does_not_override_weak_import() -> TestResult {
         };
 
         let only_weak_used = make_rec(false);
-        let laid_weak = LinearGuard::new(lay_out(
+        let laid_weak = lay_out(
             &[Member { symbol: sym("main"), record: read_v2(only_weak_used.as_slice()), tier: Some(Tier::Fast) }],
             &[],
             sym("main"),
@@ -1760,7 +1760,7 @@ fn unused_strong_outside_target_does_not_override_weak_import() -> TestResult {
             elf::plan(),
             0,
             alloc,
-        )?, |v| v.free());
+        )?;
         assert_eq!(laid_weak.imports.len(), 1);
         assert_eq!(laid_weak.imports[0].name, "opt_sym");
         assert!(
@@ -1796,9 +1796,9 @@ fn macho_refuses_out_of_range_chained_import_index() -> TestResult {
             Member { symbol: sym("main"), record: read_v2(main.as_slice()), tier: Some(Tier::Fast) },
             Member { symbol: sym("second"), record: read_v2(second.as_slice()), tier: Some(Tier::Fast) },
         ];
-        let mut laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, macho::plan(), 0x1000, alloc)?, |v| v.free());
-        let eh = LinearGuard::new(crate::eh_out::eh_sections(&laid, &members, None, Platform::MacosArm64)?, |v| v.free());
-        let mut out = guard(blaze_own::cap::Vec::new());
+        let mut laid = lay_out(&members, &[], sym("main"), None, macho::plan(), 0x1000, alloc)?;
+        let eh = crate::eh_out::eh_sections(&laid, &members, None, Platform::MacosArm64)?;
+        let mut out = blaze_own::cap::Vec::new();
         // Control: valid laid-out program writes cleanly.
         macho::write(&laid, &eh, "valid", &[0u8; 32], &mut out, alloc)?;
 
@@ -1943,25 +1943,17 @@ fn collect_vec<T>(items: impl IntoIterator<Item = T>) -> CapVec<T> {
     out
 }
 
-type SyntheticRows<T> = common::TestGuard<CapVec<(Symbol, T)>>;
-
-fn guard_synthetic<T: DropWith<Alloc<'static>>>(#[blaze::consumes] rows: CapVec<(Symbol, T)>) -> SyntheticRows<T> {
-    fn release<T: DropWith<Alloc<'static>>>(#[blaze::consumes] rows: CapVec<(Symbol, T)>) {
-        let alloc = blaze_own::testing::heap().alloc();
-        rows.into_iter().rev().for_each(|(_, value)| value.drop_with(alloc));
-    }
-    LinearGuard::new(rows, release::<T>)
-}
+type SyntheticRows<T> = CapVec<(Symbol, T)>;
 
 fn make_synthetic_export_records(
     num_fns: usize,
     nops_per_fn: usize,
     alloc: Alloc<'static>,
 ) -> TestResult<(SyntheticRows<CapVec<u8>>, SyntheticRows<CapString>)> {
-    let mut records = guard_synthetic(CapVec::with_capacity(num_fns));
-    let mut names = guard_synthetic(CapVec::with_capacity(num_fns));
+    let mut records = CapVec::with_capacity(num_fns);
+    let mut names = CapVec::with_capacity(num_fns);
     let mut name = FixedString::<64>::new();
-    let mut syms = guard(CapVec::with_capacity(num_fns));
+    let mut syms = CapVec::with_capacity(num_fns);
     for i in 0..num_fns {
         if i == 0 {
             syms.push(sym("main"));
@@ -2093,16 +2085,16 @@ fn export_par_bit_identical_across_worker_counts_macho_and_elf() -> TestResult {
         // 400 functions × ~12 KiB (~4.8 MiB text) crosses multiple 2 MiB parallel reloc partitions,
         // parallel BLAKE3 fold chunks, parallel Mach-O/ELF __text writes, and >1,200 4 KiB sign pages!
         let (records, owned_names) = make_synthetic_export_records(400, 3000, alloc)?;
-        let funcs = guard(collect_vec(records
+        let funcs = collect_vec(records
             .iter()
             .map(|(s, bytes)| RecordFunction {
                 symbol: *s,
                 record: read_v2(bytes.as_slice()),
                 tier: Tier::Fast,
-            })));
-        let sym_names = guard(collect_vec(owned_names
+            }));
+        let sym_names = collect_vec(owned_names
             .iter()
-            .map(|(s, name)| (*s, name.as_str()))));
+            .map(|(s, name)| (*s, name.as_str())));
         let prog = RecordsProgramIn {
             name: "par_det_test",
             functions: &funcs,
@@ -2166,7 +2158,7 @@ fn export_par_64mib_determinism() -> TestResult {
         // 8,000 functions × ~8 KiB = ~64 MiB Mach-O binary (~16,400 4 KiB sign pages, 32 reloc splits).
         let num_fns = 8_000usize;
         let (records, owned_names) = make_synthetic_export_records(num_fns, 2040, alloc)?;
-        let mut funcs = guard(CapVec::with_capacity(records.len()));
+        let mut funcs = CapVec::with_capacity(records.len());
         for (s, bytes) in records.iter() {
             funcs.push(RecordFunction {
                 symbol: *s,
@@ -2174,7 +2166,7 @@ fn export_par_64mib_determinism() -> TestResult {
                 tier: Tier::Fast,
             });
         }
-        let mut sym_names = guard(CapVec::with_capacity(owned_names.len()));
+        let mut sym_names = CapVec::with_capacity(owned_names.len());
         for (s, name) in owned_names.iter() {
             sym_names.push((*s, name.as_str()));
         }
@@ -2234,7 +2226,7 @@ fn par_blake3_seeded_matches_sequential_exact_boundaries() -> TestResult {
             5 * STRIPE + 17,
         ];
         let max_len = *lengths.iter().max().ok_or("missing max_len")?;
-        let mut payload = guard(blaze_own::cap::Vec::with_capacity(max_len));
+        let mut payload = blaze_own::cap::Vec::with_capacity(max_len);
         for i in 0..max_len {
             payload.push((i.wrapping_mul(131) ^ (i >> 7)).to_le_bytes()[0]);
         }
@@ -2266,11 +2258,11 @@ fn par_blake3_seeded_matches_sequential_exact_boundaries() -> TestResult {
 fn par_prefix_sum_matches_sequential_exact() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     for len in [0usize, 1, 7, 511, 512, 513, 1024, 2500, 4099] {
-        let mut values = guard(blaze_own::cap::Vec::with_capacity(len));
+        let mut values = blaze_own::cap::Vec::with_capacity(len);
         for i in 0..len {
             values.push(((crate::par::usize_to_u64(i) * 37 + 16) % 4096) & !15u64);
         }
-        let mut expected = guard(blaze_own::cap::Vec::with_capacity(len));
+        let mut expected = blaze_own::cap::Vec::with_capacity(len);
         let mut acc = 0u64;
         for &v in values.iter() {
             expected.push(acc);
@@ -2278,7 +2270,7 @@ fn par_prefix_sum_matches_sequential_exact() -> TestResult {
         }
         for workers in [1usize, 4, 8] {
             let runner = ThreadExportRunner::new_forced(workers);
-            let mut got = guard(blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0u64, len)));
+            let mut got = blaze_own::cap::Vec::from_iter(core::iter::repeat_n(0u64, len));
             let total = crate::par::parallel_prefix_sum_u64(values.as_slice(), got.as_mut_slice(), &runner, alloc)?;
             assert_eq!(total, acc, "prefix sum total mismatch at len={len}, workers={workers}");
             assert_eq!(got.as_slice(), expected.as_slice(), "prefix sum offsets mismatch at len={len}, workers={workers}");
@@ -2292,9 +2284,9 @@ fn make_synthetic_x86_64_records(
     nops_per_fn: usize,
     alloc: Alloc<'static>,
 ) -> TestResult<(SyntheticRows<CapVec<u8>>, SyntheticRows<CapString>)> {
-    let mut records = guard_synthetic(CapVec::with_capacity(num_fns));
-    let mut names = guard_synthetic(CapVec::with_capacity(num_fns));
-    let mut syms = guard(CapVec::with_capacity(num_fns));
+    let mut records = CapVec::with_capacity(num_fns);
+    let mut names = CapVec::with_capacity(num_fns);
+    let mut syms = CapVec::with_capacity(num_fns);
     let mut scratch = FixedString::<64>::new();
     for i in 0..num_fns {
         if i == 0 {
@@ -2362,7 +2354,7 @@ fn assert_padded_sink_determinism(program: &RecordsProgramIn<'_>, platform: Plat
     let mut baseline = None;
     for (workers, shuffled) in [(1, false), (4, false), (8, false), (1, true), (4, true), (8, true)] {
         let mut functions = {
-            LinearGuard::new(<[_]>::to_vec(program.functions), move |v| v.drop_with(alloc))
+            <[_]>::to_vec(program.functions)
         };
         if shuffled {
             functions.reverse();
@@ -2371,14 +2363,14 @@ fn assert_padded_sink_determinism(program: &RecordsProgramIn<'_>, platform: Plat
         }
         let input = RecordsProgramIn { functions: &functions, ..*program };
         let runner = ThreadExportRunner::new_forced(workers);
-        let mut image = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+        let mut image = CapVec::new();
         let (exported, times, slots) = crate::export_records_par_into_sink_with_slots(
             &input, &[], platform, crate::IncrementalLayoutConfig::PADDED,
             &mut crate::VecImageSink::new(&mut image, alloc), alloc, &runner,
         )??;
         let slots = slots.ok_or("missing padded slot table")?;
         let encoded = guard_bytes({ slots.encode(alloc)? });
-        let mut slice_bytes = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+        let mut slice_bytes = CapVec::new();
         let (slice_exported, slice_times, slice_slots) = crate::export_records_par_into_slices_with_slots(
             &input, &[], platform, crate::IncrementalLayoutConfig::PADDED,
             &mut crate::MemSliceSink::new(&mut slice_bytes, alloc), alloc, &runner,
@@ -2420,11 +2412,11 @@ fn padded_sink_and_slots_are_deterministic_across_workers_and_input_orders() -> 
         } else {
             make_synthetic_export_records(128, 16, alloc)?
         };
-        let mut functions = LinearGuard::new(CapVec::with_capacity(records.len()), move |v| v.drop_with(alloc));
+        let mut functions = CapVec::with_capacity(records.len());
         for (symbol, bytes) in records.iter() {
             functions.push(RecordFunction { symbol: *symbol, record: read_v2(bytes), tier: Tier::Optimized });
         }
-        let mut symbol_names = LinearGuard::new(CapVec::with_capacity(names.len()), move |v| v.drop_with(alloc));
+        let mut symbol_names = CapVec::with_capacity(names.len());
         for (symbol, name) in names.iter() {
             symbol_names.push((*symbol, name.as_str()));
         }
@@ -2454,9 +2446,9 @@ fn mold_parallel_linker_bit_identical_macho_arm64_elf_arm64_and_elf_x86_64() -> 
         // Make every 10th function (for i >= 20) an exact ICF duplicate of `i - 10` (same code & callee).
         for i in (20..1_200).step_by(10) {
             let dup = <[_]>::to_vec(records[i - 10].1.as_slice());
-            drop(replace_linear(&mut records[i].1, dup));
+            drop(core::mem::replace(&mut records[i].1, dup));
         }
-        let mut funcs = guard(CapVec::with_capacity(records.len()));
+        let mut funcs = CapVec::with_capacity(records.len());
         for (s, bytes) in records.iter() {
             funcs.push(RecordFunction {
                 symbol: *s,
@@ -2464,7 +2456,7 @@ fn mold_parallel_linker_bit_identical_macho_arm64_elf_arm64_and_elf_x86_64() -> 
                 tier: Tier::Fast,
             });
         }
-        let mut sym_names = guard(CapVec::with_capacity(owned_names.len()));
+        let mut sym_names = CapVec::with_capacity(owned_names.len());
         for (s, name) in owned_names.iter() {
             sym_names.push((*s, name.as_str()));
         }
@@ -2506,7 +2498,7 @@ fn mold_parallel_linker_bit_identical_macho_arm64_elf_arm64_and_elf_x86_64() -> 
         // 2. ELF x86-64 with 1,200 functions (`Pc32`, `GotPc32` GOTPCRELX relax, PLT stub, exact ICF
         //    duplicates + same-code/different-callee non-duplicates).
         let (x64_records, x64_names) = make_synthetic_x86_64_records(1_200, 256, alloc)?;
-        let mut x64_funcs = guard(CapVec::with_capacity(x64_records.len()));
+        let mut x64_funcs = CapVec::with_capacity(x64_records.len());
         for (s, bytes) in x64_records.iter() {
             x64_funcs.push(RecordFunction {
                 symbol: *s,
@@ -2514,7 +2506,7 @@ fn mold_parallel_linker_bit_identical_macho_arm64_elf_arm64_and_elf_x86_64() -> 
                 tier: Tier::Optimized,
             });
         }
-        let mut x64_sym_names = guard(CapVec::with_capacity(x64_names.len()));
+        let mut x64_sym_names = CapVec::with_capacity(x64_names.len());
         for (s, name) in x64_names.iter() {
             x64_sym_names.push((*s, name.as_str()));
         }
@@ -2613,12 +2605,12 @@ fn elf_file_offset(file: &[u8], va: u64) -> TestResult<usize> {
 }
 
 /// Read DT_INIT_ARRAY, DT_INIT_ARRAYSZ and each (slot offset, target) from AArch64 RELA.
-fn read_elf_init_targets(file: &[u8]) -> TestResult<(u64, u64, common::TestGuard<CapVec<(u64, u64)>>)> {
+fn read_elf_init_targets(file: &[u8]) -> TestResult<(u64, u64, CapVec<(u64, u64)>)> {
     let init_va = elf_dynamic_tag(file, 25)?;
     let init_sz = elf_dynamic_tag(file, 27)?;
     let rela_off = elf_file_offset(file, elf_dynamic_tag(file, elf::DT_RELA)?)?;
     let relasz = usize::try_from(elf_dynamic_tag(file, elf::DT_RELASZ)?)?;
-    let mut slots = guard(CapVec::new());
+    let mut slots = CapVec::new();
     for rela in file[rela_off..rela_off + relasz].chunks_exact(24) {
         let at = r64(rela, 0);
         if at >= init_va && at - init_va < init_sz {
@@ -2673,7 +2665,7 @@ fn elf_dylib_bootstrap_only_reserves_dt_init_array() -> TestResult {
 fn elf_dylib_bootstrap_precedes_native_init_without_rust_statics() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
     {
-        let img = LinearGuard::new(linux_native_image(false, 0x3_0078, 0), move |v| v.drop_with(alloc));
+        let img = linux_native_image(false, 0x3_0078, 0);
         let bootstrap = sym("bootstrap");
         let code = rec(&[NOP, RET], &[], &[]);
         let callback = rec(&[MOV_W0_42, RET], &[], &[]);
@@ -2797,7 +2789,7 @@ fn rust_init_array_elf_priority_native_merge_and_macho() -> TestResult {
         // 2. ELF with BOTH Rust .init_array statics AND native C Region::Inits -> ONE contiguous DT_INIT_ARRAY!
         #[cfg(feature = "native")]
         {
-            let img = LinearGuard::new(linux_native_image(true, 0x3_0080, 3), move |v| v.drop_with(alloc));
+            let img = linux_native_image(true, 0x3_0080, 3);
             let c_exports = [crate::input::CExport { name: b"rust_cb", symbol: sym("rust_cb") }];
             let prog_both = RecordsProgramIn { natives: Some(&img), exports: &c_exports, ..prog_pure_a };
             let mut both = guard_bytes(CapVec::new());
@@ -2877,7 +2869,7 @@ fn elf_without_native_image_needs_libc_libm_and_libgcc_s() -> TestResult {
         let u64_at = |at: usize| r64(&out, at);
         let phoff = usize::try_from(u64_at(32))?;
         let phnum = usize::from(u16_at(56));
-        let mut loads = guard(CapVec::new());
+        let mut loads = CapVec::new();
         let mut dyn_ph = None;
         for k in 0..phnum {
             let p = phoff + 56 * k;
@@ -2893,7 +2885,7 @@ fn elf_without_native_image_needs_libc_libm_and_libgcc_s() -> TestResult {
         }
         let (dyn_off, dyn_len) = dyn_ph.ok_or("missing PT_DYNAMIC")?;
         let mut strtab_va = None;
-        let mut needed_offs = guard(CapVec::new());
+        let mut needed_offs = CapVec::new();
         let mut off = 0usize;
         while off + 16 <= dyn_len {
             let tag = u64_at(dyn_off + off);
@@ -2914,7 +2906,7 @@ fn elf_without_native_image_needs_libc_libm_and_libgcc_s() -> TestResult {
                     .then(|| usize::try_from(p_off + (strtab_va - p_va)).unwrap_or_else(|error| panic!("strtab off: {error:?}")))
             })
             .ok_or("missing DT_STRTAB in PT_LOAD")?;
-        let mut needed_names = guard(CapVec::new());
+        let mut needed_names = CapVec::new();
         for &name_off in needed_offs.iter() {
             let start = strtab_off + name_off;
             let len = out[start..].iter().position(|&b| b == 0).ok_or("missing NUL")?;
@@ -3256,7 +3248,7 @@ fn export_dylib_macos_and_linux_exports_func_and_static() -> TestResult {
         let phnum = usize::from(bytes::get16(&so_a, 56));
         let mut saw_interp = false;
         let mut dyn_off: Option<(usize, usize)> = None;
-        let mut loads = guard(CapVec::new());
+        let mut loads = CapVec::new();
         for k in 0..phnum {
             let p = phoff + k * 56;
             let p_type = bytes::get32(&so_a, p);
@@ -3482,7 +3474,7 @@ fn slot_table_encode_decode_roundtrip_and_corruption_rejection() -> TestResult {
 
     // 2. Bad magic -> BadMagic.
     let append = |bytes: &[u8], tail: &[u8]| {
-        let mut buf = LinearGuard::new(CapVec::with_capacity(bytes.len() + tail.len()), move |v| v.drop_with(alloc));
+        let mut buf = CapVec::with_capacity(bytes.len() + tail.len());
         buf.extend_from_slice(bytes);
         buf.extend_from_slice(tail);
         buf
@@ -3560,8 +3552,8 @@ fn export_par_macho_delta_patches_in_place_resigns_touched_pages_and_refuses_ove
 
         let num_fns = 160usize;
         let target_idx = 80usize;
-        let mut syms = guard(CapVec::with_capacity(num_fns + 2));
-        let mut base_recs = LinearGuard::new(CapVec::with_capacity(num_fns + 2), |rows| rows.drop_with_alloc_elems(alloc));
+        let mut syms = CapVec::with_capacity(num_fns + 2);
+        let mut base_recs = CapVec::with_capacity(num_fns + 2);
         let mut name_buf = FixedString::<64>::new();
 
         for idx in 0..num_fns {
@@ -3604,7 +3596,7 @@ fn export_par_macho_delta_patches_in_place_resigns_touched_pages_and_refuses_ove
             place: DataPlace::ReadOnly,
         }];
 
-        let base_fns = guard(build_funcs(syms.as_slice(), base_recs.as_slice()));
+        let base_fns = build_funcs(syms.as_slice(), base_recs.as_slice());
         let base_prog = RecordsProgramIn {
             name: "delta-live",
             functions: base_fns.as_slice(),
@@ -3659,12 +3651,12 @@ fn export_par_macho_delta_patches_in_place_resigns_touched_pages_and_refuses_ove
         check::macho(patched_bytes.as_slice())?;
 
         // Verify BIT-FOR-BIT match with a fresh full `export_records` of the edited program.
-        let mut edited_recs = LinearGuard::new(CapVec::with_capacity(base_recs.len()), |rows| rows.drop_with_alloc_elems(alloc));
+        let mut edited_recs = CapVec::with_capacity(base_recs.len());
         for (i, b) in base_recs.iter().enumerate() {
             let bytes = if i == target_idx { edited_rec.as_slice() } else { b.as_slice() };
             edited_recs.push(<[_]>::to_vec(bytes));
         }
-        let edited_fns = guard(build_funcs(syms.as_slice(), edited_recs.as_slice()));
+        let edited_fns = build_funcs(syms.as_slice(), edited_recs.as_slice());
         let edited_prog = RecordsProgramIn { functions: edited_fns.as_slice(), ..base_prog };
         let mut full_bin = guard_bytes(CapVec::new());
         let full_exp = export_records(&edited_prog, Platform::MacosArm64, &mut full_bin, alloc)?;
@@ -3712,7 +3704,7 @@ fn export_par_macho_delta_patches_in_place_resigns_touched_pages_and_refuses_ove
         let refusal = |result: DeltaResult<'_>| match result {
             DeltaResult::RequiresFullLink(reason) => reason,
             DeltaResult::Patched { bytes, .. } => {
-                bytes.drop_with(alloc);
+                drop(bytes);
                 panic!("unexpected successful delta patch");
             }
         };
@@ -3879,8 +3871,8 @@ fn merge_elf_preserves_dso_handle_at_vaddr_zero_for_shifted_nonshared_stubs() ->
             dropped: CapVec::new(),
             libraries,
         };
-        let img = LinearGuard::new(lay(&plan, &inputs, NativeLayout::LINUX_ARM64, alloc).unwrap_or_else(|error| panic!("lay nonshared stubs: {error:?}")), move |v| v.drop_with(alloc));
-        plan.drop_with(alloc);
+        let img = lay(&plan, &inputs, NativeLayout::LINUX_ARM64, alloc).unwrap_or_else(|error| panic!("lay nonshared stubs: {error:?}"));
+        drop(plan);
         // Locate the GOT cell for `Cell::DsoHandle` (`FixTo::DsoHandle`) AND the ordinary zero-valued
         // `FixTo::Rebase { address: 0, high8: 0 }` in `.data`.
         let dso_got_at = img
@@ -3923,9 +3915,9 @@ fn merge_elf_preserves_dso_handle_at_vaddr_zero_for_shifted_nonshared_stubs() ->
             symbol_names: &[],
             producer: None,
         };
-        let laid = LinearGuard::new(lay_out(&members, &[], sym("main"), None, elf::plan(), 0, alloc)?, |v| v.free());
+        let laid = lay_out(&members, &[], sym("main"), None, elf::plan(), 0, alloc)?;
         let libs = crate::native_merge::libraries(&img, alloc)?;
-        let merged = LinearGuard::new(crate::native_merge::merge_elf(&laid, &img, &[], libs, alloc)?, |v| v.free(alloc));
+        let merged = crate::native_merge::merge_elf(&laid, &img, &[], libs, alloc)?;
         assert!(merged.shift > 0, "native image must be shifted past the Rust program (shift = {})", merged.shift);
 
         // 1a. `FixTo::DsoHandle` stays at vaddr 0 (the executable's ELF header, matching `elf.rs`'s
@@ -4145,7 +4137,7 @@ fn linkme_distributed_slice_elf_and_macho_end_to_end() -> TestResult {
         // Collect all R_AARCH64_RELATIVE (type 1027) relocations from `.rela.dyn`.
         let phoff = usize::try_from(r64(&elf_out_a, 32))?;
         let phnum = usize::from(r16(&elf_out_a, 56));
-        let mut loads = guard(CapVec::new());
+        let mut loads = CapVec::new();
         let mut dyn_ph = None;
         for k in 0..phnum {
             let p = phoff + 56 * k;
@@ -4170,7 +4162,7 @@ fn linkme_distributed_slice_elf_and_macho_end_to_end() -> TestResult {
             off += 16;
         }
         let rela_off = vaddr_to_off(rela_va);
-        let mut rels = guard(CapVec::new());
+        let mut rels = CapVec::new();
         for r in 0..usize::try_from(relasz / 24)? {
             let at = rela_off + 24 * r;
             let r_type = r64(&elf_out_a, at + 8) & 0xFFFF_FFFF;
@@ -4347,7 +4339,7 @@ fn macho_native_objc_dylib_binds_program_imports_via_flat_lookup() -> TestResult
         libraries.push(linked_stub(LibraryKind::Dylib, "c", LIB_SYSTEM_TBD));
         libraries.push(linked_stub(LibraryKind::Dylib, "objc", LIB_OBJC_TBD));
         libraries.push(linked_stub(LibraryKind::Framework, "Metal", METAL_TBD));
-        let img = LinearGuard::new(Image {
+        let img = Image {
             platform: NativePlatform::MacosArm64,
             regions,
             bytes: img_bytes,
@@ -4364,7 +4356,7 @@ fn macho_native_objc_dylib_binds_program_imports_via_flat_lookup() -> TestResult
             unwind: CapVec::new(),
             frames: CapVec::new(),
             eh_pointers: CapVec::new(),
-        }, move |v| v.drop_with(alloc));
+        };
 
         // Rust `main` imports `sel_registerName`, `objc_msgSend`, and `exit`.
         let main_rec = rec(
@@ -4403,7 +4395,7 @@ fn macho_native_objc_dylib_binds_program_imports_via_flat_lookup() -> TestResult
         // Walk load commands: verify `LC_LOAD_DYLIB`, `LC_DYLD_CHAINED_FIXUPS`, and `LC_SYMTAB`.
         let ncmds = usize::try_from(r32(&out, 16))?;
         let mut off = 32usize;
-        let mut dylibs = guard(CapVec::new());
+        let mut dylibs = CapVec::new();
         let mut fixups_off = None;
         let mut symtab = None;
         for _ in 0..ncmds {
@@ -4550,7 +4542,7 @@ fn macho_dead_strips_unused_libiconv_dylib_and_keeps_when_referenced() -> TestRe
         };
 
         // 1. Unused `libiconv.2.dylib` is stripped; only `/usr/lib/libSystem.B.dylib` remains and `_exit` binds to ordinal 1.
-        let img_unused = LinearGuard::new(build_img(), move |v| v.drop_with(alloc));
+        let img_unused = build_img();
         let main_unused = rec(&[STP, MOV_FP, ADRP_X16, LDR_X16, BLR_X16, LDP, RET], &[], &[(8, "exit")]);
         let fs_unused = [RecordFunction { symbol: sym("main"), record: read_v2(main_unused.as_slice()), tier: Tier::Fast }];
         let prog_unused = RecordsProgramIn {
@@ -4576,7 +4568,7 @@ fn macho_dead_strips_unused_libiconv_dylib_and_keeps_when_referenced() -> TestRe
         assert_eq!(ords_unused.as_slice(), &[1u16]);
 
         // 2. Control: referencing `iconv_open` keeps `/usr/lib/libiconv.2.dylib` and uses FLAT_LOOKUP.
-        let img_used = LinearGuard::new(build_img(), move |v| v.drop_with(alloc));
+        let img_used = build_img();
         let main_used = rec(
             &[STP, MOV_FP, ADRP_X16, LDR_X16, BLR_X16, ADRP_X16, LDR_X16, BLR_X16, LDP, RET],
             &[],
@@ -4719,7 +4711,7 @@ fn cdsort_beats_single_edge_c3_and_enforces_chain_len_bound() -> TestResult {
                 }
                 let (dst, src) = if off_in_chain[v] == 0 { (ca, cb) } else { (cb, ca) };
                 let base = chain_bytes[dst];
-                let moved = replace_linear(&mut chains[src], CapVec::new());
+                let moved = core::mem::replace(&mut chains[src], CapVec::new());
                 for &node in moved.iter() {
                     chain_of[node] = dst;
                     off_in_chain[node] += base;
@@ -4819,26 +4811,26 @@ fn cdsort_beats_single_edge_c3_and_enforces_chain_len_bound() -> TestResult {
             (3, 1, 4), // b2 -> a2
             (4, 0, 5), // big_distractor -> a1 (single edge > 4x, traps single-edge C³!)
         ];
-        let mut g1_recs = LinearGuard::new(CapVec::with_capacity(5), |v| v.drop_with_alloc_elems(alloc));
+        let mut g1_recs = CapVec::with_capacity(5);
         for u in 0..5 {
-            let calls = guard(collect_vec(g1_edges.iter().filter(|&&(src, _, _)| src == u).map(|&(_, dst, mult)| (g1_syms[dst], mult))));
+            let calls = collect_vec(g1_edges.iter().filter(|&&(src, _, _)| src == u).map(|&(_, dst, mult)| (g1_syms[dst], mult)));
             g1_recs.push(make_cdsort_fn(u16::try_from(1 + u)?, &calls, usize::try_from(g1_sizes[u])?)?);
         }
-        let g1_members = guard(collect_vec((0..5)
-            .map(|i| Member { symbol: g1_syms[i], record: read_v2(g1_recs[i].as_slice()), tier: Some(Tier::Fast) })));
-        let g1_members_rev = guard(collect_vec(g1_members.iter().rev().copied()));
+        let g1_members = collect_vec((0..5)
+            .map(|i| Member { symbol: g1_syms[i], record: read_v2(g1_recs[i].as_slice()), tier: Some(Tier::Fast) }));
+        let g1_members_rev = collect_vec(g1_members.iter().rev().copied());
 
-        let laid_g1 = LinearGuard::new(lay_out(&g1_members, &[], g1_syms[0], None, plan, 0, alloc)?, |v| v.free());
-        let laid_g1_rev = LinearGuard::new(lay_out(&g1_members_rev, &[], g1_syms[0], None, plan, 0, alloc)?, |v| v.free());
+        let laid_g1 = lay_out(&g1_members, &[], g1_syms[0], None, plan, 0, alloc)?;
+        let laid_g1_rev = lay_out(&g1_members_rev, &[], g1_syms[0], None, plan, 0, alloc)?;
         assert_eq!(laid_g1.placed.as_slice(), laid_g1_rev.placed.as_slice(), "CDSort must be invariant to input permutation");
         assert_eq!(laid_g1.text.as_slice(), laid_g1_rev.text.as_slice(), "CDSort text bytes must be permutation-invariant");
 
-        let mut cdsort_g1_placed = guard(CapVec::with_capacity(g1_syms.len()));
+        let mut cdsort_g1_placed = CapVec::with_capacity(g1_syms.len());
         for p in laid_g1.placed.iter() {
             let id = g1_syms.iter().position(|&s| s == p.symbol).ok_or("unknown g1 symbol")?;
             cdsort_g1_placed.push((id, p.at, p.len));
         }
-        let c3_g1_placed = guard(naive_single_edge_c3(&g1_sizes, g1_edges, plan.text_at, APPLE_PAGE));
+        let c3_g1_placed = naive_single_edge_c3(&g1_sizes, g1_edges, plan.text_at, APPLE_PAGE);
 
         let (cdsort_dist, cdsort_crossings) = eval_call_metrics(&cdsort_g1_placed, g1_edges);
         let (c3_dist, c3_crossings) = eval_call_metrics(&c3_g1_placed, g1_edges);
@@ -4868,20 +4860,20 @@ fn cdsort_beats_single_edge_c3_and_enforces_chain_len_bound() -> TestResult {
             (0, 2, 5),  // u -> v (heavier single cross-edge; naive C³ picks A ++ B)
             (2, 0, 4),  // v -> u
         ];
-        let mut g2_recs = LinearGuard::new(CapVec::with_capacity(4), |v| v.drop_with_alloc_elems(alloc));
+        let mut g2_recs = CapVec::with_capacity(4);
         for u in 0..4 {
-            let calls = guard(collect_vec(g2_edges.iter().filter(|&&(src, _, _)| src == u).map(|&(_, dst, mult)| (g2_syms[dst], mult))));
+            let calls = collect_vec(g2_edges.iter().filter(|&&(src, _, _)| src == u).map(|&(_, dst, mult)| (g2_syms[dst], mult)));
             g2_recs.push(make_cdsort_fn(u16::try_from(100 + u)?, &calls, usize::try_from(g2_sizes[u])?)?);
         }
-        let g2_members = guard(collect_vec((0..4)
-            .map(|i| Member { symbol: g2_syms[i], record: read_v2(g2_recs[i].as_slice()), tier: Some(Tier::Fast) })));
-        let laid_g2 = LinearGuard::new(lay_out(&g2_members, &[], g2_syms[0], None, plan, 0, alloc)?, |v| v.free());
-        let mut cdsort_g2_placed = guard(CapVec::with_capacity(g2_syms.len()));
+        let g2_members = collect_vec((0..4)
+            .map(|i| Member { symbol: g2_syms[i], record: read_v2(g2_recs[i].as_slice()), tier: Some(Tier::Fast) }));
+        let laid_g2 = lay_out(&g2_members, &[], g2_syms[0], None, plan, 0, alloc)?;
+        let mut cdsort_g2_placed = CapVec::with_capacity(g2_syms.len());
         for p in laid_g2.placed.iter() {
             let id = g2_syms.iter().position(|&s| s == p.symbol).ok_or("unknown g2 symbol")?;
             cdsort_g2_placed.push((id, p.at, p.len));
         }
-        let c3_g2_placed = guard(naive_single_edge_c3(&g2_sizes, g2_edges, plan.text_at, APPLE_PAGE));
+        let c3_g2_placed = naive_single_edge_c3(&g2_sizes, g2_edges, plan.text_at, APPLE_PAGE);
         let (cdsort_g2_dist, _) = eval_call_metrics(&cdsort_g2_placed, g2_edges);
         let (c3_g2_dist, _) = eval_call_metrics(&c3_g2_placed, g2_edges);
         assert!(
@@ -4898,26 +4890,26 @@ fn cdsort_beats_single_edge_c3_and_enforces_chain_len_bound() -> TestResult {
         // page_cap, so ONLY `MAX_CDSORT_CHAIN_LEN = 128` can split the chain). Splitting lets the
         // higher-density 32 B tail chain sort ahead of `f_0`, and every consecutive chain run in
         // `laid.placed` has length `<= MAX_CDSORT_CHAIN_LEN`.
-        let mut chain_syms = guard(CapVec::with_capacity(CHAIN_N));
+        let mut chain_syms = CapVec::with_capacity(CHAIN_N);
         let mut name_buf = FixedString::<64>::new();
         for i in 0..CHAIN_N {
             name_buf.clear();
             assert_eq!(write!(name_buf, "cdsort_chain_fn_{i}"), Ok(()));
             chain_syms.push(sym(name_buf.as_str()));
         }
-        let mut chain_recs = LinearGuard::new(CapVec::with_capacity(CHAIN_N), |v| v.drop_with_alloc_elems(alloc));
+        let mut chain_recs = CapVec::with_capacity(CHAIN_N);
         for i in 0..CHAIN_N {
             let bytes = if i < MAX_CDSORT_CHAIN_LEN { 64 } else { 32 };
             let call = [(chain_syms.get(i + 1).copied().unwrap_or(chain_syms[i]), 1u32)];
             let calls = if i + 1 < CHAIN_N { &call[..] } else { &[] };
             chain_recs.push(make_cdsort_fn(u16::try_from(1_000 + i)?, calls, bytes)?);
         }
-        let chain_members = guard(collect_vec((0..CHAIN_N)
-            .map(|i| Member { symbol: chain_syms[i], record: read_v2(chain_recs[i].as_slice()), tier: Some(Tier::Fast) })));
-        let chain_members_rev = guard(collect_vec(chain_members.iter().rev().copied()));
+        let chain_members = collect_vec((0..CHAIN_N)
+            .map(|i| Member { symbol: chain_syms[i], record: read_v2(chain_recs[i].as_slice()), tier: Some(Tier::Fast) }));
+        let chain_members_rev = collect_vec(chain_members.iter().rev().copied());
 
-        let laid_chain = LinearGuard::new(lay_out(&chain_members, &[], chain_syms[0], None, plan, 0, alloc)?, |v| v.free());
-        let laid_chain_rev = LinearGuard::new(lay_out(&chain_members_rev, &[], chain_syms[0], None, plan, 0, alloc)?, |v| v.free());
+        let laid_chain = lay_out(&chain_members, &[], chain_syms[0], None, plan, 0, alloc)?;
+        let laid_chain_rev = lay_out(&chain_members_rev, &[], chain_syms[0], None, plan, 0, alloc)?;
         assert_eq!(laid_chain.placed.as_slice(), laid_chain_rev.placed.as_slice(), "160-chain CDSort must be permutation-invariant");
         assert_eq!(laid_chain.text.as_slice(), laid_chain_rev.text.as_slice());
         assert_eq!(laid_chain.placed.len(), CHAIN_N);
@@ -4928,7 +4920,7 @@ fn cdsort_beats_single_edge_c3_and_enforces_chain_len_bound() -> TestResult {
             "total code (9,216 B) fits well inside one 16 KB page so only MAX_CDSORT_CHAIN_LEN splits it"
         );
 
-        let mut placed_ids = guard(CapVec::with_capacity(CHAIN_N));
+        let mut placed_ids = CapVec::with_capacity(CHAIN_N);
         for p in laid_chain.placed.iter() {
             placed_ids.push(chain_syms.iter().position(|&s| s == p.symbol).ok_or("unknown chain symbol")?);
         }
@@ -4973,7 +4965,7 @@ fn aarch64_branch26_over_128mib_synthesizes_deduplicated_range_extension_veneers
             Member { symbol: sym("main"), record: read_v2(tiny_main.as_slice()), tier: Some(Tier::Fast) },
             Member { symbol: sym("second"), record: read_v2(tiny_second.as_slice()), tier: Some(Tier::Fast) },
         ];
-        let tiny_laid = LinearGuard::new(lay_out(&tiny_members, &[], sym("main"), None, macho::plan(), 0, alloc)?, |v| v.free());
+        let tiny_laid = lay_out(&tiny_members, &[], sym("main"), None, macho::plan(), 0, alloc)?;
         assert_eq!(tiny_laid.veneers, 0, "binaries <= 128 MiB must emit 0 veneers");
 
         // 1. `caller`: `bl far_callee` at +8 and `b far_callee` at +12 (two sites -> 1 deduplicated veneer).
@@ -5025,7 +5017,7 @@ fn aarch64_branch26_over_128mib_synthesizes_deduplicated_range_extension_veneers
         ];
         let hot = [sym("caller"), sym("spacer")];
         let profile = Profile { digest: [0x55; 32], hot: &hot };
-        let laid = LinearGuard::new(lay_out(&members, &[], sym("caller"), Some(profile), macho::plan(), 0, alloc)?, |v| v.free());
+        let laid = lay_out(&members, &[], sym("caller"), Some(profile), macho::plan(), 0, alloc)?;
 
         let home = |name: &str| laid.placed.iter().find(|p| p.symbol == sym(name)).unwrap_or_else(|| panic!("missing placement for {name}")).at;
         let caller_at = home("caller");

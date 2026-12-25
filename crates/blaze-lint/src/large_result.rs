@@ -105,7 +105,7 @@ impl<'u> Stream<'u> {
                             // Duplicate names (e.g. cfg alternatives) cannot be resolved reliably.
                             def.set(Definition::Unknown);
                         } else {
-                            let _previous = self.definitions.try_insert(key, Cell::new(Definition::At(i)))?;
+                            let _previous = self.definitions.insert(key, Cell::new(Definition::At(i)));
                         }
                         if t.word() == W_ENUM && error_name(name) {
                             self.errors.push((scope, i));

@@ -135,8 +135,8 @@ fn prefilter_case(t: &Tape) -> Result<(), Broke> {
         out.iter().copied().collect()
     };
     let scalar = got(&|o| prefilter::filter_scalar(&g, c, o));
-    let v16 = got(&|o| assert_eq!(prefilter::filter_n::<16, _>(&g, c, |i| o.try_push(i).map_err(|e| e.why)), Ok(())));
-    let v32 = got(&|o| assert_eq!(prefilter::filter_n::<32, _>(&g, c, |i| o.try_push(i).map_err(|e| e.why)), Ok(())));
+    let v16 = got(&|o| assert_eq!(prefilter::filter_n::<16, _>(&g, c, |i| { o.push(i); Ok::<(), blaze_own::AllocFailure>(()) }), Ok(())));
+    let v32 = got(&|o| assert_eq!(prefilter::filter_n::<32, _>(&g, c, |i| { o.push(i); Ok::<(), blaze_own::AllocFailure>(()) }), Ok(())));
     let auto = got(&|o| prefilter::filter(&g, c, o));
     for (name, have) in [("scalar", &scalar), ("simd16", &v16), ("simd32", &v32), ("filter", &auto)] {
         if *have != want {
@@ -455,16 +455,16 @@ fn record_union_tuple_distinct_unification_and_shapes() -> Result<(), crate::Sol
 
     // Canonicalization roundtrip preserves Record schema and Union identity.
     let mut canon = Canon::new_in(alloc);
-    let mut words = crate::guarded::guard(blaze_own::cap::Vec::new(), alloc);
+    let mut words = blaze_own::cap::Vec::new();
     let mut dec = Decode::new_in(alloc);
-    ({ canon.term_into(&tys, &mut words.0, rec_a) })?;
-    assert_eq!(dec.run(&mut tys, &words.0)?, None);
+    ({ canon.term_into(&tys, &mut words, rec_a) })?;
+    assert_eq!(dec.run(&mut tys, &words)?, None);
     assert_eq!(tys.kind(rec_a), TyKind::Record(0x1111_2222_3333_4444, 0, elems));
-    words.0.clear();
+    words.clear();
     canon.clear();
-    ({ canon.term_into(&tys, &mut words.0, uni) })?;
+    ({ canon.term_into(&tys, &mut words, uni) })?;
     let mut dec2 = Decode::new_in(alloc);
-    assert_eq!(dec2.run(&mut tys, &words.0)?, None);
+    assert_eq!(dec2.run(&mut tys, &words)?, None);
     Ok(())
 }
 

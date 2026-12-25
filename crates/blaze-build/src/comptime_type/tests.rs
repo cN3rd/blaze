@@ -44,10 +44,7 @@ fn layout(def: ComptimeTypeDef<'_>) -> (Layouts<TestHeap>, LayoutId) {
     let byte = fields.n(PNode::Uint(UintTy::U8));
     let word = fields.n(PNode::Uint(UintTy::U32));
     let flag = fields.n(PNode::Bool);
-    let mut types = LinearGuard::new(
-        ComptimeTypes::new(fields.t.view(), &|_| false),
-        |t: ComptimeTypes<'_>| t.drop_with(alloc),
-    );
+    let mut types = ComptimeTypes::new(fields.t.view(), &|_| false);
     let reg = {
         match types.intern(KEY, def, |id| {
             [(BYTE.ty, byte), (WORD.ty, word), (FLAG, flag)].into_iter()
@@ -140,10 +137,7 @@ fn only_complete_definitions_can_be_replayed() {
     let byte = fields.n(PNode::Uint(UintTy::U8));
     let word = fields.n(PNode::Uint(UintTy::U32));
     let resolve = |id| Some(if id == BYTE.ty { byte } else { word });
-    let mut types = LinearGuard::new(
-        ComptimeTypes::new(fields.t.view(), &|_| false),
-        |t: ComptimeTypes<'_>| t.drop_with(alloc),
-    );
+    let mut types = ComptimeTypes::new(fields.t.view(), &|_| false);
     {
         assert!(matches!(
             types.intern(KEY, structure(SynthRepr::U8), resolve, alloc),
@@ -171,10 +165,7 @@ fn only_complete_definitions_can_be_replayed() {
         assert_eq!(first.item, replay.item);
 
         let occupied = |key| key == first.item;
-        let mut other = LinearGuard::new(
-            ComptimeTypes::new(fields.t.view(), &occupied),
-            |t: ComptimeTypes<'_>| t.drop_with(alloc),
-        );
+        let mut other = ComptimeTypes::new(fields.t.view(), &occupied);
         assert!(matches!(
             other.intern(KEY, def, resolve, alloc),
             Err(Error::Collision(key)) if key == first.item

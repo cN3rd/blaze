@@ -1,6 +1,6 @@
 #![blaze::spelling_table = "transfer and handle struct name suffixes checked by non-linear-transfer"]
 //! `non-linear-transfer` (`blaze::non_linear_transfer`, deny-by-default): denies raw transfer /
-//! streaming / connection handle `struct` types declared without `#[blaze::linear]`, ensuring
+//! streaming / connection handle `struct` types declared without ``, ensuring
 //! in-flight network/DMA transfers can never be silently dropped instead of committed or cancelled.
 //!
 //! Strictly item-local (`whole == split`), `#![no_std]`, `#![forbid(unsafe_code)]`, zero `as` casts.
@@ -18,9 +18,9 @@ pub(crate) const RULE: Module = Module {
     exempt: TestBits::ANY,
     kinds: &[Kind {
         name: "non-linear-transfer",
-        message: "raw transfer/stream handle struct lacks `#[blaze::linear]`: annotate it with \
-                  `#[blaze::linear]` (or wrap `blaze_machine::TransferHandle`) and provide \
-                  `#[blaze::consumes]` commit/cancel methods so losing race branches cannot drop \
+        message: "raw transfer/stream handle struct lacks ``: annotate it with \
+                  `` (or wrap `blaze_machine::TransferHandle`) and provide \
+                  `` commit/cancel methods so losing race branches cannot drop \
                   in-flight transfers silently",
     }],
 };
@@ -62,7 +62,7 @@ fn is_transfer_handle_name(name: &str) -> bool {
         || name.ends_with("LeaseHandle")
 }
 
-/// Returns `true` if the `struct` at `struct_idx` carries `#[blaze::linear]` or `#[linear]`
+/// Returns `true` if the `struct` at `struct_idx` carries `` or `#[linear]`
 /// among its contiguous outer attributes.
 fn struct_has_linear_attr(view: &View<'_, '_>, struct_idx: usize) -> bool {
     let mut p = struct_idx;
@@ -137,8 +137,8 @@ mod tests {
         none(
             R,
             &[
-                "#[blaze::linear]\npub struct QuicTransfer { id: u32 }",
-                "#[blaze::handle]\n#[blaze::linear]\n#[derive(Debug)]\npub struct StreamHandle { fd: u32 }",
+                "\npub struct QuicTransfer { id: u32 }",
+                "#[blaze::handle]\n\n#[derive(Debug)]\npub struct StreamHandle { fd: u32 }",
                 "#[allow(blaze::non_linear_transfer)]\nstruct LegacyTransfer { id: u32 }",
                 "struct PacketHeader { len: u16 }",
                 "#[test]\nfn t() { struct DummyTransfer; }",

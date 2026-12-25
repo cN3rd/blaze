@@ -187,15 +187,8 @@ pub(crate) struct ScopedCallArg {
 /// and whole `&S`/`&mut S` bindings), checking body field accesses, narrowing reborrows, and
 /// multi-argument partial-borrow calls.
 #[derive(Debug)]
-#[blaze::linear]
 pub(crate) struct ViewScope {
     bindings: cap::Vec<ViewBinding>,
-}
-
-impl DropWith<Alloc<'_>> for ViewScope {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.bindings.drop_with(alloc);
-    }
 }
 
 impl ViewScope {
@@ -1130,7 +1123,7 @@ mod tests {
     fn cached_hit_sink_scenario_splits_export_state_with_zero_conflict_and_auto_narrows() {
         let h = heap();
         let alloc = h.alloc();
-        let mut scope = blaze_own::LinearGuard::new(ViewScope::new(), |scope| scope.drop_with(alloc));
+        let mut scope = ViewScope::new();
 
         // Caller holds `&mut ExportState` (`FieldSet::ALL`).
         let state = BasePlaceId::of_pat(PatId(1));
@@ -1162,7 +1155,7 @@ mod tests {
         );
 
         // Inside the callee body: verify permitted reads/writes and reject out-of-view & shared writes.
-        let mut callee_scope = blaze_own::LinearGuard::new(ViewScope::new(), |scope| scope.drop_with(alloc));
+        let mut callee_scope = ViewScope::new();
         let p_mut = BasePlaceId::of_pat(PatId(10));
         let p_ro = BasePlaceId::of_pat(PatId(11));
         assert_eq!({ callee_scope.bind_place(p_mut, view_mut_sink) }, Ok(()));
@@ -1195,7 +1188,7 @@ mod tests {
     fn rejects_overlapping_mut_borrows_and_invalid_narrowing() {
         let h = heap();
         let alloc = h.alloc();
-        let mut scope = blaze_own::LinearGuard::new(ViewScope::new(), |scope| scope.drop_with(alloc));
+        let mut scope = ViewScope::new();
 
         let state_a = BasePlaceId::of_pat(PatId(1));
         let state_b = BasePlaceId::of_pat(PatId(2));

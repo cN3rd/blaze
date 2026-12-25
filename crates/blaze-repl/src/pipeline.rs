@@ -26,7 +26,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::str::FromStr;
 use core::alloc::Allocator;
@@ -65,7 +64,6 @@ pub const SNAPSHOT_VERSION: u32 = 1;
 // ---------------------------------------------------------------------------
 
 /// Result of one batched parallel action (`.check()`, `.build(...)`, or `.test(...)`).
-#[blaze::linear]
 pub struct ActionExecution {
     pub ok: bool,
     pub exit_code: i32,
@@ -99,17 +97,9 @@ impl ActionExecution {
         }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.summary);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for ActionExecution {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        {  self.free() }
     }
 }
 
@@ -238,7 +228,6 @@ pub trait PipelineHost {
 // ---------------------------------------------------------------------------
 
 /// One key-value field in a structural record literal (`.{ emit: Precompiled, profile: Release }`).
-#[blaze::linear]
 pub struct RecordField {
     pub key: CompactString,
     pub value: PipelineValue,
@@ -253,23 +242,14 @@ impl RecordField {
         Self { key: CompactString::from(self.key.as_str()), value: self.value.clone_at(depth, alloc) }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         drop(self.key);
         self.value.free(alloc);
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for RecordField {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
-    }
-}
-
 /// Captured pure value saved alongside a persisted closure.
-#[blaze::linear]
 pub struct CapturedBinding {
     pub name: CompactString,
     pub value: PipelineValue,
@@ -284,24 +264,15 @@ impl CapturedBinding {
         Self { name: CompactString::from(self.name.as_str()), value: self.value.clone_at(depth, alloc) }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         drop(self.name);
         self.value.free(alloc);
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for CapturedBinding {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
-    }
-}
-
 /// Relocatable compiled closure image persisted in `.blzrepl` (`CodeId` + base-relative
 /// `env_bytes` + `using` capability descriptors kept strictly separate from ephemeral OS handles).
-#[blaze::linear]
 pub struct CompiledClosureRef {
     /// Content-addressed 32-byte `CodeId` of the compiled closure body in the Blaze store.
     pub code_id: [u8; 32],
@@ -337,24 +308,15 @@ impl CompiledClosureRef {
         Self { code_id: self.code_id, env_bytes, base_offset: self.base_offset, using_caps }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         drop(self.env_bytes);
-        self.using_caps.drop_with_alloc_elems(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for CompiledClosureRef {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        drop(self.using_caps);
     }
 }
 
 /// Persistable closure value: interpreted AST lambda (with captured pure values + `using_caps`)
 /// and/or relocatable compiled closure `(CodeId, env_bytes, base_offset, using_caps)`.
-#[blaze::linear]
 pub struct PersistedClosure {
     pub params: CompactVec<CompactString>,
     pub body_src: CompactString,
@@ -390,26 +352,17 @@ impl PersistedClosure {
         }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.params.drop_with_alloc_elems(alloc);
+        drop(self.params);
         drop(self.body_src);
-        self.captures.drop_with_alloc_elems(alloc);
-        self.using_caps.drop_with_alloc_elems(alloc);
-        self.compiled.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for PersistedClosure {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        drop(self.captures);
+        drop(self.using_caps);
+        drop(self.compiled);
     }
 }
 
 /// First-class value inside `PipelineEnv` (zero stored allocator).
-#[blaze::linear]
 pub enum PipelineValue {
     Null,
     Bool(bool),
@@ -526,7 +479,7 @@ impl PipelineValue {
         }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         // A host can supply an arbitrarily deep tree, even on a rejected binding.
         // Retain at most one unfinished container per level.
@@ -551,7 +504,7 @@ impl PipelineValue {
                         current = Some(field.value);
                         continue;
                     }
-                    type_tag.drop_with(alloc);
+                    drop(type_tag);
                     drop(fields);
                 }
                 Self::CrateSet(cs) => cs.free(),
@@ -576,34 +529,17 @@ impl PipelineValue {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for PipelineValue {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
-    }
-}
-
 /// One named binding inside [`PipelineEnv`].
-#[blaze::linear]
 pub struct PipelineBinding {
     pub name: CompactString,
     pub value: PipelineValue,
 }
 
 impl PipelineBinding {
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         drop(self.name);
         self.value.free(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for PipelineBinding {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
     }
 }
 
@@ -748,7 +684,6 @@ fn charge_binding(
 }
 
 /// Stateful cross-turn bindings for relational REPL pipelines (zero stored allocator).
-#[blaze::linear]
 pub struct PipelineEnv {
     bindings: CompactVec<PipelineBinding>,
 }
@@ -792,7 +727,7 @@ impl PipelineEnv {
     ) {
         if let Some(slot) = self.bindings.as_mut_slice().iter_mut().find(|b| b.name.as_str() == name) {
             let entry = PipelineBinding { name: CompactString::from(name), value };
-            let old = replace_linear(slot, entry);
+            let old = core::mem::replace(slot, entry);
             old.free(alloc);
         } else {
             self.bindings.push(
@@ -807,22 +742,13 @@ impl PipelineEnv {
         }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.bindings.drop_with_alloc_elems(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for PipelineEnv {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        drop(self.bindings);
     }
 }
 
 /// Typed pipeline error (zero stored allocator).
-#[blaze::linear]
 pub struct PipelineError {
     pub message: CompactString,
 }
@@ -832,17 +758,9 @@ impl PipelineError {
         Self { message: CompactString::from(msg) }
     }
 
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.message);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for PipelineError {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        {  self.free() }
     }
 }
 
@@ -859,7 +777,6 @@ impl fmt::Debug for PipelineError {
 }
 
 /// Outcome of evaluating one pipeline turn.
-#[blaze::linear]
 pub struct PipelineOutcome {
     pub ok: bool,
     pub rendered: CompactString,
@@ -868,18 +785,10 @@ pub struct PipelineOutcome {
 }
 
 impl PipelineOutcome {
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         drop(self.rendered);
-        self.bound_name.drop_with(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for PipelineOutcome {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
+        drop(self.bound_name);
     }
 }
 
@@ -1102,7 +1011,7 @@ pub fn eval_pipeline<H: PipelineHost>(
 
     let val_res = eval_expr(&mut parser, &mut ctx, alloc);
     let all_actions_ok = ctx.all_actions_ok();
-    ctx.locals.drop_with_alloc_elems(alloc);
+    drop(ctx.locals);
 
     let trailing = parser.peek();
     let bind_owned = bind_name.filter(|_| all_actions_ok).map(|s| CompactString::from(s));
@@ -1111,8 +1020,8 @@ pub fn eval_pipeline<H: PipelineHost>(
     let val = match val_res {
         Ok(v) => v,
         Err(err) => {
-            bind_owned.drop_with(alloc);
-            action_log.drop_with_alloc_elems(alloc);
+            drop(bind_owned);
+            drop(action_log);
             return Err(err);
         }
     };
@@ -1122,16 +1031,16 @@ pub fn eval_pipeline<H: PipelineHost>(
         msg.push_str(extra.text);
         msg.push('`');
         val.free(alloc);
-        bind_owned.drop_with(alloc);
-        action_log.drop_with_alloc_elems(alloc);
+        drop(bind_owned);
+        drop(action_log);
         return Err(PipelineError { message: msg });
     }
 
     if let Some(name) = bind_name.filter(|_| all_actions_ok) {
         if !env.fits_binding(name, &val, catalog, alloc) {
             val.free(alloc);
-            bind_owned.drop_with(alloc);
-            action_log.drop_with_alloc_elems(alloc);
+            drop(bind_owned);
+            drop(action_log);
             return Err(PipelineError::new_in("pipeline binding size or depth limit exceeded"));
         }
     }
@@ -1144,7 +1053,7 @@ pub fn eval_pipeline<H: PipelineHost>(
     } else {
         (render_pipeline_value(&val, catalog, format, alloc), 0)
     };
-    action_log.drop_with_alloc_elems(alloc);
+    drop(action_log);
 
     if let Some(ref bname) = bind_owned {
         env.set(bname.as_str(), val, alloc);
@@ -1167,7 +1076,6 @@ enum ActionKind {
     Test,
 }
 
-#[blaze::linear]
 struct ActionLogRow {
     mode: CompactString,
     summary: CompactString,
@@ -1182,18 +1090,10 @@ struct ActionLogRow {
 const _: () = assert!(core::mem::size_of::<ActionLogRow>() == 72);
 
 impl ActionLogRow {
-    #[blaze::consumes]
+    
     fn free(self) {
         drop(self.mode);
         drop(self.summary);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for ActionLogRow {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        {  self.free() }
     }
 }
 
@@ -1421,7 +1321,6 @@ fn typed_records_are_single_tab_maps_inside_records_and_lists() {
     counting.assert_empty();
 }
 
-#[blaze::linear]
 enum LocalValue {
     Pipeline(PipelineValue),
     CrateIdx(usize),
@@ -1432,46 +1331,29 @@ enum LocalValue {
 }
 
 impl LocalValue {
-    #[blaze::consumes]
+    
     fn free(self, alloc: Alloc<'_>) {
         match self {
             Self::Pipeline(v) => v.free(alloc),
             Self::CrateIdx(_) => {}
             Self::TableRow { columns, cells } => {
-                columns.drop_with_alloc_elems(alloc);
-                cells.drop_with_alloc_elems(alloc);
+                drop(columns);
+                drop(cells);
             }
         }
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for LocalValue {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
-    }
-}
-
-#[blaze::linear]
 struct LocalBinding {
     name: CompactString,
     value: LocalValue,
 }
 
 impl LocalBinding {
-    #[blaze::consumes]
+    
     fn free(self, alloc: Alloc<'_>) {
         drop(self.name);
         self.value.free(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for LocalBinding {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
     }
 }
 
@@ -1790,7 +1672,7 @@ fn eval_primary<H: PipelineHost>(
             let item = match eval_expr(p, ctx, alloc) {
                 Ok(v) => v,
                 Err(e) => {
-                    items.drop_with_alloc_elems(alloc);
+                    drop(items);
                     return Err(e);
                 }
             };
@@ -1800,7 +1682,7 @@ fn eval_primary<H: PipelineHost>(
             }
         }
         if let Err(e) = p.expect_delim("]") {
-            items.drop_with_alloc_elems(alloc);
+            drop(items);
             return Err(e);
         }
         return Ok(PipelineValue::List(items));
@@ -2099,12 +1981,12 @@ fn parse_record_body<H: PipelineHost>(
     while !p.peek().is_some_and(|t| t.text == "}") {
         let Some(key_tok) = p.bump().filter(|t| t.kind == TokKind::Ident) else {
             drop(keys);
-            fields.drop_with_alloc_elems(alloc);
+            drop(fields);
             return Err(PipelineError::new_in("expected field name in record literal"));
         };
         if !p.eat_punct(":") {
             drop(keys);
-            fields.drop_with_alloc_elems(alloc);
+            drop(fields);
             return Err(PipelineError::new_in("expected `:` after record field name"));
         }
         if !keys.insert(key_tok.text) {
@@ -2112,14 +1994,14 @@ fn parse_record_body<H: PipelineHost>(
             msg.push_str(key_tok.text);
             msg.push('`');
             drop(keys);
-            fields.drop_with_alloc_elems(alloc);
+            drop(fields);
             return Err(PipelineError { message: msg });
         }
         let val = match eval_expr(p, ctx, alloc) {
             Ok(v) => v,
             Err(e) => {
                 drop(keys);
-                fields.drop_with_alloc_elems(alloc);
+                drop(fields);
                 return Err(e);
             }
         };
@@ -2135,7 +2017,7 @@ fn parse_record_body<H: PipelineHost>(
     }
     drop(keys);
     if let Err(e) = p.expect_delim("}") {
-        fields.drop_with_alloc_elems(alloc);
+        drop(fields);
         return Err(e);
     }
     Ok(PipelineValue::Record {
@@ -2152,7 +2034,7 @@ fn parse_closure_literal<H: PipelineHost>(
     let mut params = CompactVec::new();
     while !p.peek().is_some_and(|t| t.kind == TokKind::Punct && t.text == "|") {
         let Some(id) = p.bump().filter(|t| t.kind == TokKind::Ident) else {
-            params.drop_with_alloc_elems(alloc);
+            drop(params);
             return Err(PipelineError::new_in("expected parameter name in closure"));
         };
         params.push(CompactString::from(id.text));
@@ -2161,12 +2043,12 @@ fn parse_closure_literal<H: PipelineHost>(
         }
     }
     if let Err(e) = p.expect_delim("|") {
-        params.drop_with_alloc_elems(alloc);
+        drop(params);
         return Err(e);
     }
     // Capture the raw slice of the closure body up to the matching `,` or closing delimiter at depth 0.
     let Some(first_tok) = p.peek() else {
-        params.drop_with_alloc_elems(alloc);
+        drop(params);
         return Err(PipelineError::new_in("expected closure body after `|...|`"));
     };
     let start_tok = p.toks;
@@ -2186,22 +2068,22 @@ fn parse_closure_literal<H: PipelineHost>(
     }
     let body_slice = p.src.get(start_byte..end_byte).unwrap_or("").trim();
     if body_slice.is_empty() {
-        params.drop_with_alloc_elems(alloc);
+        drop(params);
         return Err(PipelineError::new_in("expected closure body after `|...|`"));
     }
     // Capture by value even for non-persistent bindings. Otherwise rebinding a
     // non-finite value changes the closure and makes it appear serializable.
     let mut captures = CompactVec::new();
     let Some(body_toks) = start_tok.get(..start_tok.len() - p.toks.len()) else {
-        params.drop_with_alloc_elems(alloc);
-        captures.drop_with_alloc_elems(alloc);
+        drop(params);
+        drop(captures);
         return Err(PipelineError::new_in("invalid closure body range"));
     };
     let mut referenced = BTreeSet::new();
     if params.iter().any(|p| !referenced.insert(p.as_str()) && p.as_str() != "_") {
         drop(referenced);
-        params.drop_with_alloc_elems(alloc);
-        captures.drop_with_alloc_elems(alloc);
+        drop(params);
+        drop(captures);
         return Err(PipelineError::new_in("duplicate closure parameter"));
     }
     let mut bindings = BTreeMap::new();
@@ -2217,8 +2099,8 @@ fn parse_closure_literal<H: PipelineHost>(
                 if !charge_value(ev, 1, &mut ctx.remaining, ctx.catalog, alloc) {
                     drop(bindings);
                     drop(referenced);
-                    params.drop_with_alloc_elems(alloc);
-                    captures.drop_with_alloc_elems(alloc);
+                    drop(params);
+                    drop(captures);
                     return Err(PipelineError::new_in("invalid capture or pipeline capture limit exceeded"));
                 }
                 captures.push(CapturedBinding {
@@ -2304,7 +2186,7 @@ fn parse_call_args<H: PipelineHost>(
         let arg = match eval_expr(p, ctx, alloc) {
             Ok(v) => v,
             Err(e) => {
-                args.drop_with_alloc_elems(alloc);
+                drop(args);
                 return Err(e);
             }
         };
@@ -2314,7 +2196,7 @@ fn parse_call_args<H: PipelineHost>(
         }
     }
     if let Err(e) = p.expect_delim(")") {
-        args.drop_with_alloc_elems(alloc);
+        drop(args);
         return Err(e);
     }
     Ok(args)
@@ -2377,7 +2259,7 @@ fn eval_crate_method<H: PipelineHost>(
             Err(PipelineError { message: msg })
         }
     };
-    args.drop_with_alloc_elems(alloc);
+    drop(args);
     res
 }
 
@@ -2454,7 +2336,7 @@ fn eval_text_method<H: PipelineHost>(
         }
     };
     drop(text);
-    args.drop_with_alloc_elems(alloc);
+    drop(args);
     res
 }
 
@@ -2559,7 +2441,7 @@ fn eval_crate_set_method<H: PipelineHost>(
                         let scoped = cs.intersect(&matched, alloc);
                         matched.free();
                         drop(slices);
-                        files.drop_with_alloc_elems(alloc);
+                        drop(files);
                         Ok(PipelineValue::CrateSet(scoped))
                     }
                     Err(err_msg) => Err(PipelineError { message: err_msg }),
@@ -2635,7 +2517,7 @@ fn eval_crate_set_method<H: PipelineHost>(
                 for n in names.iter() {
                     list.push(PipelineValue::Text(CompactString::from(n.as_str())));
                 }
-                names.drop_with_alloc_elems(alloc);
+                drop(names);
                 Ok(PipelineValue::List(list))
             }
         }
@@ -2683,7 +2565,7 @@ fn eval_crate_set_method<H: PipelineHost>(
     };
 
     cs.free();
-    args.drop_with_alloc_elems(alloc);
+    drop(args);
     res
 }
 
@@ -2733,7 +2615,7 @@ fn eval_store_usage_call<H: PipelineHost>(
             "`store.usage(...)` expects 0 or 1 options record (e.g. `store.usage(.{ depth: 2, by: .Kind })`)",
         ))
     };
-    args.drop_with_alloc_elems(alloc);
+    drop(args);
     let query = query_res?;
     if ctx.short_circuit_skip || !ctx.all_actions_ok() {
         return Ok(PipelineValue::Table(TableValue::new(CompactVec::new(), CompactVec::new())));
@@ -2947,7 +2829,7 @@ fn eval_runs_method_call<H: PipelineHost>(
             Err(PipelineError { message: msg })
         }
     };
-    args.drop_with_alloc_elems(alloc);
+    drop(args);
     res
 }
 
@@ -3049,7 +2931,7 @@ fn eval_fixpoint_call<H: PipelineHost>(
     let args = match parse_call_args(p, ctx, alloc) {
         Ok(a) => a,
         Err(e) => {
-            recv.drop_with(alloc);
+            drop(recv);
             return Err(e);
         }
     };
@@ -3059,7 +2941,7 @@ fn eval_fixpoint_call<H: PipelineHost>(
         (Some(r), 1) => (r, 0),
         (None, 2) => {
             let Some(PipelineValue::CrateSet(s)) = args.as_slice().first() else {
-                args.drop_with_alloc_elems(alloc);
+                drop(args);
                 return Err(PipelineError::new_in(
                     "`fixpoint(seed, |s| ...)` expects a CrateSet as its first argument",
                 ));
@@ -3069,7 +2951,7 @@ fn eval_fixpoint_call<H: PipelineHost>(
         (Some(r), 2) => {
             r.free();
             let Some(PipelineValue::CrateSet(s)) = args.as_slice().first() else {
-                args.drop_with_alloc_elems(alloc);
+                drop(args);
                 return Err(PipelineError::new_in(
                     "`crates.fixpoint(seed, |s| ...)` expects a CrateSet seed",
                 ));
@@ -3077,8 +2959,8 @@ fn eval_fixpoint_call<H: PipelineHost>(
             (s.clone_in(), 1)
         }
         (r @ (Some(_) | None), _) => {
-            r.drop_with(alloc);
-            args.drop_with_alloc_elems(alloc);
+            drop(r);
+            drop(args);
             return Err(PipelineError::new_in(
                 "`fixpoint` expects `(seed, |s| step)` or `seed.fixpoint(|s| step)`",
             ));
@@ -3087,14 +2969,14 @@ fn eval_fixpoint_call<H: PipelineHost>(
 
     let Some(PipelineValue::Closure(cl)) = args.as_slice().get(closure_arg_idx) else {
         seed.free();
-        args.drop_with_alloc_elems(alloc);
+        drop(args);
         return Err(PipelineError::new_in(
             "`fixpoint` step must be a 1-argument closure `|s| ...`",
         ));
     };
     let [param] = cl.params.as_slice() else {
         seed.free();
-        args.drop_with_alloc_elems(alloc);
+        drop(args);
         return Err(PipelineError::new_in(
             "`fixpoint` closure must take exactly 1 parameter (`|s| ...`)",
         ));
@@ -3129,7 +3011,7 @@ fn eval_fixpoint_call<H: PipelineHost>(
         },
     );
     ctx.pop_locals(outer, alloc);
-    args.drop_with_alloc_elems(alloc);
+    drop(args);
     res.map(PipelineValue::CrateSet)
 }
 
@@ -3142,7 +3024,7 @@ fn eval_reachable_from_call<H: PipelineHost>(
     let args = match parse_call_args(p, ctx, alloc) {
         Ok(a) => a,
         Err(e) => {
-            recv.drop_with(alloc);
+            drop(recv);
             return Err(e);
         }
     };
@@ -3151,7 +3033,7 @@ fn eval_reachable_from_call<H: PipelineHost>(
         (Some(r), 1) => (r, 0),
         (None, 2) => {
             let Some(PipelineValue::CrateSet(s)) = args.as_slice().first() else {
-                args.drop_with_alloc_elems(alloc);
+                drop(args);
                 return Err(PipelineError::new_in(
                     "`reachable_from(seed, edge)` expects a CrateSet as its first argument",
                 ));
@@ -3161,7 +3043,7 @@ fn eval_reachable_from_call<H: PipelineHost>(
         (Some(r), 2) => {
             r.free();
             let Some(PipelineValue::CrateSet(s)) = args.as_slice().first() else {
-                args.drop_with_alloc_elems(alloc);
+                drop(args);
                 return Err(PipelineError::new_in(
                     "`crates.reachable_from(seed, edge)` expects a CrateSet seed",
                 ));
@@ -3169,8 +3051,8 @@ fn eval_reachable_from_call<H: PipelineHost>(
             (s.clone_in(), 1)
         }
         (r @ (Some(_) | None), _) => {
-            r.drop_with(alloc);
-            args.drop_with_alloc_elems(alloc);
+            drop(r);
+            drop(args);
             return Err(PipelineError::new_in(
                 "`reachable_from` expects `(seed, edge)` where edge is \"deps\"|\"rdeps\"|\"both\" or `|a, b| ...`",
             ));
@@ -3180,7 +3062,7 @@ fn eval_reachable_from_call<H: PipelineHost>(
     let catalog = ctx.catalog;
     let Some(edge) = args.as_slice().get(edge_idx) else {
         seed.free();
-        args.drop_with_alloc_elems(alloc);
+        drop(args);
         return Err(PipelineError::new_in("missing reachable_from edge"));
     };
     let res = match edge {
@@ -3229,7 +3111,7 @@ fn eval_reachable_from_call<H: PipelineHost>(
     };
 
     seed.free();
-    args.drop_with_alloc_elems(alloc);
+    drop(args);
     res.map(PipelineValue::CrateSet)
 }
 
@@ -3501,7 +3383,7 @@ fn eval_table_method<H: PipelineHost>(
     };
 
     tb.free(alloc);
-    args.drop_with_alloc_elems(alloc);
+    drop(args);
     res
 }
 
@@ -4138,7 +4020,6 @@ fn build_check_spec_from_value<'a>(
 // ---------------------------------------------------------------------------
 
 /// Result of restoring a `.blzrepl` persistent session snapshot.
-#[blaze::linear]
 pub struct RestoredSession {
     pub edition: ReplEdition,
     pub turn: u64,
@@ -4148,17 +4029,9 @@ pub struct RestoredSession {
 }
 
 impl RestoredSession {
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         self.env.free(alloc);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for RestoredSession {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: Alloc<'a>) {
-        { let alloc = cx; self.free(alloc) }
     }
 }
 
@@ -4289,7 +4162,7 @@ pub fn decode_session_snapshot_json(
                 let name = ef.cursor("name")?.text()?;
                 let vc = ef.cursor("value")?;
                 let pv = decode_pipeline_value(&vc, catalog, 0, alloc)?;
-                if let Some((_, old_pv)) = replace_linear(&mut built_entry, Some((name, pv))) {
+                if let Some((_, old_pv)) = core::mem::replace(&mut built_entry, Some((name, pv))) {
                     old_pv.free(alloc);
                 }
                 Ok(())
@@ -4333,7 +4206,7 @@ pub fn decode_session_snapshot_json(
         }
         drop(names);
         if let Some((_, _, _, old_env)) =
-            replace_linear(&mut built_snapshot, Some((edition, turn, fp, env)))
+            core::mem::replace(&mut built_snapshot, Some((edition, turn, fp, env)))
         {
             old_env.free(alloc);
         }
@@ -4511,12 +4384,12 @@ fn decode_text_list<'a>(
     alloc: Alloc<'a>,
 ) -> Result<CompactVec<CompactString>, ShapeError<Alloc<'a>>> {
     let items = CompactVec::<CompactString>::with_capacity(cursor.list()?.len().min(MAX_PREALLOC));
-    let mut items = LinearGuard::new(items, |v| v.drop_with_alloc_elems(alloc));
+    let mut items = items;
     cursor.each(|item| {
         items.push(CompactString::from(item.text()?));
         Ok::<(), ShapeError<Alloc<'a>>>(())
     })?;
-    Ok(LinearGuard::dismiss(items))
+    Ok(items)
 }
 
 fn decode_pipeline_value<'a>(
@@ -4555,7 +4428,7 @@ fn decode_pipeline_value<'a>(
                     match decode_pipeline_value(&ic, catalog, depth + 1, alloc) {
                         Ok(v) => out.push(v),
                         Err(e) => {
-                            out.drop_with_alloc_elems(alloc);
+                            drop(out);
                             return Err(e);
                         }
                     }
@@ -4578,7 +4451,7 @@ fn decode_pipeline_value<'a>(
                         let k = ff.cursor("k")?.text()?;
                         let vc = ff.cursor("v")?;
                         let v = decode_pipeline_value(&vc, catalog, depth + 1, alloc)?;
-                        if let Some((_, old_v)) = replace_linear(&mut built_pair, Some((k, v))) {
+                        if let Some((_, old_v)) = core::mem::replace(&mut built_pair, Some((k, v))) {
                             old_v.free(alloc);
                         }
                         Ok::<(), ShapeError<Alloc<'_>>>(())
@@ -4587,13 +4460,13 @@ fn decode_pipeline_value<'a>(
                         Ok(()) => {
                             let Some((k, v)) = built_pair else {
                                 drop(keys);
-                                fields.drop_with_alloc_elems(alloc);
+                                drop(fields);
                                 return Err(ic.invalid("record.fields", &"missing record field"));
                             };
                             if !keys.insert(k) {
                                 v.free(alloc);
                                 drop(keys);
-                                fields.drop_with_alloc_elems(alloc);
+                                drop(fields);
                                 return Err(ic.invalid("record.fields", &"duplicate record field key"));
                             }
                             fields.push(
@@ -4608,7 +4481,7 @@ fn decode_pipeline_value<'a>(
                                 v.free(alloc);
                             }
                             drop(keys);
-                            fields.drop_with_alloc_elems(alloc);
+                            drop(fields);
                             return Err(e);
                         }
                     }
@@ -4623,7 +4496,7 @@ fn decode_pipeline_value<'a>(
                 let pkgs = f.cursor("packages")?;
                 let count = pkgs.list()?.len();
                 let refs = CompactVec::with_capacity(count.min(MAX_PREALLOC));
-                let mut refs = LinearGuard::new(refs, |v| v.drop_with(alloc));
+                let mut refs = refs;
                 pkgs.each(|p| {
                     refs.push(p.text()?);
                     Ok::<(), ShapeError<Alloc<'a>>>(())
@@ -4639,9 +4512,7 @@ fn decode_pipeline_value<'a>(
                 PipelineValue::CrateSet(cs)
             }
             7 => {
-                let columns = LinearGuard::new(decode_text_list(&f.cursor("columns")?, alloc)?, |v| {
-                    v.drop_with_alloc_elems(alloc)
-                });
+                let columns = decode_text_list(&f.cursor("columns")?, alloc)?;
                 let rows_v = f.cursor("rows")?.list()?;
                 let mut names = BTreeSet::new();
                 for col in columns.iter() {
@@ -4651,7 +4522,7 @@ fn decode_pipeline_value<'a>(
                     }
                 }
                 drop(names);
-                let columns = LinearGuard::dismiss(columns);
+                let columns = columns;
                 let mut rows: CompactVec<CompactVec<CellValue>> =
                     CompactVec::with_capacity(rows_v.len().min(MAX_PREALLOC));
                 for r in rows_v {
@@ -4668,7 +4539,7 @@ fn decode_pipeline_value<'a>(
                         match value_to_cell(cv, alloc) {
                             Ok(cell) => row.push(cell),
                             Err(msg) => {
-                                row.drop_with_alloc_elems(alloc);
+                                drop(row);
                                 TableValue::new(columns, rows).free(alloc);
                                 return Err(c.invalid("table.rows", &msg));
                             }
@@ -4679,9 +4550,7 @@ fn decode_pipeline_value<'a>(
                 PipelineValue::Table(TableValue::new(columns, rows))
             }
             8 => {
-                let params = LinearGuard::new(decode_text_list(&f.cursor("params")?, alloc)?, |v| {
-                    v.drop_with_alloc_elems(alloc)
-                });
+                let params = decode_text_list(&f.cursor("params")?, alloc)?;
                 let body_s = f.cursor("body_src")?.text()?;
                 match pipeline_tokens(body_s) {
                     Ok(toks) => drop(toks),
@@ -4699,11 +4568,9 @@ fn decode_pipeline_value<'a>(
                     Some(uc) => decode_text_list(&uc, alloc)?,
                     None => CompactVec::new(),
                 };
-                let using_caps = LinearGuard::new(using_caps, |v| v.drop_with_alloc_elems(alloc));
+                let using_caps = using_caps;
                 let comp_cursor = f.cursor_opt("compiled")?;
-                let mut captures = LinearGuard::new(CompactVec::<CapturedBinding>::new(), |v| {
-                    v.drop_with_alloc_elems(alloc)
-                });
+                let mut captures = CompactVec::<CapturedBinding>::new();
                 if let Some(cap_list) = cap_list_opt {
                     for cap in cap_list {
                         let ic = Cursor::root(cap, alloc);
@@ -4713,7 +4580,7 @@ fn decode_pipeline_value<'a>(
                             let vc = cf.cursor("value")?;
                             let v = decode_pipeline_value(&vc, catalog, depth + 1, alloc)?;
                             if let Some((_, old_v)) =
-                                replace_linear(&mut built_cap, Some((name, v)))
+                                core::mem::replace(&mut built_cap, Some((name, v)))
                             {
                                 old_v.free(alloc);
                             }
@@ -4750,21 +4617,18 @@ fn decode_pipeline_value<'a>(
                         let base_offset: u64 = cf.take("base_offset")?;
                         let cucaps = decode_text_list(&cf.cursor("using_caps")?, alloc)?;
                         let Some(env_bytes) = decode_hex_bytes(env_hex) else {
-                            cucaps.drop_with_alloc_elems(alloc);
+                            drop(cucaps);
                             return Err(comp_c.invalid(
                                 "compiled.env_hex",
                                 &"expected even-length hex string",
                             ));
                         };
-                        if let Some(old_comp) = replace_linear(
-                            &mut built_comp,
-                            Some(CompiledClosureRef {
-                                code_id,
-                                env_bytes,
-                                base_offset,
-                                using_caps: cucaps,
-                            }),
-                        ) {
+                        if let Some(old_comp) = core::mem::replace(&mut built_comp, Some(CompiledClosureRef {
+                            code_id,
+                            env_bytes,
+                            base_offset,
+                            using_caps: cucaps,
+                        })) {
                             old_comp.free(alloc);
                         }
                         Ok::<(), ShapeError<Alloc<'_>>>(())
@@ -4787,16 +4651,16 @@ fn decode_pipeline_value<'a>(
                     None
                 };
                 PipelineValue::Closure(PersistedClosure {
-                    params: LinearGuard::dismiss(params),
+                    params: params,
                     body_src: CompactString::from(body_s),
-                    captures: LinearGuard::dismiss(captures),
-                    using_caps: LinearGuard::dismiss(using_caps),
+                    captures: captures,
+                    using_caps: using_caps,
                     compiled,
                 })
             }
             _ => return Err(c.invalid("kind", &"unknown pipeline value kind")),
         };
-        if let Some(old_val) = replace_linear(&mut built, Some(val)) {
+        if let Some(old_val) = core::mem::replace(&mut built, Some(val)) {
             old_val.free(alloc);
         }
         Ok(())
@@ -4831,7 +4695,7 @@ fn value_to_cell<B: Allocator>(
                 if let Value::Text(s) = it {
                     out.push(CompactString::from(s.as_str()));
                 } else {
-                    out.drop_with_alloc_elems(alloc);
+                    drop(out);
                     return Err("table cell list elements must be strings");
                 }
             }

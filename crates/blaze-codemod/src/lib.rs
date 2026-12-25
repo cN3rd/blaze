@@ -4472,7 +4472,7 @@ fn build(alloc: Alloc<'_>) {
     let mut v = CapVec::<'_, u32>::new_in(alloc);
     let mut s = CapString::with_capacity_in(32, alloc);
     let b = CapBox::new_in(42u32, alloc);
-    b.drop_with(alloc);
+    drop(b);
     v.push_in(1, alloc);
     v.push_in(2, alloc);
     s.push_str_in("CapVec<'_, u8> inside string literal", alloc);
@@ -4525,7 +4525,7 @@ fn build(alloc: Alloc<'_>) {
         assert!(out.contains("let mut v = Vec::<u32>::new();"));
         assert!(out.contains("let mut s = String::with_capacity(32);"));
         assert!(out.contains("let b = Box::new(42u32);"));
-        assert!(out.contains("b.drop_with(alloc);"));
+        assert!(out.contains("drop(b);"));
         assert!(out.contains("v.push(1);"));
         assert!(out.contains("v.push(2);"));
         assert!(out.contains("s.push_str(\"CapVec<'_, u8> inside string literal\");"));

@@ -27,12 +27,12 @@ impl Put for Prompt<'_, '_> {
 }
 
 fn prompt(write: impl FnOnce(&mut Prompt<'_, '_>)) -> Result<cap::String, AllocFailure> using alloc: Alloc<'_> {
-    let mut text = LinearGuard::new(cap::String::new(), |s| s.drop_with(alloc));
+    let mut text = cap::String::new();
     let mut out = Prompt { text: &mut text, heap: alloc, failure: None };
     write(&mut out);
     match out.failure {
         Some(why) => Err(why),
-        None => Ok(LinearGuard::dismiss(text)),
+        None => Ok(text),
     }
 }
 
@@ -185,12 +185,12 @@ mod tests {
         let heap = blaze_own::testing::heap().alloc();
         let lesson = c.lessons.get(1).ok_or("missing lesson")?;
         let p = with alloc = heap { expect_ok(steps(&c, lesson, &[("a", "f")])) };
-        let p = LinearGuard::new(p, |s| s.drop_with(heap));
+        let p = p;
         assert!(p.contains("Lesson 2 of 2: \"Borrowing\""));
         assert!(p.contains("- Owning: One owner"));
         assert!(p.contains("- A value has one ___"));
         let intro = with alloc = heap { expect_ok(outline("rust lifetimes")) };
-        assert!(LinearGuard::new(intro, |s| s.drop_with(heap)).contains("rust lifetimes"));
+        assert!(LinearGuard::new(intro, |s| drop(s)).contains("rust lifetimes"));
         Ok(())
     }
 
@@ -202,13 +202,13 @@ mod tests {
         let heap = blaze_own::testing::heap().alloc();
         let lesson = c.lessons.get(0).ok_or("missing lesson")?;
         let p = with alloc = heap { expect_ok(steps(&c, lesson, &[])) };
-        let p = LinearGuard::new(p, |s| s.drop_with(heap));
+        let p = p;
         assert!(p.contains("(none: this is the first lesson)\n\nWrite a lesson as steps."));
         assert!(!p.contains("missed these earlier questions"));
         assert!(p.contains("(never more than 16)") && p.contains("(hard limit 90)") && p.contains("(at most 6)"));
         assert!(p.ends_with("answer from what you know."));
         let intro = with alloc = heap { expect_ok(outline("x")) };
-        assert!(LinearGuard::new(intro, |s| s.drop_with(heap)).contains("\"steps\": [\n  {\"kind\": \"read\""));
+        assert!(LinearGuard::new(intro, |s| drop(s)).contains("\"steps\": [\n  {\"kind\": \"read\""));
         Ok(())
     }
 }

@@ -232,12 +232,9 @@ pub fn pool<A: Allocator + Clone>(record: &Record<'_>, alloc: A) -> Result<Pool<
     let handle = pool.alloc.handle();
     {
         // Read each place once. The temporary tables expire before the pool moves.
-        let mut functions = LinearGuard::new(
-            <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.places.len()).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?,
-            |table| table.drop_with(handle),
-        );
+        let mut functions = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(record.places.len()).map_err(blaze_own::AllocFailure::from).map_err(pool_allocation)?;
         functions.extend(record.places.iter().map(|it| it == Place::Function));
-        let mut slots = LinearGuard::new(CapVec::new(), |table| table.drop_with(handle));
+        let mut slots = CapVec::new();
         for (ordinal, fixup) in record.fixups.iter().enumerate() {
             let through = fixup.kind.through();
             let function = match fixup.to {
@@ -648,8 +645,8 @@ mod tests {
     #[test]
     fn promotion_preserves_both_parts_of_the_key() {
         let alloc = blaze_own::testing::heap().alloc();
-        let mut entries = LinearGuard::new(CapVec::new(), |table| table.drop_with(alloc));
-        let mut slots = LinearGuard::new(CapVec::new(), |table| table.drop_with(alloc));
+        let mut entries = CapVec::new();
+        let mut slots = CapVec::new();
         let keys = [
             (Through::Got, To::Own),
             (Through::Got, To::Place(0)),
@@ -707,12 +704,12 @@ mod tests {
         assert_eq!(layout.entries.len(), N);
         assert_eq!(layout.len, crate::wide(N * 16));
         let bounds: [Bound; N] = core::array::from_fn(|i| Bound::At(0x1000 + crate::wide(i)));
-        let mut out = LinearGuard::new(CapVec::new(), |v| v.drop_with(alloc));
+        let mut out = CapVec::new();
         layout.len += 8;
-        assert!(place(&record, &layout, 0x8000, &bounds, &[], &mut (&mut *out, alloc)).is_err());
+        assert!(place(&record, &layout, 0x8000, &bounds, &[], &mut out).is_err());
         assert!(out.is_empty());
         layout.len -= 8;
-        place(&record, &layout, 0x8000, &bounds, &[], &mut (&mut *out, alloc)).expect("placement");
+        place(&record, &layout, 0x8000, &bounds, &[], &mut out).expect("placement");
         for i in 0..N {
             let cell = bytes.len() + i * 8;
             assert_eq!(layout.entries[i].to, To::Place(u32::try_from(target(i)).expect("small index")));

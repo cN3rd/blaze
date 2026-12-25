@@ -37,7 +37,6 @@ pub struct StlReadOpts<'a> {
 
 /// Decoded STL triangle soup in metres.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct LoadedStl {
     pub format: StlFormat,
     /// Triangle vertices converted into metres.
@@ -48,15 +47,6 @@ pub struct LoadedStl {
     pub parts: Vec<PartId>,
     /// Per-triangle material role (all `MaterialRole(0)`).
     pub roles: Vec<MaterialRole>,
-}
-
-impl DropWith<Alloc<'_>> for LoadedStl {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.corners.drop_with(alloc);
-        self.normals.drop_with(alloc);
-        self.parts.drop_with(alloc);
-        self.roles.drop_with(alloc);
-    }
 }
 
 impl LoadedStl {
@@ -160,10 +150,10 @@ pub fn read_stl_binary<'a>(bytes: &[u8], opts: StlReadOpts<'a>) -> Result<Loaded
 
     Ok(LoadedStl {
         format: StlFormat::Binary,
-        corners: LinearGuard::dismiss(corners),
-        normals: LinearGuard::dismiss(normals),
-        parts: LinearGuard::dismiss(parts),
-        roles: LinearGuard::dismiss(roles),
+        corners: corners,
+        normals: normals,
+        parts: parts,
+        roles: roles,
     })
 }
 
@@ -305,10 +295,10 @@ pub fn read_stl_ascii<'a>(bytes: &[u8], opts: StlReadOpts<'a>) -> Result<LoadedS
     }
     Ok(LoadedStl {
         format: StlFormat::Ascii,
-        corners: LinearGuard::dismiss(corners),
-        normals: LinearGuard::dismiss(normals),
-        parts: LinearGuard::dismiss(parts),
-        roles: LinearGuard::dismiss(roles),
+        corners: corners,
+        normals: normals,
+        parts: parts,
+        roles: roles,
     })
 }
 
@@ -329,7 +319,7 @@ pub fn read_stl_welded<'a>(
         loaded.as_soup(),
         WeldOpts { twins: Twins::Keep, limits: mlimits, alloc: opts.alloc, scratch },
     );
-    loaded.drop_with(scratch);
+    drop(loaded);
     result.map_err(StlReadError::Weld)
 }
 

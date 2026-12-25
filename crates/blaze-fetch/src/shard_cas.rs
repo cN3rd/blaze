@@ -341,19 +341,19 @@ fn wave(
 
 // The public shard API uses Global. Bind scratch to that same allocator,
 // including teardown when a request fails partway through a wave.
-type BatchScratch<T> = LinearGuard<CapVec<T>, fn(CapVec<T>)>;
+type BatchScratch<T> = CapVec<T>;
 
 fn batch_scratch<T>(
     items: impl ExactSizeIterator<Item = Result<T, RemoteShardError>>,
 ) -> Result<BatchScratch<T>, RemoteShardError> {
     static HEAP: Erased<Global> = Erased::new(Global);
     fn release<T>(values: CapVec<T>) {
-        values.drop_with(HEAP.handle());
+        drop(values);
     }
     { 
         let values = <CapVec<_> as blaze_own::cap::TryAlloc>::try_reserved(items.len())
             .map_err(|why| Local(alloc::format!("shard batch: {why}")))?;
-        let mut scratch: BatchScratch<T> = LinearGuard::new(values, release);
+        let mut scratch: BatchScratch<T> = values;
         for item in items {
             scratch.push(item?);
         }

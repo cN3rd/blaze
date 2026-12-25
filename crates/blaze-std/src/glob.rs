@@ -66,7 +66,7 @@ impl<'a, A: Allocator + Copy> GlobSet<'a, A> {
             };
             let pattern =
                 Pattern::new_in(body, alloc).map_err(|error| GlobSetError::Pattern { index, error })?;
-            rules.try_push(GlobRule { pattern, exclude }).map_err(|r| GlobSetError::Alloc(r.why))?;
+            rules.push(GlobRule { pattern, exclude });
         }
         Ok(Self { rules })
     }
@@ -118,8 +118,8 @@ pub fn glob_dir<P: Rights, A: Allocator + Copy>(
     max_entries: usize,
     alloc: Alloc<'_>,
 ) -> Result<cap::Vec<Path>, GlobDirError> {
-    let mut matches = LinearGuard::new(cap::Vec::<Path>::new(), move |v| v.drop_with(alloc));
-    let mut pending_dirs = LinearGuard::new(cap::Vec::<Option<Path>>::new(), move |v| v.drop_with(alloc));
+    let mut matches = cap::Vec::<Path>::new();
+    let mut pending_dirs = cap::Vec::<Option<Path>>::new();
     pending_dirs.push(None);
     let mut visited = 0usize;
 
@@ -158,7 +158,7 @@ pub fn glob_dir<P: Rights, A: Allocator + Copy>(
     }
 
     matches.as_mut_slice().sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
-    Ok(LinearGuard::dismiss(matches))
+    Ok(matches)
 }
 
 #[cfg(test)]
@@ -200,7 +200,7 @@ mod tests {
         let pat = Pattern::new_in("**/*.rs", h.alloc()).expect("pat");
         let alloc = h.alloc();
         let found = { glob_dir(&cx, &root, &pat, 1024, alloc) }.expect("walk");
-        let found = LinearGuard::new(found, move |v| v.drop_with(alloc));
+        let found = found;
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].as_str(), "src/lib.rs");
         assert_eq!(found[1].as_str(), "src/sub/mod.rs");

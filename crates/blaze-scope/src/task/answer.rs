@@ -98,9 +98,9 @@ fn empty<N: Name>(read: Read<N>, krate: CrateItemKey, chain: Option<&[ItemKey]>,
 
 /// A `Globs` answer's digest covers the edges, crate and chain to the crate root.
 fn globs(edges: Globs<'_>, krate: CrateItemKey, chain: Option<&[ItemKey]>, module: ItemKey, alloc: Alloc<'_>) -> Own {
-    let mut edges_buf = guard(Vec::new(), alloc);
-    edges_buf.0.extend(edges.iter());
-    Own::Digest(globs_digest(&edges_buf.0, krate, chain.unwrap_or(&[module]), alloc))
+    let mut edges_buf = Vec::new();
+    edges_buf.extend(edges.iter());
+    Own::Digest(globs_digest(&edges_buf, krate, chain.unwrap_or(&[module]), alloc))
 }
 
 /// A `Name` read of an enum: its variant of the name (a record variant has no value).

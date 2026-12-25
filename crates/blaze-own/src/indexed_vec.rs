@@ -1,6 +1,6 @@
 //! Shared index widths and raw storage for [`crate::cap::VecIdx`] and branded collections.
 //!
-//! [`BrandedVecIdx`] binds growth and teardown to one branded allocator without storing it.
+//! [`BrandedVecIdx`] retains its branded API but frees Global storage in `Drop`.
 //!
 //! | Index | Size on 64-bit targets | Alignment | Maximum length |
 //! |---|---|---|---|
@@ -13,6 +13,7 @@
 
 #[cfg(target_pointer_width = "64")]
 use core::mem::size_of;
+use alloc::alloc::Global;
 use core::{
     alloc::{Allocator, Layout},
     any::type_name,
@@ -20,7 +21,7 @@ use core::{
     cmp::Ordering,
     hash::{Hash, Hasher},
     marker::PhantomData,
-    mem::DropGuard,
+    mem::{self, DropGuard, ManuallyDrop},
     ops::{Deref, DerefMut, Index, IndexMut},
     ptr::{self, NonNull},
     slice::{self, SliceIndex},
@@ -28,7 +29,7 @@ use core::{
 
 use crate::{
     blaze_int::Cast,
-    brand::{Brand, BrandedAlloc, BrandedBump, DropWith},
+    brand::{Brand, BrandedAlloc, DropWith},
     error::{AllocFailure, fail_in},
     raw::{growth_capacity, is_zst},
     spec::CloneSlice,
@@ -398,88 +399,6 @@ impl<T, I: LenIdx> RawParts<T, I> {
         Ok(())
     }
 
-    /// Makes room for one push into a full buffer, leaving the old block to its arena.
-    ///
-    /// # Safety
-    /// The buffer must be full. Any current block must be arena storage live for `'id`. Leave all backing
-    /// blocks to their arenas.
-    #[cold]
-    #[inline(never)]
-    unsafe fn try_grow_in_bump<'id, A: Allocator>(
-        &mut self,
-        arena: &BrandedBump<'id, A>,
-    ) -> Result<(), AllocFailure> {
-        debug_assert!(self.len == self.cap);
-        let (new_cap, new_layout) = self.plan_grow(1, false)?;
-        let refused = AllocFailure::Refused { what: type_name::<T>(), layout: new_layout };
-        // The newest block of the arena grows where it lies: the bytes stay, nothing is copied
-        // and no old block is left behind (`Arena`'s point 1).
-        if let Some(old) = self.current_layout() {
-            // SAFETY: `ptr` is this vector's block of `old` (`current_layout` is `Some` only for
-            // a sized `T` with `cap > 0`, so `old.size() > 0`), from an arena live for `'id`
-            // (the brand), owned by `&mut self`; `new_layout` is `Layout::array::<T>` too, so the
-            // same alignment, and of more elements, so no smaller.
-            let grown = unsafe { arena.try_extend_top(self.ptr_non_null().cast(), old, new_layout) };
-            if let Some(block) = grown.map_err(|_| refused)? {
-                // The first `old.size()` bytes are the old block's (`try_extend_top`), so slots
-                // `0..len` still hold the values; the arena's pointer is the one used from here.
-                self.ptr = I::Ptr::<T>::from_non_null(block.cast());
-                self.cap = new_cap;
-                return Ok(());
-            }
-        }
-        // Allocate a fresh slice from the bump arena; never call `deallocate` on the old slice.
-        let block = arena.inner().allocate(new_layout).map_err(|_| refused)?;
-        let new_ptr: NonNull<T> = block.cast();
-        let len = self.len();
-        if len > 0 {
-            // SAFETY: `self.as_ptr()` holds `len` initialized `T`s; `new_ptr` is a freshly
-            // allocated non-overlapping block with room for `new_cap >= len` elements.
-            unsafe { ptr::copy_nonoverlapping(self.as_ptr(), new_ptr.as_ptr(), len) };
-        }
-        self.ptr = I::Ptr::<T>::from_non_null(new_ptr);
-        self.cap = new_cap;
-        Ok(())
-    }
-
-    /// Appends `value`, returning `Err(Refused { value, why })` if growing fails.
-    ///
-    /// # Safety
-    /// Any current block must be arena storage live for `'id`. The caller must
-    /// preserve this lifetime and leave all backing blocks to their arenas.
-    #[inline]
-    pub(crate) unsafe fn try_push_in_bump<'id, A: Allocator>(
-        &mut self,
-        arena: &BrandedBump<'id, A>,
-        value: T,
-    ) -> Result<(), Refused<T>> {
-        if self.len == self.cap {
-            // SAFETY: the caller guarantees the block lives for the arena borrow,
-            // and a full buffer needs one additional slot.
-            if let Err(why) = unsafe { self.try_grow_in_bump(arena) } {
-                return Err(Refused { value, why });
-            }
-        }
-        // SAFETY: `self.len < self.cap` now holds.
-        unsafe { self.push_unchecked(value) };
-        Ok(())
-    }
-
-    /// Drops initialized elements in place without deallocating the backing block (for O(1)
-    /// bulk-reclaimed bump arenas). Compiles to 0 instructions when `!needs_drop::<T>()`.
-    #[inline]
-    pub(crate) fn drop_elements_only(mut self) {
-        let ptr = self.ptr_non_null();
-        let len = self.len();
-        self.len = I::ZERO;
-        self.cap = if is_zst::<T>() { I::MAX } else { I::ZERO };
-        self.ptr = I::Ptr::<T>::DANGLING;
-        if len > 0 && core::mem::needs_drop::<T>() {
-            // SAFETY: slots `0..len` hold initialized `T` values owned by `self`.
-            unsafe { ptr::drop_in_place(ptr::slice_from_raw_parts_mut(ptr.as_ptr(), len)) };
-        }
-    }
-
     /// Drops all initialized elements and frees the backing block in `alloc`, even if an element's
     /// destructor unwinds.
     ///
@@ -575,18 +494,14 @@ impl<T, I: LenIdx> RawParts<T, I> {
 /// Branded, linear, heap-backed vector (`16` bytes for `I = u32`, `12` bytes for `I = u16`,
 /// `24` bytes for `I = usize`).
 ///
-/// Stores **no allocator** and has **no `Drop` impl**. Use [`BrandedAlloc::scope`] and the
-/// supplied allocator for all growth and explicit teardown via [`Self::free`],
-/// [`Self::free_elements_with`] or [`DropWith::drop_with`]. The scope keeps the original
-/// allocator live for every access, including reads.
-#[blaze::linear]
+/// Stores **no allocator**. The scoped allocator remains in the API for contextual
+/// teardown of nested values; this vector's own storage uses Global and is released by `Drop`.
 pub struct BrandedVecIdx<'id, T, I: LenIdx> {
     raw: RawParts<T, I>,
     _brand: PhantomData<Brand<'id>>,
 }
 
-// SAFETY: `BrandedVecIdx` uniquely owns its initialized `T` elements (`T: Send`) and backing
-// buffer; any subsequent allocation or free still requires `&BrandedAlloc<'id, A>` for `'id`.
+// SAFETY: `BrandedVecIdx` uniquely owns its initialized `T` elements (`T: Send`) and Global buffer.
 unsafe impl<T: Send, I: LenIdx> Send for BrandedVecIdx<'_, T, I> {}
 // SAFETY: a shared `&BrandedVecIdx` exposes only `&[T]` (`T: Sync`).
 unsafe impl<T: Sync, I: LenIdx> Sync for BrandedVecIdx<'_, T, I> {}
@@ -605,7 +520,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
         Self { raw: RawParts::new(), _brand: PhantomData }
     }
 
-    /// Creates an empty `BrandedVecIdx` with room for at least `capacity` elements in `alloc`.
+    /// Creates an empty `BrandedVecIdx` with room for at least `capacity` elements in Global.
     #[inline]
     pub fn try_with_capacity_in<A: Allocator>(
         alloc: &BrandedAlloc<'id, A>,
@@ -634,12 +549,13 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     }
 
     /// Unwraps the non-linear backing `RawParts` so internal constructors can guard partial writes
-    /// with `core::mem::DropGuard` without passing a `#[blaze::linear]` value to a generic
-    /// function lacking `#[blaze::linear]`.
+    /// with `core::mem::DropGuard` without passing a `` value to a generic
+    /// function lacking ``.
     #[inline]
-    #[blaze::consumes]
+    
     fn into_raw(self) -> RawParts<T, I> {
-        self.raw
+        let mut this = ManuallyDrop::new(self);
+        mem::replace(&mut this.raw, RawParts::new())
     }
 
     /// Creates a `BrandedVecIdx` containing `n` clones of `value` in `alloc`.
@@ -652,11 +568,10 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
         T: Clone,
     {
         let raw = Self::try_with_capacity_in(alloc, n)?.into_raw();
-        // `RawParts` is non-linear: free the partial buffer if `T::clone` unwinds without passing
-        // the linear `BrandedVecIdx` through generic `core::mem::DropGuard`.
+        // `RawParts` is non-linear: free the partial buffer if `T::clone` unwinds.
         let mut guard = DropGuard::new(raw, |raw| {
-            // SAFETY: `raw` was allocated by `alloc.alloc()` via `try_with_capacity_in`.
-            unsafe { raw.free_in(alloc.alloc()) };
+            // SAFETY: `raw` was allocated by Global via `try_with_capacity_in`.
+            unsafe { raw.free_in(&Global) };
         });
         // SAFETY: `guard` is empty and has capacity >= `n`.
         unsafe { guard.extend_elem_unchecked(value, n) };
@@ -684,11 +599,10 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
         T: Clone,
     {
         let raw = Self::try_with_capacity_in(alloc, slice.len())?.into_raw();
-        // `RawParts` is non-linear: free the partial buffer if `T::clone` unwinds without passing
-        // the linear `BrandedVecIdx` through generic `core::mem::DropGuard`.
+        // `RawParts` is non-linear: free the partial buffer if `T::clone` unwinds.
         let mut guard = DropGuard::new(raw, |raw| {
-            // SAFETY: `raw` was allocated by `alloc.alloc()` via `try_with_capacity_in`.
-            unsafe { raw.free_in(alloc.alloc()) };
+            // SAFETY: `raw` was allocated by Global via `try_with_capacity_in`.
+            unsafe { raw.free_in(&Global) };
         });
         // SAFETY: `try_with_capacity_in` ensured room for at least `slice.len()` elements.
         unsafe { guard.extend_from_slice_unchecked(slice) };
@@ -747,7 +661,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     }
 
     #[inline]
-    pub fn as_mut_ptr(#[blaze::consumes] &mut self) -> *mut T {
+    pub fn as_mut_ptr( &mut self) -> *mut T {
         self.raw.as_mut_ptr()
     }
 
@@ -757,14 +671,14 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     }
 
     #[inline]
-    pub fn as_mut_slice(#[blaze::consumes] &mut self) -> &mut [T] {
+    pub fn as_mut_slice( &mut self) -> &mut [T] {
         self.raw.as_mut_slice()
     }
 
     /// Removes and returns the last element, or `None` if empty.
     #[blaze::cost(O(1))]
     #[inline]
-    pub fn pop(#[blaze::consumes] &mut self) -> Option<T> {
+    pub fn pop( &mut self) -> Option<T> {
         self.raw.pop()
     }
 
@@ -818,33 +732,33 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
 
     /// Borrow one element without shadowing range access through slice `get_mut`.
     #[inline]
-    pub fn get_mut_at(#[blaze::consumes] &mut self, index: usize) -> Option<&mut T> {
+    pub fn get_mut_at( &mut self, index: usize) -> Option<&mut T> {
         self.as_mut_slice().get_mut(index)
     }
 
     /// Return the element at `index`, shifting later elements left.
     #[inline]
     #[track_caller]
-    pub fn remove_shift(#[blaze::consumes] &mut self, index: usize) -> T {
+    pub fn remove_shift( &mut self, index: usize) -> T {
         self.raw.remove_shift(index)
     }
 
     /// Return the element at `index`, filling its slot with the last element.
     #[inline]
-    pub fn remove_swap(#[blaze::consumes] &mut self, index: usize) -> T {
+    pub fn remove_swap( &mut self, index: usize) -> T {
         self.raw.remove_swap(index)
     }
 
     /// Mutable reference to the last element, or `None` if empty (preserves linear elements).
     #[inline]
-    pub fn last_mut(#[blaze::consumes] &mut self) -> Option<&mut T> {
+    pub fn last_mut( &mut self) -> Option<&mut T> {
         self.raw.as_mut_slice().last_mut()
     }
 
-    /// Reserves room for at least `additional` more elements in `alloc` (amortized doubling).
+    /// Reserves room for at least `additional` more elements in Global (amortized doubling).
     #[inline]
     pub fn try_reserve<A: Allocator>(
-        #[blaze::consumes] &mut self,
+         &mut self,
         alloc: &BrandedAlloc<'id, A>,
         additional: usize,
     ) -> Result<(), AllocFailure> {
@@ -859,7 +773,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     #[inline]
     #[track_caller]
     pub fn reserve<A: Allocator>(
-        #[blaze::consumes] &mut self,
+         &mut self,
         alloc: &BrandedAlloc<'id, A>,
         additional: usize,
     ) {
@@ -871,7 +785,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     /// Reserves room for at least `additional` more elements without exponential over-allocation.
     #[inline]
     pub fn try_reserve_exact<A: Allocator>(
-        #[blaze::consumes] &mut self,
+         &mut self,
         alloc: &BrandedAlloc<'id, A>,
         additional: usize,
     ) -> Result<(), AllocFailure> {
@@ -885,7 +799,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     #[inline]
     #[track_caller]
     pub fn reserve_exact<A: Allocator>(
-        #[blaze::consumes] &mut self,
+         &mut self,
         alloc: &BrandedAlloc<'id, A>,
         additional: usize,
     ) {
@@ -902,18 +816,17 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
         additional: usize,
         exact: bool,
     ) -> Result<(), AllocFailure> {
-        // SAFETY: RawParts records the block's layout. BrandedAlloc::scope binds
-        // `'id` to the allocator that owns the block.
-        unsafe { self.raw.try_grow_in(alloc.alloc(), additional, exact) }
+        // SAFETY: RawParts records the layout of the block allocated by Global.
+        unsafe { self.raw.try_grow_in(&Global, additional, exact) }
     }
 
     /// Appends `value`, returning `Err(Refused { value, why })` if growing fails.
     #[blaze::cost(amortized O(1))]
     #[inline]
     pub fn try_push<A: Allocator>(
-        #[blaze::consumes] &mut self,
+         &mut self,
         alloc: &BrandedAlloc<'id, A>,
-        #[blaze::consumes] value: T,
+         value: T,
     ) -> Result<(), Refused<T>> {
         if self.raw.len == self.raw.cap {
             if let Err(why) = self.try_grow_cold(alloc, 1, false) {
@@ -930,9 +843,9 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     #[inline]
     #[track_caller]
     pub fn push<A: Allocator>(
-        #[blaze::consumes] &mut self,
+         &mut self,
         alloc: &BrandedAlloc<'id, A>,
-        #[blaze::consumes] value: T,
+         value: T,
     ) {
         if self.raw.len == self.raw.cap {
             if let Err(failure) = self.try_grow_cold(alloc, 1, false) {
@@ -977,7 +890,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     /// For nested linear owners, use [`Self::clear_elements_with`] or [`Self::free_elements_with`].
     #[inline]
     pub fn clear_and_free<A: Allocator>(&mut self, alloc: &BrandedAlloc<'id, A>) {
-        crate::replace_linear(self, Self::new()).free(alloc);
+        core::mem::replace(self, Self::new()).free(alloc);
     }
 
     /// Tears down every element via `f(elem, alloc)` in reverse order while keeping the backing
@@ -986,7 +899,7 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
     /// Panic-safe: if `f` unwinds on one element, all remaining unconsumed elements are still
     /// passed to `f` and `self` ends empty (`len == 0`).
     pub fn clear_elements_with<A: Allocator>(
-        #[blaze::consumes] &mut self,
+         &mut self,
         alloc: &BrandedAlloc<'id, A>,
         f: impl FnMut(T, &BrandedAlloc<'id, A>),
     ) {
@@ -1012,38 +925,32 @@ impl<'id, T, I: LenIdx> BrandedVecIdx<'id, T, I> {
         DropGuard::dismiss(guard);
     }
 
-    /// Consumes the vector, dropping all initialized elements and freeing its backing block in
-    /// `alloc` (even if an element's destructor unwinds).
-    #[blaze::consumes]
-    pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
-        // SAFETY: the single live allocator binding for `'id` supplies the block's
-        // owner. Consuming self transfers sole ownership of the block to free_in.
-        unsafe { self.raw.free_in(alloc.alloc()) };
+    /// Consumes the vector, dropping initialized elements and freeing its Global block,
+    /// even if an element's destructor unwinds.
+    
+    pub fn free<A: Allocator>(self, _alloc: &BrandedAlloc<'id, A>) {
+        drop(self);
     }
 
     /// Consumes the vector, tearing down every nested linear/unmanaged element `T` via
     /// [`DropWith::drop_with`] in reverse order and then freeing the outer backing block in
-    /// `alloc`.
+    /// Global.
     ///
     /// Panic-safe: if an element's `drop_with` unwinds, all remaining unconsumed elements are
     /// still torn down via `drop_with` and the outer backing block is still deallocated in
-    /// `alloc`.
-    #[blaze::consumes]
+    /// Global.
+    
     pub fn free_elements_with<'a, A: Allocator>(self, alloc: &'a BrandedAlloc<'id, A>)
-    where
-        T: DropWith<&'a BrandedAlloc<'id, A>>,
     {
-        self.drop_with_each(alloc, alloc);
+        drop(self);
     }
 }
 
-impl<'a, 'id, T, I: LenIdx, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>>
-    for BrandedVecIdx<'id, T, I>
-{
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: &'a BrandedAlloc<'id, A>) {
-        self.free(cx);
+unsafe impl<#[may_dangle] T, I: LenIdx> Drop for BrandedVecIdx<'_, T, I> {
+    fn drop(&mut self) {
+        let raw = mem::replace(&mut self.raw, RawParts::new());
+        // SAFETY: this vector exclusively owns its initialized elements and Global allocation.
+        unsafe { raw.free_in(&Global) };
     }
 }
 
@@ -1075,7 +982,7 @@ mod tests {
     use crate::testing::{Counting, TestHeap};
 
     #[test]
-    fn nested_allocator_scopes_copy_values_between_allocators() {
+    fn nested_branded_scopes_copy_values() {
         let first = Counting::new(TestHeap);
         let second = Counting::new(TestHeap);
         let result = BrandedAlloc::scope(&first, |outer| {
@@ -1084,7 +991,7 @@ mod tests {
                 let mut copy = BrandedVecIdx::<u32, u16>::from_slice_in(inner, source.as_slice());
                 copy.push(inner, 30);
                 let sum = copy.as_slice().iter().copied().sum::<u32>();
-                copy.drop_with(inner);
+                drop(copy);
                 sum
             });
             second.assert_empty();
@@ -1101,16 +1008,6 @@ mod tests {
         struct Item<'a> {
             digit: u32,
             order: &'a Cell<u32>,
-        }
-
-        impl<'a, 'id, A> DropWith<&'a BrandedAlloc<'id, A>> for Item<'_> {
-            #[blaze::consumes]
-            fn drop_with(self, _alloc: &'a BrandedAlloc<'id, A>) {
-                self.order.set(self.order.get() * 10 + self.digit);
-                if self.digit == 2 {
-                    panic!("mid-teardown panic");
-                }
-            }
         }
 
         let counting = Counting::new(TestHeap);

@@ -248,12 +248,6 @@ pub struct CapabilityRecorder {
     body: Vec<u8>,
 }
 
-impl DropWith<Alloc<'_>> for CapabilityRecorder {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.body.drop_with(alloc);
-    }
-}
-
 impl fmt::Debug for CapabilityRecorder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CapabilityRecorder")
@@ -344,20 +338,18 @@ impl CapabilityRecorder {
     pub fn seal(&self, alloc: Alloc<'_>) -> Result<Vec<u8>, AllocFailure> {
         let digest = compute_trace_blake3(&self.code_id, self.event_count, self.body.as_slice());
         let total = TRACE_HEADER_LEN.saturating_add(self.body.len());
-        let mut out = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total)?, |v: Vec<u8>| {
-            v.drop_with(alloc);
-        });
+        let mut out = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(total)?;
         out.try_extend_from_slice(&TRACE_MAGIC)?;
         out.try_extend_from_slice(&self.code_id)?;
         out.try_extend_from_slice(&self.event_count.to_le_bytes())?;
         out.try_extend_from_slice(&digest)?;
         out.try_extend_from_slice(self.body.as_slice())?;
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     /// Seals the trace and frees this recorder's working buffer.
     pub fn into_sealed(self, alloc: Alloc<'_>) -> Result<Vec<u8>, AllocFailure> {
-        let recorder = LinearGuard::new(self, |r: Self| r.drop_with(alloc));
+        let recorder = self;
         recorder.seal(alloc)
     }
 }
@@ -378,12 +370,6 @@ pub struct CapabilityReplayer<'a> {
     bytes: &'a [u8],
     index: Vec<IndexedEvent>,
     cursor: u64,
-}
-
-impl DropWith<Alloc<'_>> for CapabilityReplayer<'_> {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.index.drop_with(alloc);
-    }
 }
 
 impl fmt::Debug for CapabilityReplayer<'_> {
@@ -468,10 +454,7 @@ impl<'a> CapabilityReplayer<'a> {
             });
         }
 
-        let mut index = LinearGuard::new(
-            <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(event_count_usize).map_err(blaze_own::AllocFailure::from).map_err(ReplayError::Alloc)?,
-            |v: Vec<IndexedEvent>| v.drop_with(alloc),
-        );
+        let mut index = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(event_count_usize).map_err(blaze_own::AllocFailure::from).map_err(ReplayError::Alloc)?;
 
         let mut offset = TRACE_HEADER_LEN;
         for expected_seq in 0..event_count {
@@ -542,7 +525,7 @@ impl<'a> CapabilityReplayer<'a> {
         Ok(Self {
             header: TraceHeader { magic, code_id, event_count, trace_blake3 },
             bytes,
-            index: LinearGuard::dismiss(index),
+            index: index,
             cursor: 0,
         })
     }
@@ -674,52 +657,46 @@ use blaze_own::cap::Vec;
         let custom_ans = [0xAAu8, 0x55, 0x99];
 
         // 1. Record and seal into BZTR01\0\0 wire bytes.
-        let sealed = LinearGuard::new(
-            {
-                let mut rec = LinearGuard::new(CapabilityRecorder::new(code_id), |r: CapabilityRecorder| {
-                    r.drop_with(alloc);
-                });
-                assert_eq!(
-                    rec.record_event(CapabilityEventKind::ClockNowNs, clock_in, &clock_ans)
-                        .expect("record clock"),
-                    0
-                );
-                assert_eq!(
-                    rec.record_event(CapabilityEventKind::RngBytes, rng_in, &rng_ans)
-                        .expect("record rng"),
-                    1
-                );
-                assert_eq!(
-                    rec.record_event(CapabilityEventKind::FsRead, fs_in, fs_ans)
-                        .expect("record fs"),
-                    2
-                );
-                assert_eq!(
-                    rec.record_event(CapabilityEventKind::NetRecv, net_in, net_ans)
-                        .expect("record net"),
-                    3
-                );
-                assert_eq!(
-                    rec.record_event(CapabilityEventKind::Custom(9), custom_in, &custom_ans)
-                        .expect("record custom"),
-                    4
-                );
-                assert_eq!(rec.event_count(), 5);
-                rec.seal(alloc).expect("seal BZTR01")
-            },
-            |v: Vec<u8>| v.drop_with(alloc),
-        );
+        let sealed = {
+            let mut rec = LinearGuard::new(CapabilityRecorder::new(code_id), |r: CapabilityRecorder| {
+                drop(r);
+            });
+            assert_eq!(
+                rec.record_event(CapabilityEventKind::ClockNowNs, clock_in, &clock_ans)
+                    .expect("record clock"),
+                0
+            );
+            assert_eq!(
+                rec.record_event(CapabilityEventKind::RngBytes, rng_in, &rng_ans)
+                    .expect("record rng"),
+                1
+            );
+            assert_eq!(
+                rec.record_event(CapabilityEventKind::FsRead, fs_in, fs_ans)
+                    .expect("record fs"),
+                2
+            );
+            assert_eq!(
+                rec.record_event(CapabilityEventKind::NetRecv, net_in, net_ans)
+                    .expect("record net"),
+                3
+            );
+            assert_eq!(
+                rec.record_event(CapabilityEventKind::Custom(9), custom_in, &custom_ans)
+                    .expect("record custom"),
+                4
+            );
+            assert_eq!(rec.event_count(), 5);
+            rec.seal(alloc).expect("seal BZTR01")
+        };
 
         assert_eq!(sealed.as_slice().get(..TRACE_MAGIC.len()), Some(TRACE_MAGIC.as_slice()));
 
         // 2. Verify-once open and replay all 5 events deterministically.
-        let mut replayer = LinearGuard::new(
-            {
-                CapabilityReplayer::open_for_code(sealed.as_slice(), &code_id, alloc)
-                    .expect("valid BZTR01 trace")
-            },
-            |r: CapabilityReplayer<'_>| r.drop_with(alloc),
-        );
+        let mut replayer = {
+            CapabilityReplayer::open_for_code(sealed.as_slice(), &code_id, alloc)
+                .expect("valid BZTR01 trace")
+        };
         assert_eq!(replayer.header().event_count, 5);
         assert_eq!(replayer.cursor(), 0);
         assert_eq!(replayer.remaining(), 5);
@@ -809,10 +786,7 @@ use blaze_own::cap::Vec;
         );
 
         // 6. Any tampered byte (payload, header code_id, or magic) is refused on open.
-        let mut tampered_payload = LinearGuard::new(
-            { sealed.clone() },
-            |v: Vec<u8>| v.drop_with(alloc),
-        );
+        let mut tampered_payload = { sealed.clone() };
         let last_idx = tampered_payload.len() - 1;
         tampered_payload.as_mut_slice()[last_idx] ^= 0x01;
         let payload_err = {
@@ -820,20 +794,14 @@ use blaze_own::cap::Vec;
         };
         assert!(matches!(payload_err, ReplayError::DigestMismatch { .. }));
 
-        let mut tampered_header = LinearGuard::new(
-            { sealed.clone() },
-            |v: Vec<u8>| v.drop_with(alloc),
-        );
+        let mut tampered_header = { sealed.clone() };
         tampered_header.as_mut_slice()[8] ^= 0x80;
         let header_err = {
             CapabilityReplayer::open(tampered_header.as_slice(), alloc).unwrap_err()
         };
         assert!(matches!(header_err, ReplayError::DigestMismatch { .. }));
 
-        let mut bad_magic = LinearGuard::new(
-            { sealed.clone() },
-            |v: Vec<u8>| v.drop_with(alloc),
-        );
+        let mut bad_magic = { sealed.clone() };
         bad_magic.as_mut_slice()[0] = b'X';
         let magic_err = {
             CapabilityReplayer::open(bad_magic.as_slice(), alloc).unwrap_err()

@@ -2185,15 +2185,15 @@ impl<A: Allocator + Clone> Layouts<A> {
             return Ok(id);
         }
         let mut todo = { 
-            let mut todo = guard(CapVec::new(), cx.scratch);
-            todo.0.push((ty, None));
+            let mut todo = CapVec::new();
+            todo.push((ty, None));
             todo
         };
-        let walked = self.of_stack(&mut todo.0, cx);
+        let walked = self.of_stack(&mut todo, cx);
         if walked.is_err() {
             // A refusal caches nothing: the types still on the stack are marked busy, and a
             // later `of` must lay them out afresh (a missing record may be made by then).
-            for &(t, _) in todo.0.iter() {
+            for &(t, _) in todo.iter() {
                 if matches!(self.by_ty.get(t), Some(LayoutState::Busy)) {
                     self.by_ty.set(t, LayoutState::Vacant);
                 }
@@ -2206,7 +2206,7 @@ impl<A: Allocator + Clone> Layouts<A> {
     /// `of`'s work stack: lays out the top of `todo` until it is empty, or stops at a refusal
     /// with the types being laid out still on it.
     fn of_stack(&mut self, todo: &mut CapVec<(PTy, Option<(usize, usize, bool)>)>, cx: &mut LayoutCx<'_, '_>) -> Result<(), LayoutError> {
-        let mut parts = guard(CapVec::new(), cx.scratch);
+        let mut parts = CapVec::new();
         while let Some(frame) = todo.last_mut() {
             let (t, cursor) = *frame;
             let err = |why| LayoutError { ty: t, why };
@@ -2216,17 +2216,17 @@ impl<A: Allocator + Clone> Layouts<A> {
                 Some(range) => range,
                 None => {
                     self.by_ty.set(t, LayoutState::Busy);
-                    let first = parts.0.len();
-                    self.parts(t, cx, |p| {  parts.0.push(p) }).map_err(err)?;
+                    let first = parts.len();
+                    self.parts(t, cx, |p| {  parts.push(p) }).map_err(err)?;
                     (first, first, false)
                 }
             };
-            while let Some(&p) = parts.0.get(next) {
+            while let Some(&p) = parts.get(next) {
                 let Some(LayoutState::Done { ptrs, .. }) = self.by_ty.get(p) else { break };
                 has_ptrs |= ptrs != PtrPlacement::Absent;
                 next += 1;
             }
-            if let Some(&p) = parts.0.get(next) {
+            if let Some(&p) = parts.get(next) {
                 if matches!(self.by_ty.get(p), Some(LayoutState::Busy)) {
                     return Err(err(Refusal::Recursive));
                 }
@@ -2237,7 +2237,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 }
                 continue;
             }
-            let fields = parts.0.get(first..).ok_or_else(|| err(Refusal::Malformed("layout parts past the work stack")))?;
+            let fields = parts.get(first..).ok_or_else(|| err(Refusal::Malformed("layout parts past the work stack")))?;
             let node = cx.ground.view().node(t).map_err(|e| err(Refusal::checked_type(e)))?;
             // Completed children precede the mark. Publish this type only after
             // both its checked layout and its pointer placement succeed.
@@ -2248,7 +2248,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                     self.rollback(mark);
                     err(why)
                 })?;
-            parts.0.truncate(first);
+            parts.truncate(first);
             self.by_ty.set(t, LayoutState::Done { id, kind: core::mem::discriminant(&node), ptrs });
             todo.pop();
         }
@@ -2268,12 +2268,12 @@ impl<A: Allocator + Clone> Layouts<A> {
     /// TO BUILD when a static holds one.
     pub fn interior_mut(&mut self, ty: PTy, cx: &mut LayoutCx<'_, '_>) -> Result<bool, LayoutError> {
         let scratch = cx.scratch;
-        let mut todo = guard(CapVec::new(), scratch);
+        let mut todo = CapVec::new();
         let mut seen = crate::instance::PtyMap::new_in(scratch);
         { 
-            todo.0.push(ty);
+            todo.push(ty);
         }
-        while let Some(t) = todo.0.pop() {
+        while let Some(t) = todo.pop() {
             if seen.get(t).is_some() {
                 continue;
             }
@@ -2287,7 +2287,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                     return Ok(true);
                 }
             }
-            self.parts(t, cx, |p| {  todo.0.push(p) }).map_err(|why| LayoutError { ty: t, why })?;
+            self.parts(t, cx, |p| {  todo.push(p) }).map_err(|why| LayoutError { ty: t, why })?;
         }
         Ok(false)
     }
@@ -2352,13 +2352,13 @@ impl<A: Allocator + Clone> Layouts<A> {
         }
 
         let scratch = cx.scratch;
-        let mut field_tys = guard(CapVec::new(), scratch);
-        self.parts(ty, cx, |p| {  field_tys.0.push(p) }).map_err(|why| LayoutError { ty, why })?;
+        let mut field_tys = CapVec::new();
+        self.parts(ty, cx, |p| {  field_tys.push(p) }).map_err(|why| LayoutError { ty, why })?;
 
         let mut row_bytes = 0u64;
         let max_size = self.checked_target().map_err(|why| LayoutError { ty, why })?.max_size();
         let mut max_align = 0u8;
-        for (idx, &fty) in field_tys.0.iter().enumerate() {
+        for (idx, &fty) in field_tys.iter().enumerate() {
             let flay_id = self.of(fty, cx)?;
             let flay = *self.get(flay_id);
             if flay.tail != Tail::Sized {
@@ -2385,7 +2385,7 @@ impl<A: Allocator + Clone> Layouts<A> {
                 is_zst,
             });
         }
-        let column_count = u32::try_from(field_tys.0.len())
+        let column_count = u32::try_from(field_tys.len())
             .map_err(|_| LayoutError { ty, why: Refusal::TooLarge })?;
         Ok(SoaPlan { ty, column_count, row_bytes, max_align })
     }
@@ -2409,9 +2409,9 @@ impl<A: Allocator + Clone> Layouts<A> {
                 let c = facts.closure(owner, ordinal).ok_or(Refusal::NoClosure { owner, ordinal })?;
                 let args = view.list(l).map_err(Refusal::checked_type)?;
                 let args = { 
-                    crate::guarded::guard(<[_]>::to_vec(args), cx.scratch)
+                    <[_]>::to_vec(args)
                 };
-                out(ground(c.types, c.env, args.0.as_slice(), cx.ground, cx.scratch, facts).map_err(Refusal::Ground)?);
+                out(ground(c.types, c.env, args.as_slice(), cx.ground, cx.scratch, facts).map_err(Refusal::Ground)?);
             }
             // A coroutine's state (coroutine.rs): its upvars' tuple first, a fact of its
             // identity grounded at the owner's arguments; the rest is the pass's (`compute`).
@@ -2421,24 +2421,24 @@ impl<A: Allocator + Clone> Layouts<A> {
                 let c = facts.coroutine(of.owner, of.ordinal).ok_or(Refusal::NoCoroutine { owner: of.owner, ordinal: of.ordinal })?;
                 let args = view.list(of.owner_args).map_err(Refusal::checked_type)?;
                 let args = { 
-                    crate::guarded::guard(<[_]>::to_vec(args), cx.scratch)
+                    <[_]>::to_vec(args)
                 };
-                out(ground(c.types, c.env, args.0.as_slice(), cx.ground, cx.scratch, facts).map_err(Refusal::Ground)?);
+                out(ground(c.types, c.env, args.as_slice(), cx.ground, cx.scratch, facts).map_err(Refusal::Ground)?);
             }
             PNode::Adt(key, l) => {
                 let facts = cx.facts;
                 let adt = facts.adt(key).ok_or(Refusal::NoAdt(key))?;
                 let args = view.list(l).map_err(Refusal::checked_type)?;
                 let args = { 
-                    guard(<[_]>::to_vec(args), cx.scratch)
+                    <[_]>::to_vec(args)
                 };
-                if crate::u32_to_usize(adt.generics) != args.0.len() {
+                if crate::u32_to_usize(adt.generics) != args.len() {
                     return Err(Refusal::Malformed("an ADT type whose argument count is not its generic count"));
                 }
                 for (i, f) in adt.fields.iter().enumerate() {
                     let field = u32::try_from(i).map_err(|_| Refusal::TooLarge)?;
                     let named = |error| Refusal::FieldGround { adt: key, field, name: f.name, error };
-                    out(ground(adt.types, f.ty, &args.0, cx.ground, cx.scratch, cx.facts).map_err(named)?);
+                    out(ground(adt.types, f.ty, &args, cx.ground, cx.scratch, cx.facts).map_err(named)?);
                 }
             }
             PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str
@@ -2918,11 +2918,11 @@ impl<A: Allocator + Clone> Layouts<A> {
                     }
                     let Some(last) = fields.last() else { return Ok(PointeeLayout::Sized) };
                     let args = { 
-                        guard(<[_]>::to_vec(args), cx.scratch)
+                        <[_]>::to_vec(args)
                     };
                     let field = variant.fields.start + (variant.fields.len - 1);
                     let named = |error| Refusal::FieldGround { adt: key, field, name: last.name, error };
-                    p = ground(adt.types, last.ty, &args.0, cx.ground, cx.scratch, cx.facts).map_err(named)?;
+                    p = ground(adt.types, last.ty, &args, cx.ground, cx.scratch, cx.facts).map_err(named)?;
                 }
                 PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error => {
                     return Err(Refusal::Malformed("a pointee with no ground form"));

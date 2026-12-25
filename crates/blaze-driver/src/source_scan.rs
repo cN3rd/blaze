@@ -572,7 +572,7 @@ fn item_body_holds_items(item: &blaze_surface::Item) -> bool {
 /// Whether the item at `from` is in a body that the covering entry `cover` owns. The same
 /// ancestor walk assigns a block head to its owner in the fresh listing and marks that owner's
 /// unit names read in the edit path.
-pub fn body_holds_items(outline: &blaze_zir::file_items::Outline<'_>, from: ItemIndex, cover: ItemIndex) -> bool {
+pub fn body_holds_items(outline: &blaze_zir::file_items::Outline, from: ItemIndex, cover: ItemIndex) -> bool {
     let mut at = Some(from);
     for _ in 0..=outline.items().len() {
         let Some(index) = at else { return false };

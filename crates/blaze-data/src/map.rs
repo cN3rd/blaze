@@ -22,9 +22,9 @@ use blaze_own::{
 use crate::{DataPlant, Value};
 
 /// Reverse a pop buffer without ever moving an owned value out of its slot pair.
-pub(crate) fn reverse_linear<#[blaze::linear] T>(mut items: &mut [T]) {
+pub(crate) fn reverse_linear<T>(mut items: &mut [T]) {
     while let [first, middle @ .., last] = items {
-        swap_linear(first, last);
+        core::mem::swap(first, last);
         items = middle;
     }
 }
@@ -39,8 +39,8 @@ pub struct Map<A: Allocator> {
 impl<A: Allocator> Drop for Map<A> {
     fn drop(&mut self) {
         // Release the index before an entry's destructor can unwind.
-        drop(replace_linear(&mut self.order, Vec::new()));
-        drop(replace_linear(&mut self.entries, Vec::new()));
+        drop(core::mem::replace(&mut self.order, Vec::new()));
+        drop(core::mem::replace(&mut self.entries, Vec::new()));
     }
 }
 
@@ -95,11 +95,11 @@ impl<A: core::alloc::AllocatorClone> MapBuilder<A> {
         if self.keys.is_empty() {
             for (index, (name, _)) in self.map.entries.as_mut_slice().iter_mut().enumerate() {
                 let name = mem::replace(name, String::new_in(storage.clone()));
-                let _previous = self.keys.try_insert(name, index).map_err(|r| r.why)?;
+                let _previous = self.keys.insert(name, index);
             }
             self.map.order.clear();
         }
-        let _previous = self.keys.try_insert(key, self.map.len()).map_err(|r| r.why)?;
+        let _previous = self.keys.insert(key, self.map.len());
         { 
             self.map.entries.push((String::new_in(storage), value));
         }

@@ -69,7 +69,6 @@ impl fmt::Debug for SignerSignature {
 
 /// M-of-N Ed25519 threshold signing policy requiring at least `threshold` distinct valid
 /// signatures from `authorized_keys`.
-#[blaze::linear]
 #[derive(Eq)]
 pub struct ThresholdPolicy {
     pub threshold: u8,
@@ -92,24 +91,15 @@ impl fmt::Debug for ThresholdPolicy {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for ThresholdPolicy {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { threshold: _, authorized_keys } = self;
-        authorized_keys.drop_with(alloc);
-    }
-}
-
 impl ThresholdPolicy {
     /// Constructs a validated M-of-N threshold policy from `authorized_keys`.
     pub fn new(threshold: u8, authorized_keys: &[[u8; 32]], alloc: Alloc<'_>) -> Result<Self, ThresholdError>
     {
         validate_policy_parts(threshold, authorized_keys)?;
         let cap = alloc;
-        let mut keys = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| v.drop_with(cap));
+        let mut keys = Vec::<[u8; 32]>::new();
         keys.extend_from_slice(authorized_keys);
-        Ok(Self { threshold, authorized_keys: LinearGuard::dismiss(keys) })
+        Ok(Self { threshold, authorized_keys: keys })
     }
 }
 
@@ -318,7 +308,6 @@ pub fn verify_release_threshold(
 // ============================================================================
 
 /// One release artifact entry committed into the append-only transparency log.
-#[blaze::linear]
 #[derive(PartialEq, Eq)]
 pub struct LogEntry {
     pub artifact_name: String,
@@ -335,17 +324,6 @@ impl fmt::Debug for LogEntry {
             .field("target_triple", &self.target_triple.as_str())
             .field("artifact_digest", &self.artifact_digest)
             .finish()
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for LogEntry {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { artifact_name, version, target_triple, artifact_digest: _ } = self;
-        artifact_name.drop_with(alloc);
-        version.drop_with(alloc);
-        target_triple.drop_with(alloc);
     }
 }
 
@@ -377,7 +355,6 @@ impl LogEntry {
 }
 
 /// Signed checkpoint (Signed Tree Head) committing to a transparency log's size and Merkle root.
-#[blaze::linear]
 #[derive(Eq)]
 pub struct SignedTreeHead {
     pub tree_size: u64,
@@ -403,17 +380,7 @@ impl fmt::Debug for SignedTreeHead {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for SignedTreeHead {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { tree_size: _, root_hash: _, signatures } = self;
-        signatures.drop_with(alloc);
-    }
-}
-
 /// RFC 6962 Merkle audit path proving a leaf is included in a tree root.
-#[blaze::linear]
 #[derive(Eq)]
 pub struct InclusionProof {
     pub hashes: Vec<[u8; 32]>,
@@ -431,18 +398,8 @@ impl fmt::Debug for InclusionProof {
     }
 }
 
-impl<'a> DropWith<Alloc<'a>> for InclusionProof {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { hashes } = self;
-        hashes.drop_with(alloc);
-    }
-}
-
 /// RFC 6962 Merkle consistency proof proving a newer tree head is an append-only extension of an
 /// earlier tree head.
-#[blaze::linear]
 #[derive(Eq)]
 pub struct ConsistencyProof {
     pub hashes: Vec<[u8; 32]>,
@@ -457,15 +414,6 @@ impl PartialEq for ConsistencyProof {
 impl fmt::Debug for ConsistencyProof {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ConsistencyProof").field("hashes", &self.hashes.as_slice()).finish()
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for ConsistencyProof {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { hashes } = self;
-        hashes.drop_with(alloc);
     }
 }
 
@@ -598,7 +546,7 @@ pub fn build_inclusion_proof(
     }
 
     let cap = alloc;
-    let mut hashes = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| v.drop_with(cap));
+    let mut hashes = Vec::<[u8; 32]>::new();
     let mut subtree = leaf_hashes;
     let mut index = leaf_idx;
     while subtree.len() > 1 {
@@ -618,7 +566,7 @@ pub fn build_inclusion_proof(
     }
 
     hashes.as_mut_slice().reverse();
-    Ok(InclusionProof { hashes: LinearGuard::dismiss(hashes) })
+    Ok(InclusionProof { hashes: hashes })
 }
 
 /// Generates an RFC 6962 Merkle [`ConsistencyProof`] proving that `leaf_hashes[..old_size]` is an
@@ -641,7 +589,7 @@ pub fn build_consistency_proof(
     }
 
     let cap = alloc;
-    let mut hashes = LinearGuard::new(Vec::<[u8; 32]>::new(), |v| v.drop_with(cap));
+    let mut hashes = Vec::<[u8; 32]>::new();
     let mut subtree = leaf_hashes;
     let mut m = old_size;
     let mut start_from_old_root = true;
@@ -668,7 +616,7 @@ pub fn build_consistency_proof(
     }
 
     hashes.as_mut_slice().reverse();
-    Ok(ConsistencyProof { hashes: LinearGuard::dismiss(hashes) })
+    Ok(ConsistencyProof { hashes: hashes })
 }
 
 /// Verifies an RFC 6962 / RFC 9162 Merkle inclusion proof (zero allocation).
@@ -822,14 +770,14 @@ pub fn sign_tree_head(
 {
     let cap = alloc;
     let size_bytes = tree_size.to_le_bytes();
-    let mut signatures = LinearGuard::new(Vec::<SignerSignature>::new(), |v| v.drop_with(cap));
+    let mut signatures = Vec::<SignerSignature>::new();
     for key in signing_keys {
         signatures.push(SignerSignature {
             signer_pubkey: *key.public_key(),
             signature: key.sign_parts(&[TLOG_STH_SIGN_DOMAIN, &size_bytes, &root_hash]),
         });
     }
-    SignedTreeHead { tree_size, root_hash, signatures: LinearGuard::dismiss(signatures) }
+    SignedTreeHead { tree_size, root_hash, signatures: signatures }
 }
 
 /// Verifies that a [`SignedTreeHead`] carries at least `policy.threshold` distinct valid Ed25519

@@ -287,7 +287,7 @@ fn mut_d10<T: Send, S, E: From<TaskError> + Send, I: Fn() -> Result<S, E> + Sync
 pub fn for_each_mut<T, E, F>(
     cx: &Cx,
     workers: NonZeroU32,
-    #[blaze::consumes] items: &mut [T],
+     items: &mut [T],
     grain: usize,
     span: &'static str,
     frame_bytes: usize,
@@ -315,7 +315,7 @@ where
 pub fn for_each_mut_with<T, S, E, I, F>(
     cx: &Cx,
     workers: NonZeroU32,
-    #[blaze::consumes] items: &mut [T],
+     items: &mut [T],
     grain: usize,
     span: &'static str,
     frame_bytes: usize,

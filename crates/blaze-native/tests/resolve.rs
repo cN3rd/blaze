@@ -33,9 +33,9 @@ fn origin(package: &'static str) -> Origin<'static> {
     Origin { package, file: "lib.a" }
 }
 
-fn run<'a>(inputs: &[Input<'a>], roots: &'a [&'a [u8]], rust: &'a [&'a [u8]]) -> Result<LinearGuard<Plan<'a>, impl FnOnce(Plan<'a>)>, ResolveError<'a>> {
+fn run<'a>(inputs: &[Input<'a>], roots: &'a [&'a [u8]], rust: &'a [&'a [u8]]) -> Result<Plan<'a>, ResolveError<'a>> {
     let plan = plan(MAC, inputs, Wanted { roots, rust, libraries: &[] }, FixedState, Alloc::global())?;
-    Ok(LinearGuard::new(plan, |plan| plan.drop_with(Alloc::global())))
+    Ok(plan)
 }
 
 fn pulled(plan: &Plan<'_>) -> Vec<(u32, u32)> {
@@ -271,11 +271,11 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
     for libs in [&[libc_so][..], &[libc_so, libm_so][..]] {
         let p = plan(LINUX, &[], Wanted { roots: &[b"puts"], rust: &[], libraries: libs }, FixedState, alloc)
             .expect("plan without nonshared refs");
-        let p = LinearGuard::new(p, |value| value.drop_with(alloc));
+        let p = p;
         assert!(p.names.is_empty());
         assert!(p.imports.is_empty());
         let img = lay(&p, &[], Layout::LINUX_ARM64, alloc).expect("lay without nonshared refs");
-        let img = LinearGuard::new(img, |value| value.drop_with(alloc));
+        let img = img;
         assert_eq!(img.region(Region::Text).expect("Text").len, 0);
     }
 
@@ -286,7 +286,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
     let weak_libs = [libc_so];
     let weak_plan = plan(LINUX, &weak_inputs, Wanted { roots: &[b"probe_atfork"], rust: &[], libraries: &weak_libs }, FixedState, alloc)
         .expect("weak probe plan");
-    let weak_plan = LinearGuard::new(weak_plan, |value| value.drop_with(alloc));
+    let weak_plan = weak_plan;
     assert!(
         matches!(resolution_of(&weak_plan, b"pthread_atfork"), Some(Resolution::Import { weak: true, .. })),
         "weak undefined nonshared reference must stay a weak import, not synthesize a stub: {:?}",
@@ -298,7 +298,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
     let strong_inputs = [Input { from: origin("caller@1.0.0"), bytes: &strong_obj, kind: InputKind::Object }];
     let strong_plan = plan(LINUX, &strong_inputs, Wanted { roots: &[b"call_atfork"], rust: &[], libraries: &weak_libs }, FixedState, alloc)
         .expect("strong caller plan");
-    let strong_plan = LinearGuard::new(strong_plan, |value| value.drop_with(alloc));
+    let strong_plan = strong_plan;
     assert!(
         matches!(
             resolution_of(&strong_plan, b"pthread_atfork"),
@@ -313,7 +313,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
     let all_roots: [&[u8]; 5] = [b"pthread_atfork", b"__pthread_atfork", b"atexit", b"at_quick_exit", b"__stack_chk_fail_local"];
     let native_plan = plan(LINUX, &[], Wanted { roots: &all_roots, rust: &[], libraries: &native_libs }, FixedState, alloc)
         .expect("native linux plan");
-    let native_plan = LinearGuard::new(native_plan, |value| value.drop_with(alloc));
+    let native_plan = native_plan;
     for (name, want) in [
         (&b"pthread_atfork"[..], NonsharedStub::PthreadAtfork),
         (&b"__pthread_atfork"[..], NonsharedStub::PthreadAtfork),
@@ -328,7 +328,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
         );
     }
     let img = lay(&native_plan, &[], Layout::LINUX_ARM64, alloc).expect("native linux lay");
-    let img = LinearGuard::new(img, |value| value.drop_with(alloc));
+    let img = img;
     assert_eq!(img.region(Region::Text).expect("Text").len, 20 + 24 + 20 + 12);
     for backing in [b"__register_atfork".as_slice(), b"__cxa_atexit", b"__cxa_at_quick_exit", b"__stack_chk_fail"] {
         assert!(
@@ -366,7 +366,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
         alloc,
     )
     .expect("interposed plan");
-    let rust_interpose = LinearGuard::new(rust_interpose, |value| value.drop_with(alloc));
+    let rust_interpose = rust_interpose;
     assert_eq!(resolution_of(&rust_interpose, b"pthread_atfork"), None);
     assert_eq!(resolution_of(&rust_interpose, b"__pthread_atfork"), None);
     assert!(matches!(
@@ -382,11 +382,11 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
         alloc,
     )
     .expect("partial rust alias override plan");
-    let partial_rust_override = LinearGuard::new(partial_rust_override, |value| value.drop_with(alloc));
+    let partial_rust_override = partial_rust_override;
     assert_eq!(resolution_of(&partial_rust_override, b"pthread_atfork"), Some(Resolution::Nonshared { stub: NonsharedStub::PthreadAtfork }));
     assert_eq!(resolution_of(&partial_rust_override, b"__pthread_atfork"), Some(Resolution::Rust { word: 0 }));
     let partial_img = lay(&partial_rust_override, &[], Layout::LINUX_ARM64, alloc).expect("partial alias lay");
-    let partial_img = LinearGuard::new(partial_img, |value| value.drop_with(alloc));
+    let partial_img = partial_img;
     assert!(partial_img.exports.iter().any(|&(n, _)| n == b"pthread_atfork"));
     assert!(
         !partial_img.exports.iter().any(|&(n, _)| n == b"__pthread_atfork"),
@@ -403,11 +403,11 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
         alloc,
     )
     .expect("single alias plan");
-    let single_alias = LinearGuard::new(single_alias, |value| value.drop_with(alloc));
+    let single_alias = single_alias;
     assert_eq!(resolution_of(&single_alias, b"pthread_atfork"), Some(Resolution::Nonshared { stub: NonsharedStub::PthreadAtfork }));
     assert_eq!(resolution_of(&single_alias, b"__pthread_atfork"), Some(Resolution::Nonshared { stub: NonsharedStub::PthreadAtfork }));
     let single_img = lay(&single_alias, &[], Layout::LINUX_ARM64, alloc).expect("single alias lay");
-    let single_img = LinearGuard::new(single_img, |value| value.drop_with(alloc));
+    let single_img = single_img;
     let single_atfork = single_img.exports.iter().find(|&&(n, _)| n == b"pthread_atfork").expect("pthread_atfork").1;
     let single_dunder = single_img.exports.iter().find(|&&(n, _)| n == b"__pthread_atfork").expect("__pthread_atfork").1;
     assert_eq!(single_atfork, single_dunder);
@@ -422,7 +422,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
         alloc,
     )
     .expect("rust-backed atexit plan");
-    let rust_backing = LinearGuard::new(rust_backing, |value| value.drop_with(alloc));
+    let rust_backing = rust_backing;
     assert_eq!(rust_backing.words.as_slice(), &[b"__cxa_atexit".as_slice()]);
     assert!(
         rust_backing.imports.is_empty(),
@@ -432,7 +432,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
     assert_eq!(resolution_of(&rust_backing, b"__cxa_atexit"), Some(Resolution::Rust { word: 0 }));
     assert_eq!(resolution_of(&rust_backing, b"atexit"), Some(Resolution::Nonshared { stub: NonsharedStub::Atexit }));
     let rust_backed_img = lay(&rust_backing, &[], Layout::LINUX_ARM64, alloc).expect("rust-backed atexit lay");
-    let rust_backed_img = LinearGuard::new(rust_backed_img, |value| value.drop_with(alloc));
+    let rust_backed_img = rust_backed_img;
     assert_eq!(rust_backed_img.words.as_slice(), &[b"__cxa_atexit".as_slice()]);
     assert!(rust_backed_img.imports.is_empty());
     assert!(rust_backed_img.exports.iter().any(|&(n, _)| n == b"atexit"));
@@ -450,7 +450,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
         alloc,
     )
     .expect("c-backed atexit plan");
-    let c_backing = LinearGuard::new(c_backing, |value| value.drop_with(alloc));
+    let c_backing = c_backing;
     assert!(
         matches!(resolution_of(&c_backing, b"__cxa_atexit"), Some(Resolution::Defined { .. })),
         "archive member defining `__cxa_atexit` must be pulled for `atexit` stub: {:?}",
@@ -461,7 +461,7 @@ fn linux_nonshared_stubs_synthesized_only_when_needed_and_overridable() {
         "pulled C `__cxa_atexit` must not be imported dynamically"
     );
     let c_backed_img = lay(&c_backing, &c_backing_inputs, Layout::LINUX_ARM64, alloc).expect("c-backed atexit lay");
-    let c_backed_img = LinearGuard::new(c_backed_img, |value| value.drop_with(alloc));
+    let c_backed_img = c_backed_img;
     assert!(c_backed_img.exports.iter().any(|&(n, _)| n == b"atexit"));
 }
 
@@ -516,13 +516,13 @@ fn elf_custom_link_section_end_to_end_resolve_and_lay() {
     ];
     let p = plan(LINUX, &inputs, Wanted { roots: &[b"slice_bounds"], rust: &[], libraries: &[] }, FixedState, alloc)
         .expect("ELF plan with __start_/__stop_ resolves");
-    let p = LinearGuard::new(p, |value| value.drop_with(alloc));
+    let p = p;
     assert!(p.imports.is_empty(), "section boundary symbols must not become external imports: {:?}", p.imports);
     for name in [b"__start_linkme_ITEMS".as_slice(), b"__stop_linkme_ITEMS", b"__start_linkme_EMPTY", b"__stop_linkme_EMPTY"] {
         assert_eq!(resolution_of(&p, name), Some(Resolution::Linker));
     }
     let img = lay(&p, &inputs, Layout::LINUX_ARM64, alloc).expect("ELF lay with custom sections succeeds");
-    let img = LinearGuard::new(img, |value| value.drop_with(alloc));
+    let img = img;
     let read64 = |addr: u64| {
         let i = (addr - img.file_start) as usize;
         u64::from_le_bytes(img.bytes[i..i + 8].try_into().expect("8 bytes"))

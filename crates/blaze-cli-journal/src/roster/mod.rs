@@ -111,13 +111,13 @@ pub struct Row {
 
 /// Every roster entry, sorted by file name (the listing's order: deterministic), with its
 /// path and state.
-pub struct Live<'a> {
-    path_bytes: Scratch<'a, u8>,
-    path_ends: Scratch<'a, u32>,
-    rows: Scratch<'a, Row>,
+pub struct Live {
+    path_bytes: Scratch<u8>,
+    path_ends: Scratch<u32>,
+    rows: Scratch<Row>,
 }
 
-impl<'a> Live<'a> {
+impl<'a> Live {
     #[must_use]
     pub fn len(&self) -> usize {
         self.rows.len()
@@ -270,7 +270,7 @@ fn write_entry(cx: &Cx, home: &Dir<ReadWrite>, exe: &str, id: &BuildId, today: u
 /// Every entry in the roster with its state on `today`, in `alloc`. A missing roster has none.
 /// `fs` must be rooted at the filesystem root `/` so each absolute binary path
 /// resolves to the same file regardless of the command's working directory.
-pub fn live<'a>(cx: &Cx, fs: &Fs, home: &Dir<ReadWrite>, today: u32, alloc: Alloc<'a>) -> Result<Live<'a>, RosterError> {
+pub fn live<'a>(cx: &Cx, fs: &Fs, home: &Dir<ReadWrite>, today: u32, alloc: Alloc<'a>) -> Result<Live, RosterError> {
     live_with(cx, fs, home, today, alloc, RosterPlant::None)
 }
 
@@ -281,7 +281,7 @@ fn live_with<'a>(
     today: u32,
     alloc: Alloc<'a>,
     plant: RosterPlant,
-) -> Result<Live<'a>, RosterError> {
+) -> Result<Live, RosterError> {
     let mut out = {
         Live { path_bytes: Scratch::new(alloc), path_ends: Scratch::new(alloc), rows: Scratch::new(alloc) }
     };

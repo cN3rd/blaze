@@ -771,13 +771,13 @@ impl WorldRef<'_> {
     /// Components whose metadata lacks a proof for reading or patching values.
     #[must_use]
     pub fn reflection_gaps_in(self) -> Result<cap::Vec<&'static str>, AllocFailure> using alloc: Alloc<'_> {
-        let mut gaps = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut gaps = cap::Vec::new();
         for entry in &self.core.borrow().comps {
             if entry.size != 0 && !entry.layout_proven {
                 gaps.try_push(entry.name).map_err(|refused| refused.why)?;
             }
         }
-        Ok(LinearGuard::dismiss(gaps))
+        Ok(gaps)
     }
 
     /// Evaluate a comma-separated ECS query expression and serialize matching rows as JSON.

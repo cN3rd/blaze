@@ -115,10 +115,7 @@ pub fn denoise_atrous(
         return Ok(());
     }
 
-    let mut tmp = LinearGuard::new(
-        with alloc = scratch { cap::Vec::<[f64; 3]>::try_with_capacity(n) }?,
-        move |v| v.drop_with(scratch),
-    );
+    let mut tmp = alloc = scratch { cap::Vec::<[f64; 3]>::try_with_capacity(n) }?;
     for pixel in hdr.iter_mut() {
         *pixel = pixel.map(radiance);
         with alloc = scratch { tmp.try_push(*pixel) }.map_err(|r| r.why)?;

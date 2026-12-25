@@ -96,11 +96,11 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage, alloc: Alloc<'_>) -> R
     let programs = Table::new(file, phoff, u64::from(rd_u16(header, 54).ok_or(HEADER_FIELD)?), phnum, 56, "ELF program headers")?;
     let sections = Table::new(file, shoff, u64::from(rd_u16(header, 58).ok_or(HEADER_FIELD)?), shnum, 64, "ELF section headers")?;
     let mut budget = NameBudget::new(file);
-    let mut extents = LinearGuard::new(Vec::new(), move |v: Vec<(bool, u64, u64)>| v.drop_with(alloc));
-    let mut rela_ranges = LinearGuard::new(Vec::new(), move |v: Vec<(u64, u64)>| v.drop_with(alloc));
+    let mut extents = Vec::new();
+    let mut rela_ranges = Vec::new();
     // Within one file-to-VM translation, suffix minima answer whether any
     // section starting at or after the load start also ends inside the load.
-    let mut spans = LinearGuard::new(Vec::new(), move |v: Vec<(i128, u64, u64)>| v.drop_with(alloc));
+    let mut spans = Vec::new();
     for section in sections.rows().skip(1) {
         let align = rd_u64(section, 48).ok_or(DiffError::Malformed("ELF section field"))?.max(1); // ELF permits zero for no constraint.
         let addr = rd_u64(section, 16).ok_or(DiffError::Malformed("ELF section field"))?;
@@ -361,13 +361,13 @@ fn dedup_relocs(relocs: &mut Vec<RelocInfo>, alloc: Alloc<'_>) -> Result<(), Dif
         let [item, ..] = rest else { return Err(invalid) };
         if prev.offset != item.offset || prev.value() != item.value() {
             if let [first, ..] = duplicates {
-                blaze_own::swap_linear(first, item);
+                core::mem::swap(first, item);
             }
             kept += 1;
         }
     }
     while relocs.len() > kept {
-        relocs.pop().ok_or(invalid)?.drop_with(alloc);
+        drop(relocs.pop().ok_or(invalid)?);
     }
     Ok(())
 }

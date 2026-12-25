@@ -3,7 +3,6 @@
 
 #![blaze::sans_io]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::{Arena, LinearGuard, cap::String};
 use blaze_text::{Put, Writes};
 
@@ -376,7 +375,7 @@ fn unescape_field<'a>(raw: &'a str, line: u32, arena: Arena<'a>) -> Result<&'a s
     if !raw.contains('\\') {
         return Ok(raw);
     }
-    let mut out = LinearGuard::new(String::new(), drop);
+    let mut out = String::new();
     let mut chars = raw.chars();
     while let Some(next) = chars.next() {
         let ch = if next == '\\' {

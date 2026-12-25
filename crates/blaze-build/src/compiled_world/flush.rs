@@ -21,7 +21,7 @@ pub struct ShardFlushQueue<A: Allocator + Copy> {
 
 impl<A: Allocator + Copy> Drop for ShardFlushQueue<A> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.pending, VecDeque::new()).drop_with(self.alloc.handle());
+        drop(core::mem::replace(&mut self.pending, VecDeque::new()));
     }
 }
 

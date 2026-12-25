@@ -66,7 +66,7 @@ pub fn render_studio_preview_png<'a>(
     height: u32,
     alloc: Alloc<'a>,
     scratch: Alloc<'_>,
-) -> Result<LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + use<'a>>, PreviewError> {
+) -> Result<cap::Vec<u8>, PreviewError> {
     // The renderer allocates before the PNG writer can enforce its own limits.
     const MAX_PIXELS: u32 = 1 << 24; // 64 MiB of RGBA8 pixels
     if !width.checked_mul(height).is_some_and(|pixels| (1..=MAX_PIXELS).contains(&pixels)) {

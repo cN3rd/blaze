@@ -90,9 +90,9 @@ pub struct Marks<'a> {
 
 impl Drop for Marks<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.marks, cap::Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.curves, cap::Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.bands, cap::Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.marks, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.curves, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.bands, cap::Vec::new()));
     }
 }
 

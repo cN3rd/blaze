@@ -589,7 +589,7 @@ impl Par for FilePar<'_> {
         edition: blaze_surface::Edition,
         defaults: blaze_zir::Extensions,
         alloc: blaze_own::Alloc<'a>,
-        out: &mut blaze_scope::GuardedVec<'a, blaze_zir::file_items::Outline<'a>>,
+        out: &mut blaze_scope::GuardedVec<'a, blaze_zir::file_items::Outline>,
     ) -> Result<(), blaze_scope::resolve::NamesError<'a>> {
         // Par's output lifetime is independent of the solve frame. Each caller
         // takes the full diagnostic from failure before consuming the result.
@@ -651,7 +651,7 @@ impl Par for FilePar<'_> {
                     let mut jobs = { blaze_own::cap::Vec::with_capacity(helpers) };
                     for _ in 0..helpers {
                         let job = scope.may_overlap("names: outline module file", 64 << 10, move |_| {
-                            let mut local: std::vec::Vec<(usize, blaze_scope::resolve::SharedOutline<'static>), blaze_own::SharedAlloc<'static>> =
+                            let mut local: std::vec::Vec<(usize, blaze_scope::resolve::SharedOutline), blaze_own::SharedAlloc<'static>> =
                                 std::vec::Vec::new_in(heap);
                             loop {
                                 let m = next_ref.fetch_add(1, Ordering::Relaxed);
@@ -742,7 +742,7 @@ impl Par for FilePar<'_> {
         let mut jobs = { blaze_own::cap::Vec::with_capacity(helpers) };
         for _ in 0..helpers {
             let job = scope.may_overlap("names: outline module file", 64 << 10, move |_| {
-                let mut local: std::vec::Vec<(usize, blaze_scope::resolve::SharedOutline<'static>), blaze_own::SharedAlloc<'static>> =
+                let mut local: std::vec::Vec<(usize, blaze_scope::resolve::SharedOutline), blaze_own::SharedAlloc<'static>> =
                     std::vec::Vec::new_in(heap);
                 loop {
                     let idx = next_ref.fetch_add(1, Ordering::Relaxed);

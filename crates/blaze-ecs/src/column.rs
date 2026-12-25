@@ -1,10 +1,10 @@
 //! 100% safe contiguous Structure-of-Arrays (SoA) dense & sparse component columns
 //! (`#![forbid(unsafe_code)]`, zero `<A: Allocator>`, `using alloc: Alloc<'_>`).
 //!
-//! - [`TypedColumn<T>`]: zero-stored-allocator `#[blaze::linear]` dense SoA column over
+//! - [`TypedColumn<T>`]: zero-stored-allocator `` dense SoA column over
 //!   `blaze_own::cap::Vec<T>` with per-row `changed_ticks` and optional Flecs 4.2 `CanToggle`
 //!   [`CapBitCol`] enable mask.
-//! - [`SparseColumn<T>`]: zero-stored-allocator `#[blaze::linear]` out-of-table sparse storage
+//! - [`SparseColumn<T>`]: zero-stored-allocator `` out-of-table sparse storage
 //!   for Flecs 4.2 `Sparse` components and data-bearing `(Comp, Target)` pairs (zero archetype
 //!   table moves!).
 
@@ -424,7 +424,6 @@ pub trait AnyColumn {
 }
 
 /// Concrete zero-stored-allocator contiguous SoA column for component type `T`.
-#[blaze::linear]
 pub struct TypedColumn<T: 'static> {
     data: cap::Vec<T>,
     changed_ticks: cap::Vec<u64>,
@@ -439,7 +438,7 @@ fn enable_rows(mask: &mut Option<CapBitCol>, rows: usize) -> Result<(), EcsError
 {
     if mask.is_none() {
         let bits = CapBitCol::try_from_elem(true, rows)?;
-        if let Some(old) = blaze_own::replace_linear(mask, Some(bits)) {
+        if let Some(old) = core::mem::replace(mask, Some(bits)) {
             old.free();
         }
     }
@@ -654,20 +653,9 @@ impl<T: 'static> TypedColumn<T> {
 
     /// Free all buffers via the active `using alloc: Alloc<'_>` capability.
     #[inline]
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
-        self.drop_with(alloc);
-    }
-}
-
-impl<C: crate::guarded::Release, T: 'static> DropWith<C> for TypedColumn<T> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { data, changed_ticks, enabled, .. } = self;
-        cx.buffer(data);
-        cx.buffer(changed_ticks);
-        cx.toggles(enabled);
+        drop(self);
     }
 }
 
@@ -950,7 +938,6 @@ pub trait AnySparseColumn {
 
 /// Zero-stored-allocator dense-packed sparse storage (`Entity -> T`) with O(log N) lookup and
 /// O(1) swap-remove.
-#[blaze::linear]
 pub struct SparseColumn<T: 'static> {
     entities: cap::Vec<Entity>,
     data: cap::Vec<T>,
@@ -1072,19 +1059,6 @@ impl<T: 'static> SparseColumn<T> {
             }
         }
         Some(val)
-    }
-}
-
-impl<C: crate::guarded::Release, T: 'static> DropWith<C> for SparseColumn<T> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { entities, data, changed_ticks, enabled, index, .. } = self;
-        cx.buffer(entities);
-        cx.buffer(data);
-        cx.buffer(changed_ticks);
-        cx.toggles(enabled);
-        cx.buffer(index.into_vec());
     }
 }
 
@@ -1303,7 +1277,6 @@ pub(crate) fn downcast_sparse_mut<T: 'static>(
 }
 
 /// Metadata stored per registered component type inside a `World`.
-#[blaze::linear]
 pub struct ComponentMeta {
     pub id: ComponentId,
     pub name: CapString,
@@ -1406,15 +1379,6 @@ impl ComponentMeta {
             Some(f) => f(val, alloc),
             None => Err(ReflectError::NotReflected(self.id)),
         }
-    }
-}
-
-impl<C: crate::guarded::Release> DropWith<C> for ComponentMeta {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, cx: C) {
-        let Self { name, .. } = self;
-        cx.buffer(name.into_bytes());
     }
 }
 

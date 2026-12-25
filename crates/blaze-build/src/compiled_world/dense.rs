@@ -91,16 +91,6 @@ enum Storage<'a> {
     Mounted { offsets: &'a [u8], payload: &'a [u8] },
 }
 
-impl DropWith<Alloc<'_>> for Storage<'_> {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        match self {
-            Storage::Hot { slots, .. } => slots.drop_with(alloc),
-            Storage::Vacant | Storage::Mounted { .. } => {}
-        }
-    }
-}
-
 pub(super) struct DenseShardWorld<'a> {
     crates: Vec<CrateRange>,
     shards: Vec<Storage<'a>>,
@@ -128,11 +118,11 @@ impl<'a> DenseShardWorld<'a> {
         for _ in 0..total {
             shards.push(Storage::Vacant);
         }
-        Ok(Self { crates: LinearGuard::dismiss(crates), shards, unfinished: total })
+        Ok(Self { crates: crates, shards, unfinished: total })
     }
 
     pub(super) fn release(&mut self, alloc: Alloc<'_>) {
-        replace_linear(&mut self.shards, Vec::new()).drop_with_alloc_elems(alloc);
+        drop(core::mem::replace(&mut self.shards, Vec::new()));
         self.crates.clear(); self.crates.shrink_to_fit();
     }
 
@@ -195,7 +185,7 @@ impl<'a> DenseShardWorld<'a> {
         if matches!(storage, Storage::Vacant) {
             let remaining = PHASES * count;
             let slots = blaze_own::cap::try_from_elem(None, remaining).map_err(InsertError::Allocation)?;
-            replace_linear(storage, Storage::Hot { slots, remaining }).drop_with(alloc);
+            drop(core::mem::replace(storage, Storage::Hot { slots, remaining }));
         }
         let Storage::Hot { slots, remaining } = storage else {
             return Err(InsertError::Occupied);
@@ -306,7 +296,7 @@ impl<'a> DenseShardWorld<'a> {
                 return Err(Invalid("dense offset order"));
             }
         }
-        replace_linear(storage, Storage::Mounted { offsets, payload }).drop_with(alloc);
+        drop(core::mem::replace(storage, Storage::Mounted { offsets, payload }));
         self.unfinished -= 1;
         Ok(())
     }

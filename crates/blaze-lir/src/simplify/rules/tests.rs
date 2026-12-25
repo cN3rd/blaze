@@ -3,7 +3,7 @@
 
 use core::fmt;
 
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
 use blaze_own::testing::heap;
 use blaze_sim::{Broken, Config, Planted, Tape};
 
@@ -190,8 +190,8 @@ fn the_oracle_catches_unsound_bce() {
             &NoCallees,
             alloc,
         );
-        ma.drop_with(alloc);
-        mb.drop_with(alloc);
+        drop(ma);
+        drop(mb);
         assert!(!matches!(before.outcome, EvalOutcome::EvalFailed(_)), "{:?}", before.outcome);
 
         if before.outcome != EvalOutcome::Trapped(1) {
@@ -410,8 +410,8 @@ fn colored_branch_facts_diamond_and_leak_control() {
         ];
         let before = eval(kernel.view(), &args_a, &mut ma, &NoCallees, alloc);
         let after = eval(optimized.func.view(), &args_b, &mut mb, &NoCallees, alloc);
-        ma.drop_with(alloc);
-        mb.drop_with(alloc);
+        drop(ma);
+        drop(mb);
         assert!(!matches!(before.outcome, EvalOutcome::EvalFailed(_)), "{:?}", before.outcome);
 
         let expected_before = if idx >= len {
@@ -580,7 +580,7 @@ fn integer_folds_preserve_division_traps_and_masked_shifts() {
             assert_eq!(eval(view, &[], &mut mem, &NoCallees, alloc).outcome, expected);
         }
     }
-    mem.drop_with(alloc);
+    drop(mem);
 }
 
 #[test]
@@ -617,7 +617,7 @@ fn ordered_self_comparison_and_positive_zero_obey_ieee_rules() {
             "unordered values and signed zeros",
         );
     }
-    mem.drop_with(alloc);
+    drop(mem);
 }
 
 #[test]
@@ -678,7 +678,7 @@ fn powi_uses_bounded_products_and_a_final_reciprocal() {
     }
     assert_eq!(super::small_powi_exponent(b"__powidf2", Ty::F32, 2), None);
     assert_eq!(super::small_powi_exponent(b"other", Ty::F64, 2), None);
-    mem.drop_with(alloc);
+    drop(mem);
 }
 
 #[test]
@@ -731,7 +731,7 @@ fn demanded_shift_skips_nested_low_bytes_but_preserves_needed_masks() {
             );
         }
     }
-    mem.drop_with(alloc);
+    drop(mem);
 }
 
 fn build_dst_enum_tag_phi<'a>(alloc: Alloc<'a>) -> Func<Alloc<'a>> {
@@ -837,7 +837,7 @@ fn rebased_volatile_load_can_return_from_outside_the_allocation() {
     assert_eq!(before.outcome, EvalOutcome::Returned([37, 0], 1));
     assert_eq!(after.outcome, before.outcome);
     assert_eq!(after.memory_digest, before.memory_digest);
-    mem.drop_with(alloc);
+    drop(mem);
 }
 
 fn build_dst_slicecmp<'a>(alloc: Alloc<'a>) -> Func<Alloc<'a>> {
@@ -967,7 +967,7 @@ fn dense_affine_switch_uses_wrapping_arithmetic_without_data() {
                     "affine switch must preserve each case and both default edges",
                 );
             }
-            mem.drop_with(alloc);
+            drop(mem);
         }
     }
 }
@@ -1023,7 +1023,7 @@ fn dense_non_affine_switch_uses_narrowest_lossless_table() {
                 "the load and extension must reconstruct each result",
             );
         }
-        mem.drop_with(alloc);
+        drop(mem);
     }
 }
 
@@ -1168,7 +1168,7 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
                 }
                 Ok(())
             })();
-            mem.drop_with(alloc);
+            drop(mem);
             result?;
         }
         Ok(())
@@ -1247,8 +1247,8 @@ fn treewidth_dp_shared_dag_beats_greedy_and_preserves_semantics() {
             alloc,
         );
         let mem_eq = ma.bytes(AllocId(oa)) == mb.bytes(AllocId(ob));
-        ma.drop_with(alloc);
-        mb.drop_with(alloc);
+        drop(ma);
+        drop(mb);
         assert!(!matches!(before.outcome, EvalOutcome::EvalFailed(_)), "{:?}", before.outcome);
         if !matches!(before.outcome, EvalOutcome::Returned(_, 1))
             || before.outcome != after.outcome
@@ -1293,8 +1293,8 @@ fn treewidth_dp_shared_dag_beats_greedy_and_preserves_semantics() {
         );
         let mem_eq2 =
             ma2.bytes(AllocId(oa2)) == mb2.bytes(AllocId(ob2));
-        ma2.drop_with(alloc);
-        mb2.drop_with(alloc);
+        drop(ma2);
+        drop(mb2);
         assert!(!matches!(before2.outcome, EvalOutcome::EvalFailed(_)), "{:?}", before2.outcome);
         if !matches!(before2.outcome, EvalOutcome::Returned(_, 1))
             || before2.outcome != after2.outcome

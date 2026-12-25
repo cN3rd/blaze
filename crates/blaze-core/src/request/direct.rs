@@ -554,23 +554,10 @@ pub struct InMemoryDirectFs<'a> {
     tick: u64,
 }
 
-impl DropWith<Alloc<'_>> for MemFile {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.live_bytes.drop_with(alloc);
-        self.flushed_bytes.drop_with(alloc);
-    }
-}
-
-impl DropWith<Alloc<'_>> for DurableFile {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.bytes.drop_with(alloc);
-    }
-}
-
 impl Drop for InMemoryDirectFs<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.live, Vec::new()).drop_with_alloc_elems(self.alloc);
-        replace_linear(&mut self.durable, Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(core::mem::replace(&mut self.live, Vec::new()));
+        drop(core::mem::replace(&mut self.durable, Vec::new()));
     }
 }
 
@@ -590,19 +577,19 @@ impl<'a> InMemoryDirectFs<'a> {
     /// whose names were made durable via [`DirectFsBackend::sync_dir`].
     pub fn crash(&mut self) {
         while let Some(old) = self.live.pop() {
-            old.drop_with(self.alloc);
+            drop(old);
         }
         let teardown = self.alloc;
         { 
             self.live.reserve(self.durable.len());
             for entry in self.durable.as_slice() {
                 // Protect the first copy if allocating the second one unwinds.
-                let live = LinearGuard::new(<[_]>::to_vec(entry.bytes.as_slice()), |v| v.drop_with(teardown));
+                let live = <[_]>::to_vec(entry.bytes.as_slice());
                 self.live.push(MemFile {
                     path: entry.path.share(),
                     ino: entry.ino,
                     flushed_bytes: <[_]>::to_vec(entry.bytes.as_slice()),
-                    live_bytes: LinearGuard::dismiss(live),
+                    live_bytes: live,
                     modified_ns: entry.modified_ns,
                     changed_ns: entry.changed_ns,
                 });
@@ -757,13 +744,13 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
         let modified_ns = entry.modified_ns;
         { 
             let snapshot = <[_]>::to_vec(entry.live_bytes.as_slice());
-            replace_linear(&mut entry.flushed_bytes, snapshot).drop_with(self.alloc);
+            drop(core::mem::replace(&mut entry.flushed_bytes, snapshot));
         }
         // If this inode's directory entry is already durable, flushing updates its on-disk bytes.
         for dur in self.durable.as_mut_slice() {
             if dur.ino == ino {
                 let bytes = {  <[_]>::to_vec(entry.flushed_bytes.as_slice()) };
-                replace_linear(&mut dur.bytes, bytes).drop_with(self.alloc);
+                drop(core::mem::replace(&mut dur.bytes, bytes));
                 dur.modified_ns = modified_ns;
             }
         }
@@ -788,13 +775,13 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
             // A target in the old last slot moved to the source slot.
             let target_idx = if to_idx == self.live.len() { from_idx } else { to_idx };
             let Some(target) = self.live.get_mut(target_idx) else {
-                source.drop_with(self.alloc);
+                drop(source);
                 return Err(FsError::Io {
                     path: Some(to.share()),
                     message: "lost in-memory rename target".into(),
                 });
             };
-            replace_linear(target, source).drop_with(self.alloc);
+            drop(core::mem::replace(target, source));
         }
         Ok(())
     }
@@ -804,11 +791,7 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
         // Roll back only the appended suffix if a reserve or copy fails.
         let before = self.durable.len();
         let teardown = self.alloc;
-        let mut staged = LinearGuard::new(&mut self.durable, |files| {
-            for i in (before..files.len()).rev() {
-                files.swap_remove(i).drop_with(teardown);
-            }
-        });
+        let mut staged = &mut self.durable;
         for entry in self.live.as_slice() {
             if Self::path_in_dir(&entry.path, dir) {
                 { 
@@ -827,10 +810,10 @@ impl<'a> DirectFsBackend for InMemoryDirectFs<'a> {
             }
         }
         // Reverse order keeps the unvisited prefix intact across swap removals.
-        let files = LinearGuard::dismiss(staged);
+        let files = staged;
         for i in (0..before).rev() {
             if files.get(i).is_some_and(|d| Self::path_in_dir(&d.path, dir)) {
-                files.swap_remove(i).drop_with(teardown);
+                drop(files.swap_remove(i));
             }
         }
         Ok(())
@@ -1301,10 +1284,10 @@ impl<'io, 'b, B: DirectFsBackend> FileOps<'io> for DirectFsHandler<'io, 'b, B> {
 impl<'io, 'b, B: DirectFsBackend> Handler<OpenWrite<'io>> for DirectFsHandler<'io, 'b, B> {
     type Error = DirectFsHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: OpenWrite<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<<OpenWrite<'io> as Request>::Answer<'_>>) -> Out,
+         request: OpenWrite<'io>,
+         deliver: impl FnOnce(Perform<<OpenWrite<'io> as Request>::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let answer = self.exec_open_write(request)?;
         Ok(deliver(Perform::Answered(answer)))
@@ -1314,10 +1297,10 @@ impl<'io, 'b, B: DirectFsBackend> Handler<OpenWrite<'io>> for DirectFsHandler<'i
 impl<'io, 'b, B: DirectFsBackend> Handler<OpenRead<'io>> for DirectFsHandler<'io, 'b, B> {
     type Error = DirectFsHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: OpenRead<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<<OpenRead<'io> as Request>::Answer<'_>>) -> Out,
+         request: OpenRead<'io>,
+         deliver: impl FnOnce(Perform<<OpenRead<'io> as Request>::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let answer = self.exec_open_read(request)?;
         Ok(deliver(Perform::Answered(answer)))
@@ -1327,14 +1310,14 @@ impl<'io, 'b, B: DirectFsBackend> Handler<OpenRead<'io>> for DirectFsHandler<'io
 impl<'io, 'b, B: DirectFsBackend> Handler<Close<'io>> for DirectFsHandler<'io, 'b, B> {
     type Error = DirectFsHandlerError;
 
-    fn discard(&mut self, #[blaze::consumes] req: Close<'io>) -> Result<(), Self::Error> {
+    fn discard(&mut self,  req: Close<'io>) -> Result<(), Self::Error> {
         self.remove_file(req.into_file()).map_err(Self::Error::TableFull)
     }
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: Close<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<<Close<'io> as Request>::Answer<'_>>) -> Out,
+         request: Close<'io>,
+         deliver: impl FnOnce(Perform<<Close<'io> as Request>::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let answer = self.exec_close(request)?;
         Ok(deliver(Perform::Answered(answer)))
@@ -1344,15 +1327,15 @@ impl<'io, 'b, B: DirectFsBackend> Handler<Close<'io>> for DirectFsHandler<'io, '
 impl<'a, 'io, 'b, B: DirectFsBackend> Handler<ReadInto<'io, 'a>> for DirectFsHandler<'io, 'b, B> {
     type Error = DirectFsHandlerError;
 
-    fn discard(&mut self, #[blaze::consumes] req: ReadInto<'io, 'a>) -> Result<(), Self::Error> {
+    fn discard(&mut self,  req: ReadInto<'io, 'a>) -> Result<(), Self::Error> {
         req.into_parts().2.release();
         Ok(())
     }
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: ReadInto<'io, 'a>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<<ReadInto<'io, 'a> as Request>::Answer<'_>>) -> Out,
+         request: ReadInto<'io, 'a>,
+         deliver: impl FnOnce(Perform<<ReadInto<'io, 'a> as Request>::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let answer = self.exec_read_into(request)?;
         Ok(deliver(Perform::Answered(answer)))
@@ -1362,16 +1345,16 @@ impl<'a, 'io, 'b, B: DirectFsBackend> Handler<ReadInto<'io, 'a>> for DirectFsHan
 impl<'a, 'io, 'b, B: DirectFsBackend> Handler<WriteFrom<'io, 'a>> for DirectFsHandler<'io, 'b, B> {
     type Error = DirectFsHandlerError;
 
-    fn discard(&mut self, #[blaze::consumes] req: WriteFrom<'io, 'a>) -> Result<(), Self::Error> {
+    fn discard(&mut self,  req: WriteFrom<'io, 'a>) -> Result<(), Self::Error> {
         let WriteFrom { buf, .. } = req;
         buf.release();
         Ok(())
     }
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: WriteFrom<'io, 'a>,
-        #[blaze::consumes] deliver: impl FnOnce(
+         request: WriteFrom<'io, 'a>,
+         deliver: impl FnOnce(
             Perform<<WriteFrom<'io, 'a> as Request>::Answer<'_>>,
         ) -> Out,
     ) -> Result<Out, Self::Error> {
@@ -1383,15 +1366,15 @@ impl<'a, 'io, 'b, B: DirectFsBackend> Handler<WriteFrom<'io, 'a>> for DirectFsHa
 impl<'io, 'b, B: DirectFsBackend> Handler<Flush<'io>> for DirectFsHandler<'io, 'b, B> {
     type Error = DirectFsHandlerError;
 
-    fn discard(&mut self, #[blaze::consumes] req: Flush<'io>) -> Result<(), Self::Error> {
+    fn discard(&mut self,  req: Flush<'io>) -> Result<(), Self::Error> {
         let Flush { file } = req;
         self.discard(file.close())
     }
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: Flush<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<<Flush<'io> as Request>::Answer<'_>>) -> Out,
+         request: Flush<'io>,
+         deliver: impl FnOnce(Perform<<Flush<'io> as Request>::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let answer = self.exec_flush(request)?;
         Ok(deliver(Perform::Answered(answer)))
@@ -1401,10 +1384,10 @@ impl<'io, 'b, B: DirectFsBackend> Handler<Flush<'io>> for DirectFsHandler<'io, '
 impl<'io, 'b, B: DirectFsBackend> Handler<RenameFlushed<'io>> for DirectFsHandler<'io, 'b, B> {
     type Error = DirectFsHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: RenameFlushed<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(
+         request: RenameFlushed<'io>,
+         deliver: impl FnOnce(
             Perform<<RenameFlushed<'io> as Request>::Answer<'_>>,
         ) -> Out,
     ) -> Result<Out, Self::Error> {
@@ -1416,10 +1399,10 @@ impl<'io, 'b, B: DirectFsBackend> Handler<RenameFlushed<'io>> for DirectFsHandle
 impl<'io, 'b, B: DirectFsBackend> Handler<SyncDir<'io>> for DirectFsHandler<'io, 'b, B> {
     type Error = DirectFsHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: SyncDir<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<<SyncDir<'io> as Request>::Answer<'_>>) -> Out,
+         request: SyncDir<'io>,
+         deliver: impl FnOnce(Perform<<SyncDir<'io> as Request>::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let answer = self.exec_sync_dir(request)?;
         Ok(deliver(Perform::Answered(answer)))
@@ -1429,10 +1412,10 @@ impl<'io, 'b, B: DirectFsBackend> Handler<SyncDir<'io>> for DirectFsHandler<'io,
 impl<'io, 'b, B: DirectFsBackend> Handler<Stat<'io>> for DirectFsHandler<'io, 'b, B> {
     type Error = DirectFsHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: Stat<'io>,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<<Stat<'io> as Request>::Answer<'_>>) -> Out,
+         request: Stat<'io>,
+         deliver: impl FnOnce(Perform<<Stat<'io> as Request>::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         let answer = self.exec_stat(request)?;
         Ok(deliver(Perform::Answered(answer)))
@@ -1444,16 +1427,16 @@ impl<'a, 'io, 'b, B: DirectFsBackend> Handler<Chain<WriteFrom<'io, 'a>, Flush<'i
 {
     type Error = DirectFsHandlerError;
 
-    fn discard(&mut self, #[blaze::consumes] req: Chain<WriteFrom<'io, 'a>, Flush<'io>>) -> Result<(), Self::Error> {
+    fn discard(&mut self,  req: Chain<WriteFrom<'io, 'a>, Flush<'io>>) -> Result<(), Self::Error> {
         let (WriteFrom { file: _, at: _, buf }, flush) = req.split();
         buf.release();
         self.discard(flush)
     }
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: Chain<WriteFrom<'io, 'a>, Flush<'io>>,
-        #[blaze::consumes] deliver: impl FnOnce(
+         request: Chain<WriteFrom<'io, 'a>, Flush<'io>>,
+         deliver: impl FnOnce(
             Perform<<Chain<WriteFrom<'io, 'a>, Flush<'io>> as Request>::Answer<'_>>,
         ) -> Out,
     ) -> Result<Out, Self::Error> {
@@ -1467,16 +1450,16 @@ impl<'io, 'b, B: DirectFsBackend> Handler<Chain<Flush<'io>, SyncDir<'io>>>
 {
     type Error = DirectFsHandlerError;
 
-    fn discard(&mut self, #[blaze::consumes] req: Chain<Flush<'io>, SyncDir<'io>>) -> Result<(), Self::Error> {
+    fn discard(&mut self,  req: Chain<Flush<'io>, SyncDir<'io>>) -> Result<(), Self::Error> {
         let (flush, sync) = req.split();
         let _ = sync.into_dir();
         self.discard(flush)
     }
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: Chain<Flush<'io>, SyncDir<'io>>,
-        #[blaze::consumes] deliver: impl FnOnce(
+         request: Chain<Flush<'io>, SyncDir<'io>>,
+         deliver: impl FnOnce(
             Perform<<Chain<Flush<'io>, SyncDir<'io>> as Request>::Answer<'_>>,
         ) -> Out,
     ) -> Result<Out, Self::Error> {
@@ -1490,10 +1473,10 @@ impl<'io, 'b, B: DirectFsBackend> Handler<Chain<RenameFlushed<'io>, SyncDir<'io>
 {
     type Error = DirectFsHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: Chain<RenameFlushed<'io>, SyncDir<'io>>,
-        #[blaze::consumes] deliver: impl FnOnce(
+         request: Chain<RenameFlushed<'io>, SyncDir<'io>>,
+         deliver: impl FnOnce(
             Perform<<Chain<RenameFlushed<'io>, SyncDir<'io>> as Request>::Answer<'_>>,
         ) -> Out,
     ) -> Result<Out, Self::Error> {
@@ -1507,10 +1490,10 @@ impl<'io, 'b, B: DirectFsBackend, const CAP: usize> Handler<Batch<Stat<'io>, CAP
 {
     type Error = DirectFsHandlerError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: Batch<Stat<'io>, CAP>,
-        #[blaze::consumes] deliver: impl FnOnce(
+         request: Batch<Stat<'io>, CAP>,
+         deliver: impl FnOnce(
             Perform<<Batch<Stat<'io>, CAP> as Request>::Answer<'_>>,
         ) -> Out,
     ) -> Result<Out, Self::Error> {

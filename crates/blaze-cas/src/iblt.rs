@@ -229,8 +229,8 @@ struct Schedule<'a> {
 
 impl Drop for Schedule<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.items, cap::Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.mapping, cap::Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.items, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.mapping, cap::Vec::new()));
     }
 }
 
@@ -333,8 +333,8 @@ pub struct Decoder<'a> {
 
 impl Drop for Decoder<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.cells, cap::Vec::new()).drop_with(self.local.alloc);
-        replace_linear(&mut self.work, cap::Vec::new()).drop_with(self.local.alloc);
+        drop(core::mem::replace(&mut self.cells, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.work, cap::Vec::new()));
     }
 }
 
@@ -401,7 +401,7 @@ impl<'a> Decoder<'a> {
     }
 
     fn peel(&mut self, index: usize, pure: CodedSymbol) -> Result<(), Error> {
-        if !self.peeled.try_insert(pure.key_sum).map_err(|error| Error::Allocation(error.why))? {
+        if !self.peeled.insert(pure.key_sum) {
             return Err(Error::Corrupt);
         }
         let mut mapping = RandomMapping::new(&pure.key_sum);

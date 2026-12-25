@@ -19,7 +19,6 @@
 //! [`IndexCost`] says both, and readers_sim.rs prints the ratios.
 
 use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::VacantEntryCompat;
 use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::mem::size_of;
@@ -222,7 +221,7 @@ struct EdgeRun<'a> {
 
 impl Drop for EdgeRun<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.pages, CapVec::new()).drop_with_alloc_elems(self.alloc.local());
+        drop(core::mem::replace(&mut self.pages, CapVec::new()));
     }
 }
 
@@ -242,7 +241,7 @@ impl<'a> EdgeRun<'a> {
             { 
                 page.push(edge);
                 self.pages.try_reserve(1).map_err(blaze_own::AllocFailure::from)?;
-                self.pages.push(LinearGuard::dismiss(page));
+                self.pages.push(page);
             }
         }
         self.len += 1;
@@ -305,7 +304,7 @@ impl<'a> EdgeRun<'a> {
         let keep = edge_pages(len);
         while self.pages.len() > keep {
             let Some(page) = self.pages.pop() else { break };
-            page.drop_with(self.alloc.local());
+            drop(page);
         }
         if let Some(end) = len.checked_sub(1) {
             if let Some(last) = self.pages.get_mut(end / EDGE_PAGE) {
@@ -504,7 +503,7 @@ impl<'a> ReaderEdits<'a> {
     /// Wraps a flat column already sorted strictly ascending by `(CellId, Name)`.
     /// `alloc` must be the grant used to grow `values`.
     pub fn from_sorted_flat(
-        #[blaze::consumes] values: CapVec<((CellId, Name), bool)>,
+         values: CapVec<((CellId, Name), bool)>,
         alloc: SharedAlloc<'a>,
     ) -> ReaderEdits<'a> {
         ReaderEdits { repr: EditsRepr::Flat(FlatEdits { alloc, values }) }
@@ -929,8 +928,8 @@ fn merge_compact_edits<'a>(
     let parts = CompactParts {
         alloc,
         edges,
-        cells: LinearGuard::dismiss(cells),
-        names: LinearGuard::dismiss(names),
+        cells: cells,
+        names: names,
     };
     Ok(ReaderEdits { repr: EditsRepr::Compact(parts) })
 }
@@ -1288,12 +1287,9 @@ impl<'a> Paired<'a> {
         // The input and output allocators may differ. Keep each moved column
         // paired with its original handle and release the hash tables now.
         let input = self.alloc.local();
-        let names = guard_column(replace_linear(&mut self.names, CapVec::new()), input);
-        let mut cells = guard_column(replace_linear(&mut self.cells, CapVec::new()), input);
-        let mut runs = LinearGuard::new(
-            replace_linear(&mut self.runs, CapVec::new()),
-            |v: CapVec<EdgeRun<'a>>| v.drop_with(input),
-        );
+        let names = guard_column(core::mem::replace(&mut self.names, CapVec::new()), input);
+        let mut cells = guard_column(core::mem::replace(&mut self.cells, CapVec::new()), input);
+        let mut runs = core::mem::replace(&mut self.runs, CapVec::new());
         drop(self);
         let cap = alloc.local();
         let tmp: Alloc<'_> = match scratch {
@@ -1373,7 +1369,7 @@ impl<'a> Paired<'a> {
 
         // A rank permutation preserves pair equality. Sort each page separately,
         // then merge in original age order so the newest membership still wins.
-        let mut ordered = LinearGuard::new(CapVec::new(), |v: CapVec<EdgeRun<'a>>| v.drop_with(cap));
+        let mut ordered = CapVec::new();
         for run in runs.iter_mut() {
             if run.len() == 0 {
                 return Err(ReaderIndexOverflow::MissingRun);
@@ -1396,7 +1392,7 @@ impl<'a> Paired<'a> {
                 let mut sorted = EdgeRun::new(page.len(), run.alloc)?;
                 sorted.len = page.len();
                 { 
-                    sorted.pages.push(replace_linear(page, CapVec::new()));
+                    sorted.pages.push(core::mem::replace(page, CapVec::new()));
                 }
                 push_run(&mut ordered, sorted, alloc)?;
             }
@@ -1412,8 +1408,8 @@ impl<'a> Paired<'a> {
         Ok(CompactParts {
             alloc,
             edges: merged,
-            cells: LinearGuard::dismiss(sorted_cells),
-            names: LinearGuard::dismiss(sorted_names),
+            cells: sorted_cells,
+            names: sorted_names,
         })
     }
 }
@@ -1654,13 +1650,13 @@ impl<'a> ReaderIndex<'a> for Mapped<'a> {
 
         match self.readers.entry(id) {
             Entry::Occupied(mut entry) => {
-                let _ = entry.get_mut().try_insert(reader, reads).map_err(|r| r.why)?;
+                let _ = entry.get_mut().insert(reader, reads);
             }
             Entry::Vacant(entry) => {
                 // Publish a new cell only once its first reader is present.
                 let mut delta = BTreeMap::new_in(self.alloc);
-                let _ = delta.try_insert(reader, reads).map_err(|r| r.why)?;
-                let _ = entry.try_insert(delta).map_err(|r| r.why)?;
+                let _ = delta.insert(reader, reads);
+                let _ = entry.insert(delta);
             }
         }
         self.writes = self.writes.saturating_add(1);
@@ -1685,7 +1681,7 @@ impl<'a> ReaderIndex<'a> for Mapped<'a> {
                 {  edits.push(((*id, *reader), *reads)) };
             }
         }
-        Ok(ReaderEdits::from_sorted_flat(LinearGuard::dismiss(edits), alloc))
+        Ok(ReaderEdits::from_sorted_flat(edits, alloc))
     }
 
     fn cost(&self) -> IndexCost {
@@ -1756,7 +1752,7 @@ use super::{
                 pairs.push((id, mk_name(Kind::BodyCheck, i)));
             }
         }
-        let mut expected = guard_column((*pairs).clone(), alloc);
+        let mut expected = guard_column(pairs.clone(), alloc);
         expected.sort_unstable();
         canonicalize(&mut pairs, alloc, |&(id, reader)| (name_order(id.of), id.cell.0, name_order(reader)))?;
         assert_eq!(pairs.as_slice(), expected.as_slice());

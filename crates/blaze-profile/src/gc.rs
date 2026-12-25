@@ -41,7 +41,6 @@ impl GcPolicy {
 
 /// Deterministic, read-only reachability GC plan listing exact dead generations, dead apps, and
 /// dead `CodeRecord`s to reclaim under `policy`.
-#[blaze::linear]
 pub struct ReclaimPlan<'id> {
     pub policy: GcPolicy,
     pub(crate) _brand: Brand<'id>,
@@ -53,7 +52,6 @@ pub struct ReclaimPlan<'id> {
 }
 
 /// Read-only access keeps a plan's buffers together under their allocator brand.
-#[blaze::linear]
 pub struct ReclaimEntries {
     pub dead_generations: Vec<GenerationId>,
     pub dead_apps: Vec<AppHash>,
@@ -77,20 +75,12 @@ impl<'id> ReclaimPlan<'id> {
             && self.dead_records.is_empty()
     }
 
-    #[blaze::consumes]
+    
     pub fn free<A: Allocator>(self, alloc: &BrandedAlloc<'id, A>) {
         let erased = Erased::new(alloc.alloc());
-        self.entries.dead_records.drop_with(erased.handle());
-        self.entries.dead_apps.drop_with(erased.handle());
-        self.entries.dead_generations.drop_with(erased.handle());
-    }
-}
-
-impl<'a, 'id, A: Allocator> DropWith<&'a BrandedAlloc<'id, A>> for ReclaimPlan<'id> {
-    #[inline]
-    #[blaze::consumes]
-    fn drop_with(self, alloc: &'a BrandedAlloc<'id, A>) {
-        self.free(alloc);
+        drop(self.entries.dead_records);
+        drop(self.entries.dead_apps);
+        drop(self.entries.dead_generations);
     }
 }
 
@@ -142,37 +132,28 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
     log: &GenerationLog<'id>,
     policy: GcPolicy,
 ) -> Result<ReclaimPlan<'id>, ProfileError> {
-    let mut live_gens = LinearGuard::new(
-        UnmanagedMap::try_with_capacity_and_hasher_in(
-            alloc,
-            log.generation_count(),
-            BuildKeyHasher::new(),
-        )?,
-        |m| m.free(alloc),
-    );
+    let mut live_gens = UnmanagedMap::try_with_capacity_and_hasher_in(
+        alloc,
+        log.generation_count(),
+        BuildKeyHasher::new(),
+    )?;
     mark_protected_generations(alloc, log, policy, &mut live_gens)?;
 
-    let mut live_apps = LinearGuard::new(
-        UnmanagedMap::try_with_capacity_and_hasher_in(
-            alloc,
-            registry.app_count(),
-            BuildKeyHasher::new(),
-        )?,
-        |m| m.free(alloc),
-    );
+    let mut live_apps = UnmanagedMap::try_with_capacity_and_hasher_in(
+        alloc,
+        registry.app_count(),
+        BuildKeyHasher::new(),
+    )?;
     log.visit_apps(alloc, |id| live_gens.contains_key(&id), |app_hash| {
         live_apps.try_insert(alloc, app_hash, ())?;
         Ok(())
     })?;
 
-    let mut live_records = LinearGuard::new(
-        UnmanagedMap::try_with_capacity_and_hasher_in(
-            alloc,
-            registry.live_page_count(),
-            BuildKeyHasher::new(),
-        )?,
-        |m| m.free(alloc),
-    );
+    let mut live_records = UnmanagedMap::try_with_capacity_and_hasher_in(
+        alloc,
+        registry.live_page_count(),
+        BuildKeyHasher::new(),
+    )?;
     for manifest in registry.installed_apps() {
         if live_apps.contains_key(&manifest.root_hash) {
             for rec in manifest.view().code_records {
@@ -183,7 +164,7 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
 
     let erased = Erased::new(alloc.alloc());
     let handle = erased.handle();
-    let mut dead_generations = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+    let mut dead_generations = Vec::new();
     let mut live_generations_count = 0u64;
     for g in log.generations() {
         if live_gens.contains_key(&g.id) {
@@ -193,7 +174,7 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
         }
     }
 
-    let mut dead_apps = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+    let mut dead_apps = Vec::new();
     let mut live_apps_count = 0u64;
     for manifest in registry.installed_apps() {
         let app_hash = manifest.root_hash;
@@ -205,7 +186,7 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
     }
     dead_apps.as_mut_slice().sort_unstable();
 
-    let mut dead_records = LinearGuard::new(Vec::new(), |v| v.drop_with(handle));
+    let mut dead_records = Vec::new();
     let mut live_records_count = 0u64;
     let mut reclaimable_bytes = 0u64;
     for (_, rec_hash, byte_len) in registry.live_pages_iter() {
@@ -222,9 +203,9 @@ pub fn compute_reclaim_plan<'id, A: Allocator>(
         policy,
         _brand: alloc.brand(),
         entries: ReclaimEntries {
-            dead_generations: LinearGuard::dismiss(dead_generations),
-            dead_apps: LinearGuard::dismiss(dead_apps),
-            dead_records: LinearGuard::dismiss(dead_records),
+            dead_generations: dead_generations,
+            dead_apps: dead_apps,
+            dead_records: dead_records,
         },
         live_generations_count,
         live_apps_count,
@@ -246,24 +227,18 @@ pub fn apply_reclaim_plan<'id, A: Allocator>(
     plan: &ReclaimPlan<'id>,
 ) -> Result<ReclaimReport, ProfileError> {
     // 1. Re-compute protected generations under `plan.policy` and refuse deleting any protected gen.
-    let mut protected_gens = LinearGuard::new(
-        UnmanagedMap::try_with_capacity_and_hasher_in(
-            alloc,
-            log.generation_count(),
-            BuildKeyHasher::new(),
-        )?,
-        |m| m.free(alloc),
-    );
+    let mut protected_gens = UnmanagedMap::try_with_capacity_and_hasher_in(
+        alloc,
+        log.generation_count(),
+        BuildKeyHasher::new(),
+    )?;
     mark_protected_generations(alloc, log, plan.policy, &mut protected_gens)?;
 
-    let mut dead_gen_set = LinearGuard::new(
-        UnmanagedMap::try_with_capacity_and_hasher_in(
-            alloc,
-            plan.dead_generations.len().min(log.generation_count()),
-            BuildKeyHasher::new(),
-        )?,
-        |m| m.free(alloc),
-    );
+    let mut dead_gen_set = UnmanagedMap::try_with_capacity_and_hasher_in(
+        alloc,
+        plan.dead_generations.len().min(log.generation_count()),
+        BuildKeyHasher::new(),
+    )?;
     for &gid in plan.dead_generations.as_slice() {
         if protected_gens.contains_key(&gid) {
             return Err(ProfileError::CannotReclaimLiveGeneration { id: gid });
@@ -272,14 +247,11 @@ pub fn apply_reclaim_plan<'id, A: Allocator>(
     }
 
     // 2. Validate dead_apps does not touch any app referenced by surviving generations or dir pins.
-    let mut dead_app_set = LinearGuard::new(
-        UnmanagedMap::try_with_capacity_and_hasher_in(
-            alloc,
-            plan.dead_apps.len().min(registry.app_count()),
-            BuildKeyHasher::new(),
-        )?,
-        |m| m.free(alloc),
-    );
+    let mut dead_app_set = UnmanagedMap::try_with_capacity_and_hasher_in(
+        alloc,
+        plan.dead_apps.len().min(registry.app_count()),
+        BuildKeyHasher::new(),
+    )?;
     for &ah in plan.dead_apps.as_slice() {
         dead_app_set.try_insert(alloc, ah, ())?;
     }
@@ -292,14 +264,11 @@ pub fn apply_reclaim_plan<'id, A: Allocator>(
     })?;
 
     // 3. Validate dead_records does not touch any CodeRecord used by any surviving app.
-    let mut dead_rec_set = LinearGuard::new(
-        UnmanagedMap::try_with_capacity_and_hasher_in(
-            alloc,
-            plan.dead_records.len().min(registry.live_page_count()),
-            BuildKeyHasher::new(),
-        )?,
-        |m| m.free(alloc),
-    );
+    let mut dead_rec_set = UnmanagedMap::try_with_capacity_and_hasher_in(
+        alloc,
+        plan.dead_records.len().min(registry.live_page_count()),
+        BuildKeyHasher::new(),
+    )?;
     for &rh in plan.dead_records.as_slice() {
         dead_rec_set.try_insert(alloc, rh, ())?;
     }
@@ -320,17 +289,14 @@ pub fn apply_reclaim_plan<'id, A: Allocator>(
     let erased = Erased::new(alloc.alloc());
     let handle = erased.handle();
     let brand = alloc;
-    let prepared = LinearGuard::new(
-        { let alloc = handle;
-            registry.prepare_page_reclaim(
-                brand,
-                plan.dead_apps.as_slice(),
-                plan.dead_records.as_slice(),
-                alloc,
-            )?
-        },
-        |p| p.drop_with(handle),
-    );
+    let prepared = { let alloc = handle;
+        registry.prepare_page_reclaim(
+            brand,
+            plan.dead_apps.as_slice(),
+            plan.dead_records.as_slice(),
+            alloc,
+        )?
+    };
 
     // 5. Remove dead generations (fails with zero mutation on OOM; `prepared` drops cleanly).
     let reclaimed_generations = { let alloc = handle;
@@ -340,7 +306,7 @@ pub fn apply_reclaim_plan<'id, A: Allocator>(
     // 6. Infallible commit of dead app removal + pre-built compacted page slabs.
     let reclaimed_apps = registry.remove_dead_apps(brand, plan.dead_apps.as_slice());
     let (reclaimed_records, reclaimed_bytes) = { let alloc = handle;
-        registry.commit_page_reclaim(LinearGuard::dismiss(prepared), alloc)
+        registry.commit_page_reclaim(prepared, alloc)
     };
 
     Ok(ReclaimReport {

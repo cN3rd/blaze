@@ -190,7 +190,7 @@ pub struct Attrs {
     /// `auto_copy_pub struct S`: Blaze-edition transparent all-`pub` struct (`AdtFlags::AUTO_COPY_PUB`).
     pub auto_copy_pub: bool,
     /// `auto_structural_pub struct S`: Blaze-edition all-`pub` struct eligible for structural
-    /// `Debug`/`PartialEq`/`Eq`/`Hash` without `Copy`/`Clone` (e.g. `#[blaze::linear]`).
+    /// `Debug`/`PartialEq`/`Eq`/`Hash` without `Copy`/`Clone` (e.g. ``).
     pub auto_structural_pub: bool,
     /// `no_auto(Copy, Hash) struct S`: per-trait suppression of automatic structural impls.
     pub no_auto: Vec<String>,

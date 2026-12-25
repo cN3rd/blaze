@@ -32,7 +32,7 @@ pub(crate) fn rerender(
     text: &str,
     edition: Edition,
     out: &mut String,
-    columns: &mut TokenColumns<'_>,
+    columns: &mut TokenColumns,
     written: &mut Vec<(u32, u32, u32)>,
 ) -> Result<(), TokensRefused> {
     let edition = parser_edition(edition);

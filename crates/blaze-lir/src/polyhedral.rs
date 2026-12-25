@@ -8,7 +8,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 use core::fmt;
 
 pub const MAX_DIMS: usize = 8;
@@ -259,7 +259,7 @@ impl LoopDomain {
 
     /// Decides whether the domain contains an integer point within the given solver budget.
     pub fn feasibility(&self, budget: SolverBudget, alloc: Alloc<'_>) -> Feasibility {
-        let mut rows = LinearGuard::new(<[_]>::to_vec(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
+        let mut rows = <[_]>::to_vec(&[]);
         let mut solver = Solver::new(budget, SolverPolicy::SOUND);
         if append_domain(&mut rows, self, 0, usize::from(self.depth), &mut solver).is_none() {
             return solver.failure();
@@ -816,7 +816,7 @@ impl Solver {
         depth: usize,
         alloc: Alloc<'_>,
     ) -> Option<Feasibility> {
-        let mut shadow = LinearGuard::new(<[_]>::to_vec(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
+        let mut shadow = <[_]>::to_vec(&[]);
         for row in rows {
             if *row.coeffs.get(column)? == 0 {
                 self.push_row(&mut shadow, row)?;
@@ -847,7 +847,7 @@ impl Solver {
     }
 
     fn solve_gray(&mut self, rows: &[Row], column: usize, depth: usize, alloc: Alloc<'_>) -> Option<Feasibility> {
-        let mut splinter = LinearGuard::new(<[_]>::to_vec(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
+        let mut splinter = <[_]>::to_vec(&[]);
         for (lower, upper) in opposite_sign_pairs(rows, column) {
             let a = lower.coeffs.get(column)?.checked_neg()?;
             let b = *upper.coeffs.get(column)?;
@@ -1117,7 +1117,7 @@ fn dependence(
     policy: SolverPolicy,
     alloc: Alloc<'_>,
 ) -> Result<Feasibility, PolyhedralError> {
-    let mut rows = LinearGuard::new(<[_]>::to_vec(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
+    let mut rows = <[_]>::to_vec(&[]);
     for (index, a) in accesses.iter().enumerate() {
         for (offset, b) in accesses.iter().skip(index).enumerate() {
             if a.array_id != b.array_id || (a.kind == AccessKind::Read && b.kind == AccessKind::Read) {
@@ -1255,7 +1255,7 @@ pub(crate) fn fusion_independent(
     // Keep the signed byte band in i128. Each row means x*i + y*j <= rhs.
     let budget = SolverBudget { max_constraints: 16, max_splinters: 8, max_eq_steps: 16 };
     let mut solver = Solver::new(budget, SolverPolicy::SOUND);
-    let mut rows = LinearGuard::new(<[_]>::to_vec(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
+    let mut rows = <[_]>::to_vec(&[]);
     for (x, y, rhs) in [(0, -1, 0), (-1, 1, -1), (1, 0, n), (-a, b, -lo), (a, -b, hi)] {
         let mut row = Row::ZERO;
         let [first, second, ..] = &mut row.coeffs;
@@ -1292,7 +1292,7 @@ fn prove_bounds(
     let index = Row::expression(idx, domain, 0, params).ok_or(PolyhedralError::DimensionMismatch)?;
     let mut lower = index;
     lower.rhs = lower.rhs.checked_sub(1).ok_or(PolyhedralError::Overflow)?;
-    let mut rows = LinearGuard::new(<[_]>::to_vec(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
+    let mut rows = <[_]>::to_vec(&[]);
     require_unsat(
         bounds_violation(&mut rows, domain, &lower, policy, alloc),
         PolyhedralError::BoundsViolation { is_lower: true },
@@ -1328,8 +1328,8 @@ fn bounds_violation(
 #[cfg(test)]
 mod tests {
     use super::{
-        AccessKind, AffineAccess, AffineConstraint, AffineExpr, Alloc, ByteAccess, DropWith,
-        Feasibility, LinearGuard, LoopDomain, MAX_DIMS, MAX_PARAMS, PermutableBandProof,
+        AccessKind, AffineAccess, AffineConstraint, AffineExpr, Alloc, ByteAccess,
+        Feasibility, LoopDomain, MAX_DIMS, MAX_PARAMS, PermutableBandProof,
         PolyhedralError, Row, Solver, SolverBudget, SolverPolicy, Vec, affine_in_bounds, fmt,
         fusion_independent, prove_band, prove_bounds, prove_bounds_in_range, prove_level_independence,
         prove_levels, prove_loop_independence, prove_permutable_band,
@@ -1538,7 +1538,7 @@ mod tests {
         policy: SolverPolicy,
         alloc: Alloc<'_>,
     ) -> Feasibility {
-        let mut rows = LinearGuard::new(<[_]>::to_vec(&[]), |rows: Vec<Row>| rows.drop_with(alloc));
+        let mut rows = <[_]>::to_vec(&[]);
         let mut solver = Solver::new(budget, policy);
         for row in input {
             if solver.push_row(&mut rows, row).is_none() {

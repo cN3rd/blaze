@@ -563,9 +563,9 @@ impl EffectCapBridge {
         let caps = Self::legacy_policy_caps(effects);
         let out = Self::attenuate_for_caps_and_effects(caps, effects, parent, alloc)?;
         if caps.is_empty() && !effects.is_pure() {
-            let mut guarded = LinearGuard::new(out, |p: CapabilityPolicy<'id>| p.free(alloc));
+            let mut guarded = out;
             guarded.copy_denies_from(parent)?;
-            return Ok(LinearGuard::dismiss(guarded));
+            return Ok(guarded);
         }
         Ok(out)
     }

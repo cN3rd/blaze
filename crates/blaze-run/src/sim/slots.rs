@@ -28,21 +28,21 @@ const WATCHES: [Watch; 3] = [Watch::HEAT, Watch::MARK, Watch::hooks(Hooks::TRACE
 
 /// The program's memory as the driver has written it.
 struct Memory {
-    slot_words: GuardedVec<'static, Word>,
-    body_words: GuardedVec<'static, Word>,
-    placed: GuardedVec<'static, bool>,
-    freed: GuardedVec<'static, bool>,
+    slot_words: GuardedVec<Word>,
+    body_words: GuardedVec<Word>,
+    placed: GuardedVec<bool>,
+    freed: GuardedVec<bool>,
     epoch: u64,
 }
 
 struct Thread {
     id: ThreadId,
     /// The bodies its frames are in, the innermost last.
-    stack: GuardedVec<'static, Body>,
+    stack: GuardedVec<Body>,
 }
 
 fn carry(write: Write, memory: &mut Memory, threads: &[Thread]) -> Result<(), Broke> {
-    let grow = |flags: &mut GuardedVec<'static, bool>, body: Body| {
+    let grow = |flags: &mut GuardedVec<bool>, body: Body| {
         if flags.len() <= idx(body.0) {
             flags.resize(idx(body.0) + 1, false);
         }
@@ -107,10 +107,7 @@ fn settled(memory: &Memory, asked: &[Watch], newest: &[Word]) -> Result<(), Brok
 
 fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     BrandedAlloc::scope(blaze_own::testing::heap().alloc(), |alloc| {
-        let mut core = LinearGuard::new(
-            Slots::new(SLOTS, 1 << 20, alloc).map_err(harness)?,
-            |c| c.free(alloc),
-        );
+        let mut core = Slots::new(SLOTS, 1 << 20, alloc).map_err(harness)?;
         core.plant = plant;
         let mut memory = Memory {
             slot_words: GuardedVec::from_iter([Word::NEED; idx(SLOTS)]),
@@ -123,7 +120,7 @@ fn run(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         let mut newest = [Word::NEED; idx(SLOTS)];
         let mut pending: VecDeque<Write> = VecDeque::new();
         let mut out = GuardedVec::new_in(blaze_own::testing::heap().alloc());
-        let mut threads: GuardedVec<'static, Thread> = GuardedVec::default();
+        let mut threads: GuardedVec<Thread> = GuardedVec::default();
         let mut next_thread = 0u64;
         let mut next_code = 0u64;
         for _ in 0..2 {
@@ -245,10 +242,7 @@ fn a_collect_waits_for_the_publish_before_it() {
 #[test]
 fn a_thread_behind_a_freed_body_is_refused() {
     BrandedAlloc::scope(blaze_own::testing::heap().alloc(), |alloc| {
-        let mut core = LinearGuard::new(
-            must_ok(Slots::new(1, 8, alloc), "a table"),
-            |c| c.free(alloc),
-        );
+        let mut core = must_ok(Slots::new(1, 8, alloc), "a table");
         let mut out = GuardedVec::new_in(blaze_own::testing::heap().alloc());
         must_ok(core.publish(SlotId(0), Tier::Fast, CodeRef(key(1)), alloc, &mut out), "first");
         must_ok(core.publish(SlotId(0), Tier::Fast, CodeRef(key(2)), alloc, &mut out), "second");
@@ -264,7 +258,7 @@ fn a_thread_behind_a_freed_body_is_refused() {
 fn late_threads_hold_only_bodies_retired_after_their_epoch() {
     let raw = blaze_own::testing::heap().alloc();
     BrandedAlloc::scope(raw, |alloc| {
-        let mut core = LinearGuard::new(must_ok(Slots::new(1, 8, alloc), "table"), |c| c.free(alloc));
+        let mut core = must_ok(Slots::new(1, 8, alloc), "table");
         let mut out = GuardedVec::new_in(raw);
         for n in 0..128 {
             must_ok(core.thread_began(ThreadId(n), 0, alloc), "begin");
@@ -300,7 +294,7 @@ fn late_threads_hold_only_bodies_retired_after_their_epoch() {
 fn collecting_interleaved_batches_preserves_the_survivors_stamp_order() {
     let raw = blaze_own::testing::heap().alloc();
     BrandedAlloc::scope(raw, |alloc| {
-        let mut core = LinearGuard::new(must_ok(Slots::new(1, 8, alloc), "a table"), |c| c.free(alloc));
+        let mut core = must_ok(Slots::new(1, 8, alloc), "a table");
         let mut out = GuardedVec::new_in(raw);
         let thread = ThreadId(1);
         must_ok(core.thread_began(thread, 0, alloc), "thread began");
@@ -325,10 +319,7 @@ fn collecting_interleaved_batches_preserves_the_survivors_stamp_order() {
 #[test]
 fn a_publish_under_a_stub_keeps_it_and_plain_names_the_newest_body() {
     BrandedAlloc::scope(blaze_own::testing::heap().alloc(), |alloc| {
-        let mut core = LinearGuard::new(
-            must_ok(Slots::new(1, 8, alloc), "a table"),
-            |c| c.free(alloc),
-        );
+        let mut core = must_ok(Slots::new(1, 8, alloc), "a table");
         let mut out = GuardedVec::new_in(blaze_own::testing::heap().alloc());
         let slot = SlotId(0);
         let first = must_ok(core.publish(slot, Tier::Fast, CodeRef(key(1)), alloc, &mut out), "first");

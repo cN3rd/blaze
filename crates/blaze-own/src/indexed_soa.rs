@@ -462,7 +462,7 @@ impl<'id> BrandedLen<'id> {
     #[inline]
     pub fn bind_soa_mut<'a, S: SoaViewMut>(
         &self,
-        #[blaze::consumes] soa: &'a mut S,
+         soa: &'a mut S,
     ) -> Result<BrandedSoaMut<'a, 'id, S::Columns>, LenMismatch> {
         let (base, len, cap) = soa.soa_raw_parts_mut();
         if len == self.0 {
@@ -495,7 +495,7 @@ impl<'id> BrandedLen<'id> {
     #[inline]
     pub fn bind_bit_col_mut<'a, B: BitColViewMut>(
         &self,
-        #[blaze::consumes] col: &'a mut B,
+         col: &'a mut B,
     ) -> Result<BrandedBitColMut<'a, 'id>, LenMismatch> {
         let len = col.bit_col_len();
         let words = col.bit_col_words_mut();
@@ -1355,7 +1355,7 @@ pub fn with_soa_branded<S: SoaView, R>(
 #[inline]
 #[track_caller]
 pub fn with_soa_branded_mut<S: SoaViewMut, R>(
-    #[blaze::consumes] soa: &mut S,
+     soa: &mut S,
     f: impl for<'id> FnOnce(BrandedLen<'id>, BrandedSoaMut<'_, 'id, S::Columns>) -> R,
 ) -> R {
     let (base, len_val, cap) = soa.soa_raw_parts_mut();
@@ -1729,7 +1729,7 @@ use super::*;
             });
             let expected_sum: u64 = (0..n).filter(|i| i % 2 == 0).map(|i| (i as u64) + 1).sum();
             assert_eq!(read_back, Ok(expected_sum));
-            crate::DropWith::drop_with(flags, arena);
+            drop(flags);
         }
 
         // Length mismatch rejects `&cap::BitCol` and `&mut cap::BitCol`.
@@ -1746,6 +1746,6 @@ use super::*;
             (&mut short_bits).bind_to(len).map(|bits| bits.len())
         });
         assert_eq!(mismatch_rw, Err(LenMismatch { expected: 4, actual: 3 }));
-        crate::DropWith::drop_with(short_bits, arena);
+        drop(short_bits);
     }
 }

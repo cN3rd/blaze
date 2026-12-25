@@ -7,7 +7,6 @@
 //! exactly what passes it.
 
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -30,7 +29,7 @@ fn heap() -> Alloc<'static> {
 }
 
 #[track_caller]
-fn ok<#[blaze::linear] T, E: fmt::Debug>(result: Result<T, E>) -> T {
+fn ok<T, E: fmt::Debug>(result: Result<T, E>) -> T {
     match result {
         Ok(value) => value,
         Err(error) => panic!("unexpected error: {error:?}"),
@@ -785,9 +784,9 @@ fn remove_takes_its_own_bytes_and_keeps_every_other() {
 fn edits_with_no_one_place_are_refused() {
     let text = "a.b = 1\n[c.d]\n[[e]]\nf = [1]\n";
     BrandedAlloc::scope(heap(), |alloc| {
-        let doc = LinearGuard::new(ok(Document::parse_in(text, Limits::CARGO, alloc)), |d| d.free(alloc));
+        let doc = ok(Document::parse_in(text, Limits::CARGO, alloc));
         let root = doc.root();
-        let mut e = Edit::new_in(&*doc, heap());
+        let mut e = Edit::new_in(&doc, heap());
         let what = |r: Result<(), crate::EditError<Alloc<'static>>>| err(r).what;
         let one = Value::from_in(&1, heap());
         assert!(matches!(what(e.set(some(root.get("a")), "x", &one)), EditWhat::NotEditable { origin: Origin::Dotted }));
@@ -798,7 +797,7 @@ fn edits_with_no_one_place_are_refused() {
         assert!(matches!(what(e.insert(f, 2, &Value::from_in(&2, heap()))), EditWhat::Index { index: 2, len: 1 }));
         assert!(matches!(what(e.set(f, "x", &one)), EditWhat::NotATable { kind: Kind::Array }));
         assert!(matches!(what(e.push(f, &Value::from_in(&(), heap()))), EditWhat::Value(_)));
-        let other = LinearGuard::new(ok(Document::parse_in("x = 1", Limits::CARGO, alloc)), |d| d.free(alloc));
+        let other = ok(Document::parse_in("x = 1", Limits::CARGO, alloc));
         assert!(matches!(what(e.set(other.root(), "y", &one)), EditWhat::OtherDocument));
         ok(e.replace(f, &Value::from_in(&[2], heap())));
         ok(e.replace(f, &Value::from_in(&[3], heap())));

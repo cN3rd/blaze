@@ -537,7 +537,7 @@ mod tests {
             assert_eq!(file.item_metadata(1).repr.flags, repr_flags::OTHER);
             // ZIR records syntax even when the value exceeds the layout limit.
             assert_eq!(file.item_metadata(2).repr.align, 1u32 << 30);
-            file.drop_with(alloc);
+            drop(file);
         }
         for args in ["(wire)", "(wire(v1))", "(wire, wire(v1))"] {
             let mut repr = ReprAttrs::RUST;

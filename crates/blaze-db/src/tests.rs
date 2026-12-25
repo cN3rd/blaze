@@ -164,9 +164,7 @@ fn sort_key_roundtrip_and_total_order() {
             ValueRef::Blob(&[0xFF]),
         ];
 
-        let mut encoded = LinearGuard::new(cap::Vec::new(), |keys: cap::Vec<cap::Vec<u8>>| {
-            keys.drop_with_alloc_elems(heap().alloc());
-        });
+        let mut encoded = cap::Vec::new();
         encoded.reserve_exact(samples.len());
         for &s in samples {
             let key = must_ok(encode_sort_key(s), "encode_sort_key");
@@ -909,16 +907,8 @@ struct RefUser {
 }
 
 /// Independent pure in-memory reference table evaluator (zero shared pager/B+Tree/planner code).
-#[blaze::linear]
 struct RefUsers {
     rows: cap::Vec<RefUser>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for RefUsers {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.rows.drop_with(alloc);
-    }
 }
 
 impl RefUsers {
@@ -2173,7 +2163,7 @@ fn crash_and_torn_write_recovery_dst_with_planted_control() {
                         if got_rows.as_slice() != next_oracle.as_slice() {
                             return Err(Broken::Oracle(CrashBroken::AtomicityViolated { step }));
                         }
-                        swap_linear(&mut oracle_rows, &mut next_oracle);
+                        core::mem::swap(&mut oracle_rows, &mut next_oracle);
                     }
                     1 | 2 => {
                         if got_rows.as_slice() != oracle_rows.as_slice() {
@@ -2183,7 +2173,7 @@ fn crash_and_torn_write_recovery_dst_with_planted_control() {
                     _ => {
                         // Mode 3: mid-superblock-write crash MUST equal either exact prev OR exact next!
                         if got_rows.as_slice() == next_oracle.as_slice() {
-                            swap_linear(&mut oracle_rows, &mut next_oracle);
+                            core::mem::swap(&mut oracle_rows, &mut next_oracle);
                         } else if got_rows.as_slice() != oracle_rows.as_slice() {
                             return Err(Broken::Oracle(CrashBroken::AtomicityViolated { step }));
                         }

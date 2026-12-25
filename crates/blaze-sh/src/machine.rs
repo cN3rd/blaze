@@ -2279,7 +2279,7 @@ impl<'a, 'm> Evaluator<'a, 'm> {
                         out.extend_from_slice(a.as_ref());
                         out.extend_from_slice(b.as_ref());
                         let value = Value::binary(out.as_slice(), alloc);
-                        out.drop_with(alloc);
+                        drop(out);
                         Ok(value)
                     }
                 }
@@ -2815,7 +2815,7 @@ fn concat_text<'a>(left: &str, right: &str) -> Value<'a> using alloc: Alloc<'a> 
     out.push_str(left);
     out.push_str(right);
     let value = Value::string(out.as_str(), alloc);
-    out.drop_with(alloc);
+    drop(out);
     value
 }
 
@@ -3149,6 +3149,6 @@ fn dp_match(
             break;
         }
     }
-    row.drop_with(alloc);
+    drop(row);
     accepted
 }

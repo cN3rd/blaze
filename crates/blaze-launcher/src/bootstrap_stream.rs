@@ -362,7 +362,7 @@ pub(crate) struct RelPathBuf<A: Allocator> {
 impl<A: Allocator> Drop for RelPathBuf<A> {
     fn drop(&mut self) {
         let erased = Erased::new(&self.alloc);
-        replace_linear(&mut self.text, CapString::new()).drop_with(erased.handle());
+        drop(core::mem::replace(&mut self.text, CapString::new()));
     }
 }
 
@@ -805,7 +805,7 @@ impl<A: Allocator + Copy> Drop for BootstrapUnpacker<A> {
             self.cached_flags.clear(); self.cached_flags.shrink_to_fit();
             self.seen_segment_ids.clear(); self.seen_segment_ids.shrink_to_fit();
             self.staged_segments.clear(); self.staged_segments.shrink_to_fit();
-            replace_linear(&mut self.effects, VecDeque::new()).free(alloc);
+            core::mem::replace(&mut self.effects, VecDeque::new()).free(alloc);
         }
     }
 }
@@ -1034,7 +1034,7 @@ impl<A: Allocator + Copy> BootstrapUnpacker<A> {
         let dir_entries = { 
             blaze_own::cap::try_to_vec(self.decoder.directory().unwrap_or_default())?
         };
-        let dir_entries = LinearGuard::new(dir_entries, |entries| entries.drop_with(erased.handle()));
+        let dir_entries = dir_entries;
         // Replace decoder with a fresh sentinel before consuming it by value so `&mut self` can
         // remain callable for `abort_effects` if `finish()` rejects truncation or digest mismatch.
         let decoder = core::mem::replace(

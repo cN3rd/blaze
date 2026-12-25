@@ -184,7 +184,7 @@ impl<'a> UnionRemaining<'a> {
         let mut alive = blaze_own::Vec::try_with_capacity_in(count.min(super::MAX_INITIAL_CAPACITY), alloc)?;
         let mut tag_xor = 0;
         for tag in 0..n {
-            alive.try_push(true).map_err(|r| r.why)?;
+            alive.push(true);
             tag_xor ^= tag;
         }
         Ok(Self { alive, count, tag_xor })
@@ -284,7 +284,6 @@ pub struct UnionMatchArmDecision<'a> {
 #[cfg(test)]
 /// Complete flow-sensitive narrowing and exhaustiveness outcome for a `match` over a [`UnionTy`].
 #[derive(Debug)]
-#[blaze::linear]
 pub struct UnionMatchDecision<'a> {
     /// Per-arm flow-sensitive narrowing decisions in source order.
     pub arms: Vec<UnionMatchArmDecision<'a>>,
@@ -292,13 +291,6 @@ pub struct UnionMatchDecision<'a> {
     pub exhaustiveness: MatchExhaustiveness<Alloc<'a>>,
     /// Uncovered residual state after the final arm (`NarrowResult::Empty` iff exhaustive).
     pub final_remaining: NarrowResult<'a>,
-}
-
-#[cfg(test)]
-impl DropWith<Alloc<'_>> for UnionMatchDecision<'_> {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.arms.drop_with(alloc);
-    }
 }
 
 #[cfg(test)]
@@ -356,7 +348,7 @@ pub fn check_union_match_arms<'a>(
 
     let final_remaining = remaining.snapshot(scrutinee, alloc);
     Ok(UnionMatchDecision {
-        arms: LinearGuard::dismiss(arm_decisions),
+        arms: arm_decisions,
         exhaustiveness,
         final_remaining,
     })

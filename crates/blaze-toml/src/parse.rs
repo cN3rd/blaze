@@ -1,6 +1,5 @@
 //! The reader: TOML 1.1 text to a [`Document`], line by line, one pass, no backtracking.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
@@ -90,11 +89,8 @@ impl Document<'_, '_> {
         f: impl for<'id> FnOnce(&Document<'t, 'id>) -> R,
     ) -> Result<R, Error> {
         BrandedAlloc::scope(alloc, |balloc| {
-            let doc = LinearGuard::new(
-                Document::parse_in_planted(text, limits, balloc, plant)?,
-                |d| d.free(balloc),
-            );
-            Ok(f(&*doc))
+            let doc = Document::parse_in_planted(text, limits, balloc, plant)?;
+            Ok(f(&doc))
         })
     }
 }
@@ -124,16 +120,13 @@ impl<'t, 'id> Document<'t, 'id> {
         if limits.most_nodes == 0 {
             return Err(Error { at: 0, what: What::TooManyNodes { most: 0 } });
         }
-        let mut doc = LinearGuard::new(
-            Document {
-                text,
-                nodes: Nodes::new(alloc.brand()),
-                arena: CompactString::new(),
-                datetimes: CompactVec::new(),
-                index: CompactVec::new(),
-            },
-            move |d| d.free(alloc),
-        );
+        let mut doc = Document {
+            text,
+            nodes: Nodes::new(alloc.brand()),
+            arena: CompactString::new(),
+            datetimes: CompactVec::new(),
+            index: CompactVec::new(),
+        };
         doc.nodes
             .try_push(
                 alloc,
@@ -153,7 +146,7 @@ impl<'t, 'id> Document<'t, 'id> {
             )
             .map_err(|why| Error { at: 0, what: What::Memory(why) })?;
         let parser = Parser {
-            doc: &mut *doc,
+            doc: &mut doc,
             at: 0,
             most_depth: limits.most_depth,
             most_nodes: limits.most_nodes.min(widen(NONE)),
@@ -164,7 +157,7 @@ impl<'t, 'id> Document<'t, 'id> {
 
         let branded = alloc;
         {  parser.document(branded)? };
-        Ok(LinearGuard::dismiss(doc))
+        Ok(doc)
     }
 }
 

@@ -727,7 +727,7 @@ fn exported_child_keeps_assembly_frame_under_mirrored_parent() {
     let scene = ok("read", blaze_cad_out::read_glb(&exported.get().glb, blaze_cad_out::GlbReadOpts {
         up: blaze_cad_out::Up::Z, limits: blaze_cad_out::Limits::SHIPPED, alloc, scratch: alloc,
     }));
-    let scene = LinearGuard::new(scene, |value| value.drop_with(alloc));
+    let scene = scene;
     assert_eq!(scene.parts[1].parent, Some(0));
     assert!(scene.parts[1].local_matrix().det() < 0.0);
     let world = scene.world_matrix(1);
@@ -842,10 +842,10 @@ fn export_stl_binary_valid_units_and_deterministic() {
         None,
     );
     let mm_out1 = ok("stl mm", export_mm());
-    let mm_out1 = LinearGuard::new(mm_out1, |value| value.drop_with(heap()));
+    let mm_out1 = mm_out1;
     let mm_out2 = ok("stl mm deterministic", export_mm());
     let identical = mm_out1.stl.as_slice() == mm_out2.stl.as_slice();
-    mm_out2.drop_with(heap());
+    drop(mm_out2);
     assert!(identical, "STL export must be byte-identical");
 
     let bytes = &mm_out1.stl;
@@ -872,7 +872,7 @@ fn export_stl_binary_valid_units_and_deterministic() {
         ExportStlOpts { alloc: heap(), scratch: heap(), tolerance: Length::mm(1.0), unit: StlUnit::Metres, title: "custom", .. },
         None,
     ));
-    let m_out = LinearGuard::new(m_out, |value| value.drop_with(heap()));
+    let m_out = m_out;
     assert!(m_out.stl.starts_with(b"blaze-cad binary stl (m): custom"));
     let r_m = first_radius(&m_out.stl);
     assert!((r_m - 0.02).abs() <= 0.0015, "expected ~0.02 m radius in m STL, got {r_m}");
@@ -891,10 +891,10 @@ fn export_section_svg_box_with_hole_produces_two_contours() {
         SectionSvgOpts { alloc: heap(), scratch: heap(), step: Length::mm(1.0), title: "plate section", .. },
     );
     let svg1 = ok("section svg", export());
-    let svg1 = LinearGuard::new(svg1, |value| value.drop_with(heap()));
+    let svg1 = svg1;
     let svg2 = ok("section svg deterministic", export());
     let identical = svg1.as_slice() == svg2.as_slice();
-    svg2.drop_with(heap());
+    drop(svg2);
     assert!(identical, "SVG section export must be byte-identical");
 
     let text = ok("utf8 svg", core::str::from_utf8(&svg1));
@@ -1458,7 +1458,7 @@ fn allocate_budgets_honors_explicit_caps_weights_and_total() {
         BudgetInput { natural_triangles: 40, explicit_cap: None, weight: 1.0 },
     ];
     let alloc = ok("allocate", allocate_budgets(&inputs, 10_000, 24, heap()));
-    let alloc = LinearGuard::new(alloc, |value| value.drop_with(heap()));
+    let alloc = alloc;
     assert_eq!(alloc[0], 3_000, "explicit cap honored");
     assert!(alloc[1] > alloc[2], "higher weight & natural count gets more budget: {} vs {}", alloc[1], alloc[2]);
     assert!(alloc[3] >= 24 && alloc[3] <= 40, "small part keeps floor: {}", alloc[3]);
@@ -1468,7 +1468,7 @@ fn allocate_budgets_honors_explicit_caps_weights_and_total() {
     // When natural total already fits, zero compression occurs.
     let easy = ok("easy", allocate_budgets(&inputs, 100_000, 24, heap()));
     let unchanged = easy.as_slice() == &[3_000, 20_000, 15_000, 40];
-    easy.drop_with(heap());
+    drop(easy);
     assert!(unchanged, "budgets changed despite fitting the total");
 }
 
@@ -2415,7 +2415,7 @@ fn power_cell_milestone_curvature_edit_keeps_cover_decal_and_highlights_aligned(
 
         // Verify textured GLB contains embedded PNG textures and UVs/tangents via actual read_glb!
         let loaded = ok("read_glb", read_glb(&asset.get().glb, GlbReadOpts { up: Up::Z, limits: blaze_cad_out::Limits::SHIPPED, alloc: heap(), scratch: heap() }));
-        let loaded = LinearGuard::new(loaded, |value| value.drop_with(heap()));
+        let loaded = loaded;
         assert_eq!(loaded.parts.len(), 2);
         assert!(loaded.images.len() >= 6, "both baked parts should embed 3 PNG maps each, got {}", loaded.images.len());
         let h_mesh = some("housing mesh", loaded.parts[0].mesh.as_ref());
@@ -2657,9 +2657,9 @@ fn game_asset_pbr_cc0_sdf_bake_flecs_v42_and_pbr_preview_end_to_end() {
     let scene_ref = prepared.as_ref();
     let params = blaze_cad_picture::PbrRenderParams { material_looks: &looks, supersample: 1, .. };
     let n = ok("pixel count", usize::try_from(u64::from(view.width) * u64::from(view.height)));
-    let mut hdr = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
-    let mut gbuf = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
-    let mut depth = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    let mut hdr = Vec::new();
+    let mut gbuf = Vec::new();
+    let mut depth = Vec::new();
     with alloc = alloc {
         ok("HDR buffer", hdr.try_resize(n, [0.0f64; 3]));
         ok("G-buffer", gbuf.try_resize(n, blaze_cad_picture::GBufferPixel::SKY));
@@ -2695,7 +2695,7 @@ fn place_on_and_align_part_exact_contact() {
 
     let parts = [base.weaken(), top_aligned.weaken()];
     let cg = ok("contact_graph", contact_graph(&mut g, &parts, ContactOpts { .. }, alloc, alloc));
-    let cg = LinearGuard::new(cg, |value| value.drop_with(alloc));
+    let cg = cg;
     assert_eq!(cg.len(), 1);
     assert!(cg[0].kind == ContactKind::Contact, "expected Contact after place_on(..., 0)");
     assert_eq!(cg[0].distance, Length::ZERO, "flush place_on must have exact contact distance == 0");
@@ -2710,7 +2710,7 @@ fn place_on_and_align_part_exact_contact() {
     // Place with explicit 1.2 mm gap -> NearGap with exact distance.
     let top_gap = ok("place_on", place_on(&mut g, top_raw, &base, Length::mm(1.2), alloc));
     let cg_gap = ok("contact_graph", contact_graph(&mut g, &[base.weaken(), top_gap.weaken()], ContactOpts { .. }, alloc, alloc));
-    let cg_gap = LinearGuard::new(cg_gap, |value| value.drop_with(alloc));
+    let cg_gap = cg_gap;
     assert!(cg_gap[0].kind == ContactKind::NearGap);
     assert!((cg_gap[0].distance.as_mm() - 1.2).abs() < 0.02, "gap was {} mm", cg_gap[0].distance.as_mm());
 }
@@ -2734,22 +2734,22 @@ fn contact_graph_covers_all_four_states() {
 
     // Test each pair against `p_base`.
     let c_inter = ok("contact_graph", contact_graph(&mut g, &[p_base.weaken(), p_overlap.weaken()], ContactOpts { .. }, alloc, alloc));
-    let c_inter = LinearGuard::new(c_inter, |value| value.drop_with(alloc));
+    let c_inter = c_inter;
     assert!(c_inter[0].kind == ContactKind::Intersecting);
     assert_eq!(c_inter[0].distance, Length::ZERO);
 
     let c_touch = ok("contact_graph", contact_graph(&mut g, &[p_base.weaken(), p_touch.weaken()], ContactOpts { .. }, alloc, alloc));
-    let c_touch = LinearGuard::new(c_touch, |value| value.drop_with(alloc));
+    let c_touch = c_touch;
     assert!(c_touch[0].kind == ContactKind::Contact);
     assert_eq!(c_touch[0].distance, Length::ZERO);
 
     let c_near = ok("contact_graph", contact_graph(&mut g, &[p_base.weaken(), p_near.weaken()], ContactOpts { .. }, alloc, alloc));
-    let c_near = LinearGuard::new(c_near, |value| value.drop_with(alloc));
+    let c_near = c_near;
     assert!(c_near[0].kind == ContactKind::NearGap);
     assert!((c_near[0].distance.as_mm() - 0.8).abs() < 0.02);
 
     let c_far = ok("contact_graph", contact_graph(&mut g, &[p_base.weaken(), p_far.weaken()], ContactOpts { .. }, alloc, alloc));
-    let c_far = LinearGuard::new(c_far, |value| value.drop_with(alloc));
+    let c_far = c_far;
     assert!(c_far[0].kind == ContactKind::Disjoint);
     assert!((c_far[0].distance.as_mm() - 30.0).abs() < 0.05);
 }
@@ -2868,7 +2868,7 @@ fn model_tx_checkpoint_rollback_and_undo() {
     let alloc = heap();
     with alloc = alloc {
         let mut model = Model::new(ModelOpts { alloc, .. });
-        let mut tx = LinearGuard::new(ModelTx::new(16), |tx| tx.drop_with(alloc));
+        let mut tx = ModelTx::new(16);
 
         let s1 = ok("cuboid", model.graph().cuboid(BoxOpts { size: mm3(20.0, 20.0, 10.0), round: Length::mm(1.0), .. }));
         let (id1, _) = ok("add", model.add(PartOpts { solid: s1, name: "a" }));
@@ -2911,7 +2911,7 @@ fn model_tx_checkpoint_rollback_and_undo() {
             alloc,
         ));
 
-        png.drop_with(alloc);
+        drop(png);
 
         // Undo pops `cp0`; subsequent undo returns `false`.
         assert!(ok("undo", tx.undo(&mut model)));

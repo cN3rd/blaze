@@ -500,14 +500,14 @@ pub struct Trap {
 }
 
 // A trap can be passed across threads with the allocator that owns its diagnostic strings.
-type TrapText = LinearGuard<(String, SharedAlloc<'static>), fn((String, SharedAlloc<'static>))>;
+type TrapText = (String, SharedAlloc<'static>);
 
 fn trap_text(alloc: SharedAlloc<'static>) -> TrapText {
-    fn release(#[blaze::consumes] (text, alloc): (String, SharedAlloc<'static>)) {
-        text.drop_with(Alloc::from(alloc));
+    fn release( (text, alloc): (String, SharedAlloc<'static>)) {
+        drop(text);
     }
 
-    LinearGuard::new((String::new(), alloc), release as fn((String, SharedAlloc<'static>)))
+    (String::new(), alloc)
 }
 
 impl Trap {

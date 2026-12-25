@@ -100,7 +100,7 @@ const fn own_head(kind: ItemKind) -> bool {
 
 /// Whether every entry `item` is written in, up to the file, is a module: it is in no body, no
 /// trait, no impl, no extern block.
-fn in_modules_only(outline: &Outline<'_>, item: &Item) -> bool {
+fn in_modules_only(outline: &Outline, item: &Item) -> bool {
     let mut parent = item.parent;
     while let Some(at) = parent {
         let up = outline.item(at);
@@ -124,7 +124,7 @@ fn in_modules_only(outline: &Outline<'_>, item: &Item) -> bool {
 /// `Signature` and every body reading one, its own included, was not checked (tempo,
 /// 2026-11-17 03:55: 1,767 notes "a head it reads could not be named as a `Signature`", each
 /// at an impl fn or a caller of one).
-pub fn is_signature_entry(outline: &Outline<'_>, item: &Item) -> bool {
+pub fn is_signature_entry(outline: &Outline, item: &Item) -> bool {
     if let Some(parent) = item.parent {
         let up = outline.item(parent);
         if item.kind() == ItemKind::Function && up.kind() == ItemKind::Impl {
@@ -143,7 +143,7 @@ pub fn is_signature_entry(outline: &Outline<'_>, item: &Item) -> bool {
 /// const, type and macro call (whose expansion writes members) are its impl's; a foreign item is
 /// its block's. `None`: the entry is inside a body (an item of a body, an impl in a body, a
 /// macro call in one), or no head ([`uncovered_why`] says which).
-pub fn covering_entry(outline: &Outline<'_>, at: ItemIndex) -> Option<ItemIndex> {
+pub fn covering_entry(outline: &Outline, at: ItemIndex) -> Option<ItemIndex> {
     let item = outline.items().get(bstd::int::idx(at.0))?;
     if is_signature_entry(outline, item) {
         return Some(at);
@@ -154,7 +154,7 @@ pub fn covering_entry(outline: &Outline<'_>, at: ItemIndex) -> Option<ItemIndex>
 }
 
 /// Why no entry covers a head written at entry `at` ([`covering_entry`] is `None`).
-pub fn uncovered_why(outline: &Outline<'_>, at: ItemIndex) -> &'static str {
+pub fn uncovered_why(outline: &Outline, at: ItemIndex) -> &'static str {
     let Some(item) = outline.items().get(bstd::int::idx(at.0)) else {
         return "a head's entry is not in its file as it is now (signature.rs `covering_entry`)";
     };
@@ -183,7 +183,7 @@ impl SignatureFile {
         self.0
     }
 
-    pub fn entry(self, outline: &Outline<'_>, item: &Item, text: &str) -> Name {
+    pub fn entry(self, outline: &Outline, item: &Item, text: &str) -> Name {
         signature_name(self.0, outline, item, text)
     }
 
@@ -213,7 +213,7 @@ pub fn file_subject(real: &str) -> ContentId {
 /// reading either header refused; each fn of the two impls named alike (`fn measure` of two
 /// `impl Measure for ..`) shared one name too. 2: the chain's form, so no task or record named
 /// by the old form is read by its key.
-pub fn signature_name(file: ContentId, outline: &Outline<'_>, item: &Item, text: &str) -> Name {
+pub fn signature_name(file: ContentId, outline: &Outline, item: &Item, text: &str) -> Name {
     SignatureFile(file).entry_from_chain(blaze_zir::item_chain(outline, item, text))
 }
 
@@ -260,7 +260,7 @@ pub fn stored_chain(file: blaze_surface::FileItemsView<'_>, at: ItemIndex) -> Co
 /// of each entry up the chain, no unnamed entry's head), so the tests show two unnamed siblings
 /// under one name with it and none without (tests/engine_head_cells_tests.rs).
 #[cfg(any(test, feature = "test-support"))]
-pub fn signature_name_before(file: ContentId, outline: &Outline<'_>, item: &Item, text: &str) -> Name {
+pub fn signature_name_before(file: ContentId, outline: &Outline, item: &Item, text: &str) -> Name {
     let mut h = Hasher::new("blaze-cli signature name 1");
     h.update(&file.0);
     let mut at = Some(item);
@@ -294,7 +294,7 @@ fn head_bytes(item: &Item) -> ContentId {
 /// keys for one private fn added to `m3.rs`). What the head's paths resolve to is read, not
 /// keyed: the names cells its task records (engine_heads.rs), and on the drive's path its
 /// owners' `CrateScope` records whole, which every surface of the crate moves.
-pub fn signature_source(outline: &Outline<'_>, at: ItemIndex, text: &str) -> ContentId {
+pub fn signature_source(outline: &Outline, at: ItemIndex, text: &str) -> ContentId {
     let item = outline.item(at);
     let children = outline.children(Some(at)).map(|(_, member)| (member.name.map_or("", |range| member.text(text, range)), *member));
     let parents = core::iter::successors(item.parent, |at| outline.item(*at).parent).map(|at| *outline.item(at));
@@ -395,7 +395,7 @@ fn piece_digest(piece: &str, edition: Edition) -> ContentId {
 /// alias's whole text's), and for a trait each member's signature and each non-fn member's
 /// whole text, for an impl each non-fn member's whole text. It holds the head's lifetimes and
 /// an impl's const parameters, which head records do not; a reformat leaves it equal.
-pub fn unencoded(outline: &Outline<'_>, at: ItemIndex, text: &str, edition: Edition) -> ContentId {
+pub fn unencoded(outline: &Outline, at: ItemIndex, text: &str, edition: Edition) -> ContentId {
     let item = outline.item(at);
     let mut h = Hasher::new(TOKENS_DOMAIN);
     // A macro call's own text is its source (`head_bytes`), not its out: what readers see of it
@@ -467,7 +467,7 @@ pub fn entry_out(own: ContentId, expansions: &[ContentId]) -> ContentId {
 /// `edition`), each entry passing [`is_signature_entry`] by index with its [`unencoded`]
 /// tokens, for what the head records leave out. The expansion's bodies are not in it: an
 /// edit inside a body the macro wrote moves no reader of its heads.
-pub fn expansion_out(digests: &[ContentId], outline: &Outline<'_>, text: &str, edition: Edition) -> ContentId {
+pub fn expansion_out(digests: &[ContentId], outline: &Outline, text: &str, edition: Edition) -> ContentId {
     let mut h = Hasher::new(EXPANSION_DOMAIN);
     hash_count(&mut h, digests.len());
     for digest in digests {

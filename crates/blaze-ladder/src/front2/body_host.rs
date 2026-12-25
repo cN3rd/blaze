@@ -80,7 +80,7 @@ pub trait BodySources {
     /// What `file!()` gives for the file at `path` (package-relative) in the crate: the item
     /// host's answer (`blaze_scope::crate_env::CrateEnv::shown_file`, D96 (4)). `None`: no
     /// environment naming the package, and the read is refused.
-    fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<Covariant<'b, String>> {
+    fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<String> {
         let _ = (krate, path, alloc);
         None
     }
@@ -95,7 +95,7 @@ pub trait BodySources {
     /// proc macro made outside its own dir, through blaze-scope's one filing
     /// (`blaze_scope::left_reads::file_left_reads`), the item host's own; returns how many.
     /// Required, never defaulted: no body source can leave the finding out (super::body_left).
-    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads<'_>, span: core::ops::Range<usize>, alloc: Alloc<'_>) -> u32;
+    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads, span: core::ops::Range<usize>, alloc: Alloc<'_>) -> u32;
     /// Decision D111: an include a body's call made whose file lies outside its member's own
     /// package and inside the workspace, told as `left` to the item host's one sink
     /// (`SourceTexts::left_package`: a warning at the call). Required, never defaulted: no body
@@ -138,9 +138,9 @@ impl<'s, 'a: 's, S: SourceTexts<'a>> BodySources for Sourced<'s, S> {
         self.0.crate_env(krate).map(|env| env.seen())
     }
 
-    fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<Covariant<'b, String>> {
+    fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<String> {
         let text = self.0.crate_env(krate)?.shown_file(path, alloc)?;
-        Some({ Covariant::new(String::from(text.as_str()), alloc) })
+        Some({ String::from(text.as_str()) })
     }
 
     fn script_file(&self, krate: usize, path: &str) -> Option<Result<Option<&[u8]>, HostError>> {
@@ -155,7 +155,7 @@ impl<'s, 'a: 's, S: SourceTexts<'a>> BodySources for Sourced<'s, S> {
         self.0.run_proc_macro(krate, def, call, alloc)
     }
 
-    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads<'_>, span: core::ops::Range<usize>, alloc: Alloc<'_>) -> u32 {
+    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads, span: core::ops::Range<usize>, alloc: Alloc<'_>) -> u32 {
         blaze_scope::left_reads::file_left_reads(self.0, krate, call, reads, span, alloc)
     }
 
@@ -343,7 +343,7 @@ impl<E: Expand> Expand for Tracking<'_, '_, E> {
         self.files.supplied.set(None);
     }
 
-    fn expand_body<'out>(&mut self, call: BodyCall<'_>, cfg: &mut dyn blaze_zir::body::Cfg, out: &mut BodyOut<'out>, alloc: Alloc<'out>) -> Expansion {
+    fn expand_body<'out>(&mut self, call: BodyCall<'_>, cfg: &mut dyn blaze_zir::body::Cfg, out: &mut BodyOut, alloc: Alloc<'out>) -> Expansion {
         let parent = match call.input {
             CallInput::Text(_) => None,
             CallInput::Expanded { expansion, .. } => self.origins.binary_search_by_key(&expansion, |row| row.0).ok()
@@ -422,7 +422,7 @@ pub struct BodyHost<'h, F = fn() -> Option<FilePaths<'h>>, G = fn() -> Option<Pl
     /// [`Placed`], read at the first `line!()`/`column!()` a call asks.
     placed: Lookup<Placed<'h>, G>,
     /// `file!()`'s answer, made on the first ask; `None` inside: refused.
-    shown_file: OnceCell<Option<Covariant<'h, String>>>,
+    shown_file: OnceCell<Option<String>>,
     module_path: Option<&'h str>,
     cfg: CrateCfg<'h>,
     alloc: Alloc<'h>,
@@ -679,9 +679,9 @@ mod tests {
         fn seen(&self, krate: usize) -> Option<blaze_expand::seen::SeenRoot<'_>> {
             (krate == 0).then_some(blaze_expand::seen::SeenRoot::Package)
         }
-        fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<super::Covariant<'b, super::String>> {
+        fn shown_file<'b>(&self, krate: usize, path: &str, alloc: Alloc<'b>) -> Option<String> {
             // As `CrateEnv::shown_file` for the dependency tempo-node 1.0.0.
-            let mut out = super::Covariant::new(super::String::new(), alloc);
+            let mut out = String::new();
             core::fmt::Write::write_fmt(&mut out, format_args!("tempo-node-1.0.0/{path}")).ok()?;
             (krate == 0).then_some(out)
         }
@@ -692,7 +692,7 @@ mod tests {
             Err(HostError { ask: HostAsk::ProcMacro, why: HostWhy::Failed })
         }
         // Its macros never run: nothing to file.
-        fn file_left_reads(&self, _: usize, _: blaze_scope::left_reads::CallAt<'_>, _: &blaze_expand::Reads<'_>, _: core::ops::Range<usize>, _: Alloc<'_>) -> u32 {
+        fn file_left_reads(&self, _: usize, _: blaze_scope::left_reads::CallAt<'_>, _: &blaze_expand::Reads, _: core::ops::Range<usize>, _: Alloc<'_>) -> u32 {
             0
         }
         // Its one data file is in its package: nothing to tell.

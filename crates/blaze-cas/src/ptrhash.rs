@@ -26,7 +26,7 @@ pub struct PtrHash<A: Allocator> {
 
 impl<A: Allocator> Drop for PtrHash<A> {
     fn drop(&mut self) {
-        replace_linear(&mut self.bytes, Vec::new()).drop_with(Erased::new(&self.alloc).handle());
+        drop(core::mem::replace(&mut self.bytes, Vec::new()));
     }
 }
 
@@ -94,7 +94,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
     pub(crate) fn build_with_hashes(
         keys: &[[u8; 32]],
         alloc: A,
-    ) -> Option<(Self, impl core::ops::Deref<Target = Vec<(u64, u64)>>)> {
+    ) -> Option<(Self, Vec<(u64, u64)>)> {
         let n = match keys.len().narrow::<u32>() {
             Ok(n) => n,
             Err(Narrowed { .. }) => return None,
@@ -114,7 +114,7 @@ impl<A: Allocator + Clone> PtrHash<A> {
                 hashes.extend(keys.iter().map(key_hash));
                 hashes
             };
-            let hashes = LinearGuard::new(hashes, move |v: Vec<(u64, u64)>| v.drop_with(owner.handle()));
+            let hashes = hashes;
             let seed = if n == 0 {
                 0
             } else {

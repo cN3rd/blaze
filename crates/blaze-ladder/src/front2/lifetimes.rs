@@ -426,17 +426,17 @@ struct Reader<'c, 'n, S> {
     /// an item of its name).
     module: LibKey,
     marks: Option<blaze_scope::crate_roots::TextMarks<'n>>,
-    params: Covariant<'static, CapVec<Name>>,
+    params: CapVec<Name>,
     /// Each lifetime in scope: its name's hash and its `Named` index.
-    scope: Covariant<'static, CapVec<(u64, u32)>>,
+    scope: CapVec<(u64, u32)>,
     /// The next `Named` index.
     named: u32,
     /// What `Self` is, one region per position; `None` where there is no `Self` type.
-    self_regions: Option<Covariant<'static, CapVec<Region>>>,
+    self_regions: Option<CapVec<Region>>,
     anon: u32,
     hidden: u32,
     /// The distinct lifetimes the parameters write, elided or not.
-    used: Covariant<'static, CapVec<Region>>,
+    used: CapVec<Region>,
     /// A parameter may write a lifetime where no position is: `used` is not all of them.
     outside: bool,
     alloc: Mem,
@@ -466,13 +466,13 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
             counts,
             module,
             marks,
-            params: Covariant::new(CapVec::new(), alloc),
-            scope: Covariant::new(CapVec::new(), alloc),
+            params: CapVec::new(),
+            scope: CapVec::new(),
             named: 0,
             self_regions: None,
             anon: 0,
             hidden: 0,
-            used: Covariant::new(CapVec::new(), alloc),
+            used: CapVec::new(),
             outside: false,
             alloc,
         }
@@ -515,7 +515,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
 
     /// The number of origin positions of `t` (the module's "POSITIONS").
     fn count(&mut self, t: PTy) -> Result<u32, LifeRefusal> {
-        let mut stack = Covariant::new(CapVec::<PTy>::new(), self.alloc);
+        let mut stack = CapVec::<PTy>::new();
         {  stack.push(t); }
         let (mut n, mut steps) = (0u32, 0u32);
         while let Some(t) = stack.pop() {
@@ -627,7 +627,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
 
     /// The declared `'a: 'b` of `v`'s generics and where clauses, in order.
     fn declared_bounds(&self, v: &ZirBodyView<'_>, out: &mut List<(Region, Region)>) -> Result<(), LifeRefusal> {
-        let mut preds = Covariant::new(CapVec::<(lf::NameIdx, tc::List)>::new(), self.alloc);
+        let mut preds = CapVec::<(lf::NameIdx, tc::List)>::new();
         for &row in v.rows(v.list(head::GENERICS))? {
             if let lf::GenericParam::Lifetime { name, bounds } = lf::GenericParam::decode(row)? {
                 {  preds.push((name, bounds)); }
@@ -644,7 +644,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
             for &row in v.rows(bounds)? {
                 if let lf::Bound::Lifetime(b) = lf::Bound::decode(row)? {
                     let b = self.written(v, b)?.ok_or(LifeRefusal::UnknownLifetime { at })?;
-                    out.push_in((a, b));
+                    out.push((a, b));
                 }
             }
         }
@@ -752,15 +752,15 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         let alloc = self.alloc;
         let saved_module = self.module;
         let saved_marks = self.marks;
-        let mut saved_params = Covariant::new({ CapVec::<Name>::with_capacity(self.params.len()) }, alloc);
+        let mut saved_params = { CapVec::<Name>::with_capacity(self.params.len()) };
         saved_params.extend_from_slice(&self.params);
         self.module = item_module;
         self.marks = item_marks;
         self.params.clear();
         let names = self.names;
         let res = with_lowered(names, item_key, text, |av| -> Result<bool, LifeRefusal> {
-            let mut lt_names = Covariant::new(CapVec::<u64>::new(), alloc);
-            let mut todo = Covariant::new(CapVec::<lf::TypeId>::new(), alloc);
+            let mut lt_names = CapVec::<u64>::new();
+            let mut todo = CapVec::<lf::TypeId>::new();
             let mut pos = 0usize;
             for &row in av.rows(av.list(head::GENERICS))? {
                 match lf::GenericParam::decode(row)? {
@@ -816,14 +816,14 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         let saved_marks = self.marks;
         let saved_params_len = self.params.len();
         let alloc = self.alloc;
-        let mut saved_params = Covariant::new({ CapVec::<Name>::with_capacity(saved_params_len) }, alloc);
+        let mut saved_params = { CapVec::<Name>::with_capacity(saved_params_len) };
         saved_params.extend_from_slice(&self.params);
         self.module = alias_module;
         self.marks = alias_marks;
         self.params.clear();
         let res = with_lowered(self.names, alias_key, text, |av| -> Result<bool, LifeRefusal> {
-            let mut lt_names = Covariant::new(CapVec::<u64>::new(), alloc);
-            let mut todo = Covariant::new(CapVec::<lf::TypeId>::new(), alloc);
+            let mut lt_names = CapVec::<u64>::new();
+            let mut todo = CapVec::<lf::TypeId>::new();
             let mut pos = 0usize;
             for &row in av.rows(av.list(head::GENERICS))? {
                 match lf::GenericParam::decode(row)? {
@@ -889,14 +889,14 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                             return Ok(false);
                         }
                     } else {
-                        let mut nested = Covariant::new({  CapVec::<u64>::with_capacity(bound.len() + binder_rows.len()) }, self.alloc);
+                        let mut nested = {  CapVec::<u64>::with_capacity(bound.len() + binder_rows.len()) };
                         {  nested.extend_from_slice(bound); }
                         for &brow in binder_rows {
                             if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(brow)? {
                                 {  nested.push(v.name(name)?); }
                             }
                         }
-                        let mut sub_todo = Covariant::new(CapVec::<lf::TypeId>::new(), self.alloc);
+                        let mut sub_todo = CapVec::<lf::TypeId>::new();
                         if !self.quiet_path_bound(v, p, &nested, &mut sub_todo, alias_depth)? {
                             return Ok(false);
                         }
@@ -913,21 +913,21 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
     }
 
     /// Whether every type in `todo`, and all they are made of, writes no lifetime and hides none.
-    fn quiet_all(&mut self, v: &ZirBodyView<'_>, todo: Covariant<'static, CapVec<lf::TypeId>>) -> Result<bool, LifeRefusal> {
+    fn quiet_all(&mut self, v: &ZirBodyView<'_>, todo: CapVec<lf::TypeId>) -> Result<bool, LifeRefusal> {
         self.quiet_all_bound(v, &[], todo, 0)
     }
 
     /// [`Self::quiet_all`] carrying `bound` lifetime hashes from enclosing `for<..>` binders so
     /// bound lifetimes nested inside type arguments (e.g. `for<'a> Tr<&'a u8>`) are recognized as
     /// bound rather than free input lifetimes.
-    fn quiet_all_bound(&mut self, v: &ZirBodyView<'_>, bound: &[u64], todo: Covariant<'static, CapVec<lf::TypeId>>, alias_depth: u8) -> Result<bool, LifeRefusal> {
-        let mut bound_stack = Covariant::new({  CapVec::<u64>::with_capacity(bound.len()) }, self.alloc);
+    fn quiet_all_bound(&mut self, v: &ZirBodyView<'_>, bound: &[u64], todo: CapVec<lf::TypeId>, alias_depth: u8) -> Result<bool, LifeRefusal> {
+        let mut bound_stack = {  CapVec::<u64>::with_capacity(bound.len()) };
         {  bound_stack.extend_from_slice(bound); }
-        let mut work = Covariant::new({  CapVec::<QuietWork>::with_capacity(todo.len()) }, self.alloc);
+        let mut work = {  CapVec::<QuietWork>::with_capacity(todo.len()) };
         for &t in todo.iter() {
             {  work.push(QuietWork::Ty(t)); }
         }
-        let mut sub_todo = Covariant::new(CapVec::<lf::TypeId>::new(), self.alloc);
+        let mut sub_todo = CapVec::<lf::TypeId>::new();
         let mut cur_depth = alias_depth;
         let mut steps = 0u32;
         while let Some(item) = work.pop() {
@@ -1007,7 +1007,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         match syn {
             Syn::SelfTy => Ok(true),
             Syn::Ty(t) => {
-                let mut todo = Covariant::new(CapVec::<lf::TypeId>::new(), self.alloc);
+                let mut todo = CapVec::<lf::TypeId>::new();
                 {  todo.push(t); }
                 self.quiet_all(v, todo)
             }
@@ -1062,9 +1062,9 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
             return Err(unaligned);
         }
         let declared = self.lifetimes_of(found.key)?;
-        let mut lifetimes = Covariant::new(CapVec::<Option<Region>>::new(), self.alloc);
+        let mut lifetimes = CapVec::<Option<Region>>::new();
         // The type and const arguments in order: a const argument has no written type to read.
-        let mut args = Covariant::new(CapVec::<Option<lf::TypeId>>::new(), self.alloc);
+        let mut args = CapVec::<Option<lf::TypeId>>::new();
         if last.has_args {
             for &row in v.rows(last.args)? {
                 match lf::GenericArg::decode(row)? {
@@ -1084,7 +1084,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         if !lifetimes.is_empty() && lifetimes.len() != usize::try_from(declared).map_err(|_| LifeRefusal::Bound)? {
             return Err(LifeRefusal::LifetimeArgs { at });
         }
-        let mut per = Covariant::new(CapVec::<Region>::new(), self.alloc);
+        let mut per = CapVec::<Region>::new();
         for i in 0..declared {
             let r = match lifetimes.as_slice().get(usize::try_from(i).map_err(|_| LifeRefusal::Bound)?).copied().flatten() {
                 Some(r) => r,
@@ -1151,9 +1151,9 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         let alloc = self.alloc;
         let names = self.names;
         let lowered = with_lowered(names, adt_key, text, |av| -> Result<AdtParamBound, LifeRefusal> {
-            let mut lt_names = Covariant::new(CapVec::<u64>::new(), alloc);
+            let mut lt_names = CapVec::<u64>::new();
             let mut target_name: Option<u64> = None;
-            let mut bound_lists = Covariant::new(CapVec::<tc::List>::new(), alloc);
+            let mut bound_lists = CapVec::<tc::List>::new();
             let mut pos = 0usize;
             for &row in av.rows(av.list(head::GENERICS))? {
                 match lf::GenericParam::decode(row)? {
@@ -1198,7 +1198,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                 }
             }
             let mut has_unknown = false;
-            let mut found_bounds = Covariant::new(CapVec::<Region>::new(), alloc);
+            let mut found_bounds = CapVec::<Region>::new();
             for bl in bound_lists.iter().copied() {
                 for &row in av.rows(bl)? {
                     if let lf::Bound::Lifetime(nm) = lf::Bound::decode(row)? {
@@ -1242,7 +1242,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
 
     /// Lines up one input, output, field or self type: fills `regions[first.base..]`.
     fn line_up(&mut self, v: &ZirBodyView<'_>, first: Pair, mode: Elide, regions: &mut List<Region>) -> Result<(), LifeRefusal> {
-        let mut work = Covariant::new(CapVec::<Pair>::new(), self.alloc);
+        let mut work = CapVec::<Pair>::new();
         {  work.push(first); }
         let mut steps = 0u32;
         while let Some(p) = work.pop() {
@@ -1331,7 +1331,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                     }
                     // Whether its traits write or hide a lifetime: the default reads it, and so
                     // does the count of the lifetimes the parameters use.
-                    let mut todo = Covariant::new(CapVec::<lf::TypeId>::new(), self.alloc);
+                    let mut todo = CapVec::<lf::TypeId>::new();
                     let plain = self.quiet_bounds(v, bounds, true, &mut todo)? && self.quiet_all(v, todo)?;
                     let r = match bound {
                         Some(n) => self.site_region(v, Some(n), mode, at)?,
@@ -1350,7 +1350,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                 }
                 (lf::TypeRef::Path(path), PNode::Adt(k, l)) => self.adt_path(v, path, at, k, l, p, mode, regions, &mut work)?,
                 (lf::TypeRef::Path(_) | lf::TypeRef::For { .. }, PNode::Dynamic(_)) => {
-                    let mut bound = Covariant::new(CapVec::<u64>::new(), self.alloc);
+                    let mut bound = CapVec::<u64>::new();
                     let mut cur = written;
                     let mut unwrap_steps = 0u8;
                     while let lf::TypeRef::For { binder, inner } = cur {
@@ -1382,7 +1382,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                         | Kind::Trait | Kind::TraitAlias | Kind::Variant { .. } | Kind::Macro | Kind::Builtin(_)
                         | Kind::WideInt { .. } | Kind::Other(_) => return Err(unaligned),
                     }
-                    let mut todo = Covariant::new(CapVec::<lf::TypeId>::new(), self.alloc);
+                    let mut todo = CapVec::<lf::TypeId>::new();
                     let plain = self.quiet_path_bound(v, path, &bound, &mut todo, 0)? && self.quiet_all_bound(v, &bound, todo, 0)?;
                     let root_lts = self.materialize_bare_root_lts(v, path, &bound, found.key, mode, at)?;
                     let r = match p.ctx {
@@ -1413,7 +1413,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
     fn reserve(&mut self, ty: PTy, regions: &mut List<Region>) -> Result<(u32, u32), LifeRefusal> {
         let base = u32::try_from(regions.len()).map_err(|_| LifeRefusal::Bound)?;
         let n = self.count(ty)?;
-        regions.resize_in(usize::try_from(base.checked_add(n).ok_or(LifeRefusal::Bound)?).map_err(|_| LifeRefusal::Bound)?, HOLE);
+        regions.resize(usize::try_from(base.checked_add(n).ok_or(LifeRefusal::Bound)?).map_err(|_| LifeRefusal::Bound)?, HOLE);
         Ok((base, n))
     }
 }
@@ -1446,10 +1446,10 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         found_key: LibKey,
         mode: Elide,
         at: Range,
-    ) -> Result<Covariant<'static, CapVec<Option<Region>>>, LifeRefusal> {
+    ) -> Result<CapVec<Option<Region>>, LifeRefusal> {
         let alloc = self.alloc;
         let (_, _, segs, pat) = super::types::path_texts_of(v, path, true).map_err(|_| LifeRefusal::Form)?;
-        let mut root_args = Covariant::new(CapVec::<Option<Region>>::new(), alloc);
+        let mut root_args = CapVec::<Option<Region>>::new();
         let parenthesized = segs.last().is_some_and(|s| s.parenthesized);
         if let Some(last) = segs.last() {
             if last.has_args
@@ -1493,15 +1493,15 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
     ///   supertrait graph) -> `TraitObjDefault::Unknown` (caller refuses `ObjectDefault`).
     fn trait_object_default(&mut self, found_key: LibKey, root_args: &[Option<Region>]) -> Result<TraitObjDefault, LifeRefusal> {
         let alloc = self.alloc;
-        let mut arg_pool = Covariant::new(CapVec::<Option<Region>>::new(), alloc);
+        let mut arg_pool = CapVec::<Option<Region>>::new();
         let root_len = u32::try_from(root_args.len()).map_err(|_| LifeRefusal::Bound)?;
         arg_pool.extend_from_slice(root_args);
-        let mut work = Covariant::new(CapVec::<(LibKey, u32, u32)>::new(), alloc);
+        let mut work = CapVec::<(LibKey, u32, u32)>::new();
         work.push((found_key, 0, root_len));
 
         let mut has_static = false;
         let mut has_unknown_bound = false;
-        let mut found_bounds = Covariant::new(CapVec::<Region>::new(), alloc);
+        let mut found_bounds = CapVec::<Region>::new();
         let mut next = 0usize;
         while let Some(&(k, start, len)) = work.as_slice().get(next) {
             next += 1;
@@ -1515,7 +1515,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
             };
             let Ok(st) = usize::try_from(start) else { return Ok(TraitObjDefault::Unknown) };
             let Ok(en) = usize::try_from(start.saturating_add(len)) else { return Ok(TraitObjDefault::Unknown) };
-            let mut cur_args = Covariant::new(CapVec::<Option<Region>>::new(), alloc);
+            let mut cur_args = CapVec::<Option<Region>>::new();
             if let Some(sl) = arg_pool.as_slice().get(st..en) {
                 cur_args.extend_from_slice(sl);
             } else {
@@ -1524,13 +1524,13 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
             let names = self.names;
             let mut step_unknown = false;
             let lowered = with_lowered(names, k, text, |tv| -> Result<(), LifeRefusal> {
-                let mut lt_names = Covariant::new(CapVec::<u64>::new(), alloc);
+                let mut lt_names = CapVec::<u64>::new();
                 for &row in tv.rows(tv.list(head::GENERICS))? {
                     if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(row)? {
                         lt_names.push(tv.name(name)?);
                     }
                 }
-                let mut param_map = Covariant::new({ CapVec::<Option<Region>>::with_capacity(lt_names.len()) }, alloc);
+                let mut param_map = { CapVec::<Option<Region>>::with_capacity(lt_names.len()) };
                 if cur_args.is_empty() {
                     for _ in 0..lt_names.len() {
                         param_map.push(None);
@@ -1556,7 +1556,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                     }
                     Ok(lt_names.iter().position(|&x| x == h).and_then(|pos| param_map.as_slice().get(pos).copied().flatten()))
                 };
-                let mut bound_lists = Covariant::new(CapVec::<tc::List>::new(), alloc);
+                let mut bound_lists = CapVec::<tc::List>::new();
                 bound_lists.push(tv.list(head::BOUNDS));
                 for &row in tv.rows(tv.list(head::WHERE))? {
                     if let lf::WherePred::Type { ty, bounds, .. } = lf::WherePred::decode(row)? {
@@ -1587,7 +1587,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                                     step_unknown = true;
                                     return Ok(());
                                 };
-                                let mut sub_bound = Covariant::new(CapVec::<u64>::new(), alloc);
+                                let mut sub_bound = CapVec::<u64>::new();
                                 for &brow in tv.rows(binder)? {
                                     if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(brow)? {
                                         sub_bound.push(tv.name(name)?);
@@ -1597,7 +1597,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                                     step_unknown = true;
                                     return Ok(());
                                 };
-                                let mut sub_args = Covariant::new(CapVec::<Option<Region>>::new(), alloc);
+                                let mut sub_args = CapVec::<Option<Region>>::new();
                                 if let Some(blast) = bsegs.last() {
                                     if blast.has_args
                                         && !blast.parenthesized
@@ -1689,7 +1689,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         root_lts: &[Option<Region>],
         at: Range,
     ) -> Result<bool, LifeRefusal> {
-        let mut todo = Covariant::new(CapVec::<(lf::TypeId, bool)>::new(), self.alloc);
+        let mut todo = CapVec::<(lf::TypeId, bool)>::new();
         if !self.record_path_inputs(v, path, bound, None, Some(root_lts), false, at, &mut todo, 0)? {
             return Ok(false);
         }
@@ -1713,7 +1713,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         let Ok((abs, texts, segs, pat)) = super::types::path_texts_of(v, p, true) else {
             return Ok(false);
         };
-        let mut last_lts = Covariant::new(CapVec::<Option<Region>>::new(), self.alloc);
+        let mut last_lts = CapVec::<Option<Region>>::new();
         let mut written_pos_args = 0usize;
         for (i, s) in segs.iter().enumerate() {
             if s.kind == lf::SegKind::Anchor {
@@ -1788,7 +1788,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
             Kind::Builtin(_) => Ok(true),
             Kind::Struct | Kind::Enum | Kind::Union | Kind::Trait => {
                 let Ok(declared) = self.lifetimes_of(found.key) else { return Ok(false) };
-                let mut lt_vals = Covariant::new({  CapVec::<Option<Region>>::with_capacity(usize::try_from(declared.min(MOST)).map_err(|_| LifeRefusal::Bound)?) }, self.alloc);
+                let mut lt_vals = {  CapVec::<Option<Region>>::with_capacity(usize::try_from(declared.min(MOST)).map_err(|_| LifeRefusal::Bound)?) };
                 if eff_lts.is_empty() {
                     for _ in 0..declared {
                         if elide_bound {
@@ -1838,15 +1838,15 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         let alloc = self.alloc;
         let saved_module = self.module;
         let saved_marks = self.marks;
-        let mut saved_params = Covariant::new({ CapVec::<Name>::with_capacity(self.params.len()) }, alloc);
+        let mut saved_params = { CapVec::<Name>::with_capacity(self.params.len()) };
         saved_params.extend_from_slice(&self.params);
         self.module = item_module;
         self.marks = item_marks;
         self.params.clear();
         let names = self.names;
         let res = with_lowered(names, item_key, text, |av| -> Result<bool, LifeRefusal> {
-            let mut lt_names = Covariant::new(CapVec::<u64>::new(), alloc);
-            let mut todo = Covariant::new(CapVec::<(lf::TypeId, bool)>::new(), alloc);
+            let mut lt_names = CapVec::<u64>::new();
+            let mut todo = CapVec::<(lf::TypeId, bool)>::new();
             let mut pos = 0usize;
             for &row in av.rows(av.list(head::GENERICS))? {
                 match lf::GenericParam::decode(row)? {
@@ -1958,15 +1958,15 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         let alloc = self.alloc;
         let saved_module = self.module;
         let saved_marks = self.marks;
-        let mut saved_params = Covariant::new({ CapVec::<Name>::with_capacity(self.params.len()) }, alloc);
+        let mut saved_params = { CapVec::<Name>::with_capacity(self.params.len()) };
         saved_params.extend_from_slice(&self.params);
         self.module = alias_module;
         self.marks = alias_marks;
         self.params.clear();
         let names = self.names;
         let res = with_lowered(names, alias_key, text, |av| -> Result<bool, LifeRefusal> {
-            let mut lt_names = Covariant::new(CapVec::<u64>::new(), alloc);
-            let mut todo = Covariant::new(CapVec::<(lf::TypeId, bool)>::new(), alloc);
+            let mut lt_names = CapVec::<u64>::new();
+            let mut todo = CapVec::<(lf::TypeId, bool)>::new();
             let mut pos = 0usize;
             for &row in av.rows(av.list(head::GENERICS))? {
                 match lf::GenericParam::decode(row)? {
@@ -1988,7 +1988,7 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                     }
                 }
             }
-            let mut lt_vals = Covariant::new({ CapVec::<Option<Region>>::with_capacity(lt_names.len()) }, alloc);
+            let mut lt_vals = { CapVec::<Option<Region>>::with_capacity(lt_names.len()) };
             if written_lts.is_empty() {
                 for _ in 0..lt_names.len() {
                     if elide_bound {
@@ -2043,14 +2043,14 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
                             return Ok(false);
                         }
                     } else {
-                        let mut nested = Covariant::new({  CapVec::<u64>::with_capacity(bound.len() + binder_rows.len()) }, self.alloc);
+                        let mut nested = {  CapVec::<u64>::with_capacity(bound.len() + binder_rows.len()) };
                         {  nested.extend_from_slice(bound); }
                         for &brow in binder_rows {
                             if let lf::GenericParam::Lifetime { name, .. } = lf::GenericParam::decode(brow)? {
                                 {  nested.push(v.name(name)?); }
                             }
                         }
-                        let mut sub_todo = Covariant::new(CapVec::<(lf::TypeId, bool)>::new(), self.alloc);
+                        let mut sub_todo = CapVec::<(lf::TypeId, bool)>::new();
                         if !self.record_path_inputs(v, p, &nested, alias_map, None, elide_bound, at, &mut sub_todo, depth)? {
                             return Ok(false);
                         }
@@ -2077,16 +2077,16 @@ impl<'c, 'n, S: NamesSource<'n>> Reader<'c, 'n, S> {
         bound: &[u64],
         alias_map: Option<(&[u64], &[Option<Region>])>,
         at: Range,
-        todo: Covariant<'static, CapVec<(lf::TypeId, bool)>>,
+        todo: CapVec<(lf::TypeId, bool)>,
         depth: u8,
     ) -> Result<bool, LifeRefusal> {
-        let mut bound_stack = Covariant::new({  CapVec::<u64>::with_capacity(bound.len()) }, self.alloc);
+        let mut bound_stack = {  CapVec::<u64>::with_capacity(bound.len()) };
         {  bound_stack.extend_from_slice(bound); }
-        let mut work = Covariant::new({  CapVec::<RecordInputWork>::with_capacity(todo.len()) }, self.alloc);
+        let mut work = {  CapVec::<RecordInputWork>::with_capacity(todo.len()) };
         for &(t, elide_bound) in todo.iter() {
             {  work.push(RecordInputWork::Ty(t, elide_bound)); }
         }
-        let mut sub_todo = Covariant::new(CapVec::<(lf::TypeId, bool)>::new(), self.alloc);
+        let mut sub_todo = CapVec::<(lf::TypeId, bool)>::new();
         let mut cur_depth = depth;
         let mut steps = 0u32;
         while let Some(item) = work.pop() {
@@ -2258,22 +2258,22 @@ fn read_fn<'n, S: NamesSource<'n>>(
     receiver_self: Option<ReceiverSelf>,
 ) -> Result<FnLife, LifeRefusal> {
     let alloc = r.alloc;
-    let mut bounds: List<(Region, Region)> = OwnedVec::new_in(alloc);
+    let mut bounds: List<(Region, Region)> = Vec::new();
     let mut container_named = 0u32;
     if let Some(c) = container {
         r.scope.extend_from_slice(&c.names);
         container_named = c.lifetimes + c.elided;
         r.named = container_named;
-        let mut own = Covariant::new(CapVec::<Region>::new(), alloc);
+        let mut own = CapVec::<Region>::new();
         own.extend_from_slice(&c.self_regions);
         r.self_regions = Some(own);
-        bounds.extend_from_slice_in(&c.bounds);
+        bounds.extend_from_slice(&c.bounds);
     }
     r.declare(v)?;
     r.declare_params(v)?;
     r.declared_bounds(v, &mut bounds)?;
-    let mut regions: List<Region> = OwnedVec::new_in(alloc);
-    let mut ends: List<u32> = OwnedVec::new_in(alloc);
+    let mut regions: List<Region> = Vec::new();
+    let mut ends: List<u32> = Vec::new();
     let list = v.list(head::PARAMS);
     let rows = v.rows(list)?;
     // Skip the trailing `...` parameter of a C-variadic fn: `inputs` holds only the fixed ones.
@@ -2318,7 +2318,7 @@ fn read_fn<'n, S: NamesSource<'n>>(
                 }
             }
         }
-        ends.push_in(u32::try_from(regions.len()).map_err(|_| LifeRefusal::Bound)?);
+        ends.push(u32::try_from(regions.len()).map_err(|_| LifeRefusal::Bound)?);
     }
     // The Reference, "Lifetime elision": the receiver's reference first, else the one lifetime
     // the parameters use.
@@ -2355,9 +2355,9 @@ fn read_container<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyV
     let alloc = r.alloc;
     let lifetimes = r.declare(v)?;
     r.declare_params(v)?;
-    let mut bounds: List<(Region, Region)> = OwnedVec::new_in(alloc);
+    let mut bounds: List<(Region, Region)> = Vec::new();
     r.declared_bounds(v, &mut bounds)?;
-    let mut self_regions: List<Region> = OwnedVec::new_in(alloc);
+    let mut self_regions: List<Region> = Vec::new();
     if let Some(ty) = self_ty {
         let (base, _) = r.reserve(ty, &mut self_regions)?;
         let t = lf::TypeId(*v.head.get(head::SELF_TY).ok_or(LifeRefusal::Form)?);
@@ -2365,8 +2365,8 @@ fn read_container<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyV
         filled(&self_regions)?;
     }
     // The declared names only: an elided lifetime of the header has none.
-    let mut names: List<(u64, u32)> = OwnedVec::new_in(alloc);
-    names.extend_from_slice_in(&r.scope);
+    let mut names: List<(u64, u32)> = Vec::new();
+    names.extend_from_slice(&r.scope);
     Ok(ContainerLife { lifetimes, elided: r.named - lifetimes, self_regions, bounds, names })
 }
 
@@ -2375,17 +2375,17 @@ fn read_container<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyV
 fn variances<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'_>, fields: &[lf::TypeId], n: u32) -> Result<List<LifeVariance>, LifeRefusal> {
     let alloc = r.alloc;
     // Per parameter: used in a covariant position, in a contravariant one, in an invariant one.
-    let mut seen = Covariant::new(CapVec::<(bool, bool, bool)>::new(), alloc);
+    let mut seen = CapVec::<(bool, bool, bool)>::new();
     seen.resize(usize::try_from(n).map_err(|_| LifeRefusal::Bound)?, (false, false, false));
     let mut plain = true;
     // The names a `for<..>` binder of a field's fn pointer binds (lane B15): a lifetime bound
     // there is the pointer's, no parameter of the ADT (the Reference, "Function pointer types",
     // "Higher-ranked trait bounds"). Shadowing a parameter's name in a binder is E0496, so one
     // list for the whole walk says the same as a scoped one for every program rustc accepts.
-    let mut bound = Covariant::new(CapVec::<u64>::new(), alloc);
+    let mut bound = CapVec::<u64>::new();
     // Each type with the variance it stands at (the Reference's table, composed: `&mut T` and
     // `*mut T` invariant in `T`, `fn(A) -> R` contravariant in `A`).
-    let mut todo = Covariant::new(CapVec::<(lf::TypeId, Variance)>::new(), alloc);
+    let mut todo = CapVec::<(lf::TypeId, Variance)>::new();
     for &f in fields {
         todo.push((f, Variance::Co));
     }
@@ -2483,9 +2483,9 @@ fn variances<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'
             | lf::TypeRef::InRegion { .. } | lf::TypeRef::Refined { .. } | lf::TypeRef::Error => plain = false,
         }
     }
-    let mut out: List<LifeVariance> = OwnedVec::new_in(alloc);
+    let mut out: List<LifeVariance> = Vec::new();
     for &(co, contra, inv) in seen.iter() {
-        out.push_in(match (plain, co, contra, inv) {
+        out.push(match (plain, co, contra, inv) {
             (true, true, false, false) => LifeVariance { variance: Variance::Co, computed: true },
             (true, false, true, false) => LifeVariance { variance: Variance::Contra, computed: true },
             // Used at two variances, or at an invariant one: invariant.
@@ -2504,10 +2504,10 @@ fn read_adt<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'_
     let alloc = r.alloc;
     let lifetimes = r.declare(v)?;
     r.declare_params(v)?;
-    let mut bounds: List<(Region, Region)> = OwnedVec::new_in(alloc);
+    let mut bounds: List<(Region, Region)> = Vec::new();
     r.declared_bounds(v, &mut bounds)?;
     // `Self` in a field is the ADT over its own parameters.
-    let mut own = Covariant::new(CapVec::<Region>::new(), alloc);
+    let mut own = CapVec::<Region>::new();
     let identity = match GRAIN {
         Grain::PerParam => lifetimes,
         Grain::OnePerAdt => lifetimes.min(1),
@@ -2517,7 +2517,7 @@ fn read_adt<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'_
     }
     // Under one position per ADT, two lifetime parameters have no one region: `Self` is refused.
     r.self_regions = if GRAIN == Grain::OnePerAdt && lifetimes > 1 { None } else { Some(own) };
-    let mut written = Covariant::new(CapVec::<lf::TypeId>::new(), alloc);
+    let mut written = CapVec::<lf::TypeId>::new();
     let rows = v.rows(v.list(head::FIELDS))?;
     if is_enum {
         for &row in rows {
@@ -2536,12 +2536,12 @@ fn read_adt<'n, S: NamesSource<'n>>(r: &mut Reader<'_, 'n, S>,v: &ZirBodyView<'_
             head: u32::try_from(field_tys.len()).map_err(|_| LifeRefusal::Bound)?,
         });
     }
-    let mut fields: List<Region> = OwnedVec::new_in(alloc);
-    let mut field_ends: List<u32> = OwnedVec::new_in(alloc);
+    let mut fields: List<Region> = Vec::new();
+    let mut field_ends: List<u32> = Vec::new();
     for (&syn, &ty) in written.iter().zip(field_tys.iter()) {
         let (base, _) = r.reserve(ty, &mut fields)?;
         r.line_up(v, Pair { syn: Syn::Ty(syn), ty, base, ctx: Ctx::Other }, Elide::Field, &mut fields)?;
-        field_ends.push_in(u32::try_from(fields.len()).map_err(|_| LifeRefusal::Bound)?);
+        field_ends.push(u32::try_from(fields.len()).map_err(|_| LifeRefusal::Bound)?);
     }
     filled(&fields)?;
     let variances = variances(r, v, &written, lifetimes)?;
@@ -2640,7 +2640,7 @@ impl<'n> Store<'n> {
         let Store { tys, adts, lives, locals, .. } = self;
         let Lives { counts, alloc, .. } = lives;
         let Some(row) = adts.get(&checker_of(lib)) else { return Ok(()) };
-        let mut field_tys = Covariant::new({  CapVec::<PTy>::with_capacity(row.fields.len()) }, *alloc);
+        let mut field_tys = {  CapVec::<PTy>::with_capacity(row.fields.len()) };
         for f in row.fields.iter() {
             {  field_tys.push(f.ty); }
         }
@@ -2812,7 +2812,7 @@ impl<'n> Store<'n> {
         let Store { tys, adts, lives, locals, .. } = self;
         let Lives { counts, alloc, .. } = lives;
         let row = adts.get(&checker_of(lib)).ok_or(LifeRefusal::NoHead)?;
-        let mut field_tys = Covariant::new({  CapVec::<PTy>::with_capacity(row.fields.len()) }, *alloc);
+        let mut field_tys = {  CapVec::<PTy>::with_capacity(row.fields.len()) };
         for f in row.fields.iter() {
             {  field_tys.push(f.ty); }
         }

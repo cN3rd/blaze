@@ -49,7 +49,7 @@
 //! - [`Answer::outranked_by`]: an answer held when a later read of the same question fails is
 //!   set aside for the error, which is passed up in its place (an error outranks a need).
 //!
-//! `Needed` is `#[blaze::linear]` (linear.md): once the linear check runs on the new layer, a
+//! `Needed` is `` (linear.md): once the linear check runs on the new layer, a
 //! need that is dropped (`let _ = ..`, an arm that does not move it) is an error at its line.
 //! Until then the private variants and the residual's conversions are what hold it.
 //!
@@ -86,7 +86,6 @@ enum Form<T, Q> {
 
 /// The record that answers is not made: `Q` names what to make. Linear: it is handed up
 /// ([`Needed::hand_up`], `?`), never dropped.
-#[blaze::linear]
 #[must_use = "a need is passed up to the driver, never dropped"]
 pub struct Needed<Q> {
     need: Q,
@@ -95,7 +94,7 @@ pub struct Needed<Q> {
 impl<Q> Needed<Q> {
     /// What must be made, as data: the driver's (or a stop reason's `From`) one way to take a
     /// need apart. A caller that is neither makes or parks nothing and must not call this.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn hand_up(self) -> Q {
         self.need
@@ -108,7 +107,7 @@ impl<Q> Needed<Q> {
     }
 
     /// The need in another world's words: still a need.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn map<R>(self, f: impl FnOnce(Q) -> R) -> Needed<R> {
         Needed { need: f(self.need) }
@@ -117,7 +116,7 @@ impl<Q> Needed<Q> {
     /// The first of two needs, when an answer needs both: the driver makes this one and enters
     /// again, where the later one is met again if it is still not made. Consumes the later one
     /// on purpose (the one place a need is set aside, and why).
-    #[blaze::consumes]
+    
     #[inline]
     pub fn before(self, later: Needed<Q>) -> Needed<Q> {
         let Needed { need: _ } = later;
@@ -185,7 +184,7 @@ impl<T, Q> Answer<T, Q> {
     /// need is set aside. For a caller that reads several fallible facts and meets an error
     /// after an answer (blaze-borrow's `lower::one_call::and_head`), where `?` dropped the answer
     /// it held, need and all.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn outranked_by<E>(self, error: E) -> E {
         match self.0 {

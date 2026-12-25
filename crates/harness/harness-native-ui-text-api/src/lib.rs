@@ -473,7 +473,7 @@ mod tests {
         let shown = |text: &str, expected: &str| {
             let value = with alloc = alloc { first_line(text).text_in() };
             let same = value.as_str() == expected;
-            blaze_own::DropWith::drop_with(value, alloc);
+            drop(value);
             assert!(same);
         };
         shown("plain", "plain");

@@ -160,7 +160,7 @@ pub fn view_has_loops<A: Allocator>(view: View<'_>, alloc: &A) -> bool {
     }
     let blocks = view.blocks();
     BrandedAlloc::scope(alloc, |cx| {
-        let mut incoming = LinearGuard::new(BrandedVec::from_elem_in(cx, 0usize, blocks), |v| v.free(cx));
+        let mut incoming = BrandedVec::from_elem_in(cx, 0usize, blocks);
         for block in 0..blocks {
             for_each_succ(&view, block, |to| {
                 if let Some(count) = incoming.get_mut(to) {
@@ -168,7 +168,7 @@ pub fn view_has_loops<A: Allocator>(view: View<'_>, alloc: &A) -> bool {
                 }
             });
         }
-        let mut ready = LinearGuard::new(BrandedVec::with_capacity_in(cx, blocks), |v| v.free(cx));
+        let mut ready = BrandedVec::with_capacity_in(cx, blocks);
         for (block, &count) in incoming.iter().enumerate() {
             if count == 0 {
                 ready.push(cx, block);
@@ -343,10 +343,10 @@ pub fn compute_fast_block_layout<'a>(view: &View<'_>, alloc: Alloc<'a>) -> Block
             return layout;
         }
 
-        let mut dfs_state = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(0u8, blocks)), |v| drop(v));
+        let mut dfs_state = Vec::from_iter(core::iter::repeat_n(0u8, blocks));
         let order = &mut layout.order;
         order.reserve(blocks);
-        let mut dfs_stack = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(1024)), |v| drop(v));
+        let mut dfs_stack = Vec::<usize>::with_capacity(blocks.min(1024));
         dfs_stack.push(0);
         while let Some(b) = dfs_stack.pop() {
             let st = at_u8(&dfs_state, b);
@@ -404,13 +404,7 @@ pub fn compute_block_layout_with_pgo<'a>(
 
     // Stage 1: Exact RPO, cold/exit classification, natural loop headers & depths.
     BrandedAlloc::scope(alloc, |balloc| {
-        let mut cfg = LinearGuard::new(
-            analyze_cfg(view, balloc, alloc),
-            |c| {
-                c.data.drop_with(balloc);
-                c.rpo.free(balloc);
-            },
-        );
+        let mut cfg = analyze_cfg(view, balloc, alloc);
 
         // Stage 2: Principled BlockFreq & flat CSR edge-weight solver.
         let freq = &mut layout.freq;
@@ -510,7 +504,6 @@ const CFG_HAS_FORWARD_SUCC: u8 = 1 << 6;
 const CFG_LATCH_INELIGIBLE: u8 = 1 << 7;
 
 /// A fixed-size slab that can only be released in its allocating scope.
-#[blaze::linear]
 struct BlockColumns<'id, C: Columns> {
     raw: Soa<C>,
     _brand: Brand<'id>,
@@ -522,15 +515,8 @@ impl<'id, C: Columns + Copy> BlockColumns<'id, C> {
         Self { raw, _brand: cx.brand() }
     }
 
-    fn columns_mut(#[blaze::consumes] &mut self) -> C::SlicesMut<'_> {
+    fn columns_mut( &mut self) -> C::SlicesMut<'_> {
         self.raw.columns_mut()
-    }
-}
-
-impl<'id, C: Columns> DropWith<&BrandedAlloc<'id, Alloc<'_>>> for BlockColumns<'id, C> {
-    #[blaze::consumes]
-    fn drop_with(self, cx: &BrandedAlloc<'id, Alloc<'_>>) {
-        self.raw.drop_with(*cx.alloc());
     }
 }
 
@@ -586,7 +572,7 @@ impl CfgBlocks<'_> {
         self.raw.column::<0>()
     }
 
-    fn flags_mut(#[blaze::consumes] &mut self) -> &mut [u8] {
+    fn flags_mut( &mut self) -> &mut [u8] {
         self.raw.column_mut::<0>()
     }
 
@@ -743,31 +729,28 @@ fn analyze_cfg<'id, 'a>(
 
     // 1. Canonical flat CSR CFG, iterative-DFS RPO, and reachability (entry `0` first; unreachable appended).
     let cfg = CfgAnalysis::build(view, alloc);
-    let mut rpo = LinearGuard::new(BrandedVec::with_capacity_in(balloc, blocks), |v| v.free(balloc));
+    let mut rpo = BrandedVec::with_capacity_in(balloc, blocks);
     for &b in cfg.rpo.iter() {
         rpo.push(balloc, to_idx(b));
     }
 
-    let mut data = LinearGuard::new(
-        CfgBlocks::from_elem_in(
-            balloc,
-            CfgBlockRow {
-                flags: 0,
-                entry_dist: 0,
-                rpo_rank: 0,
-                loop_depth: 0,
-                eff_depth: 0,
-                entry_depth: 0,
-                guard_bypass: usize::MAX,
-                guard_deep_depth: 0,
-                size_bytes: 0,
-                distinct_preds: 0,
-                jump_target: usize::MAX,
-                rotatable_latch_hdr: usize::MAX,
-            },
-            blocks,
-        ),
-        |v| v.drop_with(balloc),
+    let mut data = CfgBlocks::from_elem_in(
+        balloc,
+        CfgBlockRow {
+            flags: 0,
+            entry_dist: 0,
+            rpo_rank: 0,
+            loop_depth: 0,
+            eff_depth: 0,
+            entry_depth: 0,
+            guard_bypass: usize::MAX,
+            guard_deep_depth: 0,
+            size_bytes: 0,
+            distinct_preds: 0,
+            jump_target: usize::MAX,
+            rotatable_latch_hdr: usize::MAX,
+        },
+        blocks,
     );
 
     {
@@ -1073,7 +1056,7 @@ fn analyze_cfg<'id, 'a>(
         }
     }
 
-    CfgInfo { blocks, hot_reachable_count, rpo: LinearGuard::dismiss(rpo), data: LinearGuard::dismiss(data) }
+    CfgInfo { blocks, hot_reachable_count, rpo: rpo, data: data }
 }
 
 /// Stage-2 solved block frequencies and flat CSR edge weights.
@@ -1376,8 +1359,8 @@ fn solve_frequencies_and_edges(
     edge_dst.reserve(blocks.saturating_mul(2));
     edge_weight.reserve(blocks.saturating_mul(2));
 
-    let mut edge_slot = LinearGuard::new(Vec::from_iter(core::iter::repeat_n(usize::MAX, blocks)), |v| drop(v));
-    let mut tmp_edges = LinearGuard::new(Vec::<(usize, u64)>::new(), |v| drop(v));
+    let mut edge_slot = Vec::from_iter(core::iter::repeat_n(usize::MAX, blocks));
+    let mut tmp_edges = Vec::<(usize, u64)>::new();
 
     for b in 0..blocks {
         edge_off.push(edge_dst.len());
@@ -1770,25 +1753,22 @@ fn ext_tsp_order(
 
     // Initialize flat single-slab SoA intrusive singleton chains + scoring scratch for every block.
     BrandedAlloc::scope(alloc, |balloc| {
-    let mut tsp = LinearGuard::new(
-        ExtTspBlocks::from_elem_in(
-            balloc,
-            ExtTspRow {
-                chain_head: usize::MAX,
-                next_blk: usize::MAX,
-                chain_of: usize::MAX,
-                pos_in_chain: 0,
-                chain_ver: 1,
-                chain_score: 0,
-                chain_min_rpo: usize::MAX,
-                chain_max_freq: 0,
-                block_pos: usize::MAX,
-                block_off: 0,
-                flags: 0,
-            },
-            blocks,
-        ),
-        |v| v.drop_with(balloc),
+    let mut tsp = ExtTspBlocks::from_elem_in(
+        balloc,
+        ExtTspRow {
+            chain_head: usize::MAX,
+            next_blk: usize::MAX,
+            chain_of: usize::MAX,
+            pos_in_chain: 0,
+            chain_ver: 1,
+            chain_score: 0,
+            chain_min_rpo: usize::MAX,
+            chain_max_freq: 0,
+            block_pos: usize::MAX,
+            block_off: 0,
+            flags: 0,
+        },
+        blocks,
     );
     let (
         chain_head,
@@ -1823,7 +1803,7 @@ fn ext_tsp_order(
     // Collect active cross-chain hot edges, deferring edges into depth-0 direct function exits
     // when the function contains a loop so `ret` epilogues are never interleaved into loop bodies.
     let has_any_loop = (0..blocks).any(|b| cfg.loop_depth(b) > 0);
-    let mut active_edges = LinearGuard::new(Vec::<EdgeCand>::with_capacity(freq.edge_dst.len()), |v| drop(v));
+    let mut active_edges = Vec::<EdgeCand>::with_capacity(freq.edge_dst.len());
     for u in 0..blocks {
         if at_usize(chain_of, u) == usize::MAX {
             continue;
@@ -1860,9 +1840,9 @@ fn ext_tsp_order(
         }
     }
 
-    let mut buf_x = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(128)), |v| drop(v));
-    let mut buf_y = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(128)), |v| drop(v));
-    let mut cand = LinearGuard::new(Vec::<usize>::with_capacity(blocks.min(256)), |v| drop(v));
+    let mut buf_x = Vec::<usize>::with_capacity(blocks.min(128));
+    let mut buf_y = Vec::<usize>::with_capacity(blocks.min(128));
+    let mut cand = Vec::<usize>::with_capacity(blocks.min(256));
 
     for _round in 0..MAX_MERGES {
         let mut best_edge_idx = usize::MAX;
@@ -1982,7 +1962,7 @@ fn ext_tsp_order(
     // 4. Unreachable non-cold blocks in RPO order.
     // 5. Cold blocks in RPO order.
     let entry_chain = at_usize(chain_of, 0);
-    let mut rem_chains = LinearGuard::new(Vec::<usize>::new(), |v| drop(v));
+    let mut rem_chains = Vec::<usize>::new();
     for c in 0..blocks {
         if c != entry_chain && at_usize(chain_head, c) != usize::MAX {
             rem_chains.push(c);
@@ -2039,7 +2019,7 @@ fn greedy_trace_order(
     order: &mut Vec<usize>
 ) {
     let blocks = cfg.blocks;
-    let mut placed = LinearGuard::new(Vec::<bool>::from_iter(core::iter::repeat_n(false, blocks)), |v| drop(v));
+    let mut placed = Vec::<bool>::from_iter(core::iter::repeat_n(false, blocks));
 
     let pick_next = |u: usize, placed: &[bool]| -> Option<usize> {
         let u_depth = cfg.loop_depth(u);
@@ -2087,7 +2067,7 @@ fn greedy_trace_order(
     extend_trace(0, &mut placed, order);
 
     // 2. Remaining hot reachable seeds ordered by `(is_pure_term_exit, Reverse(block_freq), rpo)`.
-    let mut seeds = LinearGuard::new(Vec::<usize>::with_capacity(cfg.hot_reachable_count), |v| drop(v));
+    let mut seeds = Vec::<usize>::with_capacity(cfg.hot_reachable_count);
     for &b in cfg.rpo.iter() {
         if cfg.reachable(b) && !cfg.is_cold(b) && !at_bool(&placed, b) {
             seeds.push(b);
@@ -4139,19 +4119,16 @@ mod tests {
         let sym = Symbol::of_name("layout::bpg2_diamond");
         let bid = BodyId(sym.0);
 
-        let prof_favor_b: LinearGuard<Bpg2Profile, _> = LinearGuard::new(
-            Bpg2Profile::new_in(
-                &[BranchEntropyEntry {
-                    body: sym.0,
-                    br_inst,
-                    taken: 50,
-                    not_taken: 9_950,
-                    mispredicts: 10,
-                }],
-                &[],
-                alloc,
-            ),
-            move |profile: Bpg2Profile| profile.drop_with(alloc),
+        let prof_favor_b: Bpg2Profile = Bpg2Profile::new_in(
+            &[BranchEntropyEntry {
+                body: sym.0,
+                br_inst,
+                taken: 50,
+                not_taken: 9_950,
+                mispredicts: 10,
+            }],
+            &[],
+            alloc,
         );
         let layout_b = compute_block_layout_with_bpg2(&view, prof_favor_b.as_view(), sym, alloc);
         assert_valid_permutation(&layout_b.order, view.blocks());
@@ -4166,19 +4143,16 @@ mod tests {
                 > layout_b.edge_weight_between(idx_of(entry), idx_of(arm_a))
         );
 
-        let prof_favor_a: LinearGuard<Bpg2Profile, _> = LinearGuard::new(
-            Bpg2Profile::new_in(
-                &[BranchEntropyEntry {
-                    body: sym.0,
-                    br_inst,
-                    taken: 9_950,
-                    not_taken: 50,
-                    mispredicts: 10,
-                }],
-                &[],
-                alloc,
-            ),
-            move |profile: Bpg2Profile| profile.drop_with(alloc),
+        let prof_favor_a: Bpg2Profile = Bpg2Profile::new_in(
+            &[BranchEntropyEntry {
+                body: sym.0,
+                br_inst,
+                taken: 9_950,
+                not_taken: 50,
+                mispredicts: 10,
+            }],
+            &[],
+            alloc,
         );
         let layout_a = compute_block_layout_with_bpg2(&view, prof_favor_a.as_view(), bid, alloc);
         assert_valid_permutation(&layout_a.order, view.blocks());

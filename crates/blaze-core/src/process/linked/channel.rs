@@ -363,7 +363,7 @@ impl Channel {
             let at = into.len();
             // read_some takes initialized bytes. Keep only the bytes read, including
             // when the call returns a deadline, EOF or an error, or the clock unwinds.
-            let mut pending = blaze_own::LinearGuard::new(&mut *into, |buf| buf.truncate(at));
+            let mut pending = &mut *into;
             pending.resize(at + ask, 0);
             let room = pending.as_mut_slice().get_mut(at..).ok_or_else(|| sys(ChannelOp::Read, Errno::Overflow))?;
             let read = self.end.read_some(room, deadline, clock);
@@ -371,7 +371,7 @@ impl Channel {
                 Ok(Read::Bytes(n)) => *n,
                 Ok(Read::Deadline | Read::Closed) | Err(_) => 0,
             };
-            blaze_own::LinearGuard::dismiss(pending).truncate(at + filled);
+            pending.truncate(at + filled);
             match read? {
                 Read::Bytes(_) => {}
                 Read::Deadline => return Ok(Message::Deadline),
@@ -697,10 +697,10 @@ mod tests {
     const BATCH_BODY: usize = 64 * 1024;
     const BATCH_MESSAGE: usize = PREFIX + BATCH_BODY;
 
-    fn message_batch<'a>(count: u8, first: u8, alloc: Alloc<'a>) -> LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + 'a>
+    fn message_batch<'a>(count: u8, first: u8, alloc: Alloc<'a>) -> cap::Vec<u8>
     {
         let capacity = usize::from(count) * BATCH_MESSAGE;
-        let mut bytes = LinearGuard::new(cap::Vec::<u8>::with_capacity(capacity), move |v| v.drop_with(alloc));
+        let mut bytes = cap::Vec::<u8>::with_capacity(capacity);
         let prefix = crate::ok(u32::try_from(BATCH_BODY)).to_be_bytes();
         for idx in 0..count {
             bytes.extend_from_slice(&prefix);
@@ -749,7 +749,7 @@ mod tests {
         let mut parent_inbox = blaze_own::Vec::with_capacity_in(BATCH_MESSAGE + READ_MOST, alloc);
         let mut child_inbox = blaze_own::Vec::with_capacity_in(BATCH_MESSAGE + READ_MOST, alloc);
         let received = |len| {
-            LinearGuard::new(cap::Vec::<u8>::with_capacity(len), move |v| v.drop_with(alloc))
+            cap::Vec::<u8>::with_capacity(len)
         };
         let mut parent_got = received(expected_child_len);
         let mut child_got = received(expected_parent_len);

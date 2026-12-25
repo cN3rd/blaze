@@ -140,19 +140,19 @@ pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadErr
         return Err(ReadError::Malformed { what: "mach-o command count or alignment disagrees with sizeofcmds", at: 16 });
     }
 
-    let mut object = LinearGuard::new(Object {
+    let mut object = Object {
         sections: Vec::new(),
         symbols: Vec::new(),
         relocs: Vec::new(),
         unwind: Vec::new(),
         groups: Vec::new(),
-    }, |object| object.drop_with(alloc));
-    let Object { sections, symbols, relocs, unwind, .. } = &mut *object;
-    let mut addresses = LinearGuard::new(Vec::<u64>::new(), move |v| v.drop_with(alloc));
-    let mut tables = LinearGuard::new(Vec::<Table>::new(), move |v| v.drop_with(alloc));
-    let mut ranges = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    };
+    let Object { sections, symbols, relocs, unwind, .. } = &mut object;
+    let mut addresses = Vec::<u64>::new();
+    let mut tables = Vec::<Table>::new();
+    let mut ranges = Vec::new();
     push(&mut ranges, (0, cmds_end))?;
-    let mut vm_ranges = LinearGuard::new(Vec::new(), |v| v.drop_with(alloc));
+    let mut vm_ranges = Vec::new();
     let mut symtab = None;
     let mut dysymtab = None;
 
@@ -296,7 +296,7 @@ pub fn read<'a>(bytes: &'a [u8], alloc: Alloc<'a>) -> Result<Object<'a>, ReadErr
         }
     }
 
-    Ok(LinearGuard::dismiss(object))
+    Ok(object)
 }
 
 /// An offset/count pair in a load command, bounded before recording the occupied bytes.

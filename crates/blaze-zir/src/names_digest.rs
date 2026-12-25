@@ -94,12 +94,12 @@ pub(crate) fn names_digests<C: Compress>(
     edition: u8,
     items: &[Item],
     attrs: &[Attr],
-    out: &mut Guarded<'_, Vec<ContentId>>,
+    out: &mut Vec<ContentId>,
     scratch: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) {
     // The outline can outlive the scratch that batches its messages.
-    let output = out.alloc();
+    let output = alloc;
     let additional = items.len().saturating_sub(out.len());
     {  out.reserve(additional) }
     out.clear();

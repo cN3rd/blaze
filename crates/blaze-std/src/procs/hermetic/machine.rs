@@ -167,11 +167,11 @@ pub struct HermeticMachine<'a, P> {
 
 impl<P> Drop for HermeticMachine<'_, P> {
     fn drop(&mut self) {
-        replace_linear(&mut self.env_text, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.env_rows, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.stdout, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.stderr, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.outputs, Outputs::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.env_text, Vec::new()));
+        drop(core::mem::replace(&mut self.env_rows, Vec::new()));
+        drop(core::mem::replace(&mut self.stdout, Vec::new()));
+        drop(core::mem::replace(&mut self.stderr, Vec::new()));
+        drop(core::mem::replace(&mut self.outputs, Outputs::new()));
     }
 }
 
@@ -467,9 +467,9 @@ impl<'a, P: Planted<HermeticPlant>> HermeticMachine<'a, P> {
             (State::Ended, Some(exit), Some(reads)) => {
                 Ok(HermeticRun {
                     exit,
-                    outputs: replace_linear(&mut self.outputs, Outputs::new()),
-                    stdout: replace_linear(&mut self.stdout, Vec::new()),
-                    stderr: replace_linear(&mut self.stderr, Vec::new()),
+                    outputs: core::mem::replace(&mut self.outputs, Outputs::new()),
+                    stdout: core::mem::replace(&mut self.stdout, Vec::new()),
+                    stderr: core::mem::replace(&mut self.stderr, Vec::new()),
                     reads,
                 })
             }

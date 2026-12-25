@@ -58,23 +58,12 @@ pub struct RelocSlot {
 
 /// Position- and symbol-independent machine-code template extracted from a `bzcode10` record.
 #[derive(PartialEq, Eq, Debug)]
-#[blaze::linear]
 pub struct FunctionStencil {
     pub code: cap::Vec<u8>,
     pub relro: cap::Vec<u8>,
     pub relocs: cap::Vec<RelocSlot>,
     pub relro_words: cap::Vec<RelocSlot>,
     pub is_x86_64: bool,
-}
-
-impl<'a> DropWith<Alloc<'a>> for FunctionStencil {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.relro_words.drop_with(alloc);
-        self.relocs.drop_with(alloc);
-        self.relro.drop_with(alloc);
-        self.code.drop_with(alloc);
-    }
 }
 
 #[inline]
@@ -110,32 +99,16 @@ impl FunctionStencil {
 
 /// One concrete external target binding for a [`FunctionStencil`] local target slot.
 #[derive(PartialEq, Eq, Debug)]
-#[blaze::linear]
 pub struct RelocParam {
     pub target: Target,
     /// C symbol name when `target.space` is `Space::Outside` or `Space::WeakOutside`.
     pub name: Option<cap::String>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for RelocParam {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.name.drop_with(alloc);
-    }
-}
-
 /// Dense table of concrete external target bindings indexed by [`RelocSlot::local_target_idx`].
 #[derive(PartialEq, Eq, Debug)]
-#[blaze::linear]
 pub struct RelocParams {
     pub targets: cap::Vec<RelocParam>,
-}
-
-impl<'a> DropWith<Alloc<'a>> for RelocParams {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.targets.drop_with_alloc_elems(alloc);
-    }
 }
 
 #[inline]
@@ -164,20 +137,20 @@ fn hash_word_slot(h: &mut Hasher, offset: u32, local: &[u8], addend: i64) {
 }
 
 /// A stencil or binding table with its own teardown capability. Only teardown takes the value.
-pub struct StencilGuard<'a, T: DropWith<Alloc<'a>>> {
-    inner: LinearGuard<(T, Alloc<'a>), for<'b> fn((T, Alloc<'b>))>,
+pub struct StencilGuard<'a, T> {
+    inner: (T, Alloc<'a>),
 }
 
-impl<'a, T: for<'b> DropWith<Alloc<'b>>> StencilGuard<'a, T> {
-    fn new(#[blaze::consumes] value: T, alloc: Alloc<'a>) -> Self {
-        fn release<T: for<'b> DropWith<Alloc<'b>>>(#[blaze::consumes] (value, alloc): (T, Alloc<'_>)) {
-            value.drop_with(alloc);
+impl<'a, T> StencilGuard<'a, T> {
+    fn new( value: T, alloc: Alloc<'a>) -> Self {
+        fn release<T>( (value, alloc): (T, Alloc<'_>)) {
+            drop(value);
         }
-        Self { inner: LinearGuard::new((value, alloc), release::<T>) }
+        Self { inner: (value, alloc) }
     }
 }
 
-impl<'a, T: DropWith<Alloc<'a>>> StencilGuard<'a, T> {
+impl<'a, T> StencilGuard<'a, T> {
     /// Borrow the extracted table while keeping its cleanup grant in the guard.
     pub fn get(&self) -> &T {
         &self.inner.0
@@ -209,7 +182,7 @@ pub fn extract_stencil<'a>(
     let n_words = view.words();
     stencil.relocs.reserve_exact(n_relocs);
     stencil.relro_words.reserve_exact(n_words);
-    let mut remap = LinearGuard::new(cap::Vec::from_iter(core::iter::repeat_n(LOCAL_OWN_CODE, view.targets())), move |v| v.drop_with(alloc));
+    let mut remap = cap::Vec::from_iter(core::iter::repeat_n(LOCAL_OWN_CODE, view.targets()));
     let mut params_guard = StencilGuard::new(RelocParams { targets: cap::Vec::new() }, alloc);
     let params = &mut params_guard.inner.0;
 
@@ -308,14 +281,14 @@ pub fn stencil_digest(view: RecordView<'_>, alloc: Alloc<'_>) -> StencilDigest {
             return digest;
         }
     } else {
-        let mut remap = LinearGuard::new(cap::Vec::from_iter(core::iter::repeat_n(LOCAL_OWN_CODE, targets)), move |v| v.drop_with(alloc));
+        let mut remap = cap::Vec::from_iter(core::iter::repeat_n(LOCAL_OWN_CODE, targets));
         if let Ok(digest) = narrow(remap.as_mut_slice()) {
             return digest;
         }
     }
     // Extraction rejects this record as TooLarge. The infallible digest must still
     // distinguish sharing patterns, so use the full wire ID space in a separate domain.
-    let mut remap = LinearGuard::new(cap::Vec::from_iter(core::iter::repeat_n(OWN_CODE, targets)), move |v| v.drop_with(alloc));
+    let mut remap = cap::Vec::from_iter(core::iter::repeat_n(OWN_CODE, targets));
     let mut next = 0u32;
     if let Ok(digest) = digest_with_remap(view, "blaze-tier function stencil digest wide 1", |raw| {
         normalize_stream_target(remap.as_mut_slice(), &mut next, raw, OWN_CODE, OWN_RELRO)

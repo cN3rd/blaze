@@ -15,8 +15,8 @@ pub struct Filtered<'a> {
 
 impl Drop for Filtered<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.replies, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.out, Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.replies, Vec::new()));
+        drop(core::mem::replace(&mut self.out, Vec::new()));
     }
 }
 

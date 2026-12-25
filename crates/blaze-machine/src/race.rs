@@ -15,7 +15,7 @@
 //!    passes its verification predicate, [`VerifiedRace`] immediately invokes
 //!    [`RaceBranch::cancel_linear`] on the losing branch with `Stopped::cancelled(grace)` at that
 //!    exact `now_us` (0 us lag!), returning its typed [`RaceBranch::CancelReceipt`] so any
-//!    `#[blaze::linear]` [`TransferHandle`] held by the loser is deterministically closed.
+//!    `` [`TransferHandle`] held by the loser is deterministically closed.
 //! 3. If a faster branch yields a candidate that **fails** its verification predicate (e.g.
 //!    corrupt checksum or invalid attestation), that branch is immediately cancelled and marked
 //!    [`BranchFailure::RejectedByPredicate`], while the surviving branch continues racing.
@@ -39,7 +39,6 @@ pub struct CancelledTransfer<T> {
 /// explicitly consumed via [`TransferHandle::commit`] or [`TransferHandle::cancel`] (never
 /// silently dropped on race loss or early return).
 #[blaze::handle]
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct TransferHandle<T = ()> {
     handle_id: u32,
@@ -73,7 +72,7 @@ impl<T> TransferHandle<T> {
     }
 
     /// Consumes and commits the transfer after winning verification, returning its payload.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn commit(self) -> T {
         self.payload
@@ -81,7 +80,7 @@ impl<T> TransferHandle<T> {
 
     /// Consumes and cancels the transfer at exact timestamp `at_us`, returning a typed
     /// [`CancelledTransfer`] receipt proving zero resource leak.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn cancel(self, reason: CancelReason, at_us: u64) -> CancelledTransfer<T> {
         CancelledTransfer {
@@ -124,7 +123,7 @@ pub enum BranchFailure<Err> {
 /// Stackless zero-alloc concurrent branch interface driven by [`VerifiedRace`].
 ///
 /// Implementations hold all state inline (no heap allocation, no `Pin`) and consume any owned
-/// `#[blaze::linear]` [`TransferHandle`] inside [`RaceBranch::poll_step`] or
+/// `` [`TransferHandle`] inside [`RaceBranch::poll_step`] or
 /// [`RaceBranch::cancel_linear`] when the peer branch wins verification.
 pub trait RaceBranch: Sized {
     /// Candidate output evaluated by the race's verification predicate.
@@ -137,12 +136,12 @@ pub trait RaceBranch: Sized {
     /// Advances this branch by one deterministic step at virtual timestamp `now_us`.
     /// Returns [`BranchStep::Pending`] with `self` while still active, or consumes `self`
     /// linearly on [`BranchStep::Candidate`] / [`BranchStep::Failed`].
-    #[blaze::consumes]
+    
     fn poll_step(self, now_us: u64) -> BranchStep<Self, Self::Output, Self::Error>;
 
     /// Consumes this branch on linear cancellation at exact timestamp `now_us`, tearing down any
     /// owned [`TransferHandle`]s immediately.
-    #[blaze::consumes]
+    
     fn cancel_linear(self, stopped: Stopped, now_us: u64) -> Self::CancelReceipt;
 }
 
@@ -211,7 +210,6 @@ pub enum RaceProgress<A: RaceBranch, B: RaceBranch> {
 
 /// Zero-alloc stackless race state machine pairing two concurrent [`RaceBranch`]es with
 /// deterministic exact-microsecond linear cancellation of the loser upon winner verification.
-#[blaze::linear]
 #[derive(Debug)]
 pub struct VerifiedRace<A: RaceBranch, B: RaceBranch> {
     first: Option<A>,
@@ -221,7 +219,7 @@ pub struct VerifiedRace<A: RaceBranch, B: RaceBranch> {
     grace: GraceBudget,
 }
 
-impl<#[blaze::linear] A: RaceBranch, #[blaze::linear] B: RaceBranch> VerifiedRace<A, B> {
+impl<A: RaceBranch, B: RaceBranch> VerifiedRace<A, B> {
     /// Constructs a new stackless [`VerifiedRace`] from two branches and a bounded cleanup
     /// [`GraceBudget`].
     #[inline]
@@ -248,7 +246,7 @@ impl<#[blaze::linear] A: RaceBranch, #[blaze::linear] B: RaceBranch> VerifiedRac
     }
 
     /// Cancels any still-active branches externally at `now_us` (consuming `self` linearly).
-    #[blaze::consumes]
+    
     pub fn cancel_all(
         self,
         stopped: Stopped,
@@ -268,7 +266,7 @@ impl<#[blaze::linear] A: RaceBranch, #[blaze::linear] B: RaceBranch> VerifiedRac
 
     /// Executes one deterministic step on `slot` at virtual timestamp `now_us` with zero planted
     /// bugs.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn step<VF, VS>(
         self,
@@ -286,7 +284,7 @@ impl<#[blaze::linear] A: RaceBranch, #[blaze::linear] B: RaceBranch> VerifiedRac
 
     /// Executes one deterministic step on `slot` at virtual timestamp `now_us` through the
     /// [`Planted`] seam for DST planted-bug controls.
-    #[blaze::consumes]
+    
     pub fn step_with<P, VF, VS>(
         self,
         slot: RaceSlot,
@@ -398,7 +396,7 @@ impl<#[blaze::linear] A: RaceBranch, #[blaze::linear] B: RaceBranch> VerifiedRac
 
     /// Drives this [`VerifiedRace`] deterministically over `schedule` (bounded by `max_steps`)
     /// with zero planted bugs.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn drive_schedule<VF, VS>(
         self,
@@ -416,7 +414,7 @@ impl<#[blaze::linear] A: RaceBranch, #[blaze::linear] B: RaceBranch> VerifiedRac
 
     /// Drives this [`VerifiedRace`] deterministically over `schedule` through the [`Planted`]
     /// seam (Rule 18 bounded by `max_steps`).
-    #[blaze::consumes]
+    
     pub fn drive_schedule_with<P, VF, VS>(
         self,
         schedule: &[(RaceSlot, u64)],
@@ -454,11 +452,11 @@ impl<#[blaze::linear] A: RaceBranch, #[blaze::linear] B: RaceBranch> VerifiedRac
     }
 }
 
-impl<#[blaze::linear] A: RaceBranch, #[blaze::linear] B: RaceBranch> Race<A, B> {
+impl<A: RaceBranch, B: RaceBranch> Race<A, B> {
     /// Converts this [`Race<A, B>`] into a zero-alloc stackless [`VerifiedRace<A, B>`] that
     /// linearly cancels the losing branch the exact microsecond the winning branch passes
     /// verification.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn into_verified(self, grace: GraceBudget) -> VerifiedRace<A, B> {
         VerifiedRace::new(self.first, self.second, grace)
@@ -466,7 +464,7 @@ impl<#[blaze::linear] A: RaceBranch, #[blaze::linear] B: RaceBranch> Race<A, B> 
 
     /// Drives this [`Race<A, B>`] deterministically over `schedule` with exact-microsecond
     /// linear cancellation on verified win.
-    #[blaze::consumes]
+    
     #[inline]
     pub fn drive_verified<VF, VS>(
         self,

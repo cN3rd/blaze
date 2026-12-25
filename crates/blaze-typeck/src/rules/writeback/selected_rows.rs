@@ -179,7 +179,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if self.reads.stopped() {
                 return Ok(out);
             }
-            out.try_push(Projected { expr: e, at: 0, trait_, name, args: list, global_env: rows.env.global, selected }).map_err(|r| table_alloc(r.why))?;
+            out.push(Projected { expr: e, at: 0, trait_, name, args: list, global_env: rows.env.global, selected });
         }
         if has_fn_path {
             self.fn_path_rows(ex, &mut rows, inert, expr_ty, &mut seen, &mut out)?;
@@ -297,7 +297,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 if self.reads.stopped() {
                     return Ok(());
                 }
-                out.try_push(Projected { expr: e, at: 0, trait_, name: cname, args: list, global_env: rows.env.global, selected }).map_err(|r| table_alloc(r.why))?;
+                out.push(Projected { expr: e, at: 0, trait_, name: cname, args: list, global_env: rows.env.global, selected });
             }
         }
         Ok(())
@@ -376,7 +376,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 if self.reads.stopped() {
                     return Ok(());
                 }
-                out.try_push(Projected { expr: e, at: 0, trait_, name: cname, args: list, global_env: rows.env.global, selected }).map_err(|r| table_alloc(r.why))?;
+                out.push(Projected { expr: e, at: 0, trait_, name: cname, args: list, global_env: rows.env.global, selected });
             }
         }
         Ok(())
@@ -449,7 +449,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if self.reads.stopped() {
                         return Ok(());
                     }
-                    out.try_push(Projected { expr: e, at: 0, trait_, name: cname, args: list, global_env: rows.env.global, selected }).map_err(|r| table_alloc(r.why))?;
+                    out.push(Projected { expr: e, at: 0, trait_, name: cname, args: list, global_env: rows.env.global, selected });
                     if matches!(selected, Selected::Impl { .. }) {
                         nest.push((out.len() - 1, 0));
                     }
@@ -548,7 +548,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         return Ok(());
                     }
                     if matches!(selected, Selected::Impl { .. }) {
-                        out.try_push(Projected { expr: e, at: 0, trait_: nt, name: Some(nn), args: list, global_env: rows.env.global, selected }).map_err(|r| table_alloc(r.why))?;
+                        out.push(Projected { expr: e, at: 0, trait_: nt, name: Some(nn), args: list, global_env: rows.env.global, selected });
                         nest.push((out.len() - 1, depth + 1));
                     } else if let Some(rhs) = self.normalize_from_env_or_assoc(ex, inert, nt, nn, &ps)? {
                         if self.reads.stopped() {
@@ -638,7 +638,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                     continue;
                 }
-                out.try_push(Projected { expr: e, at: 0, trait_, name: cname, args: list, global_env: rows.env.global, selected }).map_err(|r| table_alloc(r.why))?;
+                out.push(Projected { expr: e, at: 0, trait_, name: cname, args: list, global_env: rows.env.global, selected });
                 if matches!(selected, Selected::Impl { .. }) {
                     nest.push((out.len() - 1, depth + 1));
                 }
@@ -773,7 +773,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if out.len() >= MOST_PROJECTED {
                 return Err(CheckError::Limit(Limit::Solver));
             }
-            out.try_push(Projected { expr: e, at: 0, trait_: at, name: Some(an), args: al, global_env: rows.env.global, selected }).map_err(|r| table_alloc(r.why))?;
+            out.push(Projected { expr: e, at: 0, trait_: at, name: Some(an), args: al, global_env: rows.env.global, selected });
             if matches!(selected, Selected::Impl { .. }) && depth < MOST_ROW_NESTING {
                 nest.push((out.len() - 1, depth + 1));
             }

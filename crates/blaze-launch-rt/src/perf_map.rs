@@ -627,7 +627,7 @@ mod tests {
         ];
         let alloc = blaze_own::testing::heap().alloc();
         let elf = {
-            crate::guarded::guard(build_gdb_jit_elf_object(&entries, Arch::Arm64, alloc).expect("build ELF64 symbol object"), alloc)
+            build_gdb_jit_elf_object(&entries, Arch::Arm64, alloc).expect("build ELF64 symbol object")
         };
         let elf = elf.as_slice();
         assert!(elf.len() > 64, "ELF64 object too short");

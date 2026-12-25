@@ -277,6 +277,7 @@ fn index(i: usize) -> Result<u32, RegionsRefusal> {
 /// declaration order (`regions::Numbering`'s first two groups), each its `Param`.
 #[derive(Clone, Debug)]
 pub struct Scope {
+    alloc: Mem,
     /// (the name's hash, as `ZirBodyView::name` gives it, its region, where it is declared),
     /// innermost last.
     names: OwnedVec<'static, (u64, Region, DeclaredAt)>,
@@ -291,12 +292,12 @@ pub struct Scope {
 impl Scope {
     /// No lifetime in scope.
     pub fn new_in(alloc: Mem) -> Scope {
-        Scope { names: OwnedVec::new_in(alloc), params: 0, elided: None }
+        Scope { alloc, names: Vec::new(), params: 0, elided: None }
     }
 
     /// A copy of this scope in `alloc`.
     pub fn clone_in(&self, alloc: Mem) -> Scope {
-        Scope { names: self.names.clone_into_in(alloc), params: self.params, elided: self.elided }
+        Scope { alloc, names: self.names.clone(), params: self.params, elided: self.elided }
     }
 
     /// This scope, with `'_` naming `elided` (the position's elision rule's answer, or why
@@ -325,7 +326,7 @@ impl Scope {
                 let h = read(v.name(name), "a lifetime's name")?;
                 let at = name_site(v, name)?;
                 s.refuse_shadow(h, at, outer)?;
-                s.names.push_in((h, Region::Param(s.params), DeclaredAt::Here(at)));
+                s.names.push((h, Region::Param(s.params), DeclaredAt::Here(at)));
                 s.params = s.params.checked_add(1).ok_or(RegionError::LifetimePast { index: u32::MAX, count: u32::MAX })?;
             }
         }
@@ -345,7 +346,7 @@ impl Scope {
                 let h = read(v.name(name), "a GAT lifetime's name")?;
                 let at = name_site(v, name)?;
                 s.refuse_shadow(h, at, outer)?;
-                s.names.push_in((h, Region::Late { binder: u32::MAX, var: gat }, DeclaredAt::Here(at)));
+                s.names.push((h, Region::Late { binder: u32::MAX, var: gat }, DeclaredAt::Here(at)));
                 gat = gat.checked_add(1).ok_or(RegionError::LifetimePast { index: u32::MAX, count: u32::MAX })?;
             }
         }
@@ -386,10 +387,10 @@ impl Scope {
         if n > params {
             return Err(RegionError::LifetimePast { index: n, count: params }.into());
         }
-        let mut s = Scope { names: OwnedVec::with_capacity_in(names.len(), alloc), params, elided: None };
+        let mut s = Scope { alloc, names: Vec::with_capacity(names.len()), params, elided: None };
         for (i, &h) in names.iter().enumerate() {
             let i = index(i)?;
-            s.names.push_in((h.0, Region::Param(i), DeclaredAt::Container { at: None, param: Some(i) }));
+            s.names.push((h.0, Region::Param(i), DeclaredAt::Container { at: None, param: Some(i) }));
         }
         Ok(s)
     }
@@ -401,7 +402,7 @@ impl Scope {
 
     /// The allocator the scope is kept in.
     pub fn alloc(&self) -> Mem {
-        *self.names.allocator()
+        self.alloc
     }
 
     fn find(&self, name: u64) -> Option<Region> {
@@ -419,19 +420,19 @@ struct ClauseBinder {
 
 impl ClauseBinder {
     fn none(alloc: Mem) -> ClauseBinder {
-        ClauseBinder { names: OwnedVec::new_in(alloc), vars: 0 }
+        ClauseBinder { names: Vec::new(), vars: 0 }
     }
 
     fn clone_in(&self, alloc: Mem) -> ClauseBinder {
-        ClauseBinder { names: self.names.clone_into_in(alloc), vars: self.vars }
+        ClauseBinder { names: self.names.clone(), vars: self.vars }
     }
 
     /// The binder of a clause written under `b`, inside `scope`. A `for<'a>` naming a lifetime
     /// of `scope`, or the bound's `for<'a>` naming one of its where predicate's, is E0496
     /// (`fn f<'a>() where for<'a> &'a u8: Tr` was read as the binder's `'a` before, silently).
     fn of(v: &ZirBodyView<'_>, scope: &Scope, b: Binders, alloc: Mem) -> Result<ClauseBinder, RegionsRefusal> {
-        let mut names = OwnedVec::new_in(alloc);
-        let mut outer_at: OwnedVec<'static, Range> = OwnedVec::new_in(alloc);
+        let mut names = Vec::new();
+        let mut outer_at: OwnedVec<'static, Range> = Vec::new();
         for (k, list) in [b.outer, b.inner].into_iter().enumerate() {
             let outer_len = names.len();
             for &n in read(v.rows(list), "a `for<..>` binder")? {
@@ -450,8 +451,8 @@ impl ClauseBinder {
                                 }
                             }
                         }
-                        names.push_in(h);
-                        outer_at.push_in(at);
+                        names.push(h);
+                        outer_at.push(at);
                     }
                     lf::GenericParam::Type { .. } | lf::GenericParam::Const { .. } => {
                         return Err(RegionsRefusal::Unsupported { what: "a type or const in a `for<..>` binder (non-lifetime binders)", at: Range::new(0, 0) });
@@ -517,9 +518,9 @@ pub fn lifetime(v: &ZirBodyView<'_>, scope: &Scope, binders: Binders, n: lf::Nam
 /// T`'s output only, or each `Name = T` whose arguments are lifetimes only (a binding with type
 /// arguments is gat.rs's, made as a [`Src::Derived`] clause).
 pub fn binding_terms(v: &ZirBodyView<'_>, seg: &lf::Segment, alloc: Mem) -> Result<OwnedVec<'static, (Option<lf::TypeId>, lf::List)>, RegionsRefusal> {
-    let mut out = OwnedVec::new_in(alloc);
+    let mut out = Vec::new();
     if seg.parenthesized {
-        out.push_in((seg.ty, List::EMPTY));
+        out.push((seg.ty, List::EMPTY));
         return Ok(out);
     }
     if !seg.has_args {
@@ -528,7 +529,7 @@ pub fn binding_terms(v: &ZirBodyView<'_>, seg: &lf::Segment, alloc: Mem) -> Resu
     for &n in read(v.rows(seg.args), "a segment's arguments")? {
         if let lf::GenericArg::AssocType { args, ty, .. } = read(lf::GenericArg::decode(n), "a generic argument")? {
             if lifetimes_only(v, args)? {
-                out.push_in((Some(ty), args));
+                out.push((Some(ty), args));
             }
         }
     }
@@ -538,14 +539,14 @@ pub fn binding_terms(v: &ZirBodyView<'_>, seg: &lf::Segment, alloc: Mem) -> Resu
 /// The lifetime arguments written on the name of each `Name: Bounds` the segment writes, in
 /// the order preds.rs `segment_args` gives them (those whose arguments are lifetimes only).
 pub fn nested_gats(v: &ZirBodyView<'_>, seg: &lf::Segment, alloc: Mem) -> Result<OwnedVec<'static, lf::List>, RegionsRefusal> {
-    let mut out = OwnedVec::new_in(alloc);
+    let mut out = Vec::new();
     if seg.parenthesized || !seg.has_args {
         return Ok(out);
     }
     for &n in read(v.rows(seg.args), "a segment's arguments")? {
         if let lf::GenericArg::AssocBound { args, .. } = read(lf::GenericArg::decode(n), "a generic argument")? {
             if lifetimes_only(v, args)? {
-                out.push_in(args);
+                out.push(args);
             }
         }
     }
@@ -628,7 +629,7 @@ pub struct Laid {
 
 impl Laid {
     pub fn new_in(alloc: Mem) -> Laid {
-        Laid { rows: OwnedVec::new_in(alloc), slots: OwnedVec::new_in(alloc), unlisted: None }
+        Laid { rows: Vec::new(), slots: Vec::new(), unlisted: None }
     }
 
     /// The written types were listed only in part, for `why`: every type not laid is refused
@@ -647,22 +648,22 @@ impl Laid {
     pub fn add(&mut self, t: lf::TypeId, made: PTy, sink: &super::types::RegionSink<'_>) -> Result<(), RegionsRefusal> {
         use super::types::SlotKind;
         if let Some(why) = sink.refused() {
-            self.rows.push_in((t, Some(made), Err(why)));
+            self.rows.push((t, Some(made), Err(why)));
             return Ok(());
         }
         let Some(&f) = sink.frags().last() else {
-            self.rows.push_in((t, Some(made), Err(RegionRefusal::not_laid(NotLaidWhy::Stack, Range::new(0, 0)))));
+            self.rows.push((t, Some(made), Err(RegionRefusal::not_laid(NotLaidWhy::Stack, Range::new(0, 0)))));
             return Ok(());
         };
         if sink.frags().len() != 1 {
-            self.rows.push_in((t, Some(made), Err(RegionRefusal::not_laid(NotLaidWhy::Stack, Range::new(0, 0)))));
+            self.rows.push((t, Some(made), Err(RegionRefusal::not_laid(NotLaidWhy::Stack, Range::new(0, 0)))));
             return Ok(());
         }
         let saved = self.slots.len();
         let start = index(saved)?;
         let laid = sink.slots_of(f);
         // Each elided id's first slot, within this type.
-        let mut first: OwnedVec<'static, (u32, u32)> = OwnedVec::new_in(*self.slots.allocator());
+        let mut first: OwnedVec<'static, (u32, u32)> = Vec::new();
         let mut refusal = None;
         for (i, s) in laid.iter().enumerate() {
             let i = index(i)?;
@@ -672,7 +673,7 @@ impl Laid {
                 SlotKind::Elided(id) => match first.iter().find(|e| e.0 == id) {
                     Some(&(_, j)) => Slot::SameAs(j),
                     None => {
-                        first.push_in((id, i));
+                        first.push((id, i));
                         match sink.elided_at(id) {
                             Some(at) => Slot::Elided(at),
                             None => {
@@ -695,14 +696,14 @@ impl Laid {
                     break;
                 }
             };
-            self.slots.push_in(slot);
+            self.slots.push(slot);
         }
         match refusal {
             Some(why) => {
                 self.slots.truncate(saved);
-                self.rows.push_in((t, Some(made), Err(why)));
+                self.rows.push((t, Some(made), Err(why)));
             }
-            None => self.rows.push_in((t, Some(made), Ok((start, index(self.slots.len())? - start)))),
+            None => self.rows.push((t, Some(made), Ok((start, index(self.slots.len())? - start)))),
         }
         Ok(())
     }
@@ -710,7 +711,7 @@ impl Laid {
     /// `t` could not be walked again (the walk's own error, which the head's first walk of the
     /// same type did not meet): refused when read.
     pub fn refuse(&mut self, t: lf::TypeId, why: RegionRefusal) {
-        self.rows.push_in((t, None, Err(why)));
+        self.rows.push((t, None, Err(why)));
     }
 }
 
@@ -728,7 +729,7 @@ impl Written for Laid {
         let start = usize::try_from(start).map_err(|_| not_laid)?;
         let end = usize::try_from(end).map_err(|_| not_laid)?;
         let s = self.slots.as_slice().get(start..end).ok_or(not_laid)?;
-        out.extend_from_slice_in(s);
+        out.extend_from_slice(s);
         Ok(())
     }
 }
@@ -740,7 +741,7 @@ impl Written for Laid {
 pub fn written_types(v: &ZirBodyView<'_>, preds: &Preds, out: &mut OwnedVec<'static, lf::TypeId>) -> Result<(), RegionsRefusal> {
     let add = |t: lf::TypeId, out: &mut OwnedVec<'static, lf::TypeId>| {
         if !out.contains(&t) {
-            out.push_in(t);
+            out.push(t);
         }
     };
     for &src in preds.sources.iter() {
@@ -776,7 +777,7 @@ pub fn param_bound_types(v: &ZirBodyView<'_>, tys: PTys<'_>, preds: &Preds, out:
     }
     let mut add = |t: lf::TypeId, out: &mut OwnedVec<'static, lf::TypeId>| {
         if seen.insert(t) {
-            out.push_in(t);
+            out.push(t);
         }
     };
     for (&c, &src) in preds.clauses.iter().zip(preds.sources.iter()) {
@@ -807,13 +808,13 @@ pub fn param_bound_types(v: &ZirBodyView<'_>, tys: PTys<'_>, preds: &Preds, out:
 /// The written types of an impl header that [`impl_header_regions`] reads: the self type, then the
 /// trait reference's type arguments.
 pub fn header_types(v: &ZirBodyView<'_>, self_written: lf::TypeId, trait_path: Option<lf::TypeId>, out: &mut OwnedVec<'static, lf::TypeId>) -> Result<(), RegionsRefusal> {
-    out.push_in(self_written);
+    out.push(self_written);
     if let Some(p) = trait_path {
         let seg = last_segment(v, p)?;
         for &n in read(v.rows(seg.args), "a trait reference's arguments")? {
             if let lf::GenericArg::Type(t) = read(lf::GenericArg::decode(n), "a generic argument")? {
                 if !out.contains(&t) {
-                    out.push_in(t);
+                    out.push(t);
                 }
             }
         }
@@ -909,7 +910,7 @@ fn written(cx: &Cx<'_, '_>, tys: PTys<'_>, st: &mut St, mode: Elide, t: lf::Type
         st.next_binder = st.next_binder.checked_add(binders).ok_or(RegionError::Overflow { ty: made })?;
         return Ok(());
     }
-    let mut raw: OwnedVec<'static, Slot> = OwnedVec::new_in(cx.alloc);
+    let mut raw: OwnedVec<'static, Slot> = Vec::new();
     cx.written.slots(cx.v, t, made, &mut raw)?;
     let got = index(raw.len())?;
     if got != n {
@@ -936,7 +937,7 @@ fn written(cx: &Cx<'_, '_>, tys: PTys<'_>, st: &mut St, mode: Elide, t: lf::Type
             Slot::Inner(r) => r,
             Slot::SameAs(j) => *out.as_slice().get(base..).and_then(|prior| prior.get(usize::try_from(j).ok()?)).ok_or(RegionError::Length { ty: made, want: n, got })?,
         };
-        out.push_in(r);
+        out.push(r);
     }
     // Where the walk's numbering (the sink's, within `made`) and the column's meet: a slot
     // naming a binder past `made`'s own binder nodes is the producer's bug, refused.
@@ -958,7 +959,7 @@ fn made(cx: &Cx<'_, '_>, tys: PTys<'_>, ty: PTy, nth: u32, out: &mut OwnedVec<'s
     }
     match cx.made.iter().find(|(p, col)| *p == ty && usize::try_from(n) == Ok(col.len())) {
         Some((_, col)) => {
-            out.extend_from_slice_in(col);
+            out.extend_from_slice(col);
             Ok(())
         }
         None => Err(RegionsRefusal::Derived { nth }),
@@ -1010,15 +1011,15 @@ fn self_col(cx: &Cx<'_, '_>, tys: PTys<'_>, st: &mut St, nth: u32, on: On, self_
             };
             let same = owner == parent.trait_ && tys.region_list(oargs)? == tys.region_list(parent.args)?;
             if same {
-                out.extend_from_slice_in(parent.slots.as_slice().get(..parent.own).ok_or(RegionsRefusal::Unaligned { nth })?);
+                out.extend_from_slice(parent.slots.as_slice().get(..parent.own).ok_or(RegionsRefusal::Unaligned { nth })?);
             }
             for &n in read(cx.v.rows(gat), "an associated type bound's arguments")? {
                 if let lf::GenericArg::Lifetime(l) = read(lf::GenericArg::decode(n), "a generic argument")? {
-                    out.push_in(clause_name(cx, st, l)?);
+                    out.push(clause_name(cx, st, l)?);
                 }
             }
             if same {
-                out.extend_from_slice_in(parent.slots.as_slice().get(parent.own..).ok_or(RegionsRefusal::Unaligned { nth })?);
+                out.extend_from_slice(parent.slots.as_slice().get(parent.own..).ok_or(RegionsRefusal::Unaligned { nth })?);
             } else {
                 for &a in tys.region_list(oargs)? {
                     made(cx, tys, a, nth, out)?;
@@ -1051,13 +1052,13 @@ fn trait_clause(
     let seg = last_segment(v, bound)?;
     let at = type_site(v, bound)?;
     let mut st = St::clause(ClauseBinder::of(v, cx.scope, binders, cx.alloc)?);
-    let mut out: OwnedVec<'static, Region> = OwnedVec::new_in(cx.alloc);
+    let mut out: OwnedVec<'static, Region> = Vec::new();
     // The trait's own lifetime arguments (`Tr<'a, ..>`).
     let mut lts = 0u32;
     if !seg.parenthesized {
         for &n in read(v.rows(seg.args), "a bound's arguments")? {
             if let lf::GenericArg::Lifetime(l) = read(lf::GenericArg::decode(n), "a generic argument")? {
-                out.push_in(clause_name(cx, &st, l)?);
+                out.push(clause_name(cx, &st, l)?);
                 lts += 1;
             }
         }
@@ -1115,8 +1116,8 @@ fn trait_clause(
     // regions; any other is refused by name.
     for &d in list.get(1 + k..).ok_or(RegionsRefusal::Unaligned { nth })? {
         if d == self_ty {
-            let copy: OwnedVec<'static, Region> = OwnedVec::from_slice_in(out.as_slice().get(own..self_end).ok_or(RegionsRefusal::Unaligned { nth })?, cx.alloc);
-            out.extend_from_slice_in(&copy);
+            let copy: OwnedVec<'static, Region> = <[_]>::to_vec(out.as_slice().get(own..self_end).ok_or(RegionsRefusal::Unaligned { nth })?);
+            out.extend_from_slice(&copy);
         } else {
             made(cx, view, d, nth, &mut out)?;
         }
@@ -1141,14 +1142,14 @@ fn binding(
     let node_ty = intern(tys, PNode::ExProj { trait_: owner, name, args: oargs, term })?;
     let view = tys.view();
     let mut st = St { binder: parent.binder.clone_in(cx.alloc), anon: 0, next_binder: parent.next_binder };
-    let mut out: OwnedVec<'static, Region> = OwnedVec::new_in(cx.alloc);
+    let mut out: OwnedVec<'static, Region> = Vec::new();
     // The owner's lifetimes are the bound's when the owner is the bound's trait at the same
     // arguments; else (`Choice<'a, Error = E>` where `Choice<'a>: Decode<'a>` declares `type Error`)
     // resolve the supertrait's lifetime slots from `parent.trait_` via `cx.supers`.
     let same = owner == parent.trait_ && view.region_list(oargs)? == view.region_list(parent.args)?;
     if same {
         if let Some(own_slots) = parent.slots.as_slice().get(..parent.own) {
-            out.extend_from_slice_in(own_slots);
+            out.extend_from_slice(own_slots);
         }
     } else if let Some(supers) = cx.supers {
         if let blaze_typeck::regions::Count::Known(owner_own) = cx.facts.trait_lifetimes(owner) {
@@ -1168,12 +1169,12 @@ fn binding(
     }
     for &n in read(cx.v.rows(gat), "a binding's arguments")? {
         if let lf::GenericArg::Lifetime(l) = read(lf::GenericArg::decode(n), "a generic argument")? {
-            out.push_in(clause_name(cx, &st, l)?);
+            out.push(clause_name(cx, &st, l)?);
         }
     }
     if same {
         if let Some(rest) = parent.slots.as_slice().get(parent.own..) {
-            out.extend_from_slice_in(rest);
+            out.extend_from_slice(rest);
         }
     } else {
         let parent_args = view.region_list(parent.args)?;
@@ -1182,7 +1183,7 @@ fn binding(
         // bound's (a supertrait at the same arguments): each one's slots are the bound's argument's.
         if oargs_list.len() == parent_args.len() && oargs_list == parent_args {
             if let Some(rest) = parent.slots.as_slice().get(parent.own..) {
-                out.extend_from_slice_in(rest);
+                out.extend_from_slice(rest);
             }
         } else {
             for (idx, &a) in oargs_list.iter().enumerate() {
@@ -1192,7 +1193,7 @@ fn binding(
                         .map_err(|_| RegionsRefusal::Region(RegionError::LifetimePast { index: n, count: n }))?;
                     if let Some(end) = parent.own.checked_add(n_usize) {
                         if let Some(self_slots) = parent.slots.as_slice().get(parent.own..end) {
-                            out.extend_from_slice_in(self_slots);
+                            out.extend_from_slice(self_slots);
                             continue;
                         }
                     }
@@ -1239,7 +1240,7 @@ pub fn fill_clauses(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: &Preds, c
     if let Some(why) = preds.regions_gap {
         return Err(why);
     }
-    let mut parts: OwnedVec<'static, Option<Parts>> = OwnedVec::new_in(cx.alloc);
+    let mut parts: OwnedVec<'static, Option<Parts>> = Vec::new();
     for (i, (&c, &src)) in preds.clauses.iter().zip(preds.sources.iter()).enumerate() {
         let nth = index(i)?;
         match c {
@@ -1278,7 +1279,7 @@ pub fn fill_clauses(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: &Preds, c
             }
             (PClause::TypeOutlives { ty, .. }, Src::TypeOutlives { on, binders, .. }) => {
                 let mut st = St::clause(ClauseBinder::of(cx.v, cx.scope, binders, cx.alloc)?);
-                let mut out: OwnedVec<'static, Region> = OwnedVec::new_in(cx.alloc);
+                let mut out: OwnedVec<'static, Region> = Vec::new();
                 let view = tys.view();
                 self_col(cx, view, &mut st, nth, on, ty, &parts, &mut out)?;
                 Some((lay(cx, &view, ty, &out)?, st.binder.vars))
@@ -1290,7 +1291,7 @@ pub fn fill_clauses(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: &Preds, c
         if let Some((col, binders)) = laid {
             head.clauses.push(ClauseRegions { nth, binders, col });
         }
-        parts.push_in(part);
+        parts.push(part);
     }
     Ok(())
 }
@@ -1315,7 +1316,7 @@ pub fn param_bound_clauses(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: &P
         let Ok(nth) = index(i) else { continue };
         if let Ok((col, p)) = trait_clause(cx, tys, nth, trait_, args, on, bound, binders, &[]) {
             if p.binder.vars == 0 {
-                out.push_in(ClauseRegions { nth, binders: 0, col });
+                out.push(ClauseRegions { nth, binders: 0, col });
             }
         }
     }
@@ -1340,9 +1341,9 @@ pub fn trait_inherited(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, self_clause: 
     let mut head = HeadRegions::new_in(LifetimeParams::new_in(count, cx.alloc), cx.alloc);
     let PClause::Trait { trait_, args } = self_clause else { return Err(RegionsRefusal::Unaligned { nth: 0 }) };
     let node_ty = intern(tys, PNode::ExTrait(trait_, args))?;
-    let mut own: OwnedVec<'static, Region> = OwnedVec::new_in(cx.alloc);
+    let mut own: OwnedVec<'static, Region> = Vec::new();
     for i in 0..count {
-        own.push_in(Region::Param(i));
+        own.push(Region::Param(i));
     }
     head.clauses.push(ClauseRegions { nth: 0, binders: 0, col: lay(cx, &tys.view(), node_ty, &own)? });
     for c in trait_head.clauses.iter() {
@@ -1383,7 +1384,7 @@ pub fn adt_regions(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: &Preds, fi
         }
         last = Some((f.variant, f.field));
         let mut st = St::plain(cx.alloc);
-        let mut out: OwnedVec<'static, Region> = OwnedVec::new_in(cx.alloc);
+        let mut out: OwnedVec<'static, Region> = Vec::new();
         written(cx, view, &mut st, Elide::Field, f.written, f.ty, &mut out)?;
         head.fields.push((f.variant, f.field, lay(cx, &view, f.ty, &out)?));
     }
@@ -1423,7 +1424,7 @@ pub struct ImplAt {
 /// `impl_`). `cx.written` is the header types' walk ([`header_types`]).
 pub fn impl_header_regions(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, at: ImplAt) -> Result<HeadRegions<Mem>, RegionsRefusal> {
     let mut st = St { binder: ClauseBinder::none(cx.alloc), anon: cx.scope.params(), next_binder: 0 };
-    let mut self_slots: OwnedVec<'static, Region> = OwnedVec::new_in(cx.alloc);
+    let mut self_slots: OwnedVec<'static, Region> = Vec::new();
     written(cx, tys.view(), &mut st, Elide::FreshParam, at.self_written, at.self_ty, &mut self_slots)?;
     let trait_slots = match at.trait_ref {
         Some(tr) => Some(header_trait(cx, tys, &mut st, tr, at.self_ty, &self_slots)?),
@@ -1454,7 +1455,7 @@ fn header_trait(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, st: &mut St, tr: Tra
     if seg.parenthesized {
         return Err(RegionsRefusal::Unsupported { what: "`Fn(..)` sugar in an impl header", at });
     }
-    let mut out: OwnedVec<'static, Region> = OwnedVec::new_in(cx.alloc);
+    let mut out: OwnedVec<'static, Region> = Vec::new();
     let mut lts = 0u32;
     for &n in read(v.rows(seg.args), "a trait reference's arguments")? {
         if let lf::GenericArg::Lifetime(l) = read(lf::GenericArg::decode(n), "a generic argument")? {
@@ -1462,7 +1463,7 @@ fn header_trait(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, st: &mut St, tr: Tra
                 Named::Is(r) => r,
                 Named::Underscore(at) => elided(st, Elide::FreshParam, at)?,
             };
-            out.push_in(r);
+            out.push(r);
             lts += 1;
         }
     }
@@ -1470,7 +1471,7 @@ fn header_trait(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, st: &mut St, tr: Tra
         // `impl Tr for S` where `trait Tr<'a>`: each elided header lifetime is a fresh one.
         for _ in 0..own_n {
             let r = elided(st, Elide::FreshParam, at)?;
-            out.push_in(r);
+            out.push(r);
         }
     } else if lts != own_n {
         return Err(RegionsRefusal::LifetimeArgs { at, want: own_n, got: lts });
@@ -1478,7 +1479,7 @@ fn header_trait(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, st: &mut St, tr: Tra
     if list.first() != Some(&self_ty) {
         return Err(RegionsRefusal::Unaligned { nth: u32::MAX });
     }
-    out.extend_from_slice_in(self_slots);
+    out.extend_from_slice(self_slots);
     let mut k = 0usize;
     if seg.has_args {
         for &n in read(v.rows(seg.args), "a trait reference's arguments")? {
@@ -1501,7 +1502,7 @@ fn header_trait(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, st: &mut St, tr: Tra
     }
     for &d in list.get(1 + k..).ok_or(RegionsRefusal::Unaligned { nth: u32::MAX })? {
         if d == self_ty {
-            out.extend_from_slice_in(self_slots);
+            out.extend_from_slice(self_slots);
         } else if slot_count(view, d, cx.facts, cx.alloc)? != 0 {
             return Err(RegionsRefusal::HeaderDefault { at });
         }
@@ -1528,7 +1529,7 @@ pub struct AssocAt {
 /// walk's `ObjectDefault`, [`Laid::add`]).
 pub fn impl_assoc(cx: &Cx<'_, '_>, tys: PTys<'_>, at: AssocAt) -> Result<(blaze_typeck::Name, RegionCol<Mem>), RegionsRefusal> {
     let mut st = St::plain(cx.alloc);
-    let mut out: OwnedVec<'static, Region> = OwnedVec::new_in(cx.alloc);
+    let mut out: OwnedVec<'static, Region> = Vec::new();
     written(cx, tys, &mut st, Elide::Field, at.written, at.ty, &mut out)?;
     Ok((at.name, lay(cx, &tys, at.ty, &out)?))
 }
@@ -1539,7 +1540,7 @@ pub fn file_impl_assoc(head: &mut HeadRegions<Mem>, name: blaze_typeck::Name, co
     match head.impl_assoc.binary_search_by(|e| e.0.cmp(&name)) {
         Ok(_) => Err(RegionsRefusal::AssocTwice { name }),
         Err(i) => {
-            head.impl_assoc.insert_shift(i, (name, col));
+            head.impl_assoc.insert(i, (name, col));
             Ok(())
         }
     }
@@ -1605,8 +1606,8 @@ pub fn captures(v: &ZirBodyView<'_>, scope: &Scope, alloc: Mem, bounds: Option<l
                     Named::Is(Region::Static) => {
                         return Err(RegionsRefusal::Unsupported { what: "`'static` in `use<..>`", at: name_site(v, name)? });
                     }
-                    Named::Is(r) => out.push_in(r),
-                    Named::Underscore(at) => out.push_in(elided_at(at)?),
+                    Named::Is(r) => out.push(r),
+                    Named::Underscore(at) => out.push(elided_at(at)?),
                 }
             }
         }
@@ -1615,7 +1616,7 @@ pub fn captures(v: &ZirBodyView<'_>, scope: &Scope, alloc: Mem, bounds: Option<l
         match (rule, list) {
             (Capture::All, _) => {
                 for i in 0..count {
-                    out.push_in(Region::Param(i));
+                    out.push(Region::Param(i));
                 }
             }
             (Capture::Named, Some(l)) => named_in_bounds((v, scope, alloc), l, output_elided, out)?,
@@ -1648,14 +1649,14 @@ fn named_in_bounds((v, scope, alloc): (&ZirBodyView<'_>, &Scope, Mem), bounds: l
     let none = ClauseBinder::none(alloc);
     // The names `for<..>` binds anywhere in the bounds (a lifetime name may not shadow one in
     // scope: E0496), so those are not captured.
-    let mut bound_here: OwnedVec<'static, u64> = OwnedVec::new_in(alloc);
+    let mut bound_here: OwnedVec<'static, u64> = Vec::new();
     // (a bounds list, or a type and whether it is under a fn pointer).
     enum Work {
         Bounds(lf::List),
         Ty(lf::TypeId, bool),
     }
-    let mut todo: OwnedVec<'static, Work> = OwnedVec::new_in(alloc);
-    todo.push_in(Work::Bounds(bounds));
+    let mut todo: OwnedVec<'static, Work> = Vec::new();
+    todo.push(Work::Bounds(bounds));
     let mut steps = 0u32;
     let note = |n: lf::NameIdx, bound_here: &[u64], out: &mut OwnedVec<'static, Region>| -> Result<(), RegionsRefusal> {
         let text = read(v.name_text(n), "a lifetime's text")?;
@@ -1663,7 +1664,7 @@ fn named_in_bounds((v, scope, alloc): (&ZirBodyView<'_>, &Scope, Mem), bounds: l
             return Ok(());
         }
         if text == "'_" {
-            out.push_in(output_elided.ok_or(RegionsRefusal::Missing { at: name_site(v, n)? })?);
+            out.push(output_elided.ok_or(RegionsRefusal::Missing { at: name_site(v, n)? })?);
             return Ok(());
         }
         if bound_here.contains(&read(v.name(n), "a lifetime's name")?) {
@@ -1671,15 +1672,15 @@ fn named_in_bounds((v, scope, alloc): (&ZirBodyView<'_>, &Scope, Mem), bounds: l
         }
         match named(v, scope, &none, n)? {
             Named::Is(Region::Static) => {}
-            Named::Is(r) => out.push_in(r),
-            Named::Underscore(at) => out.push_in(output_elided.ok_or(RegionsRefusal::Missing { at })?),
+            Named::Is(r) => out.push(r),
+            Named::Underscore(at) => out.push(output_elided.ok_or(RegionsRefusal::Missing { at })?),
         }
         Ok(())
     };
     let binder_names = |list: lf::List, into: &mut OwnedVec<'static, u64>| -> Result<(), RegionsRefusal> {
         for &n in read(v.rows(list), "a `for<..>` binder")? {
             if let lf::GenericParam::Lifetime { name, .. } = read(lf::GenericParam::decode(n), "a binder's parameter")? {
-                into.push_in(read(v.name(name), "a binder's lifetime name")?);
+                into.push(read(v.name(name), "a binder's lifetime name")?);
             }
         }
         Ok(())
@@ -1695,7 +1696,7 @@ fn named_in_bounds((v, scope, alloc): (&ZirBodyView<'_>, &Scope, Mem), bounds: l
                     match read(lf::Bound::decode(n), "a bound")? {
                         lf::Bound::Trait { ty, binder, .. } => {
                             binder_names(binder, &mut bound_here)?;
-                            todo.push_in(Work::Ty(ty, false));
+                            todo.push(Work::Ty(ty, false));
                         }
                         lf::Bound::Lifetime(n) => note(n, &bound_here, out)?,
                         lf::Bound::Use(_) => {}
@@ -1710,48 +1711,48 @@ fn named_in_bounds((v, scope, alloc): (&ZirBodyView<'_>, &Scope, Mem), bounds: l
                         // An elided lifetime of a fn pointer's input or output is the fn
                         // pointer's own (late); elsewhere in return position it is the output's.
                         None if in_fn => {}
-                        None => out.push_in(output_elided.ok_or(RegionsRefusal::Missing { at: type_site(v, t)? })?),
+                        None => out.push(output_elided.ok_or(RegionsRefusal::Missing { at: type_site(v, t)? })?),
                     }
-                    todo.push_in(Work::Ty(inner, in_fn));
+                    todo.push(Work::Ty(inner, in_fn));
                 }
-                lf::TypeRef::Ptr { inner, .. } | lf::TypeRef::Slice(inner) | lf::TypeRef::InRegion { ty: inner, .. } => todo.push_in(Work::Ty(inner, in_fn)),
-                lf::TypeRef::Array { elem, .. } => todo.push_in(Work::Ty(elem, in_fn)),
-                lf::TypeRef::Pat { base, .. } | lf::TypeRef::Refined { base, .. } => todo.push_in(Work::Ty(base, in_fn)),
+                lf::TypeRef::Ptr { inner, .. } | lf::TypeRef::Slice(inner) | lf::TypeRef::InRegion { ty: inner, .. } => todo.push(Work::Ty(inner, in_fn)),
+                lf::TypeRef::Array { elem, .. } => todo.push(Work::Ty(elem, in_fn)),
+                lf::TypeRef::Pat { base, .. } | lf::TypeRef::Refined { base, .. } => todo.push(Work::Ty(base, in_fn)),
                 lf::TypeRef::Record(fields) => {
                     for &n in read(v.rows(fields), "a record's fields")? {
                         let f = read(lf::Field::decode(n), "a record's field")?;
                         if !f.omitted {
-                            todo.push_in(Work::Ty(f.ty, in_fn));
+                            todo.push(Work::Ty(f.ty, in_fn));
                         }
                     }
                 }
                 lf::TypeRef::Tuple(l) | lf::TypeRef::Union(l) => {
                     for &id in read(v.ids(l), "a tuple's elements")? {
-                        todo.push_in(Work::Ty(lf::TypeId(id), in_fn));
+                        todo.push(Work::Ty(lf::TypeId(id), in_fn));
                     }
                 }
                 lf::TypeRef::For { binder, inner } => {
                     binder_names(binder, &mut bound_here)?;
-                    todo.push_in(Work::Ty(inner, in_fn));
+                    todo.push(Work::Ty(inner, in_fn));
                 }
                 lf::TypeRef::FnPtr { params, ret, .. } => {
                     for &n in read(v.rows(params), "a fn pointer's parameters")? {
                         if let Some(pt) = read(lf::Param::decode(n), "a fn pointer's parameter")?.ty {
-                            todo.push_in(Work::Ty(pt, true));
+                            todo.push(Work::Ty(pt, true));
                         }
                     }
                     if let Some(r) = ret {
-                        todo.push_in(Work::Ty(r, true));
+                        todo.push(Work::Ty(r, true));
                     }
                 }
-                lf::TypeRef::Dyn(l) | lf::TypeRef::Impl(l) => todo.push_in(Work::Bounds(l)),
+                lf::TypeRef::Dyn(l) | lf::TypeRef::Impl(l) => todo.push(Work::Bounds(l)),
                 lf::TypeRef::Path(p) => {
                     let path = read(v.path(p), "a path")?;
                     for &s in read(v.segments(path), "a path's segments")? {
                         let seg = read(lf::Segment::decode(s), "a segment")?;
                         for &n in read(v.rows(seg.args), "a segment's arguments")? {
                             match read(lf::GenericArg::decode(n), "a generic argument")? {
-                                lf::GenericArg::Type(a) => todo.push_in(Work::Ty(a, in_fn || seg.parenthesized)),
+                                lf::GenericArg::Type(a) => todo.push(Work::Ty(a, in_fn || seg.parenthesized)),
                                 lf::GenericArg::Lifetime(l) => note(l, &bound_here, out)?,
                                 lf::GenericArg::AssocType { args, ty, .. } => {
                                     for &g in read(v.rows(args), "a binding's arguments")? {
@@ -1759,19 +1760,19 @@ fn named_in_bounds((v, scope, alloc): (&ZirBodyView<'_>, &Scope, Mem), bounds: l
                                             note(l, &bound_here, out)?;
                                         }
                                     }
-                                    todo.push_in(Work::Ty(ty, in_fn));
+                                    todo.push(Work::Ty(ty, in_fn));
                                 }
-                                lf::GenericArg::AssocBound { bounds, .. } => todo.push_in(Work::Bounds(bounds)),
+                                lf::GenericArg::AssocBound { bounds, .. } => todo.push(Work::Bounds(bounds)),
                                 lf::GenericArg::Const(_) | lf::GenericArg::AssocConst { .. } => {}
                             }
                         }
                         // `Fn(A) -> B`'s inputs are in `args`, its output here, both late like a
                         // fn pointer's; an anchor's type and trait are types of the path.
                         if let Some(o) = seg.ty {
-                            todo.push_in(Work::Ty(o, in_fn || seg.parenthesized));
+                            todo.push(Work::Ty(o, in_fn || seg.parenthesized));
                         }
                         if let Some(tr) = seg.trait_ {
-                            todo.push_in(Work::Ty(tr, in_fn));
+                            todo.push(Work::Ty(tr, in_fn));
                         }
                     }
                 }
@@ -1862,35 +1863,35 @@ mod tests {
 
     impl Written for Syntax {
         fn slots(&self, v: &ZirBodyView<'_>, t: lf::TypeId, _made: PTy, out: &mut OwnedVec<'static, Slot>) -> Result<(), RegionsRefusal> {
-            let mut todo: OwnedVec<'static, lf::TypeId> = OwnedVec::new_in(a());
-            todo.push_in(t);
+            let mut todo: OwnedVec<'static, lf::TypeId> = Vec::new();
+            todo.push(t);
             while let Some(t) = todo.pop() {
                 match crate::must_ok(v.ty(t), "written type") {
                     lf::TypeRef::Ref { lifetime, inner, .. }
                 | lf::TypeRef::OutRef { lifetime, inner } => {
-                        out.push_in(match lifetime {
+                        out.push(match lifetime {
                             Some(n) => named_slot(v, n),
                             None => Slot::Elided(type_site(v, t)?),
                         });
-                        todo.push_in(inner);
+                        todo.push(inner);
                     }
                     lf::TypeRef::Path(p) => {
                         let path = crate::must_ok(v.path(p), "type path");
                         let segments = crate::must_ok(v.segments(path), "path segments");
                         let last = crate::must_some(segments.last(), "last path segment");
                         let seg = crate::must_ok(lf::Segment::decode(*last), "decode path segment");
-                        let mut kids: OwnedVec<'static, lf::TypeId> = OwnedVec::new_in(a());
+                        let mut kids: OwnedVec<'static, lf::TypeId> = Vec::new();
                         for &n in crate::must_ok(v.rows(seg.args), "rows") {
                             match crate::must_ok(lf::GenericArg::decode(n), "lf::GenericArg::decode") {
-                                lf::GenericArg::Lifetime(l) => out.push_in(named_slot(v, l)),
-                                lf::GenericArg::Type(k) => kids.push_in(k),
+                                lf::GenericArg::Lifetime(l) => out.push(named_slot(v, l)),
+                                lf::GenericArg::Type(k) => kids.push(k),
                                 lf::GenericArg::Const(_) | lf::GenericArg::AssocType { .. }
                                 | lf::GenericArg::AssocConst { .. } | lf::GenericArg::AssocBound { .. } => {}
                             }
                         }
-                        kids.iter().rev().for_each(|&k| todo.push_in(k));
+                        kids.iter().rev().for_each(|&k| todo.push(k));
                     }
-                    lf::TypeRef::Tuple(l) => crate::must_ok(v.ids(l), "ids").iter().rev().for_each(|&id| todo.push_in(lf::TypeId(id))),
+                    lf::TypeRef::Tuple(l) => crate::must_ok(v.ids(l), "ids").iter().rev().for_each(|&id| todo.push(lf::TypeId(id))),
                     lf::TypeRef::Ptr { .. } | lf::TypeRef::Array { .. } | lf::TypeRef::Slice(_)
                     | lf::TypeRef::FnPtr { .. } | lf::TypeRef::Dyn(_) | lf::TypeRef::Impl(_)
                     | lf::TypeRef::Never | lf::TypeRef::Infer | lf::TypeRef::Macro(_)
@@ -2158,7 +2159,7 @@ mod tests {
             let v = low.view();
             let scope = crate::must_ok(Scope::item(&v, None, 0, a()), "Scope::item");
             let ret = lf::TypeId(crate::must_some(v.head_opt(head::TY), "head type"));
-            let mut out: OwnedVec<'static, Region> = OwnedVec::new_in(a());
+            let mut out: OwnedVec<'static, Region> = Vec::new();
             crate::must_ok(captures(&v, &scope, a(), Some(ret), rule, scope.params(), None, &mut out), "captures");
             out.iter().copied().collect()
         };
@@ -2286,7 +2287,7 @@ mod tests {
             let v = low.view();
             let scope = Scope::item(&v, None, 0, a())?;
             let ret = lf::TypeId(crate::must_some(v.head_opt(head::TY), "return type"));
-            let mut out: OwnedVec<'static, Region> = OwnedVec::new_in(a());
+            let mut out: OwnedVec<'static, Region> = Vec::new();
             captures(&v, &scope, a(), Some(ret), Capture::Named, scope.params(), None, &mut out)?;
             Ok(out)
         };
@@ -2334,11 +2335,11 @@ mod tests {
             match self.mode {
                 0 => {
                     let Some(&first) = sub_slots.first() else { return false };
-                    out.push_in(first);
+                    out.push(first);
                     true
                 }
                 1 => {
-                    out.push_in(Region::Static);
+                    out.push(Region::Static);
                     true
                 }
                 _ => false,

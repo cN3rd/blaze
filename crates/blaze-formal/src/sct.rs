@@ -233,23 +233,11 @@ pub fn verify_termination_planted(
     // A graph-count limit alone admits a four-GiB matrix and 2^48 inner iterations.
     // Bound dense work independently of allocator behaviour, including zero-arity calls.
     let mut work = 1usize << 26;
-    let mut order = LinearGuard::new(
-        CompactVec::new(),
-        move |v: CompactVec<u32>| v.drop_with(alloc),
-    );
+    let mut order = CompactVec::new();
 
-    let mut headers = LinearGuard::new(
-        CompactVec::new(),
-        move |v: CompactVec<GraphHeader>| v.drop_with(alloc),
-    );
-    let mut cells = LinearGuard::new(
-        CompactVec::new(),
-        move |v: CompactVec<EdgeCell>| v.drop_with(alloc),
-    );
-    let mut scratch = LinearGuard::new(
-        CompactVec::new(),
-        move |v: CompactVec<EdgeCell>| v.drop_with(alloc),
-    );
+    let mut headers = CompactVec::new();
+    let mut cells = CompactVec::new();
+    let mut scratch = CompactVec::new();
 
     // 1. Insert deduplicated direct call graphs at the prefix `0..direct_count`.
     for spec in program.calls {

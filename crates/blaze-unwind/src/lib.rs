@@ -726,8 +726,7 @@ use blaze_own::Int;
 
     #[test]
     fn invalid_index_preserves_the_prefix() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = blaze_own::LinearGuard::new(Vec::new(), |v| blaze_own::DropWith::drop_with(v, alloc));
+        let mut out = Vec::new();
         assert_eq!(super::unwind_info(&[], &mut out), Ok(()));
         let mut prefix = [0u8; 40];
         prefix.copy_from_slice(out.as_slice());

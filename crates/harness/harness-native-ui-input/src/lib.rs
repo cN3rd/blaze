@@ -332,7 +332,7 @@ fn release(app: EntityView<'_>, now: Option<u64>, pressed: Option<u64>) {
 /// ids are gathered in `alloc` (a frame's scratch) before any is removed, since removing one moves it out of the table
 /// the query walks.
 pub fn end_frame_in(world: WorldRef<'_>, alloc: Alloc<'_>) {
-    let mut done = LinearGuard::new(cap::Vec::new(), |ids: cap::Vec<u64>| ids.drop_with(alloc));
+    let mut done = cap::Vec::new();
     world.new_query::<&Activated>().each_entity(|e, _| {
         with alloc = alloc { done.push(e.id().0) }
     });

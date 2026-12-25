@@ -563,7 +563,7 @@ impl<'p, A: Allocator + Clone, P: Planted<GitFetchPlant>> PlantedIndex<'p, A, P>
             apply(&self.now, &self.delta, self.limits.most_object, self.plant, |chunk| {
                 {  next.try_extend_from_slice(chunk) }
             })?;
-            swap_linear(&mut self.now, &mut self.next);
+            core::mem::swap(&mut self.now, &mut self.next);
             self.keep(delta_at)?;
         }
         Ok(())

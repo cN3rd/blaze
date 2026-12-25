@@ -56,7 +56,7 @@ pub fn extract_dock_chrome<'a, A: Allocator + Copy + 'static>(
 
         // Tabs
         let tabs = dock.tabs_of(world, leaf_r.leaf, alloc)?;
-        let tabs = &tabs.0;
+        let tabs = &tabs;
         let active_idx = if tabs.is_empty() { 0 } else { leaf_r.active_tab.min(tabs.len() - 1) };
         let mut tx = leaf_r.header.x + 6.0;
         let tab_h = (DOCK_HEADER_H - 6.0).max(14.0);
@@ -239,11 +239,9 @@ pub fn patch_entity_gpu<'a, A: Allocator + Copy + 'static>(
         // Retained clip IDs refer to the live frame. Lend its table in O(1)
         // and restore both buffers before propagating an extraction error.
         // Extraction only reads clip entries. Restore the originating owner even on unwind.
-        blaze_own::swap_linear(&mut scratch.clips, &mut draw.clips);
-        let mut lent = blaze_own::LinearGuard::new(&mut *scratch, |list| {
-            blaze_own::swap_linear(&mut list.clips, &mut draw.clips);
-        });
-        extract_single_entity(world, entity, cr, theme, time, &mut **lent, alloc)?;
+        core::mem::swap(&mut scratch.clips, &mut draw.clips);
+        let mut lent = &mut *scratch;
+        extract_single_entity(world, entity, cr, theme, time, &mut *lent, alloc)?;
     }
 
     let (new_rects, new_glyphs) = if cr.layer > 0 {

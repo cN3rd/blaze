@@ -16,7 +16,6 @@
 //!   `bstd::machine::Handler<GpuDispatchNeed>` implementation), and provides a bit-exact
 //!   deterministic CPU reference executor (`run_vocoder_cpu_reference`) for dispatch parity.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_gpu_emit::gpu::{
     AddrSpace, AirGpuModule, AirGpuTy, BinaryOp, EffectMask, NodeKind, NumericPolicy, RegionKind,
@@ -473,7 +472,6 @@ impl VocoderKernelBundle {
 }
 
 /// Emitted structured WGSL & MSL shader source for a verified vocoder stage (zero Relooper).
-#[blaze::linear]
 pub struct EmittedStageShaders {
     pub stage: VocoderStage,
     pub safety_cert: AirGpuSafetyCert,
@@ -483,17 +481,10 @@ pub struct EmittedStageShaders {
 
 impl EmittedStageShaders {
     /// Releases shader source buffers back into `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.wgsl);
         drop(self.msl);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for EmittedStageShaders {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.free()
     }
 }
 
@@ -665,7 +656,7 @@ fn compile_stage_kernel(
     max_gpu_fuel: u32,
     alloc: Alloc<'_>,
 ) -> Result<VerifiedStageKernel, TtsError> {
-    let mut module = LinearGuard::new(AirGpuModule::new(), |m| m.drop_with(alloc));
+    let mut module = AirGpuModule::new();
     build_stage_air(&mut module, stage, alloc)?;
     let verified = verify_module(&module, alloc)
         .map_err(|cause| TtsError::InvalidKernelAir { stage: stage.entry_name(), cause })?;
@@ -695,7 +686,7 @@ pub fn emit_verified_stage_shaders(
     max_gpu_fuel: u32,
     alloc: Alloc<'_>,
 ) -> Result<EmittedStageShaders, TtsError> {
-    let mut module = LinearGuard::new(AirGpuModule::new(), |m| m.drop_with(alloc));
+    let mut module = AirGpuModule::new();
     build_stage_air(&mut module, stage, alloc)?;
     let verified = verify_module(&module, alloc)
         .map_err(|cause| TtsError::InvalidKernelAir { stage: stage.entry_name(), cause })?;
@@ -711,7 +702,7 @@ pub fn emit_verified_stage_shaders(
 
     let wgsl = emit_wgsl(&module, safe.verified(), safe.func_idx(), emit_opts, alloc)
         .map_err(|cause| TtsError::ShaderEmissionFailed { stage: stage.entry_name(), cause })?;
-    let wgsl = LinearGuard::new(wgsl, |s| s.drop_with(alloc));
+    let wgsl = wgsl;
     let msl = emit_msl(
         &module,
         safe.verified(),
@@ -720,7 +711,7 @@ pub fn emit_verified_stage_shaders(
         alloc,
     )
     .map_err(|cause| TtsError::ShaderEmissionFailed { stage: stage.entry_name(), cause })?;
-    Ok(EmittedStageShaders { stage, safety_cert, wgsl: LinearGuard::dismiss(wgsl), msl })
+    Ok(EmittedStageShaders { stage, safety_cert, wgsl: wgsl, msl })
 }
 
 // =================================================================================================
@@ -811,7 +802,6 @@ impl VocoderConfig {
 
 /// Zero-stored-allocator typed table of quantized neural TTS vocoder weights.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct QuantizedWeightTable {
     pub config: VocoderConfig,
     pub tensors: CompactVec<TensorDesc>,
@@ -836,8 +826,8 @@ impl QuantizedWeightTable {
         config: VocoderConfig,
         alloc: Alloc<'_>,
     ) -> Result<Self, TtsError> {
-        let mut tensors = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
-        let mut payload = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
+        let mut tensors = CompactVec::new();
+        let mut payload = CompactVec::new();
 
         let in_c = u32_to_usize(config.in_channels).ok_or(TtsError::InvalidVocoderConfig)?;
         let hid_c = u32_to_usize(config.hidden_channels).ok_or(TtsError::InvalidVocoderConfig)?;
@@ -943,8 +933,8 @@ impl QuantizedWeightTable {
 
         Ok(Self {
             config,
-            tensors: LinearGuard::dismiss(tensors),
-            payload: LinearGuard::dismiss(payload),
+            tensors: tensors,
+            payload: payload,
             blake3_digest,
         })
     }
@@ -1026,7 +1016,7 @@ impl QuantizedWeightTable {
             return Err(TtsError::InvalidVocoderConfig);
         }
         let out = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
-        let mut out = LinearGuard::new(out, |v| v.drop_with(alloc));
+        let mut out = out;
         match desc.quant {
             QuantFormat::Int8PerChannel => {
                 for &b in raw {
@@ -1065,21 +1055,14 @@ impl QuantizedWeightTable {
                 }
             }
         }
-        Ok(LinearGuard::dismiss(out))
+        Ok(out)
     }
 
     /// Releases all weight buffers back into `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.tensors);
         drop(self.payload);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for QuantizedWeightTable {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.free()
     }
 }
 
@@ -1797,10 +1780,10 @@ impl GpuBackend for VocoderComputeBackend {
 impl Handler<GpuDispatchNeed> for VocoderComputeBackend {
     type Error = GpuError;
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: GpuDispatchNeed,
-        #[blaze::consumes] deliver: impl FnOnce(Perform<GpuDispatchOutcome>) -> Out,
+         request: GpuDispatchNeed,
+         deliver: impl FnOnce(Perform<GpuDispatchOutcome>) -> Out,
     ) -> Result<Out, Self::Error> {
         let outcome = self.execute_need(request)?;
         Ok(deliver(Perform::Answered(outcome)))
@@ -1813,7 +1796,6 @@ impl Handler<GpuDispatchNeed> for VocoderComputeBackend {
 
 /// Result of running the 5-stage neural TTS vocoder through `bstd::gpu`.
 #[derive(Debug)]
-#[blaze::linear]
 pub struct VocoderGpuResult {
     /// Synthesized mono `f32` audio downloaded from the final `GpuBuf<f32>`.
     pub samples: CompactVec<f32>,
@@ -1829,16 +1811,9 @@ pub struct VocoderGpuResult {
 
 impl VocoderGpuResult {
     /// Releases the output sample buffer back into `alloc`.
-    #[blaze::consumes]
+    
     pub fn free(self) {
         drop(self.samples);
-    }
-}
-
-impl<'a> DropWith<Alloc<'a>> for VocoderGpuResult {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.free()
     }
 }
 
@@ -1852,10 +1827,10 @@ pub fn extract_acoustic_features(
     if frames.len() > limit / VOCODER_IN_CHANNELS {
         return Err(TtsError::OutputLimitExceeded { what: "acoustic feature elements", limit });
     }
-    let mut feats = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
+    let mut feats = CompactVec::new();
     feats.try_reserve_exact(frames.len() * VOCODER_IN_CHANNELS).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
     let f0s = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(frames.len()).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
-    let mut f0s = LinearGuard::new(f0s, |v| v.drop_with(alloc));
+    let mut f0s = f0s;
     for frame in frames {
         let frame = frame.bounded();
         let t = formant_target(frame.phoneme).at_progress(frame.progress);
@@ -1866,7 +1841,7 @@ pub fn extract_acoustic_features(
         feats.try_extend_from_slice(&features).map_err(TtsError::Allocation)?;
         f0s.push(frame.f0_hz);
     }
-    Ok((LinearGuard::dismiss(feats), LinearGuard::dismiss(f0s)))
+    Ok((feats, f0s))
 }
 
 /// Projects hidden vocoder activations `[seq_len, hidden_channels]` into harmonic amplitudes,
@@ -1884,12 +1859,12 @@ fn project_vocoder_heads(
     let nh = layout.harmonic_len / seq_len;
     let n_bins = layout.spectral_len / seq_len;
 
-    let mut harm_amps = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
-    let mut log_mag = LinearGuard::new(CompactVec::new(), |v| v.drop_with(alloc));
+    let mut harm_amps = CompactVec::new();
+    let mut log_mag = CompactVec::new();
     harm_amps.try_reserve_exact(layout.harmonic_len).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
     log_mag.try_reserve_exact(layout.spectral_len).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
     let phase = <CompactVec<_> as blaze_own::cap::TryAlloc>::try_reserved(layout.spectral_len).map_err(blaze_own::AllocFailure::from).map_err(TtsError::Allocation)?;
-    let mut phase = LinearGuard::new(phase, |v| v.drop_with(alloc));
+    let mut phase = phase;
 
     for row in hidden.chunks_exact(hid_c) {
         for &v in row.iter().cycle().take(nh) {
@@ -1905,7 +1880,7 @@ fn project_vocoder_heads(
             phase.push(ph);
         }
     }
-    Ok((LinearGuard::dismiss(harm_amps), LinearGuard::dismiss(log_mag), LinearGuard::dismiss(phase)))
+    Ok((harm_amps, log_mag, phase))
 }
 
 const fn dispatch_grid(n: u32, workgroup_size: [u32; 3]) -> [u32; 3] {
@@ -1959,37 +1934,25 @@ pub fn run_vocoder_gpu<B: GpuBackend>(
     let VocoderLayout { seq_u32, hidden_len_u32, hidden_len, exc_len, out_len, .. } = layout;
 
     let (feats_raw, f0s_raw) = extract_acoustic_features(frames, alloc)?;
-    let feats = LinearGuard::new(feats_raw, |v| v.drop_with(alloc));
-    let f0s = LinearGuard::new(f0s_raw, |v| v.drop_with(alloc));
+    let feats = feats_raw;
+    let f0s = f0s_raw;
     let conv_w =
-        LinearGuard::new(weights.dequantize_tensor("conv1d.weight", alloc)?, |v| v.drop_with(alloc));
+        weights.dequantize_tensor("conv1d.weight", alloc)?;
     let conv_b =
-        LinearGuard::new(weights.dequantize_tensor("conv1d.bias", alloc)?, |v| v.drop_with(alloc));
+        weights.dequantize_tensor("conv1d.bias", alloc)?;
     let ln_gamma =
-        LinearGuard::new(weights.dequantize_tensor("layernorm.gamma", alloc)?, |v| v.drop_with(alloc));
+        weights.dequantize_tensor("layernorm.gamma", alloc)?;
     let ln_beta =
-        LinearGuard::new(weights.dequantize_tensor("layernorm.beta", alloc)?, |v| v.drop_with(alloc));
+        weights.dequantize_tensor("layernorm.beta", alloc)?;
 
     // Guards release buffers on early returns. Normal releases propagate backend errors.
-    let release = |buf: bstd::gpu::GpuBuf<f32>| buf.drop_with((gpu, backend));
+    let release = |buf: bstd::gpu::GpuBuf<f32>| drop(buf);
 
     // Stage 1: Conv1D on GPU
-    let buf_in = LinearGuard::new(
-        gpu.alloc_buf_from_slice(backend, feats.as_slice()).map_err(TtsError::Gpu)?,
-        release,
-    );
-    let buf_cw = LinearGuard::new(
-        gpu.alloc_buf_from_slice(backend, conv_w.as_slice()).map_err(TtsError::Gpu)?,
-        release,
-    );
-    let buf_cb = LinearGuard::new(
-        gpu.alloc_buf_from_slice(backend, conv_b.as_slice()).map_err(TtsError::Gpu)?,
-        release,
-    );
-    let mut buf_conv_out = LinearGuard::new(
-        gpu.alloc_buf::<f32, B>(backend, hidden_len).map_err(TtsError::Gpu)?,
-        release,
-    );
+    let buf_in = gpu.alloc_buf_from_slice(backend, feats.as_slice()).map_err(TtsError::Gpu)?;
+    let buf_cw = gpu.alloc_buf_from_slice(backend, conv_w.as_slice()).map_err(TtsError::Gpu)?;
+    let buf_cb = gpu.alloc_buf_from_slice(backend, conv_b.as_slice()).map_err(TtsError::Gpu)?;
+    let mut buf_conv_out = gpu.alloc_buf::<f32, B>(backend, hidden_len).map_err(TtsError::Gpu)?;
 
     let u_conv = Conv1DUniform {
         in_channels: cfg.in_channels,
@@ -2022,22 +1985,13 @@ pub fn run_vocoder_gpu<B: GpuBackend>(
         }
         (need, outcome)
     };
-    LinearGuard::dismiss(buf_cw).free(gpu, backend).map_err(TtsError::Gpu)?;
-    LinearGuard::dismiss(buf_cb).free(gpu, backend).map_err(TtsError::Gpu)?;
+    buf_cw.free(gpu, backend).map_err(TtsError::Gpu)?;
+    buf_cb.free(gpu, backend).map_err(TtsError::Gpu)?;
 
     // Stage 2: LayerNorm on GPU
-    let buf_lg = LinearGuard::new(
-        gpu.alloc_buf_from_slice(backend, ln_gamma.as_slice()).map_err(TtsError::Gpu)?,
-        release,
-    );
-    let buf_lb = LinearGuard::new(
-        gpu.alloc_buf_from_slice(backend, ln_beta.as_slice()).map_err(TtsError::Gpu)?,
-        release,
-    );
-    let mut buf_ln_out = LinearGuard::new(
-        gpu.alloc_buf::<f32, B>(backend, hidden_len).map_err(TtsError::Gpu)?,
-        release,
-    );
+    let buf_lg = gpu.alloc_buf_from_slice(backend, ln_gamma.as_slice()).map_err(TtsError::Gpu)?;
+    let buf_lb = gpu.alloc_buf_from_slice(backend, ln_beta.as_slice()).map_err(TtsError::Gpu)?;
+    let mut buf_ln_out = gpu.alloc_buf::<f32, B>(backend, hidden_len).map_err(TtsError::Gpu)?;
 
     let u_ln = LayerNormUniform {
         seq_len: seq_u32,
@@ -2067,15 +2021,12 @@ pub fn run_vocoder_gpu<B: GpuBackend>(
         }
         (need, outcome)
     };
-    LinearGuard::dismiss(buf_lg).free(gpu, backend).map_err(TtsError::Gpu)?;
-    LinearGuard::dismiss(buf_lb).free(gpu, backend).map_err(TtsError::Gpu)?;
-    LinearGuard::dismiss(buf_conv_out).free(gpu, backend).map_err(TtsError::Gpu)?;
+    buf_lg.free(gpu, backend).map_err(TtsError::Gpu)?;
+    buf_lb.free(gpu, backend).map_err(TtsError::Gpu)?;
+    buf_conv_out.free(gpu, backend).map_err(TtsError::Gpu)?;
 
     // Stage 3: GELU + Residual on GPU
-    let mut buf_gelu_out = LinearGuard::new(
-        gpu.alloc_buf::<f32, B>(backend, hidden_len).map_err(TtsError::Gpu)?,
-        release,
-    );
+    let mut buf_gelu_out = gpu.alloc_buf::<f32, B>(backend, hidden_len).map_err(TtsError::Gpu)?;
     let u_gelu = GeluUniform {
         len: hidden_len_u32,
         residual_scale_bits: 0.25_f32.to_bits(),
@@ -2103,32 +2054,26 @@ pub fn run_vocoder_gpu<B: GpuBackend>(
         }
         (need, outcome)
     };
-    LinearGuard::dismiss(buf_ln_out).free(gpu, backend).map_err(TtsError::Gpu)?;
-    LinearGuard::dismiss(buf_in).free(gpu, backend).map_err(TtsError::Gpu)?;
+    buf_ln_out.free(gpu, backend).map_err(TtsError::Gpu)?;
+    buf_in.free(gpu, backend).map_err(TtsError::Gpu)?;
 
     // Download hidden activations to feed harmonic & ISTFT heads.
-    let mut hidden_host = LinearGuard::new(alloc_zero_f32(hidden_len)?, |v| v.drop_with(alloc));
+    let mut hidden_host = alloc_zero_f32(hidden_len)?;
     buf_gelu_out.download(gpu, backend, hidden_host.as_mut_slice()).map_err(TtsError::Gpu)?;
-    LinearGuard::dismiss(buf_gelu_out).free(gpu, backend).map_err(TtsError::Gpu)?;
+    buf_gelu_out.free(gpu, backend).map_err(TtsError::Gpu)?;
 
     let (harm_raw, mag_raw, phase_raw) =
         project_vocoder_heads(hidden_host.as_slice(), &layout, alloc)?;
     drop(hidden_host);
-    let harm_amps = LinearGuard::new(harm_raw, |v| v.drop_with(alloc));
-    let log_mag = LinearGuard::new(mag_raw, |v| v.drop_with(alloc));
-    let phase = LinearGuard::new(phase_raw, |v| v.drop_with(alloc));
+    let harm_amps = harm_raw;
+    let log_mag = mag_raw;
+    let phase = phase_raw;
 
     // Stage 4: HarmonicOscillatorBank on GPU
-    let buf_f0 = LinearGuard::new(
-        gpu.alloc_buf_from_slice(backend, f0s.as_slice()).map_err(TtsError::Gpu)?,
-        release,
-    );
-    let buf_amps = LinearGuard::new(
-        gpu.alloc_buf_from_slice(backend, harm_amps.as_slice()).map_err(TtsError::Gpu)?,
-        release,
-    );
+    let buf_f0 = gpu.alloc_buf_from_slice(backend, f0s.as_slice()).map_err(TtsError::Gpu)?;
+    let buf_amps = gpu.alloc_buf_from_slice(backend, harm_amps.as_slice()).map_err(TtsError::Gpu)?;
     let mut buf_exc =
-        LinearGuard::new(gpu.alloc_buf::<f32, B>(backend, exc_len).map_err(TtsError::Gpu)?, release);
+        gpu.alloc_buf::<f32, B>(backend, exc_len).map_err(TtsError::Gpu)?;
     let u_harm = HarmonicOscUniform {
         seq_len: seq_u32,
         hop_len: cfg.hop_len,
@@ -2159,20 +2104,14 @@ pub fn run_vocoder_gpu<B: GpuBackend>(
         }
         (need, outcome)
     };
-    LinearGuard::dismiss(buf_f0).free(gpu, backend).map_err(TtsError::Gpu)?;
-    LinearGuard::dismiss(buf_amps).free(gpu, backend).map_err(TtsError::Gpu)?;
+    buf_f0.free(gpu, backend).map_err(TtsError::Gpu)?;
+    buf_amps.free(gpu, backend).map_err(TtsError::Gpu)?;
 
     // Stage 5: OverlapAddIstft on GPU
-    let buf_mag = LinearGuard::new(
-        gpu.alloc_buf_from_slice(backend, log_mag.as_slice()).map_err(TtsError::Gpu)?,
-        release,
-    );
-    let buf_ph = LinearGuard::new(
-        gpu.alloc_buf_from_slice(backend, phase.as_slice()).map_err(TtsError::Gpu)?,
-        release,
-    );
+    let buf_mag = gpu.alloc_buf_from_slice(backend, log_mag.as_slice()).map_err(TtsError::Gpu)?;
+    let buf_ph = gpu.alloc_buf_from_slice(backend, phase.as_slice()).map_err(TtsError::Gpu)?;
     let mut buf_audio =
-        LinearGuard::new(gpu.alloc_buf::<f32, B>(backend, out_len).map_err(TtsError::Gpu)?, release);
+        gpu.alloc_buf::<f32, B>(backend, out_len).map_err(TtsError::Gpu)?;
     let u_istft = IstftUniform {
         seq_len: seq_u32,
         n_fft: cfg.n_fft,
@@ -2202,7 +2141,7 @@ pub fn run_vocoder_gpu<B: GpuBackend>(
         (need, outcome)
     };
 
-    let mut samples = LinearGuard::new(alloc_zero_f32(out_len)?, |v| v.drop_with(alloc));
+    let mut samples = alloc_zero_f32(out_len)?;
     buf_audio.download(gpu, backend, samples.as_mut_slice()).map_err(TtsError::Gpu)?;
     // A caller-provided backend can report completion for arbitrary bytes.
     for sample in samples.as_mut_slice() {
@@ -2210,10 +2149,10 @@ pub fn run_vocoder_gpu<B: GpuBackend>(
     }
 
     // Explicitly free every remaining linear GPU buffer and host staging buffer.
-    LinearGuard::dismiss(buf_audio).free(gpu, backend).map_err(TtsError::Gpu)?;
-    LinearGuard::dismiss(buf_mag).free(gpu, backend).map_err(TtsError::Gpu)?;
-    LinearGuard::dismiss(buf_ph).free(gpu, backend).map_err(TtsError::Gpu)?;
-    LinearGuard::dismiss(buf_exc).free(gpu, backend).map_err(TtsError::Gpu)?;
+    buf_audio.free(gpu, backend).map_err(TtsError::Gpu)?;
+    buf_mag.free(gpu, backend).map_err(TtsError::Gpu)?;
+    buf_ph.free(gpu, backend).map_err(TtsError::Gpu)?;
+    buf_exc.free(gpu, backend).map_err(TtsError::Gpu)?;
 
     drop(harm_amps);
     drop(log_mag);
@@ -2234,7 +2173,7 @@ pub fn run_vocoder_gpu<B: GpuBackend>(
     }
 
     Ok(VocoderGpuResult {
-        samples: LinearGuard::dismiss(samples),
+        samples: samples,
         dispatch_needs: [need_conv, need_ln, need_gelu, need_harm, need_istft],
         outcomes,
         total_gpu_fuel,
@@ -2258,18 +2197,18 @@ pub fn run_vocoder_cpu_reference(
     let VocoderLayout { seq_u32, hidden_len_u32, hidden_len, exc_len, out_len, .. } = layout;
 
     let (feats_raw, f0s_raw) = extract_acoustic_features(frames, alloc)?;
-    let feats = LinearGuard::new(feats_raw, |v| v.drop_with(alloc));
-    let f0s = LinearGuard::new(f0s_raw, |v| v.drop_with(alloc));
+    let feats = feats_raw;
+    let f0s = f0s_raw;
     let conv_w =
-        LinearGuard::new(weights.dequantize_tensor("conv1d.weight", alloc)?, |v| v.drop_with(alloc));
+        weights.dequantize_tensor("conv1d.weight", alloc)?;
     let conv_b =
-        LinearGuard::new(weights.dequantize_tensor("conv1d.bias", alloc)?, |v| v.drop_with(alloc));
+        weights.dequantize_tensor("conv1d.bias", alloc)?;
     let ln_gamma =
-        LinearGuard::new(weights.dequantize_tensor("layernorm.gamma", alloc)?, |v| v.drop_with(alloc));
+        weights.dequantize_tensor("layernorm.gamma", alloc)?;
     let ln_beta =
-        LinearGuard::new(weights.dequantize_tensor("layernorm.beta", alloc)?, |v| v.drop_with(alloc));
+        weights.dequantize_tensor("layernorm.beta", alloc)?;
 
-    let mut conv_out = LinearGuard::new(alloc_zero_f32(hidden_len)?, |v| v.drop_with(alloc));
+    let mut conv_out = alloc_zero_f32(hidden_len)?;
     kernel_conv1d_exec(
         feats.as_slice(),
         conv_w.as_slice(),
@@ -2283,7 +2222,7 @@ pub fn run_vocoder_cpu_reference(
         },
     )?;
 
-    let mut ln_out = LinearGuard::new(alloc_zero_f32(hidden_len)?, |v| v.drop_with(alloc));
+    let mut ln_out = alloc_zero_f32(hidden_len)?;
     kernel_layer_norm_exec(
         conv_out.as_slice(),
         ln_gamma.as_slice(),
@@ -2298,7 +2237,7 @@ pub fn run_vocoder_cpu_reference(
     )?;
     drop(conv_out);
 
-    let mut gelu_out = LinearGuard::new(alloc_zero_f32(hidden_len)?, |v| v.drop_with(alloc));
+    let mut gelu_out = alloc_zero_f32(hidden_len)?;
     kernel_gelu_exec(
         ln_out.as_slice(),
         feats.as_slice(),
@@ -2315,11 +2254,11 @@ pub fn run_vocoder_cpu_reference(
     let (harm_raw, mag_raw, phase_raw) =
         project_vocoder_heads(gelu_out.as_slice(), &layout, alloc)?;
     drop(gelu_out);
-    let harm_amps = LinearGuard::new(harm_raw, |v| v.drop_with(alloc));
-    let log_mag = LinearGuard::new(mag_raw, |v| v.drop_with(alloc));
-    let phase = LinearGuard::new(phase_raw, |v| v.drop_with(alloc));
+    let harm_amps = harm_raw;
+    let log_mag = mag_raw;
+    let phase = phase_raw;
 
-    let mut exc = LinearGuard::new(alloc_zero_f32(exc_len)?, |v| v.drop_with(alloc));
+    let mut exc = alloc_zero_f32(exc_len)?;
     kernel_harmonic_osc_exec(
         f0s.as_slice(),
         harm_amps.as_slice(),
@@ -2332,7 +2271,7 @@ pub fn run_vocoder_cpu_reference(
         },
     )?;
 
-    let mut audio = LinearGuard::new(alloc_zero_f32(out_len)?, |v| v.drop_with(alloc));
+    let mut audio = alloc_zero_f32(out_len)?;
     kernel_overlap_add_istft_exec(
         log_mag.as_slice(),
         phase.as_slice(),
@@ -2357,7 +2296,7 @@ pub fn run_vocoder_cpu_reference(
     drop(ln_gamma);
     drop(ln_beta);
 
-    Ok(LinearGuard::dismiss(audio))
+    Ok(audio)
 }
 
 fn alloc_zero_f32(len: usize) -> Result<CompactVec<f32>, TtsError> {

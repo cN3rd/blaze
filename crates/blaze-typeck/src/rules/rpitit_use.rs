@@ -52,7 +52,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         lower: impl FnOnce(&mut Self) -> Result<Ty, Stop>,
     ) -> Result<Ty, Stop> {
         let alloc = self.alloc;
-        let mut rows = Guarded::new(Vec::new(), alloc);
+        let mut rows = Vec::new();
         let mut opaques = Guarded::new(blaze_hash::cap::Set::<ItemKey>::new(), alloc);
         let mut work = crate::selected::TypeStack::new(&[output], alloc)?;
         while let Some(t) = work.pop() {
@@ -87,7 +87,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             if let Some(key) = trait_ {
                 if let Some(def) = self.reads.trait_def(key)? {
                     for a in def.assoc_types.iter().filter(|a| opaques.contains(&a.item)) {
-                        rows.value_mut().push((a.item, key, a.name));
+                        rows.push((a.item, key, a.name));
                     }
                 }
             }

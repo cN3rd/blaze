@@ -96,7 +96,7 @@ impl<'a> FileForm<'a> {
 impl<'a> FromValue<Alloc<'a>> for FileForm<'a> {
     fn from_value(c: &Cursor<'_, '_, Alloc<'a>>) -> Result<FileForm<'a>, ShapeError<Alloc<'a>>> {
         let alloc = *c.alloc();
-        let mut namespaces = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut namespaces = cap::Vec::new();
         let (enabled, bucket, root, sample_per_1024) = c.fields(|f| {
             let enabled = f.take_opt("enabled")?.unwrap_or(true);
             let bucket = f.take_opt("bucket")?;
@@ -105,7 +105,7 @@ impl<'a> FromValue<Alloc<'a>> for FileForm<'a> {
             }
             Ok::<_, ShapeError<Alloc<'a>>>((enabled, bucket, f.take_opt("root")?, f.take_opt("sample_per_1024")?))
         })?;
-        Ok(FileForm { enabled, bucket, namespaces: LinearGuard::dismiss(namespaces), root, sample_per_1024 })
+        Ok(FileForm { enabled, bucket, namespaces: namespaces, root, sample_per_1024 })
     }
 }
 
@@ -143,7 +143,7 @@ struct NamespaceForm<'a> {
 impl Drop for NamespaceForm<'_> {
     fn drop(&mut self) {
         // The name and list were decoded by the same cursor.
-        blaze_own::replace_linear(&mut self.anchors, cap::Vec::new()).drop_with(*self.name.allocator());
+        drop(core::mem::replace(&mut self.anchors, cap::Vec::new()));
     }
 }
 
@@ -151,9 +151,9 @@ impl<'a> FromValue<Alloc<'a>> for NamespaceForm<'a> {
     fn from_value(c: &Cursor<'_, '_, Alloc<'a>>) -> Result<NamespaceForm<'a>, ShapeError<Alloc<'a>>> {
         c.fields(|f| {
             let name = f.take("name")?;
-            let mut anchors = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(*c.alloc()));
+            let mut anchors = cap::Vec::new();
             read_form_list(&f.cursor("anchors")?, &mut anchors)?;
-            Ok(NamespaceForm { name, anchors: LinearGuard::dismiss(anchors) })
+            Ok(NamespaceForm { name, anchors: anchors })
         })
     }
 }
@@ -238,8 +238,8 @@ impl fmt::Display for FileWhy {
 }
 
 /// A file read whole, with its permission bits on Unix.
-pub(crate) struct Whole<F: FnOnce(cap::Vec<u8>)> {
-    pub(crate) bytes: LinearGuard<cap::Vec<u8>, F>,
+pub(crate) struct Whole {
+    pub(crate) bytes: cap::Vec<u8>,
     #[cfg(unix)]
     pub(crate) mode: u32,
 }
@@ -282,7 +282,7 @@ pub(crate) fn reject_symlinks(path: &std::path::Path) -> std::io::Result<()> {
 /// such file. The mode is the opened file's own (no second lookup of the name).
 pub(crate) fn read_whole<'a>(
     path: &std::path::Path, most: u64, alloc: Alloc<'a>,
-) -> Result<Option<Whole<impl FnOnce(cap::Vec<u8>) + use<'a>>>, FileWhy> {
+) -> Result<Option<Whole>, FileWhy> {
     use std::io::Read;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
@@ -298,7 +298,7 @@ pub(crate) fn read_whole<'a>(
     }
     #[cfg(unix)]
     let mode = metadata.permissions().mode();
-    let mut bytes = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut bytes = cap::Vec::<u8>::new();
     let mut chunk = [0u8; 8192];
     // One byte past the bound, so a file past it is seen to be.
     let mut reader = file.take(most.saturating_add(1));
@@ -331,10 +331,10 @@ pub(crate) fn read_whole<'a>(
 #[cfg(unix)]
 pub(crate) fn joined<'a>(
     dir: &std::path::Path, file: &str, alloc: Alloc<'a>,
-) -> LinearGuard<cap::Vec<u8>, impl FnOnce(cap::Vec<u8>) + use<'a>> {
+) -> cap::Vec<u8> {
     use std::os::unix::ffi::OsStrExt;
     let dir = dir.as_os_str().as_bytes();
-    let mut out = LinearGuard::new(cap::Vec::<u8>::new(), move |v| v.drop_with(alloc));
+    let mut out = cap::Vec::<u8>::new();
     out.extend_from_slice(dir);
     if !dir.is_empty() && !dir.ends_with(b"/") {
         out.push(b'/');
@@ -528,7 +528,7 @@ impl NamespaceSettings<'_> {
 
 impl Drop for NamespaceSettings<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.anchors, cap::Vec::new()).drop_with(*self.name.allocator());
+        drop(core::mem::replace(&mut self.anchors, cap::Vec::new()));
     }
 }
 
@@ -571,8 +571,8 @@ pub struct Settings<'a> {
 
 impl Drop for Settings<'_> {
     fn drop(&mut self) {
-        blaze_own::replace_linear(&mut self.namespaces, cap::Vec::new()).drop_with(self.alloc);
-        blaze_own::replace_linear(&mut self.from, cap::Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.namespaces, cap::Vec::new()));
+        drop(core::mem::replace(&mut self.from, cap::Vec::new()));
     }
 }
 
@@ -610,7 +610,7 @@ fn one<'a, T>(what: &'static str, file: Option<T>, env: Option<T>, from: &mut ca
 
 /// The anchor keys from a named namespace or the public environment variable.
 fn anchors<'a, S: AsRef<str>>(namespace: Option<&str>, texts: &[S], alloc: Alloc<'a>) -> Result<cap::Vec<PublicKey>, SettingsError<'a>> {
-    let mut out = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+    let mut out = cap::Vec::new();
     for text in texts {
         let text = text.as_ref();
         match PublicKey::from_hex(text) {
@@ -627,7 +627,7 @@ fn anchors<'a, S: AsRef<str>>(namespace: Option<&str>, texts: &[S], alloc: Alloc
             }
         }
     }
-    Ok(LinearGuard::dismiss(out))
+    Ok(out)
 }
 
 /// The same HTTPS origin grammar for settings, SigV4 and HTTP/3.
@@ -679,7 +679,7 @@ impl<'a> Settings<'a> {
             Ok(None) => FileForm::absent(),
             Ok(Some(file)) => read_json(&file.bytes, alloc).map_err(|why| SettingsError::Form { at, why })?,
         };
-        let configured = LinearGuard::new(form.namespaces, |v| v.drop_with(alloc));
+        let configured = form.namespaces;
         let cat = Place { dir: root, file: CREDENTIALS };
         let creds: CredentialsForm<'a> = match read_whole(as_path(&joined(root, CREDENTIALS, alloc)), FILE_MOST, alloc) {
             Err(why) => return Err(SettingsError::File { at: cat, why }),
@@ -700,7 +700,7 @@ impl<'a> Settings<'a> {
                 })?
             }
         };
-        let mut from = LinearGuard::new(cap::Vec::new(), |v| v.drop_with(alloc));
+        let mut from = cap::Vec::new();
         let bucket_form = form.bucket.unwrap_or(BucketForm::ABSENT);
         let endpoint = one("bucket.endpoint (BLAZE_CACHE_ENDPOINT)", bucket_form.endpoint, env_text(env, "BLAZE_CACHE_ENDPOINT", alloc)?, &mut from)?;
         let name = one("bucket.name (BLAZE_CACHE_BUCKET)", bucket_form.name, env_text(env, "BLAZE_CACHE_BUCKET", alloc)?, &mut from)?;
@@ -719,11 +719,11 @@ impl<'a> Settings<'a> {
             name::part("bucket", name)?;
         }
 
-        let mut namespaces = LinearGuard::new(cap::Vec::<NamespaceSettings<'a>>::new(), |v| v.drop_with(alloc));
+        let mut namespaces = cap::Vec::<NamespaceSettings<'a>>::new();
         let mut seen = blaze_own::BTreeSet::new_in(alloc);
         for it in configured.iter() {
             let namespace = name::namespace_named(&it.name)?;
-            if !seen.try_insert(namespace).map_err(|err| SettingsError::Allocation(err.why))? {
+            if !seen.insert(namespace) {
                 let why = FileWhy::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, "duplicate namespace"));
                 return Err(SettingsError::File { at, why });
             }
@@ -735,7 +735,7 @@ impl<'a> Settings<'a> {
             if namespaces.iter().any(|it| it.namespace == Namespace::PUBLIC) {
                 return Err(SettingsError::PublicAnchorsTwice);
             }
-            let mut texts = LinearGuard::new(cap::Vec::<&str>::new(), |v| v.drop_with(alloc));
+            let mut texts = cap::Vec::<&str>::new();
             texts.extend(text.split(',').map(str::trim).filter(|it| !it.is_empty()));
             let name = String::try_from_str_in("public", alloc).map_err(SettingsError::Allocation)?;
             let anchors = anchors(None, texts.as_slice(), alloc)?;
@@ -773,7 +773,7 @@ impl<'a> Settings<'a> {
         Ok(Settings {
             enabled: form.enabled,
             bucket,
-            namespaces: LinearGuard::dismiss(namespaces),
+            namespaces: namespaces,
             alloc,
             root: root_name,
             sample_per_1024: form.sample_per_1024.unwrap_or(64).min(1024),
@@ -781,7 +781,7 @@ impl<'a> Settings<'a> {
             signer,
             key_list,
             dir: root,
-            from: LinearGuard::dismiss(from),
+            from: from,
         })
     }
 

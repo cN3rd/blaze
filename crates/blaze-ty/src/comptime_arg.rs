@@ -88,9 +88,7 @@ impl<'a> LinearConstExpr<'a> {
 
     fn push(&mut self, param: u32, coeff: i128) -> Result<(), LinearConstError> {
         if coeff != 0 {
-            self.terms
-                .try_push(LinearConstTerm { param, coeff })
-                .map_err(|err| LinearConstError::Alloc(err.why))?;
+            self.terms.push(LinearConstTerm { param, coeff });
         }
         Ok(())
     }

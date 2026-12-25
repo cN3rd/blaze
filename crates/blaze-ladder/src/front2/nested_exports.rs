@@ -189,26 +189,26 @@ pub struct NestedLocal<'a> {
 /// exports in its row order; a body after the body it is declared in). `locals`: empty but in
 /// [`walk_every`].
 pub struct Walk<'a> {
-    pub bodies: Covariant<'a, CapVec<Encloser<'a>>>,
-    pub exports: Covariant<'a, CapVec<NestedExport<'a>>>,
-    pub locals: Covariant<'a, CapVec<NestedLocal<'a>>>,
+    pub bodies: CapVec<Encloser<'a>>,
+    pub exports: CapVec<NestedExport<'a>>,
+    pub locals: CapVec<NestedLocal<'a>>,
 }
 
 /// Why the walk stopped, naming the item by its whole path (`outer::inner::item`).
 #[derive(Debug)]
-pub enum NestedRefusal<'a> {
+pub enum NestedRefusal {
     /// A body whose brackets do not balance: its blocks cannot be told apart.
-    Unbalanced { path: Covariant<'a, String> },
+    Unbalanced { path: String },
     /// An attribute that does not read; `why` names the rule.
-    Attr { path: Covariant<'a, String>, why: &'static str },
+    Attr { path: String, why: &'static str },
     /// A `cfg` the crate's cfg set does not answer.
-    Cfg { path: Covariant<'a, String> },
+    Cfg { path: String },
     /// An `extern` block in a block that does not read (super::foreign_locals).
-    Foreign { path: Covariant<'a, String>, why: &'static str },
+    Foreign { path: String, why: &'static str },
     Alloc,
 }
 
-impl core::fmt::Display for NestedRefusal<'_> {
+impl core::fmt::Display for NestedRefusal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             NestedRefusal::Unbalanced { path } => write!(f, "`{}`: its brackets do not balance, so the items declared in its blocks are not read", path.as_str()),
@@ -276,7 +276,7 @@ struct Walker<'a, 'c> {
 }
 
 /// Every export declared inside `top`, by a work list over the texts in it (module comment).
-pub fn walk<'a, 'c>(top: Top<'a>, reading: Reading<'a, 'c>) -> Result<Walk<'a>, NestedRefusal<'a>> {
+pub fn walk<'a, 'c>(top: Top<'a>, reading: Reading<'a, 'c>) -> Result<Walk<'a>, NestedRefusal> {
     walk_in(top, reading, blaze_zir::detect_verification_enabled(top.text), false, false, None)
 }
 
@@ -288,7 +288,7 @@ pub(crate) fn walk_in_body_exports<'a, 'c>(
     top: Top<'a>,
     top_body: Option<(LibKey, ItemKey)>,
     reading: Reading<'a, 'c>,
-) -> Result<Walk<'a>, NestedRefusal<'a>> {
+) -> Result<Walk<'a>, NestedRefusal> {
     walk_in(top, reading, blaze_zir::detect_verification_enabled(top.text), false, true, top_body)
 }
 
@@ -296,7 +296,7 @@ pub(crate) fn walk_in_body_exports<'a, 'c>(
 /// `Locals::keep` keys it by, or [`Unkeyed`] saying why the text cannot), and its exports, by
 /// the same work list into every body. `top_body`: for a member's body, its container's library
 /// key and the member's checker key (the body key's inputs); `None` for a free item's.
-pub fn walk_every<'a, 'c>(top: Top<'a>, top_body: Option<(LibKey, ItemKey)>, reading: Reading<'a, 'c>) -> Result<Walk<'a>, NestedRefusal<'a>> {
+pub fn walk_every<'a, 'c>(top: Top<'a>, top_body: Option<(LibKey, ItemKey)>, reading: Reading<'a, 'c>) -> Result<Walk<'a>, NestedRefusal> {
     walk_every_with_verification(top, top_body, reading, blaze_zir::detect_verification_enabled(top.text))
 }
 
@@ -305,7 +305,7 @@ pub(super) fn walk_every_with_verification<'a, 'c>(
     top_body: Option<(LibKey, ItemKey)>,
     reading: Reading<'a, 'c>,
     verification: parser::VerificationEnabled,
-) -> Result<Walk<'a>, NestedRefusal<'a>> {
+) -> Result<Walk<'a>, NestedRefusal> {
     walk_in(top, reading, verification, true, false, top_body)
 }
 
@@ -316,12 +316,12 @@ fn walk_in<'a, 'c>(
     every: bool,
     export_scan: bool,
     top_body: Option<(LibKey, ItemKey)>,
-) -> Result<Walk<'a>, NestedRefusal<'a>> {
+) -> Result<Walk<'a>, NestedRefusal> {
     let alloc = reading.alloc;
     let out = Walk {
-        bodies: Covariant::new(CapVec::new(), alloc),
-        exports: Covariant::new(CapVec::new(), alloc),
-        locals: Covariant::new(CapVec::new(), alloc),
+        bodies: CapVec::new(),
+        exports: CapVec::new(),
+        locals: CapVec::new(),
     };
     let cfg = CrateCfg { atoms: reading.atoms, cfg_version: reading.cfg_version, verification };
     let mut w = Walker { edition: reading.edition, cfg, alloc, library: top.library, every, export_scan, top_body, out };
@@ -348,16 +348,16 @@ fn walk_in<'a, 'c>(
 }
 
 impl<'a> Walk<'a> {
-    fn encloser(&self, i: u32, alloc: Alloc<'a>) -> Result<Encloser<'a>, NestedRefusal<'a>> {
+    fn encloser(&self, i: u32, alloc: Alloc<'a>) -> Result<Encloser<'a>, NestedRefusal> {
         usize::try_from(i).ok().and_then(|index| self.bodies.as_slice().get(index)).copied().ok_or_else(|| NestedRefusal::Attr {
-            path: Covariant::new(String::new(), alloc),
+            path: String::new(),
             why: "an encloser outside the walk's body list",
         })
     }
 
     /// The indices of the enclosers from the top to `within`, outermost first.
-    fn line(&self, within: u32, alloc: Alloc<'a>) -> Result<Covariant<'a, CapVec<u32>>, NestedRefusal<'a>> {
-        let mut line = Covariant::new(CapVec::new(), alloc);
+    fn line(&self, within: u32, alloc: Alloc<'a>) -> Result<CapVec<u32>, NestedRefusal> {
+        let mut line = CapVec::new();
         let mut at = Some(within);
         // A chain is at most as long as the list.
         for _ in 0..self.bodies.len() {
@@ -371,8 +371,8 @@ impl<'a> Walk<'a> {
 
     /// The whole path of an item named `last` declared in `within`: the enclosers' names from
     /// the top, then `last` (none when empty: the path of `within` itself), joined by `::`.
-    pub fn path(&self, within: u32, last: &str, alloc: Alloc<'a>) -> Result<Covariant<'a, String>, NestedRefusal<'a>> {
-        let mut out = Covariant::new(String::new(), alloc);
+    pub fn path(&self, within: u32, last: &str, alloc: Alloc<'a>) -> Result<String, NestedRefusal> {
+        let mut out = String::new();
         for (n, &i) in self.line(within, alloc)?.iter().enumerate() {
             if n > 0 {
                 ({ Ok::<_, blaze_own::AllocFailure>(out.push_str("::")) }).map_err(|_| NestedRefusal::Alloc)?;
@@ -389,14 +389,14 @@ impl<'a> Walk<'a> {
 
     /// The keys of the bodies around an export, outermost first (the top's library key first):
     /// each must be lowered, in this order, before the export's own head is kept.
-    pub fn chain(&self, export: &NestedExport<'a>, alloc: Alloc<'a>) -> Result<Result<Covariant<'a, CapVec<LibKey>>, Unkeyed>, NestedRefusal<'a>> {
+    pub fn chain(&self, export: &NestedExport<'a>, alloc: Alloc<'a>) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
         self.chain_to(export.within, alloc)
     }
 
     /// The keys of the bodies from the top to encloser `within`, outermost first: what is
     /// lowered, in this order, before an item declared in `within` is kept.
-    pub fn chain_to(&self, within: u32, alloc: Alloc<'a>) -> Result<Result<Covariant<'a, CapVec<LibKey>>, Unkeyed>, NestedRefusal<'a>> {
-        let mut keys: Covariant<'a, CapVec<LibKey>> = Covariant::new(CapVec::new(), alloc);
+    pub fn chain_to(&self, within: u32, alloc: Alloc<'a>) -> Result<Result<CapVec<LibKey>, Unkeyed>, NestedRefusal> {
+        let mut keys: CapVec<LibKey> = CapVec::new();
         for &i in self.line(within, alloc)?.iter() {
             match self.encloser(i, alloc)?.key {
                 Ok(k) => keys.push(k),
@@ -408,20 +408,20 @@ impl<'a> Walk<'a> {
 }
 
 impl<'a, 'c> Walker<'a, 'c> {
-    fn outline(&self, text: &str) -> blaze_zir::file_items::Outline<'a> {
+    fn outline(&self, text: &str) -> blaze_zir::file_items::Outline {
         blaze_zir::file_items::outline_with_syntax(
             text, self.edition, blaze_zir::Bodies::Skipped, parser::Extensions::NONE, self.cfg.verification, self.alloc,
         )
     }
 
-    fn unbalanced(&self, within: u32) -> NestedRefusal<'a> {
+    fn unbalanced(&self, within: u32) -> NestedRefusal {
         match self.out.path(within, "", self.alloc) {
             Ok(p) => NestedRefusal::Unbalanced { path: p },
             Err(e) => e,
         }
     }
 
-    fn refuse(&self, within: u32, last: &str, bad: Bad) -> NestedRefusal<'a> {
+    fn refuse(&self, within: u32, last: &str, bad: Bad) -> NestedRefusal {
         let path = match self.out.path(within, last, self.alloc) {
             Ok(p) => p,
             Err(e) => return e,
@@ -481,7 +481,7 @@ impl<'a, 'c> Walker<'a, 'c> {
     }
 
     /// One fn's, const's or static's body: the items of its blocks in row order.
-    fn body(&mut self, at: u32) -> Result<(), NestedRefusal<'a>> {
+    fn body(&mut self, at: u32) -> Result<(), NestedRefusal> {
         let b = self.out.encloser(at, self.alloc)?;
         let alloc = self.alloc;
         let nested = { scan(b.text, alloc) };
@@ -507,7 +507,7 @@ impl<'a, 'c> Walker<'a, 'c> {
         };
         // Row order: by block (the order the blocks' `{` is written: the lowering's scopes),
         // then by text.
-        let mut order = Covariant::new(CapVec::<u32>::new(), alloc);
+        let mut order = CapVec::<u32>::new();
         for i in 0..nested.items.len() {
             let index = u32::try_from(i).map_err(|_| NestedRefusal::Alloc)?;
             order.push(index);
@@ -515,7 +515,7 @@ impl<'a, 'c> Walker<'a, 'c> {
         order.sort_unstable_by_key(|&i| usize::try_from(i).ok().and_then(|index| nested.items.as_slice().get(index)).map(|it| (it.block, it.range.start)));
         // One counter per local key prefix, shared by Rust items and foreign declarations.
         let mut counts = Covariant::new(blaze_hash::cap::Map::new(), alloc);
-        let mut next_ordinal = |kind: LocalKind, name: &'a str| -> Result<u32, NestedRefusal<'a>> {
+        let mut next_ordinal = |kind: LocalKind, name: &'a str| -> Result<u32, NestedRefusal> {
             let entry = { counts.try_entry((kind.tag(), name), alloc) }.map_err(|_| NestedRefusal::Alloc)?;
             let count = entry.or_insert(0u32);
             let ordinal = *count;
@@ -635,7 +635,7 @@ impl<'a, 'c> Walker<'a, 'c> {
     /// A module, impl or trait written in a block: its entries by its outline, an entry whose
     /// `cfg` is off passed over with everything written inside it, an `extern` block's entries
     /// never exports.
-    fn items(&mut self, at: u32) -> Result<(), NestedRefusal<'a>> {
+    fn items(&mut self, at: u32) -> Result<(), NestedRefusal> {
         let b = self.out.encloser(at, self.alloc)?;
         let outline = self.outline(b.text);
         let items = outline.items();
@@ -692,13 +692,13 @@ impl<'a, 'c> Walker<'a, 'c> {
 }
 
 /// The refusal of the entry rule for a walk's refusal, naming the item.
-fn rule_refusal(top: &str, refusal: NestedRefusal<'_>) -> Front2Refusal {
+fn rule_refusal(top: &str, refusal: NestedRefusal) -> Front2Refusal {
     Front2Refusal::Attrs { function: Box::from(top), why: Box::from(std::format!("an item declared in its blocks: {refusal}").as_str()) }
 }
 
 /// Crate 0's free fns, consts and statics whose text can hold an export, in key order.
-fn tops<'n, S: NamesSource<'n>>(names: S, alloc: Alloc<'n>) -> Result<Covariant<'n, CapVec<LibKey>>, Front2Refusal> {
-    let mut keys = Covariant::new(CapVec::new(), alloc);
+fn tops<'n, S: NamesSource<'n>>(names: S, alloc: Alloc<'n>) -> Result<CapVec<LibKey>, Front2Refusal> {
+    let mut keys = CapVec::new();
     let listed = names.each_item(0, &mut |key, _module| {
         if matches!(names.kind_of_item(key), Some(ItemKind::Function | ItemKind::Const | ItemKind::Static)) && names.member_owner(key).is_none() {
             keys.push(key);
@@ -758,9 +758,9 @@ pub(super) fn nested_entries<'n, S: NamesSource<'n>, A: core::alloc::Allocator>(
 /// crate 0 item (an [`LibKey::is_inner`] key); empty for any other entry. Each is lowered
 /// before the entry, in this order, so its local items are kept (locals.rs `Locals::keep`)
 /// and the next one's (at last the entry's) head and text are known.
-pub(super) fn enclosing_bodies<'n, S: NamesSource<'n>>(names: S, alloc: Alloc<'n>, entry: LibKey) -> Result<Covariant<'n, CapVec<LibKey>>, Front2Refusal> {
+pub(super) fn enclosing_bodies<'n, S: NamesSource<'n>>(names: S, alloc: Alloc<'n>, entry: LibKey) -> Result<CapVec<LibKey>, Front2Refusal> {
     if !entry.is_inner() {
-        return Ok(Covariant::new(CapVec::new(), alloc));
+        return Ok(CapVec::new());
     }
     for &key in tops(names, alloc)?.iter() {
         let Some((walked, top)) = walk_top(names, key, alloc)? else { continue };

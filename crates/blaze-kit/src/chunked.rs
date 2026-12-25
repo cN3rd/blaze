@@ -698,7 +698,7 @@ impl<I: Id, A: AllocatorClone> Eq for ChunkedBitSet<I, A> {}
 impl<I: Id, A: AllocatorClone> Drop for ChunkedBitSet<I, A> {
     fn drop(&mut self) {
         // The drain resumes on unwind and frees the pointer array after its last slot.
-        let chunks = replace_linear(&mut self.chunks, Vec::new());
+        let chunks = core::mem::replace(&mut self.chunks, Vec::new());
         chunks.into_iter().rev().for_each(|word| {
             if let Chunk::Mixed(block) = chunk(word) {
                 // SAFETY: consuming this slot gives up its one live block reference.

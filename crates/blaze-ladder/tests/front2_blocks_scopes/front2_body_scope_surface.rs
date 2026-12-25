@@ -163,7 +163,7 @@ fn oracle(modules: &'static Names<'static>, bodies: &'static Names<'static>, cra
     // Each held body of the user crate whose text is in a surface body's span gets its task.
     let deps = BodyDeps::of_names(bodies, 0, alloc);
     let prepares = Prepares::new_in(bump);
-    let mut scopes = blaze_ladder::Covariant::new(blaze_own::cap::Vec::<BodyScope<'static>>::new(), alloc);
+    let mut scopes = blaze_own::cap::Vec::<BodyScope<'static>>::new();
     for held in c_bod.bodies.iter() {
         let surface = (0..spans.len()).any(|i| {
             let span = &USER[crate::must_ok(usize::try_from(spans[i].start), "source offset")..crate::must_ok(usize::try_from(spans[i].end), "source offset")];

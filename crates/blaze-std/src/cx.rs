@@ -1192,9 +1192,9 @@ impl Cx {
     pub fn drive_machine<M, Ctx, H>(
         &self,
         span: &'static str,
-        #[blaze::consumes] handler: &mut H,
+         handler: &mut H,
         machine_cx: &mut Ctx,
-        #[blaze::consumes] machine: M,
+         machine: M,
         opts: blaze_machine::DriveOpts,
     ) -> Result<M::Out, blaze_machine::DriveError<M::Err, H::Error>>
     where
@@ -1227,9 +1227,9 @@ impl Cx {
     pub fn run_with<R, H, Out>(
         &self,
         span_name: &'static str,
-        #[blaze::consumes] handler: &mut H,
-        #[blaze::consumes] request: R,
-        #[blaze::consumes] deliver: impl FnOnce(R::Answer<'_>) -> Out,
+         handler: &mut H,
+         request: R,
+         deliver: impl FnOnce(R::Answer<'_>) -> Out,
     ) -> Result<Out, RunError<H::Error>>
     where
         R: blaze_machine::Request,
@@ -1259,8 +1259,8 @@ impl Cx {
     pub fn run<R, H, A>(
         &self,
         span_name: &'static str,
-        #[blaze::consumes] handler: &mut H,
-        #[blaze::consumes] request: R,
+         handler: &mut H,
+         request: R,
     ) -> Result<A, RunError<H::Error>>
     where
         R: for<'s> blaze_machine::Request<Answer<'s> = A>,
@@ -1796,7 +1796,7 @@ where
 {
     type Error = H::Error;
 
-    fn discard(&mut self, #[blaze::consumes] request: R) -> Result<(), Self::Error> {
+    fn discard(&mut self,  request: R) -> Result<(), Self::Error> {
         self.inner.discard(request)
     }
 
@@ -1804,10 +1804,10 @@ where
         self.inner.finish_run()
     }
 
-    fn perform<#[blaze::linear] Out>(
+    fn perform<Out>(
         &mut self,
-        #[blaze::consumes] request: R,
-        #[blaze::consumes] deliver: impl FnOnce(blaze_machine::Perform<R::Answer<'_>>) -> Out,
+         request: R,
+         deliver: impl FnOnce(blaze_machine::Perform<R::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error> {
         self.performed = self.performed.saturating_add(1);
         if !self.in_cleanup {
@@ -2324,10 +2324,10 @@ mod drive_machine_tests {
         impl blaze_machine::Handler<BorrowRead> for ScratchHandler<'_> {
             type Error = u32;
 
-            fn perform<#[blaze::linear] Out>(
+            fn perform<Out>(
                 &mut self,
-                #[blaze::consumes] _request: BorrowRead,
-                #[blaze::consumes] deliver: impl FnOnce(blaze_machine::Perform<&'_ [u8]>) -> Out,
+                 _request: BorrowRead,
+                 deliver: impl FnOnce(blaze_machine::Perform<&'_ [u8]>) -> Out,
             ) -> Result<Out, Self::Error> {
                 match self.stop {
                     Some(stopped) => Ok(deliver(blaze_machine::Perform::Stopped(stopped))),

@@ -125,7 +125,7 @@ fn ensure_avatar_index() -> &'static Mutex<HashMap<String, AvatarIndexEntry>> {
                         },
                     );
                 }
-                rows.drop_with_alloc_elems(alloc);
+                drop(rows);
             }
         }
         Mutex::new(map)
@@ -138,10 +138,7 @@ fn persist_avatar_index(index: &HashMap<String, AvatarIndexEntry>) {
     };
     let alloc = Alloc::global();
     let encoded = with alloc = alloc {
-        let mut rows = LinearGuard::new(
-            cap::Vec::<AvatarIndexRow>::with_capacity(index.len().min(MAX_AVATAR_ENTRIES)),
-            |v| v.drop_with_alloc_elems(alloc),
-        );
+        let mut rows = cap::Vec::<AvatarIndexRow>::with_capacity(index.len().min(MAX_AVATAR_ENTRIES));
         for (k, v) in index {
             rows.push(AvatarIndexRow {
                 email_key: cap::String::from_str(k.as_str()),
@@ -307,7 +304,7 @@ fn run_dir_commit_scan(dir: &Path) {
         );
     }
 
-    parsed.drop_with_alloc_elems(alloc);
+    drop(parsed);
     let snap = Arc::new(DirCommitSnapshot {
         github_repo: github_repo.clone(),
         entries,

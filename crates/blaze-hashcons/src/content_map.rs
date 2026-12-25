@@ -173,7 +173,7 @@ impl<V: fmt::Debug, A: Allocator> fmt::Debug for ContentMap<V, A> {
                 Ok(storage) => storage,
                 Err(error) => return write!(f, "ContentMap({} entries, sort allocation failed: {error:?})", self.len()),
             };
-            let mut held = LinearGuard::new(storage, |v| v.free(cx));
+            let mut held = storage;
             for entry in self.held.iter() {
                 held.push(cx, entry);
             }

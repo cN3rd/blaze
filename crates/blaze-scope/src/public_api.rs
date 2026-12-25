@@ -297,18 +297,18 @@ pub(crate) fn project<'a, 'b>(
     mut reach: impl FnMut(ItemKey),
     alloc: Alloc<'b>,
 ) -> Result<GuardedVec<'b, u8>, BuildError> {
-    let mut rows = guard(Vec::new(), alloc);
-    items::project(names, public, &mut rows.0, alloc)?;
-    let mut associated = guard(Vec::new(), alloc);
+    let mut rows = Vec::new();
+    items::project(names, public, &mut rows, alloc)?;
+    let mut associated = Vec::new();
     for &key in traits {
         let (item, _) = names.tables.texts.get(&key).ok_or(BuildError::Unknown { table: "public trait", key: key.0 })?;
-        members(names, key, Owner::Trait, &mut associated.0)?;
+        members(names, key, Owner::Trait, &mut associated)?;
         let row = Declaration {
             kind: ItemKind::Trait, self_key: None, trait_key: Some(key),
             header: blaze_zir::nested::trait_head(item.text).trim(),
             flags: ImplFlags::NONE, blanket: false, members: &[],
         };
-        rows.0.push(encode(row, &associated.0, alloc)?);
+        rows.push(encode(row, &associated, alloc)?);
     }
 
     let reachable = |key: ItemKey| key.crate_prefix() != names.key.prefix() || public.contains(&key);
@@ -333,8 +333,8 @@ pub(crate) fn project<'a, 'b>(
         }
         let inherent = header.trait_.is_none();
         let context = if inherent { Owner::Inherent } else { Owner::TraitImpl };
-        members(names, source.key, context, &mut associated.0)?;
-        if inherent && associated.0.is_empty() {
+        members(names, source.key, context, &mut associated)?;
+        if inherent && associated.is_empty() {
             continue;
         }
         if let Some(key) = self_key {
@@ -351,11 +351,11 @@ pub(crate) fn project<'a, 'b>(
             kind: ItemKind::Impl, self_key, trait_key, header: source.header.trim(),
             flags, blanket, members: &[],
         };
-        rows.0.push(encode(row, &associated.0, alloc)?);
+        rows.push(encode(row, &associated, alloc)?);
     }
-    rows.0.sort_unstable_by(|a, b| a.as_slice().cmp(b.as_slice()));
+    rows.sort_unstable_by(|a, b| a.as_slice().cmp(b.as_slice()));
     let mut bytes = GuardedVec::new_in(alloc);
-    for row in rows.0.iter() {
+    for row in rows.iter() {
         bytes.extend_from_slice(row);
     }
     Ok(bytes)

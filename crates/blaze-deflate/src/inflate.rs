@@ -1009,9 +1009,9 @@ pub struct PlantedInflate<A: Allocator, P> {
 impl<A: Allocator, P> Drop for PlantedInflate<A, P> {
     fn drop(&mut self) {
         { let alloc = self.storage.handle();
-            drop(replace_linear(&mut self.window, cap::Vec::new()));
+            drop(core::mem::replace(&mut self.window, cap::Vec::new()));
             let ended = Error::new(Format::Deflate, 0, Why::Truncated);
-            if let Ok(core) = replace_linear(&mut self.core, Err(ended)) {
+            if let Ok(core) = core::mem::replace(&mut self.core, Err(ended)) {
                 core.free(alloc);
             }
         }

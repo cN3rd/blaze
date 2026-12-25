@@ -180,8 +180,8 @@ pub(crate) struct Shaping {
 impl Drop for Shaping {
     fn drop(&mut self) {
         let alloc = crate::root_alloc();
-        replace_linear(&mut self.taken, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.replay, CapVec::new()).drop_with(alloc);
+        drop(core::mem::replace(&mut self.taken, CapVec::new()));
+        drop(core::mem::replace(&mut self.replay, CapVec::new()));
     }
 }
 
@@ -355,10 +355,7 @@ pub(crate) fn try_shaped<T, E>(
     let initial = edge.unwrap_or(min).min(1024);
     // Where each element's own choices lie in the shaping's `taken`.
     let alloc = crate::root_alloc();
-    let mut owns = LinearGuard::new(
-        { CapVec::<Range<usize>>::with_capacity(initial) },
-        move |v| v.drop_with(alloc),
-    );
+    let mut owns = { CapVec::<Range<usize>>::with_capacity(initial) };
     tape.with_shaping(label, Shaping::open_list);
     // Bounded by the edge size or by `max`, and past `min` each turn draws, so a recorded
     // tape's bound holds it.
@@ -491,7 +488,7 @@ impl Tape {
         }
         let order = self.below(ORDER_KINDS, ORDER);
         let elements = if order == ALL_ONE { Elements::AllLikeFirst } else { Elements::Free };
-        let mut list = LinearGuard::new(CapVec::<T>::new(), move |v| v.drop_with(alloc));
+        let mut list = CapVec::<T>::new();
         let result = try_shaped(self, sizes, label, element, elements, Repetition::On, |item| {
             list.push(item);
             Ok::<(), core::convert::Infallible>(())
@@ -506,7 +503,7 @@ impl Tape {
         } else if order == REVERSED {
             list.as_mut_slice().sort_unstable_by(|a, b| cmp(b, a));
         }
-        Some(LinearGuard::dismiss(list))
+        Some(list)
     }
 
     /// Which of `kinds` are on this case: each off with chance one half (calm: on), and when

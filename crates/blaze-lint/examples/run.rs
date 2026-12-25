@@ -12,7 +12,6 @@
 #![feature(macro_attr, register_tool)]
 #![register_tool(blaze)]
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use core::{fmt::{self, Write}, num::{NonZeroU32, NonZeroUsize}};
 
@@ -36,7 +35,6 @@ use bstd::{
     task::Class,
 };
 
-#[blaze::linear]
 struct File {
     /// The file's path beneath the folder the program starts in: `parts` joined by `/`.
     path: String,
@@ -52,19 +50,6 @@ struct File {
     bin_root: bool,
     build_script: bool,
     test: bool,
-}
-
-impl<'a> DropWith<Alloc<'a>> for File {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        let Self { path, parts, text, units, holes, children, mods, .. } = self;
-        path.drop_with(alloc);
-        parts.drop_with_alloc_elems(alloc);
-        text.drop_with(alloc);
-        units.drop_with(alloc);
-        holes.drop_with(alloc);
-        children.drop_with(alloc);
-        mods.into_iter().rev().for_each(|(_, name)| name.drop_with(alloc));
-    }
 }
 
 /// A borrowed string and its allocator for one formatting call.
@@ -102,16 +87,14 @@ fn joined(parts: &[String]) -> String {
 }
 
 fn plan(cx: &Cx, parts: Vec<String>, text: String, alloc: Alloc<'_>) -> Result<File, Error> {
-    let parts = LinearGuard::new(parts, move |parts| parts.drop_with_alloc_elems(alloc));
-    let text = LinearGuard::new(text, move |text| text.drop_with(alloc));
-    let path = LinearGuard::new(joined(&parts), move |path| path.drop_with(alloc));
+    let path = joined(&parts);
     let zir = lower_file(text.as_bytes(), Edition::Edition2024, Extensions::NONE, alloc)
         .map_err(|error| Error::new(format_in!(cx.frame(), "{}: {error:?}", path.as_str()).as_str()))?;
-    let zir = LinearGuard::new(zir, move |zir| zir.drop_with(alloc));
+    let zir = zir;
     let view = zir.view();
     let planned = Units::plan_zir(view, alloc)
         .map_err(|error| Error::new(format_in!(cx.frame(), "{}: {error:?}", path.as_str()).as_str()))?;
-    let mut units = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(planned.list.len())?, move |v| v.drop_with(alloc));
+    let mut units = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(planned.list.len())?;
     for (at, &unit) in planned.list.iter().enumerate() {
         let module = at == 0 || view.item_kind.get(at - 1) == Some(&ItemKind::Mod.byte());
         let bindings = module.then(|| module_bindings_zir(view, at));
@@ -150,8 +133,7 @@ fn plan(cx: &Cx, parts: Vec<String>, text: String, alloc: Alloc<'_>) -> Result<F
         [] | [_] => false,
     };
     Ok(File {
-        path: LinearGuard::dismiss(path), parts: LinearGuard::dismiss(parts), text: LinearGuard::dismiss(text),
-        units: LinearGuard::dismiss(units), holes, children, edit_at, mods, bin_root, build_script, test,
+        path, parts, text, units, holes, children, edit_at, mods, bin_root, build_script, test,
     })
 }
 
@@ -206,7 +188,7 @@ impl File {
         mut each: impl FnMut(Option<usize>, &Unit<'_>, &Findings<'a>, Run, TestBits) -> Result<(), Error>,
         alloc: Alloc<'a>,
     ) -> Result<Vec<Scope>, Error> {
-        let mut scopes = LinearGuard::new(blaze_own::cap::try_from_elem(self.scope(), self.units.len())?, move |v| v.drop_with(alloc));
+        let mut scopes = blaze_own::cap::try_from_elem(self.scope(), self.units.len())?;
         // `variant-count`'s fact of the file, gathered once (one lex where the file has `enum`).
         let variants = match rules.runs(Rule::VariantCount) {
             true => Variants::gather(&self.text, alloc)
@@ -229,7 +211,7 @@ impl File {
             let file = Unit { text: &self.text, holes: &[], scope: self.scope() };
             each(None, &file, out, imports, file.scope.test)?;
         }
-        Ok(LinearGuard::dismiss(scopes))
+        Ok(scopes)
     }
 }
 
@@ -256,20 +238,18 @@ fn module_files(parts: &[String], name: &str) -> (String, String) {
 /// Every `.rs` file beneath `start` (`None`: the folder `root` is itself), with its path's
 /// parts; folders named `target` are left out. Sorted by parts.
 fn walk(cx: &Cx, root: &Dir<ReadWrite>, start: Option<&Path>, alloc: Alloc<'_>) -> Result<Vec<Vec<String>>, Error> {
-    let mut found = LinearGuard::new(Vec::new(), move |found: Vec<Vec<String>>| found.into_iter().rev().for_each(|parts| parts.drop_with_alloc_elems(alloc)));
+    let mut found = Vec::new();
     let mut first = Vec::new();
     if let Some(path) = start {
         for part in path.as_str().split('/') {
             first.push(String::from(part));
         }
     }
-    let mut todo = LinearGuard::new(Vec::new(), move |todo: Vec<(Option<Path>, Vec<String>)>| {
-        todo.into_iter().rev().for_each(|(_, parts)| parts.drop_with_alloc_elems(alloc));
-    });
+    let mut todo = Vec::new();
     todo.push((start.cloned(), first));
     // Bounded: each directory is listed once; links are not followed.
     while let Some((dir, parts)) = todo.pop() {
-        let parts = LinearGuard::new(parts, move |parts| parts.drop_with_alloc_elems(alloc));
+        let parts = parts;
         let listed = match &dir {
             Some(path) => match root.entries(cx, path)? {
                 Some(listed) => listed,
@@ -303,7 +283,7 @@ fn walk(cx: &Cx, root: &Dir<ReadWrite>, start: Option<&Path>, alloc: Alloc<'_>) 
     order.sort_unstable_by(|&a, &b| found[b].as_slice().cmp(found[a].as_slice()));
     let mut sorted = Vec::with_capacity(found.len());
     for &index in order.iter() {
-        sorted.push(replace_linear(&mut found[index], Vec::new()));
+        sorted.push(core::mem::replace(&mut found[index], Vec::new()));
     }
     drop(order);
     Ok(sorted)
@@ -382,15 +362,15 @@ fn main(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadW
 }
 
 fn mark_test_modules(files: &mut [File], none: &RuleSet, alloc: Alloc<'_>) -> Result<(), Error> {
-    let mut index = LinearGuard::new(Map::with_capacity(files.len(), alloc), move |m: Map<&str, usize>| m.drop_with(alloc));
-    let mut tests = LinearGuard::new(Vec::with_capacity(files.len()), move |v: Vec<bool>| v.drop_with(alloc));
+    let mut index = Map::with_capacity(files.len(), alloc);
+    let mut tests = Vec::with_capacity(files.len());
     for (i, file) in files.iter().enumerate() {
         index.insert(file.path.as_str(), i, alloc);
         tests.push(file.test);
     }
 
-    let mut marked = LinearGuard::new(Set::new(), move |s: Set<usize>| { s.free(alloc) });
-    let mut test_mods = LinearGuard::new(Set::new(), move |s: Set<usize>| { s.free(alloc) });
+    let mut marked = Set::new();
+    let mut test_mods = Set::new();
     let mut found = Findings::new_in(alloc);
     // Every non-final round marks at least one previously unmarked file.
     for _round in 0..=files.len() {
@@ -439,18 +419,16 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
     let start = args.get(1).unwrap_or("crates");
     let start = if start == "." { None } else { Some(Path::new(start)?) };
     let mut held = cx.bytes();
-    let mut files = LinearGuard::new(Vec::new(), move |files: Vec<File>| files.drop_with_alloc_elems(alloc));
-    let mut paths = LinearGuard::new(walk(cx, &root, start.as_ref(), alloc)?, move |paths| {
-        paths.into_iter().rev().for_each(|parts| parts.drop_with_alloc_elems(alloc));
-    });
+    let mut files = Vec::new();
+    let mut paths = walk(cx, &root, start.as_ref(), alloc)?;
     while let Some(parts) = paths.pop() {
-        let parts = LinearGuard::new(parts, move |parts| parts.drop_with_alloc_elems(alloc));
+        let parts = parts;
         held.clear();
         let path = joined(&parts);
         let file_path = Path::new(&path);
-        path.drop_with(alloc);
+        drop(path);
         root.read_all(cx, &file_path?, &mut held)?;
-        files.push(plan(cx, LinearGuard::dismiss(parts), text_of(held.as_slice()), alloc)?);
+        files.push(plan(cx, parts, text_of(held.as_slice()), alloc)?);
     }
 
     // Which files are test code: a test path, or a module declared in test code (to a fixed
@@ -462,11 +440,9 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
     // With a second argument, every finding is also written there as `rule kind file line` (the
     // line 1-based, as the scripts give it), to compare with them line by line.
     let dump_to = args.get(2);
-    let mut dump = LinearGuard::new(dump_to.map(|_| String::new()), move |dump| dump.drop_with(alloc));
-    let mut per_kind = LinearGuard::new(BTreeMap::new(), move |kinds: BTreeMap<(u16, &str, &str), (usize, usize)>| kinds.drop_with(alloc));
-    let mut seen_lines = LinearGuard::new(Set::new(), move |s: Set<((u16, &str, &str), usize)>| {
-        s.free(alloc)
-    });
+    let mut dump = dump_to.map(|_| String::new());
+    let mut per_kind: BTreeMap<(u16, &str, &str), (usize, usize)> = BTreeMap::new();
+    let mut seen_lines = Set::new();
     let (mut units, mut fixes, mut bytes) = (0usize, 0usize, 0usize);
     for file in files.iter() {
         seen_lines.clear();
@@ -509,7 +485,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
     }
     out.line(cx, format_args!("files {}  items (units) {}  bytes {}", files.len(), units, bytes))?;
     out.line(cx, "findings per rule and kind (all, and distinct lines):")?;
-    let mut per_rule = LinearGuard::new(Map::new(), move |counts: Map<&str, usize>| counts.drop_with(alloc));
+    let mut per_rule = Map::new();
     for ((_, rule, kind), (all, lines)) in per_kind.iter() {
         out.line(cx, format_args!("  {rule:<15} {kind:<18} {all:>6} {lines:>6}"))?;
         *per_rule.entry(*rule, alloc).or_insert(0) += all;
@@ -544,7 +520,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
     let Some(at) = largest.edit_at else {
         return Ok(());
     };
-    let mut kept = LinearGuard::new(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(largest.units.len())?, move |kept| kept.drop_with(alloc));
+    let mut kept = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(largest.units.len())?;
     let mut found = Findings::new_in(alloc);
     let old_variants = Variants::gather(&largest.text, alloc)
         .map_err(|error| Error::new(format_in!(cx.frame(), "{}: {error:?}", largest.path.as_str()).as_str()))?;
@@ -556,7 +532,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
         Ok(())
     },
     alloc)?;
-    let mut scopes = LinearGuard::new(scopes, move |scopes| scopes.drop_with(alloc));
+    let mut scopes = scopes;
     let mut edited = String::new();
     edited.push_str(&largest.text[..at]);
     edited.push_str("\n    // alloc: lint benchmark edit\n");
@@ -566,7 +542,7 @@ fn run(cx: &Cx, out: Out, args: Args, clock: Clock, heap: Heap, root: Dir<ReadWr
     for part in largest.parts.iter() {
         parts.push(String::from(part.as_str()));
     }
-    let mut after = LinearGuard::new(plan(cx, parts, edited, alloc)?, move |file| file.drop_with(alloc));
+    let mut after = plan(cx, parts, edited, alloc)?;
     after.test = largest.test;
     let outlined = seconds_since(&clock, start)?;
     let mut found = Findings::new_in(alloc);

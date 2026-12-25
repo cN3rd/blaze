@@ -2,7 +2,6 @@
 //! header and the span's lines), the window over long lines, the span marked on the code (or a
 //! row of `^` under it), its label hung from it, fixes, the location row and the closing corner.
 
-use blaze_own::cap::StringCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeSet, String, Vec};
 use blaze_own::Alloc;

@@ -834,8 +834,8 @@ mod tests {
 
     use super::*;
 
-    fn buffer<'a>(alloc: Alloc<'a>) -> LinearGuard<Vec<u8>, impl FnOnce(Vec<u8>) + 'a> {
-        LinearGuard::new(Vec::new(), move |bytes| bytes.drop_with(alloc))
+    fn buffer<'a>(alloc: Alloc<'a>) -> Vec<u8> {
+        Vec::new()
     }
 
     #[test]
@@ -844,8 +844,8 @@ mod tests {
         let boot = b"BZEX01\0\0synthetic-boot-image";
         let mut first = buffer(alloc);
         let mut second = buffer(alloc);
-        encode_into(boot, &[], &mut (&mut *first, alloc)).expect("encode pure-rust archive");
-        encode_into(boot, &[], &mut (&mut *second, alloc)).expect("encode deterministic repeat");
+        encode_into(boot, &[], &mut first).expect("encode pure-rust archive");
+        encode_into(boot, &[], &mut second).expect("encode deterministic repeat");
         assert_eq!(first.as_slice(), second.as_slice(), "encoding must be byte-identical");
 
         let view = BundleArchiveView::decode(first.as_slice()).expect("decode pure-rust archive");
@@ -857,7 +857,7 @@ mod tests {
         // Appending into an unaligned non-empty buffer pads relative to archive start.
         let mut prefixed = buffer(alloc);
         prefixed.extend_from_slice(&[0xee, 0xff, 0x11]);
-        encode_into(boot, &[], &mut (&mut *prefixed, alloc)).expect("encode after unaligned prefix");
+        encode_into(boot, &[], &mut prefixed).expect("encode after unaligned prefix");
         let sliced = BundleArchiveView::decode(&prefixed[3..]).expect("decode unaligned-prefix archive");
         assert_eq!(sliced.boot_image(), boot);
     }
@@ -891,7 +891,7 @@ mod tests {
         ];
 
         let mut wire = buffer(alloc);
-        encode_into(boot, &inputs, &mut (&mut *wire, alloc)).expect("encode archive with natives");
+        encode_into(boot, &inputs, &mut wire).expect("encode archive with natives");
 
         let view = BundleArchiveView::decode(wire.as_slice()).expect("decode archive");
         assert_eq!(view.boot_image(), boot);
@@ -961,7 +961,7 @@ mod tests {
                 payload,
             }];
             assert_eq!(
-                encode_into(boot, &input, &mut (&mut *out, alloc)),
+                encode_into(boot, &input, &mut out),
                 Err(BundleArchiveError::InvalidName { index: 0 }),
                 "must refuse unsafe archive name `{bad_name}`"
             );
@@ -979,7 +979,7 @@ mod tests {
                 payload,
             }];
             assert_eq!(
-                encode_into(boot, &input, &mut (&mut *out, alloc)),
+                encode_into(boot, &input, &mut out),
                 Err(BundleArchiveError::InvalidTarget { index: 0 }),
                 "must refuse malformed target `{bad_target}`"
             );
@@ -1007,11 +1007,11 @@ mod tests {
                 payload,
             },
         ];
-        assert_eq!(encode_into(boot, &dup_bnl2, &mut (&mut *out, alloc)), Err(BundleArchiveError::MultiplePrimaryBnl2));
+        assert_eq!(encode_into(boot, &dup_bnl2, &mut out), Err(BundleArchiveError::MultiplePrimaryBnl2));
 
         // Trailing bytes and non-zero padding refused on decode.
         let mut good = buffer(alloc);
-        encode_into(boot, &dup_bnl2[..1], &mut (&mut *good, alloc)).expect("encode valid");
+        encode_into(boot, &dup_bnl2[..1], &mut good).expect("encode valid");
         // A shorter but still valid triple leaves a byte inside the string table.
         let row = usize::try_from(read_u64(good.as_slice(), 32).expect("entries offset"))
             .expect("fixture offset fits usize");

@@ -115,8 +115,8 @@ pub struct Effects<'a> {
 
 impl Drop for Effects<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.list, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.bytes, Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.list, Vec::new()));
+        drop(core::mem::replace(&mut self.bytes, Vec::new()));
     }
 }
 
@@ -364,7 +364,7 @@ struct StringBuf<'a> {
 
 impl Drop for StringBuf<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.bytes, Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.bytes, Vec::new()));
     }
 }
 
@@ -438,10 +438,10 @@ pub struct Terminal<'a, P: Planted<VtPlant> = NoPlant> {
 
 impl<P: Planted<VtPlant>> Drop for Terminal<'_, P> {
     fn drop(&mut self) {
-        replace_linear(&mut self.tabstops, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.title, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.pwd, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.title_stack, Vec::new()).drop_with_alloc_elems(self.alloc);
+        drop(core::mem::replace(&mut self.tabstops, Vec::new()));
+        drop(core::mem::replace(&mut self.title, Vec::new()));
+        drop(core::mem::replace(&mut self.pwd, Vec::new()));
+        drop(core::mem::replace(&mut self.title_stack, Vec::new()));
     }
 }
 
@@ -894,7 +894,7 @@ impl<'a, P: Planted<VtPlant>> Terminal<'a, P> {
             return;
         }
         let alloc = self.alloc;
-        let mut enc = LinearGuard::new(Vec::<u8>::new(), move |v| v.drop_with(alloc));
+        let mut enc = Vec::<u8>::new();
         if (with alloc = alloc { enc.try_resize(n, 0) }).is_err() {
             self.stats.replies_dropped = self.stats.replies_dropped.saturating_add(1);
             return;

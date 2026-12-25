@@ -181,11 +181,11 @@ pub fn children<'t>(tys: tc::PTys<'t>, t: tc::PTy, node: tc::PNode) -> Result<(&
 /// `col_len`, or the column is not this type's.
 pub fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: &F, col_len: u32, out: &mut Vec<LaidNode>, alloc: Alloc<'_>) -> Result<(), LaidError> {
     let base = out.len();
-    let mut stack = guard(Vec::<Step>::new(), alloc);
-    stack.0.push(Step::Enter { ty, parent: NO_PARENT, nth: 0 });
+    let mut stack = Vec::<Step>::new();
+    stack.push(Step::Enter { ty, parent: NO_PARENT, nth: 0 });
     let mut cursor = 0u32;
     let mut budget = MOST_LAID_NODES;
-    while let Some(step) = stack.0.pop() {
+    while let Some(step) = stack.pop() {
         match step {
             Step::Exit(at) => {
                 let after = u32::try_from(out.len() - base).map_err(|_| LaidError::Bound { ty })?;
@@ -207,13 +207,13 @@ pub fn lay_out<F: Arity + ?Sized>(tys: tc::PTys<'_>, ty: tc::PTy, arity: &F, col
                 let me = u32::try_from(at - base).map_err(|_| LaidError::Bound { ty })?;
                 out.push(LaidNode { ty: t, node, start: cursor, own, end: cursor, parent, nth, kids, after: me + 1 });
                 cursor = cursor.checked_add(own).ok_or(LaidError::Bound { ty })?;
-                stack.0.push(Step::Exit(at));
+                stack.push(Step::Exit(at));
                 // Reversed onto the stack, so the first child is entered first.
                 if let Some(c) = last {
-                    stack.0.push(Step::Enter { ty: c, parent: me, nth: kids - 1 });
+                    stack.push(Step::Enter { ty: c, parent: me, nth: kids - 1 });
                 }
                 for (j, &c) in list.iter().enumerate().rev() {
-                    stack.0.push(Step::Enter { ty: c, parent: me, nth: u32::try_from(j).map_err(|_| LaidError::Bound { ty })? });
+                    stack.push(Step::Enter { ty: c, parent: me, nth: u32::try_from(j).map_err(|_| LaidError::Bound { ty })? });
                 }
             }
         }
@@ -424,14 +424,14 @@ fn concrete_arguments_do_not_require_variance_but_owner_parameters_do() {
         LaidNode { ty: tc::PTy(3), node: tc::PNode::Bool, parent: 2, start: 2, own: 0, kids: 0, ..base },
     ];
     let alloc = blaze_own::testing::heap().alloc();
-    let mut ctx = guard(Vec::new(), alloc);
+    let mut ctx = Vec::new();
     let mut out = [Solving::Bi];
     {
         let concrete = [Region::Param(0), Region::Static];
-        assert_eq!(constrain_field(&laid, &concrete, 1, 0, &Missing, &mut ctx.0, &mut out), Ok(()));
+        assert_eq!(constrain_field(&laid, &concrete, 1, 0, &Missing, &mut ctx, &mut out), Ok(()));
         assert_eq!(out, [Solving::Co]);
         let tied = [Region::Param(0), Region::Param(0)];
-        assert_eq!(constrain_field(&laid, &tied, 1, 0, &Missing, &mut ctx.0, &mut out),
+        assert_eq!(constrain_field(&laid, &tied, 1, 0, &Missing, &mut ctx, &mut out),
             Err(VarianceRefusal::Unsolved { adt: 7, index: 0 }));
     }
 }

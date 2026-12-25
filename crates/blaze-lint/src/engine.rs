@@ -449,7 +449,7 @@ pub(crate) struct TestRegion {
 /// [`crate::lint_in_with`] / [`crate::lint_own_with`] to eliminate per-unit heap allocations.
 pub struct Scratch<'a> {
     pub(crate) alloc: Alloc<'a>,
-    buffers: LinearGuard<(ScratchBuffers, Alloc<'a>), fn((ScratchBuffers, Alloc<'a>))>,
+    buffers: (ScratchBuffers, Alloc<'a>),
 }
 
 struct ScratchBuffers {
@@ -486,7 +486,7 @@ impl<'a> Scratch<'a> {
             fns: Vec::new(),
             children: Vec::new(),
         };
-        Scratch { alloc, buffers: LinearGuard::new((buffers, alloc), ScratchBuffers::release) }
+        Scratch { alloc, buffers: (buffers, alloc) }
     }
 
     /// Empties every work buffer while retaining allocated capacities for the next unit.
@@ -524,19 +524,19 @@ impl ScratchBuffers {
             toks, match_pos, local_allows, delim_stack, lex_blocks, cands, fix_buf, regions,
             frames, bodies, fns, children,
         } = buffers;
-        line_comments.drop_with(alloc);
-        toks.drop_with(alloc);
-        match_pos.drop_with(alloc);
-        local_allows.drop_with(alloc);
-        delim_stack.drop_with(alloc);
-        lex_blocks.drop_with(alloc);
-        cands.drop_with(alloc);
-        fix_buf.drop_with(alloc);
-        regions.drop_with(alloc);
-        frames.drop_with(alloc);
-        bodies.drop_with(alloc);
-        fns.drop_with(alloc);
-        children.drop_with(alloc);
+        drop(line_comments);
+        drop(toks);
+        drop(match_pos);
+        drop(local_allows);
+        drop(delim_stack);
+        drop(lex_blocks);
+        drop(cands);
+        drop(fix_buf);
+        drop(regions);
+        drop(frames);
+        drop(bodies);
+        drop(fns);
+        drop(children);
     }
 }
 

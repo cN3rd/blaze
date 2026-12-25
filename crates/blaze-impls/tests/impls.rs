@@ -278,10 +278,10 @@ fn index_of(graph: &CrateGraphView<'_>, key: CrateItemKey) -> Result<CrateIndex,
 fn test_index(
     krate: CrateItemKey,
     rows: &[ImplRow],
-) -> Result<LinearGuard<CrateImpls<'static>, impl FnOnce(CrateImpls<'static>)>, ImplIndexError> {
+) -> Result<CrateImpls<'static>, ImplIndexError> {
     let alloc = blaze_own::testing::heap().alloc();
     let index = build_impl_index(krate, rows, alloc)?;
-    Ok(LinearGuard::new(index, move |index| index.drop_with(alloc)))
+    Ok(index)
 }
 
 /// A crate's records as the store holds them.

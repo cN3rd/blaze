@@ -864,7 +864,7 @@ impl LintsStage {
                     out: Option<(Ran, u64)>,
                     counts: LintCounts,
                 }
-                let mut slots: blaze_run::guarded::GuardedVec<'a, LintSlot> = blaze_run::guarded::GuardedVec::with_capacity_in(tasks.len(), alloc.local());
+                let mut slots: blaze_run::guarded::GuardedVec<LintSlot> = blaze_run::guarded::GuardedVec::with_capacity_in(tasks.len(), alloc.local());
                 for _ in 0..tasks.len() {
                     slots.push(LintSlot { out: None, counts: LintCounts::default() });
                 }
@@ -1212,7 +1212,7 @@ fn lint_text_in(
     // 1. Each unit kept by its key (zero-copy slice from `prior`), or asked (linear merge over
     // sorted `units` and `prior`).
     let mut found = { crate::guarded::Scratch::new(alloc) };
-    let mut asked: crate::guarded::Scratch<'_, AskedUnit> = {
+    let mut asked: crate::guarded::Scratch<AskedUnit> = {
         crate::guarded::Scratch::new(alloc)
     };
     if let Some(prior) = prior.filter(|prior| prior.under == *under) {
@@ -1248,12 +1248,12 @@ fn lint_text_in(
         let marks = crate::lints::marks_for_file(text);
         let rules = rules.ok_or_else(|| refused("lint rules missing for a planned file"))?;
         let mut did = {
-            blaze_ladder::Covariant::new(blaze_own::cap::Vec::with_capacity(asked.len()), alloc)
+            blaze_own::cap::Vec::with_capacity(asked.len())
         };
         crate::lints::lint_units_sparse::<crate::lints::Splitting, _>(cx, entries.as_slice(), &chain_of, text, path, subject, asked.as_slice(), rules, marks, alloc, Global, counts, &mut did)
             .map_err(|err| refused(err.as_str()))?;
         // 3. Each linted unit's findings, its item named for the profile and the tests.
-        for one in did.into_items() {
+        for one in did {
             let sparse = one?;
             let entry = sparse.unit.checked_sub(1).and_then(|at| entries.get(at).map(|item| (at, item)));
             relinted.push(entry.map(|(_, item)| blaze_own::String::from_str_in(crate::item_name::shown_name(item, text), Global)));
@@ -1387,11 +1387,11 @@ mod chunk_tests {
                     }
                     Ok::<_, Infallible>(local)
                 });
-                running.push(blaze_own::LinearGuard::new(task, |task| drop(task.join(&cx))));
+                running.push(task);
             }
             let mut results = blaze_run::guarded::GuardedVec::with_capacity_in(task_count, alloc.local());
             for h in running.into_iter() {
-                results.extend(blaze_own::LinearGuard::dismiss(h).join(&cx).expect("join lint chunk worker"));
+                results.extend(h.join(&cx).expect("join lint chunk worker"));
             }
             scope.join(&cx).expect("join lint chunk scope");
             results.sort_unstable_by_key(|(idx, _)| *idx);

@@ -473,7 +473,7 @@ pub(crate) struct TierMerge<A: Allocator> {
 impl<A: Allocator> Drop for TierMerge<A> {
     fn drop(&mut self) {
         let owner = Erased::new(&self.alloc);
-        replace_linear(&mut self.rows, CapVec::new()).drop_with(owner.handle());
+        drop(core::mem::replace(&mut self.rows, CapVec::new()));
     }
 }
 
@@ -958,8 +958,8 @@ pub struct MachineNeedles<A: Allocator> {
 impl<A: Allocator> Drop for MachineNeedles<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.bytes, CapVec::new()).drop_with(storage.handle());
-        replace_linear(&mut self.ends, CapVec::new()).drop_with(storage.handle());
+        drop(core::mem::replace(&mut self.bytes, CapVec::new()));
+        drop(core::mem::replace(&mut self.ends, CapVec::new()));
     }
 }
 
@@ -1829,7 +1829,7 @@ struct PendingUnion {
 
 impl Drop for PendingUnion {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.added, CapVec::new()));
+        drop(core::mem::replace(&mut self.added, CapVec::new()));
     }
 }
 
@@ -1930,8 +1930,8 @@ struct EvictPlan<A: Allocator> {
 
 impl<A: Allocator> Drop for EvictPlan<A> {
     fn drop(&mut self) {
-        drop(replace_linear(&mut self.rows, CapVec::new()));
-        drop(replace_linear(&mut self.fifo, CapVec::new()));
+        drop(core::mem::replace(&mut self.rows, CapVec::new()));
+        drop(core::mem::replace(&mut self.fifo, CapVec::new()));
     }
 }
 
@@ -2297,8 +2297,8 @@ impl<A: Allocator> CommitRows<A> {
 impl<A: Allocator> Drop for CommitRows<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.kept, CapVec::new()).drop_with(storage.handle());
-        replace_linear(&mut self.entries, CapVec::new()).drop_with(storage.handle());
+        drop(core::mem::replace(&mut self.kept, CapVec::new()));
+        drop(core::mem::replace(&mut self.entries, CapVec::new()));
     }
 }
 
@@ -2382,8 +2382,8 @@ struct Copied<A: Allocator + Clone> {
 impl<A: Allocator + Clone> Drop for Copied<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.locations, CapVec::new()).drop_with(storage.handle());
-        replace_linear(&mut self.extents, CapVec::new()).drop_with(storage.handle());
+        drop(core::mem::replace(&mut self.locations, CapVec::new()));
+        drop(core::mem::replace(&mut self.extents, CapVec::new()));
     }
 }
 
@@ -2496,10 +2496,10 @@ struct ReachCache {
 impl Drop for ReachCache {
     fn drop(&mut self) {
         let alloc = SIDECAR_OWNER.handle();
-        replace_linear(&mut self.order, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.fates, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.fifo_moves, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.fifo_ghosts, CapVec::new()).drop_with(alloc);
+        drop(core::mem::replace(&mut self.order, CapVec::new()));
+        drop(core::mem::replace(&mut self.fates, CapVec::new()));
+        drop(core::mem::replace(&mut self.fifo_moves, CapVec::new()));
+        drop(core::mem::replace(&mut self.fifo_ghosts, CapVec::new()));
     }
 }
 
@@ -2545,14 +2545,6 @@ struct Merge {
     last: Option<ContentId>,
     /// The entries this walk let go of (dead, or a pointer's older value).
     dropped: u64,
-}
-
-impl<'a> DropWith<blaze_own::Alloc<'a>> for Merge {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: blaze_own::Alloc<'a>) {
-        self.cursors.drop_with(alloc);
-        self.heap.drop_with(alloc);
-    }
 }
 
 impl Merge {
@@ -2725,7 +2717,7 @@ struct StreamHasher<A: Allocator + Clone> {
 impl<A: Allocator + Clone> Drop for StreamHasher<A> {
     fn drop(&mut self) {
         let owner = Erased::new(&self.alloc);
-        replace_linear(&mut self.full_cvs, CapVec::new()).drop_with(owner.handle());
+        drop(core::mem::replace(&mut self.full_cvs, CapVec::new()));
     }
 }
 
@@ -3126,9 +3118,9 @@ struct FlipFiles<A: Allocator> {
 impl<A: Allocator> Drop for FlipFiles<A> {
     fn drop(&mut self) {
         let storage = Erased::new(&self.alloc);
-        replace_linear(&mut self.removals, CapVec::new()).drop_with(storage.handle());
-        replace_linear(&mut self.installing, CapVec::new()).drop_with(storage.handle());
-        replace_linear(&mut self.unused_staged, CapVec::new()).drop_with(storage.handle());
+        drop(core::mem::replace(&mut self.removals, CapVec::new()));
+        drop(core::mem::replace(&mut self.installing, CapVec::new()));
+        drop(core::mem::replace(&mut self.unused_staged, CapVec::new()));
     }
 }
 
@@ -4097,30 +4089,30 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Drop for Plain<A> {
     fn drop(&mut self) {
         let owner = Erased::new(&self.alloc);
         let alloc = owner.handle();
-        replace_linear(&mut self.pending_extents, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.marks, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.clearable, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.late_sync, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.touches, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.carrying, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.carry_probe_segs, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.orphans, CapVec::new()).drop_with(alloc);
-        replace_linear(&mut self.roots_relied, CapVec::new()).drop_with(alloc);
-        drop(replace_linear(&mut self.maps, CapVec::new()));
-        drop(replace_linear(&mut self.held, CapVec::new()));
-        drop(replace_linear(&mut self.sealed, CapVec::new()));
-        drop(replace_linear(&mut self.staged_segments, CapVec::new()));
-        drop(replace_linear(&mut self.listed, CapVec::new()));
-        drop(replace_linear(&mut self.unreported, CapVec::new()));
-        drop(replace_linear(&mut self.checked_ids, CapVec::new()));
-        drop(replace_linear(&mut self.sealed_ids, CapVec::new()));
-        drop(replace_linear(&mut self.pending_map_files, CapVec::new()));
-        drop(replace_linear(&mut self.view, CapVec::new()));
-        drop(replace_linear(&mut self.unopened, CapVec::new()));
-        drop(replace_linear(&mut self.pending_sidecar, CapVec::new()));
-        drop(replace_linear(&mut self.replaced_index_hints, CapVec::new()));
-        drop(replace_linear(&mut self.committed_in_commit, CapVec::new()));
-        drop(replace_linear(&mut self.relied_segs, CapVec::new()));
+        drop(core::mem::replace(&mut self.pending_extents, CapVec::new()));
+        drop(core::mem::replace(&mut self.marks, CapVec::new()));
+        drop(core::mem::replace(&mut self.clearable, CapVec::new()));
+        drop(core::mem::replace(&mut self.late_sync, CapVec::new()));
+        drop(core::mem::replace(&mut self.touches, CapVec::new()));
+        drop(core::mem::replace(&mut self.carrying, CapVec::new()));
+        drop(core::mem::replace(&mut self.carry_probe_segs, CapVec::new()));
+        drop(core::mem::replace(&mut self.orphans, CapVec::new()));
+        drop(core::mem::replace(&mut self.roots_relied, CapVec::new()));
+        drop(core::mem::replace(&mut self.maps, CapVec::new()));
+        drop(core::mem::replace(&mut self.held, CapVec::new()));
+        drop(core::mem::replace(&mut self.sealed, CapVec::new()));
+        drop(core::mem::replace(&mut self.staged_segments, CapVec::new()));
+        drop(core::mem::replace(&mut self.listed, CapVec::new()));
+        drop(core::mem::replace(&mut self.unreported, CapVec::new()));
+        drop(core::mem::replace(&mut self.checked_ids, CapVec::new()));
+        drop(core::mem::replace(&mut self.sealed_ids, CapVec::new()));
+        drop(core::mem::replace(&mut self.pending_map_files, CapVec::new()));
+        drop(core::mem::replace(&mut self.view, CapVec::new()));
+        drop(core::mem::replace(&mut self.unopened, CapVec::new()));
+        drop(core::mem::replace(&mut self.pending_sidecar, CapVec::new()));
+        drop(core::mem::replace(&mut self.replaced_index_hints, CapVec::new()));
+        drop(core::mem::replace(&mut self.committed_in_commit, CapVec::new()));
+        drop(core::mem::replace(&mut self.relied_segs, CapVec::new()));
     }
 }
 
@@ -7758,7 +7750,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             // batches stay readable as sealed until this commit ends.
             self.sealed.clear();
             self.sealed.extend(self.cfg.writes.iter().map(|it| Held::new(*it)));
-            blaze_own::swap_linear(&mut self.held, &mut self.sealed);
+            core::mem::swap(&mut self.held, &mut self.sealed);
             let mut nexts = CapVec::with_capacity(self.cfg.writes.len());
             let mut skipped = CapVec::new();
             if let Err(why) = self.lay_out_plan_par(sink, batches, records, par, &mut nexts, &mut skipped) {
@@ -7858,7 +7850,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         let mut sidecars = CapVec::new();
                         match self.reused_par(&roots, now_ns, par, &mut sidecars) {
                             Ok(touches) => {
-                                drop(replace_linear(&mut self.touches, touches));
+                                drop(core::mem::replace(&mut self.touches, touches));
                                 sidecars.reverse();
                                 while let Some((digest, rec)) = sidecars.pop() {
                                     self.record_pending_sidecar(digest, rec);
@@ -13024,7 +13016,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                         } else if self.carry_rounds >= CARRY_ROUNDS {
                             refused = Some(StoreError::SweptUnder { key, segment });
                         } else {
-                            replace_linear(&mut self.carrying, still_missing).drop_with(scratch);
+                            drop(core::mem::replace(&mut self.carrying, still_missing));
                             carry = true;
                         }
                     } else if union_conflict {
@@ -13479,7 +13471,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             let slot = Slot { generation, log, manifest_at: at, manifest_len, manifest_crc: crc32c::crc32c(&bytes) };
             flip.log = self.log_file(log);
             flip.fresh = fresh;
-            replace_linear(&mut flip.files.removals, removals).drop_with(scratch);
+            drop(core::mem::replace(&mut flip.files.removals, removals));
             let staged_ok = same_base && !folded.as_ref().is_some_and(|s| s.stats.aborted);
             if !same_base {
                 delta = self.sidecar.reload(&m.segments, &m.roots);
@@ -13988,7 +13980,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         if flip.sidecar_written.is_some() && !self.pending_sidecar.is_empty() {
             let staged = Self::staged_digests(self.staged_segments.as_slice());
             { 
-                let mut pending = replace_linear(&mut self.pending_sidecar, CapVec::new());
+                let mut pending = core::mem::replace(&mut self.pending_sidecar, CapVec::new());
                 self.pending_sidecar_slots.clear();
                 pending.reverse();
                 let mut i = 0;
@@ -14128,7 +14120,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
         { 
             let mut streams = CapVec::<Batch>::new();
             let mut extents = CapVec::<Batch>::new();
-            let carrying = replace_linear(&mut self.carrying, CapVec::new());
+            let carrying = core::mem::replace(&mut self.carrying, CapVec::new());
             for &(segment, key) in carrying.iter() {
                 // A miss in the original mapping cannot be filled from another namespace.
                 let found = self.by_id.get(&segment).and_then(|&at| self.probe(at, &Key(key)));
@@ -14295,7 +14287,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 let mut sidecars = CapVec::new();
                 match self.reused_par(&roots, now_ns, par, &mut sidecars) {
                     Ok(touches) => {
-                        drop(replace_linear(&mut self.touches, touches));
+                        drop(core::mem::replace(&mut self.touches, touches));
                         sidecars.reverse();
                         while let Some((digest, rec)) = sidecars.pop() {
                             self.record_pending_sidecar(digest, rec);
@@ -15377,7 +15369,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
             let mut present = CapVec::with_capacity(listed.len());
             present.extend(listed.iter().map(|(name, _)| name.as_str().rsplit('/').next().unwrap_or(name.as_str())));
             present.sort_unstable();
-            let mut unopened = replace_linear(&mut self.unopened, CapVec::new());
+            let mut unopened = core::mem::replace(&mut self.unopened, CapVec::new());
             unopened.reverse();
             while let Some((seg, file, why)) = unopened.pop() {
                 let leaf = file.as_str().rsplit('/').next().unwrap_or(file.as_str());
@@ -16029,7 +16021,7 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Plain<A> {
                 unused.push(item.temp_file);
             }
             unused.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
-            unused.dedup_with(drop);
+            unused.dedup();
             unused.reverse();
             effects.reserve(unused.len());
             while let Some(file) = unused.pop() {

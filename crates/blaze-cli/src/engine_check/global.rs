@@ -194,7 +194,7 @@ fn invalid(what: &'static str) -> CliError {
 /// The portable shard interface returns static diagnostics shared with the
 /// sysroot transport. Count the underlying failure at the translation site.
 #[track_caller]
-fn shard_refusal<#[blaze::linear] E: core::fmt::Display>(error: E, what: &'static str) -> &'static str {
+fn shard_refusal<E: core::fmt::Display>(error: E, what: &'static str) -> &'static str {
     bstd::error::ignored(error, super::Ignore::ShardRefusal);
     what
 }

@@ -1970,7 +1970,7 @@ pub fn build_witness_body<A: Allocator + Copy + core::alloc::AllocatorClone>(
     )?;
     let mut air = guarded::guard(air, erased.handle());
     machine_lower::add_witness_params(&mut air.0, bounds, subst, adts, alloc)?;
-    let (air, _) = blaze_own::LinearGuard::dismiss(air);
+    let (air, _) = air;
     body_layout::build_direct(air, None, subst, adts, alloc)
 }
 

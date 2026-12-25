@@ -508,24 +508,24 @@ impl Ed25519SigningKey {
 
     /// Encodes the OpenSSH public key line (`ssh-ed25519 AAAA... <comment>\n`), ready for
     /// `gh ssh-key add --type signing` and GitHub Settings -> SSH and GPG keys (Signing Key).
-    pub fn encode_openssh_public_key<'a>(&self, comment: &str, alloc: Alloc<'a>) -> Result<Text<'a>, SshKeyError> {
+    pub fn encode_openssh_public_key<'a>(&self, comment: &str, alloc: Alloc<'a>) -> Result<Text, SshKeyError> {
         if comment.len() > MAX_COMMENT || comment.contains(['\r', '\n', '\0']) {
             return Err(SshKeyError::Malformed);
         }
         let blob = ed25519_blob(&self.public_key, alloc)?;
         let b64 = encode_base64(blob.as_slice(), alloc)?;
-        let mut out = guard(String::new(), alloc);
-        out.0.try_reserve(14 + b64.len() + comment.len()).map_err(blaze_own::AllocFailure::from).map_err(SshKeyError::Allocation)?;
-        out.0.push_str("ssh-ed25519 ");
+        let mut out = String::new();
+        out.try_reserve(14 + b64.len() + comment.len()).map_err(blaze_own::AllocFailure::from).map_err(SshKeyError::Allocation)?;
+        out.push_str("ssh-ed25519 ");
         for &byte in b64.as_slice() {
-            out.0.push(char::from(byte));
+            out.push(char::from(byte));
         }
 
         if !comment.is_empty() {
-            out.0.push(' ');
-            out.0.push_str(comment);
+            out.push(' ');
+            out.push_str(comment);
         }
-        out.0.push('\n');
+        out.push('\n');
         Ok(Text::from_guard(out))
     }
 
@@ -536,7 +536,7 @@ impl Ed25519SigningKey {
         comment: &str,
         checkint: u32,
         alloc: Alloc<'a>,
-    ) -> Result<Text<'a>, SshKeyError> {
+    ) -> Result<Text, SshKeyError> {
         if comment.len() > MAX_COMMENT || comment.contains(['\r', '\n', '\0']) {
             return Err(SshKeyError::Malformed);
         }
@@ -572,13 +572,13 @@ impl Ed25519SigningKey {
         push_ssh_str(&mut raw, &priv_sec);
 
         let b64 = encode_base64(raw.as_slice(), alloc)?;
-        let mut out = guard(String::new(), alloc);
-        out.0.try_reserve(BEGIN.len() + b64.len() + b64.chunks(70).len() + END.len()).map_err(blaze_own::AllocFailure::from)
+        let mut out = String::new();
+        out.try_reserve(BEGIN.len() + b64.len() + b64.chunks(70).len() + END.len()).map_err(blaze_own::AllocFailure::from)
             .map_err(SshKeyError::Allocation)?;
-        out.0.push_str(BEGIN);
-        append_wrapped_70(b64.as_slice(), &mut out.0);
+        out.push_str(BEGIN);
+        append_wrapped_70(b64.as_slice(), &mut out);
 
-        out.0.push_str(END);
+        out.push_str(END);
         Ok(Text::from_guard(out))
     }
 
@@ -653,7 +653,7 @@ impl Ed25519SigningKey {
     }
 }
 
-fn ed25519_blob<'a, const N: usize>(bytes: &[u8; N], alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, SshKeyError> {
+fn ed25519_blob<'a, const N: usize>(bytes: &[u8; N], alloc: Alloc<'a>) -> Result<Scratch<u8>, SshKeyError> {
     let mut blob = Scratch::new(alloc);
     blob.try_reserve(19 + bytes.len()).map_err(blaze_own::AllocFailure::from).map_err(SshKeyError::Allocation)?;
     push_ssh_str(&mut blob, b"ssh-ed25519");
@@ -688,7 +688,7 @@ fn final_ssh_str(buf: &[u8]) -> Result<&[u8], SshKeyError> {
     Ok(field)
 }
 
-pub(crate) fn encode_base64<'a>(input: &[u8], alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, SshKeyError>
+pub(crate) fn encode_base64<'a>(input: &[u8], alloc: Alloc<'a>) -> Result<Scratch<u8>, SshKeyError>
 {
     let len = STANDARD.encoded_len(input.len())
         .ok_or(SshKeyError::Encoding(OutputTooSmall { need: usize::MAX, have: 0 }))?;
@@ -713,7 +713,7 @@ fn decode_pem_block<'a>(
     begin_marker: &[u8],
     end_marker: &[u8],
     alloc: Alloc<'a>,
-) -> Result<Scratch<'a, u8>, SshKeyError> {
+) -> Result<Scratch<u8>, SshKeyError> {
     let mut trimmed = pem;
     while let [first, rest @ ..] = trimmed {
         if !first.is_ascii_whitespace() {
@@ -756,7 +756,7 @@ fn decode_pem_block<'a>(
 
 /// Builds the exact OpenSSH `PROTOCOL.sshsig` v1 pre-image bytes signed by Ed25519 for
 /// `namespace = "git"` and `hash = "sha512"`.
-fn build_sshsig_preimage<'a>(prefix: &[u8], suffix: &[u8], alloc: Alloc<'a>) -> Result<Scratch<'a, u8>, SshKeyError> {
+fn build_sshsig_preimage<'a>(prefix: &[u8], suffix: &[u8], alloc: Alloc<'a>) -> Result<Scratch<u8>, SshKeyError> {
     let mut hash = Sha512::new();
     hash.update(prefix);
     hash.update(suffix);
@@ -781,7 +781,7 @@ pub fn sign_sshsig_git<'a>(
     key: &Ed25519SigningKey,
     payload: &[u8],
     alloc: Alloc<'a>,
-) -> Result<Text<'a>, SshKeyError> {
+) -> Result<Text, SshKeyError> {
     let preimage = build_sshsig_preimage(payload, b"", alloc)?;
     let sig64 = key.sign(&preimage);
 
@@ -800,12 +800,12 @@ pub fn sign_sshsig_git<'a>(
     push_ssh_str(&mut wire, &sig_blob);
 
     let b64 = encode_base64(wire.as_slice(), alloc)?;
-    let mut out = guard(String::new(), alloc);
-    out.0.try_reserve(64 + b64.len() + b64.chunks(70).len()).map_err(blaze_own::AllocFailure::from).map_err(SshKeyError::Allocation)?;
-    out.0.push_str("-----BEGIN SSH SIGNATURE-----\n");
-    append_wrapped_70(b64.as_slice(), &mut out.0);
+    let mut out = String::new();
+    out.try_reserve(64 + b64.len() + b64.chunks(70).len()).map_err(blaze_own::AllocFailure::from).map_err(SshKeyError::Allocation)?;
+    out.push_str("-----BEGIN SSH SIGNATURE-----\n");
+    append_wrapped_70(b64.as_slice(), &mut out);
 
-    out.0.push_str("-----END SSH SIGNATURE-----");
+    out.push_str("-----END SSH SIGNATURE-----");
     Ok(Text::from_guard(out))
 }
 

@@ -673,12 +673,12 @@ fn explorer_inspects_sparse_query_rows_and_preserves_parent_storage() -> Result<
         w.add_pair(child, tag, next, a)?;
         let score = w.inspect_component_value(child, cid, a)?.ok_or("value")?;
         assert_eq!(score.as_u64(), Some(17));
-        let mut batch = blaze_ecs::guarded::guard(blaze_own::cap::Vec::new(), a);
+        let mut batch = blaze_own::cap::Vec::new();
         w.for_each_entity_value(&[parent, child, next], |row| {
-            Ok(batch.0.push(row))
+            Ok(batch.push(row))
         },
         a)?;
-        assert_eq!(batch.0.as_slice().get(1), Some(&w.entity_to_value(child, a)?));
+        assert_eq!(batch.as_slice().get(1), Some(&w.entity_to_value(child, a)?));
         let stopped = w.for_each_entity_value(&[parent, child], |_| Err(ReflectError::NotFinite), a);
         assert_eq!(stopped, Err(ReflectError::NotFinite));
         assert!(w.is_reserved(w.child_of()));

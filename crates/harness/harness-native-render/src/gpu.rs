@@ -283,7 +283,7 @@ pub(crate) fn emitted_library(
             })
         }
     }
-    let mut text = LinearGuard::new(cap::String::new(), |s: cap::String| s.drop_with(scratch));
+    let mut text = cap::String::new();
     let mut source = Source { text: &mut *text, alloc: scratch, failure: None };
     let result = emit(&mut source);
     if let Some(error) = source.failure {

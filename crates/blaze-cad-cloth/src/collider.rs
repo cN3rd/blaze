@@ -57,7 +57,6 @@ fn bvh_id(n: usize) -> Result<u32, ClothError> {
     crate::checked_int::<u32, _>(n, INVALID_BVH)
 }
 
-#[blaze::linear]
 struct ColliderData {
     // Bounds, leaf order and normals are derived from this snapshot. Rebuild to change geometry.
     positions: Vec<Vec3>,
@@ -69,18 +68,6 @@ struct ColliderData {
     /// Ordered triangle indices referenced by BVH leaves.
     tri_order: Vec<u32>,
     nodes: Vec<BvhNode>,
-}
-
-impl DropWith<Alloc<'_>> for ColliderData {
-    #[blaze::consumes]
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.positions.drop_with(alloc);
-        self.triangles.drop_with(alloc);
-        self.vert_normals.drop_with(alloc);
-        self.face_normals.drop_with(alloc);
-        self.tri_order.drop_with(alloc);
-        self.nodes.drop_with(alloc);
-    }
 }
 
 /// Deterministic BVH triangle collider with exact closest-point + angle-weighted pseudonormal sign.

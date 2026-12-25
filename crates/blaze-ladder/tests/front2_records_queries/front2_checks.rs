@@ -259,8 +259,8 @@ fn deref_and_try_through_front2() {
     let mut buckets = None;
     let mut consts = Consts::new_in(blaze_own::testing::heap().alloc());
     let test_alloc = blaze_own::testing::heap().alloc();
-    let mut failed = Covariant::new(CapVec::new(), test_alloc);
-    let mut report = Covariant::new(CapVec::new(), test_alloc);
+    let mut failed = CapVec::new();
+    let mut report = CapVec::new();
     let cases = CLEAN.iter().map(|&(n, p)| (n, p, None)).chain(REFUSED.iter().map(|&(n, w)| (n, "must be refused", Some(w))));
     for (name, proves, want) in cases {
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(lib(name))) {

@@ -227,7 +227,7 @@ fn one_run(case: &Case, start: Duration, plant: impl Planted<HermeticPlant>) -> 
     let result = run_through(&spec, &mut port, &files, &SYSTEM, alloc, plant);
     let result = match result {
         Ok(run) => {
-            let run = LinearGuard::new(run, move |r| r.drop_with(alloc));
+            let run = run;
             Ok(Accepted {
                 exit: run.exit,
                 outputs: run.outputs.digest(),

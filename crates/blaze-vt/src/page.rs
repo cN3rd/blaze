@@ -293,8 +293,8 @@ struct Page<'a> {
 
 impl Drop for Page<'_> {
     fn drop(&mut self) {
-        replace_linear(&mut self.cells, Vec::new()).drop_with(self.alloc);
-        replace_linear(&mut self.rows, Vec::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.cells, Vec::new()));
+        drop(core::mem::replace(&mut self.rows, Vec::new()));
     }
 }
 
@@ -352,7 +352,7 @@ pub struct PageList<'a, P> {
 
 impl<P> Drop for PageList<'_, P> {
     fn drop(&mut self) {
-        replace_linear(&mut self.pages, VecDeque::new()).drop_with(self.alloc);
+        drop(core::mem::replace(&mut self.pages, VecDeque::new()));
     }
 }
 

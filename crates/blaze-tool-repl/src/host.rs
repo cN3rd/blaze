@@ -10,7 +10,7 @@ use blaze_own::fixed::FixedString;
 use blaze_own::{Alloc, SharedAlloc};
 use blaze_repl::{CellValue, MAX_SESSION_FRAME_BYTES, OutputFormat, StoreUsageQuery, TableValue};
 use blaze_tool_rt::cli_util::{EnvReadError, format_usage_text};
-use blaze_tool_rt::guarded::{Guarded, Scratch, format_scratch, guard};
+use blaze_tool_rt::guarded::{Scratch, format_scratch, guard};
 use blaze_tool_rt::sibling::candidate_paths;
 use blaze_toml::{Document, Limits};
 use bstd::Cx;
@@ -186,11 +186,11 @@ fn pipe_error(alloc: SharedAlloc<'static>, args: fmt::Arguments<'_>) -> std::io:
 }
 
 /// Locates the sibling core `blaze` binary beside `current_exe()`, in `$BLAZE_HOME/bin`, or on PATH.
-pub fn locate_sibling_blaze<'a>(
+pub fn locate_sibling_blaze(
     host: &bstd::host::Host,
     env: Option<&Env>,
-    alloc: Alloc<'a>,
-) -> Result<Guarded<'a, String>, Guarded<'a, String>> {
+    alloc: Alloc<'_>,
+) -> Result<String, String> {
     let exe = host.exe()
         .map_err(|e| format_scratch(alloc, format_args!("locating sibling tool: {e}")))?;
     let bh = blaze_home(env).map_err(|e| format_scratch(alloc, format_args!("reading BLAZE_HOME: {e}")))?;
@@ -203,6 +203,7 @@ pub fn locate_sibling_blaze<'a>(
         .map_err(|e| format_scratch(alloc, format_args!("reading PATH: {e}")))?;
     let mut candidates = candidate_paths(Some(exe.as_ref()), bh, uh, path, "blaze", EXE_SUFFIX, alloc);
     candidates.take_first(|path| std::path::Path::new(path).is_file())
+        .map(|path| path)
         .ok_or_else(|| format_scratch(alloc, format_args!("cannot locate core `blaze` binary{candidates}")))
 }
 
@@ -457,7 +458,7 @@ pub fn collect_store_usage_via_blaze(
     let top_s = format_scratch(alloc, format_args!("{}", query.top.max(1)));
     let by_s = query.by.as_str();
 
-    let json_args = ["store", "--json", "-d", depth_s.0.as_str(), "--top", top_s.0.as_str(), "--by", by_s];
+    let json_args = ["store", "--json", "-d", depth_s.as_str(), "--top", top_s.as_str(), "--by", by_s];
     let json_out = run_sibling_blaze_capture(host, env, &json_args, None, shared)
         .map_err(|msg| CompactString::from(msg.as_str()))?;
     if json_out.exit_code != 0 {
@@ -470,7 +471,7 @@ pub fn collect_store_usage_via_blaze(
     }
 
     let tty_out = if format == OutputFormat::Tty {
-        let tty_args = ["store", "-d", depth_s.0.as_str(), "--top", top_s.0.as_str(), "--by", by_s];
+        let tty_args = ["store", "-d", depth_s.as_str(), "--top", top_s.as_str(), "--by", by_s];
         let out = run_sibling_blaze_capture(host, env, &tty_args, None, shared)
             .map_err(|msg| CompactString::from(msg.as_str()))?;
         if out.exit_code != 0 || out.stdout.as_str().trim().is_empty() {
@@ -494,7 +495,7 @@ pub fn collect_store_usage_via_blaze(
 
 pub mod pkg_selector {
     use super::{
-        Alloc, BTreeSet, Bytes, CliError, CompactString, Cx, Dir, Document, EntryKind, Guarded,
+        Alloc, BTreeSet, Bytes, CliError, CompactString, Cx, Dir, Document, EntryKind,
         Limits, Path, Pattern, ReadWrite, Scratch, String, Vec, format_scratch, format_usage_text, guard,
     };
 
@@ -509,7 +510,7 @@ pub mod pkg_selector {
         read_buf: &mut Bytes<'_>,
         ignore: W,
         alloc: Alloc<'a>,
-    ) -> Option<Guarded<'a, CompactString>> {
+    ) -> Option<CompactString> {
         match try_read_utf8_bounded(cx, root, rel_path, max_bytes, read_buf, alloc) {
             Ok(text) => text,
             Err(err) => {
@@ -526,7 +527,7 @@ pub mod pkg_selector {
         max_bytes: usize,
         read_buf: &mut Bytes<'_>,
         alloc: Alloc<'a>,
-    ) -> Result<Option<Guarded<'a, CompactString>>, CliError> {
+    ) -> Result<Option<CompactString>, CliError> {
         let path = Path::new(rel_path)?;
         read_buf.clear();
         let probe = max_bytes.checked_add(1).ok_or(CliError::Usage("invalid file read limit"))?;
@@ -543,7 +544,7 @@ pub mod pkg_selector {
         let text = core::str::from_utf8(read_buf.as_slice()).map_err(|err| {
             CliError::UsageText(format_usage_text(&format_args!("invalid UTF-8 in {rel_path}: {err}")))
         })?;
-        Ok(Some(guard(CompactString::from(text), alloc)))
+        Ok(Some(CompactString::from(text)))
     }
 
     pub fn discover_workspace_member_dirs(
@@ -600,15 +601,15 @@ pub mod pkg_selector {
             }
 
             // Never fingerprint a truncated workspace as a complete catalog.
-            let mut dirs = guard(BTreeSet::<Guarded<'_, String>>::new(), alloc);
-            let mut add_member = |full, left: &mut usize| -> Result<(), CliError> {
+            let mut dirs = BTreeSet::<String>::new();
+            let mut add_member = |full: String, left: &mut usize| -> Result<(), CliError> {
                 for pat in exclude_pats.iter() {
-                    if bounded_match(pat, Guarded::as_str(&full), left)? {
+                    if bounded_match(pat, full.as_str(), left)? {
                         return Ok(());
                     }
                 }
-                dirs.0.insert(full);
-                if dirs.0.len() > MAX_WORKSPACE_MEMBERS {
+                dirs.insert(full);
+                if dirs.len() > MAX_WORKSPACE_MEMBERS {
                     return Err(CliError::Usage("workspace exceeds the REPL catalog member limit"));
                 }
                 Ok(())
@@ -625,7 +626,7 @@ pub mod pkg_selector {
                 let clean = clean.strip_prefix("./").unwrap_or(clean);
                 Path::new(clean)?;
                 if !clean.contains(['*', '?', '[']) {
-                    add_member(guard(String::from(clean), alloc), &mut work_left)?;
+                    add_member(String::from(clean), &mut work_left)?;
                     continue;
                 }
                 let (parent, leaf_pat) = clean.rsplit_once('/').unwrap_or(("", clean));
@@ -654,16 +655,16 @@ pub mod pkg_selector {
                         continue;
                     }
                     let full = if parent.is_empty() {
-                        guard(String::from(name), alloc)
+                        String::from(name)
                     } else {
                         format_scratch(alloc, format_args!("{parent}/{name}"))
                     };
                     add_member(full, &mut work_left)?;
                 }
             }
-            let mut out = Vec::with_capacity(dirs.0.len().min(MAX_WORKSPACE_MEMBERS));
-            while let Some(dir) = dirs.0.pop_first() {
-                out.push(dir.dismiss().0);
+            let mut out = Vec::with_capacity(dirs.len().min(MAX_WORKSPACE_MEMBERS));
+            while let Some(dir) = dirs.pop_first() {
+                out.push(dir);
             }
             Ok(out)
         })
@@ -682,8 +683,8 @@ mod tests {
         let shared = blaze_own::testing::heap().shared();
         assert!(read_sibling_pipe(&b"bad\xfe"[..], "stdout", MAX_SESSION_FRAME_BYTES, shared).is_err());
         let alloc = blaze_own::testing::heap().alloc();
-        let oversized = { guard(Vec::from_iter(core::iter::repeat_n(b' ', MAX_SESSION_FRAME_BYTES + 1)), alloc) };
-        let bytes = oversized.0.as_slice();
+        let oversized = { Vec::from_iter(core::iter::repeat_n(b' ', MAX_SESSION_FRAME_BYTES + 1)) };
+        let bytes = oversized.as_slice();
         assert!(read_sibling_pipe(bytes, "stderr", MAX_SESSION_FRAME_BYTES, shared).is_err());
         assert!(read_sibling_pipe(bytes, "stdout", bytes.len(), shared).is_ok());
     }
@@ -701,7 +702,7 @@ mod tests {
         ] {
             let parsed = parse_store_usage_json_to_table(json, None, alloc)
                 .map(|table| guard(table, alloc))
-                .map_err(|msg| guard(msg, alloc));
+                .map_err(|msg| msg);
             assert!(parsed.is_err(), "accepted malformed store report");
         }
     }
@@ -713,15 +714,15 @@ mod tests {
         {
             let tbl = match parse_store_usage_json_to_table(json, Some("└── ~/.blaze\n"), alloc) {
                 Ok(table) => guard(table, alloc),
-                Err(msg) => panic!("store JSON failed: {}", guard(msg, alloc).0.as_str()),
+                Err(msg) => panic!("store JSON failed: {}", msg.as_str()),
             };
             assert_eq!(tbl.0.columns.len(), 7);
             assert_eq!(tbl.0.rows.len(), 2);
-            let tab_s = guard(tbl.0.render_in(OutputFormat::Tab, alloc), alloc);
-            assert!(!tab_s.0.as_str().contains('\x1b'));
-            assert!(tab_s.0.as_str().contains("store/CodeRecord"));
-            let tty_s = guard(tbl.0.render_in(OutputFormat::Tty, alloc), alloc);
-            assert!(tty_s.0.as_str().contains("└── ~/.blaze"));
+            let tab_s = tbl.0.render_in(OutputFormat::Tab, alloc);
+            assert!(!tab_s.as_str().contains('\x1b'));
+            assert!(tab_s.as_str().contains("store/CodeRecord"));
+            let tty_s = tbl.0.render_in(OutputFormat::Tty, alloc);
+            assert!(tty_s.as_str().contains("└── ~/.blaze"));
         }
     }
 }

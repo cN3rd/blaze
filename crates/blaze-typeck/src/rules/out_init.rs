@@ -159,20 +159,12 @@ pub(crate) struct UnwindSitePlan {
 /// leaves every `&out` parameter definitely initialized, carrying per-parameter Rule-74
 /// [`PlacementProof`] witnesses and all unwind cleanup plans.
 #[derive(Debug)]
-#[blaze::linear]
 pub(crate) struct InitProof {
     checked_params: u32,
     normal_exits_verified: u32,
     placements: Vec<(OutParamId, PlacementProof)>,
     unwind_plans: Vec<UnwindSitePlan>,
     _sealed: (),
-}
-
-impl DropWith<Alloc<'_>> for InitProof {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.placements.drop_with(alloc);
-        self.unwind_plans.drop_with(alloc);
-    }
 }
 
 impl InitProof {
@@ -981,8 +973,8 @@ pub(crate) fn check_out_ref_flow<'a>(
     Ok(InitProof {
         checked_params,
         normal_exits_verified,
-        placements: LinearGuard::dismiss(placements),
-        unwind_plans: LinearGuard::dismiss(unwind_plans),
+        placements: placements,
+        unwind_plans: unwind_plans,
         _sealed: (),
     })
 }
@@ -1186,7 +1178,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
 
         let alloc = self.alloc;
-        let mut block_ops = crate::guard_nested_vec(Vec::<Vec<OutFlowOp>>::new(), alloc);
+        let mut block_ops = Vec::<Vec<OutFlowOp>>::new();
         crate::push_linear(&mut block_ops, Vec::new())?;
         let entry = OutBlockId(0);
 
@@ -1738,7 +1730,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         };
         let diag = match check_out_ref_flow(&flow_body, self.alloc) {
             Ok(proof) => {
-                proof.drop_with(self.alloc);
+                drop(proof);
                 return Ok(());
             }
             Err(diag) => diag,
@@ -1796,10 +1788,10 @@ mod tests {
     fn check_out_ref_flow<'a>(
         body: &OutFlowBody<'_>,
         alloc: blaze_own::Alloc<'a>,
-    ) -> Result<blaze_own::LinearGuard<super::InitProof, impl FnOnce(super::InitProof) + 'a>, OutInitDiagnostic> {
+    ) -> Result<super::InitProof, OutInitDiagnostic> {
         use blaze_own::DropWith;
         let proof = super::check_out_ref_flow(body, alloc)?;
-        Ok(blaze_own::LinearGuard::new(proof, move |proof| proof.drop_with(alloc)))
+        Ok(proof)
     }
 
     #[test]

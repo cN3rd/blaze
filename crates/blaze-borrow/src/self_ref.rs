@@ -258,7 +258,7 @@ pub enum SelfFieldAccess {
 pub fn verify_self_ref_struct<'a>(
     spec: &SelfRefStructSpec<'_>,
     alloc: Alloc<'a>,
-) -> Result<impl core::ops::Deref<Target = VerifiedSelfRefPlan> + 'a, SelfRefError> {
+) -> Result<VerifiedSelfRefPlan, SelfRefError> {
     const MAX_FIELDS_USIZE: usize = 256;
     let n = spec.fields.len();
     if n > MAX_FIELDS_USIZE {
@@ -326,7 +326,7 @@ pub fn verify_self_ref_struct<'a>(
     let mut ready = seen.difference(owner_fields);
     let order = { <Vec::<FieldIdx> as blaze_own::cap::TryAlloc>::try_reserved(n) }
         .map_err(|cause| SelfRefError::DropOrderAllocation { count: n, cause: blaze_own::AllocFailure::from(cause) })?;
-    let mut drop_order = LinearGuard::new(order, move |order: Vec<FieldIdx>| order.drop_with(alloc));
+    let mut drop_order = order;
 
     while let Some(field) = ready.first_set() {
         let bit = FieldSet::singleton(field);
@@ -358,9 +358,9 @@ pub fn verify_self_ref_struct<'a>(
         owner_fields,
         dependent_fields,
         unrelated_fields,
-        drop_order: LinearGuard::dismiss(drop_order),
+        drop_order: drop_order,
     };
-    Ok(LinearGuard::new(plan, move |plan: VerifiedSelfRefPlan| plan.drop_order.drop_with(alloc)))
+    Ok(plan)
 }
 
 /// Checks whether `access` on a verified `'self`-referential struct preserves owner immutability

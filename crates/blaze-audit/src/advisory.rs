@@ -66,7 +66,6 @@ impl Informational {
 }
 
 /// One advisory.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct Advisory {
     pub id: String,
@@ -94,23 +93,6 @@ pub struct Advisory {
     pub unaffected: Vec<String>,
     pub patched_reqs: Vec<VersionReq<Global>>,
     pub unaffected_reqs: Vec<VersionReq<Global>>,
-}
-
-impl DropWith<Alloc<'_>> for Advisory {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.references.drop_with(alloc);
-        self.categories.drop_with(alloc);
-        self.keywords.drop_with(alloc);
-        self.aliases.drop_with(alloc);
-        self.related.drop_with(alloc);
-        self.functions.into_iter().rev().for_each(|(_, ranges)| ranges.drop_with(alloc));
-        self.arch.drop_with(alloc);
-        self.os.drop_with(alloc);
-        self.patched.drop_with(alloc);
-        self.unaffected.drop_with(alloc);
-        self.patched_reqs.drop_with(alloc);
-        self.unaffected_reqs.drop_with(alloc);
-    }
 }
 
 /// Why an advisory, or a database, was not read. `file` is the path within the database.
@@ -366,7 +348,7 @@ impl Advisory {
                     )));
                 }
             };
-            let mut guard = LinearGuard::new(Advisory {
+            let mut guard = Advisory {
                 id, package, date, informational,
                 title: String::new(),
                 description: String::new(),
@@ -387,8 +369,8 @@ impl Advisory {
                 unaffected: Vec::new(),
                 patched_reqs: Vec::new(),
                 unaffected_reqs: Vec::new(),
-            }, move |it: Advisory| it.drop_with(grant));
-            let item = &mut *guard;
+            };
+            let item = &mut guard;
             if let Some(affected) = table_of(doc, "affected", file)? {
                 let affected = Fields { file, table: affected, part: "affected" };
                 affected.only(&["functions", "arch", "os"])?;
@@ -402,7 +384,7 @@ impl Advisory {
                         found.read_list(function, &mut ranges)?;
                         reqs(file, &format!("affected.functions.{path}"), &ranges, None)?;
                         item.functions.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
-                        item.functions.push((path.to_owned(), LinearGuard::dismiss(ranges)));
+                        item.functions.push((path.to_owned(), ranges));
                     }
                     // Sorted by path, whatever order the file names them in.
                     item.functions.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -446,7 +428,7 @@ impl Advisory {
             let (line, col) = why.line_col(front);
             bad(format!("has front matter that is not TOML: line {}, column {col}: {}", line + FRONT_LINE, why.what))
         })??;
-        Ok(LinearGuard::dismiss(parsed))
+        Ok(parsed)
     }
 
     /// The advisory as a file of the format, with sorted keys: [`Advisory::parse`] of it is
@@ -517,7 +499,6 @@ impl Advisory {
 }
 
 /// A database's advisories, read: by package, then id; withdrawn ones kept apart.
-#[blaze::linear]
 #[derive(PartialEq, Eq, Debug)]
 pub struct Database {
     pub advisories: Vec<Advisory>,
@@ -525,13 +506,6 @@ pub struct Database {
     pub withdrawn: Vec<String>,
     /// The newest advisory's date: the database is at least as old as today less this.
     pub newest: Option<Date>,
-}
-
-impl DropWith<Alloc<'_>> for Database {
-    fn drop_with(self, alloc: Alloc<'_>) {
-        self.advisories.drop_with_alloc_elems(alloc);
-        self.withdrawn.drop_with(alloc);
-    }
 }
 
 // The sparse index compares package names ignoring ASCII case. Keep '-' and '_'
@@ -584,20 +558,18 @@ impl Database {
             });
         }
         let rows = <Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(ours.len()).map_err(blaze_own::AllocFailure::from).map_err(AdvisoryRefused::Allocation)?;
-        let mut advisories = LinearGuard::new(rows, |v: Vec<Advisory>| {
-            v.drop_with_alloc_elems(alloc);
-        });
+        let mut advisories = rows;
         let mut withdrawn_entries = crate::scratch(alloc);
         let mut newest = None;
         for (path, bytes) in ours.iter().copied() {
-            let mut advisory = LinearGuard::new(Advisory::parse(path, bytes, alloc)?, |it: Advisory| it.drop_with(alloc));
+            let mut advisory = Advisory::parse(path, bytes, alloc)?;
             newest = newest.max(Some(advisory.date));
             if advisory.withdrawn.is_some() {
                 let id = core::mem::take(&mut advisory.id);
                 let package = core::mem::take(&mut advisory.package);
                 withdrawn_entries.push((id, package));
             } else {
-                advisories.push(LinearGuard::dismiss(advisory));
+                advisories.push(advisory);
             }
         }
         drop(ours);
@@ -621,8 +593,8 @@ impl Database {
         }
         withdrawn.sort_unstable();
         Ok(Database {
-            advisories: LinearGuard::dismiss(advisories),
-            withdrawn: LinearGuard::dismiss(withdrawn),
+            advisories: advisories,
+            withdrawn: withdrawn,
             newest,
         })
     }
@@ -646,7 +618,7 @@ fn advisory_index_uses_sparse_package_identity() {
         ("crates/Foo-Bar/RUSTSEC-2024-0001.md", first),
     ],
     alloc).unwrap() };
-    let db = LinearGuard::new(db, |db: Database| db.drop_with(alloc));
+    let db = db;
     assert_eq!(db.of("FOO-BAR").len(), 2);
     assert_eq!(db.of("foo-bar")[0].package, "Foo-Bar");
     assert!(db.of("foo_bar").is_empty());

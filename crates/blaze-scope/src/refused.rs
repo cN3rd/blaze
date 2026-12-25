@@ -146,10 +146,10 @@ pub(crate) fn write_refused<'a>(
     expansions: &HashMap<ItemKey, Expansion<'a>, Alloc<'a>>,
     alloc: Alloc<'a>,
 ) {
-    let mut refused = guard(Vec::new(), alloc);
-    refused.0.extend(expansions.iter().filter_map(|(call, e)| e.refused().map(|r| (*call, r))));
-    refused.0.sort_unstable_by_key(|(call, _)| *call);
-    for (call, r) in refused.0.iter() {
+    let mut refused = Vec::new();
+    refused.extend(expansions.iter().filter_map(|(call, e)| e.refused().map(|r| (*call, r))));
+    refused.sort_unstable_by_key(|(call, _)| *call);
+    for (call, r) in refused.iter() {
         let Some(module) = r.module else { continue };
         if let Some(scope) = done.get_mut(&module) {
             { 

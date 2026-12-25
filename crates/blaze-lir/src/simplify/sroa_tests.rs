@@ -792,7 +792,7 @@ fn accumulator(escape: Escape) -> (Func<TestHeap>, Block) {
     let after = observe_sum(&out);
     let report =
         super::validate::test_report(super::validate_equivalence(before.view(), after.view(), super::ValidationOpts::default_fast(), TestHeap));
-    assert!(report.is_valid(), "{:?}\n{}", &*report, print(v));
+    assert!(report.is_valid(), "{:?}\n{}", &report, print(v));
     assert!(v.block(exit).any(|at| v.op(at) == Op::Call));
     if matches!(escape, Escape::Exit | Escape::SharedExit) {
         assert_eq!(v.params(header).len(), 2, "counter and accumulator\n{}", print(v));
@@ -871,7 +871,7 @@ fn dynamic_offset_observes_both_fields_after_escape() {
     assert_eq!(count(&out, Op::Load), 1);
     assert_eq!(v.block(Block(2)).filter(|&i| v.op(i) == Op::Store).count(), 2);
     let report = super::validate::test_report(super::validate_equivalence(input.view(), v, super::ValidationOpts::default_fast(), TestHeap));
-    assert!(report.is_valid(), "{:?}", &*report);
+    assert!(report.is_valid(), "{:?}", &report);
 }
 
 #[test]
@@ -918,7 +918,7 @@ fn write_only_loop_before_escape_stays_live_out_without_loads() {
     let before = observe_sum(&input);
     let after = observe_sum(&out);
     let report = super::validate::test_report(super::validate_equivalence(before.view(), after.view(), super::ValidationOpts::default_fast(), TestHeap));
-    assert!(report.is_valid(), "{:?}\n{}", &*report, print(v));
+    assert!(report.is_valid(), "{:?}\n{}", &report, print(v));
 }
 
 #[test]
@@ -954,7 +954,7 @@ fn overlapping_subfields_before_escape_refuse_partial_promotion() {
     assert_eq!(v.blocks(), 2, "must not promote overlapping 3-byte span:\n{}", print(v));
     assert_eq!(count(&out, Op::Store), 3);
     let report = super::validate::test_report(super::validate_equivalence(input.view(), v, super::ValidationOpts::default_fast(), TestHeap));
-    assert!(report.is_valid(), "{:?}\n{}", &*report, print(v));
+    assert!(report.is_valid(), "{:?}\n{}", &report, print(v));
 }
 
 #[test]

@@ -276,11 +276,9 @@ pub fn run<C: Clock>(
 ) -> Result<Summary, SampleError> {
     let plan = plan.checked()?;
     // A failing or unwinding clock must also return the control thread's right.
-    let me = LinearGuard::new(current_port(u32::MAX)?, |port| {
-        super::register::record_leave(release_port(port, u32::MAX));
-    });
+    let me = current_port(u32::MAX)?;
     let summary = passes(threads, ring, code, plan, clock, *me)?;
-    release_port(LinearGuard::dismiss(me), u32::MAX)?;
+    release_port(me, u32::MAX)?;
     Ok(summary)
 }
 
@@ -362,11 +360,7 @@ fn sample_one(
         return Err(SampleError::Kernel { call: "thread_suspend", code: suspended, thread });
     }
     // From here to the resume: no lock, no allocation, no early return, nothing that can panic.
-    let stopped = LinearGuard::new(port, |suspended| {
-        // SAFETY: unwinding leaves this thread suspended and the port pinned.
-        // No second resume is safe if the kernel reports an error.
-        let _ = unsafe { thread_resume(suspended) };
-    });
+    let stopped = port;
     let mut state: State = [0; size_of::<State>() / size_of::<u64>()];
     let mut count = words;
     // SAFETY: the pinned port is suspended. The architecture's state flavor
@@ -384,7 +378,7 @@ fn sample_one(
     };
     // SAFETY: the pinned port has exactly one outstanding suspend. Dismiss
     // before resuming so that an error cannot trigger a second resume.
-    let resumed = unsafe { thread_resume(LinearGuard::dismiss(stopped)) };
+    let resumed = unsafe { thread_resume(stopped) };
     if resumed != KERN_SUCCESS && !gone(resumed) {
         return Err(SampleError::Kernel { call: "thread_resume", code: resumed, thread });
     }

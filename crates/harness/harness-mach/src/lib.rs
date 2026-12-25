@@ -280,12 +280,6 @@ pub struct Msg<B = Vec<u8>> {
     pub ports: FixedVec<SendRight, MAX_PORTS>,
 }
 
-impl<'a> DropWith<Alloc<'a>> for Msg {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        self.body.drop_with(alloc);
-    }
-}
-
 /// `service` as bootstrap's `name_t`: its bytes and a NUL, refused naming the NUL or the length.
 fn name_t(service: &str) -> Result<[u8; BOOTSTRAP_MAX_NAME_LEN], Error> {
     let bytes = service.as_bytes();
@@ -362,7 +356,7 @@ impl RecvPort {
     /// The receive buffer and the body are both in `alloc` (a drain loop keeps one buffer: [`Self::recv_with`]).
     pub fn recv(&self, timeout_ms: u32) -> Result<Option<Msg>, Error> using alloc: Alloc<'_> {
         let buf = codec::RecvBuf::new().map_err(|why| Error::NoMemory { port: self.0, why })?;
-        let mut buf = LinearGuard::new(buf, move |buf: codec::RecvBuf| buf.drop_with(alloc));
+        let mut buf = buf;
         self.recv_with(&mut buf, timeout_ms).and_then(|message| {
             message.map(|Msg { body, ports }| {
                 let body = Vec::try_from_slice(body).map_err(|why| Error::NoMemory { port: self.0, why })?;
@@ -388,20 +382,12 @@ impl RecvPort {
             }
             kr => return Err(Error::Receive { port: self.0, kr: Kern(kr) }),
         }
-        let message = LinearGuard::new(raw, |raw| {
-            // SAFETY: the kernel delivered a whole message. Until decode
-            // succeeds no rights have been adopted and no body borrow escapes.
-            unsafe { mach_msg_destroy(raw) };
-        });
+        let message = raw;
         let d = buf.decode().map_err(|why| Error::Message { port: self.0, why })?;
-        let _ = LinearGuard::dismiss(message);
+        let _ = message;
         // Only send rights remain. Guard the unclaimed tail until every
         // name has moved into an owning SendRight.
-        let mut names = LinearGuard::new(d.ports.as_slice(), |names: &[u32]| {
-            for &name in names {
-                drop(SendRight(name));
-            }
-        });
+        let mut names = d.ports.as_slice();
         let n = names.len();
         let mut ports = FixedVec::new();
         while let Some((&name, rest)) = (*names).split_first() {
@@ -452,7 +438,7 @@ impl SendRight {
             return Err(SendError::TooBig { body: body.len(), ports: ports.len() });
         }
         let (buf, size) = with alloc = alloc { codec::encode_for_send(self.0, &names, body) }?;
-        let mut buf = LinearGuard::new(buf, move |buf: Vec<u32>| buf.drop_with(alloc));
+        let mut buf = buf;
         // SAFETY: encode_for_send returns a whole 4-aligned message and its exact size in bytes.
         let kr = unsafe { mach_msg(buf.as_mut_ptr().cast(), MACH_SEND_MSG | MACH_SEND_TIMEOUT, size, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL) };
         match kr {
@@ -518,7 +504,7 @@ struct Ctx {
 
 impl Drop for Ctx {
     fn drop(&mut self) {
-        take_option(&mut self.buf).drop_with(self.alloc);
+        drop(Option::take(&mut self.buf));
     }
 }
 
@@ -632,7 +618,7 @@ mod tests {
         let to_a = a.make_send()?;
         let to_b = b.make_send()?;
         assert_eq!(to_a.send(b"hello", &[&to_b], alloc), Ok(()));
-        let guard = |m| LinearGuard::new(m, move |msg: Msg| msg.drop_with(alloc));
+        let guard = |m| m;
         let message = (with alloc = alloc { a.recv(1000) })?.map(guard);
         assert_eq!(message.as_ref().map(|m| m.body.as_slice()), Some(b"hello".as_slice()));
         let ports = message.as_ref().map(|m| m.ports.as_slice());

@@ -188,7 +188,7 @@ impl DirCache {
         if !self.dirty {
             return Ok(());
         }
-        let mut out = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+        let mut out = CapVec::new();
         out.extend_from_slice(DIRCACHE_MAGIC);
         out.extend_from_slice(&DIRCACHE_VERSION.to_le_bytes());
         out.extend_from_slice(&0u32.to_le_bytes());
@@ -674,10 +674,7 @@ impl NativeGitDriver {
             }
 
             let mut stamps_out: Option<Vec<Stamp>> = None;
-            let mut new_sparse_candidates = LinearGuard::new(
-                CapVec::<(usize, Vec<String>)>::new(),
-                move |v| v.drop_with(alloc),
-            );
+            let mut new_sparse_candidates = CapVec::<(usize, Vec<String>)>::new();
             let record_dircache = self.dircache.is_some();
 
             // A removed or replaced directory has no tracked children on disk.
@@ -858,7 +855,7 @@ impl NativeGitDriver {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 Err(e) => return Err(fs_err(FsOp::ReadStateFile, &full)(e)),
             };
-            let mut entries = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+            let mut entries = CapVec::new();
             for entry in rd {
                 let entry = entry?;
                 let Ok(name) = entry.file_name().into_string() else {
@@ -907,7 +904,7 @@ impl NativeGitDriver {
                     crate::check_dir(&root.join(dir)).map_err(io::Error::other)?;
                 }
                 let items = by_dir.entry(dir).or_insert_with(|| {
-                    LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc))
+                    CapVec::new()
                 });
                 with alloc = alloc { items.push((i, leaf)); }
             }
@@ -1316,7 +1313,7 @@ fn run_bgit_only_status<'a>(
     };
 
     // Flatten HEAD tree from `.bgit` mmap slabs.
-    let mut tracked = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+    let mut tracked = CapVec::new();
     if let Some(oid) = head_oid {
         let mut raw = Scratch::new_in(alloc);
         let kind = with alloc = alloc { store.read_object_into(&oid, &mut raw) }
@@ -1342,12 +1339,12 @@ fn run_bgit_only_status<'a>(
     let mut timing = StatusTiming::default();
 
     // BFS walk worktree via parallel `Effect::Entries` (`getattrlistbulk`), loading `.gitignore`s.
-    let mut queue = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
-    let mut wave = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+    let mut queue = CapVec::new();
+    let mut wave = CapVec::new();
     with alloc = alloc { queue.push((String::new(), None::<usize>, false)); }
     let mut disk_files: HashMap<String, (CoreKind, u32)> = HashMap::new();
-    let mut untracked_entries = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
-    let mut collapse_roots = LinearGuard::new(CapVec::<Option<String>>::new(), move |v| v.drop_with(alloc));
+    let mut untracked_entries = CapVec::new();
+    let mut collapse_roots = CapVec::<Option<String>>::new();
     let mut remaining = usize::try_from(opts.limits.most_worktree_entries).map_err(io::Error::other)?;
     let mut depth = 0usize;
 
@@ -1357,7 +1354,7 @@ fn run_bgit_only_status<'a>(
         }
         depth += 1;
         wave.clear();
-        blaze_own::swap_linear(&mut *wave, &mut *queue);
+        core::mem::swap(&mut *wave, &mut *queue);
         let mut effects = Vec::with_capacity(wave.len());
         for (k, (dir, _, _)) in wave.iter().enumerate() {
             crate::check_dir(&worktree.join(dir)).map_err(io::Error::other)?;
@@ -1370,7 +1367,7 @@ fn run_bgit_only_status<'a>(
             };
             effects.push(Effect::Entries { dir: dir_name, tag: Tag(k.widen_to::<u64>()) });
         }
-        let mut listings = LinearGuard::new(CapVec::new(), move |v| v.drop_with(alloc));
+        let mut listings = CapVec::new();
         with alloc = alloc { listings.extend_from_iter((0..wave.len()).map(|_| None)); }
         let io0 = Instant::now();
         status_batch(&mut drv, &mut effects, |_| None, |comp| {

@@ -178,12 +178,12 @@ fn significant<'a>(
     text: &str,
     cpu: Cpu,
     alloc: Alloc<'a>,
-) -> Result<Option<LinearGuard<CapVec<Sig>, impl FnOnce(CapVec<Sig>) + 'a>>, AllocFailure> {
+) -> Result<Option<CapVec<Sig>>, AllocFailure> {
     if text.is_empty() || text.len() > MAX_SOURCE_BYTES {
         return Ok(None);
     }
-    let mut expected = LinearGuard::new(CapVec::<TokenKind>::new(), move |v| v.drop_with(alloc));
-    let mut out = LinearGuard::new(CapVec::<Sig>::new(), move |v| v.drop_with(alloc));
+    let mut expected = CapVec::<TokenKind>::new();
+    let mut out = CapVec::<Sig>::new();
     let mut at = 0u32;
     for token in tokenize(text, FrontmatterAllowed::No, cpu) {
         let start = at;
@@ -336,7 +336,7 @@ impl<A: Allocator + Clone> Row<A> {
             }
             Some(run.first()?.start..run.last()?.end)
         };
-        let mut groups = LinearGuard::new(CapVec::<(Arguments, usize)>::new(), |v| v.drop_with(scratch.handle()));
+        let mut groups = CapVec::<(Arguments, usize)>::new();
         for (i, token) in tokens.iter().enumerate() {
             if matches!(token.kind, TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace) {
                 let mut args = Arguments::Other;
@@ -360,7 +360,7 @@ impl<A: Allocator + Clone> Row<A> {
                 if let Some((args, start)) = groups.last_mut() {
                     if matches!(args, Arguments::Predicates | Arguments::Condition) {
                         if let Some(range) = matched_range(*start, i) {
-                            replaced.try_push(range).map_err(|error| error.why)?;
+                            replaced.push(range);
                         }
                     }
                     if matches!(args, Arguments::Condition) {

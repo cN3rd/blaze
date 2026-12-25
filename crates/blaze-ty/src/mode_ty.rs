@@ -1,7 +1,7 @@
 //! OxCaml Modal Axes & Mode Crossing (`blaze-ty::mode_ty`, ICFP '24 / POPL '25 / ICFP '26).
 //!
 //! Models five orthogonal modal axes for lexical region escape (`T in r`), linear resource
-//! confinement (`#[blaze::linear]`), and actor isolation (`actors.spawn`):
+//! confinement (``), and actor isolation (`actors.spawn`):
 //!
 //! 1. [`Locality`]: `Global <: Local` (lifetime confinement to a lexical `region tmp`).
 //! 2. [`Aliasing`]: `Unique <: Aliased` (uniqueness vs shared aliasing).
@@ -17,7 +17,7 @@
 //!   `region tmp` (`T in tmp -> T`).
 //! - [`ModalKind::OPAQUE_HANDLE`] and [`ModalKind::LINEAR_RESOURCE`] explicitly block `Locality`
 //!   and `Portability` crossing, preventing integer-backed opaque handles (`Fd(u32)`, `SlotId`)
-//!   and `#[blaze::linear]` resources from escaping `region tmp` or crossing `actors.spawn`.
+//!   and `` resources from escaping `region tmp` or crossing `actors.spawn`.
 //! - [`FieldModality`] (`Inherit`, `GlobalEscape`, `ContendedAtomic`) lets a `Local` struct hold
 //!   a `Global` handle field without dragging that handle into `Local`, and lets a `Contended`
 //!   struct expose synchronized atomic fields.
@@ -129,7 +129,7 @@ impl fmt::Display for Aliasing {
 pub enum Linearity {
     /// Unrestricted multi-use value.
     Many = 0,
-    /// Linear single-use value (`#[blaze::linear]`, `FnOnce` capture).
+    /// Linear single-use value (``, `FnOnce` capture).
     Once = 1,
 }
 
@@ -313,7 +313,7 @@ impl Mode {
         contention: Contention::Uncontended,
     };
 
-    /// Unique single-use linear handle (`#[blaze::linear]`): non-portable until proven otherwise.
+    /// Unique single-use linear handle (``): non-portable until proven otherwise.
     pub const LINEAR_UNIQUE: Self = Self {
         locality: Locality::Global,
         aliasing: Aliasing::Unique,
@@ -543,7 +543,7 @@ impl ModalKind {
     /// proof that an explicitly single-use handle is duplicable.
     pub const OPAQUE_HANDLE: Self = Self::NON_CROSSING;
 
-    /// Linear / immovable resource (`#[blaze::linear]`, `#[blaze::immovable]`): blocks crossing on
+    /// Linear / immovable resource (``, `#[blaze::immovable]`): blocks crossing on
     /// **all five axes** (`Locality`, `Aliasing`, `Linearity`, `Portability`, `Contention`).
     pub const LINEAR_RESOURCE: Self = Self { bound: Mode::TOP };
 
@@ -666,7 +666,7 @@ impl fmt::Display for ModalKind {
 #[repr(u8)]
 pub enum ModeCrossBlockReason {
     /// Value is `Locality::Local` and its [`ModalKind`] does not cross `Locality`
-    /// (region-borrowed `T in tmp`, opaque handle `Fd(u32)`, or `#[blaze::linear]` resource).
+    /// (region-borrowed `T in tmp`, opaque handle `Fd(u32)`, or `` resource).
     LocalDoesNotCross = 0,
     /// Value is `Portability::NonPortable` and its [`ModalKind`] does not cross `Portability`
     /// (cannot cross `actors.spawn` / thread isolation boundary).
@@ -980,7 +980,7 @@ mod tests {
             Some(ModeCrossBlockReason::LocalDoesNotCross)
         );
 
-        // Linear resource `#[blaze::linear]` allocated in `region tmp` blocks Locality -> REJECTED!
+        // Linear resource `` allocated in `region tmp` blocks Locality -> REJECTED!
         let v_lin_region =
             can_escape_region(Mode::LOCAL_LINEAR_UNIQUE, ModalKind::LINEAR_RESOURCE);
         assert!(v_lin_region.is_rejected());

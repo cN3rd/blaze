@@ -48,7 +48,6 @@ impl<'a> Cc0PackView<'a> {
 }
 
 /// Three maps sharing one allocator. A 4096² RGBA8 map fits a compact vector.
-#[blaze::linear]
 #[derive(Debug)]
 pub struct PackTextures {
     pub albedo: OwnedTexture,
@@ -57,16 +56,10 @@ pub struct PackTextures {
     pub orm: OwnedTexture,
 }
 
-impl<'a> DropWith<Alloc<'a>> for PackTextures {
-    fn drop_with(self, alloc: Alloc<'a>) {
-        (self.albedo, (self.normal, self.orm)).drop_with(alloc);
-    }
-}
-
 /// Owned tileable PBR textures. A single guard releases all maps when the pack
 /// leaves scope. Borrowed field access keeps the maps paired with their allocator.
 pub struct SynthesizedPack<'a>(
-    LinearGuard<(PackTextures, Alloc<'a>), for<'b> fn((PackTextures, Alloc<'b>))>,
+    PackTextures,
 );
 
 impl core::fmt::Debug for SynthesizedPack<'_> {
@@ -225,16 +218,13 @@ pub fn synthesize_cc0_pack<'a>(
     *rgb = (*rgb).map(unit);
 
     // At most 4096² heights, so both length and capacity fit in u32.
-    let mut height = LinearGuard::new(
-        with alloc = scratch { cap::CompactVec::<f64>::try_with_capacity(n) }?,
-        move |v| v.drop_with(scratch),
-    );
-    fn release(#[blaze::consumes] (maps, alloc): (PackTextures, Alloc<'_>)) {
-        maps.drop_with(alloc);
+    let mut height = alloc = scratch { cap::CompactVec::<f64>::try_with_capacity(n) }?;
+    fn release( (maps, alloc): (PackTextures, Alloc<'_>)) {
+        drop(maps);
     }
     let empty = || OwnedTexture { width: resolution, height: resolution, pixels: cap::CompactVec::new() };
     let maps = PackTextures { albedo: empty(), normal: empty(), orm: empty() };
-    let mut pack = SynthesizedPack(LinearGuard::new((maps, alloc), release));
+    let mut pack = SynthesizedPack(maps);
     let maps = &mut pack.0.0;
     with alloc = alloc {
         maps.albedo.pixels.try_reserve_exact(rgba_bytes)?;

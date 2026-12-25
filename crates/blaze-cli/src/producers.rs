@@ -341,7 +341,7 @@ fn compiled_subsystem_code_ids_with(inputs: &ProducerInputs) -> Result<Subsystem
                 code_id_of(blaze_unit_graph::Resolution::pass),
                 code_id_of(blaze_fetch::fetch::Machine::poll),
                 code_id_of(blaze_fetch::fetch::Machine::answered),
-                code_id_of(blaze_run::plan::Plan::decide::<blaze_run::guarded::GuardedVec<'static, blaze_run::plan::Effect>>),
+                code_id_of(blaze_run::plan::Plan::decide::<blaze_run::guarded::GuardedVec<blaze_run::plan::Effect>>),
             ] }),
             Row::Scripts => roots(row, &const { [
                 code_id_of(blaze_proc_macro::host::Runtime::expand),

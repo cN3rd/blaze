@@ -369,8 +369,8 @@ fn diff_text<'a, A: Allocator + Copy>(
 ) -> Result<Vec<TextChange<'a>, A>, DiffError> {
     let scratch = Erased::new(opts.alloc);
     let grant = scratch.handle();
-    let old_tokens = LinearGuard::new(split(old, grant).map_err(DiffError::Alloc)?, move |v| v.drop_with(grant));
-    let new_tokens = LinearGuard::new(split(new, grant).map_err(DiffError::Alloc)?, move |v| v.drop_with(grant));
+    let old_tokens = split(old, grant).map_err(DiffError::Alloc)?;
+    let new_tokens = split(new, grant).map_err(DiffError::Alloc)?;
     let edit_ops = ops(old_tokens.as_slice(), new_tokens.as_slice(), opts)?;
     coalesce_token_ops(
         old,
@@ -399,14 +399,8 @@ pub(crate) fn hunks_planted<'a, A: Allocator + Copy>(
 ) -> Result<Vec<Hunk<'a, A>, A>, DiffError> {
     let scratch = Erased::new(opts.alloc);
     let grant = scratch.handle();
-    let old_lines = LinearGuard::new(
-        { tokenize::split_lines(old, grant) }.map_err(DiffError::Alloc)?,
-        move |v| v.drop_with(grant),
-    );
-    let new_lines = LinearGuard::new(
-        { tokenize::split_lines(new, grant) }.map_err(DiffError::Alloc)?,
-        move |v| v.drop_with(grant),
-    );
+    let old_lines = { tokenize::split_lines(old, grant) }.map_err(DiffError::Alloc)?;
+    let new_lines = { tokenize::split_lines(new, grant) }.map_err(DiffError::Alloc)?;
     let edit_ops = ops(
         old_lines.as_slice(),
         new_lines.as_slice(),
@@ -610,7 +604,7 @@ fn ops_to_changes<'a, T, A: Allocator>(
                 Change::Insert(new.get(new_start..(new_start + len)).unwrap_or(&[]))
             }
         };
-        out.try_push(ch).map_err(|r| DiffError::Alloc(r.why))?;
+        out.push(ch);
     }
     Ok(out)
 }
@@ -643,7 +637,7 @@ fn coalesce_token_ops<'a, A: Allocator>(
                 TextChange::Insert(slice)
             }
         };
-        out.try_push(ch).map_err(|r| DiffError::Alloc(r.why))?;
+        out.push(ch);
     }
     Ok(out)
 }

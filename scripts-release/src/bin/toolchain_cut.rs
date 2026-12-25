@@ -1180,7 +1180,7 @@ fn main() {
     let recorded: Vec<&str> = recorded.iter().map(String::as_str).collect();
     let asked: Vec<SideTriple<'_, TargetSide>> = args.targets.iter().map(|t| SideTriple::target(t.as_str())).collect();
     let triples = cut_triples(&asked, args.macro_side.then(SideTriple::macros), &recorded, alloc).unwrap_or_else(|e| fail(&e.to_string()));
-    let triples = LinearGuard::new(triples, move |v| v.drop_with(alloc));
+    let triples = LinearGuard::new(triples, move |v| drop(v));
     for triple in triples.as_slice().iter().copied() {
         let (desc, atoms) = target_desc(&tree, triple, alloc);
         target_cfgs.push(atoms);
@@ -1362,7 +1362,7 @@ fn main() {
     let targets: Vec<TargetIn<'_>> =
         cut.iter().zip(&targets_units).zip(&cfg_rows).map(|(((triple, _), units), cfg)| TargetIn { triple, units, cfg }).collect();
     let record = record::write(&crates, &targets, alloc).unwrap_or_else(|e| fail(&e.to_string()));
-    let record = LinearGuard::new(record, move |v| v.drop_with(alloc));
+    let record = LinearGuard::new(record, move |v| drop(v));
     let manifest = record.as_slice();
     let id = ToolchainView::id_of_bytes(manifest);
     let view = ToolchainView::open(manifest, id).unwrap_or_else(|e| fail(&format!("the manifest just written: {e}")));
@@ -1630,7 +1630,7 @@ mod tests {
             assert!(recorded_refs.contains(&triple), "recorded targets missing `{triple}`");
             let cut = cut_triples(&[SideTriple::target(triple)], Some(SideTriple::macros()), &recorded_refs, alloc)
                 .unwrap_or_else(|e| panic!("{triple}: cut_triples failed: {e}"));
-            let cut = LinearGuard::new(cut, move |v| v.drop_with(alloc));
+            let cut = LinearGuard::new(cut, move |v| drop(v));
             assert!(cut.as_slice().contains(&triple), "{triple} missing from cut_triples: {:?}", cut.as_slice());
 
             let (deps, names) = std_deps(SYSROOT_FEATURES, triple);

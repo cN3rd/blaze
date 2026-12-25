@@ -145,10 +145,7 @@ fn join_all_collects_in_input_order_and_preserves_lowest_index_error() {
     let empty_fns: [(&'static str, fn(&Cx) -> Result<u32, Stopped>); 0] = [];
     let storage = Erased::new(TestHeap);
     let alloc = storage.handle();
-    let empty_out = LinearGuard::new(
-        { join_all(&inline, TASK_FRAME, empty_fns, alloc).expect("empty join_all") },
-        move |v| v.drop_with(alloc),
-    );
+    let empty_out = { join_all(&inline, TASK_FRAME, empty_fns, alloc).expect("empty join_all") };
     assert!(empty_out.is_empty());
 
     // Deterministic input index ordering under 1, 2, and 4 workers.
@@ -168,10 +165,7 @@ fn join_all_collects_in_input_order_and_preserves_lowest_index_error() {
             };
             (name, move |_cx: &Cx| -> Result<u32, &'static str> { Ok(idx * 10 + 7) })
         });
-        let got = LinearGuard::new(
-            { join_all(&cx, TASK_FRAME, tasks, alloc).expect("join_all ok") },
-            move |v| v.drop_with(alloc),
-        );
+        let got = { join_all(&cx, TASK_FRAME, tasks, alloc).expect("join_all ok") };
         assert_eq!(got.as_slice(), &[7, 17, 27, 37, 47, 57], "{workers} workers: input index order");
 
         // Fail-fast lowest-index error semantics: both task #2 and task #4 fail; task #2 wins!

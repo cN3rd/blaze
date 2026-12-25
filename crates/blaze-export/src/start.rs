@@ -108,7 +108,6 @@ impl Declares for StartBound {
 }
 
 /// The start's `bzcode10` records, encoded, and the one the loader enters.
-#[blaze::linear]
 pub struct Start {
     /// Each made record's symbol and encoded `bzcode10` bytes, read with [`blaze_tier::record::read`].
     pub records: Vec<(Symbol, Vec<u8>)>,
@@ -122,7 +121,7 @@ pub struct Start {
 }
 
 impl Start {
-    #[blaze::consumes]
+    
     pub fn free(self, alloc: Alloc<'_>) {
         free_records(self.records, alloc);
     }
@@ -146,8 +145,8 @@ impl Start {
     }
 }
 
-fn free_records(#[blaze::consumes] records: Vec<(Symbol, Vec<u8>)>, alloc: Alloc<'_>) {
-    records.into_iter().rev().for_each(|(_, bytes)| bytes.drop_with(alloc));
+fn free_records( records: Vec<(Symbol, Vec<u8>)>, alloc: Alloc<'_>) {
+    records.into_iter().rev().for_each(|(_, bytes)| drop(bytes));
 }
 
 /// The symbol of a made start record: its own domain, so no program symbol can equal it.
@@ -164,15 +163,12 @@ fn static_target(symbol: Symbol) -> Target {
 }
 
 fn finish_start(symbol: Symbol, e: Emitted<'_>) -> Result<Vec<u8>, ExportError> {
-    let mut e = LinearGuard::new(e, core::mem::drop);
+    let mut e = e;
     let alloc = e.allocator();
     // A valid record has at most one relocation per site.
     e.relocs.sort_unstable_by_key(|r| (r.in_relro, r.at));
     declare(&mut e, &StartBound).map_err(|error| ExportError::Record { symbol, error })?;
-    let sealed = LinearGuard::new(
-        seal(LinearGuard::dismiss(e)).map_err(|error| ExportError::Record { symbol, error })?,
-        core::mem::drop,
-    );
+    let sealed = seal(e).map_err(|error| ExportError::Record { symbol, error })?;
     Ok(encoded(&sealed, alloc).into_vec())
 }
 
@@ -737,7 +733,7 @@ pub fn start_with_mode(
     if elf_mode == ElfLinkMode::StaticPie && !platform.is_linux() {
         return Err(ExportError::StaticPieUnsupportedPlatform { platform });
     }
-    let mut records = LinearGuard::new(Vec::new(), move |records| free_records(records, alloc));
+    let mut records = Vec::new();
     let mut tls_init_mod = None;
     let mut wrapper_init = None;
     if let Some(tls) = tls {
@@ -857,5 +853,5 @@ pub fn start_with_mode(
             start_sym
         }
     };
-    Ok(Start { records: LinearGuard::dismiss(records), entry, tls_init: tls_init_mod })
+    Ok(Start { records: records, entry, tls_init: tls_init_mod })
 }

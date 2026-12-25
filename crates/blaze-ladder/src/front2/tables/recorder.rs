@@ -462,8 +462,8 @@ impl BindingSeenEntry {
 }
 
 struct BindingSeenState<'a> {
-    entries: Covariant<'a, Vec<BindingSeenEntry>>,
-    names: Covariant<'a, Vec<u8>>,
+    entries: Vec<BindingSeenEntry>,
+    names: Vec<u8>,
     buckets: Covariant<'a, Map<u64, u32>>,
 }
 
@@ -490,8 +490,8 @@ impl<'a> BindingSeenFilter<'a> {
         Self {
             l0: [const { Cell::new(0) }; BINDING_FILTER_L0],
             state: RefCell::new(BindingSeenState {
-                entries: Covariant::new(Vec::new(), alloc),
-                names: Covariant::new(Vec::new(), alloc),
+                entries: Vec::new(),
+                names: Vec::new(),
                 buckets: Covariant::new(Map::new(), alloc),
             }),
         }
@@ -573,7 +573,7 @@ impl<'a> BindingSeenFilter<'a> {
             }
         }
         let prev_head = state.buckets.get().0.get(&hash).copied().unwrap_or(u32::MAX);
-        { let alloc = state.names.get().1;
+        { let alloc = state.buckets.get().1;
             state.names.extend_from_slice(name_bytes);
             state.entries.push(BindingSeenEntry {
                 hash,
@@ -717,20 +717,20 @@ enum BindingCache<'a> {
 /// Slice projection helper for `core::cell::Ref::map` with late-bound `'a` so bootstrap builds
 /// with pre-fix `blaze` binaries discharge `'a: 'r` cleanly alongside the `blaze-borrow` fix.
 #[inline]
-fn reads_as_slice<'r, 'a, T>(v: &'r Covariant<'a, Vec<T>>) -> &'r [T] {
+fn reads_as_slice<'r, 'a, T>(v: &'r Vec<T>) -> &'r [T] {
     v.as_slice()
 }
 
 /// A worker lends only heap-owned scratch. A standalone recorder uses its own
 /// allocator. The closure cannot store a frame reference in the worker.
 enum Scratch<'a> {
-    Owned(Covariant<'a, Box<BodyReadScratch<'a>>>),
-    Worker(&'a mut BodyReadScratch<'static>),
+    Owned(Covariant<'a, Box<BodyReadScratch>>),
+    Worker(&'a mut BodyReadScratch),
 }
 
 impl Scratch<'_> {
     #[inline]
-    fn with_mut<T>(&mut self, f: impl FnOnce(&mut BodyReadScratch<'_>) -> T) -> T {
+    fn with_mut<T>(&mut self, f: impl FnOnce(&mut BodyReadScratch) -> T) -> T {
         match self {
             Self::Owned(s) => f(s),
             Self::Worker(s) => f(s),
@@ -782,7 +782,7 @@ impl PlacedKeys<'_> {
 /// The dense canonical index lives through all of an entry's item transfers.
 pub struct Recorder<'a> {
     alloc: Alloc<'a>,
-    reads: RefCell<Covariant<'a, Vec<TableRead>>>,
+    reads: RefCell<Vec<TableRead>>,
     scratch: RefCell<Scratch<'a>>,
     /// Offsets into the dense canonical key array.
     transferred_start: usize,
@@ -823,7 +823,7 @@ pub struct Recorder<'a> {
     bloom_masks: RefCell<Covariant<'a, Map<ItemKey, u128>>>,
     blooms_dirty: Cell<bool>,
     /// Sorted emission buffer, retained across [`Recorder::clear_mod_blooms`] resets.
-    mod_blooms: RefCell<Covariant<'a, Vec<(ItemKey, u128)>>>,
+    mod_blooms: RefCell<Vec<(ItemKey, u128)>>,
     /// Distinct crate prefixes (`[u8; 8]`) observed from semantic (non-speculative) `TableRead`s
     /// before any `FrozenCrate` widening, used for exact semantic unused-dependency detection.
     semantic_deps: RefCell<Covariant<'a, Set<[u8; 8]>>>,
@@ -848,7 +848,7 @@ impl<'a> Recorder<'a> {
     pub fn with_scratch(
         opts: RecorderOpts<'a>,
         shared: &'a SharedBindingKeys,
-        scratch: &'a mut BodyReadScratch<'static>,
+        scratch: &'a mut BodyReadScratch,
     ) -> Recorder<'a> {
         scratch.reset();
         Self::from_scratch(opts, BindingCache::Shared(shared), Scratch::Worker(scratch))
@@ -864,7 +864,7 @@ impl<'a> Recorder<'a> {
     fn from_scratch(opts: RecorderOpts<'a>, binding_keys: BindingCache<'a>, scratch: Scratch<'a>) -> Recorder<'a> {
         Recorder {
             alloc: opts.alloc,
-            reads: RefCell::new(Covariant::new(Vec::new(), opts.alloc)),
+            reads: RefCell::new(Vec::new()),
             scratch: RefCell::new(scratch),
             transferred_start: 0,
             pending_start: 0,
@@ -885,7 +885,7 @@ impl<'a> Recorder<'a> {
             binding_keys,
             bloom_masks: RefCell::new(Covariant::new(Map::new(), opts.alloc)),
             blooms_dirty: Cell::new(false),
-            mod_blooms: RefCell::new(Covariant::new(Vec::new(), opts.alloc)),
+            mod_blooms: RefCell::new(Vec::new()),
             semantic_deps: RefCell::new(Covariant::new(Set::new(), opts.alloc)),
             last_semantic_dep: Cell::new([0u8; 8]),
         }
@@ -910,8 +910,8 @@ impl<'a> Recorder<'a> {
     }
 
     /// Append this recorder's foreign semantic dependencies and canonicalize the union.
-    pub fn collect_semantic_deps(&self, own: [u8; 8], out: &mut Covariant<'_, Vec<[u8; 8]>>) {
-        let alloc = out.get().1;
+    pub fn collect_semantic_deps(&self, own: [u8; 8], out: &mut Vec<[u8; 8]>) {
+        let alloc = self.alloc;
         self.append_semantic_deps(own, &mut ExtendScratch(out, alloc));
         out.sort_unstable();
         dedup_sorted(out);
@@ -948,7 +948,7 @@ impl<'a> Recorder<'a> {
     /// sorted strictly ascending by module [`ItemKey`] (Rule 25). Drop the view
     /// before asking for an updated projection after further reads.
     pub fn mod_blooms(&self) -> core::cell::Ref<'_, [(ItemKey, u128)]> {
-        fn slice<'r>(blooms: &'r Covariant<'_, Vec<(ItemKey, u128)>>) -> &'r [(ItemKey, u128)] {
+        fn slice<'r>(blooms: &'r Vec<(ItemKey, u128)>) -> &'r [(ItemKey, u128)] {
             blooms.as_slice()
         }
         self.refresh_mod_blooms();
@@ -1022,13 +1022,13 @@ impl<'a> Recorder<'a> {
 
     /// Transfer just this item's first reads. The entry's uniqueness index and binding
     /// memo live through its last item. A failed item leaves its entire pending prefix here.
-    pub(super) fn take_item(&mut self) -> Result<(Covariant<'a, Vec<TableRead>>, ReadTally), ReadsFull> {
+    pub(super) fn take_item(&mut self) -> Result<(Vec<TableRead>, ReadTally), ReadsFull> {
         self.check_bound()?;
         let tally = self.tally();
         self.transferred_start = self.pending_start;
         self.pending_start = placements(self.scratch.get_mut()).len();
         let pending = self.reads.get_mut();
-        let empty = Covariant::new(Vec::new(), self.alloc);
+        let empty = Vec::new();
         self.offered.set(0);
         self.memo.set(0);
         self.filtered.set(0);
@@ -1039,7 +1039,7 @@ impl<'a> Recorder<'a> {
 
     /// Return a transferred item's list after placement, reusing its slots for the next
     /// item's new cells. Dropping a non-top buffer would leave it in the entry's bump frame.
-    pub fn reuse_item_buffer(&mut self, mut batch: Covariant<'a, Vec<TableRead>>) {
+    pub fn reuse_item_buffer(&mut self, mut batch: Vec<TableRead>) {
         let pending = self.reads.get_mut();
         if pending.is_empty() && pending.capacity() < batch.capacity() {
             batch.clear();
@@ -1083,13 +1083,13 @@ impl<'a> Recorder<'a> {
     }
 
     /// The task's reads, sorted and each once: the one sort of the task (rule 25).
-    pub fn finish(self) -> Result<Covariant<'a, Vec<TableRead>>, ReadsFull> {
+    pub fn finish(self) -> Result<Vec<TableRead>, ReadsFull> {
         self.finish_tallied().map(|(reads, _)| reads)
     }
 
     /// [`Recorder::finish`] with what was offered, kept and compared ([`ReadTally`]). The list
     /// holds each read once already (`seen`), so the sort is of the distinct reads alone.
-    pub fn finish_tallied(self) -> Result<(Covariant<'a, Vec<TableRead>>, ReadTally), ReadsFull> {
+    pub fn finish_tallied(self) -> Result<(Vec<TableRead>, ReadTally), ReadsFull> {
         let (mut reads, mut tally) = self.distinct()?;
         let compares = Cell::new(0u64);
         reads.sort_unstable_by(|a, b| {
@@ -1101,7 +1101,7 @@ impl<'a> Recorder<'a> {
     }
 
     /// For consumers that canonicalize the placed IDs. Insertion order, each key once.
-    pub fn distinct(self) -> Result<(Covariant<'a, Vec<TableRead>>, ReadTally), ReadsFull> {
+    pub fn distinct(self) -> Result<(Vec<TableRead>, ReadTally), ReadsFull> {
         let tally = self.tally();
         self.check_bound()?;
         Ok((self.reads.into_inner(), tally))
@@ -1373,7 +1373,7 @@ impl Recorder<'_> {
         self.place_offered(read, place, !matches!(read, TableRead::Impls { .. }))
     }
 
-    fn memoize(&self, scratch: &mut BodyReadScratch<'_>, read: TableRead) {
+    fn memoize(&self, scratch: &mut BodyReadScratch, read: TableRead) {
         self.allocating.set(Some("the raw read placement memo"));
         if scratch.mapped.len() >= MEMO_LIMIT {
             scratch.mapped.clear();
@@ -1476,8 +1476,8 @@ impl Recorder<'_> {
     /// including mixtures of preplaced, coarse and ordinary observations.
     fn insert(
         &self,
-        scratch: &mut BodyReadScratch<'_>,
-        reads: &mut Covariant<'_, Vec<TableRead>>,
+        scratch: &mut BodyReadScratch,
+        reads: &mut Vec<TableRead>,
         read: TableRead,
         cell: Option<PlacedCell>,
     ) -> bool {
@@ -1960,8 +1960,8 @@ mod tests {
     fn wide_filter_keeps_exact_set_and_high_hit_rate() {
         let alloc = blaze_own::testing::heap().alloc();
         let r = Recorder::new(RecorderOpts { alloc });
-        let mut oracle = super::Covariant::new(super::Vec::new(), alloc);
-        let mut pool = super::Covariant::new(super::Vec::new(), alloc);
+        let mut oracle = super::Vec::new();
+        let mut pool = super::Vec::new();
         for i in 0..160u16 {
             let mut bytes = [0u8; 32];
             bytes[30..32].copy_from_slice(&i.to_be_bytes());
@@ -2035,7 +2035,7 @@ mod tests {
         r.read(TableRead::Names(NameCell::Item { key: dep_item }));
         r.binding(dep_bind, blaze_surface::Namespace::Types, "Thing");
 
-        let mut got = super::Covariant::new(super::Vec::new(), alloc);
+        let mut got = super::Vec::new();
         r.collect_semantic_deps(own, &mut got);
         // A repeated collection must deduplicate across batches too.
         r.collect_semantic_deps(own, &mut got);

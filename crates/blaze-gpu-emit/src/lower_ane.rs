@@ -920,7 +920,7 @@ mod tests {
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
         {
-            let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
+            let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::STRICT;
             let x = graph.input(0, Shape::d2(2, 3), ScalarTy::F16, policy);
             let y = graph.causal_mask(x, policy);
@@ -931,7 +931,7 @@ mod tests {
                 Err(NpuIneligibleReason::ExceedsSramBudget { required: 768, available: 256 })
             ));
             let proof = check_npu_eligible(&graph, u64::MAX).map_err(AneEmitError::Ineligible)?;
-            let mut source = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+            let mut source = String::new();
             emit_ane_mil(&graph, &proof, &mut Sink(&mut source, alloc))?;
             let mil = source.as_str();
             assert!(mil.contains("v1_keep = equal(x=v1_mtril, y=v1_mfill)"));
@@ -1026,7 +1026,7 @@ mod tests {
         let erased = Erased::new(&counting);
         let alloc = erased.handle();
         for scale in [0.125_f32, 0.12493896484375_f32] {
-            let mut graph = LinearGuard::new(ComputeGraph::new(), |v| v.drop_with(alloc));
+            let mut graph = ComputeGraph::new();
             let policy = NumericPolicy::FLASH_F32;
             let shape = Shape::d2(128, 64);
             let q = graph.input(0, shape, ScalarTy::F32, policy);
@@ -1042,7 +1042,7 @@ mod tests {
             // score tensors must be included for non-native attention.
             assert_eq!(check_npu_eligible(&graph, 65_536).is_ok(), scale == 0.125);
             let proof = check_npu_eligible(&graph, u64::MAX).map_err(AneEmitError::Ineligible)?;
-            let mut source = LinearGuard::new(String::new(), |v| v.drop_with(alloc));
+            let mut source = String::new();
             emit_ane_mil(&graph, &proof, &mut Sink(&mut source, alloc))?;
             assert_eq!(source.as_str().contains("scaled_dot_product_attention("), scale == 0.125);
             if scale != 0.125 {

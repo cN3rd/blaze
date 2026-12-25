@@ -104,7 +104,7 @@ fn blocks_size(values: &[u64], policy: IntPolicy) -> u64 {
 fn write_blocks(
     values: &[u64],
     policy: IntPolicy,
-    #[blaze::consumes] out: &mut Vec<u8>,
+     out: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<[usize; 5], EncError>
 {
@@ -137,8 +137,8 @@ fn write_blocks(
 /// The dictionary of `values`: its distinct values in first-use order, and each row's code
 /// widened to the `u64` a column holds.
 fn dictionary<'a>(values: &[u64], alloc: Alloc<'a>) -> Result<(
-    LinearGuard<Vec<u64>, impl FnOnce(Vec<u64>)>,
-    LinearGuard<Vec<u64>, impl FnOnce(Vec<u64>)>,
+    Vec<u64>,
+    Vec<u64>,
 ), EncError> {
     let mut dict = Dict::<u32, u64, Alloc<'a>>::new_in(alloc);
     for &v in values {
@@ -159,7 +159,7 @@ fn dictionary<'a>(values: &[u64], alloc: Alloc<'a>) -> Result<(
 pub fn encode_ints(
     values: &[u64],
     policy: IntPolicy,
-    #[blaze::consumes] out: &mut Vec<u8>,
+     out: &mut Vec<u8>,
     alloc: Alloc<'_>,
 ) -> Result<IntChoice, EncError>
 {

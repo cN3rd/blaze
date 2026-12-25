@@ -69,9 +69,9 @@ fn call_clobbers(func: &MFunc<'_>, i: usize) -> u64 {
 fn live_in<'a>(func: &MFunc<'_>, alloc: Alloc<'a>) -> ScratchVecGuard<'a, (u64, u64)> {
     let n_blocks = func.block_insts.len();
     BrandedAlloc::scope(alloc, |cx| {
-        let mut gen_kill = LinearGuard::new(BrandedVec::from_elem_in(cx, (0u64, 0u64), n_blocks), |v| v.free(cx));
-        let mut worklist = LinearGuard::new(BrandedVec::with_capacity_in(cx, n_blocks), |v| v.free(cx));
-        let mut in_queue = LinearGuard::new(BrandedVec::from_elem_in(cx, false, n_blocks), |v| v.free(cx));
+        let mut gen_kill = BrandedVec::from_elem_in(cx, (0u64, 0u64), n_blocks);
+        let mut worklist = BrandedVec::with_capacity_in(cx, n_blocks);
+        let mut in_queue = BrandedVec::from_elem_in(cx, false, n_blocks);
         let mut live = { vec_filled(n_blocks, (0u64, 0u64), alloc) };
         for &block in func.block_order.as_slice() {
             let mut incoming = 0;

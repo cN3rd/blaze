@@ -16,7 +16,7 @@ mod test_support {
     use core::fmt::Debug;
 
     #[track_caller]
-    pub(super) fn must_ok<#[blaze::linear] T, #[blaze::linear] E: Debug>(result: Result<T, E>, context: &str) -> T {
+    pub(super) fn must_ok<T, E: Debug>(result: Result<T, E>, context: &str) -> T {
         match result {
             Ok(value) => value,
             Err(error) => panic!("{context}: {error:?}"),
@@ -24,7 +24,7 @@ mod test_support {
     }
 
     #[track_caller]
-    pub(super) fn must_err<#[blaze::linear] T: Debug, #[blaze::linear] E>(result: Result<T, E>, context: &str) -> E {
+    pub(super) fn must_err<T: Debug, E>(result: Result<T, E>, context: &str) -> E {
         match result {
             Ok(value) => panic!("{context}: {value:?}"),
             Err(error) => error,
@@ -32,7 +32,7 @@ mod test_support {
     }
 
     #[track_caller]
-    pub(super) fn must_some<#[blaze::linear] T>(option: Option<T>, context: &str) -> T {
+    pub(super) fn must_some<T>(option: Option<T>, context: &str) -> T {
         match option {
             Some(value) => value,
             None => panic!("{context}"),

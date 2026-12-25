@@ -766,12 +766,7 @@ impl<A: Allocator + Clone> Column<A> {
         let mut valid = Vec::new_in(alloc);
         for text in texts {
             out.try_push(text.unwrap_or(""))?;
-            valid.try_push(text.is_some()).map_err(|error| ColumnError::Offsets {
-                why: match error.why {
-                    AllocFailure::CapacityOverflow { .. } => "exceed the maximum validity buffer size",
-                    AllocFailure::Refused { .. } => "lack a validity buffer because the allocator refused it",
-                },
-            })?;
+            valid.push(text.is_some());
         }
         Ok(Column::with_validity(Values::Text(out), valid))
     }

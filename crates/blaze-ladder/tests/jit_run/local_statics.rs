@@ -687,7 +687,7 @@ fn layout_size<T>() -> usize {
 fn enum_with_more_than_64_const_discriminants_builds_row() {
     use core::fmt::Write as _;
     let a = alloc();
-    let mut items = blaze_ladder::Covariant::new(blaze_own::cap::String::new(), a);
+    let mut items = blaze_own::cap::String::new();
     for i in 1..=80 {
         writeln!(items, "const C{i}: i32 = {i};").must("write enum source");
     }
@@ -1634,13 +1634,13 @@ pub extern \"C-unwind\" fn main() -> i32 {
 /// look up the trait's declared method both when the trait method is NOT `#[track_caller]`
 /// (Case A, e.g. `<impl SpecFromIterNested for Vec>::from_iter`) and when it IS `#[track_caller]`
 /// on the trait declaration only (Case B, inherited without repeating the attribute on the impl).
-struct OnlyEntry<'s, 'a> {
-    seed: &'s MemoryStore<'a>,
+struct OnlyEntry<'s> {
+    seed: &'s MemoryStore,
     keep: blaze_ladder::code_records::CodeKey,
-    extra: MemoryStore<'a>,
+    extra: MemoryStore,
 }
 
-impl blaze_ladder::code_records::CodeStore for OnlyEntry<'_, '_> {
+impl blaze_ladder::code_records::CodeStore for OnlyEntry<'_> {
     fn get(&self, key: blaze_ladder::code_records::CodeKey) -> Result<Option<&[u8]>, blaze_ladder::code_records::StoreError> {
         if key == self.keep {
             return self.seed.get(key);

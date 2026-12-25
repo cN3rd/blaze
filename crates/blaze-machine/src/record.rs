@@ -176,7 +176,7 @@ where
 {
     type Error = H::Error;
 
-    fn discard(&mut self, #[blaze::consumes] request: Req) -> Result<(), Self::Error> {
+    fn discard(&mut self,  request: Req) -> Result<(), Self::Error> {
         self.inner.discard(request)
     }
 

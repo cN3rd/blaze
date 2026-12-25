@@ -48,7 +48,7 @@ fn chain_without_parents(item: &Item, text: &str) -> ContentId {
     h.finish()
 }
 
-fn chains(outline: &Outline<'_>, text: &str) -> Vec<(ItemKind, String, ContentId)> {
+fn chains(outline: &Outline, text: &str) -> Vec<(ItemKind, String, ContentId)> {
     outline
         .items()
         .iter()

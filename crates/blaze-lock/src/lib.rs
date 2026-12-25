@@ -517,7 +517,7 @@ impl<'a> Waiting<'a> {
                 *group = WaitGroup { since_ns: start_ns, held: None };
             }
         }
-        let starting = LinearGuard::new(meta, Meta::end_wait);
+        let starting = meta;
         let (span, token) = match probe {
             None => (0, None),
             Some(probe) => (probe.span(), Some(Span(probe, probe.wait_begin(Awaits::Lock(meta.name, mode))))),
@@ -536,7 +536,7 @@ impl<'a> Waiting<'a> {
             })
         });
         Waiting {
-            meta: LinearGuard::dismiss(starting),
+            meta: starting,
             probe,
             site,
             mode,
@@ -598,7 +598,7 @@ impl<'a> Waiting<'a> {
             Mode::Read => None,
             Mode::Lock | Mode::Write => {
                 self.meta.stamp();
-                Some(LinearGuard::new(self.meta, Meta::clear_owner))
+                Some(self.meta)
             }
         };
         Span::finish(self.token.take());
@@ -618,7 +618,7 @@ impl<'a> Waiting<'a> {
             });
         }
         if let Some(rollback) = rollback {
-            let _ = LinearGuard::dismiss(rollback);
+            let _ = rollback;
         }
         // 0 means "took it without waiting" to a release.
         now.max(1)

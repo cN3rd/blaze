@@ -35,10 +35,10 @@ fn tuple_pat(b: &mut BodyBuf, elems: &[PatId]) -> PatId {
 }
 
 fn match_on(b: &mut BodyBuf, scrutinee: ExprId, list: &[(PatId, ExprId)]) -> ExprId {
-    let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture index") };
+    let Ok(start) = u32::try_from(b.arms.len()) else { panic!("fixture index") };
     for &(pat, body) in list {
         { 
-            b.arms.0.push(Arm { pat, guard: None, body });
+            b.arms.push(Arm { pat, guard: None, body });
         }
     }
     let Ok(len) = u32::try_from(list.len()) else { panic!("fixture index") };
@@ -254,9 +254,9 @@ fn place_scrutinees_through_a_reference_move_nothing() {
         let xy = b.bin(BinOp::Add, x100, y10);
         let sum = b.bin(BinOp::Add, xy, ze);
         let path = b.path("G");
-        let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture index") };
+        let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture index") };
         { 
-            b.field_inits.0.push(FieldInit { name: Name::of("x"), expr: sum });
+            b.field_inits.push(FieldInit { name: Name::of("x"), expr: sum });
         }
         let k_init = b.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
         let k = b.bind("k");
@@ -316,9 +316,9 @@ fn a_move_out_of_a_place_behind_a_reference_is_refused_by_name() {
 /// `ManuallyDrop { value }` literal expression.
 fn md_lit(b: &mut BodyBuf, value: ExprId) -> ExprId {
     let path = b.path("ManuallyDrop");
-    let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture index") };
+    let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture index") };
     { 
-        b.field_inits.0.push(FieldInit { name: Name::of("value"), expr: value });
+        b.field_inits.push(FieldInit { name: Name::of("value"), expr: value });
     }
     b.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None })
 }
@@ -363,7 +363,7 @@ fn manually_drop_into_inner_and_field_moves_drop_once() {
     let mut ib = BodyBuf::new();
     let slot = ib.bind("slot");
     { 
-        ib.params.0.push(slot);
+        ib.params.push(slot);
     }
     let slot_e = ib.local(slot);
     let iroot = ib.field(slot_e, "value");
@@ -554,9 +554,9 @@ fn manually_drop_field_scrutinee_and_ref_move_control() {
     let x10 = b.bin(BinOp::Mul, xe, ten);
     let sum = b.bin(BinOp::Add, x10, ze);
     let g_path = b.path("G");
-    let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture index") };
+    let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture index") };
     { 
-        b.field_inits.0.push(FieldInit { name: Name::of("x"), expr: sum });
+        b.field_inits.push(FieldInit { name: Name::of("x"), expr: sum });
     }
     let k_init = b.e(Expr::Struct { path: g_path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
     let k = b.bind("k");
@@ -629,9 +629,9 @@ fn loop_local_assign_then_partial_move_drops_once_both_inner_and_outer() {
         let kv = b.int(k, None);
         let id = b.bin(BinOp::Add, i10, kv);
         let gp = b.path("G");
-        let Ok(start) = u32::try_from(b.field_inits.0.len()) else { panic!("fixture index") };
+        let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture index") };
         { 
-            b.field_inits.0.push(FieldInit { name: Name::of("x"), expr: id });
+            b.field_inits.push(FieldInit { name: Name::of("x"), expr: id });
         }
         b.e(Expr::Struct { path: gp, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None })
     };
