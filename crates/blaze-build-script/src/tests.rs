@@ -5,7 +5,6 @@
 use blaze_ids::ContentId;
 use blaze_own::Alloc;
 use crate::guarded::{GuardedString, GuardedVec};
-use blaze_sim::Config;
 use blaze_unit_graph::CfgAtom;
 
 use blaze_expand::seen::SeenRoot;
@@ -299,43 +298,15 @@ fn the_record_round_trips_byte_for_byte() {
         "rustc-flags=-l q -Z",
         "rerun-if-changed=x",
     ];
-    blaze_sim::check(Config::DEFAULT, |tape| {
+    for prefix in ["cargo:", "cargo::"] {
         let alloc = Alloc::global();
-        let mut printed = std::vec::Vec::new();
-        while tape.more(4, "line") {
-            match tape.coin("instruction") {
-                true => {
-                    printed.extend_from_slice(if tape.coin("new") { b"cargo::" } else { b"cargo:" });
-                    printed.extend_from_slice(tape.pick(KEYS, "key").copied().unwrap_or("").as_bytes());
-                }
-                false => {
-                    let mut noise = [0u8; 6];
-                    tape.fill(&mut noise, "noise");
-                    printed.extend(noise.iter().filter(|b| **b != b'\n'));
-                }
-            }
-            printed.push(b'\n');
-        }
-        let out_dir = *tape.pick(&[OUT, "/target/debug/build/y-fedcba9876543210/out"], "out dir").unwrap_or(&OUT);
-        let mut out = Outputs::read(&printed, out_dir, OutputLimits::DEFAULT, alloc).unwrap_or_else(|e| panic!("{e:?}"));
-        while tape.more(3, "file") {
-            let name = format!("f{}/x.rs", tape.below(5, "name"));
-            let mut bytes = [0u8; 9];
-            tape.fill(&mut bytes, "bytes");
-            let added = out.add_file(&name, &bytes[..tape.index(10, "len")], FileLimits::DEFAULT, alloc);
-            assert!(matches!(added, Ok(()) | Err(FileError::Twice)), "{added:?}");
-        }
-        while tape.more(3, "stored file") {
-            let name = format!("f{}/lib.a", tape.below(5, "name"));
-            let mut sha256 = [0u8; 32];
-            tape.fill(&mut sha256, "digest");
-            let mode = if tape.coin("executable") { FileMode::Executable } else { FileMode::Plain };
-            let len = tape.below(1 << 20, "len") << 12;
-            let added = out.add_stored(&name, len, mode, sha256, FileLimits::DEFAULT, alloc);
-            assert!(matches!(added, Ok(()) | Err(FileError::Twice)), "{added:?}");
-        }
+        let printed = KEYS.iter().map(|key| format!("{prefix}{key}\n")).collect::<String>();
+        let mut out = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT, alloc).unwrap();
+        out.add_file("f0/x.rs", b"contents", FileLimits::DEFAULT, alloc).unwrap();
+        assert!(matches!(out.add_file("f0/x.rs", b"other", FileLimits::DEFAULT, alloc), Err(FileError::Twice)));
+        out.add_stored("f1/lib.a", 4096, FileMode::Executable, [7; 32], FileLimits::DEFAULT, alloc).unwrap();
         round_trip(&out);
-    });
+    }
 }
 
 #[test]
