@@ -49,10 +49,6 @@ blaze-core.workspace = true
 # compile-time host's descriptor; the protocol's frame form.
 blaze-comptime-sys = { workspace = true, features = ["child"] }
 
-# comptime.rs: the host's descriptor read, written and polled to a deadline, the clock, the
-# page size and the process's end; main.rs: standard error, the descriptor checks, the wall
-# clock, the pid, the viewer wait's sleep, `fflush`, `execv`/`execve_raw`, `exit`, and `_exit`.
-blaze-sys.workspace = true
 rustix.workspace = true
 libc.workspace = true
 

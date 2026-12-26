@@ -1061,7 +1061,6 @@ dependencies = [
  "blaze-own",
  "blaze-report",
  "blaze-std",
- "blaze-sys",
  "blaze-text",
  "blaze-tier",
  "clap",
