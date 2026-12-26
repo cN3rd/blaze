@@ -12,7 +12,7 @@
 //! A process of [`Effect::Spawn`] in a sandbox is made
 //! by the [`Confine`] a driver is given; a driver given none refuses it.
 //!
-//! On Windows [`iocp::Iocp`]. Each target's is its [`Native`] driver.
+//! [`threads::Threads`] is the [`Native`] driver on every target.
 //!
 //! Unsafe code is the kernel's and the mappings' only (docs/plan/design/unsafe.md): each
 //! driver of a kernel interface is one module allowed it below, as are `fs::mapped`,
@@ -96,13 +96,9 @@ pub mod handle;
 #[cfg(target_os = "macos")]
 #[expect(unsafe_code, reason = "the FSEvents driver: CoreFoundation, FSEvents and dispatch calls")]
 mod fsevents;
-mod handoff;
 pub mod home;
 mod host;
 pub mod request;
-#[cfg(windows)]
-#[expect(unsafe_code, reason = "the IOCP driver: Win32 calls and the OVERLAPPEDs the kernel writes")]
-pub mod iocp;
 mod journal;
 mod locks;
 #[cfg(unix)]
@@ -182,7 +178,6 @@ pub mod site;
     reason = "registered memory the drivers read into and write from by address, behind safe accessors"
 )]
 pub mod spans;
-mod sync;
 mod tags;
 pub mod temp;
 pub mod threads;
@@ -997,17 +992,9 @@ pub enum Effect {
     /// `conn` closed; a receive in flight on it completes with nothing appended.
     Hangup { conn: Conn, tag: Tag },
     /// The system's memory pressure, watched: completes with [`Done::Pressed`] each time the
-    /// system says memory is short, until an
-    /// [`Effect::Unwatch`] of the same tag ends it with [`Done::Unwatched`]. In flight until it
-    /// ends, as a watch is. Where the system has no such source (Linux without PSI, or one
-    /// this process may not arm; Windows and the other targets, not yet), it ends at once with
-    /// a [`Done::Failed`] naming why: the asker runs without it.
-    ///
-    /// - macOS (kqueue): `EVFILT_MEMORYSTATUS` with `NOTE_MEMORYSTATUS_PRESSURE_WARN` and
-    ///   `_CRITICAL`, the filter libdispatch's `DISPATCH_SOURCE_TYPE_MEMORYPRESSURE` is made of.
-    /// - Linux (io_uring): a PSI trigger ([`PSI_TRIGGER`]) on the memory pressure of the
-    ///   process's own cgroup where one is delegated to it, else of the whole system
-    ///   (`/proc/pressure/memory`), polled through the ring for `POLLPRI`.
+    /// system says memory is short, until an [`Effect::Unwatch`] of the same tag ends it with
+    /// [`Done::Unwatched`]. The threads driver does not watch memory pressure and fails this
+    /// effect at once; the asker runs without it.
     Pressure { tag: Tag },
     /// A UDP socket bound at `at` (port 0: one the system picks), v4 or v6 by `at`'s family,
     /// set up as `options` asks. Completes with [`Done::Bound`] of the socket and the address it

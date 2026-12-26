@@ -1008,8 +1008,7 @@ impl Threads {
                     "watching files is built on Linux (inotify, fanotify) and macOS (FSEvents) only"
                 }
                 Some(_) => {
-                    "the threads driver reads journals of changes on Linux and macOS only; on \
-                     Windows the USN journal is read by the IOCP driver"
+                    "the threads driver reads journals of changes on Linux and macOS only"
                 }
             },
         ))
@@ -1580,11 +1579,11 @@ fn run_kept(root: &Path, kept: &Descriptors, effect: Effect) -> io::Result<Done>
         #[cfg(windows)]
         Effect::Stamp { files, .. } => {
             crate::journal::stamp_rows(&files)?;
-            Ok(Done::Stamped(crate::iocp::stamps(root, &files)?))
+            Ok(Done::Stamped(fs::stamps(root, &files)?))
         }
         #[cfg(windows)]
         Effect::Entries { dir, .. } => {
-            Ok(Done::Entries(Box::new(at_dir(root, &dir, |path| crate::iocp::entries(path, &dir))?)))
+            Ok(Done::Entries(Box::new(at_dir(root, &dir, |path| fs::entries(path, &dir))?)))
         }
         Effect::List { dir, .. } => Ok(Done::Listed(at_dir(root, &dir, |path| fs::list(path, &dir))?)),
         Effect::Remove { file, .. } => at(root, &file, |path| {
@@ -2518,13 +2517,11 @@ impl Driver for Threads {
                         self.tell(tag, Done::Failed(IoError(no_watch(watch))));
                     }
                 }
-                // The driver of no target the daemon runs on: its memory pressure is the
-                // native driver's (kqueue's on macOS, io_uring's on Linux), so it ends here.
+                // The asker can continue without memory-pressure notifications.
                 Effect::Pressure { tag } => self.tell(
                     tag,
                     Done::Failed(IoError(
-                        "the threads driver watches no memory pressure: only kqueue (macOS) and \
-                         io_uring (Linux) do"
+                        "the threads driver does not watch memory pressure"
                             .to_owned(), // alloc: an error path.
                     )),
                 ),

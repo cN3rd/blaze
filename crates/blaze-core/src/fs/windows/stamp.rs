@@ -29,7 +29,8 @@ use blaze_sys::windows::{
     },
 };
 
-use super::{sys, word};
+use super::sys;
+use crate::journal::word;
 use crate::{FileName, Names, S_IFDIR, S_IFLNK, S_IFREG, Stamp};
 
 /// How many names one thread of a sweep stamps.

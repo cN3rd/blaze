@@ -1,6 +1,6 @@
 [package]
 name = "blaze-core"
-description = "blaze's sans-IO core: effects a state machine asks for, completions it is given, and the drivers that run them (a deterministic simulation, threads, io_uring)"
+description = "blaze's effect and completion types and their deterministic simulation and threads drivers"
 publish = false
 
 version.workspace = true

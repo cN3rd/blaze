@@ -21,6 +21,11 @@ mod bulk;
 
 #[cfg(target_os = "macos")]
 pub(crate) use bulk::entries;
+#[cfg(windows)]
+#[expect(unsafe_code, reason = "Windows file and listing calls use Win32 handles")]
+mod windows;
+#[cfg(windows)]
+pub(crate) use windows::{entries, stamps};
 /// The file effects' calls on Linux, on blaze-sys: no `libc`, no `std::fs`.
 #[cfg(target_os = "linux")]
 pub(crate) mod linux;
@@ -1392,11 +1397,11 @@ pub(crate) fn set_times(path: &Path, modified_ns: u64) -> io::Result<()> {
 }
 
 #[cfg(windows)]
-pub(crate) use crate::iocp::files::{
+pub(crate) use windows::files::{
     clone, rename, rename_unsynced, seal, set_mode, set_times, write_atomically,
 };
 #[cfg(windows)]
-pub use crate::iocp::files::write_unsynced;
+pub use windows::files::write_unsynced;
 
 #[cfg(unix)]
 pub(crate) fn sync_dir_of(path: &Path) -> io::Result<()> {

@@ -168,7 +168,7 @@ fn every_driver_ends_the_script_the_same() {
     {
         let root = dir("iocp");
         let root = root.path();
-        let iocp = script(&mut ok(crate::iocp::Iocp::new(&root, 2)));
+        let iocp = script(&mut crate::threads::Threads::new(&root, 2));
         assert_eq!(simulated, iocp);
     }
     assert_eq!(simulated[&5], format!("{:?}", Done::Read(b"again".to_vec())));
@@ -262,7 +262,7 @@ fn every_driver_writes_and_renames_without_a_sync_the_same() {
     {
         let root = dir("unsynced-iocp");
         let root = root.path();
-        let iocp = unsynced_script(&mut ok(crate::iocp::Iocp::new(&root, 2)));
+        let iocp = unsynced_script(&mut crate::threads::Threads::new(&root, 2));
         assert_eq!(simulated, iocp);
     }
     #[cfg(target_os = "linux")]
@@ -924,7 +924,7 @@ fn every_driver_sets_a_files_times_as_asked() {
     );
     #[cfg(windows)]
     assert_eq!(
-        times(&mut ok(crate::iocp::Iocp::new(dir("times-iocp").path(), 2))),
+        times(&mut Threads::new(dir("times-iocp").path(), 2)),
         simulated,
         "IOCP"
     );
@@ -1009,7 +1009,7 @@ fn a_warm_times_set_allocates_nothing() {
     {
         let root = dir("budget-times-iocp");
         let root = root.path();
-        let mut iocp = ok(crate::iocp::Iocp::new(&root, 1));
+        let mut iocp = crate::threads::Threads::new(&root, 1);
         write(&mut iocp);
         times_rounds(&mut iocp, WARM);
         assert_eq!(
@@ -1058,7 +1058,7 @@ fn every_driver_fires_timers_in_their_order() {
     #[cfg(target_os = "macos")]
     assert_eq!(run(&mut Threads::new(dir("timers-kqueue").path(), 1)), want);
     #[cfg(windows)]
-    assert_eq!(run(&mut ok(crate::iocp::Iocp::new(dir("timers-iocp").path(), 1))), want);
+    assert_eq!(run(&mut Threads::new(dir("timers-iocp").path(), 1)), want);
     #[cfg(target_os = "linux")]
     assert_eq!(run(&mut Threads::new(dir("timers-uring").path(), 2)), want);
 }
@@ -2347,7 +2347,7 @@ fn every_driver_runs_the_host_s_effects_or_refuses_them_naming_why() {
     );
     #[cfg(windows)]
     assert_eq!(
-        host(&mut ok(crate::iocp::Iocp::new(dir("host-iocp").path(), 2)), true),
+        host(&mut Threads::new(dir("host-iocp").path(), 2), true),
         host_wanted(false),
         "iocp"
     );

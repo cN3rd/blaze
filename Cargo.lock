@@ -318,11 +318,11 @@ dependencies = [
  "blaze-scope",
  "blaze-session",
  "blaze-std",
- "blaze-sys",
  "blaze-tool-rt",
  "blaze-world",
  "clap",
  "const-hex",
+ "libc",
 ]
 
 [[package]]
