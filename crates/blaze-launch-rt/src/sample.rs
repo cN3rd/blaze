@@ -172,7 +172,7 @@ pub(crate) use macos::read_word;
 
 #[cfg(target_os = "windows")]
 fn read_word<const N: usize>(at: u64) -> Option<[u8; N]> {
-    use blaze_sys::windows::{diagnostics::ReadProcessMemory, threading::get_current_process};
+    use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 
     let mut word = [0u8; N];
     let mut copied = 0;
@@ -181,14 +181,14 @@ fn read_word<const N: usize>(at: u64) -> Option<[u8; N]> {
     // are distinct, live outputs until the synchronous call returns.
     let success = unsafe {
         ReadProcessMemory(
-            get_current_process(),
+            windows_sys::Win32::System::Threading::GetCurrentProcess(),
             core::ptr::without_provenance(usize::from_ne_bytes(at.to_ne_bytes())),
             word.as_mut_ptr().cast(),
             N,
             &mut copied,
         )
     };
-    (success.is_true() && copied == N).then_some(word)
+    (success != 0 && copied == N).then_some(word)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]

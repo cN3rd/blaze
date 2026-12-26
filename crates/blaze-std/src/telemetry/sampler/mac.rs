@@ -1,6 +1,6 @@
 //! The macOS driver: one sampler thread stops each worker in turn (the module doc of [`super`]
 //! gives the calls and the rule). Thin and safe: the stop, the read of the stopped stack and
-//! the walk are blaze-sys's `macos_sample::sample`; the loop and its accounting are here.
+//! the walk are implemented by `mac_driver`; the loop and its accounting are here.
 
 use core::{
     sync::atomic::{AtomicBool, Ordering},
@@ -8,7 +8,7 @@ use core::{
 };
 
 use blaze_core::wait::{Clock, Deadline, sleep_until};
-use blaze_sys::macos_sample::{self, Kern};
+use super::mac_driver::{self as macos_sample, Kern};
 
 use super::{Period, Roster, SamplerError, SamplerRow, Stopped};
 

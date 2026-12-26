@@ -8,7 +8,7 @@ use super::{
 /// Exercise Darwin's flag validation on real descriptors, including the missing-parent retry.
 #[test]
 fn darwin_lock_publish_read_rejects_symlinks() {
-    let tid = blaze_sys::posix::thread::thread_id();
+    let tid = super::thread_mark();
     let dir = std::path::PathBuf::from(std::format!(".bstd-darwin-lock-{tid}"));
     std::fs::create_dir(&dir).expect("create fresh root");
     let root = NativeRootDir::open(&dir, blaze_own::testing::heap().shared()).expect("pin root");
@@ -21,7 +21,7 @@ fn darwin_lock_publish_read_rejects_symlinks() {
     // Both links point at existing targets, so following either would succeed.
     std::os::unix::fs::symlink("refs", dir.join("alias")).expect("directory link");
     std::os::unix::fs::symlink("head", dir.join("refs/link")).expect("file link");
-    let refused = |step| LockFault::Os { step, errno: blaze_sys::Errno::Loop };
+    let refused = |step| LockFault::Os { step, errno: rustix::io::Errno::LOOP };
     assert_eq!(open_and_try_lock_beneath(&root, "alias/new.lock").err(), Some(refused(LockStep::OpenParent)));
     assert_eq!(open_and_try_lock_beneath(&root, "refs/link").err(), Some(refused(LockStep::OpenLockFile)));
     assert_eq!(read("alias/head").err(), Some(refused(LockStep::OpenReadParent)));

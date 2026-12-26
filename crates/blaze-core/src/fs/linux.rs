@@ -15,12 +15,10 @@
 //! The calls are behind [`Calls`] so a test's kernel can write short and interrupt; [`Kernel`]
 //! is the real one. The two planted bugs ([`Plant`]) are the controls of the tests below.
 
-use std::{io, path::Path};
+use std::{io, os::fd::{AsFd as _, BorrowedFd, OwnedFd}, path::Path};
 
-use blaze_sys::{
-    Errno, Fd,
-    linux::{self as sys, OpenFlags, OwnedFd},
-};
+use rustix::{fs::{self as sys, OFlags as OpenFlags}, io::Errno};
+type Fd<'a> = BorrowedFd<'a>;
 
 use crate::raw::retry_intr;
 pub(crate) use crate::raw::INTERRUPTS_MOST;
@@ -45,42 +43,41 @@ pub(crate) fn os_error(errno: Errno, plant: Plant) -> io::Error {
         #[cfg(test)]
         Plant::ShortWriteNotContinued => errno,
         #[cfg(test)]
-        Plant::WrongErrno => if errno == Errno::NoEnt { Errno::Acces } else { errno },
+        Plant::WrongErrno => if errno == Errno::NOENT { Errno::ACCESS } else { errno },
     };
-    io::Error::from_raw_os_error(i32::from(errno.raw()))
+    errno.into()
 }
 
 /// The reads and writes of a file effect.
 pub(crate) trait Calls {
-    fn pread(&self, fd: Fd, into: &mut [u8], at: u64) -> Result<usize, Errno>;
-    fn pwrite(&self, fd: Fd, bytes: &[u8], at: u64) -> Result<usize, Errno>;
-    fn write(&self, fd: Fd, bytes: &[u8]) -> Result<usize, Errno>;
+    fn pread(&self, fd: Fd<'_>, into: &mut [u8], at: u64) -> Result<usize, Errno>;
+    fn pwrite(&self, fd: Fd<'_>, bytes: &[u8], at: u64) -> Result<usize, Errno>;
+    fn write(&self, fd: Fd<'_>, bytes: &[u8]) -> Result<usize, Errno>;
 }
 
 /// The real kernel's calls.
 pub(crate) struct Kernel;
 
 impl Calls for Kernel {
-    fn pread(&self, fd: Fd, into: &mut [u8], at: u64) -> Result<usize, Errno> {
-        sys::pread(fd, into, at)
+    fn pread(&self, fd: Fd<'_>, into: &mut [u8], at: u64) -> Result<usize, Errno> {
+        rustix::io::pread(fd, into, at)
     }
 
-    fn pwrite(&self, fd: Fd, bytes: &[u8], at: u64) -> Result<usize, Errno> {
-        sys::pwrite(fd, bytes, at)
+    fn pwrite(&self, fd: Fd<'_>, bytes: &[u8], at: u64) -> Result<usize, Errno> {
+        rustix::io::pwrite(fd, bytes, at)
     }
 
-    fn write(&self, fd: Fd, bytes: &[u8]) -> Result<usize, Errno> {
-        sys::write(fd, bytes)
+    fn write(&self, fd: Fd<'_>, bytes: &[u8]) -> Result<usize, Errno> {
+        rustix::io::write(fd, bytes)
     }
 }
 
 /// `path` opened with `flags` (and close-on-exec), a file it creates given `0o666` less the
 /// umask, as `std::fs::OpenOptions` gave it.
 fn open(path: &Path, flags: OpenFlags, plant: Plant) -> io::Result<OwnedFd> {
-    let flags = flags.with(OpenFlags::CLOSE_ON_EXEC);
+    let flags = flags | OpenFlags::CLOEXEC;
     super::with_c_path(path, |path| {
-        let path = blaze_sys::Path::new(path);
-        retry_intr(|| sys::openat(sys::CWD, path, flags, 0o666))
+        retry_intr(|| sys::openat(sys::CWD, path, flags, sys::Mode::RUSR | sys::Mode::WUSR | sys::Mode::RGRP | sys::Mode::WGRP | sys::Mode::ROTH | sys::Mode::WOTH))
             .map_err(|errno| os_error(errno, plant))
     })
 }
@@ -89,12 +86,12 @@ fn open(path: &Path, flags: OpenFlags, plant: Plant) -> io::Result<OwnedFd> {
 /// end. A short read is continued.
 pub(crate) fn read_full(
     calls: &impl Calls,
-    fd: Fd,
+    fd: Fd<'_>,
     into: &mut [u8],
     at: u64,
 ) -> Result<usize, Errno> {
     if !crate::valid_positional_span(at, into.len()) {
-        return Err(Errno::Inval);
+        return Err(Errno::INVAL);
     }
     let mut read = 0;
     // Bounded: every pass reads at least one byte or ends the loop.
@@ -102,7 +99,7 @@ pub(crate) fn read_full(
         let offset = at + crate::wide_len(read);
         match retry_intr(|| calls.pread(fd, left, offset))? {
             0 => break,
-            n if n > left.len() => return Err(Errno::Io),
+            n if n > left.len() => return Err(Errno::IO),
             n => read += n,
         }
     }
@@ -113,7 +110,7 @@ pub(crate) fn read_full(
 /// end, for an append). A short write is continued; a write of nothing is `WriteZero`.
 pub(crate) fn write_all(
     calls: &impl Calls,
-    fd: Fd,
+    fd: Fd<'_>,
     bytes: &[u8],
     at: Option<u64>,
     plant: Plant,
@@ -147,12 +144,12 @@ pub(crate) fn write_all(
 
 /// [`crate::Effect::Read`]: up to `len` bytes of the file at `path` from `at`.
 pub(crate) fn read(path: &Path, at: u64, len: usize) -> io::Result<Vec<u8>> {
-    let file = open(path, OpenFlags::READ, Plant::None)?;
+    let file = open(path, OpenFlags::RDONLY, Plant::None)?;
     // alloc: the read's payload.
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(len).map_err(io::Error::other)?;
     bytes.resize(len, 0);
-    let read = read_full(&Kernel, file.fd(), &mut bytes, at)
+    let read = read_full(&Kernel, file.as_fd(), &mut bytes, at)
         .map_err(|errno| os_error(errno, Plant::None))?;
     bytes.truncate(read);
     Ok(bytes)
@@ -161,9 +158,9 @@ pub(crate) fn read(path: &Path, at: u64, len: usize) -> io::Result<Vec<u8>> {
 /// [`crate::Effect::Append`]: `bytes` at the end of the file at `path`, made with its
 /// directories where it is missing.
 pub(crate) fn append(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::APPEND;
+    let flags = OpenFlags::WRONLY | OpenFlags::CREATE | OpenFlags::APPEND;
     let file = super::making_parent_unsynced(path, || open(path, flags, Plant::None))?;
-    write_all(&Kernel, file.fd(), bytes, None, Plant::None)
+    write_all(&Kernel, file.as_fd(), bytes, None, Plant::None)
 }
 
 /// The file at `path` opened to be synced: read-only where it is there, as `fsync` and
@@ -172,9 +169,9 @@ pub(crate) fn append(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// only where it is missing (the contract of a sync and a barrier: "made where it is
 /// missing"). A file that is there is never opened for writing.
 fn to_sync(path: &Path) -> io::Result<OwnedFd> {
-    match open(path, OpenFlags::READ, Plant::None) {
+    match open(path, OpenFlags::RDONLY, Plant::None) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            open(path, OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::APPEND, Plant::None)
+            open(path, OpenFlags::WRONLY | OpenFlags::CREATE | OpenFlags::APPEND, Plant::None)
         }
         opened => opened,
     }
@@ -188,12 +185,12 @@ pub(crate) fn sync(path: &Path) -> io::Result<()> {
 }
 
 pub(crate) fn sync_existing(path: &Path) -> io::Result<()> {
-    sync_file(open(path, OpenFlags::READ, Plant::None)?)
+    sync_file(open(path, OpenFlags::RDONLY, Plant::None)?)
 }
 
 fn sync_file(file: OwnedFd) -> io::Result<()> {
     // durable: the effect is the sync its caller asked for.
-    retry_intr(|| sys::fsync(file.fd())).map_err(|errno| os_error(errno, Plant::None))
+    retry_intr(|| sys::fsync(&file)).map_err(|errno| os_error(errno, Plant::None))
 }
 
 /// [`crate::Effect::Barrier`]: the file at `path`, made where it is missing, with its data
@@ -202,48 +199,55 @@ fn sync_file(file: OwnedFd) -> io::Result<()> {
 pub(crate) fn barrier(path: &Path) -> io::Result<()> {
     let file = to_sync(path)?;
     // durable: the effect is the ordering its caller asked for; Linux's cheapest call for it is a data sync.
-    retry_intr(|| sys::fdatasync(file.fd())).map_err(|errno| os_error(errno, Plant::None))
+    retry_intr(|| sys::fdatasync(&file)).map_err(|errno| os_error(errno, Plant::None))
 }
 
 /// [`crate::Effect::WriteBack`]: the file's data that is only in memory written to its
 /// device and waited for (`sync_file_range` with `WAIT_BEFORE | WRITE | WAIT_AFTER` over the
 /// whole file), nothing made durable. Opened to read, so a file sealed read-only is written
 /// back too.
+#[expect(unsafe_code, reason = "sync_file_range borrows a valid open descriptor")]
 pub(crate) fn write_back(path: &Path) -> io::Result<()> {
-    let file = open(path, OpenFlags::READ, Plant::None)?;
-    let flags = sys::SyncRange::WAIT_BEFORE | sys::SyncRange::WRITE | sys::SyncRange::WAIT_AFTER;
+    let file = open(path, OpenFlags::RDONLY, Plant::None)?;
+    let flags = libc::SYNC_FILE_RANGE_WAIT_BEFORE | libc::SYNC_FILE_RANGE_WRITE | libc::SYNC_FILE_RANGE_WAIT_AFTER;
     // A length of 0 is to the file's end.
-    retry_intr(|| sys::sync_file_range(file.fd(), 0, 0, flags))
-        .map_err(|errno| os_error(errno, Plant::None))
+    crate::raw::retry_io(|| {
+        // SAFETY: the descriptor remains open for the duration of this call.
+        if unsafe { libc::sync_file_range(std::os::fd::AsRawFd::as_raw_fd(&file), 0, 0, flags) } == -1 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    })
 }
 
 /// [`crate::Effect::SyncDir`]: the directory at `path` opened and synced, so the names in it
 /// are durable.
 pub(crate) fn sync_dir(path: &Path) -> io::Result<()> {
-    let dir = open(path, OpenFlags::READ | OpenFlags::DIRECTORY, Plant::None)?;
+    let dir = open(path, OpenFlags::RDONLY | OpenFlags::DIRECTORY, Plant::None)?;
     // durable: the effect is the sync its caller asked for.
-    retry_intr(|| sys::fsync(dir.fd())).map_err(|errno| os_error(errno, Plant::None))
+    retry_intr(|| sys::fsync(&dir)).map_err(|errno| os_error(errno, Plant::None))
 }
 
 /// [`crate::Effect::Truncate`]: as [`super::truncate`], whose error message wraps this one.
 pub(crate) fn truncate(path: &Path, len: u64) -> io::Result<()> {
-    let flags = OpenFlags::WRITE | OpenFlags::CREATE;
+    let flags = OpenFlags::WRONLY | OpenFlags::CREATE;
     let file = super::making_parent_unsynced(path, || open(path, flags, Plant::None))?;
     resize(file, len)
 }
 
 pub(crate) fn truncate_existing(path: &Path, len: u64) -> io::Result<()> {
-    resize(open(path, OpenFlags::WRITE, Plant::None)?, len)
+    resize(open(path, OpenFlags::WRONLY, Plant::None)?, len)
 }
 
 fn resize(file: OwnedFd, len: u64) -> io::Result<()> {
-    retry_intr(|| sys::ftruncate(file.fd(), len)).map_err(|errno| os_error(errno, Plant::None))
+    retry_intr(|| sys::ftruncate(&file, len)).map_err(|errno| os_error(errno, Plant::None))
 }
 
 /// [`crate::Effect::WriteAt`]: `bytes` at `at` of the file at `path`, which exists.
 pub(crate) fn write_at(path: &Path, at: u64, bytes: &[u8]) -> io::Result<()> {
-    let file = open(path, OpenFlags::WRITE, Plant::None)?;
-    write_all(&Kernel, file.fd(), bytes, Some(at), Plant::None)
+    let file = open(path, OpenFlags::WRONLY, Plant::None)?;
+    write_all(&Kernel, file.as_fd(), bytes, Some(at), Plant::None)
 }
 
 #[cfg(test)]
@@ -258,6 +262,7 @@ mod tests {
         read, read_full, retry_intr, sync, sync_dir, truncate, write_all, write_at, write_back,
     };
     use crate::ok;
+    use std::os::fd::AsFd as _;
 
     fn dir(what: &str) -> crate::temp::TempDir {
         crate::temp::TempDir::for_test(&format!("blaze-core-fs-linux-{what}-"))
@@ -279,24 +284,24 @@ mod tests {
     }
 
     impl Calls for Stingy {
-        fn pread(&self, fd: Fd, into: &mut [u8], at: u64) -> Result<usize, Errno> {
+        fn pread(&self, fd: Fd<'_>, into: &mut [u8], at: u64) -> Result<usize, Errno> {
             if self.interrupts() {
-                return Err(Errno::Intr);
+                return Err(Errno::INTR);
             }
             let most = into.len().min(self.most);
             Kernel.pread(fd, &mut into[..most], at)
         }
 
-        fn pwrite(&self, fd: Fd, bytes: &[u8], at: u64) -> Result<usize, Errno> {
+        fn pwrite(&self, fd: Fd<'_>, bytes: &[u8], at: u64) -> Result<usize, Errno> {
             if self.interrupts() {
-                return Err(Errno::Intr);
+                return Err(Errno::INTR);
             }
             Kernel.pwrite(fd, &bytes[..bytes.len().min(self.most)], at)
         }
 
-        fn write(&self, fd: Fd, bytes: &[u8]) -> Result<usize, Errno> {
+        fn write(&self, fd: Fd<'_>, bytes: &[u8]) -> Result<usize, Errno> {
             if self.interrupts() {
-                return Err(Errno::Intr);
+                return Err(Errno::INTR);
             }
             Kernel.write(fd, &bytes[..bytes.len().min(self.most)])
         }
@@ -324,9 +329,9 @@ mod tests {
         let held = dir(what);
         let path = held.join("file");
         ok(std::fs::write(&path, b""));
-        let file = ok(open(&path, OpenFlags::WRITE, Plant::None));
+        let file = ok(open(&path, OpenFlags::WRONLY, Plant::None));
         let stingy = Stingy { most: 3, every: 2, calls: Cell::new(0) };
-        write_all(&stingy, file.fd(), bytes, Some(0), plant).map_err(|error| error.to_string())?;
+        write_all(&stingy, file.as_fd(), bytes, Some(0), plant).map_err(|error| error.to_string())?;
         wrote_all(&path, bytes)
     }
 
@@ -350,10 +355,10 @@ mod tests {
         let path = held.join("file");
         let bytes: Vec<u8> = (0..=255).cycle().take(700).collect();
         ok(std::fs::write(&path, &bytes));
-        let file = ok(open(&path, OpenFlags::READ, Plant::None));
+        let file = ok(open(&path, OpenFlags::RDONLY, Plant::None));
         let stingy = Stingy { most: 7, every: 3, calls: Cell::new(0) };
         let mut into = vec![0; 1000];
-        assert_eq!(read_full(&stingy, file.fd(), &mut into, 100), Ok(600));
+        assert_eq!(read_full(&stingy, file.as_fd(), &mut into, 100), Ok(600));
         assert_eq!(&into[..600], &bytes[100..]);
     }
 
@@ -362,9 +367,9 @@ mod tests {
         let held = dir("storm");
         let path = held.join("file");
         ok(std::fs::write(&path, b"x"));
-        let file = ok(open(&path, OpenFlags::WRITE, Plant::None));
+        let file = ok(open(&path, OpenFlags::WRONLY, Plant::None));
         let storm = Stingy { most: 1, every: 1, calls: Cell::new(0) };
-        let ended = write_all(&storm, file.fd(), b"abc", Some(0), Plant::None);
+        let ended = write_all(&storm, file.as_fd(), b"abc", Some(0), Plant::None);
         assert_eq!(ended.unwrap_err().kind(), io::ErrorKind::Interrupted);
         assert_eq!(storm.calls.get(), INTERRUPTS_MOST + 1, "the bound, and one call past it");
 
@@ -372,7 +377,7 @@ mod tests {
         let mut attempts = 0u32;
         let ok = retry_intr(|| -> Result<(), Errno> {
             attempts += 1;
-            if attempts < 4 { Err(Errno::Intr) } else { Ok(()) }
+            if attempts < 4 { Err(Errno::INTR) } else { Ok(()) }
         });
         assert_eq!(ok, Ok(()));
         assert_eq!(attempts, 4);
@@ -380,9 +385,9 @@ mod tests {
         let mut storm_unit = 0u32;
         let err = retry_intr(|| -> Result<(), Errno> {
             storm_unit += 1;
-            Err(Errno::Intr)
+            Err(Errno::INTR)
         });
-        assert_eq!(err, Err(Errno::Intr));
+        assert_eq!(err, Err(Errno::INTR));
         assert_eq!(storm_unit, INTERRUPTS_MOST + 1);
     }
 
@@ -392,7 +397,7 @@ mod tests {
     fn missing_is_not_found(what: &str, plant: Plant) -> Result<(), String> {
         let held = dir(what);
         let path = held.join("no/such/file");
-        let ours = open(&path, OpenFlags::READ, plant).expect_err("a missing file opened");
+        let ours = open(&path, OpenFlags::RDONLY, plant).expect_err("a missing file opened");
         let stds = std::fs::File::open(&path).expect_err("a missing file opened");
         match (ours.kind(), ours.raw_os_error()) == (stds.kind(), stds.raw_os_error()) {
             true => Ok(()),
@@ -441,7 +446,7 @@ mod tests {
         ok(sync_dir(&root.join("deep/er")));
         assert_eq!(write_back(&root.join("none")).unwrap_err().kind(), io::ErrorKind::NotFound);
         assert_eq!(sync_dir(&root.join("none")).unwrap_err().kind(), io::ErrorKind::NotFound);
-        assert_eq!(sync_dir(&path).unwrap_err().raw_os_error(), Some(i32::from(Errno::NotDir.raw())));
+        assert_eq!(sync_dir(&path).unwrap_err().raw_os_error(), Some(Errno::NOTDIR.raw_os_error()));
         ok(sync(&root.join("made-by-sync")));
         assert_eq!(ok(std::fs::metadata(root.join("made-by-sync"))).len(), 0);
         assert_eq!(read(&root.join("none"), 0, 1).unwrap_err().kind(), io::ErrorKind::NotFound);

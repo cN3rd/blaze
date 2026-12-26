@@ -201,7 +201,6 @@ pub(crate) const BLESSED_PLATFORM_CRATES: &[&str] = &[
     "proc_macro",
     "bstd",
     "blaze_own",
-    "blaze_sys",
     "blaze_std",
 ];
 

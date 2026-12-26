@@ -135,9 +135,9 @@ pub fn ensure_jit_rlimit_stack() -> bool {
 pub fn current_thread_stack_bytes() -> Option<usize> {
     #[cfg(target_os = "macos")]
     {
-        blaze_sys::posix::thread::this_thread_stack()
-            .ok()
-            .map(|range| range.high.saturating_sub(range.low))
+        // SAFETY: pthread_self identifies the calling thread.
+        let thread = unsafe { libc::pthread_self() };
+        Some(unsafe { libc::pthread_get_stacksize_np(thread) })
     }
     #[cfg(target_os = "linux")]
     {
@@ -152,8 +152,11 @@ pub fn current_thread_stack_bytes() -> Option<usize> {
     }
     #[cfg(target_os = "windows")]
     {
-        let (low, high) = blaze_sys::windows::threading::current_thread_stack_limits();
-        Some(high.saturating_sub(low))
+        let mut low = 0;
+        let mut high = 0;
+        // SAFETY: both output pointers are live and writable.
+        unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadStackLimits(&mut low, &mut high) };
+        Some((high - low) as usize)
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
@@ -3417,16 +3420,13 @@ impl RecordSource for Folder<'_> {
         let invalid = 87;
         #[cfg(unix)]
         let (fd, size, no_mem) = {
-            use blaze_sys::posix::{io, proc};
-            use blaze_sys::{Errno, Path};
-
             let bytes = path.get(..=len).ok_or_else(|| missing(invalid))?;
             let cpath = core::ffi::CStr::from_bytes_with_nul(bytes).map_err(|_| missing(invalid))?;
-            let fd = io::open(Path::new(cpath), io::OpenFlags::READ | io::OpenFlags::CLOSE_ON_EXEC, 0)
-                .map_err(|err| missing(i32::from(err.raw())))?;
-            let stat = proc::stat_fd(fd.fd()).map_err(|err| missing(i32::from(err.raw())))?;
+            let fd = rustix::fs::open(cpath, rustix::fs::OFlags::RDONLY | rustix::fs::OFlags::CLOEXEC, rustix::fs::Mode::empty())
+                .map_err(|err| missing(err.raw_os_error()))?;
+            let stat = rustix::fs::fstat(&fd).map_err(|err| missing(err.raw_os_error()))?;
             let size = usize::try_from(stat.st_size).map_err(|_| missing(invalid))?;
-            (fd, size, i32::from(Errno::NoMem.raw()))
+            (fd, size, rustix::io::Errno::NOMEM.raw_os_error())
         };
         #[cfg(target_os = "windows")]
         let io_error = |err: std::io::Error| missing(err.raw_os_error().unwrap_or(30));
@@ -3449,11 +3449,11 @@ impl RecordSource for Folder<'_> {
             let mut filled = 0usize;
             while filled < size {
                 let tail = scratch.as_mut_slice().get_mut(filled..).ok_or_else(|| missing(invalid))?;
-                match blaze_sys::posix::io::read(fd.fd(), tail) {
+                match rustix::io::read(&fd, tail) {
                     Ok(0) => return Err(missing(i32::from(rustix::io::Errno::IO.raw_os_error()))),
                     Ok(n) => filled += n,
-                    Err(blaze_sys::Errno::Intr) => continue,
-                    Err(err) => return Err(missing(i32::from(err.raw()))),
+                    Err(rustix::io::Errno::INTR) => continue,
+                    Err(err) => return Err(missing(err.raw_os_error())),
                 }
             }
         }
@@ -3822,25 +3822,22 @@ const DATA_BYTES: usize = 1 << 30;
 fn map_data() -> Result<u64, RunModeError> {
     #[cfg(unix)]
     {
-        use blaze_sys::posix::io;
         // SAFETY: a fresh anonymous private mapping at an address the kernel picks: nothing else
         // is there, and no Rust object is aliased by it.
         unsafe {
-            io::mmap(None, DATA_BYTES, io::Prot::READ | io::Prot::WRITE, io::MapFlags::PRIVATE | io::MapFlags::ANONYMOUS, None, 0)
+            rustix::mm::mmap_anonymous(core::ptr::null_mut(), DATA_BYTES, rustix::mm::ProtFlags::READ | rustix::mm::ProtFlags::WRITE, rustix::mm::MapFlags::PRIVATE)
         }
-        .map(|at| wide(at.as_ptr().expose_provenance()))
-        .map_err(|err| RunModeError::DataMap { errno: i32::from(err.raw()) })
+        .map(|at| wide(at.expose_provenance()))
+        .map_err(|err| RunModeError::DataMap { errno: err.raw_os_error() })
     }
     #[cfg(target_os = "windows")]
     {
-        use blaze_sys::windows::memory::{Allocation, Protect, virtual_alloc};
+        use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_RESERVE, PAGE_NOACCESS};
         // SAFETY: reserves fresh private address space chosen by Windows without committing
         // physical pages upfront; `NativeMemory::ensure_data_committed` commits pages on demand.
-        unsafe {
-            virtual_alloc(core::ptr::null_mut(), DATA_BYTES, Allocation::RESERVE, Protect::NoAccess)
-        }
-        .map(|at| wide(at.as_ptr().expose_provenance()))
-        .map_err(|err| RunModeError::DataMap { errno: err.code().cast_signed() })
+        let at = unsafe { VirtualAlloc(core::ptr::null_mut(), DATA_BYTES, MEM_RESERVE, PAGE_NOACCESS) };
+        if at.is_null() { Err(RunModeError::DataMap { errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(0) }) }
+        else { Ok(wide(at.expose_provenance())) }
     }
 }
 
@@ -4006,15 +4003,11 @@ impl<'a, B: Bind> NativeMemory<'a, B> {
             // SAFETY: `ptr..ptr + delta` lies inside this `NativeMemory`'s reserved `DATA_BYTES`
             // region (`map_data`), has never been committed before, and no guest thread can read
             // or write it before `reserve_data` / `load_image` publishes it.
-            unsafe {
-                blaze_sys::windows::memory::virtual_alloc(
-                    ptr,
-                    delta,
-                    blaze_sys::windows::memory::Allocation::COMMIT,
-                    blaze_sys::windows::memory::Protect::ReadWrite,
-                )
-            }
-            .map_err(|err| RunModeError::DataMap { errno: err.code().cast_signed() })?;
+            let committed = unsafe { windows_sys::Win32::System::Memory::VirtualAlloc(
+                ptr, delta, windows_sys::Win32::System::Memory::MEM_COMMIT,
+                windows_sys::Win32::System::Memory::PAGE_READWRITE,
+            ) };
+            if committed.is_null() { return Err(RunModeError::DataMap { errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(0) }); }
             self.data_committed = commit_end;
             Ok(())
         }
@@ -4683,7 +4676,8 @@ fn now() -> Nanos {
     }
     #[cfg(target_os = "windows")]
     {
-        Nanos(blaze_sys::windows::system::monotonic_nanos().unwrap_or(0))
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        Nanos(u64::try_from(START.get_or_init(std::time::Instant::now).elapsed().as_nanos()).unwrap_or(u64::MAX))
     }
 }
 
@@ -4736,49 +4730,54 @@ fn stop_with(args: fmt::Arguments<'_>) -> ! {
 /// Writes all of `bytes` to the parent's socket, each part after a bounded wait for room.
 #[cfg(unix)]
 fn send(fd: i32, mut bytes: &[u8]) -> Result<(), RunModeError> {
-    use blaze_sys::posix::io;
-    use blaze_sys::posix::net::{self, MsgFlags};
-    use blaze_sys::{Errno, Fd, Timespec};
+    use rustix::{event, io::Errno, net, time::Timespec};
+    use std::os::fd::BorrowedFd;
 
     // The socket held for the whole write, so a crash report's frame never lands inside it.
     let _held = fault_report::hold_channel()?;
-    let fd = Fd::new(fd);
+    // SAFETY: the caller owns this live socket until the send completes.
+    let fd = unsafe { BorrowedFd::borrow_raw(fd) };
     let started = std::time::Instant::now();
     let bound = core::time::Duration::from_nanos(ASK_BOUND.0);
     while !bytes.is_empty() {
-        let mut poll = [io::PollFd::new(fd, io::PollEvents::OUT)];
+        let mut poll = [event::PollFd::from_borrowed_fd(fd, event::PollFlags::OUT)];
         // The wait "run mode: room on the parent's socket", bounded by the ask's own bound.
         let remaining = bound.saturating_sub(started.elapsed());
         if remaining.is_zero() {
             return Err(RunModeError::Socket {
                 call: "poll (run mode: room on the parent's socket; deadline passed)",
-                errno: i32::from(Errno::TimedOut.raw()),
+                errno: Errno::TIMEDOUT.raw_os_error(),
             });
         }
-        match io::poll(&mut poll, Some(Timespec::from_duration(remaining))) {
-            Ok(0) | Err(Errno::Intr) => continue,
+        let timeout = Timespec::try_from(remaining).unwrap_or(Timespec { tv_sec: i64::MAX, tv_nsec: 0 });
+        match event::poll(&mut poll, Some(&timeout)) {
+            Ok(0) | Err(Errno::INTR) => continue,
             Err(err) => {
                 return Err(RunModeError::Socket {
                     call: "poll (run mode: room on the parent's socket)",
-                    errno: i32::from(err.raw()),
+                    errno: err.raw_os_error(),
                 });
             }
             Ok(_) => {}
         }
         // Writable need only mean room for part of the frame. Never block
         // past the deadline holding the crash reporter's channel.
-        match net::send(fd, bytes, MsgFlags::DONT_WAIT | MsgFlags::NO_SIGNAL) {
+        #[cfg(target_os = "linux")]
+        let no_signal = net::SendFlags::NOSIGNAL;
+        #[cfg(target_os = "macos")]
+        let no_signal = net::SendFlags::from_bits_retain(0x80000);
+        match net::send(fd, bytes, net::SendFlags::DONTWAIT | no_signal) {
             Ok(n) if n > 0 => {
                 bytes = bytes.get(n..).ok_or(RunModeError::Socket {
                     call: "send returned more bytes than supplied",
-                    errno: i32::from(Errno::Io.raw()),
+                    errno: Errno::IO.raw_os_error(),
                 })?;
             }
-            Err(Errno::Intr | Errno::Again) => {}
+            Err(Errno::INTR | Errno::AGAIN) => {}
             Err(err) => {
                 return Err(RunModeError::Socket {
                     call: "write (run mode: a frame to the parent)",
-                    errno: i32::from(err.raw()),
+                    errno: err.raw_os_error(),
                 });
             }
             Ok(_) => {
@@ -4797,22 +4796,22 @@ fn send(fd: i32, mut bytes: &[u8]) -> Result<(), RunModeError> {
 /// zero bytes is the end, sent as `Event::Closed`).
 #[cfg(unix)]
 fn read_socket(fd: i32, shared: std::sync::Arc<crate::table::Shared>) {
-    use blaze_sys::posix::io;
-    use blaze_sys::posix::net::{self, MsgFlags};
-    use blaze_sys::{Errno, Fd, Timespec};
+    use rustix::{event, io::Errno, net, time::Timespec};
+    use std::os::fd::BorrowedFd;
 
     use crate::table::Event as Queued;
 
-    let fd = Fd::new(fd);
-    let timeout = Timespec::from_duration(core::time::Duration::from_millis(u64::from(TICK_MS.cast_unsigned())));
+    // SAFETY: the reader holds this live socket until it exits.
+    let fd = unsafe { BorrowedFd::borrow_raw(fd) };
+    let timeout = Timespec::try_from(core::time::Duration::from_millis(u64::from(TICK_MS.cast_unsigned()))).expect("tick fits");
     let mut buffer = [0u8; 1 << 16];
     loop {
         if shared.is_stopping() {
             return;
         }
-        let mut poll = [io::PollFd::new(fd, io::PollEvents::IN)];
+        let mut poll = [event::PollFd::from_borrowed_fd(fd, event::PollFlags::IN)];
         // The wait "run mode: the parent's next bytes", bounded by the tick.
-        match io::poll(&mut poll, Some(timeout)) {
+        match event::poll(&mut poll, Some(&timeout)) {
             Ok(0) => {
                 if shared.is_stopping() {
                     return;
@@ -4820,10 +4819,10 @@ fn read_socket(fd: i32, shared: std::sync::Arc<crate::table::Shared>) {
                 shared.send(Queued::Frame(Box::default()));
                 continue;
             }
-            Err(Errno::Intr) => continue,
+            Err(Errno::INTR) => continue,
             Err(err) => {
                 if !shared.is_stopping() {
-                    shared.send(Queued::Closed(format_errno("poll", i32::from(err.raw()))));
+                    shared.send(Queued::Closed(format_errno("poll", err.raw_os_error())));
                 }
                 return;
             }
@@ -4834,27 +4833,27 @@ fn read_socket(fd: i32, shared: std::sync::Arc<crate::table::Shared>) {
         }
         // On Darwin shutdown joins this reader without a shutdown(2) wake.
         // Stale readiness must return to the bounded poll and stop check.
-        match net::recv(fd, &mut buffer, MsgFlags::DONT_WAIT) {
-            Ok(0) => {
+        match net::recv(fd, &mut buffer, net::RecvFlags::DONTWAIT) {
+            Ok((_, 0)) => {
                 if !shared.is_stopping() {
                     shared.send(Queued::Closed(format_errno("read (the parent closed the socket)", 0)));
                 }
                 return;
             }
-            Ok(n) => {
+            Ok((_, n)) => {
                 if shared.is_stopping() {
                     return;
                 }
                 let Some(frame) = buffer.get(..n) else {
-                    shared.send(Queued::Closed(format_errno("recv exceeded buffer", i32::from(Errno::Io.raw()))));
+                    shared.send(Queued::Closed(format_errno("recv exceeded buffer", Errno::IO.raw_os_error())));
                     return;
                 };
                 shared.send(Queued::Frame(Box::from(frame)));
             }
-            Err(Errno::Intr | Errno::Again) => {}
+            Err(Errno::INTR | Errno::AGAIN) => {}
             Err(err) => {
                 if !shared.is_stopping() {
-                    shared.send(Queued::Closed(format_errno("read", i32::from(err.raw()))));
+                    shared.send(Queued::Closed(format_errno("read", err.raw_os_error())));
                 }
                 return;
             }
@@ -5454,12 +5453,9 @@ pub fn run_bundle(
 #[cfg(unix)]
 fn exit_guest(status: i32) -> ! {
     // Keep every code mapping live while C exit runs the guest's atexit handlers.
-    #[cfg(target_os = "macos")]
-    blaze_sys::posix::signal::exit(status);
-    #[cfg(target_os = "linux")]
     // SAFETY: C exit accepts any int. The entry thread retains guest code and runtime
     // state for atexit handlers until exit terminates the process without returning.
-    unsafe { blaze_sys::posix::signal::exit(status) }
+    unsafe { libc::exit(status) }
 }
 
 /// What the control thread hands the first thread: the entry's thunk, the words' owner and the
@@ -5607,11 +5603,10 @@ impl<F: FnOnce()> Drop for ReaderGuard<'_, F> {
     fn drop(&mut self) {
         self.shared.stop();
         #[cfg(target_os = "linux")]
-        match blaze_sys::linux::shutdown(
-            blaze_sys::Fd::new(self.fd),
-            blaze_sys::linux::Shutdown::Read,
-        ) {
-            Ok(()) | Err(blaze_sys::Errno::NotConn | blaze_sys::Errno::BadF | blaze_sys::Errno::Inval) => {}
+        // SAFETY: this reader retains the socket through the join below.
+        let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(self.fd) };
+        match rustix::net::shutdown(fd, rustix::net::Shutdown::Read) {
+            Ok(()) | Err(rustix::io::Errno::NOTCONN | rustix::io::Errno::BADF | rustix::io::Errno::INVAL) => {}
             Err(err) => { let _ = err; },
         }
         #[cfg(not(target_os = "linux"))]
@@ -6881,10 +6876,12 @@ mod boot_image_rt {
     impl Drop for MappedExtent {
         fn drop(&mut self) {
             // SAFETY: this is the original view base and no borrows remain.
-            if let Err(why) = unsafe { blaze_sys::windows::memory::unmap_view(self.base.cast()) } {
+            if unsafe { windows_sys::Win32::System::Memory::UnmapViewOfFile(
+                windows_sys::Win32::System::Memory::MEMORY_MAPPED_VIEW_ADDRESS { Value: self.base.as_ptr().cast() }
+            ) } == 0 {
                 use std::io::Write as _;
                 // Drop cannot propagate a second error if stderr is also unavailable.
-                let _ = writeln!(std::io::stderr().lock(), "unmap cached program extent failed: {why:?}");
+                let _ = writeln!(std::io::stderr().lock(), "unmap cached program extent failed: {:?}", std::io::Error::last_os_error());
             }
         }
     }
@@ -6905,17 +6902,14 @@ mod boot_image_rt {
         options.read(true);
         #[cfg(unix)]
         let name = {
-            use blaze_sys::posix::io::OpenFlags;
             use std::os::unix::{ffi::OsStrExt as _, fs::OpenOptionsExt as _};
-            let flags = OpenFlags::NO_FOLLOW | OpenFlags::NONBLOCK;
-            options.custom_flags(i32::try_from(flags.bits()).map_err(|_| err("open flags exceed C int"))?);
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
             std::ffi::OsStr::from_bytes(path)
         };
         #[cfg(windows)]
         let name = {
-            use blaze_sys::windows::fs::{FILE_SHARE_DELETE, FILE_SHARE_READ};
             use std::os::windows::fs::OpenOptionsExt as _;
-            options.share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE);
+            options.share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ | windows_sys::Win32::Storage::FileSystem::FILE_SHARE_DELETE);
             core::str::from_utf8(path).map_err(|_| err("image path is not UTF-8"))?
         };
         map_extent(options.open(name).map_err(|cause| image_io("open cached program", cause))?)
@@ -6949,19 +6943,16 @@ mod boot_image_rt {
         }
         #[cfg(windows)]
         {
-            use blaze_sys::windows::{Handle, OwnedHandle, memory};
+            use windows_sys::Win32::System::Memory::{CreateFileMappingW, MapViewOfFile, FILE_MAP_READ, PAGE_READONLY};
+            use windows_sys::Win32::Foundation::CloseHandle;
             use std::os::windows::io::AsRawHandle as _;
-            let handle = Handle::from_raw(file.as_raw_handle());
-            let raw = memory::create_file_mapping_read_only(handle)
-                .map_err(|cause| RunModeError::Sys(crate::sys::SysError {
-                    call: "CreateFileMappingW (cached program)", errno: cause.code().cast_signed(), at: 0, len: size,
-                }))?;
-            // SAFETY: the new section handle is owned solely by this guard.
-            let section = unsafe { OwnedHandle::from_raw(raw) };
-            let base = memory::map_view_read_only(section.handle(), 0, size)
-                .map_err(|cause| RunModeError::Sys(crate::sys::SysError {
-                    call: "MapViewOfFile (cached program)", errno: cause.code().cast_signed(), at: 0, len: size,
-                }))?.cast::<u8>();
+            // SAFETY: `file` remains open; the section handle is closed after mapping the view.
+            let raw = unsafe { CreateFileMappingW(file.as_raw_handle(), core::ptr::null(), PAGE_READONLY, 0, 0, core::ptr::null()) };
+            if raw.is_null() { return Err(image_io("CreateFileMappingW (cached program)", std::io::Error::last_os_error())); }
+            let view = unsafe { MapViewOfFile(raw, FILE_MAP_READ, 0, 0, size) };
+            unsafe { CloseHandle(raw) };
+            let base = NonNull::new(view.Value.cast::<u8>())
+                .ok_or_else(|| image_io("MapViewOfFile (cached program)", std::io::Error::last_os_error()))?;
             Ok(MappedExtent { base, len: size, _file: file })
         }
     }

@@ -22,7 +22,8 @@ pub mod linked;
 mod tests;
 
 use blaze_own::{AllocFailure, cap};
-use blaze_sys::{Errno, posix::types::pid_t};
+use rustix::io::Errno;
+use libc::pid_t;
 use std::{
     fmt, io,
     path::PathBuf,
@@ -34,7 +35,7 @@ use parking_lot::Mutex;
 use crate::Tag;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use blaze_sys::{Fd, posix::{io::{PollEvents, PollFd}, proc}};
+use crate::raw::{PollEvents, PollFd};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::{
     os::fd::OwnedFd,
@@ -205,7 +206,7 @@ pub fn unreaped() -> Result<cap::Vec<Unreaped>, AllocFailure> {
         let state = match crate::raw::has_exited(pid) {
             Ok(true) => State::Exited,
             Ok(false) => State::Running,
-            Err(error) if error.raw_os_error() == Some(i32::from(Errno::Child.raw())) => State::Gone,
+            Err(error) if error.raw_os_error() == Some(Errno::CHILD.raw_os_error()) => State::Gone,
             Err(error) => State::Unknown(error.raw_os_error().unwrap_or(0)),
         };
         report.push(Unreaped { pid, program, waiter, age, state });
@@ -448,9 +449,9 @@ impl Finish {
                 return Err(io::Error::new(error.kind(), why));
             }
         };
-        let (code, signal) = match proc::WIFSIGNALED(status) {
-            true => (None, Some(proc::WTERMSIG(status))),
-            false => (Some(proc::WEXITSTATUS(status)), None),
+        let (code, signal) = match libc::WIFSIGNALED(status) {
+            true => (None, Some(libc::WTERMSIG(status))),
+            false => (Some(libc::WEXITSTATUS(status)), None),
         };
         let (peak_rss, user, system, minor_faults, major_faults, voluntary_switches, involuntary_switches) =
             rusage_fields(&rusage);
@@ -507,34 +508,32 @@ fn cpu_duration(sec: i64, usec: i64) -> Duration {
 
 /// Extracts `(peak_rss, user, system, minor_faults, major_faults, nvcsw, nivcsw)` from `rusage`.
 #[cfg(target_os = "linux")]
-fn rusage_fields(rusage: &blaze_sys::posix::thread::rusage) -> (u64, Duration, Duration, u64, u64, u64, u64) {
+fn rusage_fields(rusage: &libc::rusage) -> (u64, Duration, Duration, u64, u64, u64, u64) {
     let count = |it: i64| u64::try_from(it).unwrap_or(0);
-    let peak_rss = count(rusage.max_rss_kb).saturating_mul(1024);
-    let [user_sec, user_usec] = rusage.user;
-    let [system_sec, system_usec] = rusage.system;
+    let peak_rss = count(rusage.ru_maxrss).saturating_mul(1024);
+    let (user_sec, user_usec) = (rusage.ru_utime.tv_sec, rusage.ru_utime.tv_usec);
+    let (system_sec, system_usec) = (rusage.ru_stime.tv_sec, rusage.ru_stime.tv_usec);
     let user = cpu_duration(user_sec, user_usec);
     let system = cpu_duration(system_sec, system_usec);
     // `rest` is `ru_ixrss`..=`ru_nivcsw`: minflt=3, majflt=4, nvcsw=11, nivcsw=12.
-    let [_, _, _, minor, major, .., voluntary, involuntary] = rusage.rest;
-    (peak_rss, user, system, count(minor), count(major), count(voluntary), count(involuntary))
+    (peak_rss, user, system, count(rusage.ru_minflt.into()), count(rusage.ru_majflt.into()), count(rusage.ru_nvcsw.into()), count(rusage.ru_nivcsw.into()))
 }
 
 /// Extracts `(peak_rss, user, system, minor_faults, major_faults, nvcsw, nivcsw)` from `rusage`.
 #[cfg(target_os = "macos")]
-fn rusage_fields(rusage: &blaze_sys::posix::thread::rusage) -> (u64, Duration, Duration, u64, u64, u64, u64) {
+fn rusage_fields(rusage: &libc::rusage) -> (u64, Duration, Duration, u64, u64, u64, u64) {
     let count = |it: i64| u64::try_from(it).unwrap_or(0);
-    let peak_rss = count(rusage.max_rss_bytes);
-    let user = cpu_duration(rusage.user.sec, i64::from(rusage.user.usec));
-    let system = cpu_duration(rusage.system.sec, i64::from(rusage.system.usec));
+    let peak_rss = count(rusage.ru_maxrss);
+    let user = cpu_duration(rusage.ru_utime.tv_sec.into(), rusage.ru_utime.tv_usec.into());
+    let system = cpu_duration(rusage.ru_stime.tv_sec.into(), rusage.ru_stime.tv_usec.into());
     // `rest` is `ru_nswap`..=`ru_nivcsw`: nvcsw=6, nivcsw=7.
-    let [.., voluntary, involuntary] = rusage.rest;
-    (peak_rss, user, system, count(rusage.minflt), count(rusage.majflt), count(voluntary), count(involuntary))
+    (peak_rss, user, system, count(rusage.ru_minflt.into()), count(rusage.ru_majflt.into()), count(rusage.ru_nvcsw.into()), count(rusage.ru_nivcsw.into()))
 }
 
 /// Reaps `pid`, waiting until it has exited: its status and what it used. The one reap of a
 /// child `start` made: it leaves [`unreaped`]'s list here, reaped, or found reaped already
 /// (`ECHILD`, which names the second reap as the error it is).
-pub(crate) fn reap(pid: pid_t) -> io::Result<(core::ffi::c_int, blaze_sys::posix::thread::rusage)> {
+pub(crate) fn reap(pid: pid_t) -> io::Result<(core::ffi::c_int, libc::rusage)> {
     // On Linux a `wait4(WNOHANG)`, and where the child still runs, its exit waited for on the
     // thread's wait ring (`IORING_OP_WAITID`, leaving it unreaped) before that reap.
     #[cfg(target_os = "linux")]
@@ -557,7 +556,7 @@ pub(crate) fn reap(pid: pid_t) -> io::Result<(core::ffi::c_int, blaze_sys::posix
     };
     match &reaped {
         Ok(_) => unlist(pid),
-        Err(error) if error.raw_os_error() == Some(i32::from(Errno::Child.raw())) => {
+        Err(error) if error.raw_os_error() == Some(Errno::CHILD.raw_os_error()) => {
             unlist(pid);
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
@@ -629,16 +628,16 @@ pub(crate) fn communicate(
     let mut chunk = [0u8; CHUNK];
     loop {
         // Which pipe each pollfd is: the input, or an output by its index.
-        let mut fds = [PollFd::new(Fd::new(-1), PollEvents::NONE); 3];
+        let mut fds = [PollFd::new(-1, PollEvents::empty()); 3];
         let mut which = [None; 3];
         let mut n = 0;
         if let Some(fd) = &stdin {
-            *fds.get_mut(n).ok_or_else(invalid)? = PollFd::new(Fd::new(fd.as_raw_fd()), PollEvents::OUT);
+            *fds.get_mut(n).ok_or_else(invalid)? = PollFd::new(fd.as_raw_fd(), PollEvents::OUT);
             n += 1;
         }
         for (at, fd) in outputs.iter().enumerate() {
             if let Some(fd) = fd {
-                *fds.get_mut(n).ok_or_else(invalid)? = PollFd::new(Fd::new(fd.as_raw_fd()), PollEvents::IN);
+                *fds.get_mut(n).ok_or_else(invalid)? = PollFd::new(fd.as_raw_fd(), PollEvents::IN);
                 *which.get_mut(n).ok_or_else(invalid)? = Some(at);
                 n += 1;
             }
@@ -654,7 +653,7 @@ pub(crate) fn communicate(
             Err(error) => return Err(error),
         }
         for (polled, which) in fds.iter().zip(which) {
-            if polled.found() == PollEvents::NONE {
+            if polled.found().is_empty() {
                 continue;
             }
             match which {

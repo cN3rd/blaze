@@ -6,9 +6,8 @@
 //! or intercept `SIGSEGV`/`SIGBUS`, the interposed wrapper must forward directly to the host C
 //! library's symbol with the exact C ABI and `errno` semantics.
 //!
-//! Real OS/POSIX/pthread/dl/clock/errno/signal calls belong in `blaze-sys` — this module holds
-//! **only** the C-library interposition forwarding declarations and opaque pointer-only C structs
-//! that those wrappers forward to.
+//! This module holds the C-library interposition forwarding declarations and opaque
+//! pointer-only C structs that those wrappers forward to.
 
 #![allow(
     non_camel_case_types,
@@ -19,9 +18,7 @@ use core::ffi::{c_char, c_int, c_void};
 #[cfg(target_os = "linux")]
 use core::ffi::{c_uint, c_ulong};
 
-use blaze_sys::Timespec;
-use blaze_sys::posix::net::sockaddr;
-use blaze_sys::posix::proc::stat;
+use libc::{sockaddr, timespec};
 #[cfg(target_os = "linux")]
 use libc::sighandler_t;
 use libc::{clockid_t, mode_t, pid_t, socklen_t};
@@ -75,13 +72,11 @@ pub(crate) struct posix_spawnattr_t {
 }
 
 #[cfg(target_os = "macos")]
-pub use blaze_sys::posix::proc::{posix_spawn_file_actions_t, posix_spawnattr_t};
+pub use libc::{posix_spawn_file_actions_t, posix_spawnattr_t};
 
 // ---- Linux glibc `sigset_t` and `struct sigaction` ABI ----
 //
-// `blaze_sys::posix::signal::{sigset_t, sigaction}` use the Linux kernel's 8-byte `SigSet` and
-// 32-byte `SigAction` (because `blaze-sys` makes raw `rt_sigaction` syscalls). Guest code
-// calling C `sigaction(2)` passes glibc's 128-byte `sigset_t` and 152-byte `struct sigaction`
+// Guest code calling C `sigaction(2)` passes glibc's 128-byte `sigset_t` and 152-byte `struct sigaction`
 // (`sysdeps/unix/sysv/linux/bits/sigaction.h`, identical on Linux x86_64 and aarch64).
 
 /// glibc's 1024-bit `sigset_t` (`bits/types/__sigset_t.h`): 16 `unsigned long` words (128 bytes).
@@ -141,9 +136,9 @@ unsafe extern "C" {
     // Note: on macOS arm64 (the only Darwin arch `blaze-launch-rt` builds on), `stat`, `lstat`,
     // `fstatat`, `opendir`, and `readdir` use 64-bit inodes under their plain symbol names (no
     // `$INODE64` suffix). Only `realpath` uses `$DARWIN_EXTSN`.
-    pub(crate) fn stat(path: *const c_char, buf: *mut stat) -> c_int;
-    pub(crate) fn lstat(path: *const c_char, buf: *mut stat) -> c_int;
-    pub(crate) fn fstatat(dirfd: c_int, path: *const c_char, buf: *mut stat, flags: c_int) -> c_int;
+    pub(crate) fn stat(path: *const c_char, buf: *mut libc::stat) -> c_int;
+    pub(crate) fn lstat(path: *const c_char, buf: *mut libc::stat) -> c_int;
+    pub(crate) fn fstatat(dirfd: c_int, path: *const c_char, buf: *mut libc::stat, flags: c_int) -> c_int;
     pub(crate) fn access(path: *const c_char, amode: c_int) -> c_int;
     pub(crate) fn faccessat(dirfd: c_int, path: *const c_char, amode: c_int, flags: c_int) -> c_int;
     pub(crate) fn readlink(path: *const c_char, buf: *mut c_char, bufsiz: usize) -> isize;
@@ -152,7 +147,7 @@ unsafe extern "C" {
     pub(crate) fn realpath(path: *const c_char, resolved: *mut c_char) -> *mut c_char;
     pub(crate) fn chdir(path: *const c_char) -> c_int;
     pub(crate) fn getcwd(buf: *mut c_char, size: usize) -> *mut c_char;
-    pub(crate) fn clock_gettime(clk_id: clockid_t, tp: *mut Timespec) -> c_int;
+    pub(crate) fn clock_gettime(clk_id: clockid_t, tp: *mut timespec) -> c_int;
 
     // -- Stdio & directory streams (`bin_remap.rs`, `observe.rs`) --
     pub(crate) fn fopen(path: *const c_char, mode: *const c_char) -> *mut FILE;

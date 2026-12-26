@@ -277,9 +277,9 @@ fn ns_get_args_exist() {
     // the process arguments or environment, and we only copy the three slot values.
     let (argc, argv, envp) = unsafe {
         (
-            *blaze_sys::posix::proc::_NSGetArgc(),
-            *blaze_sys::posix::proc::_NSGetArgv(),
-            *blaze_sys::posix::proc::_NSGetEnviron(),
+            *libc::_NSGetArgc(),
+            *libc::_NSGetArgv(),
+            *libc::_NSGetEnviron(),
         )
     };
     assert!(argc >= 1 && !argv.is_null() && !envp.is_null());

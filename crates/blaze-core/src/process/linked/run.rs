@@ -110,7 +110,7 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
             // `spawned.pid` is this process's child, not yet reaped, so it and the group it
             // leads are no one else's. The watch's error is the one returned; the reap below
             // says whether the kill ended it.
-            _ = blaze_sys::posix::signal::kill(target, blaze_sys::posix::signal::SIGKILL);
+            _ = super::signal::kill(target, libc::SIGKILL);
             _ = super::super::reap(spawned.pid);
             drop(listed);
             return Err(refuse(LinkOp::Watch, os_of(&error)));
@@ -174,10 +174,10 @@ impl LinkedChild {
     pub fn kill_now(self) -> Result<Exit, LinkError> {
         // The pid is unreaped (this value lives), so it is this process's child and no one
         // else's.
-        if let Err(errno) = blaze_sys::posix::signal::kill(self.pid, blaze_sys::posix::signal::SIGKILL) {
+        if let Err(errno) = super::signal::kill(self.pid, libc::SIGKILL) {
             // An unreaped child is a zombie at worst, which `kill` still finds; ESRCH would
             // mean the pid is not ours, which the unreaped state rules out.
-            return Err(self.error(LinkOp::KillGroup, i32::from(errno.raw())));
+            return Err(self.error(LinkOp::KillGroup, errno.raw_os_error()));
         }
         self.reap_now()
     }
@@ -190,8 +190,8 @@ impl LinkedChild {
         let target = if self.own_group { -self.pid } else { self.pid };
         // The pid is unreaped (this value lives), so it, and the group it leads where
         // `own_group`, is this process's child and no one else's.
-        blaze_sys::posix::signal::kill(target, blaze_sys::posix::signal::SIGTERM)
-            .map_err(|errno| self.error(LinkOp::Terminate, i32::from(errno.raw())))
+        super::signal::kill(target, libc::SIGTERM)
+            .map_err(|errno| self.error(LinkOp::Terminate, errno.raw_os_error()))
     }
 }
 
@@ -255,12 +255,12 @@ mod tests {
         assert_eq!(ended(started.child, bound), Exit::Exited(7));
 
         let started = crate::ok(start_run(&sh("kill -s KILL $$"), &link(&[], null)));
-        assert_eq!(ended(started.child, bound), Exit::Signaled(blaze_sys::posix::signal::SIGKILL));
+        assert_eq!(ended(started.child, bound), Exit::Signaled(libc::SIGKILL));
 
         let child = crate::ok(start_run(&sh("exec sleep 30"), &link(&[], null))).child;
         let soon = Deadline::after(child.clock().now(), Duration::from_millis(100));
         let Waited::Running(child) = crate::ok(child.wait_until(soon)) else { panic!("it still runs") };
-        assert_eq!(crate::ok(child.kill_now()), Exit::Signaled(blaze_sys::posix::signal::SIGKILL));
+        assert_eq!(crate::ok(child.kill_now()), Exit::Signaled(libc::SIGKILL));
 
         // A two-byte message "hi" behind its four-byte big-endian length, on descriptor 3.
         let (mut parent, end) = crate::ok(channel::pair());
@@ -293,11 +293,11 @@ mod tests {
         let pid = crate::ok(start_detached(&sh("exec sleep 30")));
         assert!(pid > 0, "detached child has a positive pid: {pid}");
         let child_pid = crate::ok(libc::pid_t::try_from(pid));
-        let sid = crate::ok(blaze_sys::posix::thread::getsid(child_pid));
-        let own_sid = crate::ok(blaze_sys::posix::thread::getsid(0));
+        let sid = crate::ok(crate::raw::unix::session_id(child_pid));
+        let own_sid = crate::ok(crate::raw::unix::session_id(0));
         // Clean up the test child immediately before asserting so no process is leaked on failure.
         // `child_pid` is our unreaped child process.
-        _ = blaze_sys::posix::signal::kill(child_pid, blaze_sys::posix::signal::SIGKILL);
+        _ = super::super::signal::kill(child_pid, libc::SIGKILL);
         let _ = super::super::super::reap(child_pid);
         assert_eq!(sid, child_pid, "detached child leads its own session (sid == pid)");
         assert_ne!(sid, own_sid, "detached child is in a different session from its parent");
@@ -307,7 +307,7 @@ mod tests {
     fn open_fd_count() -> usize {
         // `F_GETFD` inspects descriptor existence without side effects; a closed number is EBADF.
         (0..1024)
-            .filter(|&fd| crate::raw::retry_intr(|| blaze_sys::posix::io::close_on_exec(blaze_sys::Fd::new(fd))).is_ok())
+            .filter(|&fd| crate::raw::unix::fd_exists(fd))
             .count()
     }
 
@@ -348,6 +348,6 @@ mod tests {
         missing.env.clear();
         let err = crate::some(start_run(&missing, &link(&[], Streams::PIPED)).err());
         assert_eq!(err.op, LinkOp::Spawn);
-        assert_eq!(err.os, i32::from(blaze_sys::Errno::NoEnt.raw()), "expected ENOENT, got {err}");
+        assert_eq!(err.os, rustix::io::Errno::NOENT.raw_os_error(), "expected ENOENT, got {err}");
     }
 }

@@ -40,7 +40,7 @@ enum Blocker {
     /// block: the macro's calls into `proc_macro` have nothing to bind (comptime-native.md,
     /// "The first rung", step 3).
     NoProcMacroRecords,
-    /// On Linux the compile-time layer cannot install: blaze-sys has no `dlsym` there, which
+    /// On Linux the compile-time layer cannot install: the real-function lookup is absent, which
     /// blaze-comptime-sys's `Real` requires (blaze-launcher comptime.rs `real`; macOS has it).
     #[cfg(target_os = "linux")]
     NoRealFunctionsOnLinux,
@@ -58,7 +58,7 @@ impl fmt::Display for Blocker {
             ),
             Blocker::NoProcMacroRecords => f.write_str("`proc_macro` and `std` are not code records with the shim's native import block"),
             #[cfg(target_os = "linux")]
-            Blocker::NoRealFunctionsOnLinux => f.write_str("on Linux blaze-sys gives no `dlsym` for the layer's `Real` (blaze-launcher comptime.rs `real`)"),
+            Blocker::NoRealFunctionsOnLinux => f.write_str("on Linux the layer has no `dlsym` lookup for `Real` (blaze-launcher comptime.rs `real`)"),
             Blocker::NoComptimeParent => f.write_str("no parent spawns a `comptime:` launcher with its host on descriptor 4"),
         }
     }
@@ -102,7 +102,7 @@ fn expand_native(world: &World) -> Result<std::string::String, &'static [Blocker
 /// `#[derive(Hello)]` on `Greeter`, expanded natively, equals the rung's stated expansion in
 /// every field `first_difference` compares.
 #[test]
-#[ignore = "D175 rung blocked: no `comptime:blaze_proc_macro_expand` entry nor harness static (blaze-scope task/lower.rs); proc_macro/std not code records; on Linux blaze-sys gives no `dlsym` for the layer (blaze-launcher comptime.rs `real`); no parent spawns a `comptime:` launcher"]
+#[ignore = "D175 rung blocked: no `comptime:blaze_proc_macro_expand` entry nor harness static (blaze-scope task/lower.rs); proc_macro/std not code records; on Linux the layer has no `dlsym` lookup (blaze-launcher comptime.rs `real`); no parent spawns a `comptime:` launcher"]
 fn derive_hello_expands_natively_as_the_rung_states() {
     let world = rung_world();
     let native = match expand_native(&world) {

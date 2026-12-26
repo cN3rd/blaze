@@ -51,7 +51,6 @@ use std::{
     sync::atomic::{AtomicU64, Ordering::Relaxed},
 };
 
-use blaze_sys::{Fd, posix::io as sys_io};
 
 use crate::{Cache, Done, Effect, FileName, descriptors::Descriptors};
 
@@ -138,8 +137,8 @@ pub(crate) fn run<O: Opening>(root: &Path, kept: &Descriptors, count: &OpenCount
         }
         Effect::WriteBack { file, .. } => {
             let opened = kept.file(root, &file, Cache::Kept)?;
-            crate::raw::retry_intr(|| sys_io::fsync(Fd::new(opened.as_raw_fd())))
-                .map_err(|errno| named(&file, &io::Error::from_raw_os_error(i32::from(errno.raw()))))?;
+            crate::raw::retry_intr(|| rustix::fs::fsync(&opened))
+                .map_err(|errno| named(&file, &io::Error::from(errno)))?;
             Ok(Done::WrittenBack)
         }
         Effect::Read { file, at, len, .. } => {
@@ -204,8 +203,17 @@ pub(crate) fn run<O: Opening>(root: &Path, kept: &Descriptors, count: &OpenCount
         }
         Effect::Barrier { file, tag } => match kept.file(root, &file, Cache::Kept) {
             Ok(opened) => {
-                crate::raw::retry_intr(|| sys_io::barrier_fsync(Fd::new(opened.as_raw_fd())))
-                    .map_err(|errno| named(&file, &io::Error::from_raw_os_error(i32::from(errno.raw()))))?;
+                #[cfg(target_os = "macos")]
+                crate::raw::retry_io(|| {
+                    // SAFETY: the file remains open for the duration of fcntl.
+                    if unsafe { libc::fcntl(opened.as_raw_fd(), libc::F_BARRIERFSYNC) } == -1 {
+                        Err(io::Error::last_os_error())
+                    } else {
+                        Ok(())
+                    }
+                }).map_err(|error| named(&file, &error))?;
+                #[cfg(not(target_os = "macos"))]
+                crate::raw::retry_io(|| opened.sync_data()).map_err(|error| named(&file, &error))?;
                 Ok(Done::Ordered)
             }
             // Missing: made by its name (the module's rule).

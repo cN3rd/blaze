@@ -369,10 +369,7 @@ mod native {
     use core::ffi::{c_int, c_void};
     use core::sync::atomic::Ordering;
 
-    use blaze_sys::{
-        Fd,
-        posix::signal as sig,
-    };
+    use libc as sig;
 
     #[cfg(target_arch = "aarch64")]
     use super::{decode_aarch64_brk, trap_reason_name};
@@ -466,17 +463,13 @@ mod native {
 
     #[cfg(target_os = "linux")]
     fn safe_read_bytes<const N: usize>(addr: u64) -> Option<[u8; N]> {
-        use blaze_sys::linux::{
-            IoSliceMut, getpid,
-            task::{RemoteSlice, process_vm_readv},
-        };
         let base = usize::try_from(addr).ok()?;
         let mut buf = [0u8; N];
-        let remote = RemoteSlice { base, len: N };
-        match process_vm_readv(getpid(), &mut [IoSliceMut::new(&mut buf)], &[remote]) {
-            Ok(n) if n == N => Some(buf),
-            Ok(_) | Err(_) => None,
-        }
+        let local = sig::iovec { iov_base: buf.as_mut_ptr().cast(), iov_len: N };
+        let remote = sig::iovec { iov_base: base as *mut c_void, iov_len: N };
+        // SAFETY: the kernel copies from this process only into the live stack buffer.
+        (unsafe { sig::process_vm_readv(sig::getpid(), &local, 1, &remote, 1, 0) } == N as isize)
+            .then_some(buf)
     }
 
     #[cfg(target_os = "linux")]
@@ -492,13 +485,13 @@ mod native {
 
     #[cfg(target_os = "macos")]
     fn stack_bounds(sp: u64) -> Option<(u64, u64)> {
-        let me = blaze_sys::posix::thread::pthread_self();
+        let me = unsafe { sig::pthread_self() };
         // SAFETY: `me` is the faulting thread, live on macOS; both Darwin accessors are
         // lock-free reads of `pthread_t` warmed up at `FaultReport::install`.
         let (top, size) = unsafe {
             (
-                crate::wide_len(blaze_sys::posix::thread::pthread_get_stackaddr_np(me).expose_provenance()),
-                crate::wide_len(blaze_sys::posix::thread::pthread_get_stacksize_np(me)),
+                crate::wide_len(sig::pthread_get_stackaddr_np(me).addr()),
+                crate::wide_len(sig::pthread_get_stacksize_np(me)),
             )
         };
         let bottom = top.checked_sub(size)?;
@@ -594,7 +587,7 @@ mod native {
         };
         let mut line = FaultLine::new();
         format_fault_line(&mut line, &report);
-        write_all_async_safe(Fd::STDERR, line.as_bytes());
+        write_all_async_safe(2, line.as_bytes());
         reraise_default(signal);
     }
 
@@ -621,36 +614,30 @@ mod native {
             // the dynamic linker inside a signal handler.
             #[cfg(target_os = "macos")]
             {
-                let _ = sig::errno_ptr();
-                let me = blaze_sys::posix::thread::pthread_self();
+                let _ = unsafe { sig::__error() };
+                let me = unsafe { sig::pthread_self() };
                 // SAFETY: `me` is the calling thread.
                 let _ = unsafe {
                     (
-                        blaze_sys::posix::thread::pthread_get_stackaddr_np(me),
-                        blaze_sys::posix::thread::pthread_get_stacksize_np(me),
+                        sig::pthread_get_stackaddr_np(me),
+                        sig::pthread_get_stacksize_np(me),
                     )
                 };
-                if sig::set_mask(sig::SIG_UNBLOCK, &sig::SIGSET_EMPTY).is_err() {}
+                let mut empty = unsafe { core::mem::zeroed() };
+                unsafe { sig::sigemptyset(&mut empty); sig::sigprocmask(sig::SIG_UNBLOCK, &empty, core::ptr::null_mut()); }
             }
             let mut prev = [None; 4];
-            let mut ours = sig::sigaction::DEFAULT;
+            let mut ours: sig::sigaction = unsafe { core::mem::zeroed() };
             let handler: extern "C" fn(c_int, *mut sig::siginfo_t, *mut c_void) = on_fault;
             // SAFETY: an `extern "C"` function pointer has the same representation as `*const ()`,
             // and POSIX `sa_sigaction` expects its exposed address as `sighandler_t`.
-            ours.sa_sigaction = unsafe {
-                core::mem::transmute::<
-                    extern "C" fn(c_int, *mut sig::siginfo_t, *mut c_void),
-                    *const (),
-                >(handler)
-            }
-            .expose_provenance();
+            ours.sa_sigaction = handler as usize;
             ours.sa_flags = sig::SA_SIGINFO | sig::SA_RESETHAND | sig::SA_ONSTACK;
             for (slot, &signal) in prev.iter_mut().zip(FAULT_SIGNALS.iter()) {
-                if let Ok(before) = sig::get_action(signal) {
-                    // SAFETY: `on_fault` is async-signal-safe and a function of this binary.
-                    if unsafe { sig::set_action(signal, &ours) }.is_ok() {
-                        *slot = Some(before);
-                    }
+                let mut before: sig::sigaction = unsafe { core::mem::zeroed() };
+                // SAFETY: action pointers are valid for the duration of sigaction.
+                if unsafe { sig::sigaction(signal, &ours, &mut before) } == 0 {
+                    *slot = Some(before);
                 }
             }
             FaultReport { installed: true, prev }
@@ -698,18 +685,18 @@ mod tests {
     #[test]
     fn nested_fault_returns_restore_each_errno() {
         use crate::interrupt::native::SavedErrno;
-        use blaze_sys::{Errno, posix::signal as sig};
+        use libc as sig;
 
-        let cell = sig::errno_ptr();
+        let cell = unsafe { sig::__error() };
         // SAFETY: all raw accesses use the calling thread's live errno cell.
         let original = unsafe { cell.read() };
-        for value in [i32::from(Errno::Inval.raw()), -17, 0x1234_5678] {
+        for value in [sig::EINVAL, -17, 0x1234_5678] {
             let _outer = SavedErrno::capture();
             // SAFETY: this thread alone writes its errno cell.
             unsafe { cell.write(value) };
             {
                 let _inner = SavedErrno::capture();
-                sig::set_errno(Errno::Again);
+                unsafe { cell.write(sig::EAGAIN) };
             }
             // SAFETY: read the same thread-local c_int without narrowing.
             assert_eq!(unsafe { cell.read() }, value);

@@ -20,6 +20,23 @@ fn simulated_world_refuses_host_spawner_by_name() {
 
 #[cfg(all(target_os = "windows", feature = "testing"))]
 mod native_windows {
+    fn process_alive(pid: u32) -> bool {
+        use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, WAIT_TIMEOUT},
+            System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE}};
+        if pid == 0 { return false; }
+        // SAFETY: OpenProcess yields a borrowed process handle or null for an inaccessible PID.
+        let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+        if handle.is_null() {
+            // SAFETY: GetLastError reads the current thread's last Win32 error.
+            return unsafe { GetLastError() } != ERROR_INVALID_PARAMETER;
+        }
+        // SAFETY: the handle is live until CloseHandle; zero timeout does not block.
+        let waiting = unsafe { WaitForSingleObject(handle, 0) };
+        // SAFETY: OpenProcess returned this owned handle and nothing uses it after the wait.
+        unsafe { CloseHandle(handle) };
+        waiting == WAIT_TIMEOUT
+    }
+
     use core::time::Duration;
 
     use blaze_core::wait::{Clock as _, Deadline, Monotonic, sleep_until};
@@ -164,7 +181,7 @@ mod native_windows {
                 panic!("sleeper exited unexpectedly early: {exit:?}");
             }
         };
-        assert_eq!(blaze_sys::windows::threading::is_process_alive(pid), Ok(true));
+        assert_eq!(process_alive(pid), true);
 
         drop(child);
 
@@ -172,7 +189,7 @@ mod native_windows {
         let limit = Deadline::after(clock.now(), Duration::from_secs(5));
         let mut dead = false;
         while !limit.passed(clock.now()) {
-            if blaze_sys::windows::threading::is_process_alive(pid) == Ok(false) {
+            if !process_alive(pid) {
                 dead = true;
                 break;
             }

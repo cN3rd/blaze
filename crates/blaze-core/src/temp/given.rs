@@ -30,7 +30,7 @@ pub fn base_in(tmpdir: Option<&Path>, platform: &Path) -> PathBuf {
 #[cfg(target_os = "macos")]
 #[expect(unsafe_code, reason = "confstr into a stack buffer it is told the length of")]
 pub fn platform() -> PathBuf {
-    use blaze_sys::posix::thread::{_CS_DARWIN_USER_TEMP_DIR, confstr};
+    use libc::{_CS_DARWIN_USER_TEMP_DIR, confstr};
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
     // PATH_MAX on macOS: the longest path `confstr` can answer.

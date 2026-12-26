@@ -85,7 +85,7 @@ pub(crate) const WORDS: &[&str] = &[
     // Unified `saw`-pass triggers
     "Io", "leak", "while", "StdVec",
     // Unified formerly-`NO_WORD` dispatch checks in `Pass::on_word`
-    "match", "proc_macro", "proc_macro_derive", "proc_macro_attribute", "blaze_sys", "no_mangle",
+    "match", "proc_macro", "proc_macro_derive", "proc_macro_attribute", "no_mangle",
     "export_name", "link_section", "asm", "global_asm", "naked_asm",
     // Fused module rule dispatch & trigger words (`rules/*.rs`)
     // `discarded_error`
@@ -625,7 +625,6 @@ pub(crate) const W_MATCH: u16 = word("match");
 pub(crate) const W_PROC_MACRO: u16 = word("proc_macro");
 pub(crate) const W_PROC_MACRO_DERIVE: u16 = word("proc_macro_derive");
 pub(crate) const W_PROC_MACRO_ATTRIBUTE: u16 = word("proc_macro_attribute");
-pub(crate) const W_BLAZE_SYS: u16 = word("blaze_sys");
 pub(crate) const W_NO_MANGLE: u16 = word("no_mangle");
 pub(crate) const W_EXPORT_NAME: u16 = word("export_name");
 pub(crate) const W_LINK_SECTION: u16 = word("link_section");

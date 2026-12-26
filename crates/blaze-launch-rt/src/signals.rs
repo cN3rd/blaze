@@ -37,9 +37,9 @@ use core::ops::Range;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 
-use blaze_sys::posix::{io, signal as os};
+use libc as os;
 use libc::sighandler_t;
-use blaze_sys::{Errno, Fd};
+use rustix::io::Errno;
 
 use crate::retired::Table;
 use crate::sys::{self, SysError};
@@ -55,7 +55,7 @@ mod tests;
 
 use row::{Busy, Plant, Row, Value};
 
-// The program calls the C library's ABI. macOS uses that same layout in blaze-sys;
+// The program calls the C library's ABI. macOS uses that same layout in libc;
 // glibc's action and 1024-bit set are larger than the Linux kernel's forms.
 #[cfg(target_os = "macos")]
 pub type ProgramAction = os::sigaction;
@@ -123,7 +123,69 @@ pub const TRIES: u32 = 1 << 20;
 
 /// Only the kernel mask is initialized by Linux sigset operations. The rest of
 /// glibc's 128-byte storage must never become atomic words.
-const MASK_WORDS: usize = core::mem::size_of::<os::sigset_t>().div_ceil(8);
+const MASK_WORDS: usize = if cfg!(target_os = "linux") { 1 } else { core::mem::size_of::<os::sigset_t>().div_ceil(8) };
+
+fn last_errno() -> Errno {
+    Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EINVAL))
+}
+
+fn get_action(sig: c_int) -> Result<os::sigaction, Errno> {
+    // SAFETY: libc initializes the output action.
+    let mut action = unsafe { core::mem::zeroed() };
+    if unsafe { os::sigaction(sig, ptr::null(), &mut action) } == 0 { Ok(action) } else { Err(last_errno()) }
+}
+
+unsafe fn set_action(sig: c_int, action: &os::sigaction) -> Result<os::sigaction, Errno> {
+    // SAFETY: libc reads the live action and fills the previous action.
+    let mut old = unsafe { core::mem::zeroed() };
+    if unsafe { os::sigaction(sig, action, &mut old) } == 0 { Ok(old) } else { Err(last_errno()) }
+}
+
+fn default_action() -> os::sigaction {
+    // SAFETY: zero is SIG_DFL and an empty mask.
+    unsafe { core::mem::zeroed() }
+}
+
+fn full_set() -> os::sigset_t {
+    // SAFETY: libc initializes this mask.
+    let mut mask = unsafe { core::mem::zeroed() };
+    unsafe { os::sigfillset(&mut mask) };
+    mask
+}
+
+fn native_set(mask: &[u64; MASK_WORDS]) -> os::sigset_t {
+    let mut set: os::sigset_t = unsafe { core::mem::zeroed() };
+    // SAFETY: the first word of libc's signal set is the kernel signal mask on Linux;
+    // macOS copies its entire four-byte sigset from the recorded value.
+    unsafe { ptr::copy_nonoverlapping(mask.as_ptr().cast::<u8>(), (&raw mut set).cast::<u8>(),
+        if cfg!(target_os = "linux") { 8 } else { core::mem::size_of::<os::sigset_t>() }) };
+    set
+}
+
+fn set_mask(how: c_int, mask: &os::sigset_t) -> Result<os::sigset_t, Errno> {
+    // SAFETY: pthread_sigmask fills `previous` and borrows the initialized mask.
+    let mut previous = unsafe { core::mem::zeroed() };
+    let code = unsafe { os::pthread_sigmask(how, mask, &mut previous) };
+    if code == 0 { Ok(previous) } else { Err(Errno::from_raw_os_error(code)) }
+}
+
+fn alt_stack() -> Result<os::stack_t, Errno> {
+    // SAFETY: sigaltstack fills the previous stack descriptor.
+    let mut stack = unsafe { core::mem::zeroed() };
+    if unsafe { os::sigaltstack(ptr::null(), &mut stack) } == 0 { Ok(stack) } else { Err(last_errno()) }
+}
+
+unsafe fn set_alt_stack(stack: &os::stack_t) -> Result<(), Errno> {
+    if unsafe { os::sigaltstack(stack, ptr::null_mut()) } == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
+fn reset_default(sig: c_int) -> Result<(), Errno> {
+    unsafe { set_action(sig, &default_action()) }.map(|_| ())
+}
+
+fn raise_signal(sig: c_int) -> Result<(), Errno> {
+    if unsafe { os::raise(sig) } == 0 { Ok(()) } else { Err(last_errno()) }
+}
 
 /// Most launcher threads [`launcher_thread`] marks.
 const LAUNCHER_THREADS: usize = 8;
@@ -164,7 +226,7 @@ pub unsafe fn install<const N: usize>(table: &'static Table<N>, area: Range<usiz
     if INSTALLED.swap(true, Ordering::AcqRel) {
         return Err(SysError {
             call: "signals::install a second time (previous would be the launcher's own handler)",
-            errno: i32::from(Errno::Already.raw()),
+            errno: Errno::ALREADY.raw_os_error(),
             at: 0,
             len: 0,
         });
@@ -178,26 +240,26 @@ pub unsafe fn install<const N: usize>(table: &'static Table<N>, area: Range<usiz
     RETIRED_AT.store(unsafe { crate::fn_raw_ptr(reader) }.cast_mut(), Ordering::Release);
     alternate_stack()?;
     for (&sig, previous) in OWNED.iter().zip(&PREVIOUS) {
-        let before = os::get_action(sig)
+        let before = get_action(sig)
             .map_err(|error| failed("sigaction (reading the launcher's own SIGSEGV/SIGBUS action)", error))?;
         let mut mask = [0; MASK_WORDS];
         #[cfg(target_os = "linux")]
-        { mask[0] = before.sa_mask.0; }
+        { mask[0] = unsafe { (&raw const before.sa_mask).cast::<u64>().read() }; }
         #[cfg(target_os = "macos")]
         { mask[0] = u64::from(before.sa_mask); }
         let value = Value { handler: before.sa_sigaction, flags: flags_word(before.sa_flags), mask };
         if previous.replace(&value, TRIES, Plant::None).is_err() {
             // Only this call writes `PREVIOUS`, once: a busy row is a second writer.
-            return Err(failed("signals::install (the previous-action row was busy)", Errno::Busy));
+            return Err(failed("signals::install (the previous-action row was busy)", Errno::BUSY));
         }
-        let mut ours = os::sigaction::DEFAULT;
+        let mut ours = default_action();
         let handler: unsafe extern "C" fn(c_int, *mut os::siginfo_t, *mut c_void) = on_fault;
         // SAFETY: handler is a thin C function pointer.
         ours.sa_sigaction = unsafe { crate::fn_raw_ptr(handler) }.expose_provenance();
         ours.sa_flags = os::SA_SIGINFO | os::SA_ONSTACK;
         // SAFETY: `ours` names `on_fault`, which is async-signal-safe and lives as long as the
         // process (a function of this binary).
-        unsafe { os::set_action(sig, &ours) }
+        unsafe { set_action(sig, &ours) }
             .map_err(|error| failed("sigaction (installing the launcher's fault handler)", error))?;
     }
     Ok(())
@@ -218,7 +280,7 @@ pub fn launcher_thread() -> Result<(), SysError> {
     }
     Err(SysError {
         call: "signals::launcher_thread (every launcher-thread row is taken)",
-        errno: i32::from(Errno::NoSpc.raw()),
+        errno: Errno::NOSPC.raw_os_error(),
         at: 0,
         len: LAUNCHER_THREADS,
     })
@@ -256,11 +318,11 @@ pub unsafe extern "C" fn sigaction(sig: c_int, act: *const ProgramAction, old: *
         let value = unsafe { value_of(act) };
         if let Some(flag) = refused_flag(c_int::from_ne_bytes(value.flags.to_ne_bytes())) {
             refuse(sig, flag);
-            set_errno(i32::from(Errno::Inval.raw()));
+            set_errno(Errno::INVAL.raw_os_error());
             return -1;
         }
         if value.handler == os::SIG_ERR {
-            set_errno(i32::from(Errno::Inval.raw()));
+            set_errno(Errno::INVAL.raw_os_error());
             return -1;
         }
         match record(sig, program, &value) {
@@ -294,7 +356,7 @@ pub unsafe extern "C" fn signal(sig: c_int, handler: sighandler_t) -> sighandler
         return unsafe { crate::libc_interpose::signal(sig, handler) };
     };
     if handler == os::SIG_ERR {
-        set_errno(i32::from(Errno::Inval.raw()));
+        set_errno(Errno::INVAL.raw_os_error());
         return os::SIG_ERR;
     }
     let value = Value { handler, flags: flags_word(os::SA_RESTART), mask: [0; MASK_WORDS] };
@@ -452,7 +514,7 @@ fn disarm_poll_page_with<R>(disarm: impl FnOnce() -> Result<(), SysError>, faile
 
 fn poll_disarm_failed(err: SysError) -> ! {
     poll_disarm_line(err).write();
-    os::exit_now(134)
+    unsafe { os::_exit(134) }
 }
 
 fn poll_disarm_line(err: SysError) -> Line {
@@ -540,7 +602,7 @@ pub(crate) unsafe fn handle_osr_poll_fault(ctx: *mut c_void) {
             // Darwin's uc_stack can describe the signal frame. Query the
             // installed bounds with sigaltstack(NULL, &alt) before spilling.
             #[cfg(target_os = "macos")]
-            let Ok(installed) = os::alt_stack() else {
+            let Ok(installed) = alt_stack() else {
                 disarm_poll_page_or_stop();
                 return;
             };
@@ -603,10 +665,7 @@ unsafe fn run(sig: c_int, info: *mut os::siginfo_t, ctx: *mut c_void, action: &V
         os::SIG_IGN if from_fault => default(sig, from_fault),
         os::SIG_IGN => {}
         handler => {
-            #[cfg(target_os = "linux")]
-            let mask = blaze_sys::linux::SigSet(action.mask[0]);
-            #[cfg(target_os = "macos")]
-            let mask = set_of(&action.mask);
+            let mask = native_set(&action.mask);
             with_blocked(sig, &mask, || {
                 if action.flags & flags_word(os::SA_SIGINFO) != 0 {
                     // SAFETY: the action was recorded with SA_SIGINFO, so its word is a
@@ -629,9 +688,9 @@ unsafe fn run(sig: c_int, info: *mut os::siginfo_t, ctx: *mut c_void, action: &V
 /// handler returns; a signal a process sent is raised again (it stays pending while the
 /// handler runs, then the default ends the process).
 fn default(sig: c_int, from_fault: bool) {
-    required(sig, b"restoring default action", os::reset_default(sig));
+    required(sig, b"restoring default action", reset_default(sig));
     if !from_fault {
-        required(sig, b"raising default signal", os::raise_signal(sig));
+        required(sig, b"raising default signal", raise_signal(sig));
     }
 }
 
@@ -647,10 +706,10 @@ fn required<T>(sig: c_int, operation: &[u8], result: Result<T, Errno>) -> T {
             line.put(b" failed while ");
             line.put(operation);
             line.put(b" errno=");
-            line.hex(usize::from(error.raw()));
+            line.hex(error.raw_os_error() as usize);
             line.put(b"\n");
             line.write();
-            os::exit_now(70)
+            unsafe { os::_exit(70) }
         }
     }
 }
@@ -674,9 +733,9 @@ unsafe fn retired_at<const N: usize>(address: usize) {
 // though POSIX does not list it. Only compare the identity, never dereference it.
 fn launcher_thread_key() -> usize {
     #[cfg(target_os = "macos")]
-    let key = blaze_sys::posix::thread::pthread_self().addr();
+    let key = unsafe { libc::pthread_self() } as usize;
     #[cfg(target_os = "linux")]
-    let key = usize::from_ne_bytes(blaze_sys::posix::thread::pthread_self().to_ne_bytes());
+    let key = unsafe { libc::pthread_self() } as usize;
     key
 }
 
@@ -704,13 +763,13 @@ pub(crate) fn is_fault(code: c_int) -> bool {
 /// Any guest signal handler can call sigaction and spin on this thread's
 /// own odd sequence. Block all catchable signals until publication.
 fn record(sig: c_int, program: &Row<MASK_WORDS>, value: &Value<MASK_WORDS>) -> Result<Value<MASK_WORDS>, Busy> {
-    with_blocked(sig, &os::full_set(), || program.replace(value, TRIES, Plant::None))
+    with_blocked(sig, &full_set(), || program.replace(value, TRIES, Plant::None))
 }
 
 fn with_blocked<T>(sig: c_int, mask: &os::sigset_t, body: impl FnOnce() -> T) -> T {
-    let before = required(sig, b"blocking signals", os::set_mask(os::SIG_BLOCK, mask));
+    let before = required(sig, b"blocking signals", set_mask(os::SIG_BLOCK, mask));
     let result = body();
-    required(sig, b"restoring signal mask", os::set_mask(os::SIG_SETMASK, &before));
+    required(sig, b"restoring signal mask", set_mask(os::SIG_SETMASK, &before));
     result
 }
 
@@ -743,7 +802,7 @@ unsafe fn value_of(act: *const ProgramAction) -> Value<MASK_WORDS> {
         ptr::copy_nonoverlapping(
             (&raw const (*act).sa_mask).cast::<u8>(),
             mask.as_mut_ptr().cast::<u8>(),
-            core::mem::size_of::<os::sigset_t>(),
+            if cfg!(target_os = "linux") { 8 } else { core::mem::size_of::<os::sigset_t>() },
         );
         Value { handler: (*act).sa_sigaction, flags: flags_word((*act).sa_flags), mask }
     }
@@ -757,7 +816,7 @@ fn set_of(mask: &[u64; MASK_WORDS]) -> ProgramMask {
         ptr::copy_nonoverlapping(
             mask.as_ptr().cast::<u8>(),
             ptr::from_mut(&mut set).cast::<u8>(),
-            core::mem::size_of::<os::sigset_t>(),
+            if cfg!(target_os = "linux") { 8 } else { core::mem::size_of::<os::sigset_t>() },
         )
     };
     set
@@ -775,35 +834,35 @@ fn action_of(value: &Value<MASK_WORDS>) -> ProgramAction {
 /// Gives the calling thread an alternate signal stack when it has none:
 /// `max(SIGSTKSZ, 64 KiB)` rounded to pages, with an inaccessible guard page below it.
 fn alternate_stack() -> Result<(), SysError> {
-    let current = os::alt_stack().map_err(|error| failed("sigaltstack (reading the thread's alternate stack)", error))?;
+    let current = alt_stack().map_err(|error| failed("sigaltstack (reading the thread's alternate stack)", error))?;
     if current.ss_flags & os::SS_DISABLE == 0 {
         return Ok(());
     }
     let page = sys::page()?;
-    let whole = core::cmp::max(os::SIGSTKSZ, 64 << 10)
+    let whole = core::cmp::max(os::SIGSTKSZ as usize, 64 << 10)
         .checked_next_multiple_of(page)
         .and_then(|size| size.checked_add(page))
-        .ok_or_else(|| failed("alternate stack size including guard", Errno::Inval))?;
+        .ok_or_else(|| failed("alternate stack size including guard", Errno::INVAL))?;
     let size = whole - page;
     // SAFETY: a fresh private anonymous mapping; nothing else names its range.
     let base = unsafe {
-        io::mmap(None, whole, io::Prot::READ | io::Prot::WRITE, io::MapFlags::PRIVATE | io::MapFlags::ANONYMOUS, None, 0)
+        rustix::mm::mmap_anonymous(ptr::null_mut(), whole, rustix::mm::ProtFlags::READ | rustix::mm::ProtFlags::WRITE, rustix::mm::MapFlags::PRIVATE)
     }.map_err(|error| failed("mmap (an alternate signal stack)", error))?;
-    let mut stack = os::stack_t::DISABLED;
-    stack.ss_sp = base.as_ptr().wrapping_add(page).cast::<c_void>();
+    let mut stack: os::stack_t = unsafe { core::mem::zeroed() };
+    stack.ss_sp = base.cast::<u8>().wrapping_add(page).cast::<c_void>();
     stack.ss_size = size;
     stack.ss_flags = 0;
     // SAFETY: the mapping's first page is the guard below the stack.
-    let installed = unsafe { io::mprotect(base, page, io::Prot::NONE) }
+    let installed = unsafe { rustix::mm::mprotect(base, page, rustix::mm::MprotectFlags::empty()) }
         .map_err(|error| failed("mprotect (the alternate stack's guard page)", error))
         .and_then(|()| {
             // SAFETY: the thread keeps the writable pages above the guard for its lifetime.
-            unsafe { os::set_alt_stack(&stack) }
+            unsafe { set_alt_stack(&stack) }
                 .map_err(|error| failed("sigaltstack (installing the thread's alternate stack)", error))
         });
     finish_alt_stack(installed, || {
         // SAFETY: only reached if the kernel never took ownership of this mapping.
-        unsafe { io::munmap(base, whole) }
+        unsafe { rustix::mm::munmap(base, whole) }
     })
 }
 
@@ -815,13 +874,13 @@ fn finish_alt_stack(installed: Result<(), SysError>, unmap: impl FnOnce() -> Res
 }
 
 fn failed(call: &'static str, error: Errno) -> SysError {
-    SysError { call, errno: i32::from(error.raw()), at: 0, len: 0 }
+    SysError { call, errno: error.raw_os_error(), at: 0, len: 0 }
 }
 
 pub(crate) fn errno() -> c_int {
     #[cfg(target_os = "macos")]
     // SAFETY: libSystem's __error has no preconditions and returns this thread's errno.
-    let at = unsafe { (io::real().errno)() };
+    let at = unsafe { os::__error() };
     #[cfg(target_os = "linux")]
     // SAFETY: `__errno_location()` returns the calling thread's live `errno` word.
     let at = unsafe { os::__errno_location() };
@@ -833,7 +892,7 @@ pub(crate) fn errno() -> c_int {
 pub(crate) fn set_errno(value: c_int) {
     #[cfg(target_os = "macos")]
     // SAFETY: libSystem's __error has no preconditions and returns this thread's errno.
-    let at = unsafe { (io::real().errno)() };
+    let at = unsafe { os::__error() };
     #[cfg(target_os = "linux")]
     // SAFETY: `__errno_location()` returns the calling thread's live `errno` word.
     let at = unsafe { os::__errno_location() };
@@ -883,7 +942,7 @@ impl Line {
     /// Writes the line to descriptor 2.
     fn write(&self) {
         // A fault cannot safely retry a short write or report a failed stderr via stderr.
-        let _ = io::write(Fd::STDERR, self.bytes.get(..self.at).unwrap_or(&self.bytes));
+        let _ = rustix::io::write(rustix::stdio::stderr(), self.bytes.get(..self.at).unwrap_or(&self.bytes));
     }
 }
 
@@ -894,7 +953,7 @@ fn stuck(sig: c_int) -> ! {
     line.put(name(sig));
     line.put(b" action row did not settle in 1048576 tries (signals.rs, rule 18)\n");
     line.write();
-    os::exit_now(70)
+    unsafe { os::_exit(70) }
 }
 
 /// A fault in the launcher's code area outside every retired body: no program code lives in
@@ -907,7 +966,7 @@ fn in_area(sig: c_int, address: usize) -> ! {
     line.hex(address);
     line.put(b" in the launcher's code area, outside every retired body; this is a blaze bug\n");
     line.write();
-    os::exit_now(134)
+    unsafe { os::_exit(134) }
 }
 
 /// A flag the program asked for that this module does not carry out: one line naming it.

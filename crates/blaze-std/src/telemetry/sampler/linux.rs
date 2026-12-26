@@ -1,22 +1,19 @@
 //! The Linux driver: a CPU-time timer per worker and its `SIGPROF` handler (the module doc of
 //! [`super`] says why this is the default and what the other choice is). Thin and safe: the
-//! handler, its reads of the interrupted stack and the timers are blaze-sys's
+//! handler, its reads of the interrupted stack and the timers are the native driver's
 //! `linux::sample`; here are the order and the errors.
 //!
 //! Order: [`install`] once, before the first worker enters; [`Roster::enter`] on each worker's
 //! thread as it starts (arms its timer); [`stop`] before the pool stops, which returns the
 //! proof [`Stopped`] the fold takes.
 
-use blaze_sys::{
-    Timespec,
-    linux::sample::{self, SampleError},
-};
+use super::linux_driver::{self as sample, SampleError};
 
 use super::{Roster, SamplerError, SamplerRow, Stopped};
 
 fn linux(worker: u32, why: SampleError) -> SamplerError {
     match why {
-        SampleError::Call { call, errno } => SamplerError::Linux { worker, call, errno: errno.raw(), name: errno.name() },
+        SampleError::Call { call, errno } => SamplerError::Linux { worker, call, errno: errno.raw_os_error() as u16, name: "OS error" },
         SampleError::Entered | SampleError::Full | SampleError::NotInstalled => SamplerError::Enter { worker },
         SampleError::NoStack => SamplerError::NoStack { worker },
     }
@@ -36,10 +33,7 @@ impl Roster<'static> {
             return Ok(());
         };
         let slot = self.slot(worker).ok_or(SamplerError::Enter { worker })?;
-        let every = Timespec {
-            sec: crate::int::Cast::<u64, i64>::saturate(period.ns() / 1_000_000_000),
-            nsec: crate::int::Cast::<u64, i64>::saturate(period.ns() % 1_000_000_000),
-        };
+        let every = std::time::Duration::from_nanos(period.ns());
         sample::enter(slot, every).map_err(|why| linux(worker, why))
     }
 }

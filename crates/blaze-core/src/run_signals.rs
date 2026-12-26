@@ -306,7 +306,7 @@ pub use self::native::{Asked, Held};
 #[cfg(unix)]
 #[expect(unsafe_code, reason = "installing sigaction and encoding a handler address on Unix")]
 mod native {
-    use blaze_sys::posix::{signal as sig, types::sighandler_t};
+    use libc::{self as sig, sighandler_t};
     use core::ffi::c_int;
     use core::sync::atomic::{AtomicBool, Ordering};
 
@@ -370,20 +370,25 @@ mod native {
 
     /// One `sigaction(signal, new, old)`: `new` none reads only.
     fn sigaction(signal: c_int, new: Option<&Action>) -> Result<Action, SignalError> {
-        match new {
-            None => sig::get_action(signal),
-            // SAFETY: this module installs SIG_IGN, a static one-argument async-signal-safe
-            // handler, or the original action read for this signal with its matching flags.
-            Some(action) => unsafe { sig::set_action(signal, action) },
+        // SAFETY: the action belongs to this signal; libc writes the entire old action.
+        let mut before = core::mem::MaybeUninit::<Action>::uninit();
+        let changed = unsafe {
+            sig::sigaction(signal, new.map_or(core::ptr::null(), core::ptr::from_ref), before.as_mut_ptr())
+        };
+        if changed < 0 {
+            Err(SignalError::Sigaction { signal, os: std::io::Error::last_os_error().raw_os_error().unwrap_or(0) })
+        } else {
+            // SAFETY: successful sigaction wrote the old action completely.
+            Ok(unsafe { before.assume_init() })
         }
-        .map_err(|error| SignalError::Sigaction { signal, os: i32::from(error.raw()) })
     }
 
     /// A disposition of `handler` (SIG_IGN, or a function's address), restarting interrupted
     /// calls (SA_RESTART: a read of another thread's is not cut by the parent's SIGTERM), with
     /// no signal blocked while it runs.
     fn disposition(handler: sighandler_t) -> Action {
-        let mut action = Action::DEFAULT;
+        // SAFETY: zeroed sigaction is an empty signal mask and flags; handler is filled below.
+        let mut action: Action = unsafe { core::mem::zeroed() };
         action.sa_sigaction = handler;
         action.sa_flags = sig::SA_RESTART;
         action
@@ -613,7 +618,7 @@ mod native {
         use core::time::Duration;
 
         use super::{Asked, By, Held, ParentSignals, Plant, SignalError, caught_action, sigaction};
-        use blaze_sys::posix::{signal as sig, types::sighandler_t};
+        use libc::{self as sig, sighandler_t};
         use core::ffi::c_int;
         use crate::ok;
 
@@ -641,10 +646,10 @@ mod native {
                 assert_eq!(Held::hold().map(drop), Err(SignalError::AlreadyHeld), "one holder per process");
                 assert_eq!(handler(sig::SIGINT), sig::SIG_IGN);
                 assert_eq!(handler(sig::SIGQUIT), sig::SIG_IGN);
-                assert_eq!(sig::raise_signal(sig::SIGINT), Ok(()));
-                assert_eq!(sig::raise_signal(sig::SIGQUIT), Ok(()));
+                assert_eq!(unsafe { sig::raise(sig::SIGINT) }, 0);
+                assert_eq!(unsafe { sig::raise(sig::SIGQUIT) }, 0);
                 assert!(!held.take_terminate(Duration::ZERO), "an ignored SIGINT or SIGQUIT is no SIGTERM");
-                assert_eq!(sig::raise_signal(sig::SIGTERM), Ok(()));
+                assert_eq!(unsafe { sig::raise(sig::SIGTERM) }, 0);
                 assert!(held.take_terminate(Duration::ZERO), "a caught SIGTERM is taken");
                 assert!(!held.take_terminate(Duration::ZERO), "taking it clears it");
             }
@@ -671,11 +676,11 @@ mod native {
                 assert_eq!(Asked::hold().map(drop), Err(SignalError::AlreadyHeld), "one Asked");
                 let requests = asked.requests();
                 assert_eq!(requests.stop(), None);
-                assert_eq!(sig::raise_signal(sig::SIGUSR1), Ok(()));
+                assert_eq!(unsafe { sig::raise(sig::SIGUSR1) }, 0);
                 assert_eq!(requests.take_status(), Some(By::User1), "a status asked by SIGUSR1");
                 assert_eq!(requests.take_status(), None, "taken once");
-                assert_eq!(sig::raise_signal(sig::SIGTERM), Ok(()));
-                assert_eq!(sig::raise_signal(sig::SIGINT), Ok(()));
+                assert_eq!(unsafe { sig::raise(sig::SIGTERM) }, 0);
+                assert_eq!(unsafe { sig::raise(sig::SIGINT) }, 0);
                 assert_eq!(requests.stop(), Some(By::Terminate), "the first stop is kept");
             }
             assert_eq!(handler(sig::SIGINT), mine, "SIGINT back after an asked hold");

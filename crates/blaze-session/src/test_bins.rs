@@ -49,8 +49,10 @@ use blaze_own::cap::{Box, String, Vec};
 use blaze_run::plan::NotKept;
 use blaze_cli_core::status::Watch;
 #[cfg(unix)]
-use blaze_sys::posix::io::{PollEvents, PollFd, poll};
-use blaze_sys::{Errno, Timespec};
+use rustix::event::PollFlags as PollEvents;
+use rustix::io::Errno;
+#[cfg(unix)]
+use std::os::fd::{AsFd, AsRawFd};
 use bstd::Cx;
 use bstd::fs::{Content, Dir, Durable, FsError, ReadWrite};
 use bstd::mem::Frame;
@@ -325,9 +327,9 @@ struct PrivateSocketDir {
 #[cfg(unix)]
 impl Drop for PrivateSocketDir {
     fn drop(&mut self) {
-        use blaze_sys::posix::proc::Unlink;
-        remove_in_cleanup(self.socket.as_str(), Unlink::File, self.tables);
-        remove_in_cleanup(self.dir.as_str(), Unlink::Dir, self.tables);
+
+        remove_in_cleanup(self.socket.as_str(), rustix::fs::AtFlags::empty(), self.tables);
+        remove_in_cleanup(self.dir.as_str(), rustix::fs::AtFlags::REMOVEDIR, self.tables);
     }
 }
 
@@ -358,13 +360,11 @@ impl bstd::error::Why for Ignore {
 /// as a drop has no caller to give a failure to. The kernel's refusal is lost the same way: a
 /// stale `/tmp/bzb-<nonce>` entry is named by its nonce and harms no later run.
 #[cfg(unix)]
-fn remove_in_cleanup(path: &str, how: blaze_sys::posix::proc::Unlink, tables: Alloc<'static>) {
-    use blaze_sys::posix::io::CWD;
-    use blaze_sys::posix::proc::unlink_at;
+fn remove_in_cleanup(path: &str, how: rustix::fs::AtFlags, tables: Alloc<'static>) {
+    use rustix::fs::CWD;
+    use rustix::fs::unlinkat;
     let removed = with_cstr(path, tables, |c| {
-        if let Err(errno) = unlink_at(CWD, blaze_sys::Path::new(c), how) {
-            drop(errno);
-        }
+        let _ = unlinkat(CWD, c, how);
         Ok(())
     });
     match removed {
@@ -394,14 +394,14 @@ impl PrivateBinsDir {
 #[cfg(unix)]
 impl Drop for PrivateBinsDir {
     fn drop(&mut self) {
-        use blaze_sys::posix::proc::Unlink;
+
         for file in self.files.iter().rev() {
-            remove_in_cleanup(file.as_str(), Unlink::File, self.tables);
+            remove_in_cleanup(file.as_str(), rustix::fs::AtFlags::empty(), self.tables);
         }
         for pkg in self.pkg_dirs.iter().rev() {
-            remove_in_cleanup(pkg.as_str(), Unlink::Dir, self.tables);
+            remove_in_cleanup(pkg.as_str(), rustix::fs::AtFlags::REMOVEDIR, self.tables);
         }
-        remove_in_cleanup(self.dir.as_str(), Unlink::Dir, self.tables);
+        remove_in_cleanup(self.dir.as_str(), rustix::fs::AtFlags::REMOVEDIR, self.tables);
     }
 }
 
@@ -417,11 +417,11 @@ struct PrivateSharedStubsDir {
 #[cfg(unix)]
 impl Drop for PrivateSharedStubsDir {
     fn drop(&mut self) {
-        use blaze_sys::posix::proc::Unlink;
+
         for file in self.files.iter().rev() {
-            remove_in_cleanup(file.as_str(), Unlink::File, self.tables);
+            remove_in_cleanup(file.as_str(), rustix::fs::AtFlags::empty(), self.tables);
         }
-        remove_in_cleanup(self.dir.as_str(), Unlink::Dir, self.tables);
+        remove_in_cleanup(self.dir.as_str(), rustix::fs::AtFlags::REMOVEDIR, self.tables);
     }
 }
 
@@ -610,16 +610,73 @@ enum ListenerPoll {
 #[cfg(unix)]
 fn interpret_listener_poll(
     res: Result<usize, Errno>,
-    found: blaze_sys::posix::io::PollEvents,
+    found: PollEvents,
 ) -> ListenerPoll {
-    use blaze_sys::posix::io::PollEvents;
     match res {
         Err(errno) => ListenerPoll::Err(errno),
         Ok(_) if found.contains(PollEvents::ERR) || found.contains(PollEvents::NVAL) => {
-            ListenerPoll::Err(Errno::BadF)
+            ListenerPoll::Err(Errno::BADF)
         }
+
         Ok(ready) if ready > 0 && found.contains(PollEvents::IN) => ListenerPoll::Queued,
         Ok(_) => ListenerPoll::Idle,
+    }
+}
+
+#[cfg(unix)]
+#[expect(unsafe_code, reason = "poll stores raw descriptors because peers may close between pump steps")]
+fn poll_raw(fds: &mut [libc::pollfd]) -> Result<usize, Errno> {
+    // Peer descriptors can close during a pump; stored poll entries cannot borrow them.
+    // SAFETY: the slice is a live writable array of libc poll descriptors.
+    let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 0) };
+    if ready < 0 {
+        Err(Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO)))
+    } else { Ok(ready as usize) }
+}
+
+#[cfg(unix)]
+fn poll_found(fd: &libc::pollfd) -> PollEvents {
+    PollEvents::from_bits_retain(fd.revents as _)
+}
+
+#[cfg(unix)]
+fn listen_socket(path: &[u8]) -> Result<std::os::fd::OwnedFd, Errno> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::path::Path::new(std::ffi::OsStr::from_bytes(path));
+    let listener = std::os::unix::net::UnixListener::bind(path)
+        .and_then(|listener| { listener.set_nonblocking(true)?; Ok(listener) })
+        .map_err(|error| Errno::from_raw_os_error(error.raw_os_error().unwrap_or(libc::EIO)))?;
+    Ok(listener.into())
+}
+
+#[cfg(unix)]
+#[cfg_attr(target_os = "macos", expect(unsafe_code, reason = "getpeereid reads this connected socket's credentials"))]
+fn peer_is_self_uid(fd: &std::os::fd::OwnedFd) -> Result<bool, Errno> {
+    #[cfg(target_os = "linux")]
+    return rustix::net::sockopt::socket_peercred(fd).map(|cred| cred.uid == rustix::process::geteuid());
+    #[cfg(target_os = "macos")]
+    {
+        let mut uid = 0;
+        let mut gid = 0;
+        // SAFETY: fd is an open connected Unix socket; output pointers are valid.
+        if unsafe { libc::getpeereid(fd.as_raw_fd(), &mut uid, &mut gid) } != 0 {
+            return Err(Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO)));
+        }
+
+        Ok(uid == rustix::process::geteuid().as_raw())
+    }
+}
+
+#[cfg(unix)]
+fn accept_socket(listener: &std::os::fd::OwnedFd) -> Result<std::os::fd::OwnedFd, Errno> {
+    #[cfg(target_os = "linux")]
+    return rustix::net::accept_with(listener, rustix::net::SocketFlags::NONBLOCK | rustix::net::SocketFlags::CLOEXEC);
+    #[cfg(target_os = "macos")]
+    {
+        let fd = rustix::net::accept(listener)?;
+        rustix::io::fcntl_setfd(&fd, rustix::io::FdFlags::CLOEXEC)?;
+        rustix::io::ioctl_fionbio(&fd, true)?;
+        Ok(fd)
     }
 }
 
@@ -971,11 +1028,11 @@ impl<'a, S, T> BinProtocol<'a, S, T> {
                 if let Some(session) = dead.session.as_mut() {
                     on_reap(dead.bin_id, session);
                 }
-                { 
+                {
                     self.free_slots.push(dead.slot);
                 }
                 if let Some((suite, row)) = dead.owner {
-                    { 
+                    {
                         self.evidence.push(OwnerEvidence {
                             suite,
                             row,
@@ -1053,7 +1110,7 @@ impl<'a, S, T> BinProtocol<'a, S, T> {
                     }
                 }
                 while let Some(entry) = conn.entered_fns.pop() {
-                    { 
+                    {
                         entered_fns.push(entry);
                     }
                 }
@@ -1071,7 +1128,7 @@ impl<'a, S, T> BinProtocol<'a, S, T> {
                     }
                 }
                 while let Some(entry) = ev.entered_fns.pop() {
-                    { 
+                    {
                         entered_fns.push(entry);
                     }
                 }
@@ -1406,13 +1463,13 @@ pub(crate) struct BinServer<'a, 'h, 'm, 'p, 's, 'n> {
     cached_launcher: RefCell<Option<LauncherTemplate>>,
     shared_stubs: RefCell<SharedStubsPool>,
     sock_dir_guard: PrivateSocketDir,
-    listener: blaze_sys::posix::io::OwnedFd,
+    listener: std::os::fd::OwnedFd,
     bins: Scratch<BinRuntime<'a, 'h, 'm>>,
     pool: Option<BinPool<'p, 's, 'n>>,
     #[cfg(target_os = "macos")]
     natives: Scratch<'a, crate::engine_native::NativeSend<'a>>,
-    proto: BinProtocol<'a, RealSession<'a, 'p, 's, 'n>, blaze_sys::posix::io::OwnedFd>,
-    pollfds: Scratch<blaze_sys::posix::io::PollFd>,
+    proto: BinProtocol<'a, RealSession<'a, 'p, 's, 'n>, std::os::fd::OwnedFd>,
+    pollfds: Scratch<libc::pollfd>,
     /// Failures [`BinServer::pump`] met that are one test's ([`BinServeError::is_tests`]), in the
     /// order met: each peer is already dead; the caller drains them ([`BinServer::not_served`])
     /// and gives each owner its NOT RUN while every other peer goes on being served.
@@ -1468,7 +1525,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         let extents_path = home_root.format_subpath(blaze_paths::home::EXTENTS, frame);
         let extent_dir = { str::to_owned(extents_path.as_str()) };
         let sock_dir_guard = create_private_socket_dir(sock_nonce, tables)?;
-        let listener = blaze_sys::posix::net::listen_unix(sock_dir_guard.socket.as_bytes(), 128).map_err(|errno| {
+        let listener = listen_socket(sock_dir_guard.socket.as_bytes()).map_err(|errno| {
             BinStubError::Socket { path: owned_text(sock_dir_guard.socket.as_str(), tables), errno }
         })?;
         // Lock the socket node itself to owner read/write only (`0o600`) inside the `0o700` dir:
@@ -1705,7 +1762,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 )?;
                 toolchain_id = Some(sc.toolchain());
                 for key in sc.toolchain_code_keys() {
-                    { 
+                    {
                         toolchain_keys.push(key);
                     }
                 }
@@ -1788,7 +1845,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                     crate::engine_native::NativeLoadMode::Eager => "native=",
                     crate::engine_native::NativeLoadMode::Lazy => "native=lazy:",
                 };
-                { 
+                {
                     base_config.push_str(prefix);
                     base_config.push_str(send.hex);
                     base_config.push('\n');
@@ -1805,7 +1862,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 })
             };
             if let Some((img_path, _, _, _)) = active_boot.filter(|(path, _, _, _)| !boot_images.contains(path)) {
-                { 
+                {
                     boot_images.push(img_path);
                 }
             }
@@ -1834,7 +1891,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             #[cfg(target_os = "linux")]
             {
                 let env_v = crate::work::held_str(bin.guest_path.as_str(), frame);
-                { 
+                {
                     env_pairs.push((env_k, env_v));
                 }
             }
@@ -1907,7 +1964,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
 
         let mut imgs = bin.boot_images.borrow_mut();
         let generation = u32::try_from(imgs.len().saturating_add(1)).unwrap_or(u32::MAX);
-        { 
+        {
             imgs.push(BinBootImage {
                 generation,
                 path,
@@ -1931,19 +1988,16 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         keep: &mut Result<(), NotKept>,
         keep_detail: &mut Option<String>,
     ) -> Result<(), BinServeError> {
-        use blaze_sys::posix::io::{PollEvents, PollFd, poll};
-
         // Check non-blockingly whether any peer is already queued on the listening socket waiting
         // to be accepted; retry transient `EINTR` up to a small bound and propagate any real
         // kernel error via `interpret_listener_poll` (rule 3, rule 18).
-        let zero = Some(Timespec { sec: 0, nsec: 0 });
-        let mut pfd = PollFd::new(self.listener.fd(), PollEvents::IN);
+        let mut pfd = libc::pollfd { fd: self.listener.as_raw_fd(), events: PollEvents::IN.bits() as _, revents: 0 };
         let result = bstd::safety::eintr_retry(
             8,
-            || poll(core::slice::from_mut(&mut pfd), zero),
-            |errno| *errno == Errno::Intr,
+            || poll_raw(core::slice::from_mut(&mut pfd)),
+            |errno| *errno == Errno::INTR,
         );
-        let listener = interpret_listener_poll(result, pfd.found());
+        let listener = interpret_listener_poll(result, poll_found(&pfd));
         self.proto.drain_owner_evidence(suite, row, listener, entered_fns, keep, keep_detail)
     }
 
@@ -2167,7 +2221,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                             self.proto.mark_unservable(bin_id);
                         }
                         if err.is_tests() {
-                            { 
+                            {
                                 self.not_served.push(err);
                             }
                         } else if serve_err.is_none() {
@@ -2197,7 +2251,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 match self.proto.feed_bytes(idx, &[], &mut backend) {
                     Ok(_) => {}
                     Err(err) if err.is_tests() => {
-                        { 
+                        {
                             self.not_served.push(err);
                         }
                     }
@@ -2232,7 +2286,6 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         watch: &dyn Watch,
     ) -> Result<bool, BinServeError> {
         let mut any_progress = false;
-        let zero = Some(Timespec { sec: 0, nsec: 0 });
         let mut read_buf = [0u8; READ_CHUNK];
         for _ in 0..PUMP_BURSTS {
             let mut serve_err: Option<BinServeError> = None;
@@ -2247,21 +2300,21 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             }
 
             self.pollfds.clear();
-            { 
-                self.pollfds.push(PollFd::new(self.listener.fd(), PollEvents::IN));
+            {
+                self.pollfds.push(libc::pollfd { fd: self.listener.as_raw_fd(), events: PollEvents::IN.bits() as _, revents: 0 });
             }
             for conn in self.proto.conns() {
                 let mut ev = PollEvents::IN;
                 if conn.out_at < conn.outbox.len() {
-                    ev = ev.with(PollEvents::OUT);
+                    ev = ev | PollEvents::OUT;
                 }
-                { 
-                    self.pollfds.push(PollFd::new(conn.transport.fd(), ev));
+                {
+                    self.pollfds.push(libc::pollfd { fd: conn.transport.as_raw_fd(), events: ev.bits() as _, revents: 0 });
                 }
             }
-            let ready = match poll(self.pollfds.as_mut_slice(), zero) {
+            let ready = match poll_raw(self.pollfds.as_mut_slice()) {
                 Ok(n) => n,
-                Err(Errno::Intr) => continue,
+                Err(Errno::INTR) => continue,
                 Err(errno) => {
                     return Err(BinServeError {
                         owner: None,
@@ -2289,20 +2342,20 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 alloc: self.alloc,
             };
             if let Some(listen_pfd) = self.pollfds.first() {
-                let found = listen_pfd.found();
+                let found = poll_found(listen_pfd);
                 if found.contains(PollEvents::ERR) || found.contains(PollEvents::NVAL) {
                     return Err(BinServeError {
                         owner: None,
                         package: owned_text("<listener>", self.tables),
                         bin: owned_text("<listener>", self.tables),
-                        why: BinServeWhy::ListenerPoll(Errno::BadF),
+                        why: BinServeWhy::ListenerPoll(Errno::BADF),
                     });
                 }
                 if found.contains(PollEvents::IN) {
                     loop {
-                        match blaze_sys::posix::net::accept_unix(self.listener.fd()) {
+                        match accept_socket(&self.listener) {
                             Ok(fd) => {
-                                let same_uid = match blaze_sys::posix::net::peer_is_self_uid(fd.fd()) {
+                                let same_uid = match peer_is_self_uid(&fd) {
                                     Ok(ok) => ok,
                                     Err(errno) => {
                                         drop(fd);
@@ -2318,7 +2371,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                                     burst_progress = true;
                                 }
                             }
-                            Err(Errno::Again | Errno::Intr) => break,
+                            Err(Errno::AGAIN | Errno::INTR) => break,
                             Err(errno) => {
                                 return Err(BinServeError {
                                     owner: None,
@@ -2334,7 +2387,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
 
             let conn_count = self.pollfds.len().saturating_sub(1);
             for idx in 0..conn_count {
-                let Some(found) = self.pollfds.get(idx + 1).map(PollFd::found) else { continue };
+                let Some(found) = self.pollfds.get(idx + 1).map(poll_found) else { continue };
                 if found.bits() == 0 {
                     continue;
                 }
@@ -2346,12 +2399,12 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 let is_dead = self.proto.conn(idx).map_or(true, |c| c.dead);
                 if !is_dead && (found.contains(PollEvents::IN) || found.contains(PollEvents::HUP)) {
                     for _ in 0..4 {
-                        let Some(fd) = self.proto.conn(idx).filter(|c| !c.dead).map(|c| c.transport.fd()) else {
+                        let Some(fd) = self.proto.conn(idx).filter(|c| !c.dead).map(|c| c.transport.as_fd()) else {
                             break;
                         };
                         let room = self.proto.inbox_room(idx).min(read_buf.len());
                         let Some(slice) = read_buf.get_mut(..room) else { break };
-                        match blaze_sys::posix::io::read(fd, slice) {
+                        match rustix::io::read(fd, slice) {
                             Ok(0) => {
                                 self.proto.on_eof(idx);
                                 break;
@@ -2367,7 +2420,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                                     // One test's (its peer is dead): kept for its owner's NOT
                                     // RUN; every other peer goes on (rule 20).
                                     Err(err) if err.is_tests() => {
-                                        { 
+                                        {
                                             self.not_served.push(err);
                                         }
                                         burst_progress = true;
@@ -2384,7 +2437,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                                     break;
                                 }
                             }
-                            Err(Errno::Again | Errno::Intr) => break,
+                            Err(Errno::AGAIN | Errno::INTR) => break,
                             Err(_) => {
                                 self.proto.on_io_error(idx);
                                 break;
@@ -2408,7 +2461,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             self.proto.reap_dead_with(|bin_id, session| {
                 release_session_parked(bins_ref, bin_id, session);
                 if let Some(id) = bin_id.filter(|id| !reaped_bins.contains(id)) {
-                    { 
+                    {
                         reaped_bins.push(id);
                     }
                 }
@@ -2567,15 +2620,15 @@ fn load_cached_bin_boot_image<'a, 'm>(
 }
 
 #[cfg(unix)]
-fn flush_peer<S>(proto: &mut BinProtocol<'_, S, blaze_sys::posix::io::OwnedFd>, idx: usize) -> bool {
+fn flush_peer<S>(proto: &mut BinProtocol<'_, S, std::os::fd::OwnedFd>, idx: usize) -> bool {
     let mut wrote_any = false;
     loop {
-        let Some(fd) = proto.conn(idx).filter(|c| !c.dead).map(|c| c.transport.fd()) else { break };
+        let Some(fd) = proto.conn(idx).filter(|c| !c.dead).map(|c| c.transport.as_fd()) else { break };
         let pending = proto.pending_out(idx);
         if pending.is_empty() {
             break;
         }
-        match blaze_sys::posix::io::write(fd, pending) {
+        match rustix::io::write(fd, pending) {
             Ok(0) => {
                 proto.on_io_error(idx);
                 break;
@@ -2585,7 +2638,7 @@ fn flush_peer<S>(proto: &mut BinProtocol<'_, S, blaze_sys::posix::io::OwnedFd>, 
                     wrote_any = true;
                 }
             }
-            Err(Errno::Again | Errno::Intr) => break,
+            Err(Errno::AGAIN | Errno::INTR) => break,
             Err(_) => {
                 proto.on_io_error(idx);
                 break;
@@ -2599,7 +2652,7 @@ fn flush_peer<S>(proto: &mut BinProtocol<'_, S, blaze_sys::posix::io::OwnedFd>, 
 fn create_private_bins_dir(rel_name: &str, tables: Alloc<'static>) -> Result<PrivateBinsDir, BinStubError> {
     let dir = format_covariant(tables, format_args!("/tmp/{rel_name}"));
     with_cstr(dir.as_str(), tables, |cdir| {
-        blaze_sys::posix::proc::make_dir_mode(blaze_sys::Path::new(cdir), 0o700)
+        rustix::fs::mkdir(cdir, rustix::fs::Mode::from_bits_retain(0o700))
             .map_err(|errno| BinStubError::Stub { path: owned_text(dir.as_str(), tables), errno })
     })?;
     let guard = PrivateBinsDir {
@@ -2617,7 +2670,7 @@ fn create_private_socket_dir(nonce: u64, tables: Alloc<'static>) -> Result<Priva
     let dir = format_covariant(tables, format_args!("/tmp/bzb-{nonce:016x}"));
     let socket = format_covariant(tables, format_args!("{}/s", dir.as_str()));
     with_cstr(dir.as_str(), tables, |cdir| {
-        blaze_sys::posix::proc::make_dir_mode(blaze_sys::Path::new(cdir), 0o700)
+        rustix::fs::mkdir(cdir, rustix::fs::Mode::from_bits_retain(0o700))
             .map_err(|errno| BinStubError::Socket { path: owned_text(dir.as_str(), tables), errno })
     })?;
     let guard = PrivateSocketDir { dir, socket, tables };
@@ -2632,7 +2685,7 @@ fn create_private_socket_dir(nonce: u64, tables: Alloc<'static>) -> Result<Priva
 fn create_private_shared_stubs_dir(nonce: u64, tables: Alloc<'static>) -> Result<PrivateSharedStubsDir, BinStubError> {
     let dir = format_covariant(tables, format_args!("/tmp/bzb-{nonce:016x}-s"));
     with_cstr(dir.as_str(), tables, |cdir| {
-        blaze_sys::posix::proc::make_dir_mode(blaze_sys::Path::new(cdir), 0o700)
+        rustix::fs::mkdir(cdir, rustix::fs::Mode::from_bits_retain(0o700))
             .map_err(|errno| BinStubError::Stub { path: owned_text(dir.as_str(), tables), errno })
     })?;
     let guard = PrivateSharedStubsDir {
@@ -2647,8 +2700,8 @@ fn create_private_shared_stubs_dir(nonce: u64, tables: Alloc<'static>) -> Result
 #[cfg(unix)]
 fn ensure_dir_posix(path: &str, tables: Alloc<'static>) -> Result<(), BinStubError> {
     with_cstr(path, tables, |cdir| {
-        match blaze_sys::posix::proc::make_dir_mode(blaze_sys::Path::new(cdir), 0o700) {
-            Ok(()) | Err(Errno::Exist) => Ok(()),
+        match rustix::fs::mkdir(cdir, rustix::fs::Mode::from_bits_retain(0o700)) {
+            Ok(()) | Err(Errno::EXIST) => Ok(()),
             Err(errno) => Err(BinStubError::Stub { path: owned_text(path, tables), errno }),
         }
     })
@@ -2656,12 +2709,12 @@ fn ensure_dir_posix(path: &str, tables: Alloc<'static>) -> Result<(), BinStubErr
 
 #[cfg(unix)]
 fn link_path(from: &str, to: &str, tables: Alloc<'static>) -> Result<(), BinStubError> {
-    use blaze_sys::posix::io::CWD;
-    use blaze_sys::posix::proc::link_at;
+    use rustix::fs::CWD;
+    use rustix::fs::linkat;
 
     with_cstr(from, tables, |cfrom| {
         with_cstr(to, tables, |cto| {
-            link_at(CWD, blaze_sys::Path::new(cfrom), CWD, blaze_sys::Path::new(cto))
+            linkat(CWD, cfrom, CWD, cto, rustix::fs::AtFlags::empty())
                 .map_err(|errno| BinStubError::Stub { path: owned_text(to, tables), errno })
         })
     })
@@ -2674,26 +2727,26 @@ fn write_small_file_posix(
     mode: u32,
     tables: Alloc<'static>,
 ) -> Result<(), BinStubError> {
-    use blaze_sys::posix::io::{CWD, OpenFlags, openat, write};
+    use rustix::fs::{CWD, Mode, OFlags, openat};
 
     let fd = with_cstr(path, tables, |cpath| {
-        let flags = OpenFlags::WRITE
-            .with(OpenFlags::CREATE)
-            .with(OpenFlags::EXCLUSIVE)
-            .with(OpenFlags::CLOSE_ON_EXEC);
-        openat(CWD, blaze_sys::Path::new(cpath), flags, mode)
+        let flags = OFlags::WRONLY
+             | OFlags::CREATE
+             | OFlags::EXCL
+             | OFlags::CLOEXEC;
+        openat(CWD, cpath, flags, Mode::from_bits_retain(mode))
             .map_err(|errno| BinStubError::Stub { path: owned_text(path, tables), errno })
     })?;
     let mut rest = bytes;
     while !rest.is_empty() {
-        match write(fd.fd(), rest) {
+        match rustix::io::write(&fd, rest) {
             Ok(0) => {
-                return Err(BinStubError::Stub { path: owned_text(path, tables), errno: Errno::Io });
+                return Err(BinStubError::Stub { path: owned_text(path, tables), errno: Errno::IO });
             }
             Ok(n) => {
                 rest = rest.get(n..).unwrap_or(&[]);
             }
-            Err(Errno::Intr) => continue,
+            Err(Errno::INTR) => continue,
             Err(errno) => {
                 return Err(BinStubError::Stub { path: owned_text(path, tables), errno });
             }
@@ -2744,7 +2797,7 @@ fn prepare_shared_row_stub_files<'a, 'f>(
         let (shared_abs, dir_handle) = match (shared_stubs.dir_guard.as_mut(), shared_stubs.dir_handle.as_ref()) {
             (Some(sguard), Some(shandle)) => {
                 let abs = format_covariant(alloc, format_args!("{}/{}", sguard.dir.as_str(), shared_name.as_str()));
-                { 
+                {
                     sguard.files.push(owned_text(abs.as_str(), tables));
                 }
                 (abs, shandle)
@@ -2787,18 +2840,18 @@ fn prepare_shared_row_stub_files<'a, 'f>(
     let pkg_abs = format_covariant(tables, format_args!("{}/{}", guard.dir.as_str(), package));
     ensure_dir_posix(pkg_abs.as_str(), tables)?;
     if !guard.pkg_dirs.iter().any(|p| p.as_str() == pkg_abs.as_str()) {
-        { 
+        {
             guard.pkg_dirs.push(pkg_abs);
         }
     }
     let host_path = format_covariant(row_alloc, format_args!("{}/{}/{}", guard.dir.as_str(), package, bin_name));
-    { 
+    {
         guard.files.push(owned_text(host_path.as_str(), tables));
     }
     link_path(shared_path, host_path.as_str(), tables)?;
 
     let sidecar_path = blaze_own::text::format(frame, core::format_args!("{}.blaze-program", host_path.as_str()));
-    { 
+    {
         guard.files.push(owned_text(sidecar_path.as_str(), tables));
     }
     let mut sidecar = String::new();
@@ -2877,21 +2930,19 @@ fn place_self_describing_stub<'a>(
 fn read_file_posix<'a>(path: &str, tables: Alloc<'static>, alloc: Alloc<'a>) -> Result<Scratch<u8>, BinStubError> {
     read_file_bytes(path, alloc).map_err(|why| match why {
         ReadFileError::InvalidPath => BinStubError::PathInvalid { path: owned_text(path, tables) },
-        ReadFileError::Os(errno) => match u16::try_from(errno.raw_os_error()) {
-            Ok(raw) => BinStubError::Stub { path: owned_text(path, tables), errno: Errno::from_raw(raw) },
+        ReadFileError::Os(errno) => match i32::try_from(errno.raw_os_error()) {
+            Ok(raw) => BinStubError::Stub { path: owned_text(path, tables), errno: Errno::from_raw_os_error(raw as i32) },
             Err(_) => BinStubError::StubUnlisted { path: owned_text(path, tables), errno: errno.raw_os_error() },
         },
-        ReadFileError::OsUnlisted(raw) => BinStubError::Stub { path: owned_text(path, tables), errno: Errno::from_raw(raw) },
     })
 }
 
 #[cfg(unix)]
 fn chmod_path(path: &str, mode: libc::mode_t, tables: Alloc<'static>) -> Result<(), BinStubError> {
-    use blaze_sys::posix::io::CWD;
-    use blaze_sys::posix::proc::change_mode_at;
+    use rustix::fs::{chmod, Mode};
 
     with_cstr(path, tables, |cstr| {
-        change_mode_at(CWD, blaze_sys::Path::new(cstr), mode)
+        chmod(cstr, Mode::from_bits_retain(mode))
             .map_err(|errno| BinStubError::Stub { path: owned_text(path, tables), errno })
     })
 }
@@ -2910,9 +2961,11 @@ use super::{
     #[cfg(unix)]
     use super::{
         SharedStubsPool, chmod_path, create_private_bins_dir, create_private_socket_dir,
-        interpret_listener_poll, prepare_shared_row_stub_files, read_file_posix, with_cstr,
+        interpret_listener_poll, listen_socket, prepare_shared_row_stub_files, read_file_posix, with_cstr,
         write_small_file_posix,
     };
+    #[cfg(unix)]
+    use super::PollEvents;
     use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
     use blaze_launch::wire::run::{Down, Needed, Symbol, Up};
@@ -3120,7 +3173,7 @@ use hashbrown::HashSet as Set;
                 // Push more than `max_outbox` bytes into `outbox` to verify `BinProtocol` catches it.
                 let over = max_outbox.saturating_add(128);
                 let mut big = { let alloc = self.alloc; Scratch::with_capacity(over, alloc) };
-                { 
+                {
                     big.resize(over, 0xAB);
                 }
                 if self.bug != PlantedBug::IgnoreOutboxCap {
@@ -3432,22 +3485,22 @@ use hashbrown::HashSet as Set;
                 proto.reap_dead();
             } else if op < 95 {
                 // Finish an owner `(suite, row)` and check the evidence + listener-poll oracle!
-                use blaze_sys::posix::io::PollEvents;
+
                 let suite = u32::try_from(rng.range(2)).unwrap_or(0);
                 let row = u32::try_from(rng.range(4)).unwrap_or(0);
                 // Derive the simulated kernel `poll` outcome from `listen_queue` plus occasional
-                // injected kernel poll failures (`Errno::BadF` or `PollEvents::ERR`).
+                // injected kernel poll failures (`Errno::BADF` or `PollEvents::ERR`).
                 let inject_poll_err = rng.range(12) == 0;
                 let (poll_res, poll_found) = if inject_poll_err {
                     if rng.range(2) == 0 {
-                        (Err(Errno::BadF), PollEvents::NONE)
+                        (Err(Errno::BADF), PollEvents::empty())
                     } else {
                         (Ok(1), PollEvents::ERR)
                     }
                 } else if !listen_queue.is_empty() {
                     (Ok(1), PollEvents::IN)
                 } else {
-                    (Ok(0), PollEvents::NONE)
+                    (Ok(0), PollEvents::empty())
                 };
                 let listener = match interpret_listener_poll(poll_res, poll_found) {
                     ListenerPoll::Err(_) if bug == PlantedBug::SwallowListenerPollError => ListenerPoll::Queued,
@@ -3983,14 +4036,21 @@ use hashbrown::HashSet as Set;
         }
     }
 
+    #[cfg(unix)]
+    fn fill_nonce(bytes: &mut [u8]) {
+        use std::io::Read;
+        std::fs::File::open("/dev/urandom").expect("open OS randomness")
+            .read_exact(bytes).expect("read OS randomness");
+    }
+
     #[test]
     fn chmod_path_succeeds_on_unix_domain_socket() {
         let alloc = blaze_own::testing::heap().alloc();
         let mut nonce_bytes = [0u8; 8];
-        blaze_sys::posix::io::getentropy(&mut nonce_bytes).expect("getentropy");
+        fill_nonce(&mut nonce_bytes);
         let nonce = u64::from_le_bytes(nonce_bytes);
         let sock_dir_guard = ok_stub(create_private_socket_dir(nonce, alloc), "create private socket dir");
-        let listener = blaze_sys::posix::net::listen_unix(sock_dir_guard.socket.as_bytes(), 8)
+        let listener = listen_socket(sock_dir_guard.socket.as_bytes())
             .expect("listen on unix domain socket");
         ok_stub(
             chmod_path(sock_dir_guard.socket.as_str(), 0o600, alloc),
@@ -3998,10 +4058,10 @@ use hashbrown::HashSet as Set;
         );
         let mode = ok_stub(
             with_cstr(sock_dir_guard.socket.as_str(), alloc, |cstr| {
-                let st = blaze_sys::posix::proc::stat_at(
-                    blaze_sys::posix::io::CWD,
-                    blaze_sys::Path::new(cstr),
-                    0,
+                let st = rustix::fs::statat(
+                    rustix::fs::CWD,
+                    cstr,
+                    rustix::fs::AtFlags::empty(),
                 )
                 .map_err(|errno| BinStubError::Socket {
                     path: owned_text(sock_dir_guard.socket.as_str(), alloc),
@@ -4312,7 +4372,7 @@ use hashbrown::HashSet as Set;
         assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", bstd::int::Cast::<usize, u64>::widen(text_len), true));
 
         let mut nonce_bytes = [0u8; 8];
-        blaze_sys::posix::io::getentropy(&mut nonce_bytes).unwrap();
+        fill_nonce(&mut nonce_bytes);
         let nonce = u64::from_le_bytes(nonce_bytes);
         let tpl_dir_name = blaze_own::text::format(&frame, core::format_args!("bzb-{nonce:016x}-tpl"));
         let mut tpl_guard = ok_stub(create_private_bins_dir(tpl_dir_name.as_str(), alloc), "tpl dir");
@@ -4362,7 +4422,7 @@ use hashbrown::HashSet as Set;
             // Every row shares ONE single signed inode (0 copies, 0 Mach-O re-signs after row 0!).
             let st = ok_stub(
                 with_cstr(host_path.as_str(), alloc, |cstr| {
-                    blaze_sys::posix::proc::stat_at(blaze_sys::posix::io::CWD, blaze_sys::Path::new(cstr), 0)
+                    rustix::fs::statat(rustix::fs::CWD, cstr, rustix::fs::AtFlags::empty())
                         .map_err(|errno| BinStubError::Stub { path: owned_text(host_path.as_str(), alloc), errno })
                 }),
                 "stat row stub",
@@ -4408,7 +4468,7 @@ use hashbrown::HashSet as Set;
             drop(row_guard);
             let exists_after = ok_stub(
                 with_cstr(row_dir_copy.as_str(), alloc, |cstr| {
-                    Ok(blaze_sys::posix::proc::stat_at(blaze_sys::posix::io::CWD, blaze_sys::Path::new(cstr), 0).is_ok())
+                    Ok(rustix::fs::statat(rustix::fs::CWD, cstr, rustix::fs::AtFlags::empty()).is_ok())
                 }),
                 "stat after drop",
             );
@@ -4430,7 +4490,7 @@ use hashbrown::HashSet as Set;
         drop(tpl_guard);
         let shared_exists = ok_stub(
             with_cstr(shared_dir.as_str(), alloc, |cstr| {
-                Ok(blaze_sys::posix::proc::stat_at(blaze_sys::posix::io::CWD, blaze_sys::Path::new(cstr), 0).is_ok())
+                Ok(rustix::fs::statat(rustix::fs::CWD, cstr, rustix::fs::AtFlags::empty()).is_ok())
             }),
             "stat shared dir after drop",
         );
@@ -4496,7 +4556,7 @@ use hashbrown::HashSet as Set;
             _out_at: usize,
             _max_outbox: usize,
         ) -> Result<Self::Session, BinServeError> {
-            { 
+            {
                 self.seen_gens.push(image_gen);
             }
             let mut needs = Needs::new(self.alloc);

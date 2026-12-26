@@ -269,9 +269,8 @@ fn resident_pages(at: NonNull<u8>, len: usize) -> usize {
     let page = crate::os::page_size();
     assert!(at.as_ptr().addr() % page == 0 && len % page == 0, "whole pages");
     let mut flags = vec![0u8; len / page];
-    // SAFETY: the range is mapped (a committed part of a class's region) and `flags` has a
-    // byte per page.
-    ok(unsafe { blaze_sys::posix::io::mincore(at, len, &mut flags) });
+    // SAFETY: the aligned range is live and the vector has one byte per page.
+    assert_eq!(unsafe { libc::mincore(at.as_ptr().cast(), len, flags.as_mut_ptr()) }, 0);
     flags.iter().filter(|&&flag| flag & 1 != 0).count()
 }
 

@@ -42,9 +42,8 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use core::time::Duration;
 use std::{ffi::OsStr, fs, io::{self, Read, Write}, net::{Shutdown, SocketAddr, TcpListener, TcpStream}, os::{fd::AsRawFd, unix::ffi::OsStrExt}, path::{Path, PathBuf}, thread::{self, JoinHandle}, time::{SystemTime, UNIX_EPOCH}};
 
-use blaze_core::wait::{self, Clock, Deadline, Monotonic, WaitError, Waited};
-use blaze_sys::Fd;
-use blaze_sys::posix::io::{PollEvents, PollFd};
+use blaze_core::wait::{Clock, Deadline, Monotonic, WaitError, Waited};
+use self::watch::{PollEvents, PollFd};
 use blaze_own::{Alloc, Arc, Share, SharedAlloc, cap::{String as CapString, Vec as CapVec}};
 
 use crate::guarded::format as format_guarded;
@@ -348,7 +347,7 @@ struct Conn {
 }
 
 /// Advisory shared flock on `<runs_dir>/viewer.lock`, released automatically when `OwnedFd` drops.
-fn acquire_viewer_lock(runs_dir: &Path, alloc: Alloc<'_>) -> io::Result<blaze_sys::posix::io::OwnedFd> {
+fn acquire_viewer_lock(runs_dir: &Path, alloc: Alloc<'_>) -> io::Result<std::os::fd::OwnedFd> {
     let dir_bytes = runs_dir.as_os_str().as_bytes();
     let leaf = blaze_launch::telemetry::VIEWER_LOCK_LEAF.as_bytes();
     let mut path = { CapVec::with_capacity(dir_bytes.len() + 1 + leaf.len() + 1) };
@@ -358,20 +357,10 @@ fn acquire_viewer_lock(runs_dir: &Path, alloc: Alloc<'_>) -> io::Result<blaze_sy
     path.push(0);
     let cstr = CStr::from_bytes_with_nul(path.as_slice())
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-    let sys_path = blaze_sys::Path::new(cstr);
-    let owned = blaze_sys::posix::io::open(
-        sys_path,
-        blaze_sys::posix::io::OpenFlags::READ_WRITE
-            | blaze_sys::posix::io::OpenFlags::CREATE
-            | blaze_sys::posix::io::OpenFlags::CLOSE_ON_EXEC,
-        0o600,
-    )
-    .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))?;
-    blaze_sys::posix::io::flock(
-        owned.fd(),
-        blaze_sys::posix::io::LockOp::SHARED | blaze_sys::posix::io::LockOp::NONBLOCK,
-    )
-    .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))?;
+    let owned = rustix::fs::open(cstr, rustix::fs::OFlags::RDWR | rustix::fs::OFlags::CREATE | rustix::fs::OFlags::CLOEXEC, rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR)
+        .map_err(io::Error::from)?;
+    rustix::fs::flock(&owned, rustix::fs::FlockOperation::NonBlockingLockShared)
+        .map_err(io::Error::from)?;
     Ok(owned)
 }
 
@@ -389,11 +378,11 @@ struct Loop<'a> {
     fds: CapVec<PollFd>,
     seen: CapVec<Seen>,
     /// Fields drop in declaration order. Release the lock after the ring mappings and sockets.
-    _viewer_lock: blaze_sys::posix::io::OwnedFd,
+    _viewer_lock: std::os::fd::OwnedFd,
 }
 
 impl<'a> Loop<'a> {
-    fn new(config: &ViewerConfig, listener: TcpListener, watch: Watch, viewer_lock: blaze_sys::posix::io::OwnedFd, alloc: Alloc<'a>, now: Duration) -> Loop<'a> {
+    fn new(config: &ViewerConfig, listener: TcpListener, watch: Watch, viewer_lock: std::os::fd::OwnedFd, alloc: Alloc<'a>, now: Duration) -> Loop<'a> {
         Loop {
             alloc,
             idle_expiry: config.idle_expiry,
@@ -430,18 +419,18 @@ impl<'a> Loop<'a> {
             }
             let watched = { 
                 self.fds.clear();
-                self.fds.push(watch::pollin(Fd::new(self.listener.as_raw_fd())));
+                self.fds.push(watch::pollin(self.listener.as_raw_fd()));
                 self.watch.poll_fds(&mut self.fds);
                 let watched = self.fds.as_slice().len();
                 for conn in self.conns.iter() {
                     let events =
                         if conn.sent < conn.outbox.len() { PollEvents::IN | PollEvents::OUT } else { PollEvents::IN };
-                    self.fds.push(PollFd::new(Fd::new(conn.stream.as_raw_fd()), events));
+                    self.fds.push(PollFd::new(conn.stream.as_raw_fd(), events));
                 }
                 watched
             };
             let deadline = if self.pump.has_actions() { Deadline::PASSED } else { Deadline::at(self.next_wake(now)) };
-            match wait::readable(WAITING_FOR, self.fds.as_mut_slice(), Some(deadline), clock) {
+            match watch::readable(WAITING_FOR, self.fds.as_mut_slice(), deadline, clock) {
                 Ok(Waited::Ready(_)) => {}
                 Ok(Waited::Deadline) => continue,
                 Err(error) => return Ended::Wait(error),
@@ -508,7 +497,7 @@ impl<'a> Loop<'a> {
             Action::WatchExit { pid } => match self.watch.watch_exit(*pid) {
                 Ok(Exit::Watched) => {}
                 Ok(Exit::Gone) => self.pump.exited(*pid),
-                Err(errno) => self.pump.watch_failed(*pid, errno.raw(), errno.name()),
+                Err(errno) => self.pump.watch_failed(*pid, errno.raw_os_error() as u16, "OS error"),
             },
             Action::Remove { stem } => self.remove(stem.as_str()),
             Action::SendText { to, text } => {
@@ -645,7 +634,7 @@ impl<'a> Loop<'a> {
     /// start.
     fn take_ready(&mut self, watched: usize, now: Duration) -> Option<Ended> {
         self.pump.woke(now);
-        let listener_ready = self.fds.as_slice().first().is_some_and(|fd| fd.found() != PollEvents::NONE);
+        let listener_ready = self.fds.as_slice().first().is_some_and(|fd| fd.found() != PollEvents::empty());
         if let Some(polled) = self.fds.as_slice().get(1..watched) {
             self.seen.clear();
             let result = {  self.watch.take(polled, &mut self.seen) };
@@ -663,7 +652,7 @@ impl<'a> Loop<'a> {
         let polled = self.fds.as_slice().get(watched..).unwrap_or(&[]);
         for (conn, fd) in self.conns.iter_mut().zip(polled) {
             let found = fd.found();
-            if found == PollEvents::NONE {
+            if found == PollEvents::empty() {
                 continue;
             }
             if found.contains(PollEvents::NVAL) {
@@ -1121,8 +1110,7 @@ fn read_bounded<P: AsRef<Path> + ?Sized>(path: &P, most: usize, alloc: Alloc<'_>
 
     // The viewer has one event loop. A FIFO must not wait for a writer on open.
     // Check the descriptor we actually read and bound the reads even if it grows.
-    let flags = i32::try_from(blaze_sys::posix::io::OpenFlags::NONBLOCK.bits())
-        .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+    let flags = libc::O_NONBLOCK;
     let mut file = fs::OpenOptions::new().read(true).custom_flags(flags).open(path)?;
     if !file.metadata()?.is_file() {
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
@@ -1178,7 +1166,12 @@ fn escape_json(s: &str) -> String {
 pub fn host_topology_json(out: &mut CapString, alloc: Alloc<'_>) {
     #[cfg(target_os = "macos")]
     {
-        use blaze_sys::posix::thread::sysctl_bytes;
+        fn sysctl_bytes(name: &CStr, bytes: &mut [u8]) -> io::Result<Option<usize>> {
+            let mut len = bytes.len();
+            // SAFETY: the name is NUL-terminated and `bytes` is writable for its length.
+            let rc = unsafe { libc::sysctlbyname(name.as_ptr(), bytes.as_mut_ptr().cast(), &mut len, core::ptr::null_mut(), 0) };
+            if rc == 0 { Ok(Some(len)) } else { Err(io::Error::last_os_error()) }
+        }
 
         fn sysctl_u64(name: &CStr) -> u64 {
             let mut bytes = [0u8; 8];
@@ -1495,7 +1488,7 @@ mod tests {
             let mut seen = CapVec::new();
             watch.poll_fds(&mut fds);
             for _ in 0..2 {
-                assert_eq!(blaze_sys::posix::io::poll(fds.as_mut_slice(), Some(blaze_sys::Timespec::ZERO)), Ok(1));
+                assert!(matches!(watch::readable(WAITING_FOR, fds.as_mut_slice(), Deadline::PASSED, &Monotonic::new()), Ok(Waited::Ready(1))));
                 watch.take(fds.as_slice(), &mut seen).expect("read notifications");
                 assert_eq!(seen.as_slice(), &[Seen::DirChanged]);
                 seen.clear();

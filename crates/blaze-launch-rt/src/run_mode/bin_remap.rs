@@ -33,9 +33,9 @@ use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 use blaze_own::{Alloc, cap};
 use crate::guarded::guard;
-use blaze_sys::Errno;
+use rustix::io::Errno;
 use libc::{mode_t, pid_t, size_t, ssize_t};
-use blaze_sys::posix::{io, proc};
+use libc::{self as io, self as proc};
 
 use crate::libc_interpose;
 
@@ -138,17 +138,11 @@ fn alloc_scratch_slots() -> Result<[ScratchSlot; SCRATCH_SLOTS], BinRemapError> 
         .ok_or(BinRemapError::ScratchAllocFailed)?;
     // SAFETY: no fixed address or shared file. The kernel supplies fresh zeroed RW pages.
     let base = unsafe {
-        io::mmap(
-            None,
-            total,
-            io::Prot::READ | io::Prot::WRITE,
-            io::MapFlags::PRIVATE | io::MapFlags::ANONYMOUS,
-            None,
-            0,
-        )
+        rustix::mm::mmap_anonymous(ptr::null_mut(), total,
+            rustix::mm::ProtFlags::READ | rustix::mm::ProtFlags::WRITE, rustix::mm::MapFlags::PRIVATE)
     }
     .map_err(|_| BinRemapError::ScratchAllocFailed)?;
-    let base_u8 = base.as_ptr();
+    let base_u8 = base.cast::<u8>();
     Ok(core::array::from_fn(|i| ScratchSlot {
         in_use: AtomicBool::new(false),
         // SAFETY: `i * SCRATCH_SLOT_BYTES < total` within the mapped region.
@@ -180,7 +174,7 @@ fn install_scratch(alloc: Alloc<'static>) -> Result<&'static ScratchPool, BinRem
             let base = pool.get().0.first().and_then(|slot| NonNull::new(slot.base))
                 .ok_or(BinRemapError::ScratchAllocFailed)?;
             // SAFETY: the losing pool was never visible. Slot zero starts its entire private mapping.
-            unsafe { io::munmap(base, SCRATCH_SLOTS * SCRATCH_SLOT_BYTES) }
+            unsafe { rustix::mm::munmap(base.as_ptr().cast(), SCRATCH_SLOTS * SCRATCH_SLOT_BYTES) }
                 .map_err(|_| BinRemapError::ScratchAllocFailed)?;
             existing
         }
@@ -355,8 +349,8 @@ enum RemapErr {
 impl RemapErr {
     fn errno(self) -> c_int {
         match self {
-            RemapErr::TooBig => c_int::from(Errno::TooBig.raw()),
-            RemapErr::NoMem => c_int::from(Errno::NoMem.raw()),
+            RemapErr::TooBig => Errno::TOOBIG.raw_os_error(),
+            RemapErr::NoMem => Errno::NOMEM.raw_os_error(),
         }
     }
 }
@@ -846,7 +840,7 @@ const WORKSPACE_GUEST: &[u8] = b"/workspace";
 
 /// The bytes one rewritten path may take with its NUL: the platform's `PATH_MAX`, which the
 /// kernel refuses past anyway.
-const PATH_BYTES: usize = blaze_own::blaze_int::idx(proc::PATH_MAX.cast_unsigned());
+const PATH_BYTES: usize = proc::PATH_MAX as usize;
 
 /// What a path too long for [`PATH_BYTES`] once rewritten is handed to the kernel as: one
 /// component longer than any file system's `NAME_MAX` (255 on APFS and Linux), so the call fails
@@ -1116,7 +1110,7 @@ pub(crate) unsafe extern "C" fn remap_execv_p(
     let mut argv_slot = SlotGuard::EMPTY;
     // SAFETY: `search_path` is null or a NUL-terminated search-path C string per Darwin `execvP`.
     let Ok(new_path) = (unsafe { remap_search_path_cstr(search_path, &mut path_slot) }) else {
-        crate::signals::set_errno(c_int::from(Errno::TooBig.raw()));
+        crate::signals::set_errno(Errno::TOOBIG.raw_os_error());
         return -1;
     };
     // SAFETY: `argv` is a caller-supplied NULL-terminated C string vector per Darwin `execvP`.
@@ -1158,18 +1152,18 @@ where
             } else {
                 let pool = SCRATCH.load(Ordering::Acquire);
                 if pool.is_null() {
-                    crate::signals::set_errno(c_int::from(Errno::TooBig.raw()));
+                    crate::signals::set_errno(Errno::TOOBIG.raw_os_error());
                     return -1;
                 }
                 // SAFETY: the process-wide pool is never unpublished or freed.
                 let slots = unsafe { &*pool };
                 let Ok(leased) = SlotGuard::acquire(slots, SCRATCH_SLOT_BYTES) else {
-                    crate::signals::set_errno(c_int::from(Errno::TooBig.raw()));
+                    crate::signals::set_errno(Errno::TOOBIG.raw_os_error());
                     return -1;
                 };
                 spill_cap = leased.len() / size_of::<*const c_char>();
                 if count >= spill_cap {
-                    crate::signals::set_errno(c_int::from(Errno::TooBig.raw()));
+                    crate::signals::set_errno(Errno::TOOBIG.raw_os_error());
                     return -1;
                 }
                 // SAFETY: count equals the stack length. The exclusive, pointer-aligned slot
@@ -1182,7 +1176,7 @@ where
             }
         } else {
             if count >= spill_cap {
-                crate::signals::set_errno(c_int::from(Errno::TooBig.raw()));
+                crate::signals::set_errno(Errno::TOOBIG.raw_os_error());
                 return -1;
             }
             // SAFETY: the exclusive, pointer-aligned slot still holds spill_cap elements.
@@ -1523,12 +1517,12 @@ pub(crate) fn open_needs_mode(oflag: c_int) -> bool {
     #[cfg(target_os = "linux")]
     {
         // Linux UAPI __O_TMPFILE plus the architecture-specific O_DIRECTORY.
-        let tmpfile = 0o20000000 | io::OpenFlags::DIRECTORY.bits().cast_signed();
+        let tmpfile = io::O_TMPFILE;
         if oflag & tmpfile == tmpfile {
             return true;
         }
     }
-    oflag & io::OpenFlags::CREATE.bits().cast_signed() != 0
+    oflag & io::O_CREAT != 0
 }
 
 // Darwin's 16-bit mode_t undergoes C integer promotion. Linux mode_t is unsigned int.
@@ -1646,14 +1640,14 @@ mod tests {
 
     #[test]
     fn mode_vararg_matches_libc_flags() {
-        use super::{io::OpenFlags, open_needs_mode};
-        assert!(open_needs_mode(OpenFlags::CREATE.bits().cast_signed()));
-        let directory = OpenFlags::DIRECTORY.bits().cast_signed();
+        use super::open_needs_mode;
+        assert!(open_needs_mode(libc::O_CREAT));
+        let directory = libc::O_DIRECTORY;
         assert!(!open_needs_mode(directory));
         #[cfg(target_os = "linux")]
         {
             assert!(!open_needs_mode(0o20000000));
-            assert!(open_needs_mode(0o20000000 | directory | OpenFlags::READ_WRITE.bits().cast_signed()));
+            assert!(open_needs_mode(libc::O_TMPFILE | directory | libc::O_RDWR));
         }
     }
 
@@ -1862,7 +1856,7 @@ mod tests {
         // Clean up the test's temporary pool mapping.
         if let Some(base) = core::ptr::NonNull::new(slots[0].base) {
             // SAFETY: `slots[0].base` came from `alloc_scratch_slots` above and is unmapped once here.
-            unsafe { blaze_sys::posix::io::munmap(base, SCRATCH_SLOTS * SCRATCH_SLOT_BYTES) }
+            unsafe { rustix::mm::munmap(base.as_ptr().cast(), SCRATCH_SLOTS * SCRATCH_SLOT_BYTES) }
                 .expect("release test scratch pool");
         }
     }

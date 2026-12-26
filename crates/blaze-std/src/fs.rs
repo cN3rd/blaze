@@ -1905,7 +1905,7 @@ impl<P: Rights> Dir<P> {
         let root_dir = self.io.native_root_dir()?;
         let fd = root_dir.opened_fd()?;
         let prefix = self.base.name().map(blaze_core::FileName::as_str);
-        Some(crate::io::bulk::NativeDirAnchor::new(root_dir, fd, prefix))
+        crate::io::bulk::NativeDirAnchor::new(root_dir.share(), fd, prefix)
     }
 
     /// Returns a pinned OS directory anchor for [`crate::io::bulk`] (always `None` on non-Unix

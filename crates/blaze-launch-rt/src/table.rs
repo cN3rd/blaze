@@ -863,7 +863,7 @@ use crate::sample::read_word;
 
 #[cfg(windows)]
 fn read_word<const N: usize>(at: u64) -> Option<[u8; N]> {
-    use blaze_sys::windows::{diagnostics::ReadProcessMemory, threading::get_current_process};
+    use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 
     let mut bytes = [0u8; N];
     let mut copied = 0;
@@ -871,9 +871,9 @@ fn read_word<const N: usize>(at: u64) -> Option<[u8; N]> {
     // SAFETY: the OS validates the source address. Both output buffers
     // are live, exclusive and correctly sized for this synchronous copy.
     let success = unsafe {
-        ReadProcessMemory(get_current_process(), source, bytes.as_mut_ptr().cast(), N, &mut copied)
+        ReadProcessMemory(windows_sys::Win32::System::Threading::GetCurrentProcess(), source, bytes.as_mut_ptr().cast(), N, &mut copied)
     };
-    (success.is_true() && copied == N).then_some(bytes)
+    (success != 0 && copied == N).then_some(bytes)
 }
 
 /// Walks the calling thread's stack by its frame records and pushes each return address that
@@ -891,7 +891,7 @@ pub(crate) fn walk(area: &Range<usize>, frames: &mut blaze_own::cap::Vec<Frame>)
     };
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     {
-        use blaze_sys::windows::diagnostics::{
+        use windows_sys::Win32::System::Diagnostics::Debug::{
             CONTEXT, RtlCaptureContext, RtlLookupFunctionEntry, RtlVirtualUnwind,
             UNW_FLAG_NHANDLER, UNWIND_HISTORY_TABLE,
         };
@@ -1037,18 +1037,18 @@ impl ErrnoGuard {
         #[cfg(unix)]
         {
             #[cfg(target_os = "macos")]
-            let ptr = blaze_sys::posix::signal::errno_ptr();
+            let ptr = unsafe { libc::__error() };
             #[cfg(target_os = "linux")]
             // SAFETY: `__errno_location()` returns a valid, aligned pointer to the calling thread's
             // `errno` slot for the lifetime of the thread and is async-signal-safe.
-            let ptr = unsafe { blaze_sys::posix::signal::__errno_location() };
+            let ptr = unsafe { libc::__errno_location() };
             // SAFETY: `ptr` is the calling thread's live `errno` slot returned above.
             let saved = unsafe { *ptr };
             Self { ptr, saved }
         }
         #[cfg(windows)]
         {
-            Self { saved: blaze_sys::windows::WinError::last().code() }
+            Self { saved: unsafe { windows_sys::Win32::Foundation::GetLastError() } }
         }
     }
 }
@@ -1063,7 +1063,7 @@ impl Drop for ErrnoGuard {
             *self.ptr = self.saved;
         }
         #[cfg(windows)]
-        blaze_sys::windows::foundation::set_last_error(self.saved);
+        unsafe { windows_sys::Win32::Foundation::SetLastError(self.saved) };
     }
 }
 
@@ -1115,7 +1115,7 @@ pub(crate) unsafe extern "C" fn resolve(stub: usize, context: *const c_void) -> 
         // A forked child of a threaded process may hold any lock another thread held at the
         // fork, so it says this with one `write` and ends with `_exit`, as a signal handler
         // would. A failed diagnostic cannot delay the mandatory child exit.
-        let _ = blaze_sys::posix::io::write(blaze_sys::Fd::STDERR, WHY);
+        let _ = rustix::io::write(rustix::stdio::stderr(), WHY);
         // SAFETY: `_exit` is async-signal-safe after fork.
         unsafe { libc::_exit(127) }
     }
@@ -1129,11 +1129,23 @@ pub(crate) unsafe extern "C" fn resolve(stub: usize, context: *const c_void) -> 
     // cannot reach that nested request until the handler itself returns.
     // Defer delivery only through publication, never across the wait.
     #[cfg(unix)]
-    use blaze_sys::posix::signal::{SIG_BLOCK, SIG_SETMASK, full_set, set_mask};
+    use libc::{SIG_BLOCK, SIG_SETMASK};
     #[cfg(unix)]
-    let before = match set_mask(SIG_BLOCK, &full_set()) {
-        Ok(mask) => mask,
-        Err(_) => stop(slot, "could not block signals while publishing the stub request"),
+    let before = {
+        let mut full = core::mem::MaybeUninit::uninit();
+        let mut before = core::mem::MaybeUninit::uninit();
+        // SAFETY: initialized full signal set and valid output storage.
+        let status = unsafe {
+            if libc::sigfillset(full.as_mut_ptr()) != 0 {
+                stop(slot, "could not build the full signal mask for a stub request");
+            }
+            libc::pthread_sigmask(SIG_BLOCK, full.as_ptr(), before.as_mut_ptr())
+        };
+        if status != 0 {
+            stop(slot, "could not block signals while publishing the stub request");
+        }
+        // SAFETY: successful pthread_sigmask initialized the previous mask.
+        unsafe { before.assume_init() }
     };
     let row = match shared.waiters.claim(slot.0, thread.0) {
         Ok(row) => row,
@@ -1141,7 +1153,7 @@ pub(crate) unsafe extern "C" fn resolve(stub: usize, context: *const c_void) -> 
     };
     shared.ring();
     #[cfg(unix)]
-    if set_mask(SIG_SETMASK, &before).is_err() {
+    if unsafe { libc::pthread_sigmask(SIG_SETMASK, &before, core::ptr::null_mut()) } != 0 {
         stop(slot, "could not restore the signal mask after publishing the stub request");
     }
     // The wait: this thread, for the control thread's answer about `slot`, to the stub bound
@@ -1274,7 +1286,7 @@ mod tests {
     #[test]
     fn adopted_main_deferred_keeps_mutator_alive_across_pthread_dtors() {
         use blaze_core::wait::Clock as _;
-        use blaze_sys::posix::thread;
+        use libc as thread;
         use core::ffi::c_void;
 
         struct DtorProbe {
@@ -1306,9 +1318,6 @@ mod tests {
             word: AtomicU64::new(1),
         };
 
-        #[cfg(target_os = "macos")]
-        let key = thread::key_create(Some(guest_tls_dtor)).expect("key_create");
-        #[cfg(not(target_os = "macos"))]
         let key = {
             let mut key: thread::pthread_key_t = 0;
             // SAFETY: `key` is a live local; `guest_tls_dtor` is a static `extern "C"` fn.
@@ -1322,11 +1331,6 @@ mod tests {
             let handle = scope.spawn(move || {
                 let adopted = crate::threads::adopt_scoped(shared_ref).expect("adopt_scoped");
                 let probe_addr = core::ptr::from_ref(probe_ref).cast::<c_void>();
-                #[cfg(target_os = "macos")]
-                // SAFETY: the key stays live until join and the parent owns the
-                // probe through the child's TLS destructor and thread exit.
-                unsafe { thread::set_specific(key, probe_addr) }.expect("set_specific");
-                #[cfg(not(target_os = "macos"))]
                 // SAFETY: the key and the shared probe both outlive the child.
                 assert_eq!(unsafe { thread::pthread_setspecific(key, probe_addr) }, 0);
                 adopted.defer_until_thread_exit();
@@ -1334,9 +1338,6 @@ mod tests {
             handle.join().expect("entry thread joins cleanly");
         });
 
-        #[cfg(target_os = "macos")]
-        let _ = thread::key_delete(key);
-        #[cfg(not(target_os = "macos"))]
         // SAFETY: no thread holds a value under `key` after `join()`.
         unsafe { thread::pthread_key_delete(key) };
 

@@ -214,11 +214,12 @@ mod os {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt as _, path::PathBuf};
 
     use blaze_own::LenIdx as _;
-    use blaze_sys::windows::{
-        Handle, OwnedHandle,
-        foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_OUTOFMEMORY, GetLastError},
-        security::{GetUserProfileDirectoryW, TOKEN_QUERY},
-        threading::{GetCurrentProcess, OpenProcessToken},
+    use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
+    use windows_sys::Win32::{
+        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_OUTOFMEMORY, GetLastError},
+        Security::TOKEN_QUERY,
+        System::Threading::{GetCurrentProcess, OpenProcessToken},
+        UI::Shell::GetUserProfileDirectoryW,
     };
 
     use super::NoRecord;
@@ -229,20 +230,20 @@ mod os {
             // SAFETY: `GetLastError` takes nothing and reads the thread's last error.
             NoRecord::Profile { call, code: unsafe { GetLastError() } }
         };
-        let mut token = Handle::NULL;
+        let mut token = core::ptr::null_mut();
         // SAFETY: the pseudo-handle of this process needs no close, and `token` is a live
         // out-pointer the call writes one handle to.
-        if !unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) }.is_true() {
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) } == 0 {
             return Err(failed("OpenProcessToken"));
         }
         // SAFETY: OpenProcessToken transferred a new, exclusively owned kernel handle.
-        let token = unsafe { OwnedHandle::from_raw(token) };
+        let token = unsafe { OwnedHandle::from_raw_handle(token) };
         let mut len: u32 = 0;
         // SAFETY: a null buffer with a zero length is the documented way to ask for the
         // length: the call fails with ERROR_INSUFFICIENT_BUFFER and writes it to `len`.
-        let asked = unsafe { GetUserProfileDirectoryW(token.handle(), core::ptr::null_mut(), &raw mut len) };
+        let asked = unsafe { GetUserProfileDirectoryW(token.as_raw_handle(), core::ptr::null_mut(), &raw mut len) };
         // SAFETY: as in `failed`.
-        if asked.is_true() || unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER || len == 0 {
+        if asked != 0 || unsafe { GetLastError() } != ERROR_INSUFFICIENT_BUFFER || len == 0 {
             return Err(failed("GetUserProfileDirectoryW"));
         }
         let units = len.to_usize();
@@ -255,8 +256,8 @@ mod os {
         buffer.resize(units, 0u16);
         // SAFETY: `buffer` has `len` units, which the call is told; it writes at most that
         // many, NUL-terminated.
-        if !unsafe { GetUserProfileDirectoryW(token.handle(), buffer.as_mut_ptr(), &raw mut len) }
-            .is_true()
+        if unsafe { GetUserProfileDirectoryW(token.as_raw_handle(), buffer.as_mut_ptr(), &raw mut len) }
+            == 0
         {
             return Err(failed("GetUserProfileDirectoryW"));
         }

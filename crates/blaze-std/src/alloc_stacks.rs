@@ -9,14 +9,14 @@
 //! |---|---|---|---|
 //! | [`SizeClassAlloc`] | 9 power-of-two bins (`16 B ..= 4 KiB`), contiguous slabs + intrusive LIFO free list | O(1) individual free + O(1) bulk [`SizeClassAlloc::reset`] | L1-hot LIFO reuse, 0% external fragmentation, explicit oversize policy (no silent heap fallback) |
 //! | [`DualStackAlloc`] | single contiguous buffer, bottom `output` grows up, top `scratch` grows down | 1-instruction [`DualStackAlloc::with_scratch`] / [`ScratchMark`] rewind of top only | `out_cursor <= scratch_cursor` collision guard; surviving output stays intact with zero copies |
-//! | [`VirtualStackAlloc`] | VA-reserved contiguous range (`OsVirtualDriver` over [`Region`] / `blaze-sys`, or [`SimVirtualDriver`] for deterministic tests) | [`VirtualStackAlloc::rewind`] + [`VirtualStackAlloc::decommit_tail`] | demand-committed pages, zero `realloc` copies, stable pointer addresses across growth |
+//! | [`VirtualStackAlloc`] | VA-reserved contiguous range (`OsVirtualDriver` over [`Region`], or [`SimVirtualDriver`] for deterministic tests) | [`VirtualStackAlloc::rewind`] + [`VirtualStackAlloc::decommit_tail`] | demand-committed pages, zero `realloc` copies, stable pointer addresses across growth |
 //!
 //! Borrowed backing requires `&mut [MaybeUninit<u8>]`. Copying a `Copy` value can leave
 //! uninitialized bytes in padding or in a `MaybeUninit<u8>` field. Returning those bytes
 //! as `&mut [u8]` would be unsound, and callers can forget the allocator without running Drop.
 //!
 //! All OS virtual memory operations flow exclusively through [`blaze_mem::Region`] (which invokes
-//! `blaze-sys` `mmap`/`mprotect`/`madvise`/`munmap` on Unix and `VirtualAlloc`/`VirtualFree` on
+//! `mmap`/`mprotect`/`madvise`/`munmap` on Unix and `VirtualAlloc`/`VirtualFree` on
 //! Windows), with zero raw OS FFI and zero ambient global heap allocation.
 
 use core::alloc::{AllocError, Allocator, AllocatorClone, Layout};
@@ -1978,7 +1978,7 @@ pub unsafe trait VirtualPageDriver {
     fn decommit_after(&mut self, keep_bytes: usize) -> Result<usize, VirtualMemError>;
 }
 
-/// Production OS virtual-memory driver backed by [`blaze_mem::Region`] (which invokes `blaze-sys`
+/// Production OS virtual-memory driver backed by [`blaze_mem::Region`] (which invokes native
 /// `mmap`/`mprotect`/`madvise`/`munmap` on Unix and `VirtualAlloc`/`VirtualFree` on Windows).
 ///
 /// Reserves contiguous virtual address space with zero physical RAM committed up front, commits

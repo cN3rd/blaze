@@ -9,10 +9,9 @@ use std::{
 };
 
 use blaze_own::LenIdx as _;
-use blaze_sys::windows::{
-    Handle,
-    foundation::{FILE_SUPPORTS_BLOCK_REFCOUNTING, FILETIME, GENERIC_READ, GENERIC_WRITE},
-    fs::{
+use windows_sys::Win32::{
+    Foundation::{FILETIME, GENERIC_READ, GENERIC_WRITE},
+    Storage::FileSystem::{
         CREATE_NEW, FILE_APPEND_DATA, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
         FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO,
         FILE_BASIC_INFO, FILE_END_OF_FILE_INFO, FILE_FLAG_BACKUP_SEMANTICS,
@@ -23,11 +22,11 @@ use blaze_sys::windows::{
         OPEN_ALWAYS, OPEN_EXISTING, ReadFile,
         SetFileAttributesW, SetFileInformationByHandle, SetFileTime,
     },
-    io::{
-        DUPLICATE_EXTENTS_DATA, DeviceIoControl, FSCTL_DUPLICATE_EXTENTS_TO_FILE,
+    System::{Ioctl::{
+        DUPLICATE_EXTENTS_DATA, FSCTL_DUPLICATE_EXTENTS_TO_FILE,
         FSCTL_GET_INTEGRITY_INFORMATION, FSCTL_GET_INTEGRITY_INFORMATION_BUFFER,
         FSCTL_SET_INTEGRITY_INFORMATION, FSCTL_SET_INTEGRITY_INFORMATION_BUFFER,
-    },
+    }, IO::DeviceIoControl, SystemServices::FILE_SUPPORTS_BLOCK_REFCOUNTING},
 };
 
 use super::sys;
@@ -103,7 +102,7 @@ pub(super) fn read_whole(wide: &[u16]) -> io::Result<Vec<u8>> {
 }
 
 /// The length of the file open as `handle`.
-pub(super) fn size(handle: Handle) -> io::Result<u64> {
+pub(super) fn size(handle: windows_sys::Win32::Foundation::HANDLE) -> io::Result<u64> {
     let mut size = 0i64;
     // SAFETY: an open handle (the caller's) and an `i64` to write.
     sys::check(unsafe { GetFileSizeEx(handle, &mut size) })?;

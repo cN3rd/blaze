@@ -1,7 +1,6 @@
 //! Live incremental hot-reload driver for `blaze run --live` (alias `--hot`).
 //!
-//! Owns the workspace file watcher (`blaze_sys::fs_watch::FsWatcher`), the `#![blaze::sans_io]`
-//! burst debouncer (`blaze_sys::fs_watch::WatchDebouncer`), live slot signature/record tracking,
+//! Owns the workspace file watcher and burst debouncer, live slot signature/record tracking,
 //! incremental diffing (`Down::Bytes` + `Down::PatchSlot { txn, binds, together }`), live blob
 //! updates (`Down::UpdateBlob`), and crisp human-readable status formatting for child replies
 //! (`HotPatchUp::HotPatchAck`, `HotPatchUp::HotPatchRefused`, `HotPatchUp::BlobUpdated`).
@@ -25,8 +24,7 @@ use blaze_launch::wire::{List, RecordId, WireError};
 use blaze_launch::{Slot, Txn};
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith, Heap, LinearGuard};
-use blaze_sys::Timespec;
-use blaze_sys::fs_watch::{
+use crate::fs_watch::{
     ChangedToken, DebounceOpts, FsWatcher, MAX_WATCHED_FDS, WatchDebouncer, WatchError,
     WatchEvent, WatchToken,
 };
@@ -284,12 +282,6 @@ impl LiveReloadSession {
         self.watcher.len()
     }
 
-    /// Underlying OS file descriptor (`kqueue` on macOS, `inotify` on Linux) for multiplexed
-    /// `poll()` waits.
-    pub(crate) fn poll_fd(&self) -> blaze_sys::Fd {
-        self.watcher.poll_fd()
-    }
-
     /// Current committed live reload generation.
     pub(crate) fn generation(&self) -> u64 {
         self.generation
@@ -405,7 +397,7 @@ impl LiveReloadSession {
         let next = self.next_token.checked_add(1)
             .ok_or(HotReloadError::WatchCoverage { what: "source watch token limit exceeded" })?;
         self.watcher
-            .watch_path(blaze_sys::Path::new(&cpath), token)
+            .watch_path(&cpath, token)
             .map_err(HotReloadError::Watch)?;
         self.next_token = next;
         self.watched_paths.insert(token, path.to_path_buf());
@@ -427,9 +419,9 @@ impl LiveReloadSession {
         }
         let invalid = || HotReloadError::Io { path: path.clone(), why: std::io::ErrorKind::InvalidInput };
         let cpath = CString::new(path.to_str().ok_or_else(invalid)?).map_err(|_| invalid())?;
-        match self.watcher.watch_path(blaze_sys::Path::new(&cpath), token) {
+        match self.watcher.watch_path(&cpath, token) {
             Ok(()) => Ok(()),
-            Err(WatchError::Sys { errno: blaze_sys::Errno::NoEnt, .. }) => {
+            Err(WatchError::Sys { errno: rustix::io::Errno::NOENT, .. }) => {
                 // Keep the path for the debounced deletion. A replacement before
                 // inspection must obtain a fresh watch through watch_single_path.
                 if !self.watcher.unwatch(token) {
@@ -456,7 +448,7 @@ impl LiveReloadSession {
         loop {
             let n = self
                 .watcher
-                .wait(Timespec::ZERO, &mut raw)
+                .wait(Duration::ZERO, &mut raw)
                 .map_err(HotReloadError::Watch)?;
             if n == 0 {
                 break;

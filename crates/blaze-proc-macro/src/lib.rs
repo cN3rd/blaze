@@ -24,6 +24,11 @@
 #[doc(hidden)]
 pub use bstd;
 
+#[cfg(target_os = "macos")]
+mod macos_host;
+#[cfg(windows)]
+mod windows_host;
+
 pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
     <sha2::Sha256 as sha2::Digest>::digest(bytes).into()
 }

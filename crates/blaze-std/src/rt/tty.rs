@@ -2,9 +2,8 @@
 //! [`crate::out::Out::is_terminal`] and [`crate::out::Out::size`] answer in a native world, read
 //! once per stream at the first ask (the native backend's `tty`; the world keeps it).
 //!
-//! - macOS: `isatty` and `ioctl(TIOCGWINSZ)` through blaze-sys, which finds both at their first
-//!   call (`blaze_sys::macos::cold`), so a program that never asks binds neither.
-//! - Linux: `ioctl(TCGETS)` and `ioctl(TIOCGWINSZ)` as raw system calls (blaze-sys's `linux`).
+//! - macOS: `isatty` and `ioctl(TIOCGWINSZ)` through the native C library.
+//! - Linux: terminal state and window size through rustix termios.
 //! - Other targets: no reader is built; a stream there reads as not a terminal, which the
 //!   reader names in its doc rather than guessing a size.
 //!
@@ -29,16 +28,13 @@ pub(crate) fn read(stream: Stream) -> Tty {
 /// The facts of the descriptor numbered `fd`.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn read_fd(fd: i32) -> Tty {
-    #[cfg(target_os = "linux")]
-    use blaze_sys::linux::{is_terminal, window_size};
-    #[cfg(target_os = "macos")]
-    use blaze_sys::macos::{is_terminal, window_size};
-    let fd = blaze_sys::Fd::new(fd);
-    if !is_terminal(fd) {
+    // SAFETY: borrowed only for the duration of this terminal probe.
+    let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+    if !rustix::termios::isatty(fd) {
         return Tty::NotTerminal;
     }
-    match window_size(fd) {
-        Ok(size) if size.cols > 0 && size.rows > 0 => Tty::Terminal(Some(Size { cols: size.cols, rows: size.rows })),
+    match rustix::termios::tcgetwinsize(fd) {
+        Ok(size) if size.ws_col > 0 && size.ws_row > 0 => Tty::Terminal(Some(Size { cols: size.ws_col, rows: size.ws_row })),
         Ok(_) | Err(_) => Tty::Terminal(None),
     }
 }

@@ -224,13 +224,46 @@ use blaze_launch::wire::fault::{AROUND, Around, Callers, Fault, MOST_CALLERS, NA
 #[cfg(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")))]
 use blaze_launch::wire::fault::Arm64;
 use blaze_launch::wire::run::{Symbol as WireSymbol, Up};
-use blaze_sys::posix::{io, signal as os};
-use blaze_sys::posix::net::{MsgFlags, send};
-use blaze_sys::{Errno, Fd, Timespec};
+use libc as os;
+use rustix::io::Errno;
+use rustix::time::Timespec;
+use std::os::fd::BorrowedFd;
 
 use super::{EDGES, Kind, MOST_ROWS, REGION_NAMES, Regions, Row, RunModeError};
 
 type SignalInfo = os::siginfo_t;
+
+fn get_action(sig: c_int) -> Result<os::sigaction, Errno> {
+    // SAFETY: libc initializes the output action.
+    let mut action = unsafe { core::mem::zeroed() };
+    if unsafe { os::sigaction(sig, ptr::null(), &mut action) } == 0 {
+        Ok(action)
+    } else {
+        Err(Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(os::EINVAL)))
+    }
+}
+
+unsafe fn set_action(sig: c_int, action: &os::sigaction) -> Result<os::sigaction, Errno> {
+    // SAFETY: the caller provides a live action; libc initializes the old action.
+    let mut previous = unsafe { core::mem::zeroed() };
+    if unsafe { os::sigaction(sig, action, &mut previous) } == 0 {
+        Ok(previous)
+    } else {
+        Err(Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(os::EINVAL)))
+    }
+}
+
+fn default_action() -> os::sigaction {
+    // SAFETY: a zero mask and default handler are a valid signal action.
+    unsafe { core::mem::zeroed() }
+}
+
+fn raise_signal(sig: c_int) -> Result<(), Errno> {
+    // SAFETY: `sig` is a signal number passed to the installed handler.
+    if unsafe { os::raise(sig) } == 0 { Ok(()) } else {
+        Err(Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(os::EINVAL)))
+    }
+}
 
 /// The rows' mapping (`MOST_ROWS` rows followed by one [`Scratch`] in the same `mmap`, mapped
 /// once by [`install`], never unmapped).
@@ -335,22 +368,22 @@ fn install_once() -> Result<(), RunModeError> {
     // SAFETY: an anonymous private mapping; the kernel picks the address. Its pages are made
     // as rows are written, so the cap costs address space, not memory.
     let rows = unsafe {
-        io::mmap(None, TABLE_BYTES, io::Prot::READ | io::Prot::WRITE, io::MapFlags::PRIVATE | io::MapFlags::ANONYMOUS, None, 0)
+        rustix::mm::mmap_anonymous(ptr::null_mut(), TABLE_BYTES, rustix::mm::ProtFlags::READ | rustix::mm::ProtFlags::WRITE, rustix::mm::MapFlags::PRIVATE)
     }.map_err(|error| RunModeError::Sys(crate::sys::SysError {
-        call: "mmap (the run's placement table for crash reports)", errno: i32::from(error.raw()), at: 0, len: TABLE_BYTES,
+        call: "mmap (the run's placement table for crash reports)", errno: error.raw_os_error(), at: 0, len: TABLE_BYTES,
     }))?;
     // SAFETY: `TABLE_BYTES >= SCRATCH_OFFSET + size_of::<Scratch>()` and `SCRATCH_OFFSET` is
     // aligned to `align_of::<Scratch>()`; `rows` is newly mapped and unaliased.
-    unsafe { init_scratch(rows.as_ptr().add(SCRATCH_OFFSET).cast::<Scratch>()) };
+    unsafe { init_scratch(rows.cast::<u8>().add(SCRATCH_OFFSET).cast::<Scratch>()) };
     // Release: a handler that acquires the table's pointer sees the edges and initialized scratch.
-    ROWS.store(rows.as_ptr().cast(), Ordering::Release);
+    ROWS.store(rows.cast(), Ordering::Release);
     for ((&sig, previous), flags) in SIGNALS.iter().zip(&PREVIOUS).zip(&PREVIOUS_FLAGS) {
-        let before = os::get_action(sig).map_err(|error| RunModeError::Sys(crate::sys::SysError {
-            call: "sigaction (reading an action before the crash report)", errno: i32::from(error.raw()), at: 0, len: 0,
+        let before = get_action(sig).map_err(|error| RunModeError::Sys(crate::sys::SysError {
+            call: "sigaction (reading an action before the crash report)", errno: error.raw_os_error(), at: 0, len: 0,
         }))?;
         flags.store(before.sa_flags, Ordering::Relaxed);
         previous.store(before.sa_sigaction, Ordering::Release);
-        let mut ours = os::sigaction::DEFAULT;
+        let mut ours = default_action();
         let handler: unsafe extern "C" fn(c_int, *mut SignalInfo, *mut c_void) = on_signal;
         // SAFETY: handler is a thin C function pointer.
         ours.sa_sigaction = unsafe { crate::fn_raw_ptr(handler) }.expose_provenance();
@@ -362,8 +395,8 @@ fn install_once() -> Result<(), RunModeError> {
         ours.sa_flags = os::SA_SIGINFO | os::SA_ONSTACK
             | (before.sa_flags & (os::SA_NODEFER | os::SA_RESTART));
         // SAFETY: `on_signal` is async-signal-safe and a function of this binary.
-        unsafe { os::set_action(sig, &ours) }.map_err(|error| RunModeError::Sys(crate::sys::SysError {
-            call: "sigaction (installing the crash report)", errno: i32::from(error.raw()), at: 0, len: 0,
+        unsafe { set_action(sig, &ours) }.map_err(|error| RunModeError::Sys(crate::sys::SysError {
+            call: "sigaction (installing the crash report)", errno: error.raw_os_error(), at: 0, len: 0,
         }))?;
     }
     Ok(())
@@ -397,7 +430,7 @@ unsafe extern "C" fn on_signal(sig: c_int, info: *mut SignalInfo, ctx: *mut c_vo
     let saved = crate::signals::errno();
     if info.is_null() || !info.is_aligned() || ctx.is_null() {
         // No valid delivery to forward to a previous SA_SIGINFO action.
-        os::exit_now(128 + sig);
+        unsafe { os::_exit(128 + sig) };
     }
     // SAFETY: kernel delivery with SA_SIGINFO supplies the live signal information.
     let from_fault = crate::signals::is_fault(unsafe { (*info).si_code });
@@ -461,14 +494,14 @@ fn write_fallback(struck: Struck, state: Option<Regs>, placed: &[Row], why: &'st
     let mut line = Line::new();
     report_with_regs(&mut line, struck, state, placed, &Regions { edges }, DROPPED.load(Ordering::Relaxed));
     // Best-effort stderr fallback in the signal handler. Never retry or delay chaining.
-    let _ = io::write(Fd::STDERR, line.text());
+    let _ = rustix::io::write(rustix::stdio::stderr(), line.text());
     write_symbolized_fallback(struck, state.as_ref());
     line.at = 0;
     line.put(b"blaze run: (the parent was not told where: ");
     line.put(why.as_bytes());
     line.put(b")\n");
     // Best-effort stderr fallback in the signal handler. Never retry or delay chaining.
-    let _ = io::write(Fd::STDERR, line.text());
+    let _ = rustix::io::write(rustix::stdio::stderr(), line.text());
 }
 
 /// Signal-safe symbolized backtrace, fault classification, and stack-overflow root-cause blame
@@ -536,7 +569,7 @@ fn emit_symbolized_report(
     let mut out = [0u8; SIGNAL_REPORT_BUF];
     let n = crate::symbolize::format_crash_report(frames, analysis, table, &mut out);
     if n > 0 {
-        _ = io::write(Fd::STDERR, out.get(..n).unwrap_or(&out));
+        _ = rustix::io::write(rustix::stdio::stderr(), out.get(..n).unwrap_or(&out));
     }
 }
 
@@ -547,13 +580,13 @@ fn emit_symbolized_report(
 fn exact_thread_stack_bounds() -> Option<(usize, usize)> {
     #[cfg(target_os = "macos")]
     {
-        let me = blaze_sys::posix::thread::pthread_self();
+        let me = unsafe { os::pthread_self() };
         // SAFETY: `me` is the calling thread; `pthread_get_stackaddr_np` reads the thread's
         // stack top without locking or allocating.
-        let top = unsafe { blaze_sys::posix::thread::pthread_get_stackaddr_np(me) }.addr();
+        let top = unsafe { os::pthread_get_stackaddr_np(me) }.addr();
         // SAFETY: `me` is the calling thread; `pthread_get_stacksize_np` reads the thread's
         // stack size without locking or allocating.
-        let size = unsafe { blaze_sys::posix::thread::pthread_get_stacksize_np(me) };
+        let size = unsafe { os::pthread_get_stacksize_np(me) };
         let bottom = top.checked_sub(size)?;
         Some((bottom, top))
     }
@@ -617,7 +650,7 @@ pub(crate) fn scoped_channel(fd: c_int) -> Result<ScopedChannel, RunModeError> {
     if CHANNEL.load(Ordering::Acquire) >= 0 {
         return Err(RunModeError::Socket {
             call: "a second parent socket for crash reports",
-            errno: i32::from(Errno::Busy.raw()),
+            errno: Errno::BUSY.raw_os_error(),
         });
     }
     channel(fd);
@@ -647,33 +680,31 @@ impl Drop for ChannelHeld {
 /// Takes the socket for one of the control thread's writes, waiting at most [`HOLD_WAITS`] ms
 /// for a crash report's frame to be written (the process then ends by its signal).
 pub fn hold_channel() -> Result<ChannelHeld, RunModeError> {
-    take_channel().map_err(|(call, errno)| RunModeError::Socket { call, errno: i32::from(errno.raw()) })
+    take_channel().map_err(|(call, errno)| RunModeError::Socket { call, errno: errno.raw_os_error() })
 }
 
 /// An interrupted owner cannot release the socket until its handler returns.
 /// Only wait for a different writer, which can still make progress.
 fn take_channel() -> Result<ChannelHeld, (&'static str, Errno)> {
-    #[cfg(target_os = "macos")]
-    let me = blaze_sys::posix::thread::pthread_self().addr();
-    #[cfg(target_os = "linux")]
-    let me = usize::from_ne_bytes(blaze_sys::posix::thread::pthread_self().to_ne_bytes());
+    // SAFETY: pthread_self reads this thread's identity without borrowing state.
+    let me = unsafe { os::pthread_self() } as usize;
     if me == 0 {
-        return Err(("no thread identity for the parent socket", Errno::Busy));
+        return Err(("no thread identity for the parent socket", Errno::BUSY));
     }
     for attempt in 0..=HOLD_WAITS {
         match CHANNEL_OWNER.compare_exchange(0, me, Ordering::Acquire, Ordering::Relaxed) {
             Ok(_) => return Ok(ChannelHeld(core::marker::PhantomData)),
-            Err(owner) if owner == me => return Err(("this thread already holds the parent socket", Errno::Busy)),
+            Err(owner) if owner == me => return Err(("this thread already holds the parent socket", Errno::BUSY)),
             Err(_) if attempt == HOLD_WAITS => break,
             Err(_) => {
-                match io::poll(&mut [], Some(Timespec { sec: 0, nsec: 1_000_000 })) {
-                    Ok(_) | Err(Errno::Intr) => {}
+                match rustix::event::poll(&mut [], Some(&Timespec { tv_sec: 0, tv_nsec: 1_000_000 })) {
+                    Ok(_) | Err(Errno::INTR) => {}
                     Err(error) => return Err(("poll while waiting for the parent socket", error)),
                 }
             }
         }
     }
-    Err(("the parent socket remained busy for 2 s", Errno::TimedOut))
+    Err(("the parent socket remained busy for 2 s", Errno::TIMEDOUT))
 }
 
 fn signal_of(sig: c_int) -> Option<Signal> {
@@ -931,7 +962,12 @@ unsafe fn thread_state(ctx: *mut c_void) -> (Option<Regs>, Option<bool>) {
     let gregs = unsafe { &(*uc).uc_mcontext.gregs };
     let greg = |idx: c_int| gregs.get(usize::try_from(idx).ok()?).copied().map(i64::cast_unsigned);
     let mut gpr = [0u64; 16];
-    for (word, idx) in gpr.iter_mut().zip(os::GREGS_BY_ENCODING) {
+    for (word, idx) in gpr.iter_mut().zip([
+        os::REG_RAX, os::REG_RCX, os::REG_RDX, os::REG_RBX,
+        os::REG_RSP, os::REG_RBP, os::REG_RSI, os::REG_RDI,
+        os::REG_R8, os::REG_R9, os::REG_R10, os::REG_R11,
+        os::REG_R12, os::REG_R13, os::REG_R14, os::REG_R15,
+    ]) {
         let Some(value) = greg(idx) else { return (None, None) };
         *word = value;
     }
@@ -997,14 +1033,15 @@ fn tell_parent_struck(struck: Struck, state: Option<Regs>, placed: &[Row]) -> Re
     // unmapped), `SCRATCH_OFFSET` is aligned for `Scratch`, and `CHANNEL_OWNER` (acquired by
     // `take_channel` above) serializes exclusive access until the guard drops.
     let scratch = unsafe { &mut *rows.cast::<u8>().add(SCRATCH_OFFSET).cast::<Scratch>() };
-    tell_parent_in_scratch(Fd::new(fd), scratch, signal, struck, state, placed).map_err(TellError::reason)
+    // SAFETY: CHANNEL keeps this installed socket open until the report is sent.
+    tell_parent_in_scratch(unsafe { BorrowedFd::borrow_raw(fd) }, scratch, signal, struck, state, placed).map_err(TellError::reason)
 }
 
 /// Fills `scratch.up` in place, encodes it into `scratch.room` (off the signal stack, without
 /// copying `Fault` by value onto the stack), and writes the whole frame to `fd`.
 #[inline(never)]
 fn tell_parent_in_scratch(
-    fd: Fd,
+    fd: BorrowedFd<'_>,
     scratch: &mut Scratch,
     signal: Signal,
     struck: Struck,
@@ -1048,16 +1085,20 @@ fn tell_parent_in_scratch(
             return Err(TellError::WriteStalled);
         }
         // Keep the whole report within the shutdown wait even on a blocking socket.
-        match send(fd, bytes, MsgFlags::DONT_WAIT | MsgFlags::NO_SIGNAL) {
+        #[cfg(target_os = "linux")]
+        let no_signal = rustix::net::SendFlags::NOSIGNAL;
+        #[cfg(target_os = "macos")]
+        let no_signal = rustix::net::SendFlags::from_bits_retain(0x80000);
+        match rustix::net::send(fd, bytes, rustix::net::SendFlags::DONTWAIT | no_signal) {
             Ok(n) if n > 0 => bytes = bytes.get(n..).ok_or(TellError::WriteRefused)?,
-            Err(Errno::Again) => {
-                let mut poll = [io::PollFd::new(fd, io::PollEvents::OUT)];
-                match io::poll(&mut poll, Some(Timespec { sec: 0, nsec: 10_000_000 })) {
-                    Ok(_) | Err(Errno::Intr) => {}
+            Err(Errno::AGAIN) => {
+                let mut poll = [rustix::event::PollFd::from_borrowed_fd(fd, rustix::event::PollFlags::OUT)];
+                match rustix::event::poll(&mut poll, Some(&Timespec { tv_sec: 0, tv_nsec: 10_000_000 })) {
+                    Ok(_) | Err(Errno::INTR) => {}
                     Err(_) => return Err(TellError::WriteRefused),
                 }
             }
-            Err(Errno::Intr) => continue,
+            Err(Errno::INTR) => continue,
             Ok(_) | Err(_) => return Err(TellError::WriteRefused),
         }
     }
@@ -1098,13 +1139,13 @@ unsafe fn hand_on(sig: c_int, info: *mut os::siginfo_t, ctx: *mut c_void, from_f
         return;
     }
     // SAFETY: installs SIG_DFL, with no handler pointer or alternate-stack requirement.
-    if unsafe { os::set_action(sig, &os::sigaction::DEFAULT) }.is_err() {
-        os::exit_now(128 + sig);
+    if unsafe { set_action(sig, &default_action()) }.is_err() {
+        unsafe { os::_exit(128 + sig) };
     }
     // A sent signal and a trap such as x86 INT3 (saved pc after the instruction)
     // need not repeat. Queue delivery under SIG_DFL before returning to the guest.
-    if (!from_fault || sig == os::SIGTRAP) && os::raise_signal(sig).is_err() {
-        os::exit_now(128 + sig);
+    if (!from_fault || sig == os::SIGTRAP) && raise_signal(sig).is_err() {
+        unsafe { os::_exit(128 + sig) };
     }
 }
 
@@ -1306,6 +1347,7 @@ impl Default for Line {
 mod tests {
     use super::super::note;
     use super::*;
+    use std::os::fd::AsFd;
 
     const BASE: u64 = 0x70_0000_0000;
 
@@ -1338,15 +1380,15 @@ mod tests {
             SEEN.store(crate::signals::errno(), Ordering::Release);
             crate::signals::set_errno(777);
         }
-        let mut action = os::sigaction::DEFAULT;
+        let mut action = default_action();
         let handler: extern "C" fn(c_int) = returning_handler;
         // SAFETY: handler is a thin C function pointer.
         action.sa_sigaction = unsafe { crate::fn_raw_ptr(handler) }.expose_provenance();
         action.sa_flags = os::SA_RESETHAND;
         // SAFETY: the child owns these dispositions, and the handler accesses TLS and atomics only.
         unsafe {
-            os::set_action(os::SIGILL, &action).expect("chain");
-            os::set_action(os::SIGTRAP, &os::sigaction::DEFAULT).expect("default");
+            set_action(os::SIGILL, &action).expect("chain");
+            set_action(os::SIGTRAP, &default_action()).expect("default");
             install(regions()).expect("first install");
         }
         let rows = ROWS.load(Ordering::Acquire);
@@ -1388,14 +1430,14 @@ mod tests {
         drop(owner);
         assert_eq!(tell_parent_struck(struck, None, &[]), Err("no socket named"));
         crate::signals::set_errno(123);
-        let raised = os::raise_signal(os::SIGILL);
+        let raised = raise_signal(os::SIGILL);
         let restored = crate::signals::errno();
         raised.expect("raise SIGILL");
         assert_eq!(SEEN.load(Ordering::Acquire), 123);
         assert_eq!(restored, 123);
         let ill = SIGNALS.iter().position(|&sig| sig == os::SIGILL).expect("SIGILL slot");
         assert_eq!(PREVIOUS[ill].load(Ordering::Acquire), os::SIG_DFL);
-        os::raise_signal(os::SIGTRAP).expect("raise SIGTRAP");
+        raise_signal(os::SIGTRAP).expect("raise SIGTRAP");
         panic!("the default trap disposition must terminate the child");
     }
 
@@ -1466,7 +1508,8 @@ mod tests {
                 let struck = Struck { sig: os::SIGTRAP, pc: None, address: 0, write };
                 // SAFETY: only one delivery can take the initialized slot. The test must
                 // acquire TEST_OK before reclaiming either the slot or the socket.
-                let res = tell_parent_in_scratch(Fd::new(fd), unsafe { &mut *scratch }, Signal::Trap, struck, state, &[]);
+                // SAFETY: the test keeps the child socket open until handler completion.
+                let res = tell_parent_in_scratch(unsafe { BorrowedFd::borrow_raw(fd) }, unsafe { &mut *scratch }, Signal::Trap, struck, state, &[]);
                 TEST_OK.store(res.is_ok(), Ordering::Release);
             }
             crate::signals::set_errno(saved);
@@ -1477,58 +1520,58 @@ mod tests {
         let scratch_bytes = core::mem::size_of::<Scratch>();
         // SAFETY: fresh private anonymous mapping for the test's off-stack scratch.
         let mapped_scratch = unsafe {
-            io::mmap(None, scratch_bytes, io::Prot::READ | io::Prot::WRITE, io::MapFlags::PRIVATE | io::MapFlags::ANONYMOUS, None, 0)
+            rustix::mm::mmap_anonymous(ptr::null_mut(), scratch_bytes, rustix::mm::ProtFlags::READ | rustix::mm::ProtFlags::WRITE, rustix::mm::MapFlags::PRIVATE)
         };
         assert!(mapped_scratch.is_ok(), "mmap scratch failed: {mapped_scratch:?}");
         let Ok(scratch_raw) = mapped_scratch else { return };
-        let scratch = scratch_raw.as_ptr().cast::<Scratch>();
+        let scratch = scratch_raw.cast::<Scratch>();
         // SAFETY: `scratch` points to `scratch_bytes` newly mapped writable bytes.
         unsafe { init_scratch(scratch) };
 
         // Linux x86-64 advertises only 8 KiB. Exercise at least the 16 KiB
         // budget being measured, without shrinking Darwin's alternate stack.
-        let alt_size = os::SIGSTKSZ.max(16 * 1024);
+        let alt_size = (os::SIGSTKSZ as usize).max(16 * 1024);
         // SAFETY: fresh private anonymous mapping for the test's alternate signal stack.
         let mapped_alt = unsafe {
-            io::mmap(None, alt_size, io::Prot::READ | io::Prot::WRITE, io::MapFlags::PRIVATE | io::MapFlags::ANONYMOUS, None, 0)
+            rustix::mm::mmap_anonymous(ptr::null_mut(), alt_size, rustix::mm::ProtFlags::READ | rustix::mm::ProtFlags::WRITE, rustix::mm::MapFlags::PRIVATE)
         };
         assert!(mapped_alt.is_ok(), "mmap altstack failed: {mapped_alt:?}");
         let Ok(alt_raw) = mapped_alt else { return };
         // SAFETY: `alt_raw` maps `alt_size` writable bytes.
-        unsafe { ptr::write_bytes(alt_raw.as_ptr(), 0xA5, alt_size) };
+        unsafe { ptr::write_bytes(alt_raw.cast::<u8>(), 0xA5, alt_size) };
 
-        let prev_stack_res = os::alt_stack();
-        assert!(prev_stack_res.is_ok(), "alt_stack failed: {prev_stack_res:?}");
-        let Ok(prev_stack) = prev_stack_res else { return };
+        // SAFETY: libc fills the previous signal-stack descriptor.
+        let mut prev_stack: os::stack_t = unsafe { core::mem::zeroed() };
+        assert_eq!(unsafe { os::sigaltstack(ptr::null(), &mut prev_stack) }, 0, "read altstack failed");
 
-        let mut new_stack = os::stack_t::DISABLED;
-        new_stack.ss_sp = alt_raw.as_ptr().cast::<c_void>();
+        let mut new_stack: os::stack_t = unsafe { core::mem::zeroed() };
+        new_stack.ss_sp = alt_raw;
         new_stack.ss_size = alt_size;
         new_stack.ss_flags = 0;
         // SAFETY: `alt_raw` is mapped read+write for `alt_size` bytes and stays mapped until restored.
-        let set_stack_ok = unsafe { os::set_alt_stack(&new_stack) }.is_ok();
+        let set_stack_ok = unsafe { os::sigaltstack(&new_stack, ptr::null_mut()) } == 0;
         assert!(set_stack_ok, "set_alt_stack failed");
 
         TEST_OK.store(false, Ordering::Release);
         TEST_FD.store(child.as_raw_fd(), Ordering::Release);
         TEST_SCRATCH.store(scratch, Ordering::Release);
 
-        let mut act = os::sigaction::DEFAULT;
+        let mut act = default_action();
         let handler: unsafe extern "C" fn(c_int, *mut SignalInfo, *mut c_void) = on_usr1;
         // SAFETY: handler is a thin C function pointer.
         act.sa_sigaction = unsafe { crate::fn_raw_ptr(handler) }.expose_provenance();
         act.sa_flags = os::SA_SIGINFO | os::SA_ONSTACK;
         // SAFETY: `on_usr1` is async-signal-safe and a function of this binary.
-        let installed = unsafe { os::set_action(os::SIGUSR1, &act) };
+        let installed = unsafe { set_action(os::SIGUSR1, &act) };
         let delivery = installed.and_then(|prev_action| {
-            let raised = os::raise_signal(os::SIGUSR1);
+            let raised = raise_signal(os::SIGUSR1);
             // SAFETY: the previous process action and its handler remain live throughout the test.
-            unsafe { os::set_action(os::SIGUSR1, &prev_action) }?;
+            unsafe { set_action(os::SIGUSR1, &prev_action) }?;
             raised
         });
         // SAFETY: the thread's original stack remains mapped. Require successful
         // restoration before measuring or unmapping the temporary alternate stack.
-        unsafe { os::set_alt_stack(&prev_stack) }.expect("restore alternate stack");
+        assert_eq!(unsafe { os::sigaltstack(&prev_stack, ptr::null_mut()) }, 0, "restore alternate stack");
         TEST_FD.store(-1, Ordering::Release);
         TEST_SCRATCH.store(ptr::null_mut(), Ordering::Release);
         delivery.expect("install, raise and restore SIGUSR1");
@@ -1540,7 +1583,7 @@ mod tests {
         assert_eq!(alt_size % 256, 0);
         let mut lowest_touched = alt_size;
         for off in (0..alt_size).step_by(256) {
-            let at = crate::wide(alt_raw.as_ptr().wrapping_add(off).addr());
+            let at = crate::wide(alt_raw.cast::<u8>().wrapping_add(off).addr());
             let bytes = crate::sample::read_word::<256>(at).expect("read alternate stack");
             if let Some(i) = bytes.iter().position(|&b| b != 0xA5) {
                 lowest_touched = off + i;
@@ -1557,10 +1600,10 @@ mod tests {
         let mut buf = [0u8; FRAME_ROOM];
         let mut n = 0;
         while n < buf.len() {
-            match io::read(Fd::new(parent.as_raw_fd()), &mut buf[n..]) {
+            match rustix::io::read(parent.as_fd(), &mut buf[n..]) {
                 Ok(0) => break,
                 Ok(count) => n += count,
-                Err(Errno::Intr) => continue,
+                Err(Errno::INTR) => continue,
                 Err(err) => panic!("read from parent socket failed: {err:?}"),
             }
         }
@@ -1576,9 +1619,9 @@ mod tests {
         );
 
         // SAFETY: `alt_raw` is no longer installed as an altstack.
-        unsafe { io::munmap(alt_raw, alt_size) }.expect("unmap alternate stack");
+        unsafe { rustix::mm::munmap(alt_raw, alt_size) }.expect("unmap alternate stack");
         // SAFETY: TEST_OK confirms the sole handler relinquished the original mapping.
-        unsafe { io::munmap(scratch_raw, scratch_bytes) }.expect("unmap scratch");
+        unsafe { rustix::mm::munmap(scratch_raw, scratch_bytes) }.expect("unmap scratch");
     }
 }
 } // mod unix_signal

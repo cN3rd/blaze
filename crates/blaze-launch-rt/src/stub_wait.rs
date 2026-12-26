@@ -49,10 +49,10 @@ use blaze_core::wait::{Clock, Deadline, Waited};
 #[cfg(unix)]
 use blaze_core::wait::{wait_shared, wake_shared};
 #[cfg(unix)]
-use blaze_sys::Fd;
 #[cfg(unix)]
-use blaze_sys::posix::io::{MapFlags, Prot, mmap, munmap, write};
+use rustix::mm::{MapFlags, ProtFlags, mmap_anonymous, munmap};
 #[cfg(unix)]
+use rustix::io::write;
 
 use crate::sys::SysError;
 
@@ -63,7 +63,7 @@ pub(crate) struct WordWaitError {
     #[cfg(windows)]
     what: &'static str,
     #[cfg(windows)]
-    win: blaze_sys::windows::WinError,
+    win: u32,
 }
 
 impl WordWaitError {
@@ -74,7 +74,7 @@ impl WordWaitError {
         }
         #[cfg(windows)]
         {
-            Some(self.win.code().cast_signed())
+            Some(self.win.cast_signed())
         }
     }
 }
@@ -87,7 +87,7 @@ impl core::fmt::Display for WordWaitError {
         }
         #[cfg(windows)]
         {
-            write!(f, "{}: WaitOnAddress failed with Win32 error {}", self.what, self.win.code())
+            write!(f, "{}: WaitOnAddress failed with Win32 error {}", self.what, self.win)
         }
     }
 }
@@ -125,18 +125,18 @@ pub(crate) fn wait_word(
         // SAFETY: both arguments are live, aligned eight-byte words for this synchronous
         // comparison. Only the first is shared and Windows waits on its full atomic width.
         let woke = unsafe {
-            blaze_sys::windows::threading::WaitOnAddress(
+            windows_sys::Win32::System::Threading::WaitOnAddress(
                 word.as_ptr().cast(),
                 ptr::from_ref(&observed).cast(),
                 size_of::<u64>(),
                 ms,
             )
         };
-        if woke.is_true() {
+        if woke != 0 {
             return Ok(Waited::Ready(()));
         }
-        let win = blaze_sys::windows::WinError::last();
-        if win.code() != blaze_sys::windows::foundation::ERROR_TIMEOUT {
+        let win = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+        if win != windows_sys::Win32::Foundation::ERROR_TIMEOUT {
             return Err(WordWaitError { what, win });
         }
         Ok(if deadline.passed(clock.now()) { Waited::Deadline } else { Waited::Ready(()) })
@@ -150,7 +150,7 @@ pub(crate) fn wake_word(word: &core::sync::atomic::AtomicU64) {
     #[cfg(windows)]
     {
         // SAFETY: the same live address used for WaitOnAddress. Wake retains no pointer.
-        unsafe { blaze_sys::windows::threading::WakeByAddressAll(word.as_ptr().cast()) }
+        unsafe { windows_sys::Win32::System::Threading::WakeByAddressAll(word.as_ptr().cast()) }
     }
 }
 
@@ -461,31 +461,24 @@ impl Waiters {
         }
         let len = Waiters::bytes(count);
         #[cfg(unix)]
-        let at = {
+        let at: ptr::NonNull<u8> = {
             // SAFETY: an anonymous private mapping of `len` bytes, at an address the kernel picks;
             // nothing else is named or changed.
-            unsafe { mmap(None, len, Prot::READ | Prot::WRITE, MapFlags::PRIVATE | MapFlags::ANONYMOUS, None, 0) }
-                .map_err(|error| SysError { call: "mmap (the stub waiters' rows)", errno: i32::from(error.raw()), at: 0, len })?
+            let raw = unsafe { mmap_anonymous(ptr::null_mut(), len, ProtFlags::READ | ProtFlags::WRITE, MapFlags::PRIVATE) }
+                .map_err(|error| SysError { call: "mmap (the stub waiters' rows)", errno: error.raw_os_error(), at: 0, len })?;
+            ptr::NonNull::new(raw.cast()).ok_or(SysError { call: "mmap (the stub waiters' rows)", errno: rustix::io::Errno::NOMEM.raw_os_error(), at: 0, len })?
         };
         #[cfg(windows)]
-        let at = {
-            use blaze_sys::windows::memory::{Allocation, Protect, virtual_alloc};
+        let at: ptr::NonNull<u8> = {
+            use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_RESERVE, MEM_COMMIT, PAGE_READWRITE};
             // SAFETY: null base allocates a fresh committed RW reservation for the waiters table.
-            unsafe {
-                virtual_alloc(
-                    core::ptr::null_mut(),
+            ptr::NonNull::new(unsafe { VirtualAlloc(ptr::null_mut(), len, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) }.cast::<u8>())
+                .ok_or_else(|| SysError {
+                    call: "VirtualAlloc (the stub waiters' rows)",
+                    errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(0),
+                    at: 0,
                     len,
-                    Allocation::RESERVE | Allocation::COMMIT,
-                    Protect::ReadWrite,
-                )
-            }
-            .map_err(|error| SysError {
-                call: "VirtualAlloc (the stub waiters' rows)",
-                errno: error.code().cast_signed(),
-                at: 0,
-                len,
-            })?
-            .cast::<u8>()
+                })?
         };
         let rows = at.cast::<Row>();
         // SAFETY: the checked mapping fits both arrays. The row stride is a multiple
@@ -668,17 +661,15 @@ impl Drop for Waiters {
         }
         #[cfg(unix)]
         // SAFETY: original base and length, all elements destroyed, no remaining loans.
-        let released = unsafe { munmap(at, Waiters::bytes(self.rows.0.len())) }
-            .map_err(|error| u64::from(i32::from(error.raw()).unsigned_abs()));
+        let released = unsafe { munmap(at.as_ptr().cast(), Waiters::bytes(self.rows.0.len())) }
+            .map_err(|error| u64::from(error.raw_os_error().unsigned_abs()));
         #[cfg(windows)]
         // SAFETY: original VirtualAlloc reservation base, all elements destroyed, no loans.
-        let released = unsafe {
-            blaze_sys::windows::memory::virtual_free(
-                at.cast(),
-                blaze_sys::windows::memory::MemFree::Release,
-            )
-        }
-        .map_err(|error| u64::from(error.code()));
+        let released = if unsafe { windows_sys::Win32::System::Memory::VirtualFree(at.as_ptr().cast(), 0, windows_sys::Win32::System::Memory::MEM_RELEASE) } != 0 {
+            Ok(())
+        } else {
+            Err(u64::from(unsafe { windows_sys::Win32::Foundation::GetLastError() }))
+        };
         if let Err(code) = released {
             Line::new().text("blaze: could not release stub waiters mapping, OS error ").number(code).text("\n").say();
         }
@@ -735,7 +726,7 @@ fn exit_process_now(status: i32) -> ! {
     }
     #[cfg(windows)]
     {
-        blaze_sys::windows::threading::exit_process(status.cast_unsigned())
+        unsafe { windows_sys::Win32::System::Threading::ExitProcess(status.cast_unsigned()) }
     }
 }
 
@@ -808,7 +799,7 @@ impl Line {
 
 fn write_stderr_once(chunk: &[u8]) -> usize {
     #[cfg(unix)]
-    match write(Fd::STDERR, chunk) {
+    match write(rustix::stdio::stderr(), chunk) {
         Ok(wrote) => wrote,
         Err(err) => {
             // Stop-path best-effort write to fd 2 right before `_exit`: descriptor 2 is gone.
@@ -818,23 +809,16 @@ fn write_stderr_once(chunk: &[u8]) -> usize {
     }
     #[cfg(windows)]
     {
-        use blaze_sys::windows::console::{StdStream, std_handle};
-        let stderr = match std_handle(StdStream::Error) {
-            Ok(Some(handle)) => handle,
-            Ok(None) => return 0,
-            Err(err) => {
-                // Stop-path best-effort write to stderr right before `ExitProcess`.
-                core::mem::drop(err);
-                return 0;
-            }
-        };
-        match blaze_sys::windows::fs::write_file_sync(stderr, chunk) {
-            Ok(wrote) => wrote,
-            Err(err) => {
-                core::mem::drop(err);
-                0
-            }
+        let stderr = unsafe { windows_sys::Win32::System::Console::GetStdHandle(windows_sys::Win32::System::Console::STD_ERROR_HANDLE) };
+        if stderr.is_null() || stderr == windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
+            return 0;
         }
+        let mut wrote = 0;
+        // SAFETY: chunk is valid for the duration of this synchronous call.
+        if unsafe { windows_sys::Win32::Storage::FileSystem::WriteFile(stderr, chunk.as_ptr().cast(), chunk.len().min(u32::MAX as usize) as u32, &mut wrote, ptr::null_mut()) } == 0 {
+            return 0;
+        }
+        wrote as usize
     }
 }
 

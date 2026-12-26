@@ -148,7 +148,7 @@ pub(crate) fn refused(effect: crate::Effect) -> Done {
 
 #[cfg(unix)]
 mod unix {
-    use blaze_sys::posix::io::PollEvents;
+    use crate::raw::PollEvents;
     use std::{
         alloc::Global,
         io,
@@ -697,16 +697,16 @@ use hashbrown::HashMap as Map;
         stop: Option<&Stop>,
         shared: &Shared,
     ) -> Woke {
-        use blaze_sys::{Fd, posix::io::PollFd};
+        use crate::raw::PollFd;
         let mut fds = [
-            PollFd::new(Fd::new(fd.as_raw_fd()), PollEvents::from_bits(events)),
-            PollFd::new(Fd::new(shared.stop.read.as_raw_fd()), PollEvents::IN),
+            PollFd::new(fd.as_raw_fd(), PollEvents::from_bits_retain(events as _)),
+            PollFd::new(shared.stop.read.as_raw_fd(), PollEvents::IN),
             // A second look at the host's stop where there is no socket's: the same either way.
-            PollFd::new(Fd::new(stop.unwrap_or(&shared.stop).read.as_raw_fd()), PollEvents::IN),
+            PollFd::new(stop.unwrap_or(&shared.stop).read.as_raw_fd(), PollEvents::IN),
         ];
         match wait::readable(what, &mut fds, None, &Monotonic::new()) {
             Ok(Waited::Ready(_))
-                if fds.iter().skip(1).any(|fd| fd.found() != PollEvents::NONE) =>
+                if fds.iter().skip(1).any(|fd| !fd.found().is_empty()) =>
             {
                 Woke::Stopped
             }
@@ -755,7 +755,7 @@ use hashbrown::HashMap as Map;
         loop {
             let what = "room in a UDP socket's buffer for an Effect::SendTo";
             let peer = batch.heads.get(at.run).map(|it| it.peer);
-            match wait_for(what, bound.socket.as_fd(), PollEvents::OUT.bits(), Some(&bound.stop), shared) {
+            match wait_for(what, bound.socket.as_fd(), PollEvents::OUT.bits() as _, Some(&bound.stop), shared) {
                 Woke::Ready => {}
                 Woke::Stopped => {
                     return bound.failed(batch, false, peer, None, "unbound with the send in flight");
@@ -847,7 +847,7 @@ use hashbrown::HashMap as Map;
                 }
             }
             let what = "a datagram for an Effect::RecvFrom";
-            match wait_for(what, bound.socket.as_fd(), PollEvents::IN.bits(), Some(&bound.stop), shared) {
+            match wait_for(what, bound.socket.as_fd(), PollEvents::IN.bits() as _, Some(&bound.stop), shared) {
                 Woke::Ready => {}
                 Woke::Stopped => {
                     return bound.failed(into, true, None, None, "unbound with the receive in flight");
@@ -935,7 +935,7 @@ use hashbrown::HashMap as Map;
         let mut at = 0usize;
         while at < bytes.len() {
             let what = "room in a standard stream for an Effect::WriteOut";
-            match wait_for(what, fd, PollEvents::OUT.bits(), None, shared) {
+            match wait_for(what, fd, PollEvents::OUT.bits() as _, None, shared) {
                 Woke::Ready => {}
                 Woke::Stopped => {
                     return Done::unsent(bytes, format_args!("writing {stream}: the driver ended"));
@@ -976,7 +976,7 @@ use hashbrown::HashMap as Map;
         let fd = input.as_fd();
         loop {
             let what = "the standard input for an Effect::ReadStdin";
-            match wait_for(what, fd, PollEvents::IN.bits(), None, shared) {
+            match wait_for(what, fd, PollEvents::IN.bits() as _, None, shared) {
                 Woke::Ready => {}
                 Woke::Stopped => {
                     let why = "reading the standard input: the driver ended";

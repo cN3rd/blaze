@@ -785,7 +785,6 @@ pub enum ClonePatchOutcome {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ClonePatchError {
     InvalidPath,
-    OsUnlisted(u16),
     Slot(&'static str),
     Clone(rustix::io::Errno),
     Copy(rustix::io::Errno),
@@ -802,7 +801,6 @@ impl fmt::Display for ClonePatchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ClonePatchError::InvalidPath => f.write_str("invalid launcher or output path"),
-            ClonePatchError::OsUnlisted(raw) => write!(f, "unlisted OS error {raw} while preparing the launcher"),
             ClonePatchError::Slot(msg) => write!(f, "patching EMBEDDED_STUB_SLOT: {msg}"),
             ClonePatchError::Clone(e) => write!(f, "cloning launcher template failed: {e}"),
             ClonePatchError::Copy(e) => write!(f, "copying launcher template on non-CoW filesystem failed: {e}"),
@@ -925,7 +923,6 @@ pub fn clone_and_patch_launcher(
     let clear_staged = || remove_staged(tmp.as_str()).map_err(|error| match error {
         ReadFileError::InvalidPath => ClonePatchError::InvalidPath,
         ReadFileError::Os(errno) => ClonePatchError::Clone(errno),
-        ReadFileError::OsUnlisted(raw) => ClonePatchError::OsUnlisted(raw),
     });
     clear_staged()?;
 

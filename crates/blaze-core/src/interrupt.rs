@@ -311,7 +311,7 @@ impl InterruptGlobal {
         if fd >= 0 {
             // EINTR leaves no byte behind. A retry limit can lose the only wake.
             // The pipe is nonblocking, so a full (already readable) pipe ends the loop.
-            native::write_all_async_safe(blaze_sys::Fd::new(fd), &[1]);
+            native::write_all_async_safe(fd, &[1]);
         }
     }
 
@@ -325,9 +325,11 @@ impl InterruptGlobal {
         }
         let mut buf = [0u8; 64];
         for _ in 0..64 {
-            match blaze_sys::posix::io::read(blaze_sys::Fd::new(fd), &mut buf) {
-                Ok(0) | Err(blaze_sys::Errno::Again) => break,
-                Ok(_) | Err(blaze_sys::Errno::Intr) => continue,
+            // SAFETY: the guard keeps this descriptor open during the read.
+            let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+            match rustix::io::read(borrowed, &mut buf) {
+                Ok(0) | Err(rustix::io::Errno::AGAIN) => break,
+                Ok(_) | Err(rustix::io::Errno::INTR) => continue,
                 Err(_) => break,
             }
         }
@@ -344,7 +346,8 @@ impl InterruptGlobal {
         for slot in self.child_targets.iter() {
             let target = slot.load(Ordering::SeqCst);
             if target != 0 {
-                let _ = blaze_sys::posix::signal::kill(target, signal);
+                // SAFETY: the positive process-group target is validated when registered.
+                let _ = unsafe { libc::kill(target, signal) };
             }
         }
     }
@@ -622,10 +625,7 @@ mod native {
     use core::time::Duration;
     use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd, RawFd};
 
-    use blaze_sys::{
-        Errno, Fd,
-        posix::signal as sig,
-    };
+    use libc as sig;
 
     use super::{
         CancelToken, CommandInterruptOpts, COMMAND_MODE, EMERGENCY_TTY_RESTORE, FOREGROUND_MODE, INTERRUPT, SignalMode,
@@ -635,47 +635,49 @@ mod native {
     type Action = sig::sigaction;
 
     fn stderr_is_tty() -> bool {
-        #[cfg(target_os = "macos")]
-        {
-            blaze_sys::macos::is_terminal(Fd::new(2))
-        }
-        #[cfg(target_os = "linux")]
-        {
-            blaze_sys::linux::is_terminal(Fd::new(2))
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        {
-            false
-        }
+        // SAFETY: stderr is a borrowed process descriptor.
+        unsafe { sig::isatty(2) == 1 }
     }
 
     /// Re-enter the kernel's default fatal disposition. On failure never raise into
     /// our own handler again or resume a faulting instruction.
     pub(super) fn reraise_default(signal: c_int) -> ! {
-        let mut set = sig::SIGSET_EMPTY;
-        if sig::reset_default(signal).is_ok()
-            && sig::add_to_set(&mut set, signal).is_ok()
-            && sig::set_mask(sig::SIG_UNBLOCK, &set).is_ok()
-        {
+        // SAFETY: these are async-signal-safe calls with writable mask storage.
+        let mut set = unsafe { core::mem::zeroed() };
+        if unsafe {
+            sig::signal(signal, sig::SIG_DFL) != sig::SIG_ERR
+                && sig::sigemptyset(&mut set) == 0
+                && sig::sigaddset(&mut set, signal) == 0
+                && sig::sigprocmask(sig::SIG_UNBLOCK, &set, core::ptr::null_mut()) == 0
+        } {
             // Even a successful raise may return if another thread changed
             // the disposition in the meantime. Any return is fatal.
-            let _raised = sig::raise_signal(signal);
+            let _raised = unsafe { sig::raise(signal) };
         }
-        sig::exit_now(signal.saturating_add(128))
+        // SAFETY: every attempt to restore the default disposition failed; never resume.
+        unsafe { sig::_exit(signal.saturating_add(128)) }
     }
 
     /// Async-signal-safe write of all `bytes` to `fd`, retrying interruptions and short writes.
-    pub(super) fn write_all_async_safe(fd: Fd, bytes: &[u8]) {
+    pub(super) fn write_all_async_safe(fd: RawFd, bytes: &[u8]) {
         let mut at = 0usize;
         while let Some(rest) = bytes.get(at..) {
             if rest.is_empty() {
                 break;
             }
-            match blaze_sys::posix::io::write(fd, rest) {
-                Ok(0) => break,
-                Ok(n) => at += n,
-                Err(Errno::Intr) => continue,
-                Err(_) => break,
+            // SAFETY: the pipe descriptor remains open under the writer guard, and bytes live
+            // until the system call returns. libc::write is async-signal-safe.
+            let written = unsafe { sig::write(fd, rest.as_ptr().cast(), rest.len()) };
+            if written > 0 { at += written as usize; }
+            else if written == 0 { break; }
+            else {
+                #[cfg(target_os = "linux")]
+                let interrupted = unsafe { *sig::__errno_location() == sig::EINTR };
+                #[cfg(target_os = "macos")]
+                let interrupted = unsafe { *sig::__error() == sig::EINTR };
+                #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+                let interrupted = std::io::Error::last_os_error().raw_os_error() == Some(sig::EINTR);
+                if !interrupted { break; }
             }
         }
     }
@@ -690,7 +692,7 @@ mod native {
     impl SavedErrno {
         #[inline]
         pub(super) fn capture() -> Self {
-            let cell = sig::errno_ptr();
+            let cell = unsafe { sig::__error() };
             // SAFETY: __error returns this thread's live, aligned c_int cell.
             let value = unsafe { cell.read() };
             Self { cell, value }
@@ -758,7 +760,7 @@ mod native {
                         } else {
                             // 2nd Ctrl-C: async-signal-safe emergency abort so blaze NEVER hangs!
                             if INTERRUPT.stderr_tty_restore.load(Ordering::Acquire) {
-                                write_all_async_safe(Fd::new(2), EMERGENCY_TTY_RESTORE);
+                                write_all_async_safe(2, EMERGENCY_TTY_RESTORE);
                             }
                             INTERRUPT.signal_all_children(sig::SIGKILL);
                             reraise_default(sig::SIGINT);
@@ -793,13 +795,11 @@ mod native {
             if !run_signals::try_acquire_holder() {
                 return Err(SignalError::AlreadyHeld);
             }
-            // On macOS, `blaze_sys::posix::signal::kill` resolves via `cold::kill` (`dlsym` on
-            // first call). Warm it up ONCE here so every `kill` in `on_signal` is 100%
-            // async-signal-safe!
+            // On macOS, warm up libc's lazy signal symbols before entering the handler.
             #[cfg(target_os = "macos")]
             {
-                let _ = sig::errno_ptr();
-                let _ = sig::kill(rustix::process::getpid().as_raw_pid(), 0);
+                let _ = unsafe { sig::__error() };
+                let _ = unsafe { sig::kill(rustix::process::getpid().as_raw_pid(), 0) };
             }
             let (read_fd, write_fd) = match crate::raw::pipe() {
                 Ok(pair) => pair,
@@ -812,12 +812,11 @@ mod native {
                 }
             };
             for end in [&read_fd, &write_fd] {
-                let fd = Fd::new(end.as_raw_fd());
-                if let Err(errno) = crate::raw::retry_intr(|| blaze_sys::posix::io::set_nonblocking(fd, true)) {
+                if let Err(errno) = crate::raw::retry_io(|| crate::raw::set_nonblocking(end.as_fd())) {
                     run_signals::release_holder();
                     return Err(SignalError::Sigaction {
                         signal: sig::SIGINT,
-                        os: i32::from(errno.raw()),
+                        os: errno.raw_os_error().unwrap_or(0),
                     });
                 }
             }
@@ -1149,26 +1148,25 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn unpublished_writer_cannot_ring_the_old_pipe() {
-        use blaze_sys::{Errno, Fd, posix::io};
+        use rustix::io::{self, Errno};
 
         let state = InterruptGlobal::new();
         let (read, write) = ok(crate::raw::pipe());
-        let reader = Fd::new(read.as_raw_fd());
-        ok(retry_intr(|| io::set_nonblocking(reader, true)));
+        let reader = read.as_fd();
+        ok(crate::raw::set_nonblocking(reader));
         state.wake_write_fd.store(write.as_raw_fd(), Ordering::SeqCst);
         state.ring_wake();
         assert_eq!(retry_intr(|| io::read(reader, &mut [0])), Ok(1));
         state.wake_write_fd.store(-1, Ordering::SeqCst);
         state.ring_wake();
-        assert_eq!(retry_intr(|| io::read(reader, &mut [0])), Err(Errno::Again));
+        assert_eq!(retry_intr(|| io::read(reader, &mut [0])), Err(Errno::AGAIN));
     }
 
     // Exercise process-global installations within the existing signal test
     // so separate tests cannot race to own the same signal dispositions.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn wake_pin_expires_at_reinstall() {
-        use blaze_sys::posix::io::{self, PollEvents, PollFd};
-        use blaze_sys::Fd;
+        use crate::raw::{PollEvents, PollFd};
 
         let command = ok(CommandInterrupt::install());
         let token = command.token();
@@ -1179,11 +1177,11 @@ mod tests {
         // The pin stays live until poll returns. Waiting for it before
         // closing the writer would force poll to run out its deadline.
         let poller = std::thread::spawn(move || {
-            let reader = Fd::new(pin.fd());
-            let mut fds = [PollFd::new(reader, PollEvents::IN)];
+            let reader = pin.as_fd();
+            let mut fds = [PollFd::new(pin.fd(), PollEvents::IN)];
             assert_eq!(ok(crate::raw::poll(&mut fds, 2000)), 1);
             assert!(fds[0].found().contains(PollEvents::HUP));
-            assert_eq!(retry_intr(|| io::read(reader, &mut [0])), Ok(0));
+            assert_eq!(retry_intr(|| rustix::io::read(reader, &mut [0])), Ok(0));
             drop(pin);
         });
         drop(command);
@@ -1204,33 +1202,34 @@ mod tests {
         assert!(token.register_child_pid(42).slot.is_none());
         assert!(token.register_child_pgid(42).slot.is_none());
         token.drain_wake();
-        assert_eq!(retry_intr(|| io::read(Fd::new(next.wake_fd()), &mut [0])), Ok(1));
+        assert_eq!(retry_intr(|| rustix::io::read(some(next.wake_borrowed_fd()), &mut [0])), Ok(1));
     }
 
     #[cfg(target_os = "macos")]
     fn signal_restores_errno_after_failed_wake() {
-        use blaze_sys::{Errno, Fd, posix::{io, signal as sig}};
+        use libc as sig;
+        use rustix::io::{self, Errno};
 
         let _command = ok(CommandInterrupt::install());
         let mut foreground = ok(ForegroundGuard::enter());
-        let writer = Fd::new(INTERRUPT.wake_write_fd.load(Ordering::SeqCst));
+        let writer = unsafe { std::os::fd::BorrowedFd::borrow_raw(INTERRUPT.wake_write_fd.load(Ordering::SeqCst)) };
         // Fill even the last partial page so the handler's one-byte write
         // must fail with EAGAIN and clobber errno without the guard.
         for bytes in [&[0u8; 4096][..], &[0u8][..]] {
             loop {
                 match io::write(writer, bytes) {
                     Ok(0) => panic!("zero-length wake write"),
-                    Ok(_) | Err(Errno::Intr) => {}
-                    Err(Errno::Again) => break,
+                    Ok(_) | Err(Errno::INTR) => {}
+                    Err(Errno::AGAIN) => break,
                     Err(error) => panic!("fill wake pipe: {error:?}"),
                 }
             }
         }
-        sig::set_errno(Errno::Inval);
-        let result = sig::raise_signal(sig::SIGWINCH);
-        let after = sig::errno();
-        assert_eq!(result, Ok(()));
-        assert_eq!(after, Errno::Inval);
+        unsafe { *sig::__error() = sig::EINVAL };
+        let result = unsafe { sig::raise(sig::SIGWINCH) };
+        let after = unsafe { *sig::__error() };
+        assert_eq!(result, 0);
+        assert_eq!(after, sig::EINVAL);
         assert!(foreground.take_winch());
         assert_eq!(INTERRUPT.in_signal.0.load(Ordering::SeqCst), 0);
     }
@@ -1246,12 +1245,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn draining_one_request_preserves_a_pending_foreground_wake() {
-        use blaze_sys::{Fd, posix::io};
+        use rustix::io;
         let state = InterruptGlobal::new();
         let (read, write) = ok(crate::raw::pipe());
-        let reader = Fd::new(read.as_raw_fd());
-        ok(retry_intr(|| io::set_nonblocking(reader, true)));
-        ok(retry_intr(|| io::set_nonblocking(Fd::new(write.as_raw_fd()), true)));
+        let reader = read.as_fd();
+        ok(crate::raw::set_nonblocking(reader));
+        ok(crate::raw::set_nonblocking(write.as_fd()));
         state.wake_read_fd.store(read.as_raw_fd(), Ordering::SeqCst);
         state.wake_write_fd.store(write.as_raw_fd(), Ordering::SeqCst);
         assert!(!state.request_foreground(InterruptGlobal::TERMINATE));
@@ -1346,9 +1345,8 @@ mod tests {
         use std::path::PathBuf;
         use std::time::{Duration, Instant};
 
-        use blaze_sys::Fd;
-        use blaze_sys::posix::io::{PollEvents, PollFd};
-        use blaze_sys::posix::signal as sig;
+        use crate::raw::{PollEvents, PollFd};
+        use libc as sig;
 
         use crate::linked::run::{Input, Output, ParentDeath, RunLink, Streams, start_run};
         use crate::linked::{Exit, Waited};
@@ -1357,7 +1355,7 @@ mod tests {
 
         // Ensure SIGINT starts as default in this test process.
         // SAFETY: SIG_DFL is always valid for SIGINT.
-        let _ = unsafe { sig::set_action(sig::SIGINT, &sig::sigaction::DEFAULT) };
+        let _ = unsafe { sig::signal(sig::SIGINT, sig::SIG_DFL) };
 
         wake_pin_expires_at_reinstall();
         #[cfg(target_os = "macos")]
@@ -1404,10 +1402,10 @@ mod tests {
             // `ring_wake`, and `signal_all_children(0)` so slot-based JIT first-call compilation
             // is excluded from the OS signal -> wake_fd latency measurement.
             INTERRUPT.ring_wake();
-            let mut warm_poll = [PollFd::new(Fd::new(wake_fd), PollEvents::IN)];
+            let mut warm_poll = [PollFd::new(wake_fd, PollEvents::IN)];
             let _ = crate::wait::readable("interrupt wake_fd warmup", &mut warm_poll, Some(Deadline::PASSED), &clock);
             INTERRUPT.drain_wake();
-            let _ = sig::raise_signal(sig::SIGUSR1);
+            let _ = unsafe { sig::raise(sig::SIGUSR1) };
             let _ = guard.requests().take_status();
             Requests::new().ask_stop(By::Interrupt);
             INTERRUPT.signal_all_children(0);
@@ -1419,10 +1417,10 @@ mod tests {
                 let self_pid = rustix::process::getpid().as_raw_pid();
                 let at = u64::try_from(clock.now().as_nanos()).unwrap_or(u64::MAX);
                 sent_ns_sender.store(at, Ordering::Release);
-                let _ = sig::kill(self_pid, sig::SIGINT);
+                let _ = unsafe { sig::kill(self_pid, sig::SIGINT) };
             });
 
-            let mut poll = [PollFd::new(Fd::new(wake_fd), PollEvents::IN)];
+            let mut poll = [PollFd::new(wake_fd, PollEvents::IN)];
             let waited = ok(crate::wait::readable(
                 "interrupt wake_fd test",
                 &mut poll,
@@ -1470,9 +1468,9 @@ mod tests {
                 let self_pid = rustix::process::getpid().as_raw_pid();
                 let at = u64::try_from(clock.now().as_nanos()).unwrap_or(u64::MAX);
                 sent_ns_sender.store(at, Ordering::Release);
-                let _ = sig::kill(self_pid, sig::SIGINT);
+                let _ = unsafe { sig::kill(self_pid, sig::SIGINT) };
             });
-            let mut poll = [PollFd::new(Fd::new(wake_fd), PollEvents::IN)];
+            let mut poll = [PollFd::new(wake_fd, PollEvents::IN)];
             let waited = ok(crate::wait::readable(
                 "interrupt warm wake_fd test",
                 &mut poll,
@@ -1503,14 +1501,14 @@ mod tests {
             let wake_fd = some(token.wake_fd());
             {
                 let mut fg = ok(ForegroundGuard::enter());
-                assert_eq!(sig::raise_signal(sig::SIGINT), Ok(()));
-                assert_eq!(sig::raise_signal(sig::SIGQUIT), Ok(()));
+                assert_eq!(unsafe { sig::raise(sig::SIGINT) }, 0);
+                assert_eq!(unsafe { sig::raise(sig::SIGQUIT) }, 0);
                 assert!(!token.is_cancelled(), "SIGINT in foreground mode must not cancel parent");
                 assert!(!fg.take_terminate(Duration::ZERO));
 
-                assert_eq!(sig::raise_signal(sig::SIGTERM), Ok(()));
+                assert_eq!(unsafe { sig::raise(sig::SIGTERM) }, 0);
                 let clock = Monotonic::new();
-                let mut poll = [PollFd::new(Fd::new(wake_fd), PollEvents::IN)];
+                let mut poll = [PollFd::new(wake_fd, PollEvents::IN)];
                 let waited = ok(crate::wait::readable(
                     "foreground SIGTERM wake_fd",
                     &mut poll,
@@ -1522,7 +1520,7 @@ mod tests {
                 assert!(!fg.take_terminate(Duration::ZERO), "foreground SIGTERM cleared");
             }
             // After ForegroundGuard drops, Command mode is back: 1st SIGINT cancels immediately!
-            assert_eq!(sig::raise_signal(sig::SIGINT), Ok(()));
+            assert_eq!(unsafe { sig::raise(sig::SIGINT) }, 0);
             assert!(token.is_cancelled());
             assert_eq!(token.reason(), Some(By::Interrupt));
         }
@@ -1557,15 +1555,10 @@ mod tests {
             ));
             let grandchild = started.child;
             let grandchild_ready = some(started.stdout);
-            let mut ready_poll = [PollFd::new(Fd::new(grandchild_ready.as_raw_fd()), PollEvents::IN)];
-            assert!(ok(retry_intr(|| blaze_sys::posix::io::poll(
-                &mut ready_poll,
-                Some(blaze_sys::Timespec::from_duration(Duration::from_secs(2))),
-            ))) > 0, "grandchild did not install its SIGTERM trap");
+            let mut ready_poll = [PollFd::new(grandchild_ready.as_raw_fd(), PollEvents::IN)];
+            assert!(ok(crate::raw::poll(&mut ready_poll, 2000)) > 0, "grandchild did not install its SIGTERM trap");
             let mut ready_byte = [0u8; 1];
-            assert_eq!(ok(retry_intr(|| blaze_sys::posix::io::read(
-                Fd::new(grandchild_ready.as_raw_fd()), &mut ready_byte,
-            ))), 1);
+            assert_eq!(ok(retry_intr(|| rustix::io::read(grandchild_ready.as_fd(), &mut ready_byte))), 1);
             assert_eq!(ready_byte, [b'R']);
             drop(grandchild_ready);
             let grandchild_pgid = ok(i32::try_from(grandchild.pid()));
@@ -1574,19 +1567,20 @@ mod tests {
             // first-call JIT compilation is needed after `fork()` (blaze-launcher does not serve
             // a forked child).
             let (warm_r, warm_w) = ok(crate::raw::pipe());
-            let _ = blaze_sys::posix::io::dup2(Fd::new(warm_w.as_raw_fd()), Fd::new(warm_w.as_raw_fd()));
-            native::write_all_async_safe(Fd::new(warm_w.as_raw_fd()), b"W");
+            let _ = unsafe { sig::dup2(warm_w.as_raw_fd(), warm_w.as_raw_fd()) };
+            native::write_all_async_safe(warm_w.as_raw_fd(), b"W");
             let mut wb = [0u8; 1];
-            let _ = blaze_sys::posix::io::read(Fd::new(warm_r.as_raw_fd()), &mut wb);
+            let _ = rustix::io::read(warm_r.as_fd(), &mut wb);
             drop(warm_w);
             drop(warm_r);
-            let mut empty_set = sig::SIGSET_EMPTY;
-            if sig::add_to_set(&mut empty_set, sig::SIGINT).is_ok() {
-                let _ = sig::set_mask(sig::SIG_UNBLOCK, &empty_set);
+            let mut empty_set = unsafe { core::mem::zeroed() };
+            unsafe {
+                sig::sigemptyset(&mut empty_set);
+                sig::sigaddset(&mut empty_set, sig::SIGINT);
+                sig::sigprocmask(sig::SIG_UNBLOCK, &empty_set, core::ptr::null_mut());
             }
-            let child_poll_timeout = blaze_sys::Timespec::from_duration(Duration::from_millis(5));
-            let mut warm_p = [PollFd::new(Fd::new(ready_r.as_raw_fd()), PollEvents::IN)];
-            let _ = blaze_sys::posix::io::poll(&mut warm_p, Some(blaze_sys::Timespec::from_duration(Duration::ZERO)));
+            let mut warm_p = [PollFd::new(ready_r.as_raw_fd(), PollEvents::IN)];
+            let _ = crate::raw::poll(&mut warm_p, 0);
 
             // Install `CommandInterrupt` (with `tty_restore: Some(true)`) and register the
             // SIGTERM-trapping grandchild PGID BEFORE `fork()`, so the forked child inherits the
@@ -1598,39 +1592,27 @@ mod tests {
 
             // SAFETY: single-threaded test section; forked child calls only pre-warmed
             // async-signal-safe syscalls (zero heap allocation, zero first-call JIT).
-            let forked_pid: i32 = unsafe {
-                #[cfg(target_os = "macos")]
-                {
-                    blaze_sys::posix::proc::fork()
-                }
-                #[cfg(target_os = "linux")]
-                {
-                    match blaze_sys::linux::task::fork() {
-                        Ok(blaze_sys::linux::Cloned::Child) => 0,
-                        Ok(blaze_sys::linux::Cloned::Parent(pid)) => pid,
-                        Err(_) => -1,
-                    }
-                }
-            };
+            let forked_pid: i32 = unsafe { sig::fork() };
             assert!(forked_pid >= 0, "fork failed");
 
             if forked_pid == 0 {
                 // Child process: redirect stderr -> err_w, tell parent ready, then spin ignoring
                 // 1st SIGINT cancellation to prove 2nd SIGINT force-aborts!
                 loop {
-                    match blaze_sys::posix::io::dup2(Fd::new(err_w.as_raw_fd()), Fd::new(2)) {
-                        Ok(_) => break,
-                        Err(blaze_sys::Errno::Intr) => continue,
-                        Err(_) => sig::exit_now(1),
+                    match unsafe { sig::dup2(err_w.as_raw_fd(), 2) } {
+                        n if n >= 0 => break,
+                        _ if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => continue,
+                        _ => unsafe { sig::_exit(1) },
                     }
                 }
-                native::write_all_async_safe(Fd::new(ready_w.as_raw_fd()), b"R");
+                native::write_all_async_safe(ready_w.as_raw_fd(), b"R");
                 loop {
-                    let mut p = [PollFd::new(Fd::new(ready_r.as_raw_fd()), PollEvents::IN)];
-                    match blaze_sys::posix::io::poll(&mut p, Some(child_poll_timeout)) {
-                        Ok(0) | Err(blaze_sys::Errno::Intr) => {}
+                    let mut p = [PollFd::new(ready_r.as_raw_fd(), PollEvents::IN)];
+                    match crate::raw::poll(&mut p, 5) {
+                        Ok(0) => {}
+                        Err(ref error) if error.kind() == std::io::ErrorKind::Interrupted => {}
                         Ok(_) if p[0].found() == PollEvents::IN => {}
-                        Ok(_) | Err(_) => sig::exit_now(1),
+                        Ok(_) | Err(_) => unsafe { sig::_exit(1) },
                     }
                 }
             }
@@ -1641,22 +1623,26 @@ mod tests {
             drop(ready_w);
             drop(err_w);
             let mut rb = [0u8; 1];
-            let got = ok(retry_intr(|| blaze_sys::posix::io::read(Fd::new(ready_r.as_raw_fd()), &mut rb)));
+            let got = ok(retry_intr(|| rustix::io::read(ready_r.as_fd(), &mut rb)));
             assert_eq!(got, 1);
             assert_eq!(rb[0], b'R');
 
             // 1st SIGINT: child is in a stuck loop, so it must still be alive briefly.
-            ok(sig::kill(forked_pid, sig::SIGINT));
+            assert_eq!(unsafe { sig::kill(forked_pid, sig::SIGINT) }, 0);
             std::thread::sleep(Duration::from_millis(20));
 
             // 2nd SIGINT: must immediately force-abort child via SIGINT, restore TTY, and SIGKILL
             // the SIGTERM-trapping grandchild!
             let t_abort = Instant::now();
-            ok(sig::kill(forked_pid, sig::SIGINT));
+            assert_eq!(unsafe { sig::kill(forked_pid, sig::SIGINT) }, 0);
 
-            let (_, status) = some(ok(retry_intr(|| {
-                blaze_sys::posix::proc::wait_pid(forked_pid, blaze_sys::posix::proc::WaitFlags::NONE)
-            })));
+            let mut status = 0;
+            loop {
+                let waited = unsafe { sig::waitpid(forked_pid, &mut status, 0) };
+                if waited == forked_pid { break; }
+                if waited == -1 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted { continue; }
+                panic!("waitpid failed: {}", std::io::Error::last_os_error());
+            }
             let abort_elapsed = t_abort.elapsed();
             assert!(
                 abort_elapsed < Duration::from_secs(2),
@@ -1664,13 +1650,13 @@ mod tests {
             );
             // Read stderr pipe BEFORE asserting so any child diagnostic is visible on failure.
             let mut err_buf = [0u8; 512];
-            let n = ok(retry_intr(|| blaze_sys::posix::io::read(Fd::new(err_r.as_raw_fd()), &mut err_buf)));
+            let n = ok(retry_intr(|| rustix::io::read(err_r.as_fd(), &mut err_buf)));
             let err_bytes = &err_buf[..n];
             assert_eq!(
-                status.signal(),
-                Some(sig::SIGINT),
+                sig::WTERMSIG(status),
+                sig::SIGINT,
                 "2nd SIGINT must terminate child via SIGINT (exit_code={:?}, stderr={:?})",
-                status.exit_code(),
+                sig::WEXITSTATUS(status),
                 core::str::from_utf8(err_bytes)
             );
             assert!(

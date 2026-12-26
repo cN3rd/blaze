@@ -17,7 +17,7 @@ use core::fmt;
 use std::{
     ffi::{CString, c_void},
     os::{
-        fd::{AsRawFd as _, FromRawFd as _, OwnedFd},
+        fd::{AsFd as _, AsRawFd as _, OwnedFd},
         unix::ffi::OsStrExt as _,
     },
     panic::{AssertUnwindSafe, catch_unwind},
@@ -289,7 +289,7 @@ impl ConfinedWorker {
         let [host_fd, child_fd] = ipc_pair().map_err(|(op, errno)| SandboxError::Socket {
             module: module.to_owned(),
             op,
-            errno: i32::from(errno.raw()),
+            errno: errno.raw_os_error(),
         })?;
 
         let started = spawn_confined_worker_process(module, worker_exe, dylib_path, decls_sym, &child_fd, alloc)?;
@@ -300,11 +300,11 @@ impl ConfinedWorker {
         let raw_stderr = started.stderr;
         for (op, pipe) in [("nonblock(stdout)", &raw_stdout), ("nonblock(stderr)", &raw_stderr)] {
             if let Some(fd) = pipe {
-                blaze_sys::posix::io::set_nonblocking(blaze_sys::Fd::new(fd.as_raw_fd()), true)
+                rustix::fs::fcntl_getfl(fd).and_then(|flags| rustix::fs::fcntl_setfl(fd, flags | rustix::fs::OFlags::NONBLOCK))
                     .map_err(|errno| SandboxError::Socket {
                         module: module.to_owned(),
                         op,
-                        errno: i32::from(errno.raw()),
+                        errno: errno.raw_os_error(),
                     })?;
             }
         }
@@ -358,17 +358,16 @@ impl ConfinedWorker {
         if !self.incoming.is_empty() {
             return false;
         }
-        let fd = blaze_sys::Fd::new(self.host_fd.as_raw_fd());
-        let mut pfd = [blaze_sys::posix::io::PollFd::new(fd, blaze_sys::posix::io::PollEvents::IN)];
-        match blaze_sys::posix::io::poll(&mut pfd, Some(blaze_sys::Timespec::from_duration(Duration::ZERO))) {
+        let mut pfd = [rustix::event::PollFd::new(&self.host_fd, rustix::event::PollFlags::IN)];
+        match rustix::event::poll(&mut pfd, Some(&rustix::time::Timespec::try_from(Duration::ZERO).expect("poll timeout fits timespec"))) {
             Ok(0) => true,
             Ok(_) => {
                 let [descriptor] = pfd;
-                let revents = descriptor.found();
-                !revents.contains(blaze_sys::posix::io::PollEvents::HUP)
-                    && !revents.contains(blaze_sys::posix::io::PollEvents::ERR)
-                    && !revents.contains(blaze_sys::posix::io::PollEvents::NVAL)
-                    && !revents.contains(blaze_sys::posix::io::PollEvents::IN)
+                let revents = descriptor.revents();
+                !revents.contains(rustix::event::PollFlags::HUP)
+                    && !revents.contains(rustix::event::PollFlags::ERR)
+                    && !revents.contains(rustix::event::PollFlags::NVAL)
+                    && !revents.contains(rustix::event::PollFlags::IN)
             }
             Err(_) => false,
         }
@@ -385,7 +384,7 @@ impl ConfinedWorker {
 
     fn send_frame(&self, tag: HostTag, payload: &[u8], started_at: Instant, deadline: Duration) -> Result<(), String> {
         let frame = encode_frame(tag.byte(), payload, self.shared.local())?;
-        let fd = blaze_sys::Fd::new(self.host_fd.as_raw_fd());
+        let fd = self.host_fd.as_fd();
         write_all_nonblocking(fd, &frame, started_at, deadline)
     }
 
@@ -395,7 +394,7 @@ impl ConfinedWorker {
         deadline: Duration,
         stderr_tail: &mut GuardedVec<'_, u8>,
     ) -> Result<(u8, GuardedVec<'static, u8>), String> {
-        let fd = blaze_sys::Fd::new(self.host_fd.as_raw_fd());
+        let fd = self.host_fd.as_fd();
         let mut read_buf = [0u8; 16 * 1024];
         loop {
             self.drain_pipes(stderr_tail);
@@ -409,23 +408,23 @@ impl ConfinedWorker {
             if started_at.elapsed() >= deadline {
                 return Err(format!("timed out after {:?}", deadline));
             }
-            let mut fds = [blaze_sys::posix::io::PollFd::new(fd, blaze_sys::posix::io::PollEvents::IN)];
-            match blaze_sys::posix::io::poll(&mut fds, Some(blaze_sys::Timespec::from_duration(POLL_SLICE))) {
+            let mut fds = [rustix::event::PollFd::from_borrowed_fd(fd, rustix::event::PollFlags::IN)];
+            match rustix::event::poll(&mut fds, Some(&rustix::time::Timespec::try_from(POLL_SLICE).expect("poll timeout fits timespec"))) {
                 Ok(0) => continue,
                 Ok(_) => {}
-                Err(blaze_sys::Errno::Intr) => continue,
-                Err(errno) => return Err(format!("poll failed (errno {})", errno.raw())),
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(errno) => return Err(format!("poll failed (errno {})", errno.raw_os_error())),
             }
             // Decode before the next read can observe EOF. A chunk may also
             // include bytes of a following frame, outside this frame's limit.
-            match blaze_sys::posix::io::read(fd, &mut read_buf) {
+            match rustix::io::read(fd, &mut read_buf) {
                 Ok(0) => return Err("worker closed IPC socket unexpectedly (EOF)".to_owned()),
                 Ok(n) => { 
                     let chunk = read_buf.get(..n).ok_or("invalid IPC read count")?;
                     self.incoming.try_extend_from_slice(chunk).map_err(|error| format!("buffering IPC frame: {error}"))?;
                 },
-                Err(blaze_sys::Errno::Intr | blaze_sys::Errno::Again) => continue,
-                Err(errno) => return Err(format!("read failed (errno {})", errno.raw())),
+                Err(rustix::io::Errno::INTR | rustix::io::Errno::AGAIN) => continue,
+                Err(errno) => return Err(format!("read failed (errno {})", errno.raw_os_error())),
             }
         }
     }
@@ -908,23 +907,23 @@ fn format_failure(why: &str, exit: Option<&str>, stderr_tail: &[u8]) -> String {
 }
 
 #[cfg(unix)]
-fn write_all_nonblocking(fd: blaze_sys::Fd, mut bytes: &[u8], started_at: Instant, deadline: Duration) -> Result<(), String> {
+fn write_all_nonblocking(fd: std::os::fd::BorrowedFd<'_>, mut bytes: &[u8], started_at: Instant, deadline: Duration) -> Result<(), String> {
     while !bytes.is_empty() {
         if started_at.elapsed() >= deadline {
             return Err(format!("timed out after {:?} writing IPC frame", deadline));
         }
-        match blaze_sys::posix::io::write(fd, bytes) {
+        match rustix::io::write(fd, bytes) {
             Ok(0) => return Err("IPC socket closed on write (EOF)".to_owned()),
             Ok(n) => bytes = bytes.get(n..).ok_or("invalid IPC write count")?,
-            Err(blaze_sys::Errno::Intr) => continue,
-            Err(blaze_sys::Errno::Again) => {
-                let mut fds = [blaze_sys::posix::io::PollFd::new(fd, blaze_sys::posix::io::PollEvents::OUT)];
-                match blaze_sys::posix::io::poll(&mut fds, Some(blaze_sys::Timespec::from_duration(POLL_SLICE))) {
-                    Ok(_) | Err(blaze_sys::Errno::Intr) => {}
-                    Err(errno) => return Err(format!("IPC write poll failed (errno {})", errno.raw())),
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(rustix::io::Errno::AGAIN) => {
+                let mut fds = [rustix::event::PollFd::from_borrowed_fd(fd, rustix::event::PollFlags::OUT)];
+                match rustix::event::poll(&mut fds, Some(&rustix::time::Timespec::try_from(POLL_SLICE).expect("poll timeout fits timespec"))) {
+                    Ok(_) | Err(rustix::io::Errno::INTR) => {}
+                    Err(errno) => return Err(format!("IPC write poll failed (errno {})", errno.raw_os_error())),
                 }
             }
-            Err(errno) => return Err(format!("IPC write failed (errno {})", errno.raw())),
+            Err(errno) => return Err(format!("IPC write failed (errno {})", errno.raw_os_error())),
         }
     }
     Ok(())
@@ -932,39 +931,37 @@ fn write_all_nonblocking(fd: blaze_sys::Fd, mut bytes: &[u8], started_at: Instan
 
 /// Both ends belong to the caller. Only the explicit RunLink mapping survives exec.
 #[cfg(unix)]
-pub(crate) fn ipc_pair() -> Result<[OwnedFd; 2], (&'static str, blaze_sys::Errno)> {
-    use blaze_sys::posix::net::{AF_UNIX, SOCK_STREAM, socketpair};
-
+pub(crate) fn ipc_pair() -> Result<[OwnedFd; 2], (&'static str, rustix::io::Errno)> {
+    use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
     #[cfg(target_os = "linux")]
-    let kind = SOCK_STREAM | blaze_sys::posix::net::SOCK_CLOEXEC;
+    let flags = SocketFlags::CLOEXEC;
     #[cfg(not(target_os = "linux"))]
-    let kind = SOCK_STREAM;
-    let [host, child] = socketpair(AF_UNIX, kind, 0).map_err(|e| ("create", e))?;
-    // SAFETY: socketpair returned two distinct, newly owned descriptors. Adopt
-    // both before any fallible operation so either setup error closes both.
-    let pair = unsafe { [OwnedFd::from_raw_fd(host.raw()), OwnedFd::from_raw_fd(child.raw())] };
+    let flags = SocketFlags::empty();
+    let (host, child) = socketpair(AddressFamily::UNIX, SocketType::STREAM, flags, None)
+        .map_err(|e| ("create", e))?;
     #[cfg(not(target_os = "linux"))]
     {
-        blaze_sys::posix::io::set_close_on_exec(host, true).map_err(|e| ("cloexec(host)", e))?;
-        blaze_sys::posix::io::set_close_on_exec(child, true).map_err(|e| ("cloexec(child)", e))?;
+        rustix::io::fcntl_setfd(&host, rustix::io::FdFlags::CLOEXEC).map_err(|e| ("cloexec(host)", e))?;
+        rustix::io::fcntl_setfd(&child, rustix::io::FdFlags::CLOEXEC).map_err(|e| ("cloexec(child)", e))?;
     }
-    blaze_sys::posix::io::set_nonblocking(host, true).map_err(|e| ("nonblock(host)", e))?;
-    Ok(pair)
+    rustix::fs::fcntl_setfl(&host, rustix::fs::fcntl_getfl(&host).map_err(|e| ("nonblock(host)", e))? | rustix::fs::OFlags::NONBLOCK)
+        .map_err(|e| ("nonblock(host)", e))?;
+    Ok([host, child])
 }
 
 #[cfg(unix)]
 pub(crate) fn drain_raw_pipe(fd: &OwnedFd, take: &mut dyn FnMut(&[u8])) {
     let mut buf = [0u8; 4096];
-    let raw = blaze_sys::Fd::new(fd.as_raw_fd());
+    let raw = fd.as_fd();
     for _ in 0..MOST_PIPE_READS {
-        match blaze_sys::posix::io::read(raw, &mut buf) {
+        match rustix::io::read(raw, &mut buf) {
             Ok(0) => break,
             Ok(n) => {
                 if let Some(chunk) = buf.get(..n) {
                     take(chunk);
                 }
             }
-            Err(blaze_sys::Errno::Intr) => {}
+            Err(rustix::io::Errno::INTR) => {}
             Err(_) => break,
         }
     }
@@ -1063,20 +1060,20 @@ fn worker_diagnostic(error: fmt::Arguments<'_>) {
 }
 
 #[cfg(unix)]
-fn worker_write_all(fd: blaze_sys::Fd, mut bytes: &[u8]) -> Result<(), String> {
+fn worker_write_all(fd: std::os::fd::BorrowedFd<'_>, mut bytes: &[u8]) -> Result<(), String> {
     while !bytes.is_empty() {
-        match blaze_sys::posix::io::write(fd, bytes) {
+        match rustix::io::write(fd, bytes) {
             Ok(0) => return Err("worker IPC write made no progress".to_owned()),
             Ok(n) => bytes = bytes.get(n..).ok_or("invalid worker IPC write length")?,
-            Err(blaze_sys::Errno::Intr) => continue,
-            Err(errno) => return Err(format!("worker IPC write failed (errno {})", errno.raw())),
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(errno) => return Err(format!("worker IPC write failed (errno {})", errno.raw_os_error())),
         }
     }
     Ok(())
 }
 
 #[cfg(unix)]
-fn worker_send_frame(fd: blaze_sys::Fd, tag: WorkerTag, payload: &[u8], alloc: Alloc<'_>) -> Result<(), String> {
+fn worker_send_frame(fd: std::os::fd::BorrowedFd<'_>, tag: WorkerTag, payload: &[u8], alloc: Alloc<'_>) -> Result<(), String> {
     encode_frame(tag.byte(), payload, alloc).and_then(|frame| worker_write_all(fd, &frame)).map_err(|error| {
         worker_diagnostic(format_args!("sending frame 0x{:02x}: {error}", tag.byte()));
         error
@@ -1084,16 +1081,16 @@ fn worker_send_frame(fd: blaze_sys::Fd, tag: WorkerTag, payload: &[u8], alloc: A
 }
 
 #[cfg(unix)]
-fn worker_read_exact(fd: blaze_sys::Fd, buf: &mut [u8]) -> Result<bool, ()> {
+fn worker_read_exact(fd: std::os::fd::BorrowedFd<'_>, buf: &mut [u8]) -> Result<bool, ()> {
     let mut read_total = 0usize;
     while read_total < buf.len() {
-        match blaze_sys::posix::io::read(fd, buf.get_mut(read_total..).ok_or(())?) {
+        match rustix::io::read(fd, buf.get_mut(read_total..).ok_or(())?) {
             Ok(0) => {
                 return if read_total == 0 { Ok(false) } else { Err(()) };
             }
             Ok(n) if n <= buf.len() - read_total => read_total += n,
             Ok(_) => return Err(()),
-            Err(blaze_sys::Errno::Intr) => continue,
+            Err(rustix::io::Errno::INTR) => continue,
             Err(_) => return Err(()),
         }
     }
@@ -1101,7 +1098,7 @@ fn worker_read_exact(fd: blaze_sys::Fd, buf: &mut [u8]) -> Result<bool, ()> {
 }
 
 #[cfg(unix)]
-fn worker_read_frame(fd: blaze_sys::Fd, alloc: Alloc<'static>) -> Result<Option<(HostTag, GuardedVec<'static, u8>)>, ()> {
+fn worker_read_frame(fd: std::os::fd::BorrowedFd<'_>, alloc: Alloc<'static>) -> Result<Option<(HostTag, GuardedVec<'static, u8>)>, ()> {
     let mut hdr = [0u8; 4];
     if !worker_read_exact(fd, &mut hdr)? {
         return Ok(None);
@@ -1138,7 +1135,7 @@ fn worker_read_frame(fd: blaze_sys::Fd, alloc: Alloc<'static>) -> Result<Option<
 #[cfg(unix)]
 struct WorkerCallCtx {
     alloc: Alloc<'static>,
-    fd: blaze_sys::Fd,
+    fd: std::os::fd::RawFd,
     reply_buf: GuardedVec<'static, u8>,
     comptime_reply: GuardedVec<'static, u8>,
     /// Single-entry probe-then-fill cache for the shim's 2-call `answer()` pattern on `env_var`.
@@ -1152,8 +1149,10 @@ struct WorkerCallCtx {
 impl WorkerCallCtx {
     /// Only a frame of the expected kind can complete a synchronous callback.
     fn request(&mut self, tag: WorkerTag, bytes: &[u8], expected: HostTag) -> Option<GuardedVec<'static, u8>> {
-        if worker_send_frame(self.fd, tag, bytes, self.alloc).is_ok() {
-            if let Ok(Some((reply, payload))) = worker_read_frame(self.fd, self.alloc) {
+        // SAFETY: the worker owns its inherited IPC descriptor throughout each callback.
+        let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(self.fd) };
+        if worker_send_frame(fd, tag, bytes, self.alloc).is_ok() {
+            if let Ok(Some((reply, payload))) = worker_read_frame(fd, self.alloc) {
                 if reply == expected {
                     return Some(payload);
                 }
@@ -1361,7 +1360,8 @@ pub fn run_worker_main() -> i32 {
         return 1;
     }
     let Ok(raw_fd) = i32::try_from(PM_WORKER_FD) else { return 1 };
-    let fd = blaze_sys::Fd::new(raw_fd);
+    // SAFETY: the worker inherits FD 4 and keeps it open until this process exits.
+    let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(raw_fd) };
     let mut args = std::env::args_os();
     let _exe = args.next();
     let Some(flag) = args.next() else {
@@ -1396,8 +1396,8 @@ pub fn run_worker_main() -> i32 {
     let dylib_path = Path::new(&dylib_os);
     let decls_name = decls_os.to_string_lossy();
     // RunLink made this descriptor inheritable for the worker exec only.
-    if let Err(errno) = blaze_sys::posix::io::set_close_on_exec(fd, true) {
-        send_err(&format!("cloexec(worker IPC) failed (errno {})", errno.raw()));
+    if let Err(errno) = rustix::io::fcntl_getfd(fd).and_then(|flags| rustix::io::fcntl_setfd(fd, flags | rustix::io::FdFlags::CLOEXEC)) {
+        send_err(&format!("cloexec(worker IPC) failed (errno {})", errno.raw_os_error()));
         return 1;
     }
     // SAFETY: The host starts this worker with the verified module path. Its initializers
@@ -1444,7 +1444,7 @@ pub fn run_worker_main() -> i32 {
                 }
                 let mut call_ctx = WorkerCallCtx {
                     alloc,
-                    fd,
+                    fd: raw_fd,
                     reply_buf: GuardedVec::new_in(alloc),
                     comptime_reply: GuardedVec::new_in(alloc),
                     cached_env: None,
@@ -1538,7 +1538,7 @@ mod tests {
         let alloc = blaze_own::testing::heap().alloc();
         let mut ctx = WorkerCallCtx {
             alloc,
-            fd: blaze_sys::Fd::new(i32::try_from(PM_WORKER_FD).required("worker FD fits i32")),
+            fd: PM_WORKER_FD as i32,
             reply_buf: GuardedVec::from_slice_in(&[1, 2], alloc),
             comptime_reply: GuardedVec::new_in(alloc),
             cached_env: None,
@@ -1560,13 +1560,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn worker_checks_payload_lengths_before_dispatch() {
-        use std::{io::Write as _, os::fd::AsRawFd as _, os::unix::net::UnixStream};
+        use std::{io::Write as _, os::fd::AsFd as _, os::unix::net::UnixStream};
         let alloc = blaze_own::testing::heap().alloc();
         let accepts = |tag: HostTag, payload: &[u8]| {
             let (reader, mut writer) = UnixStream::pair().required("socket pair");
             writer.write_all(&encode_frame(tag.byte(), payload, alloc).required("encode frame")).required("write frame");
             drop(writer);
-            matches!(worker_read_frame(blaze_sys::Fd::new(reader.as_raw_fd()), alloc), Ok(Some(_)))
+            matches!(worker_read_frame(reader.as_fd(), alloc), Ok(Some(_)))
         };
         for tag in [HostTag::Shutdown, HostTag::Abort, HostTag::OutputAck] {
             assert!(accepts(tag, &[]));

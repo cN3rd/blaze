@@ -21,7 +21,7 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use blaze_own::cap::Vec;
-use blaze_sys::posix::thread::{self, pthread_key_t};
+use libc::{self as thread, pthread_key_t};
 
 /// One thread-local static of the program: what [`get`] makes a thread's copy from. Lives
 /// as long as the process (the records leak one a static).

@@ -16,7 +16,7 @@ use core::fmt;
 #[cfg(unix)]
 use std::{
     os::{
-        fd::{AsFd as _, AsRawFd as _, OwnedFd},
+        fd::{AsFd as _, OwnedFd},
         unix::fs::MetadataExt as _,
     },
 };
@@ -1230,7 +1230,7 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
     let [host_fd, child_fd] = crate::confined_worker::ipc_pair().map_err(|(op, errno)| ComptimeScriptError::Socket {
         package: script.package.to_owned(),
         op,
-        errno: i32::from(errno.raw()),
+        errno: errno.raw_os_error(),
     })?;
 
     let started_child = spawn_child(script.package, script.program, script.deadline, &child_fd, alloc)?;
@@ -1241,11 +1241,11 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
     let raw_stdout = started_child.stdout;
     let raw_stderr = started_child.stderr;
     for fd in raw_stdout.iter().chain(raw_stderr.iter()) {
-        blaze_sys::posix::io::set_nonblocking(blaze_sys::Fd::new(fd.as_raw_fd()), true)
+        rustix::fs::fcntl_getfl(fd).and_then(|flags| rustix::fs::fcntl_setfl(fd, flags | rustix::fs::OFlags::NONBLOCK))
             .map_err(|errno| ComptimeScriptError::Io {
                 package: script.package.to_owned(),
                 op: "nonblock(child output)",
-                errno: i32::from(errno.raw()),
+                errno: errno.raw_os_error(),
             })?;
     }
 
@@ -1257,9 +1257,9 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
     let mut killed = false;
 
     #[cfg(target_os = "macos")]
-    let timebase = blaze_sys::macos::timebase();
+    let timebase = crate::macos_host::timebase();
 
-    let host_sys_fd = blaze_sys::Fd::new(host_fd.as_raw_fd());
+    let host_sys_fd = host_fd.as_fd();
 
     let loop_result: Result<(), ComptimeScriptError> = (|| {
         while !host.state().ended() {
@@ -1279,21 +1279,16 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
                 let pid = i32::try_from(child.pid()).map_err(|_| ComptimeScriptError::Io {
                     package: script.package.to_owned(),
                     op: "child_usage(pid)",
-                    errno: i32::from(blaze_sys::Errno::Overflow.raw()),
+                    errno: rustix::io::Errno::OVERFLOW.raw_os_error(),
                 })?;
-                if let Ok(info) = blaze_sys::macos_proc::child_usage(pid) {
-                    let &instructions = info.words.get(blaze_sys::macos::RusageInfoV4::INSTRUCTIONS)
-                        .ok_or_else(|| ComptimeScriptError::Io {
-                            package: script.package.to_owned(),
-                            op: "child_usage(instructions)",
-                            errno: i32::from(blaze_sys::Errno::Overflow.raw()),
-                        })?;
+                if let Ok(info) = crate::macos_host::child_usage(pid) {
+                    let instructions = info.ri_instructions;
                     if instructions > 0 {
                         host.step(now_ns, Event::Retired { instructions }).map_err(|error| {
                             ComptimeScriptError::HostProtocol { package: script.package.to_owned(), error }
                         })?;
                     }
-                    let cpu_ticks = info.self_cpu_ticks();
+                    let cpu_ticks = info.ri_user_time.saturating_add(info.ri_system_time);
                     let used_ns = ticks_to_ns(cpu_ticks, timebase);
                     if !host.state().ended() && used_ns > 0 {
                         host.step(now_ns, Event::Cpu { used_ns }).map_err(|error| {
@@ -1351,22 +1346,22 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
             }
 
             // Bounded poll on the host end of the socketpair.
-            let mut fds = [blaze_sys::posix::io::PollFd::new(host_sys_fd, blaze_sys::posix::io::PollEvents::IN)];
-            match blaze_sys::posix::io::poll(&mut fds, Some(blaze_sys::Timespec::from_duration(POLL_SLICE))) {
+            let mut fds = [rustix::event::PollFd::from_borrowed_fd(host_sys_fd, rustix::event::PollFlags::IN)];
+            match rustix::event::poll(&mut fds, Some(&rustix::time::Timespec::try_from(POLL_SLICE).expect("poll timeout fits timespec"))) {
                 Ok(0) => continue,
                 Ok(_) => {}
-                Err(blaze_sys::Errno::Intr) => continue,
+                Err(rustix::io::Errno::INTR) => continue,
                 Err(errno) => {
                     return Err(ComptimeScriptError::Io {
                         package: script.package.to_owned(),
                         op: "poll",
-                        errno: i32::from(errno.raw()),
+                        errno: errno.raw_os_error(),
                     });
                 }
             }
 
             // Decode and meter between reads, including after an interrupted read.
-            match blaze_sys::posix::io::read(host_sys_fd, &mut read_buf) {
+            match rustix::io::read(host_sys_fd, &mut read_buf) {
                 Ok(0) => {
                     peer_closed = true;
                 }
@@ -1374,19 +1369,19 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
                     let chunk = read_buf.get(..n).ok_or_else(|| ComptimeScriptError::Io {
                         package: script.package.to_owned(),
                         op: "read(byte count)",
-                        errno: i32::from(blaze_sys::Errno::Overflow.raw()),
+                        errno: rustix::io::Errno::OVERFLOW.raw_os_error(),
                     })?;
                     incoming.try_extend_from_slice(chunk).map_err(|error| ComptimeScriptError::FrameAllocation {
                         package: script.package.to_owned(),
                         error,
                     })?;
                 }
-                Err(blaze_sys::Errno::Intr | blaze_sys::Errno::Again) => continue,
+                Err(rustix::io::Errno::INTR | rustix::io::Errno::AGAIN) => continue,
                 Err(errno) => {
                     return Err(ComptimeScriptError::Io {
                         package: script.package.to_owned(),
                         op: "read",
-                        errno: i32::from(errno.raw()),
+                        errno: errno.raw_os_error(),
                     });
                 }
             }
@@ -2051,8 +2046,8 @@ pub fn run_traced_inproc<'a>(
     for checked in [parent, path] {
         let name = std::ffi::CString::new(crate::sandbox::os_bytes(checked.as_os_str()))
             .map_err(|error| fail(format!("{}: {error}", checked.display())))?;
-        if blaze_sys::macos::has_extended_acl(&name)
-            .map_err(|error| fail(format!("{}: ACL check failed (errno {})", checked.display(), error.raw())))?
+        if crate::macos_host::has_extended_acl(&name)
+            .map_err(|error| fail(format!("{}: ACL check failed (errno {})", checked.display(), error.raw_os_error())))?
         {
             return Err(fail(format!("{}: extended ACL on in-process script path", checked.display())));
         }
@@ -2095,7 +2090,7 @@ fn process_buffered_frames(
     incoming: &mut CapVec<u8>,
     host: &mut Host<'_, '_>,
     driver: &mut TracedDriver<'_>,
-    host_sys_fd: blaze_sys::Fd,
+    host_sys_fd: std::os::fd::BorrowedFd<'_>,
     started_at: Instant,
     deadline: Duration,
     package: &str,
@@ -2115,7 +2110,7 @@ fn process_buffered_frames(
         remaining = remaining.get(consumed..).ok_or_else(|| ComptimeScriptError::Io {
             package: package.to_owned(),
             op: "split frame(byte count)",
-            errno: i32::from(blaze_sys::Errno::Overflow.raw()),
+            errno: rustix::io::Errno::OVERFLOW.raw_os_error(),
         })?;
         if driver.drain_effects(host, now_ns, alloc, |frame| {
             write_all_nonblocking(host_sys_fd, frame, started_at, deadline, package)
@@ -2147,7 +2142,7 @@ fn ticks_to_ns(ticks: u64, (numer, denom): (u32, u32)) -> u64 {
 
 #[cfg(unix)]
 fn write_all_nonblocking(
-    fd: blaze_sys::Fd,
+    fd: std::os::fd::BorrowedFd<'_>,
     mut bytes: &[u8],
     started_at: Instant,
     deadline: Duration,
@@ -2160,30 +2155,30 @@ fn write_all_nonblocking(
                 after_ns: u64::try_from(deadline.as_nanos()).unwrap_or(u64::MAX),
             });
         }
-        match blaze_sys::posix::io::write(fd, bytes) {
+        match rustix::io::write(fd, bytes) {
             Ok(0) => {
                 return Err(ComptimeScriptError::Io {
                     package: package.to_owned(),
                     op: "write(eof)",
-                    errno: i32::from(blaze_sys::Errno::Pipe.raw()),
+                    errno: rustix::io::Errno::PIPE.raw_os_error(),
                 });
             }
             Ok(n) => {
                 bytes = bytes.get(n..).ok_or_else(|| ComptimeScriptError::Io {
                     package: package.to_owned(),
                     op: "write(byte count)",
-                    errno: i32::from(blaze_sys::Errno::Overflow.raw()),
+                    errno: rustix::io::Errno::OVERFLOW.raw_os_error(),
                 })?;
             }
-            Err(blaze_sys::Errno::Intr) => continue,
-            Err(blaze_sys::Errno::Again) => {
-                let mut fds = [blaze_sys::posix::io::PollFd::new(fd, blaze_sys::posix::io::PollEvents::OUT)];
-                match blaze_sys::posix::io::poll(&mut fds, Some(blaze_sys::Timespec::from_duration(POLL_SLICE))) {
-                    Ok(_) | Err(blaze_sys::Errno::Intr) => {}
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(rustix::io::Errno::AGAIN) => {
+                let mut fds = [rustix::event::PollFd::from_borrowed_fd(fd, rustix::event::PollFlags::OUT)];
+                match rustix::event::poll(&mut fds, Some(&rustix::time::Timespec::try_from(POLL_SLICE).expect("poll timeout fits timespec"))) {
+                    Ok(_) | Err(rustix::io::Errno::INTR) => {}
                     Err(errno) => return Err(ComptimeScriptError::Io {
                         package: package.to_owned(),
                         op: "poll(write)",
-                        errno: i32::from(errno.raw()),
+                        errno: errno.raw_os_error(),
                     }),
                 }
             }
@@ -2191,7 +2186,7 @@ fn write_all_nonblocking(
                 return Err(ComptimeScriptError::Io {
                     package: package.to_owned(),
                     op: "write",
-                    errno: i32::from(errno.raw()),
+                    errno: errno.raw_os_error(),
                 });
             }
         }

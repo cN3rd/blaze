@@ -290,13 +290,13 @@ fn the_plan_refuses_zero_and_counts_ticks() {
 #[cfg(target_os = "macos")]
 #[test]
 fn every_sampler_symbol_resolves() {
-    use blaze_sys::posix::thread::{RTLD_DEFAULT, symbol};
+    use libc::{RTLD_DEFAULT, dlsym};
 
     for (name, why) in super::macos::SYMBOLS.into_iter().chain([super::macos::READ_SYMBOL]) {
         // SAFETY: symbol accepts RTLD_DEFAULT and the static CStr is
         // NUL-terminated. Only the presence of the symbol is observed.
-        let found = unsafe { symbol(RTLD_DEFAULT, name) };
-        assert!(found.is_some(), "{name:?} is gone from this macOS; the sampler uses it for: {why}");
+        let found = unsafe { dlsym(RTLD_DEFAULT, name.as_ptr()) };
+        assert!(!found.is_null(), "{name:?} is gone from this macOS; the sampler uses it for: {why}");
     }
 }
 

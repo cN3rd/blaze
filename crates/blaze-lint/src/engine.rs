@@ -21,7 +21,7 @@ use crate::sequences::{
     SAW_COMPILE_PAT, SAW_FMT_MAGIC, SAW_HASH, SAW_IO, SAW_LEN, SAW_LINEAR_OP, SAW_LIT,
     SAW_MAP_SET, SAW_MATCH, SAW_MUT, SAW_QUERY, SAW_SEQ, SAW_TOO_MANY_ARGS, SAW_USE, SAW_VEC,
     SAW_ZIP, SEP, SEQ_DFA, SEQ_TOK_LEN, SEQ_WORD_COUNT, SEQS, W_ALLOC, W_ALLOC_TYPE, W_ALLOW,
-    W_ARC, W_AS, W_ASM, W_BLAZE_SYS, W_BLOCK_ON, W_BREAK, W_CLONE,
+    W_ARC, W_AS, W_ASM, W_BLOCK_ON, W_BREAK, W_CLONE,
     W_CONST, W_CRATE, W_EXPECT, W_EXPORT_NAME, W_EXTERN, W_FALSE, W_FILE, W_FIND, W_FN, W_FOR,
     W_GET, W_GLOBAL, W_GLOBAL_ASM, W_GLOBAL_FN, W_IMPL, W_IN, W_INSTANT, W_IS_SOME_AND, W_JOIN,
     W_LEAK, W_LEN, W_LET, W_LIBC, W_LINK_SECTION, W_LOCK, W_LOOP, W_MATCH, W_MOD,
@@ -410,10 +410,10 @@ pub(crate) const FORMAT_MACROS: [&str; 8] =
     ["format", "format_args", "write", "writeln", "print", "println", "eprint", "eprintln"];
 /// Every word [`Pass::on_word`] matches on by name: each must be in `sequences::WORDS`, which a
 /// compile-time check there holds, since a word not in the table is never dispatched.
-pub(crate) const DISPATCHED: [&str; 39] = [
+pub(crate) const DISPATCHED: [&str; 38] = [
     "use", "as", "clone", "Global", "fn", "type", "impl", "trait", "mod", "for", "while", "self", "unwrap", "expect", "std",
     "alloc", "unsafe", "struct", "Ordering", "ref", "let", "get", "starts_with", "len", "find", "Alloc", "extern",
-    "leak", "match", "proc_macro", "proc_macro_derive", "proc_macro_attribute", "blaze_sys", "no_mangle",
+    "leak", "match", "proc_macro", "proc_macro_derive", "proc_macro_attribute", "no_mangle",
     "export_name", "link_section", "asm", "global_asm", "naked_asm",
 ];
 /// The words `process-static` starts at ([`Pass::process_static`]).
@@ -3029,18 +3029,6 @@ impl<'u, 's, 'a> Pass<'u, 's, 'a> {
                         && self.back(i, 2).is_some_and(|b| b.k == K::P(b'#')) =>
                 {
                     self.push(Template::ProcMacroDef, self.toks[i - 2].start, t.end, None);
-                }
-                W_BLAZE_SYS
-                    if self.scope.sans_io
-                        && rules.runs(Rule::SansIoCore)
-                        && !self.method(i)
-                        && (self.colons_at(i + 1)
-                            || (self.in_use && self.back(i, 1).is_some_and(|b| b.word() == W_USE))
-                            || (self.back(i, 1).is_some_and(|b| b.word() == W_CRATE)
-                                && self.back(i, 2).is_some_and(|b| b.word() == W_EXTERN))) =>
-                {
-                    self.cost.add(Rule::SansIoCore);
-                    self.push(Template::SansIoPath, t.start, t.end, None);
                 }
                 W_NO_MANGLE | W_EXPORT_NAME | W_LINK_SECTION
                     if rules.runs(Rule::UnsafeDisallowed)

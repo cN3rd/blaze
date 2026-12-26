@@ -9,7 +9,7 @@
 //! strings are joined with `\n`) or at `;`, the separator. A statement left blank once its
 //! comments are gone assembles to nothing.
 //!
-//! Supported forms (covering `std`/`core`, `blaze-sys`, `tracing`, and `blaze-launch-rt`):
+//! Supported forms (covering `std`/`core`, `tracing`, and `blaze-launch-rt`):
 //! - zero-operand: `cpuid`, `syscall`, `rdtsc`, `rdtscp`, `ret`, `ud2`, `nop`, `pause`;
 //! - unary 16/32/64-bit GPR: `rdrand`, `rdseed`;
 //! - unary 64-bit GPR: `push r64`, `pop r64`;
@@ -901,7 +901,7 @@ mod tests {
         }
     }
 
-    /// Exact machine code for `blaze-sys::linux::vfork::vfork_call` and `signal::restore_rt`.
+    /// Exact machine code for Linux `vfork` and `signal::restore_rt`.
     #[test]
     fn assembles_vfork_call_and_restore_rt() {
         let vfork = must_ok(bytes(

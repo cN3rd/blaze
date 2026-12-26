@@ -26,7 +26,7 @@ const REACHES: &[&str] = &[
     "std::random",
     "std::os::",
     "RandomState",
-    "blaze_sys::",
+    "rustix::",
     "blaze_core::cores::machine",
     "blaze_core::wait::process_age",
     "blaze_core::native(",
@@ -44,7 +44,7 @@ const REACHES: &[&str] = &[
 /// process main (entry.rs) and, until batch B1 deletes it, `Io::native` (io.rs), which reaches
 /// it itself.
 ///
-/// The ELF runtime parser uses blaze-sys to hash the real loader and libraries
+/// The ELF runtime parser uses native file I/O to hash the real loader and libraries
 /// used by native compiler children.
 fn allowed(file: &str, reach: &str) -> bool {
     file == "rt.rs"
@@ -53,23 +53,17 @@ fn allowed(file: &str, reach: &str) -> bool {
         || (file == "io/native_in.rs" && reach == "blaze_core::native_in(")
         || (file == "io.rs" && reach == "Os::process()")
         || (file == "entry.rs" && reach == "Os::process()")
-        || (file == "procs/hermetic/elf_runtime.rs" && reach == "blaze_sys::")
-        || (file == "procs/hermetic/plain.rs" && matches!(reach, "std::process::" | "std::os::"))
-        // The sampler (D178): `sampler/mac.rs` and `sampler/linux.rs` are its two drivers (they
-        // stop a thread and read its registers through blaze-sys); `sampler.rs` re-exports the
-        // pure ring, slot and walk, which live in blaze-sys because every `unsafe` of the
-        // sampler is kept there (its line 85): a type path, not a call into the system.
-        || (matches!(file, "telemetry/sampler/mac.rs" | "telemetry/sampler/linux.rs" | "telemetry/sampler.rs") && reach == "blaze_sys::")
-        // `local.rs`: compile-time `const _` assertion checking `SOCKET_PATH_MOST == sockaddr_un::ZERO.sun_path.len()`;
-        // a pure layout check, not a runtime syscall.
-        || (file == "local.rs" && reach == "blaze_sys::")
-        // `fs/probe.rs`: thin runtime mount probe calling safe `blaze-sys` `fstatfs`/`open` once per mount root.
-        || (file == "fs/probe.rs" && reach == "blaze_sys::")
-        || (matches!(file, "block/direct_io.rs" | "block/mapped_file.rs" | "io.rs"
-            | "io/bulk.rs" | "io/bulk/sim.rs" | "io/fast.rs"
-            | "procs/hermetic/inode_record.rs" | "procs/linked/run.rs")
-            && reach == "blaze_sys::")
-        || (file == "procs/hermetic.rs" && matches!(reach, "blaze_sys::" | "clock_gettime"))
+        || (matches!(file, "procs/hermetic/elf_runtime.rs" | "procs/hermetic/inode_record.rs"
+            | "procs/hermetic.rs" | "procs/linked/run.rs" | "fs/probe.rs" | "io.rs" | "io/fast.rs"
+            | "block/direct_io.rs" | "block/direct_kernel.rs" | "block/mapped_file.rs"
+            | "io/bulk.rs" | "io/bulk/core.rs" | "io/bulk/native.rs" | "io/bulk/ro_map.rs" | "io/bulk/slab.rs"
+            | "telemetry/sampler/linux.rs" | "telemetry/sampler/linux_driver.rs"
+            | "telemetry/sampler/mac.rs" | "telemetry/sampler/mac_driver.rs"
+            | "telemetry/sampler.rs" | "local.rs")
+            && matches!(reach, "rustix::" | "std::os::"))
+        || (file == "procs/hermetic/plain.rs" && matches!(reach, "std::process::" | "std::os::" | "rustix::"))
+        || (file == "telemetry/sampler/mac_driver.rs" && reach == "extern \"C\" {")
+        || (file == "procs/hermetic.rs" && reach == "clock_gettime")
 }
 
 /// Files that are tests, which run on the host's std and are not the program: `tests.rs`,
@@ -135,9 +129,9 @@ fn a_bypass_put_back_is_found() {
     assert_eq!(bypasses("rt.rs", planted), vec![], "the runtime is a backend");
     assert_eq!(bypasses("io.rs", "use bstd::net::Net; // std::fs::read\n"), vec![]);
     assert_eq!(bypasses("guest.rs", "let seed = std::random::random(..);\n"), vec![("guest.rs".to_owned(), 1, "std::random")]);
-    // The ELF runtime parser may name blaze-sys; the sans-IO machine may not.
-    let sys = "let t = blaze_sys::macos::timebase();\n";
+    // The ELF runtime parser may use native I/O; the sans-IO machine may not.
+    let sys = "let t = rustix::macos::timebase();\n";
     assert_eq!(bypasses("procs/hermetic/elf_runtime.rs", sys), vec![]);
-    assert_eq!(bypasses("procs/hermetic/machine.rs", sys), vec![("procs/hermetic/machine.rs".to_owned(), 1, "blaze_sys::")]);
+    assert_eq!(bypasses("procs/hermetic/machine.rs", sys), vec![("procs/hermetic/machine.rs".to_owned(), 1, "rustix::")]);
     assert_eq!(bypasses("procs/hermetic/elf_runtime.rs", "let _ = std::fs::read(p);\n"), vec![("procs/hermetic/elf_runtime.rs".to_owned(), 1, "std::fs::")]);
 }

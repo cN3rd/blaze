@@ -359,9 +359,35 @@ struct StackUse {
 #[cfg(target_os = "macos")]
 impl StackUse {
     /// After a check on this thread: its high water so far and the stages' entry depths.
+    #[expect(unsafe_code, reason = "Mach VM reads only live thread stack pages into a bounded buffer")]
     fn now() -> StackUse {
-        let high_water = blaze_sys::posix::thread::stack_high_water().expect("this thread's stack");
-        let top = blaze_sys::posix::thread::this_thread_stack().expect("this thread's stack").high;
+        let top = unsafe { libc::pthread_get_stackaddr_np(libc::pthread_self()) } as usize;
+        let size = unsafe { libc::pthread_get_stacksize_np(libc::pthread_self()) };
+        let low = top.checked_sub(size).expect("this thread's stack range");
+        let mut at = low;
+        let mut words = [0usize; 256];
+        let below = words.as_ptr() as usize;
+        unsafe extern "C" {
+            fn mach_vm_read_overwrite(task: u32, address: u64, size: u64, data: u64, outsize: *mut u64) -> i32;
+            static mach_task_self_: u32;
+        }
+        while at < below {
+            let count = ((below - at) / core::mem::size_of::<usize>()).min(words.len());
+            if count == 0 { break; }
+            let bytes = (count * core::mem::size_of::<usize>()) as u64;
+            let mut copied = 0u64;
+            // SAFETY: Mach reads committed stack pages into a live, appropriately sized buffer.
+            let status = unsafe {
+                mach_vm_read_overwrite(mach_task_self_, at as u64, bytes, words.as_mut_ptr() as u64, &mut copied)
+            };
+            assert_eq!((status, copied), (0, bytes), "read thread stack");
+            if let Some(first) = words[..count].iter().position(|word| *word != 0) {
+                at += first * core::mem::size_of::<usize>();
+                break;
+            }
+            at += count * core::mem::size_of::<usize>();
+        }
+        let high_water = top.saturating_sub(at);
         let mut stages: std::vec::Vec<(&'static str, usize)> = crate::engine_check::stack_probe::take().into_iter().map(|(stage, sp)| (stage, top.saturating_sub(sp))).collect();
         stages.sort_unstable_by_key(|one| core::cmp::Reverse(one.1));
         StackUse { high_water, stages }
@@ -421,11 +447,11 @@ fn under_a_large_local<R>(check: impl FnOnce() -> R) -> R {
 /// A WHOLE CHECK FITS ITS STATED STACK ([`CHECK_STACK`]), MEASURED: the smallest checkout checked
 /// cold, then one body edited and checked from the stored answer, one worker (the bodies inline
 /// on this stack), on a thread of [`MEASURED_STACK`]; after each, the thread's high water
-/// (blaze-sys `stack_high_water`: its fresh stack's lowest written word) and the depth each
+/// (its fresh stack's lowest written word) and the depth each
 /// stage began at. The mark only rises, so the edit's is the larger of the two checks'. Printed
 /// on every run, asserted under the bound naming the stages. CONTROL: the tree before the stage
 /// split (`checking` one 523 KB frame) needed more than 2 MiB for the archive test's check.
-/// macOS: Linux has no call for a thread's stack range in blaze-sys yet.
+/// macOS: Linux does not measure a thread's stack high-water mark here.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_whole_check_fits_its_stated_stack() {

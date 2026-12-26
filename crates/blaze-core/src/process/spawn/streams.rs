@@ -48,9 +48,9 @@ pub(in crate::process) struct Started {
 pub(in crate::process) fn spawn_streams(program: &Program<'_>, start: &Start<'_>) -> io::Result<Started> {
     let plan = Plan::named(program, start.arg0)?;
     let stdin_child = match start.streams.stdin {
-        Input::Null => open(c"/dev/null", blaze_sys::posix::io::OpenFlags::READ)?,
+        Input::Null => open(c"/dev/null", rustix::fs::OFlags::RDONLY)?,
         Input::Inherit => ExecSource::inherited(0)?,
-        Input::Fd(fd) => ExecSource::inherited(fd.raw())?,
+        Input::Fd(fd) => ExecSource::inherited(fd)?,
     };
     let (stdout, stdout_child) = output(start.streams.stdout, 1)?;
     let (stderr, stderr_child) = output(start.streams.stderr, 2)?;
@@ -83,9 +83,9 @@ fn output(chosen: Output, own: RawFd) -> io::Result<(Option<OwnedFd>, ExecSource
             let (read, write) = pipe()?;
             Ok((Some(read.into_parent()), write))
         }
-        Output::Null => Ok((None, open(c"/dev/null", blaze_sys::posix::io::OpenFlags::WRITE)?)),
+        Output::Null => Ok((None, open(c"/dev/null", rustix::fs::OFlags::WRONLY)?)),
         Output::Inherit => Ok((None, ExecSource::inherited(own)?)),
-        Output::Fd(fd) => Ok((None, ExecSource::inherited(fd.raw())?)),
+        Output::Fd(fd) => Ok((None, ExecSource::inherited(fd)?)),
     }
 }
 

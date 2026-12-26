@@ -402,7 +402,7 @@ fn wait_empty(events: &Path, deadline: Deadline, clock: &crate::wait::Monotonic)
         // failed wait reads them again, as a timeout does.
         let next = Deadline::after(clock.now(), Duration::from_millis(100)).min(deadline);
         let what = "a cgroup to be empty (cgroup.events)";
-        if crate::wait::pollable(what, file.as_raw_fd(), blaze_sys::linux::PollEvents::PRI.bits(), Some(next), clock).is_err()
+        if crate::wait::pollable(what, file.as_raw_fd(), libc::POLLPRI, Some(next), clock).is_err()
             && deadline.passed(clock.now())
         {
             return;
@@ -551,7 +551,7 @@ fn ready(own: &Path) -> io::Result<()> {
         write(&leaf.join("cgroup.procs"), rustix::process::getpid().as_raw_pid().to_string().as_bytes())?;
     }
     write(&subtree, b"+memory").map_err(|error| match error.raw_os_error() {
-        Some(code) if code == i32::from(blaze_sys::Errno::Busy.raw()) => {
+        Some(code) if code == rustix::io::Errno::BUSY.raw_os_error() => {
             let others = read(&own.join("cgroup.procs")).unwrap_or_default();
             io::Error::new(
                 io::ErrorKind::ResourceBusy,
@@ -659,11 +659,7 @@ pub(crate) fn kernel() -> String {
     let Ok(name) = crate::raw::uname() else {
         return "of an unknown release".into();
     };
-    let release: Vec<u8> =
-        // alloc: only for an error's message.
-        name.release.iter().take_while(|&&it| it != 0).copied().collect();
-    // alloc: only for an error's message.
-    String::from_utf8_lossy(&release).into_owned()
+    name.release().to_string_lossy().into_owned()
 }
 
 fn read(path: &Path) -> io::Result<String> {
@@ -865,7 +861,7 @@ mod tests {
         assert!(within.peak_memory > 0);
 
         let past = run(sh("x=$(head -c 200000000 /dev/zero | tr '\\0' a); echo ${#x}", 32 << 20));
-        assert_eq!(past.signal, Some(blaze_sys::posix::signal::SIGKILL), "{past:?}");
+        assert_eq!(past.signal, Some(libc::SIGKILL), "{past:?}");
         assert!(past.stdout.is_empty(), "{past:?}");
     }
 }

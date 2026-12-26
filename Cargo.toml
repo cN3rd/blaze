@@ -194,7 +194,6 @@ blaze-run.opt-level = 2
 blaze-ask.opt-level = 2
 blaze-search.opt-level = 2
 blaze-hashcons.opt-level = 2
-blaze-sys.opt-level = 2
 
 [profile.release]
 # Emit line-table DWARF packed into a side `.dSYM`/`.dwp` bundle and strip the running binary's
@@ -377,7 +376,6 @@ blaze-sim = { path = "crates/blaze-sim" }
 blaze-solve = { path = "crates/blaze-solve" }
 blaze-std = { path = "crates/blaze-std" }
 blaze-surface = { path = "crates/blaze-surface" }
-blaze-sys = { path = "crates/blaze-sys" }
 blaze-tbd = { path = "crates/blaze-tbd" }
 blaze-text = { path = "crates/blaze-text" }
 blaze-tier = { path = "crates/blaze-tier" }

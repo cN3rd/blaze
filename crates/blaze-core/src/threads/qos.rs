@@ -22,20 +22,20 @@
 
 use core::marker::PhantomData;
 
-use blaze_sys::posix::{proc as sys_proc, thread as sys_thread};
+use libc as sys_thread;
 
 /// A QoS class (`qos_class_t`), each its value in `sys/qos.h`; a higher value is served first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u32)]
 pub enum Qos {
-    UserInteractive = sys_proc::QOS_CLASS_USER_INTERACTIVE,
-    UserInitiated = sys_proc::QOS_CLASS_USER_INITIATED,
-    Default = sys_proc::QOS_CLASS_DEFAULT,
-    Utility = sys_proc::QOS_CLASS_UTILITY,
-    Background = sys_proc::QOS_CLASS_BACKGROUND,
+    UserInteractive = 0x21,
+    UserInitiated = 0x19,
+    Default = 0x15,
+    Utility = 0x11,
+    Background = 0x09,
     /// No class asked for: the thread is served as `default` or above (a process's main thread
     /// starts so).
-    Unspecified = sys_proc::QOS_CLASS_UNSPECIFIED,
+    Unspecified = 0x00,
 }
 
 /// The class the work after the answer runs at: compaction, sealing, the segment digests
@@ -70,26 +70,19 @@ impl From<QosError> for std::io::Error {
 impl Qos {
     /// Its `qos_class_t` value.
     pub const fn raw(self) -> u32 {
-        match self {
-            Qos::UserInteractive => sys_proc::QOS_CLASS_USER_INTERACTIVE,
-            Qos::UserInitiated => sys_proc::QOS_CLASS_USER_INITIATED,
-            Qos::Default => sys_proc::QOS_CLASS_DEFAULT,
-            Qos::Utility => sys_proc::QOS_CLASS_UTILITY,
-            Qos::Background => sys_proc::QOS_CLASS_BACKGROUND,
-            Qos::Unspecified => sys_proc::QOS_CLASS_UNSPECIFIED,
-        }
+        self as u32
     }
 
     /// The class of a `qos_class_t` the system reported; `None` for a value `sys/qos.h` does
     /// not list.
     pub const fn of_raw(raw: u32) -> Option<Qos> {
         match raw {
-            sys_proc::QOS_CLASS_USER_INTERACTIVE => Some(Qos::UserInteractive),
-            sys_proc::QOS_CLASS_USER_INITIATED => Some(Qos::UserInitiated),
-            sys_proc::QOS_CLASS_DEFAULT => Some(Qos::Default),
-            sys_proc::QOS_CLASS_UTILITY => Some(Qos::Utility),
-            sys_proc::QOS_CLASS_BACKGROUND => Some(Qos::Background),
-            sys_proc::QOS_CLASS_UNSPECIFIED => Some(Qos::Unspecified),
+            0x21 => Some(Qos::UserInteractive),
+            0x19 => Some(Qos::UserInitiated),
+            0x15 => Some(Qos::Default),
+            0x11 => Some(Qos::Utility),
+            0x09 => Some(Qos::Background),
+            0x00 => Some(Qos::Unspecified),
             _ => None,
         }
     }
@@ -122,7 +115,7 @@ impl Qos {
 
 /// The calling thread's class and relative priority (`pthread_get_qos_class_np`).
 pub fn this_thread() -> Result<(Qos, i32), QosError> {
-    let mut class = sys_proc::QOS_CLASS_UNSPECIFIED;
+    let mut class = sys_thread::qos_class_t::QOS_CLASS_UNSPECIFIED;
     let mut relative = 0;
     // SAFETY: the calling thread's own handle; the two locals are written by the call.
     let got = unsafe { sys_thread::pthread_get_qos_class_np(sys_thread::pthread_self(), &mut class, &mut relative) };
@@ -130,7 +123,7 @@ pub fn this_thread() -> Result<(Qos, i32), QosError> {
         return Err(QosError { call: "pthread_get_qos_class_np", errno: got, class: Qos::Unspecified });
     }
     // The kernel holds only the classes `sys/qos.h` lists.
-    let class = Qos::of_raw(class).ok_or(QosError { call: "pthread_get_qos_class_np (a class sys/qos.h does not list)", errno: 0, class: Qos::Unspecified })?;
+    let class = Qos::of_raw(class as u32).ok_or(QosError { call: "pthread_get_qos_class_np (a class sys/qos.h does not list)", errno: 0, class: Qos::Unspecified })?;
     Ok((class, relative))
 }
 
@@ -138,7 +131,9 @@ pub fn this_thread() -> Result<(Qos, i32), QosError> {
 /// (`pthread_set_qos_class_self_np`). A thread's class is inherited by the threads it starts.
 pub fn set_this_thread(class: Qos, relative: i32) -> Result<(), QosError> {
     // SAFETY: sets the calling thread's own class; no memory is passed.
-    let got = unsafe { sys_thread::pthread_set_qos_class_self_np(class.raw(), relative) };
+    // SAFETY: Qos values mirror the six valid libc qos_class_t discriminants.
+    let native: sys_thread::qos_class_t = unsafe { core::mem::transmute(class.raw()) };
+    let got = unsafe { sys_thread::pthread_set_qos_class_self_np(native, relative) };
     if got != 0 {
         return Err(QosError { call: "pthread_set_qos_class_self_np", errno: got, class });
     }

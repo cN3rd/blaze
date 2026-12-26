@@ -617,7 +617,7 @@ fn mapped_file_io_preallocate_zero_copy_and_reopen() {
     );
     let _ = std::fs::remove_file(&tmp_path);
     let cpath = CString::new(tmp_path.as_str()).expect("cstring");
-    let sys_path = blaze_sys::Path::new(&cpath);
+    let sys_path = &cpath;
 
     let wal_cfg = WalConfig { base_lba: Lba(2), wal_blocks: Blocks(4) };
     let slab_cfg = SlabConfig { base_lba: Lba(6), max_blocks: Blocks(10) };

@@ -764,7 +764,7 @@ impl ShelfClang<'_> {
             }
             // Linux: the driver runs `-fintegrated-cc1` in its own process only when it has ONE
             // job; with two (preprocess, then `-cc1as`) it `posix_spawn`s itself for each, and
-            // the confinement refuses the child (blaze-sys linux/confine.rs `Filter { processes:
+            // the confinement refuses the child (`Filter { processes:
             // false }`: a `clone` without `CLONE_THREAD` is EPERM; CI run 46051980331, 493 lines
             // "posix_spawn failed: Operation not permitted" for psm, ring and corosensei). So the
             // compile is issued as the two jobs, each a run of its own with one job and no child,

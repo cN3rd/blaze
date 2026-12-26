@@ -86,7 +86,7 @@ impl TempDir {
 //                 )]
                 static MADE: AtomicU64 = AtomicU64::new(0);
                 let mut bytes = [0; 8];
-                blaze_sys::fill_os_random(&mut bytes)
+                getrandom::fill(&mut bytes)
                     .map_err(|e| named(base, "could not obtain random bytes", io::Error::other(e)))?;
                 Ok((MADE.fetch_add(1, Ordering::Relaxed), u64::from_ne_bytes(bytes)))
             }

@@ -88,6 +88,7 @@ pub mod dgram;
 pub mod exit;
 pub mod sockopt;
 #[cfg(target_os = "linux")]
+#[expect(unsafe_code, reason = "fanotify file handles and mount syscalls need libc")]
 mod fanotify;
 #[cfg(target_os = "macos")]
 mod footprint;
@@ -2530,7 +2531,7 @@ impl fmt::Display for EffectKind {
 }
 
 /// A system's error number, as the kernel returned it (`errno` on Unix, a Win32 error code on
-/// Windows): the crate's own, as `blaze_sys::Errno` is not on every target blaze-core builds
+/// Windows): the crate's own, as `rustix::io::Errno` is not on every target blaze-core builds
 /// for (WASI).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct OsCode(pub i32);

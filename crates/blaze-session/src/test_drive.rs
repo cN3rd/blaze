@@ -5977,14 +5977,15 @@ mod native_tests {
     /// `By::Interrupt`, and wakes `CancelToken::wake_fd()` in `< 1 ms`.
     #[cfg(unix)]
     #[test]
+    #[expect(unsafe_code, reason = "test resets and raises SIGINT and borrows a live wake fd")]
     fn signals_arm_receives_real_sigint_from_command_interrupt() {
-        use blaze_sys::Fd;
-        use blaze_sys::posix::io::{PollEvents, PollFd, poll};
-        use blaze_sys::posix::signal as sig;
+        use rustix::event::{PollFd, PollFlags, poll};
+        use std::os::fd::BorrowedFd;
         use bstd::procs::{By, CommandInterrupt, CommandInterruptOpts};
 
         // Ensure SIGINT starts as SIG_DFL (e.g. if an older test runner spawned us with SIG_IGN).
-        let _ = sig::reset_default(sig::SIGINT);
+        // SAFETY: the test resets SIGINT to its default disposition before installing its guard.
+        unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL); }
 
         let Ok(cmd) = CommandInterrupt::install_with(CommandInterruptOpts { tty_restore: Some(false) }) else {
             panic!("install CommandInterrupt");
@@ -5995,13 +5996,16 @@ mod native_tests {
         assert_eq!(signals.stopped_by(), None);
 
         let wake_fd = cmd.token().wake_fd().expect("CommandInterrupt self-pipe wake_fd");
-        let _ = sig::raise_signal(sig::SIGINT);
+        // SAFETY: the installed guard handles this signal in the current process.
+        let _ = unsafe { libc::raise(libc::SIGINT) };
 
         assert!(signals.is_terminated(), "real SIGINT must cancel test_drive::Signals immediately");
         assert!(signals.terminate(Duration::ZERO), "terminate() must observe SIGINT");
         assert_eq!(signals.stopped_by(), Some(By::Interrupt));
-        let mut fds = [PollFd::new(Fd::new(wake_fd), PollEvents::IN)];
-        let ready = poll(&mut fds, Some(blaze_sys::Timespec::ZERO)).expect("non-blocking poll on wake_fd");
+        // SAFETY: wake_fd is owned by cmd until after poll returns.
+        let wake_fd = unsafe { BorrowedFd::borrow_raw(wake_fd) };
+        let mut fds = [PollFd::new(&wake_fd, PollFlags::IN)];
+        let ready = poll(&mut fds, Some(&rustix::time::Timespec { tv_sec: 0, tv_nsec: 0 })).expect("non-blocking poll on wake_fd");
         assert_eq!(ready, 1, "wake_fd must be immediately readable after SIGINT");
         drop(cmd);
     }
@@ -7071,14 +7075,16 @@ mod zero_spawn_tests {
     /// returns `DriveError::Interrupted { by: By::Interrupt, stopped: WIDTH }`.
     #[cfg(unix)]
     #[test]
+    #[expect(unsafe_code, reason = "test resets and raises SIGINT to exercise the command interrupt")]
     fn real_sigint_cancels_test_drive_via_command_interrupt_token() {
         use blaze_core::sim::Sim;
         use blaze_run::plan::Asked;
-        use blaze_sys::posix::signal as sig;
+        use libc as sig;
         use bstd::procs::{CommandInterrupt, CommandInterruptOpts};
 
         // Ensure SIGINT starts as SIG_DFL (e.g. if an older test runner spawned us with SIG_IGN).
-        let _ = sig::reset_default(sig::SIGINT);
+        // SAFETY: the test resets SIGINT before installing its handler.
+        unsafe { sig::signal(sig::SIGINT, sig::SIG_DFL); }
 
         const TOTAL: u32 = 8;
         const WIDTH: u32 = 2;
@@ -7105,7 +7111,8 @@ mod zero_spawn_tests {
                 self.running += 1;
                 if self.started == WIDTH && !self.sent_sigint {
                     self.sent_sigint = true;
-                    let _ = sig::raise_signal(sig::SIGINT);
+                    // SAFETY: SIGINT is delivered to this process's installed handler.
+                    let _ = unsafe { sig::raise(sig::SIGINT) };
                 }
                 Ok(())
             }
@@ -7679,6 +7686,7 @@ pub fn add(a: u32, b: u32) -> u32 { a + b }
 }
 
 #[cfg(all(test, unix))]
+#[expect(unsafe_code, reason = "fork test uses a pipe and async-signal-safe child syscalls")]
 mod process_per_test_tests {
     use core::sync::atomic::{AtomicUsize, Ordering};
 
@@ -7688,7 +7696,6 @@ mod process_per_test_tests {
     use blaze_ladder::run::OverflowChecks;
     use blaze_run::plan::{Asked, Config, FailFast, Filter, Ignored, ShouldPanic};
     use blaze_run::zygote::ProcessMode;
-    use blaze_sys::posix::proc as sys_proc;
 
     use super::{
         Cell, ContentId, Cx, Deadline, DriveError, Duration, Effect, Event, Head, How, LibKey, LoopConfig,
@@ -7698,12 +7705,42 @@ mod process_per_test_tests {
     };
 
     /// Forks a real OS child process that swaps `counter` to `42` and returns `(prev, after)`
-    /// via `blaze_sys::posix::proc::fork_atomic_swap` without touching any uncompiled JIT slot.
+    /// in a forked child without touching any uncompiled JIT slot.
     fn probe_static_in_forked_child(counter: &AtomicUsize) -> (usize, usize) {
-        match sys_proc::fork_atomic_swap(counter, 42) {
-            Ok(pair) => pair,
-            Err(err) => panic!("fork_atomic_swap failed: {err:?}"),
+        #[inline(never)]
+        fn swap_and_write(counter: &AtomicUsize, value: usize, fd: libc::c_int) {
+            let previous = counter.swap(value, Ordering::SeqCst);
+            let bytes = [previous, counter.load(Ordering::SeqCst)];
+            // SAFETY: bytes is initialized; the warm-up intentionally uses an invalid fd.
+            unsafe { libc::write(fd, bytes.as_ptr().cast(), core::mem::size_of_val(&bytes)); }
         }
+        swap_and_write(&AtomicUsize::new(0), 0, -1);
+        let mut pipe = [0; 2];
+        // SAFETY: pipe creates two owned descriptors; fork duplicates them into the child.
+        assert_eq!(unsafe { libc::pipe(pipe.as_mut_ptr()) }, 0);
+        // SAFETY: child performs only atomic operations, write, close, and _exit after fork.
+        let pid = unsafe { libc::fork() };
+        if pid == 0 {
+            unsafe {
+                libc::close(pipe[0]);
+                swap_and_write(counter, 42, pipe[1]);
+                libc::close(pipe[1]);
+                libc::_exit(0);
+            }
+        }
+        // SAFETY: the parent owns both descriptors and waits for the exact child.
+        unsafe { libc::close(pipe[1]); }
+        assert!(pid > 0, "fork failed: {}", std::io::Error::last_os_error());
+        let mut bytes = [0usize; 2];
+        // SAFETY: bytes is writable for its size and pipe[0] is open.
+        let got = unsafe { libc::read(pipe[0], bytes.as_mut_ptr().cast(), core::mem::size_of_val(&bytes)) };
+        // SAFETY: descriptor and child PID belong to this process.
+        unsafe { libc::close(pipe[0]); }
+        let mut status = 0;
+        assert_eq!(unsafe { libc::waitpid(pid, &mut status, 0) }, pid);
+        assert_eq!(got as usize, core::mem::size_of_val(&bytes));
+        assert_eq!(status, 0);
+        (bytes[0], bytes[1])
     }
 
     /// Runs `script` in a real isolated OS child process (`/bin/sh -c`) via `bstd::procs::Spawner`,

@@ -401,21 +401,6 @@ crates/blaze-surface/src/module_links.rs	IMPORTS_MAGIC	none
 crates/blaze-surface/src/module_links.rs	LINKS_MAGIC	none
 crates/blaze-surface/src/module_scope.rs	SCHEMA	none
 crates/blaze-surface/src/path.rs	SCHEMA	none
-crates/blaze-sys/src/facts.rs	PROC_SUPER_MAGIC	not persisted: Linux procfs filesystem type
-crates/blaze-sys/src/facts.rs	VERSION	none
-crates/blaze-sys/src/linux/confine.rs	LINUX_CAPABILITY_VERSION_3	not persisted: Linux capset ABI constant
-crates/blaze-sys/src/linux/counters.rs	FORMAT_GROUP	none
-crates/blaze-sys/src/linux/fs.rs	NO_MAGICLINKS	not persisted: Linux openat2 path resolution flag
-crates/blaze-sys/src/linux/landlock.rs	CREATE_RULESET_VERSION	none
-crates/blaze-sys/src/linux/notify.rs	FAN_METADATA_VERSION	none
-crates/blaze-sys/src/linux/probe.rs	VERSION	none
-crates/blaze-sys/src/windows/fs.rs	FILE_MODE_INFORMATION	not persisted: Windows file information class
-crates/blaze-sys/src/windows/io.rs	FSCTL_GET_INTEGRITY_INFORMATION	none
-crates/blaze-sys/src/windows/io.rs	FSCTL_SET_INTEGRITY_INFORMATION	none
-crates/blaze-sys/src/windows/security.rs	DACL_SECURITY_INFORMATION	none
-crates/blaze-sys/src/windows/security.rs	OWNER_SECURITY_INFORMATION	none
-crates/blaze-sys/src/windows/threading.rs	PROCESS_QUERY_INFORMATION	none
-crates/blaze-sys/src/windows/threading.rs	PROCESS_QUERY_LIMITED_INFORMATION	none
 crates/blaze-tier/src/record/form.rs	MAGIC	none
 crates/blaze-tokens/src/form.rs	TOKENS_SCHEMA	none
 crates/blaze-tool-rt/src/lib.rs	BLAZE_VERSION	not persisted: binary release version string

@@ -308,7 +308,7 @@ fn decode() -> Result<&'static Block, String> {
         let mut scratch = blaze_own::Vec::<u16, _>::new_in(shared);
 
         // SAFETY: `GetCommandLineW` returns a process-lifetime NUL-terminated UTF-16 string.
-        let cmd_ptr = unsafe { blaze_sys::windows::system::GetCommandLineW() };
+        let cmd_ptr = unsafe { windows_sys::Win32::System::Environment::GetCommandLineW() };
         let cmd_units = if cmd_ptr.is_null() {
             &[][..]
         } else {
@@ -348,7 +348,7 @@ fn decode() -> Result<&'static Block, String> {
         if bad_arg.is_none() {
             // SAFETY: `GetEnvironmentStringsW` returns a double-NUL-terminated UTF-16 block
             // (or null), owned until `FreeEnvironmentStringsW`.
-            let env_ptr = unsafe { blaze_sys::windows::system::GetEnvironmentStringsW() };
+            let env_ptr = unsafe { windows_sys::Win32::System::Environment::GetEnvironmentStringsW() };
             if !env_ptr.is_null() {
                 let mut len = 0usize;
                 // SAFETY: block ends with a double NUL (`0u16, 0u16`), or single NUL if empty.
@@ -387,7 +387,7 @@ fn decode() -> Result<&'static Block, String> {
                     }
                 });
                 // SAFETY: `env_ptr` came from `GetEnvironmentStringsW` above and is not used after.
-                let _freed = unsafe { blaze_sys::windows::system::FreeEnvironmentStringsW(env_ptr) };
+                let _freed = unsafe { windows_sys::Win32::System::Environment::FreeEnvironmentStringsW(env_ptr) };
             }
 
             // Leak the single contiguous byte slab once for the process's life.

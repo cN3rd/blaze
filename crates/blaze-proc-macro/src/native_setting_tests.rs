@@ -738,7 +738,7 @@ fn linux_host_native_setting_accepts_linux_shelf_and_features_h() {
         fs::create_dir_all(&fifo_dir).required("fifo dir");
         let fifo_path = fifo_dir.join("hang.fifo");
         let fifo_c = CString::new(fifo_path.to_str().required("utf8 fifo")).required("cstr");
-        blaze_sys::posix::proc::make_fifo(blaze_sys::Path::new(&fifo_c), 0o600).required("mkfifo failed");
+        rustix::fs::mkfifoat(rustix::fs::CWD, &fifo_c, rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR).required("mkfifo failed");
 
         for (tag, target) in [
             ("dev-null", Path::new("/dev/null")),

@@ -25,8 +25,7 @@
 //!   bounded to `[sp, top)` (the top is `pthread_get_stackaddr_np`, recorded by the worker as it
 //!   starts: [`Roster::enter`]), `thread_resume`. Between suspend and resume nothing locks or
 //!   allocates: the stopped worker may hold the allocator's or any lock, and the sampler only
-//!   writes the worker's own ring, reserved before. All calls are public (blaze-sys
-//!   `macos_sample`).
+//!   writes the worker's own ring, reserved before. The native calls live in `mac_driver`.
 //! - Linux ([`linux::install`], default): a `timer_create(CLOCK_THREAD_CPUTIME_ID,
 //!   SIGEV_THREAD_ID)` per worker, its `SIGPROF` handler reading pc, fp and sp from the
 //!   `ucontext` into that worker's own ring. Why this and not `perf_event_open`: it needs no
@@ -82,13 +81,22 @@ mod symbols;
 
 #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
 pub mod linux;
+#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
+#[allow(unsafe_code)]
+#[allow(unreachable_pub)]
+mod linux_driver;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod mac;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod mac_driver;
 
-/// The ring, the slot, the sample and the walk are blaze-sys's (`blaze_sys::sample`): the
+/// The ring, the slot, the sample and the walk live in the private `sample` module: the
 /// slot's one-writer cell and the drivers' reads of a stopped stack are `unsafe`, and every
 /// `unsafe` of the sampler is there. What is here is pure.
-pub use blaze_sys::sample::{
+#[allow(unsafe_code)]
+#[allow(unreachable_pub)]
+mod sample;
+pub use sample::{
     ADDRESS, ALIGN, FRAMES, Marks, RING, Regs, Ring, Sample, SamplePlant, Slot, Stack, StillWriting, Stop, Walked, take,
     walk,
 };
@@ -118,7 +126,7 @@ pub enum SamplerPlant {
 impl Plants for SamplerPlant {}
 
 impl SamplerPlant {
-    /// The plant as blaze-sys's [`take`] and [`walk`] take it.
+    /// The plant used by [`take`] and [`walk`].
     pub const fn sys(self) -> SamplePlant {
         match self {
             SamplerPlant::None => SamplePlant::None,

@@ -50,7 +50,57 @@ use crate::threads::inline::LentRead;
 #[cfg(unix)]
 use crate::{Names, Stamp};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use blaze_sys::{Errno, Fd, posix::{io as sys_io, proc as sys_proc}};
+use rustix::io::Errno;
+#[cfg(target_os = "linux")]
+use rustix::fs as sys_io;
+
+#[cfg(target_os = "macos")]
+#[expect(unsafe_code, reason = "Darwin fcntl commands operate on borrowed descriptors and live stack records")]
+mod macos_block {
+    use std::{io, os::fd::{AsRawFd as _, BorrowedFd}};
+
+    fn call(fd: BorrowedFd<'_>, command: libc::c_int, arg: *mut libc::c_void) -> io::Result<()> {
+        crate::raw::retry_io(|| {
+            // SAFETY: callers pass a valid command and argument for the lifetime of this call.
+            if unsafe { libc::fcntl(fd.as_raw_fd(), command, arg) } == -1 {
+                Err(io::Error::last_os_error())
+            } else { Ok(()) }
+        })
+    }
+
+    pub(super) fn barrier(fd: BorrowedFd<'_>) -> io::Result<()> {
+        call(fd, libc::F_BARRIERFSYNC, core::ptr::null_mut())
+    }
+
+    pub(super) fn allocate(fd: BorrowedFd<'_>, length: i64) -> io::Result<()> {
+        // SAFETY: zero initializes every input and output field, including padding.
+        let mut store: libc::fstore_t = unsafe { core::mem::zeroed() };
+        store.fst_flags = libc::F_ALLOCATEALL | libc::F_ALLOCATEPERSIST;
+        store.fst_posmode = libc::F_PEOFPOSMODE;
+        store.fst_length = length;
+        call(fd, libc::F_PREALLOCATE, (&raw mut store).cast())
+    }
+
+    pub(super) fn punch(fd: BorrowedFd<'_>, offset: u64, len: u64) -> io::Result<()> {
+        let offset = i64::try_from(offset).map_err(|_| io::ErrorKind::InvalidInput)?;
+        let length = i64::try_from(len).map_err(|_| io::ErrorKind::InvalidInput)?;
+        // SAFETY: zero initializes flags, reserved bytes and padding.
+        let mut hole: libc::fpunchhole_t = unsafe { core::mem::zeroed() };
+        hole.fp_offset = offset;
+        hole.fp_length = length;
+        call(fd, libc::F_PUNCHHOLE, (&raw mut hole).cast())
+    }
+
+    pub(super) fn advise(fd: BorrowedFd<'_>, offset: u64, len: u32) -> io::Result<()> {
+        let offset = i64::try_from(offset).map_err(|_| io::ErrorKind::InvalidInput)?;
+        let count = i32::try_from(len).map_err(|_| io::ErrorKind::InvalidInput)?;
+        // SAFETY: zero initializes struct padding that the kernel may copy.
+        let mut advice: libc::radvisory = unsafe { core::mem::zeroed() };
+        advice.ra_offset = offset;
+        advice.ra_count = count;
+        call(fd, libc::F_RDADVISE, (&raw mut advice).cast())
+    }
+}
 
 static TEMPORARY: AtomicU64 = AtomicU64::new(0);
 
@@ -384,9 +434,8 @@ impl<'a> StagedFile<'a> {
         // durable: order the complete file before namespace publication.
         #[cfg(target_os = "macos")]
         {
-            use std::os::fd::AsRawFd as _;
-            crate::raw::retry_intr(|| sys_io::barrier_fsync(Fd::new(self.file.as_raw_fd())))
-                .map_err(|error| io::Error::from_raw_os_error(i32::from(error.raw())))?;
+            use std::os::fd::AsFd as _;
+            macos_block::barrier(self.file.as_fd())?;
         }
         #[cfg(not(target_os = "macos"))]
         crate::raw::retry_io(|| self.file.sync_all())?;
@@ -451,10 +500,9 @@ pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
     {
         if let (Some(was), Some(is)) = (from.parent(), to.parent()) {
             if was != is {
-                use std::os::fd::AsRawFd as _;
+                use std::os::fd::AsFd as _;
                 let dir = File::open(if was.as_os_str().is_empty() { Path::new(".") } else { was })?;
-                crate::raw::retry_intr(|| sys_io::barrier_fsync(Fd::new(dir.as_raw_fd())))
-                    .map_err(|error| io::Error::from_raw_os_error(i32::from(error.raw())))?;
+                macos_block::barrier(dir.as_fd())?;
             }
         }
         sync_dir_of(to)
@@ -752,10 +800,9 @@ pub(crate) fn barrier(path: &Path) -> io::Result<()> {
 /// call, and the effect with it, naming the file: nothing else is tried in its place.
 #[cfg(target_os = "macos")]
 pub(crate) fn barrier(path: &Path) -> io::Result<()> {
-    use std::os::fd::AsRawFd as _;
+    use std::os::fd::AsFd as _;
     let file = to_sync(path)?;
-    crate::raw::retry_intr(|| sys_io::barrier_fsync(Fd::new(file.as_raw_fd())))
-        .map_err(|error| io::Error::from_raw_os_error(i32::from(error.raw())))
+    macos_block::barrier(file.as_fd())
 }
 
 /// [`crate::Effect::Barrier`] where the system has neither a barrier nor Linux's calls: the
@@ -779,10 +826,8 @@ pub(crate) fn write_back(path: &Path) -> io::Result<()> {
 /// it in the drive's cache (`F_FULLFSYNC` is the durable one, and is not asked for).
 #[cfg(target_os = "macos")]
 pub(crate) fn write_back(path: &Path) -> io::Result<()> {
-    use std::os::fd::AsRawFd as _;
     let file = File::open(path)?;
-    crate::raw::retry_intr(|| sys_io::fsync(Fd::new(file.as_raw_fd())))
-        .map_err(|error| io::Error::from_raw_os_error(i32::from(error.raw())))
+    crate::raw::retry_io(|| file.sync_all())
 }
 
 /// [`crate::Effect::WriteBack`] where the system has no write-back short of a sync (Windows,
@@ -800,7 +845,6 @@ pub(crate) fn write_back(path: &Path) -> io::Result<()> {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[expect(unsafe_code, reason = "mmap, mincore and the read-ahead call, which std does not wrap")]
 pub(crate) fn prewarm(like: &Path, file: &Path, most: u64) -> io::Result<u64> {
-    use std::os::fd::AsRawFd as _;
     let file = File::open(file)?;
     // A `like` that is not there (the first file placed at a path) holds nothing in memory.
     let like = match File::open(like) {
@@ -820,17 +864,16 @@ pub(crate) fn prewarm(like: &Path, file: &Path, most: u64) -> io::Result<u64> {
     let page = blaze_mem::page_size();
     // SAFETY: the kernel chooses the address, and nothing accesses the shared file through a reference.
     let at = unsafe {
-        sys_io::mmap(None, len, sys_io::Prot::READ, sys_io::MapFlags::SHARED, Some(Fd::new(like.as_raw_fd())), 0)
+        rustix::mm::mmap(core::ptr::null_mut(), len, rustix::mm::ProtFlags::READ, rustix::mm::MapFlags::SHARED, &like, 0)
     }
-    .map_err(|error| io::Error::from_raw_os_error(i32::from(error.raw())))?;
+    .map_err(io::Error::from)?;
     // alloc: a byte a page of the file, once a prewarm (10 KiB for 158 MB of 16 KiB pages)
     let mut held = vec![0u8; crate::chunks_for(len, page)];
     // SAFETY: the whole mapping is live and `held` has one writable byte per page.
-    let asked = unsafe { sys_io::mincore(at, len, &mut held) }
-        .map_err(|error| io::Error::from_raw_os_error(i32::from(error.raw())));
+    let asked = unsafe { libc::mincore(at, len, held.as_mut_ptr().cast()) };
+    let asked = if asked < 0 { Err(io::Error::last_os_error()) } else { Ok(()) };
     // SAFETY: the mapping made above, whole, used by nothing after this.
-    let unmapped = unsafe { sys_io::munmap(at, len) }
-        .map_err(|error| io::Error::from_raw_os_error(i32::from(error.raw())));
+    let unmapped = unsafe { rustix::mm::munmap(at, len) }.map_err(io::Error::from);
     asked.and(unmapped)?;
     // Each run of pages the cache holds, asked for in `file`, inside `like`'s data extents
     // only: a hole of `like` is a hole of its clone, which reads as zeros with no read of the
@@ -923,7 +966,7 @@ pub(crate) fn write_at(path: &Path, at: u64, bytes: &[u8]) -> io::Result<()> {
 /// `ftruncate` on macOS). Never shrinks the file.
 #[cfg(target_os = "macos")]
 pub(crate) fn allocate_fd(file: &File, len: u64) -> io::Result<()> {
-    use std::os::fd::AsRawFd as _;
+    use std::os::fd::AsFd as _;
     let cur_len = file.metadata()?.len();
     if len > cur_len {
         let add = len - cur_len;
@@ -933,15 +976,7 @@ pub(crate) fn allocate_fd(file: &File, len: u64) -> io::Result<()> {
                 "allocate length exceeds i64::MAX",
             ));
         };
-        let mut store = sys_io::Fstore {
-            flags: sys_io::AllocateFlags::ALL | sys_io::AllocateFlags::PERSIST,
-            posmode: sys_io::PosMode::PHYSICAL_END,
-            offset: 0,
-            length,
-            bytes_alloc: 0,
-        };
-        crate::raw::retry_intr(|| sys_io::preallocate(Fd::new(file.as_raw_fd()), &mut store))
-            .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))?;
+        macos_block::allocate(file.as_fd(), length)?;
         file.set_len(len)?;
     }
     Ok(())
@@ -952,12 +987,12 @@ pub(crate) fn allocate_fd(file: &File, len: u64) -> io::Result<()> {
 /// Never shrinks the file.
 #[cfg(target_os = "linux")]
 pub(crate) fn allocate_fd(file: &File, len: u64) -> io::Result<()> {
-    use std::os::fd::AsRawFd as _;
+    use std::os::fd::AsFd as _;
     if len == 0 {
         return Ok(());
     }
-    crate::raw::retry_intr(|| sys_io::fallocate(Fd::new(file.as_raw_fd()), sys_io::FallocateFlags::NONE, 0, len))
-        .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))
+    crate::raw::retry_intr(|| rustix::fs::fallocate(file, rustix::fs::FallocateFlags::empty(), 0, len))
+        .map_err(|errno| io::Error::from_raw_os_error(errno.raw_os_error()))
 }
 
 /// [`crate::Effect::Allocate`]: creates `path` (and missing parent dirs, unsynced) if needed
@@ -982,25 +1017,24 @@ pub(crate) fn allocate(path: &Path, _len: u64) -> io::Result<()> {
 /// `len` bytes at `offset` (`F_PUNCHHOLE` on macOS).
 #[cfg(target_os = "macos")]
 pub(crate) fn discard_fd(file: &File, offset: u64, len: u64) -> io::Result<()> {
-    use std::os::fd::AsRawFd as _;
+    use std::os::fd::AsFd as _;
     if len == 0 {
         return Ok(());
     }
-    crate::raw::retry_intr(|| sys_io::punch_hole(Fd::new(file.as_raw_fd()), offset, len))
-        .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))
+    macos_block::punch(file.as_fd(), offset, len)
 }
 
 /// [`crate::Effect::Discard`] on an already-opened writable descriptor: punches a hole of
 /// `len` bytes at `offset` (`fallocate(FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE)` on Linux).
 #[cfg(target_os = "linux")]
 pub(crate) fn discard_fd(file: &File, offset: u64, len: u64) -> io::Result<()> {
-    use std::os::fd::AsRawFd as _;
+    use std::os::fd::AsFd as _;
     if len == 0 {
         return Ok(());
     }
-    let flags = sys_io::FallocateFlags::PUNCH_HOLE | sys_io::FallocateFlags::KEEP_SIZE;
-    crate::raw::retry_intr(|| sys_io::fallocate(Fd::new(file.as_raw_fd()), flags, offset, len))
-        .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))
+    let flags = rustix::fs::FallocateFlags::PUNCH_HOLE | rustix::fs::FallocateFlags::KEEP_SIZE;
+    crate::raw::retry_intr(|| rustix::fs::fallocate(file, flags, offset, len))
+        .map_err(|errno| io::Error::from_raw_os_error(errno.raw_os_error()))
 }
 
 /// [`crate::Effect::Discard`]: punches a hole of `len` bytes starting at `offset` in `path`.
@@ -1023,16 +1057,14 @@ pub(crate) fn discard(path: &Path, _offset: u64, _len: u64) -> io::Result<()> {
 /// read-ahead of `len` bytes starting at `offset` (`F_RDADVISE` on macOS).
 #[cfg(target_os = "macos")]
 pub(crate) fn read_advise_fd(file: &File, offset: u64, len: u64) -> io::Result<()> {
-    use std::os::fd::AsRawFd as _;
-    let fd = Fd::new(file.as_raw_fd());
+    use std::os::fd::AsFd as _;
     let mut done = 0u64;
     while done < len {
         let chunk = u32::try_from((len - done).min(1 << 30)).map_err(io::Error::other)?;
         let at = offset.checked_add(done).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "read_advise offset overflow")
         })?;
-        crate::raw::retry_intr(|| sys_io::read_advise(fd, at, chunk))
-            .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))?;
+        macos_block::advise(file.as_fd(), at, chunk)?;
         done += u64::from(chunk);
     }
     Ok(())
@@ -1055,13 +1087,8 @@ pub(crate) fn read_advise_fd(file: &File, offset: u64, len: u64) -> io::Result<(
             "read_advise length exceeds i64::MAX",
         ));
     };
-    blaze_sys::linux::task::fadvise64(
-        Fd::new(file.as_raw_fd()),
-        at,
-        count,
-        blaze_sys::linux::task::FileAdvice::WillNeed,
-    )
-    .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))
+    rustix::fs::fadvise(file, at as u64, core::num::NonZeroU64::new(count as u64), rustix::fs::Advice::WillNeed)
+        .map_err(io::Error::from)
 }
 
 /// [`crate::Effect::ReadAdvise`]: non-blocking kernel read-ahead of `len` bytes at `offset`.
@@ -1083,6 +1110,7 @@ pub(crate) fn read_advise(path: &Path, _offset: u64, _len: u64) -> io::Result<()
 /// [`crate::Effect::Swap`]: atomically exchanges `a` and `b` (`renameatx_np(RENAME_SWAP)` on
 /// macOS, `renameat2(RENAME_EXCHANGE)` on Linux). Both names must exist.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg_attr(target_os = "macos", expect(unsafe_code, reason = "renameatx_np takes borrowed C paths"))]
 pub(crate) fn swap(a: &Path, b: &Path) -> io::Result<()> {
     use std::os::unix::ffi::OsStrExt as _;
     blaze_mem::scratch::with_bytes(|bytes| {
@@ -1096,14 +1124,17 @@ pub(crate) fn swap(a: &Path, b: &Path) -> io::Result<()> {
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
         let cb = core::ffi::CStr::from_bytes_with_nul(b_bytes)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-        sys_proc::rename_at_ex(
-            sys_io::CWD,
-            blaze_sys::Path::new(ca),
-            sys_io::CWD,
-            blaze_sys::Path::new(cb),
-            sys_proc::RenameFlags::SWAP,
-        )
-        .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))
+        #[cfg(target_os = "linux")]
+        let result = rustix::fs::renameat_with(rustix::fs::CWD, ca, rustix::fs::CWD, cb, rustix::fs::RenameFlags::EXCHANGE)
+            .map_err(io::Error::from);
+        #[cfg(target_os = "macos")]
+        let result = {
+            // SAFETY: both paths are NUL-terminated and valid for the duration of renameatx_np.
+            if unsafe { libc::renameatx_np(libc::AT_FDCWD, ca.as_ptr(), libc::AT_FDCWD, cb.as_ptr(), libc::RENAME_SWAP) } == -1 {
+                Err(io::Error::last_os_error())
+            } else { Ok(()) }
+        };
+        result
     })
 }
 
@@ -1125,9 +1156,7 @@ pub(crate) fn swap(a: &Path, b: &Path) -> io::Result<()> {
 /// advancing offset and slice cursors on short writes). Returns total bytes written.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn write_many_fd(file: &File, at: u64, chunks: &[Vec<u8>]) -> io::Result<u64> {
-    use std::os::fd::AsRawFd as _;
     const BATCH: usize = 64;
-    let fd = Fd::new(file.as_raw_fd());
     let mut total: u64 = 0;
     let mut chunk_idx = 0usize;
     let mut chunk_off = 0usize;
@@ -1140,7 +1169,7 @@ pub(crate) fn write_many_fd(file: &File, at: u64, chunks: &[Vec<u8>]) -> io::Res
         if chunk_idx >= chunks.len() {
             break;
         }
-        let mut iov = [sys_io::IoSlice::new(&[]); BATCH];
+        let mut iov = [std::io::IoSlice::new(&[]); BATCH];
         let mut count = 0usize;
         let mut off = chunk_off;
         let remaining = chunks.get(chunk_idx..).ok_or_else(|| io::Error::other("invalid chunk index"))?;
@@ -1149,7 +1178,7 @@ pub(crate) fn write_many_fd(file: &File, at: u64, chunks: &[Vec<u8>]) -> io::Res
             off = 0;
             if !slice.is_empty() {
                 let slot = iov.get_mut(count).ok_or_else(|| io::Error::other("full write batch"))?;
-                *slot = sys_io::IoSlice::new(slice);
+                *slot = std::io::IoSlice::new(slice);
                 count += 1;
                 if count == BATCH {
                     break;
@@ -1160,7 +1189,7 @@ pub(crate) fn write_many_fd(file: &File, at: u64, chunks: &[Vec<u8>]) -> io::Res
             io::Error::new(io::ErrorKind::InvalidInput, "write_many offset overflow")
         })?;
         let batch = iov.get(..count).ok_or_else(|| io::Error::other("invalid write batch"))?;
-        match sys_io::pwritev(fd, batch, pos) {
+        match rustix::io::pwritev(file, batch, pos) {
             Ok(0) => return Err(io::Error::from(io::ErrorKind::WriteZero)),
             Ok(mut wrote) => {
                 interrupted = 0;
@@ -1178,10 +1207,10 @@ pub(crate) fn write_many_fd(file: &File, at: u64, chunks: &[Vec<u8>]) -> io::Res
                     }
                 }
             }
-            Err(Errno::Intr) if interrupted < INTERRUPTS => {
+            Err(Errno::INTR) if interrupted < INTERRUPTS => {
                 interrupted += 1;
             }
-            Err(errno) => return Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
+            Err(errno) => return Err(io::Error::from_raw_os_error(errno.raw_os_error())),
         }
     }
     Ok(total)
@@ -1215,7 +1244,7 @@ pub(crate) fn open_positional(path: &Path, write: bool, cache: crate::Cache) -> 
     #[cfg(target_os = "linux")]
     if bypass {
         use std::os::unix::fs::OpenOptionsExt as _;
-        options.custom_flags(i32::from_ne_bytes(blaze_sys::linux::OpenFlags::DIRECT.bits().to_ne_bytes()));
+        options.custom_flags(libc::O_DIRECT);
     }
     #[cfg(windows)]
     if bypass {
@@ -1333,8 +1362,8 @@ pub(crate) fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
 #[cfg(unix)]
 pub(crate) fn seal(path: &Path, mode: u32) -> io::Result<()> {
     use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
-    let flags = i32::from_ne_bytes(sys_io::OpenFlags::NO_FOLLOW.with(sys_io::OpenFlags::NONBLOCK).bits().to_ne_bytes());
-    let loop_code = i32::from(Errno::Loop.raw());
+    let flags = i32::from_ne_bytes((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits().to_ne_bytes());
+    let loop_code = Errno::LOOP.raw_os_error();
     // alloc: an error path.
     let named = |error: io::Error| {
         io::Error::new(error.kind(), format!("{}: sealing it: {error}", path.display()))
@@ -1655,7 +1684,7 @@ pub(crate) fn clone(from: &Path, to: &Path) -> io::Result<()> {
 /// zeros: until 2026-11-12 a patched place on tmpfs and ext4 wrote them all as data,
 /// 308,808 blocks a path, 164 to 330 ms). Linux: `lseek` with `SEEK_DATA` and `SEEK_HOLE`
 /// for the extents and `copy_file_range` for each, through no memory of this process
-/// (`blaze_sys`). macOS: the same `lseek`s, each extent read and written through one
+/// (rustix). macOS: the same `lseek`s, each extent read and written through one
 /// buffer of [`COPY_BUFFER`] bytes (`pread`, `pwrite`); not `clonefile`, since a volume
 /// that clones (APFS) is placed by [`crate::Effect::Clone`] and this is the route of one
 /// that does not (HFS+, exFAT, a network volume), and not `fcopyfile`, whose sparse copy
@@ -1733,17 +1762,15 @@ fn data_extents(file: &File, len: u64, mut each: impl FnMut(u64, u64) -> io::Res
 /// is none (`ENXIO`: `at` is at or past the end, or only a hole is left).
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn seek_extent(file: &File, at: u64, data: bool) -> io::Result<Option<u64>> {
-    use sys_io::{Whence, lseek};
-    use std::os::fd::AsRawFd as _;
     #[cfg(target_os = "macos")]
     if libc::off_t::try_from(at).is_err() {
         return Err(io::Error::other("an offset past what the system's offsets hold"));
     }
-    let whence = if data { Whence::Data } else { Whence::Hole };
-    match lseek(blaze_sys::Fd::new(file.as_raw_fd()), at, whence) {
+    let whence = if data { rustix::fs::SeekFrom::Data(at) } else { rustix::fs::SeekFrom::Hole(at) };
+    match rustix::fs::seek(file, whence) {
         Ok(found) => Ok(Some(found)),
-        Err(blaze_sys::Errno::Nxio) => Ok(None),
-        Err(errno) => Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
+        Err(rustix::io::Errno::NXIO) => Ok(None),
+        Err(errno) => Err(io::Error::from_raw_os_error(errno.raw_os_error())),
     }
 }
 
@@ -1753,13 +1780,14 @@ fn seek_extent(file: &File, at: u64, data: bool) -> io::Result<Option<u64>> {
 /// `hole` is the source cut short while it was copied: the error.
 #[cfg(target_os = "linux")]
 fn copy_extent(from: &File, to: &File, data: u64, hole: u64) -> io::Result<u64> {
-    use std::os::fd::AsRawFd as _;
-    let (source, target) = (blaze_sys::Fd::new(from.as_raw_fd()), blaze_sys::Fd::new(to.as_raw_fd()));
     let (mut at, mut interrupted) = (data, 0);
     // Bounded: each pass copies at least one byte, is one of at most `INTERRUPTS_MOST`
     // interruptions in a row, or ends.
     while at < hole {
-        match blaze_sys::linux::copy_file_range(source, at, target, at, hole - at) {
+        let mut source_at = at;
+        let mut target_at = at;
+        let count = usize::try_from((hole - at).min(usize::MAX as u64)).map_err(io::Error::other)?;
+        match rustix::fs::copy_file_range(from, Some(&mut source_at), to, Some(&mut target_at), count) {
             Ok(0) => {
                 // alloc: an error path.
                 return Err(io::Error::other(format!(
@@ -1767,8 +1795,8 @@ fn copy_extent(from: &File, to: &File, data: u64, hole: u64) -> io::Result<u64> 
                 )));
             }
             Ok(copied) => (at, interrupted) = (at + crate::wide_len(copied), 0),
-            Err(blaze_sys::Errno::Intr) if interrupted < linux::INTERRUPTS_MOST => interrupted += 1,
-            Err(errno) => return Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
+            Err(rustix::io::Errno::INTR) if interrupted < linux::INTERRUPTS_MOST => interrupted += 1,
+            Err(errno) => return Err(io::Error::from_raw_os_error(errno.raw_os_error())),
         }
     }
     Ok(hole - data)
@@ -1840,7 +1868,7 @@ pub(crate) fn copy_data(from: &Path, to: &Path) -> io::Result<u64> {
 #[cfg(unix)]
 pub(crate) fn volume_of(path: &Path) -> String {
     use std::os::unix::fs::MetadataExt as _;
-    use sys_proc::{major, minor};
+    use rustix::fs::{major, minor};
     // alloc: an error path.
     let device = match std::fs::metadata(path) {
         Ok(meta) => {
@@ -1861,7 +1889,7 @@ pub(crate) fn volume_of(path: &Path) -> String {
 }
 
 #[cfg(target_os = "macos")]
-fn file_system(stat: &sys_proc::statfs) -> String {
+fn file_system(stat: &libc::statfs) -> String {
     let text = |chars: &[libc::c_char]| {
         let bytes: Vec<u8> = chars.iter().take_while(|&&c| c != 0).map(|&c| u8::from_ne_bytes(c.to_ne_bytes())).collect(); // alloc: an error path.
         String::from_utf8_lossy(&bytes).into_owned()
@@ -1871,9 +1899,9 @@ fn file_system(stat: &sys_proc::statfs) -> String {
 }
 
 #[cfg(target_os = "linux")]
-fn file_system(stat: &sys_proc::statfs) -> String {
+fn file_system(stat: &libc::statfs) -> String {
     // `f_type`'s magic numbers, of `linux/magic.h`.
-    let magic = stat.kind & i64::from(u32::MAX);
+    let magic = stat.f_type & i64::from(u32::MAX);
     let name = match magic {
         0x9123_683e => "btrfs",
         0x5846_5342 => "xfs",
@@ -1894,12 +1922,12 @@ fn file_system(stat: &sys_proc::statfs) -> String {
 
 #[cfg(target_os = "linux")]
 fn refuses_sharing(code: i32) -> bool {
-    [Errno::OpNotSupp, Errno::XDev, Errno::Inval].iter().any(|errno| i32::from(errno.raw()) == code)
+    [Errno::OPNOTSUPP, Errno::XDEV, Errno::INVAL].iter().any(|errno| errno.raw_os_error() == code)
 }
 
 #[cfg(target_os = "macos")]
 fn refuses_sharing(code: i32) -> bool {
-    [Errno::NotSup, Errno::XDev].iter().any(|errno| i32::from(errno.raw()) == code)
+    [Errno::OPNOTSUPP, Errno::XDEV].iter().any(|errno| errno.raw_os_error() == code)
 }
 
 /// The source of a clone opened, a symbolic link refused ([`crate::CLONE_THROUGH_A_LINK`]):
@@ -1912,11 +1940,11 @@ fn open_source(from: &Path) -> io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt as _;
     let file = OpenOptions::new()
         .read(true)
-        .custom_flags(i32::from_ne_bytes(sys_io::OpenFlags::NO_FOLLOW.with(sys_io::OpenFlags::NONBLOCK).bits().to_ne_bytes()))
+        .custom_flags(i32::from_ne_bytes((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits().to_ne_bytes()))
         .open(from)
         .map_err(|error| match error.raw_os_error() {
             // alloc: an error path.
-            Some(code) if code == i32::from(Errno::Loop.raw()) => io::Error::new(
+            Some(code) if code == Errno::LOOP.raw_os_error() => io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("{} {}", from.display(), crate::CLONE_THROUGH_A_LINK),
             ),
@@ -1955,7 +1983,7 @@ fn open_source(from: &Path) -> io::Result<File> {
 /// name is gone or a regular file again.
 #[cfg(unix)]
 pub(crate) fn no_file_after_open(from: &Path, code: i32) -> Option<&'static str> {
-    let inspect = [Errno::Nxio, Errno::NoDev, Errno::OpNotSupp].iter().any(|errno| i32::from(errno.raw()) == code);
+    let inspect = [Errno::NXIO, Errno::NODEV, Errno::OPNOTSUPP].iter().any(|errno| errno.raw_os_error() == code);
     if !inspect {
         return None;
     }
@@ -1967,13 +1995,13 @@ pub(crate) fn no_file_after_open(from: &Path, code: i32) -> Option<&'static str>
 /// keeps only those bits).
 #[cfg(target_os = "linux")]
 pub(crate) fn kind_of_mode(mode: u32) -> &'static str {
-    match mode & sys_proc::S_IFMT {
-        sys_proc::S_IFREG => "a regular file",
-        sys_proc::S_IFDIR => "a directory",
-        sys_proc::S_IFLNK => "a symbolic link",
-        sys_proc::S_IFIFO => "a FIFO",
-        sys_proc::S_IFSOCK => "a socket",
-        sys_proc::S_IFBLK | sys_proc::S_IFCHR => "a device",
+    match mode & libc::S_IFMT {
+        libc::S_IFREG => "a regular file",
+        libc::S_IFDIR => "a directory",
+        libc::S_IFLNK => "a symbolic link",
+        libc::S_IFIFO => "a FIFO",
+        libc::S_IFSOCK => "a socket",
+        libc::S_IFBLK | libc::S_IFCHR => "a device",
         _ => "an unknown kind of file",
     }
 }
@@ -2067,12 +2095,12 @@ fn created_mode() -> io::Result<u32> {
 
 /// The [`Stamp`] of a `stat` of a name, not followed through a symlink.
 #[cfg(unix)]
-pub(crate) fn stamp_of(stat: &sys_proc::stat) -> Stamp {
+pub(crate) fn stamp_of(stat: &rustix::fs::Stat) -> Stamp {
     Stamp {
         ino: stat.st_ino,
         size: u64::from_ne_bytes(stat.st_size.to_ne_bytes()),
-        mtime_ns: stamp_ns(stat.st_mtime, stat.st_mtime_nsec),
-        ctime_ns: stamp_ns(stat.st_ctime, stat.st_ctime_nsec),
+        mtime_ns: stamp_ns(stat.st_mtime as i64, stat.st_mtime_nsec as i64),
+        ctime_ns: stamp_ns(stat.st_ctime as i64, stat.st_ctime_nsec as i64),
         // As `meta_of` (std's `MetadataExt::dev`) and the listing's `Meta` widen it.
         #[cfg(target_os = "linux")]
         dev: stat.st_dev,
@@ -2099,7 +2127,7 @@ pub(crate) fn stamp_at(dir: std::os::fd::BorrowedFd<'_>, name: &core::ffi::CStr)
     match crate::raw::stat_at(dir, name) {
         Ok(stat) => stamp_of(&stat),
         Err(error) => match error.raw_os_error() {
-            Some(code) if code == i32::from(Errno::NoEnt.raw()) || code == i32::from(Errno::NotDir.raw()) => Stamp::GONE,
+            Some(code) if code == Errno::NOENT.raw_os_error() || code == Errno::NOTDIR.raw_os_error() => Stamp::GONE,
             Some(_) | None => Stamp::UNKNOWN,
         },
     }
@@ -2448,7 +2476,7 @@ mod tests {
         ok(std::io::Write::write_all(&mut ok(opened), b"line"));
         assert_eq!(ok(std::fs::read(root.join("g/h"))), b"line");
         let under_a_file = write_atomically(&root.join("e/linked/under"), b"x").unwrap_err();
-        assert_eq!(under_a_file.raw_os_error(), Some(i32::from(blaze_sys::Errno::NotDir.raw())));
+        assert_eq!(under_a_file.raw_os_error(), Some(rustix::io::Errno::NOTDIR.raw_os_error()));
         ok(std::fs::remove_dir_all(root));
     }
 

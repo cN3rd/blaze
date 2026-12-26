@@ -14,7 +14,7 @@ use alloc::vec::Vec;
 use core::ops::Deref;
 
 use rand_xoshiro::SplitMix64;
-use blaze_sys::bulk_io::{ReadAction, ReadProgress};
+use super::core::{ReadAction, ReadProgress};
 
 use super::{
     BatchReadOutcome, BatchReadReq, BulkError, BulkIo, BulkOp, BulkReader, BulkStats, BulkWriter,
@@ -309,7 +309,7 @@ impl SimBulkIo {
             return Err(BulkError::InvalidPath { index: 0 });
         }
         if !self.files.contains_key(path) {
-            return Err(BulkError::Os { op: BulkOp::Open, errno: Errno::NoEnt });
+            return Err(BulkError::Os { op: BulkOp::Open, errno: Errno::NOENT });
         }
         Ok(SimSliceWriter { io: self, path: path.to_vec() })
     }
@@ -320,7 +320,7 @@ impl SimBulkIo {
             return Err(BulkError::InvalidPath { index: 0 });
         }
         let Some(file) = self.files.get(path) else {
-            return Err(BulkError::Os { op: BulkOp::RoMap, errno: Errno::NoEnt });
+            return Err(BulkError::Os { op: BulkOp::RoMap, errno: Errno::NOENT });
         };
         self.stats.mmap_ro_maps = self.stats.mmap_ro_maps.saturating_add(1);
         Ok(SimRoMap { bytes: file.visible.clone() })
@@ -383,9 +383,9 @@ impl SimBulkIo {
         }
         if (self.rng.next_u64() % u64::from(denom)) == 0 {
             if (self.rng.next_u64() & 1) == 0 {
-                Some(Errno::Intr)
+                Some(Errno::INTR)
             } else {
-                Some(Errno::Again)
+                Some(Errno::AGAIN)
             }
         } else {
             None
@@ -418,7 +418,7 @@ impl SimBulkIo {
         }
         let _ = pool.slot_slice_mut(req.slot_index)?;
         let Some(file_bytes) = self.files.get(req.path).map(|f| f.visible.clone()) else {
-            return Err(BulkError::Os { op: BulkOp::Open, errno: Errno::NoEnt });
+            return Err(BulkError::Os { op: BulkOp::Open, errno: Errno::NOENT });
         };
 
         let mut progress = ReadProgress::new(req.max_bytes, req.expected_len, usize::MAX);
@@ -512,7 +512,7 @@ impl SimBulkIo {
                 break;
             };
             let Some(file) = self.files.get_mut(path) else {
-                return Err(BulkError::Os { op: BulkOp::WriteFixed, errno: Errno::BadF });
+                return Err(BulkError::Os { op: BulkOp::WriteFixed, errno: Errno::BADF });
             };
             file.apply_visible(base_off.saturating_add(transferred), part);
             transferred = end;
@@ -676,7 +676,7 @@ impl SliceWriter for SimSliceWriter<'_> {
 
     fn sync_data(&mut self) -> Result<(), BulkError> {
         let Some(file) = self.io.files.get_mut(&self.path) else {
-            return Err(BulkError::Os { op: BulkOp::SyncData, errno: Errno::BadF });
+            return Err(BulkError::Os { op: BulkOp::SyncData, errno: Errno::BADF });
         };
         file.sync();
         Ok(())
@@ -684,7 +684,7 @@ impl SliceWriter for SimSliceWriter<'_> {
 
     fn sync_full(&mut self) -> Result<(), BulkError> {
         let Some(file) = self.io.files.get_mut(&self.path) else {
-            return Err(BulkError::Os { op: BulkOp::SyncFull, errno: Errno::BadF });
+            return Err(BulkError::Os { op: BulkOp::SyncFull, errno: Errno::BADF });
         };
         file.sync();
         Ok(())

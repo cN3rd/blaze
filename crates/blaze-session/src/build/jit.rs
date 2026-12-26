@@ -1308,6 +1308,7 @@ impl LauncherPrefetchError {
     }
 }
 
+#[cfg_attr(windows, expect(unsafe_code, reason = "GetCurrentProcessId reads only the current process"))]
 fn prepare_jit_launcher_geometry(
     cx: &Cx,
     fs: &Fs,
@@ -1343,7 +1344,7 @@ fn prepare_jit_launcher_geometry(
     #[cfg(unix)]
     let pid = u32::try_from(rustix::process::getpid().as_raw_pid()).unwrap_or(0);
     #[cfg(windows)]
-    let pid = blaze_sys::windows::threading::get_current_process_id();
+    let pid = unsafe { windows_sys::Win32::System::Threading::GetCurrentProcessId() };
     #[cfg(not(any(unix, windows)))]
     let pid = 0u32;
     let bytes = crate::launcher_stub::read_file_bytes(launcher_path.as_str(), shared.local()).map_err(|why| {

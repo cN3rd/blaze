@@ -4,7 +4,7 @@
 //! `#[cfg(target_pointer_width = "64")] const PTR_BYTES: u64 = 8` gives every program the
 //! host's pointer size. What the program is built for is a `Machine` (blaze-tier `regs.rs`:
 //! arch, os, features) the builder is handed and every key holds; the host's own `cfg` is right
-//! only where blaze talks to its own system (blaze-sys, a driver's kqueue), and such a file is
+//! only where blaze talks to its own system (a driver's kqueue), and such a file is
 //! marked `#![blaze::host_glue]`, one counted mark a file, which this rule does not read.
 //!
 //! The shapes, read from tokens:

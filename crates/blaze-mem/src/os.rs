@@ -1,7 +1,7 @@
 //! The kernel's virtual memory: reserve address space, commit pages of it, give pages back,
 //! release it. Linux and macOS through `mmap`/`mprotect`/`madvise`, Windows through
 //! `VirtualAlloc`/`VirtualFree`. Every other function of the crate reaches the kernel through
-//! these. Targets without a blaze-sys mapping backend (including other Unix targets)
+//! these. Targets without a kernel mapping backend (including other Unix targets)
 //! take each reservation whole from the global allocator.
 //!
 //! A reservation costs address space and a mapping, no memory. On Linux and macOS it is readable
@@ -29,7 +29,7 @@
 
 use core::{ptr::NonNull, sync::atomic};
 
-// Every kernel call's refusal here is a typed `OsError` over blaze-sys's codes, `MemError`'s
+// Every kernel call's refusal here is a typed `OsError` over kernel codes, `MemError`'s
 // OS cause.
 use crate::error::OsError;
 #[cfg(target_os = "linux")]
@@ -47,14 +47,95 @@ type OsResult<T> = Result<T, OsError>;
 #[cold]
 fn last_error(call: &'static str) -> OsError {
     // SAFETY: `GetLastError` reads the calling thread's last error; it takes nothing.
-    let code = unsafe { blaze_sys::windows::foundation::GetLastError() };
+    let code = unsafe { windows_sys::Win32::Foundation::GetLastError() };
     OsError::Call { call, code }
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::syscalls::{Kind, timed};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use blaze_sys::posix::io::{Advice, MapFlags, Prot, madvise, mmap_anonymous, mprotect, munmap};
+use rustix::mm::{MapFlags, ProtFlags as Prot};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use self::memory_calls::{Advice, madvise, mmap_anonymous, mprotect, munmap};
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod memory_calls {
+    use core::ptr::NonNull;
+    use rustix::{io::Errno, mm::{self, MapFlags, ProtFlags}};
+
+    #[derive(Clone, Copy)]
+    pub(super) enum Advice {
+        #[cfg(target_os = "linux")]
+        HugePage,
+        #[cfg(target_os = "linux")]
+        NoHugePage,
+        #[cfg(target_os = "linux")]
+        PopulateWrite,
+        #[cfg(target_os = "linux")]
+        DontFork,
+        #[cfg(target_os = "linux")]
+        Collapse,
+        DontNeed,
+        #[cfg(target_os = "macos")]
+        FreeReusable,
+        #[cfg(target_os = "macos")]
+        FreeReuse,
+    }
+
+    pub(super) unsafe fn mmap_anonymous(
+        at: Option<NonNull<u8>>, len: usize, prot: ProtFlags, flags: MapFlags,
+    ) -> Result<NonNull<u8>, Errno> {
+        // SAFETY: the caller owns any requested mapping address.
+        let ptr = unsafe {
+            mm::mmap_anonymous(at.map_or(core::ptr::null_mut(), |p| p.as_ptr().cast()),
+                len, prot, flags | MapFlags::PRIVATE)
+        }?;
+        NonNull::new(ptr.cast()).ok_or(Errno::NOMEM)
+    }
+
+    pub(super) unsafe fn munmap(at: NonNull<u8>, len: usize) -> Result<(), Errno> {
+        // SAFETY: the caller owns the mapping and no live references remain.
+        unsafe { mm::munmap(at.as_ptr().cast(), len) }
+    }
+
+    pub(super) unsafe fn mprotect(at: NonNull<u8>, len: usize, prot: ProtFlags) -> Result<(), Errno> {
+        // SAFETY: the caller owns the mapped range.
+        unsafe { mm::mprotect(at.as_ptr().cast(), len, mm::MprotectFlags::from_bits_retain(prot.bits())) }
+    }
+
+    pub(super) unsafe fn madvise(at: NonNull<u8>, len: usize, advice: Advice) -> Result<(), Errno> {
+        #[cfg(target_os = "linux")]
+        let result = {
+            let kind = match advice {
+                Advice::HugePage => Some(mm::Advice::LinuxHugepage),
+                Advice::NoHugePage => Some(mm::Advice::LinuxNoHugepage),
+                Advice::PopulateWrite => Some(mm::Advice::LinuxPopulateWrite),
+                Advice::DontFork => Some(mm::Advice::LinuxDontFork),
+                Advice::DontNeed => Some(mm::Advice::LinuxDontNeed),
+                Advice::Collapse => None,
+            };
+            if let Some(kind) = kind {
+                // SAFETY: the caller owns the range and selected advice is valid for it.
+                return unsafe { mm::madvise(at.as_ptr().cast(), len, kind) };
+            }
+            // MADV_COLLAPSE has no rustix variant.
+            unsafe { libc::madvise(at.as_ptr().cast(), len, 25) }
+        };
+        #[cfg(target_os = "macos")]
+        let result = {
+            let kind = match advice {
+                Advice::DontNeed => libc::MADV_DONTNEED,
+                Advice::FreeReusable => libc::MADV_FREE_REUSABLE,
+                Advice::FreeReuse => libc::MADV_FREE_REUSE,
+            };
+            // SAFETY: the caller owns the mapping; the kernel only changes its page policy.
+            unsafe { libc::madvise(at.as_ptr().cast(), len, kind) }
+        };
+        if result == 0 { Ok(()) } else {
+            Err(Errno::from_io_error(&std::io::Error::last_os_error()).unwrap_or(Errno::IO))
+        }
+    }
+}
 
 /// Alignment of every reservation: a huge page on Unix (so a huge region starts on one);
 /// Windows' allocation granularity, which `VirtualAlloc` always gives.
@@ -65,11 +146,9 @@ pub(crate) const RESERVE_ALIGN: usize = 64 << 10;
 
 static PAGE: atomic::AtomicUsize = atomic::AtomicUsize::new(0);
 
-/// Why the page size could not be read: on Unix the process's facts' error
-/// (`blaze_sys::facts::AuxError`, naming the source: `prctl(PR_GET_AUXV)`, `/proc/self/auxv`
-/// or `sysconf`); elsewhere it is a constant and cannot fail.
+/// Why the Unix page-size query or its validation failed.
 #[cfg(unix)]
-pub(crate) type PageSizeError = blaze_sys::facts::AuxError;
+pub(crate) type PageSizeError = std::io::Error;
 #[cfg(not(unix))]
 pub(crate) type PageSizeError = core::convert::Infallible;
 
@@ -96,50 +175,16 @@ pub(crate) fn try_page_size() -> Result<usize, PageSizeError> {
     // aligned. This bound also makes the two-page eviction probe representable.
     #[cfg(unix)]
     if !page.is_power_of_two() || page > RESERVE_ALIGN {
-        return Err(PageSizeError::Invalid { field: "page_size" });
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid page size"));
     }
     PAGE.store(page, atomic::Ordering::Relaxed);
     Ok(page)
 }
 
-/// Linux: `AT_PAGESZ` of the process's auxiliary vector (`blaze_sys::facts::Aux`, checked a
-/// power of two), from the source the kernel's own answer selects, as
-/// `Aux::for_top_level(KernelFacts::get_auxv)` does: one zero-length `prctl(PR_GET_AUXV)` (the
-/// probe `KernelFacts::get_auxv` makes) answers a size on 6.4 and later, and the vector is
-/// then copied by `Aux::from_prctl`; `EINVAL` (a kernel before 6.4: the option is unknown)
-/// selects `Aux::from_proc`; any other refusal is the error. A selection by the kernel's
-/// fact before any read, not a second try after a failed one.
-///
-/// to remove: the end state is the driver's `Aux` handed to blaze-mem at its entry (facts.rs:
-/// "no function looks any of them up"); blaze-mem has no entry that takes one yet.
-#[cfg(target_os = "linux")]
+/// Query the host's page size rather than assuming 4 KiB.
+#[cfg(unix)]
 fn query_page_size() -> Result<usize, PageSizeError> {
-    use blaze_sys::facts::{Aux, AuxError};
-    let aux = match blaze_sys::linux::auxv::prctl_get_auxv(&mut []) {
-        Ok(_) => Aux::from_prctl(),
-        Err(blaze_sys::Errno::Inval) => Aux::from_proc(),
-        Err(errno) => Err(AuxError::Prctl(errno)),
-    }?;
-    Ok(aux.page_size())
-}
-
-/// macOS: `sysconf(_SC_PAGESIZE)` through `blaze_sys::facts::Aux::from_system` (libSystem,
-/// checked a power of two).
-#[cfg(target_os = "macos")]
-fn query_page_size() -> Result<usize, PageSizeError> {
-    blaze_sys::facts::Aux::from_system().map(|aux| aux.page_size())
-}
-
-// Other Unix ABIs have different sysconf selectors. Ask for the size directly
-// and apply the same alignment checks as on Linux and macOS.
-#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
-fn query_page_size() -> Result<usize, PageSizeError> {
-    unsafe extern "C" {
-        fn getpagesize() -> core::ffi::c_int;
-    }
-    // SAFETY: getpagesize takes no arguments and reads process configuration.
-    usize::try_from(unsafe { getpagesize() })
-        .map_err(|_negative| PageSizeError::Invalid { field: "page_size" })
+    Ok(rustix::param::page_size())
 }
 
 /// Windows' page is 4 KB on every architecture it runs blaze on (x86-64, arm64); without
@@ -208,7 +253,7 @@ pub(crate) fn reserve_sparse(bytes: usize) -> OsResult<Reservation> {
 
 #[cfg(windows)]
 pub(crate) fn reserve_sparse(bytes: usize) -> OsResult<Reservation> {
-    use blaze_sys::windows::memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
+    use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
     if bytes == 0 || bytes > (usize::MAX >> 1) {
         return Err(OsError::Overflow { bytes });
     }
@@ -236,7 +281,7 @@ fn reserve_with(bytes: usize, huge: bool, prot: Prot) -> OsResult<Reservation> {
     // Own the mapping before the trailing timing hook or subsequent advice can unwind.
     let mut res = timed(Kind::Reserve, || {
         // SAFETY: the kernel picks a fresh range, disjoint from existing mappings.
-        unsafe { mmap_anonymous(None, padded, prot, MapFlags::NO_RESERVE) }
+        unsafe { mmap_anonymous(None, padded, prot, MapFlags::NORESERVE) }
             .map(|base| Reservation::exact(base, padded))
     })
     .map_err(|code| refused_reservation(padded, prot, code))?;
@@ -248,7 +293,7 @@ fn reserve_with(bytes: usize, huge: bool, prot: Prot) -> OsResult<Reservation> {
         let base = res.base;
         let promote = huge && bytes > crate::HUGE_PAGE;
         advise_pages(base, bytes, promote);
-        if promote && prot != Prot::NONE {
+        if promote && prot != Prot::empty() {
             // A writable reservation advised huge pages whole would make its first touch a
             // 2 MiB page, so a small huge region would cost a huge page: its first huge page's
             // worth stays base pages until it grows past it ([`promote_first`]).
@@ -280,7 +325,7 @@ fn refused_reservation_in(
     code: SysCode,
     overcommit: crate::host::Overcommit,
 ) -> OsError {
-    if !(cfg!(target_os = "linux") && prot != Prot::NONE && code == blaze_sys::Errno::NoMem) {
+    if !(cfg!(target_os = "linux") && prot != Prot::empty() && code == rustix::io::Errno::NOMEM) {
         return OsError::Call { call: "mmap", code };
     }
     OsError::Overcommit { bytes, code, mode: overcommit }
@@ -325,21 +370,22 @@ fn overcommit_here() -> crate::host::Overcommit {
 pub(crate) const SETTING_BYTES: usize = 128;
 
 /// The text of the small kernel file at `path` (procfs, sysfs), read into `buffer` through
-/// blaze-sys. Require EOF before the buffer fills so a partial number or mode list
+/// the kernel. Require EOF before the buffer fills so a partial number or mode list
 /// cannot be mistaken for the complete setting. Unreadable settings return `None`.
 // to remove: callers pass HostMemory (bstd move): blaze-core reads these files through its
 // `Dir` at boot.
 #[cfg(target_os = "linux")]
 pub(crate) fn read_setting<'b>(path: &core::ffi::CStr, buffer: &'b mut [u8; SETTING_BYTES]) -> Option<&'b str> {
-    use blaze_sys::posix::io::{OpenFlags, open, read};
+    use rustix::fs::{Mode, OFlags, open};
+    use rustix::io::read;
     // The descriptor closes when `file` drops.
-    let file = open(blaze_sys::Path::new(path), OpenFlags::READ | OpenFlags::CLOSE_ON_EXEC, 0).ok()?;
+    let file = open(path, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty()).ok()?;
     let mut len = 0;
     while len < buffer.len() {
-        match read(file.fd(), buffer.get_mut(len..)?) {
+        match read(&file, buffer.get_mut(len..)?) {
             Ok(0) => return core::str::from_utf8(buffer.get(..len)?).ok(),
             Ok(n) => len = len.checked_add(n)?,
-            Err(blaze_sys::Errno::Intr) => {}
+            Err(rustix::io::Errno::INTR) => {}
             Err(_) => return None,
         }
     }
@@ -438,18 +484,15 @@ pub(crate) unsafe fn keep_base_pages(_ptr: NonNull<u8>, _bytes: usize) {}
 /// [`Thp::Unavailable`]: crate::huge::Thp::Unavailable
 #[cfg(target_os = "linux")]
 pub(crate) fn opt_out_unadvised(pages: crate::huge::Pages) -> crate::huge::Thp {
-    use blaze_sys::linux::{Prctl, prctl};
-
     use crate::huge::{Pages, Thp};
-    let (request, then) = match pages {
+    let (mode, then) = match pages {
         // `PR_THP_DISABLE_EXCEPT_ADVISED` (Linux 6.18).
-        Pages::Transparent => (Prctl::ThpDisableExceptAdvised, Thp::AdvisedOnly),
-        Pages::Base | Pages::Reserved => (Prctl::ThpDisable(true), Thp::Off),
+        Pages::Transparent => (2, Thp::AdvisedOnly),
+        Pages::Base | Pages::Reserved => (0, Thp::Off),
     };
-    match prctl(request) {
-        Ok(()) => then,
-        Err(_) => Thp::Unavailable,
-    }
+    // SAFETY: PR_SET_THP_DISABLE takes scalar arguments, not process pointers.
+    let result = unsafe { libc::prctl(libc::PR_SET_THP_DISABLE, 1, mode, 0, 0) };
+    if result == 0 { then } else { Thp::Unavailable }
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -459,7 +502,7 @@ pub(crate) fn opt_out_unadvised(_pages: crate::huge::Pages) -> crate::huge::Thp 
 
 #[cfg(windows)]
 pub(crate) fn reserve(bytes: usize, _huge: bool) -> OsResult<Reservation> {
-    use blaze_sys::windows::memory::{MEM_RESERVE, PAGE_NOACCESS, VirtualAlloc};
+    use windows_sys::Win32::System::Memory::{MEM_RESERVE, PAGE_NOACCESS, VirtualAlloc};
     if bytes == 0 || bytes > (usize::MAX >> 1) {
         return Err(OsError::Overflow { bytes });
     }
@@ -501,9 +544,9 @@ pub(crate) fn reserve_on(bytes: usize, huge: bool, node: u32) -> OsResult<Reserv
 
 #[cfg(windows)]
 pub(crate) fn reserve_on(bytes: usize, _huge: bool, node: u32) -> OsResult<Reservation> {
-    use blaze_sys::windows::{
-        memory::{MEM_RESERVE, PAGE_NOACCESS, VirtualAllocExNuma},
-        threading::GetCurrentProcess,
+    use windows_sys::Win32::System::{
+        Memory::{MEM_RESERVE, PAGE_NOACCESS, VirtualAllocExNuma},
+        Threading::GetCurrentProcess,
     };
     if bytes == 0 || bytes > (usize::MAX >> 1) {
         return Err(OsError::Overflow { bytes });
@@ -524,7 +567,7 @@ pub(crate) fn reserve_on(bytes: usize, _huge: bool, node: u32) -> OsResult<Reser
         .map(|base| Reservation::exact(base, bytes))
         .ok_or_else(|| {
             // SAFETY: `GetLastError` reads the calling thread's last error; it takes nothing.
-            let code = unsafe { blaze_sys::windows::foundation::GetLastError() };
+            let code = unsafe { windows_sys::Win32::Foundation::GetLastError() };
             OsError::NumaPlace { call: "VirtualAllocExNuma", bytes, node, code }
         })
 }
@@ -555,12 +598,20 @@ pub(crate) unsafe fn bind(ptr: NonNull<u8>, bytes: usize, node: u32) -> OsResult
     *word |= 1 << (at % bits);
     // SAFETY: the caller says the range is a page-aligned reservation of ours; `mbind` reads
     // the mask, a live array, and changes only the range's policy, no byte of it.
-    let bound = timed(Kind::Advise, || unsafe {
-        blaze_sys::linux::mbind(ptr, bytes, blaze_sys::linux::MemPolicy::Preferred, &mask)
+    let bound = timed(Kind::Advise, || {
+        // SAFETY: the caller owns this page-aligned reservation; mbind only reads mask.
+        let result = unsafe {
+            libc::syscall(libc::SYS_mbind, ptr.as_ptr(), bytes, libc::MPOL_PREFERRED,
+                mask.as_ptr(), MASK_WORDS * 64 + 1, 0)
+        };
+        if result == 0 { Ok(()) } else {
+            Err(rustix::io::Errno::from_io_error(&std::io::Error::last_os_error())
+                .unwrap_or(rustix::io::Errno::IO))
+        }
     });
     match bound {
         Ok(()) => Ok(()),
-        Err(blaze_sys::Errno::NoSys) if node == 0 => Ok(()),
+        Err(rustix::io::Errno::NOSYS) if node == 0 => Ok(()),
         Err(code) => Err(OsError::NumaPlace { call: "mbind", bytes, node, code }),
     }
 }
@@ -574,10 +625,10 @@ pub(crate) unsafe fn bind(ptr: NonNull<u8>, bytes: usize, node: u32) -> OsResult
 /// As on Linux: `_ptr.._ptr + _bytes` is inside one live reservation of [`reserve`].
 #[cfg(windows)]
 pub(crate) unsafe fn bind(_ptr: NonNull<u8>, _bytes: usize, node: u32) -> OsResult<()> {
-    use blaze_sys::windows::threading::GetNumaHighestNodeNumber;
+    use windows_sys::Win32::System::Threading::GetNumaHighestNodeNumber;
     let mut highest = 0u32;
     // SAFETY: `highest` is a live `u32` to write.
-    let known = unsafe { GetNumaHighestNodeNumber(&mut highest) }.is_true();
+    let known = unsafe { GetNumaHighestNodeNumber(&mut highest) } != 0;
     if !known {
         return Err(last_error("GetNumaHighestNodeNumber"));
     }
@@ -653,7 +704,7 @@ pub(crate) unsafe fn commit(_ptr: NonNull<u8>, _bytes: usize) -> OsResult<()> {
 /// As on Linux: `[ptr, ptr + bytes)` is page-aligned and inside one live reservation of [`reserve`].
 #[cfg(windows)]
 pub(crate) unsafe fn commit(ptr: NonNull<u8>, bytes: usize) -> OsResult<()> {
-    use blaze_sys::windows::memory::{MEM_COMMIT, PAGE_READWRITE, VirtualAlloc};
+    use windows_sys::Win32::System::Memory::{MEM_COMMIT, PAGE_READWRITE, VirtualAlloc};
     if bytes == 0 {
         return Ok(());
     }
@@ -742,7 +793,7 @@ pub(crate) unsafe fn commit_reserved(
                 None,
                 bytes,
                 Prot::READ | Prot::WRITE,
-                MapFlags::NO_RESERVE | MapFlags::HUGETLB | MapFlags::HUGE_2MB,
+                MapFlags::NORESERVE | MapFlags::HUGETLB | MapFlags::HUGE_2MB,
             )
         }
         .map_err(|code| OsError::Hugetlb { step: HugetlbStep::Map, bytes, code })?;
@@ -763,7 +814,10 @@ pub(crate) unsafe fn commit_reserved(
     timed(Kind::MapFixed, || {
         // SAFETY: the two huge-aligned ranges are disjoint and exclusively
         // owned. Moving preserves the populated pages, fork exclusion and placement policy.
-        if unsafe { blaze_sys::linux::mremap_fixed(base, bytes, ptr) }.is_err() {
+        if unsafe {
+            rustix::mm::mremap_fixed(base.as_ptr().cast(), bytes, bytes,
+                rustix::mm::MremapFlags::MAYMOVE, ptr.as_ptr().cast())
+        }.is_err() {
             // The kernel may already have removed the destination mapping.
             crate::sync::abort();
         }
@@ -864,7 +918,7 @@ pub(crate) unsafe fn decommit(
             Some(ptr),
             bytes,
             Prot::READ | Prot::WRITE,
-            MapFlags::FIXED | MapFlags::NO_RESERVE,
+            MapFlags::FIXED | MapFlags::NORESERVE,
         )
         .is_err()
         {
@@ -892,7 +946,7 @@ pub(crate) unsafe fn decommit(
     // zero-on-demand anonymous pages while keeping `PROT_READ | PROT_WRITE` so regrow never needs
     // `mprotect`.
     let got = timed(Kind::MapFixed, || unsafe {
-        mmap_anonymous(Some(ptr), bytes, Prot::READ | Prot::WRITE, MapFlags::FIXED | MapFlags::NO_RESERVE)
+        mmap_anonymous(Some(ptr), bytes, Prot::READ | Prot::WRITE, MapFlags::FIXED | MapFlags::NORESERVE)
     });
     if let Err(code) = got {
         return Err(OsError::Call { call: "mmap(MAP_FIXED)", code });
@@ -910,14 +964,14 @@ pub(crate) unsafe fn decommit(
     bytes: usize,
     _pages: crate::huge::Pages,
 ) -> OsResult<bool> {
-    use blaze_sys::windows::memory::{MEM_DECOMMIT, VirtualFree};
+    use windows_sys::Win32::System::Memory::{MEM_DECOMMIT, VirtualFree};
     // Zero at the base would decommit the whole reservation.
     if bytes == 0 {
         return Ok(false);
     }
     // SAFETY: only the caller's nonempty, page-aligned, unused range is decommitted.
     let ok = unsafe { VirtualFree(ptr.as_ptr().cast(), bytes, MEM_DECOMMIT) };
-    if ok.is_true() { Ok(false) } else { Err(last_error("VirtualFree")) }
+    if ok != 0 { Ok(false) } else { Err(last_error("VirtualFree")) }
 }
 
 /// Keeps the memory and zeroes it, so a range committed again reads zeros as on Linux.
@@ -1016,7 +1070,7 @@ pub(crate) unsafe fn decommit_zeroed(slice: &mut [u8]) -> Result<(), i32> {
         // SAFETY: the caller owns these complete private anonymous pages.
         // MADV_DONTNEED keeps the slice mapped and readable, with fresh zeroes.
         timed(Kind::Purge, || unsafe { madvise(ptr, body_len, Advice::DontNeed) })
-            .map_err(|error| i32::try_from(error.raw()).unwrap_or(22))
+            .map_err(|error| error.raw_os_error())
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -1054,7 +1108,7 @@ pub(crate) unsafe fn purge(ptr: NonNull<u8>, bytes: usize) -> bool {
 /// The caller owns whole committed pages and excludes all access until reuse.
 #[cfg(windows)]
 pub(crate) unsafe fn purge(ptr: NonNull<u8>, bytes: usize) -> bool {
-    use blaze_sys::windows::memory::{MEM_DECOMMIT, VirtualFree};
+    use windows_sys::Win32::System::Memory::{MEM_DECOMMIT, VirtualFree};
     // Zero at the base would decommit the whole reservation.
     if bytes == 0 {
         return false;
@@ -1063,7 +1117,7 @@ pub(crate) unsafe fn purge(ptr: NonNull<u8>, bytes: usize) -> bool {
     // commits them either way.
     // SAFETY: this nonempty, page-aligned range holds no live data and nothing
     // touches it before `reuse` commits it again.
-    unsafe { VirtualFree(ptr.as_ptr().cast(), bytes, MEM_DECOMMIT) }.is_true()
+    (unsafe { VirtualFree(ptr.as_ptr().cast(), bytes, MEM_DECOMMIT) }) != 0
 }
 
 /// Nothing here gives pages back: the memory stays the process's, so none counts as given.
@@ -1191,11 +1245,13 @@ pub(crate) unsafe fn evict(base: NonNull<u8>, ranges: &[core::ops::Range<usize>]
                 };
                 madvise(ptr, want, Advice::DontNeed).map(|()| want)
             } else {
-                blaze_sys::linux::process_madvise(
-                    blaze_sys::linux::PIDFD_SELF_THREAD_GROUP,
-                    entries,
-                    Advice::DontNeed,
-                )
+                // SAFETY: entries is a live array of iovec-shaped address/length pairs,
+                // each naming a page-aligned reservation owned by this process.
+                let count = libc::syscall(libc::SYS_process_madvise, -10001,
+                    entries.as_ptr(), entries.len(), libc::MADV_DONTNEED, 0);
+                if count < 0 { Err(rustix::io::Errno::from_io_error(&std::io::Error::last_os_error())
+                    .unwrap_or(rustix::io::Errno::IO)) }
+                else { Ok(count as usize) }
             };
             if let Ok(bytes) = result {
                 // The preflight above covers at most the requested bytes. A
@@ -1257,7 +1313,7 @@ pub(crate) unsafe fn evict(base: NonNull<u8>, ranges: &[core::ops::Range<usize>]
 /// an atomic read, may race decommit or follow it until reuse.
 #[cfg(windows)]
 pub(crate) unsafe fn evict(base: NonNull<u8>, ranges: &[core::ops::Range<usize>], given: &mut usize) {
-    use blaze_sys::windows::memory::{MEM_DECOMMIT, VirtualFree};
+    use windows_sys::Win32::System::Memory::{MEM_DECOMMIT, VirtualFree};
     // MEM_DECOMMIT with zero bytes at the reservation base decommits the entire
     // reservation, including pages still owned outside this batch.
     for range in ranges.iter().filter(|range| !range.is_empty()) {
@@ -1265,7 +1321,7 @@ pub(crate) unsafe fn evict(base: NonNull<u8>, ranges: &[core::ops::Range<usize>]
         let at = base.as_ptr().wrapping_add(range.start);
         // SAFETY: the filtered range contains only whole owned pages, is nonempty,
         // and the caller excludes even atomic accesses until recommit.
-        if !unsafe { VirtualFree(at.cast(), range.len(), MEM_DECOMMIT) }.is_true() {
+        if unsafe { VirtualFree(at.cast(), range.len(), MEM_DECOMMIT) } == 0 {
             break;
         }
         *given = total;
@@ -1467,7 +1523,7 @@ unsafe fn release(res: &Reservation) {
 pub(crate) unsafe fn protect_none(ptr: NonNull<u8>, bytes: usize) -> OsResult<()> {
     // SAFETY: caller guarantees `[ptr, ptr + bytes)` is a page-aligned subrange of a live
     // mapping we own and no live references access it once protected `PROT_NONE`.
-    timed(Kind::Mprotect, || unsafe { mprotect(ptr, bytes, Prot::NONE) })
+    timed(Kind::Mprotect, || unsafe { mprotect(ptr, bytes, Prot::empty()) })
         .map_err(|code| OsError::Call { call: "mprotect(PROT_NONE)", code })
 }
 
@@ -1477,12 +1533,12 @@ pub(crate) unsafe fn protect_none(ptr: NonNull<u8>, bytes: usize) -> OsResult<()
 /// mapping owned by the caller, and unreferenced while `PAGE_NOACCESS`.
 #[cfg(windows)]
 pub(crate) unsafe fn protect_none(ptr: NonNull<u8>, bytes: usize) -> OsResult<()> {
-    use blaze_sys::windows::memory::{PAGE_NOACCESS, PAGE_PROTECTION_FLAGS, VirtualProtect};
+    use windows_sys::Win32::System::Memory::{PAGE_NOACCESS, PAGE_PROTECTION_FLAGS, VirtualProtect};
     let mut old: PAGE_PROTECTION_FLAGS = 0;
     // SAFETY: caller guarantees `[ptr, ptr + bytes)` is a page-aligned committed range we own
     // and `old` is a valid writable `PAGE_PROTECTION_FLAGS`.
     let ok = unsafe { VirtualProtect(ptr.as_ptr().cast(), bytes, PAGE_NOACCESS, &mut old) };
-    if ok.is_true() { Ok(()) } else { Err(last_error("VirtualProtect(PAGE_NOACCESS)")) }
+    if ok != 0 { Ok(()) } else { Err(last_error("VirtualProtect(PAGE_NOACCESS)")) }
 }
 
 /// # Safety
@@ -1514,12 +1570,12 @@ pub(crate) unsafe fn protect_read_write(ptr: NonNull<u8>, bytes: usize) -> OsRes
 /// committed mapping owned by the caller.
 #[cfg(windows)]
 pub(crate) unsafe fn protect_read_write(ptr: NonNull<u8>, bytes: usize) -> OsResult<()> {
-    use blaze_sys::windows::memory::{PAGE_PROTECTION_FLAGS, PAGE_READWRITE, VirtualProtect};
+    use windows_sys::Win32::System::Memory::{PAGE_PROTECTION_FLAGS, PAGE_READWRITE, VirtualProtect};
     let mut old: PAGE_PROTECTION_FLAGS = 0;
     // SAFETY: caller guarantees `[ptr, ptr + bytes)` is a page-aligned committed range we own
     // and `old` is a valid writable `PAGE_PROTECTION_FLAGS`.
     let ok = unsafe { VirtualProtect(ptr.as_ptr().cast(), bytes, PAGE_READWRITE, &mut old) };
-    if ok.is_true() { Ok(()) } else { Err(last_error("VirtualProtect(PAGE_READWRITE)")) }
+    if ok != 0 { Ok(()) } else { Err(last_error("VirtualProtect(PAGE_READWRITE)")) }
 }
 
 /// # Safety
@@ -1535,10 +1591,10 @@ pub(crate) unsafe fn protect_read_write(_ptr: NonNull<u8>, _bytes: usize) -> OsR
 /// Pass the original reservation exactly once and exclude every subsequent access.
 #[cfg(windows)]
 unsafe fn release(res: &Reservation) {
-    use blaze_sys::windows::memory::{MEM_RELEASE, VirtualFree};
+    use windows_sys::Win32::System::Memory::{MEM_RELEASE, VirtualFree};
     // SAFETY: MEM_RELEASE takes the original base and zero length. The caller
     // relinquishes the entire reservation and excludes subsequent access.
-    if !unsafe { VirtualFree(res.raw_base.as_ptr().cast(), 0, MEM_RELEASE) }.is_true() {
+    if unsafe { VirtualFree(res.raw_base.as_ptr().cast(), 0, MEM_RELEASE) } == 0 {
         panic!("blaze-mem: release of {} reserved bytes failed: {}", res.raw_len, last_error("VirtualFree"));
     }
 }

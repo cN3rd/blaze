@@ -2,13 +2,14 @@
 //! for one handle, and a sleep.
 
 use core::sync::atomic::{AtomicU32, AtomicU64};
-use std::{convert::Infallible, io, time::Duration};
+use std::{convert::Infallible, io, os::windows::io::RawHandle, time::Duration};
 
-use blaze_sys::windows::{
-    Bool, Handle,
-    foundation::{GetLastError, WAIT_ABANDONED, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT},
-    io::{GetQueuedCompletionStatusEx, OVERLAPPED_ENTRY},
-    threading::{INFINITE, Sleep, WaitForSingleObject},
+use windows_sys::Win32::{
+    Foundation::{GetLastError, WAIT_ABANDONED, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT},
+    System::{
+        IO::{GetQueuedCompletionStatusEx, OVERLAPPED_ENTRY},
+        Threading::{INFINITE, Sleep, WaitForSingleObject, WaitOnAddress, WakeByAddressAll},
+    },
 };
 
 use super::{Clock, Deadline, Once, WaitError, Waited, until};
@@ -29,7 +30,7 @@ fn ms(left: Option<Duration>) -> u32 {
 /// `deadline` on `clock` (forever for `None`): `Ready` with how many came.
 pub(crate) fn completions(
     what: &'static str,
-    port: Handle,
+    port: RawHandle,
     entries: &mut [OVERLAPPED_ENTRY],
     deadline: Option<Deadline>,
     clock: &impl Clock,
@@ -38,7 +39,7 @@ pub(crate) fn completions(
     until(what, clock, deadline, |left| {
         let mut got = 0;
         let ok = take(port, entries, room, &mut got, ms(left));
-        if ok.is_true() {
+        if ok != 0 {
             return Ok(match got {
                 0 => Once::Spurious,
                 got if got <= room => Once::Ready(usize::try_from(got).map_err(|_| {
@@ -60,17 +61,18 @@ pub(crate) fn completions(
     clippy::disallowed_methods,
     reason = "the one take of `wait::completions`, its timeout recomputed from the deadline"
 )]
-fn take(port: Handle, entries: &mut [OVERLAPPED_ENTRY], room: u32, got: &mut u32, ms: u32) -> Bool {
+#[expect(unsafe_code, reason = "one GetQueuedCompletionStatusEx on a live buffer")]
+fn take(port: RawHandle, entries: &mut [OVERLAPPED_ENTRY], room: u32, got: &mut u32, ms: u32) -> i32 {
     // SAFETY: room for `room` entries (at most `entries.len()`) and a count to write; a port
     // that is not open is an error the call returns.
-    unsafe { GetQueuedCompletionStatusEx(port, entries.as_mut_ptr(), room, got, ms, Bool::FALSE) }
+    unsafe { GetQueuedCompletionStatusEx(port, entries.as_mut_ptr(), room, got, ms, 0) }
 }
 
 /// Waits for `handle` (a process, an event) to be signaled, until `deadline` on `clock`
 /// (forever for `None`). An abandoned mutex counts as signaled.
 pub fn signaled(
     what: &'static str,
-    handle: Handle,
+    handle: RawHandle,
     deadline: Option<Deadline>,
     clock: &impl Clock,
 ) -> Result<Waited<()>, WaitError> {
@@ -88,7 +90,8 @@ pub fn signaled(
     clippy::disallowed_methods,
     reason = "the one wait of `wait::signaled`, its timeout recomputed from the deadline"
 )]
-fn wait_one(handle: Handle, ms: u32) -> u32 {
+#[expect(unsafe_code, reason = "one wait on a caller-owned handle")]
+fn wait_one(handle: RawHandle, ms: u32) -> u32 {
     // SAFETY: a handle of the caller's; one that is not open is an error the call returns.
     unsafe { WaitForSingleObject(handle, ms) }
 }
@@ -115,13 +118,14 @@ pub fn sleep_until(
     clippy::disallowed_methods,
     reason = "the one sleep of `wait::sleep_until`, its length recomputed from the deadline"
 )]
+#[expect(unsafe_code, reason = "one Windows Sleep on the current thread")]
 fn sleep(ms: u32) {
     // SAFETY: blocks this thread; no memory is passed.
     unsafe { Sleep(ms) }
 }
 
 /// Sleeps while the low 32 bits of `word` hold `expected`, until [`wake_shared`] or `deadline`
-/// on `clock`, using `WaitOnAddress` (`blaze_sys::windows::park`) with recomputed timeouts.
+/// on `clock`, using `WaitOnAddress` with recomputed timeouts.
 pub(crate) fn wait_shared(
     what: &'static str,
     word: &AtomicU64,
@@ -139,10 +143,11 @@ pub(crate) fn wait_shared(
     // 4 bytes form a valid aligned `AtomicU32` for `WaitOnAddress`.
     let low = unsafe { &*word.as_ptr().cast::<AtomicU32>() };
     until(what, clock, Some(deadline), |left| {
-        match blaze_sys::windows::park(low, expected, ms(left)) {
-            Ok(blaze_sys::windows::ParkOutcome::Woken) => Ok(Once::Ready(())),
-            Ok(blaze_sys::windows::ParkOutcome::TimedOut) => Ok(Once::TimedOut),
-            Err(win) => Err(io::Error::from_raw_os_error(i32::from_ne_bytes(win.code().to_ne_bytes()))),
+        // SAFETY: low points to a live atomic word and expected is held in this stack frame.
+        match unsafe { WaitOnAddress(low.as_ptr().cast(), (&raw const expected).cast(), size_of::<u32>(), ms(left)) } {
+            0 if unsafe { GetLastError() } == WAIT_TIMEOUT => Ok(Once::TimedOut),
+            0 => Err(io::Error::last_os_error()),
+            _ => Ok(Once::Ready(())),
         }
     })
 }
@@ -158,5 +163,6 @@ pub(crate) fn wake_shared(word: &AtomicU64) {
     // SAFETY: `word` is an aligned 8-byte `AtomicU64` on little-endian Windows; its low 4
     // bytes are the exact address passed to `WaitOnAddress` in `wait_shared`.
     let low = unsafe { &*word.as_ptr().cast::<AtomicU32>() };
-    blaze_sys::windows::unpark_all(low);
+    // SAFETY: the aligned atomic word remains live for this wake.
+    unsafe { WakeByAddressAll(low.as_ptr().cast()) };
 }

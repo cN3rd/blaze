@@ -1157,6 +1157,7 @@ pub(crate) trait PidProbe {
 pub(crate) struct OsPidProbe;
 
 impl PidProbe for OsPidProbe {
+    #[cfg_attr(windows, expect(unsafe_code, reason = "Windows process probing owns and closes its process handle"))]
     fn probe(&self, pid: u32) -> PidState {
         #[cfg(unix)]
         {
@@ -1177,11 +1178,46 @@ impl PidProbe for OsPidProbe {
         }
         #[cfg(windows)]
         {
-            match blaze_sys::windows::threading::is_process_alive(pid) {
-                Ok(true) => PidState::Alive,
-                Ok(false) => PidState::Dead,
-                Err(_) => PidState::Unknown,
+            use windows_sys::Win32::Foundation::{
+                CloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, GetLastError,
+                WAIT_OBJECT_0, WAIT_TIMEOUT,
+            };
+            use windows_sys::Win32::System::Threading::{
+                GetExitCodeProcess, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION,
+            };
+            if pid == 0 { return PidState::Dead; }
+            // SAFETY: OpenProcess returns a distinct owned handle on success.
+            let mut handle = unsafe { OpenProcess(windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE, 0, pid) };
+            let query_only = handle.is_null() && unsafe { GetLastError() } == ERROR_ACCESS_DENIED;
+            if query_only {
+                // SAFETY: this fallback requests only the process exit code.
+                handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
             }
+            if handle.is_null() {
+                // SAFETY: GetLastError reads the error of the immediately preceding OpenProcess.
+                return match unsafe { GetLastError() } {
+                    ERROR_INVALID_PARAMETER => PidState::Dead,
+                    ERROR_ACCESS_DENIED => PidState::Alive,
+                    _ => PidState::Unknown,
+                };
+            }
+            let state = if query_only {
+                let mut code = 0;
+                // SAFETY: handle is live and code is writable.
+                if unsafe { GetExitCodeProcess(handle, &mut code) } == 0 {
+                    PidState::Unknown
+                } else if code == 259 { PidState::Alive } else { PidState::Dead }
+            } else {
+                // SAFETY: handle is live; zero timeout only probes its current state.
+                match unsafe { WaitForSingleObject(handle, 0) } {
+                    WAIT_OBJECT_0 => PidState::Dead,
+                    WAIT_TIMEOUT => PidState::Alive,
+                    _ => PidState::Unknown,
+                }
+            };
+            // SAFETY: OpenProcess transferred this one owned handle to us.
+            unsafe { CloseHandle(handle) };
+            state
         }
         #[cfg(not(any(unix, windows)))]
         {

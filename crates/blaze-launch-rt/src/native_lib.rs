@@ -645,7 +645,7 @@ impl DlNatives {
     }
 
     #[cfg(target_os = "windows")]
-    fn keep_win_error(&mut self, err: blaze_sys::windows::WinError) {
+    fn keep_win_error(&mut self, err: u32) {
         struct Buf<'a> {
             dst: &'a mut [u8],
             len: usize,
@@ -708,12 +708,12 @@ impl DlNatives {
             }
             let path = wide.get(..wlen).ok_or(NativeError::Path { record, len: wlen })?;
             // SAFETY: the final zero follows the encoded, verified library path.
-            match unsafe { blaze_sys::windows::system::load_library_w(path) } {
-                Ok(handle) => Ok(handle),
-                Err(err) => {
-                    self.keep_win_error(err);
-                    Err(NativeError::Open { record })
-                }
+            let handle = unsafe { windows_sys::Win32::System::LibraryLoader::LoadLibraryW(path.as_ptr()) };
+            if handle.is_null() {
+                self.keep_win_error(unsafe { windows_sys::Win32::Foundation::GetLastError() });
+                Err(NativeError::Open { record })
+            } else {
+                Ok(handle)
             }
         }
     }
@@ -757,7 +757,7 @@ impl DlNatives {
             // SAFETY: `handle` is a live `HMODULE` returned by `LoadLibraryW` and `DESCRIPTOR_NAME`
             // is a NUL-terminated static CStr.
             let descriptor = unsafe {
-                blaze_sys::windows::system::GetProcAddress(handle, DESCRIPTOR_NAME.as_ptr().cast::<u8>())
+                windows_sys::Win32::System::LibraryLoader::GetProcAddress(handle, DESCRIPTOR_NAME.as_ptr().cast::<u8>())
             };
             let Some(export) = descriptor else {
                 return Err(NativeError::NoDescriptor { record });
@@ -893,7 +893,7 @@ impl Natives for DlNatives {
             if !self.handle.is_null() {
                 // SAFETY: `self.handle` is a live `HMODULE` and `cname` is NUL-terminated.
                 if let Some(proc_fn) = unsafe {
-                    blaze_sys::windows::system::GetProcAddress(self.handle, cname.as_ptr())
+                    windows_sys::Win32::System::LibraryLoader::GetProcAddress(self.handle, cname.as_ptr())
                 } {
                     // SAFETY: Some(FARPROC's payload) supplies a thin system function pointer.
                     return Some(unsafe { crate::fn_address(proc_fn) });
@@ -902,7 +902,7 @@ impl Natives for DlNatives {
             for &aux in self.extra_handles.iter().take(self.extra_len) {
                 // SAFETY: `aux` is a live `HMODULE` and `cname` is NUL-terminated.
                 if let Some(proc_fn) = unsafe {
-                    blaze_sys::windows::system::GetProcAddress(aux, cname.as_ptr())
+                    windows_sys::Win32::System::LibraryLoader::GetProcAddress(aux, cname.as_ptr())
                 } {
                     // SAFETY: Some(FARPROC's payload) supplies a thin system function pointer.
                     return Some(unsafe { crate::fn_address(proc_fn) });
@@ -1033,7 +1033,7 @@ pub fn run_inits_with(loaded: Loaded, argc: core::ffi::c_int, argv: *const *cons
     type Init = unsafe extern "C" fn(c_int, *const *const c_char, *const *const c_char);
     #[cfg(target_os = "macos")]
     let (argc, argv) = if argv.is_null() {
-        use blaze_sys::posix::proc::{_NSGetArgc, _NSGetArgv};
+        use libc::{_NSGetArgc, _NSGetArgv};
         // SAFETY: dyld initializes these process argument slots before launch.
         unsafe { (*_NSGetArgc(), (*_NSGetArgv()).cast_const().cast()) }
     } else {
@@ -1062,7 +1062,7 @@ pub fn run_inits_with(loaded: Loaded, argc: core::ffi::c_int, argv: *const *cons
         // A preceding initializer can call setenv and replace the entire vector.
         #[cfg(target_os = "macos")]
         // SAFETY: dyld provides a live slot. Startup must exclude concurrent environment mutation.
-        let envp: *const *const c_char = unsafe { (*blaze_sys::posix::proc::_NSGetEnviron()).cast_const().cast() };
+        let envp: *const *const c_char = unsafe { (*libc::_NSGetEnviron()).cast_const().cast() };
         #[cfg(target_os = "linux")]
         let envp = {
             // SAFETY: libc exports a mutable char ** slot, including across setenv calls.

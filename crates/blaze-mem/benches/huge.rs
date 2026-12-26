@@ -41,11 +41,21 @@ fn cycle() -> Vec<u32> {
 /// A counter of the page walks of this thread's loads, or why there is none.
 #[cfg(target_os = "linux")]
 mod walks {
-    use std::io;
+    use std::{io, os::fd::{AsRawFd, FromRawFd, OwnedFd}};
 
-    use blaze_sys::linux::{
-        OwnedFd, PerfAttrFlags, PerfEventAttr, PerfOpenFlags, perf_event_open,
-    };
+    #[repr(C)]
+    struct PerfAttr {
+        kind: u32,
+        size: u32,
+        config: u64,
+        sample_period: u64,
+        sample_type: u64,
+        read_format: u64,
+        flags: u64,
+        wakeup_events: u32,
+        bp_type: u32,
+        config1: u64,
+    }
 
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     const PERF_TYPE_RAW: u32 = 4;
@@ -90,51 +100,49 @@ mod walks {
                     "no page walk event known for this architecture",
                 ));
             };
-            let flags =
-                PerfAttrFlags::DISABLED | PerfAttrFlags::EXCLUDE_KERNEL | PerfAttrFlags::EXCLUDE_HV;
-            let attr = PerfEventAttr {
+            let attr = PerfAttr {
                 kind,
+                size: core::mem::size_of::<PerfAttr>() as u32,
                 config,
-                flags: flags.bits(),
-                ..PerfEventAttr::ZERO
+                sample_period: 0,
+                sample_type: 0,
+                read_format: 0,
+                flags: 1 | (1 << 5) | (1 << 6),
+                wakeup_events: 0,
+                bp_type: 0,
+                config1: 0,
             };
-            let fd = perf_event_open(&attr, 0, -1, None, PerfOpenFlags::NONE)
-                .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))?;
+            // SAFETY: attr is a live kernel ABI record; the kernel returns a new descriptor.
+            let raw = unsafe { libc::syscall(libc::SYS_perf_event_open, &attr, 0, -1, -1, 1 << 3) };
+            if raw < 0 { return Err(io::Error::last_os_error()); }
+            // SAFETY: perf_event_open returned a fresh owned descriptor.
+            let fd = unsafe { OwnedFd::from_raw_fd(raw as i32) };
             Ok(Walks { fd, event })
         }
 
         /// The walks while `f` runs.
         pub(crate) fn count(&self, f: impl FnOnce()) -> Result<u64, String> {
-            let fd = self.fd.fd();
+            let fd = self.fd.as_raw_fd();
             // SAFETY: self owns this live perf descriptor throughout both calls. RESET and
             // ENABLE take a scalar zero (this event only), never a user memory address.
             unsafe {
-                blaze_sys::posix::io::ioctl(
-                    fd,
-                    core::ffi::c_ulong::from(IOC_RESET),
-                    core::ptr::null_mut(),
-                )
-                .map_err(|error| format!("reset page walk counter: {error}"))?;
-                blaze_sys::posix::io::ioctl(
-                    fd,
-                    core::ffi::c_ulong::from(IOC_ENABLE),
-                    core::ptr::null_mut(),
-                )
-                .map_err(|error| format!("enable page walk counter: {error}"))?;
+                if libc::ioctl(fd, IOC_RESET.into(), 0) < 0 {
+                    return Err(format!("reset page walk counter: {}", io::Error::last_os_error()));
+                }
+                if libc::ioctl(fd, IOC_ENABLE.into(), 0) < 0 {
+                    return Err(format!("enable page walk counter: {}", io::Error::last_os_error()));
+                }
             }
             f();
             // SAFETY: self still owns the live perf descriptor. DISABLE takes the same
             // scalar zero as ENABLE and accesses no user memory.
             unsafe {
-                blaze_sys::posix::io::ioctl(
-                    fd,
-                    core::ffi::c_ulong::from(IOC_DISABLE),
-                    core::ptr::null_mut(),
-                )
-                .map_err(|error| format!("disable page walk counter: {error}"))?;
+                if libc::ioctl(fd, IOC_DISABLE.into(), 0) < 0 {
+                    return Err(format!("disable page walk counter: {}", io::Error::last_os_error()));
+                }
             }
             let mut buf = [0u8; 8];
-            let bytes = blaze_sys::posix::io::read(fd, &mut buf)
+            let bytes = rustix::io::read(&self.fd, &mut buf)
                 .map_err(|error| format!("read page walk counter: {error}"))?;
             if bytes != buf.len() {
                 return Err(format!("page walk counter returned {bytes} bytes, expected 8"));
@@ -156,14 +164,8 @@ fn made(pages: Pages, next: &[u32]) -> Result<impl Fn(u32), String> {
         // So a machine with transparent huge pages `always` still measures base pages.
         // SAFETY: this fresh, page-aligned reservation is live and exclusively owned.
         // NoHugePage changes only the page policy and discards no data.
-        unsafe {
-            blaze_sys::posix::io::madvise(
-                region.base(),
-                region.reserved(),
-                blaze_sys::posix::io::Advice::NoHugePage,
-            )
-        }
-        .map_err(|error| format!("disable transparent huge pages: {error}"))?;
+        unsafe { rustix::mm::madvise(region.base().as_ptr().cast(), region.reserved(), rustix::mm::Advice::LinuxNoHugepage) }
+            .map_err(|error| format!("disable transparent huge pages: {error}"))?;
     }
     region.ensure(BYTES).map_err(|error| error.to_string())?;
     for (line, &to) in next.iter().enumerate() {

@@ -84,22 +84,22 @@ fn code_written_through_one_view_runs_through_the_other_and_is_rewritten() {
 #[cfg(target_os = "macos")]
 #[test]
 fn neither_view_can_gain_the_others_protection() {
-    use blaze_sys::posix::io::{Prot, mprotect};
+    use rustix::mm::{MprotectFlags, mprotect};
 
     let page = page().expect("a page size");
     let code = Code::map(page).expect("a mapping");
     let (run, write) = (code.exec, code.write);
-    let rw = Prot::READ | Prot::WRITE;
-    let rx = Prot::READ | Prot::EXEC;
+    let rw = MprotectFlags::READ | MprotectFlags::WRITE;
+    let rx = MprotectFlags::READ | MprotectFlags::EXEC;
     for (view, protection, what) in [
         (run, rw, "the run view writable"),
-        (run, rw | Prot::EXEC, "the run view writable and executable"),
+        (run, rw | MprotectFlags::EXEC, "the run view writable and executable"),
         (write, rx, "the write view executable"),
-        (write, rw | Prot::EXEC, "the write view writable and executable"),
+        (write, rw | MprotectFlags::EXEC, "the write view writable and executable"),
     ] {
         // SAFETY: a protection change of a page of `code`'s own views, which the kernel is
         // expected to refuse; no reference needs a permission the call could take away.
-        let changed = unsafe { mprotect(view, page, protection) };
+        let changed = unsafe { mprotect(view.as_ptr().cast(), page, protection) };
         assert!(changed.is_err(), "mprotect made {what}");
     }
 }
@@ -229,7 +229,8 @@ fn a_decommit_takes_its_pages_out_of_the_footprint() {
 #[cfg(unix)]
 #[test]
 fn a_forked_child_runs_its_code_and_holds_no_write_view() {
-    use blaze_sys::posix::{io, proc, signal};
+    use rustix::{io, pipe, process};
+    use std::os::fd::AsRawFd;
 
     let page = page().expect("a page size");
     let mut code = Code::map(page).expect("a mapping");
@@ -237,67 +238,62 @@ fn a_forked_child_runs_its_code_and_holds_no_write_view() {
     let (run, write) = (code.base(), code.write);
     // Probe before fork too, so Darwin resolves the mincore symbol in the parent.
     // SAFETY: write points at one page-aligned page. mincore writes one byte per page.
-    unsafe { io::mincore(write, page, &mut [0]) }.expect("write view in parent");
+    let mut held = [0];
+    assert_eq!(unsafe { libc::mincore(write.as_ptr().cast(), page, held.as_mut_ptr()) }, 0);
     let replacement = returns(7);
     #[cfg(target_os = "linux")]
-    let (reader, writer) = io::pipe2(io::PipeFlags::CLOSE_ON_EXEC).expect("pipe2");
+    let (reader, writer) = pipe::pipe_with(pipe::PipeFlags::CLOEXEC).expect("pipe2");
     #[cfg(target_os = "macos")]
-    let (reader, writer) = io::pipe().expect("pipe");
+    let (reader, writer) = pipe::pipe().expect("pipe");
     #[cfg(target_os = "macos")]
-    for fd in [reader.fd(), writer.fd()] {
-        io::set_close_on_exec(fd, true).expect("fcntl(FD_CLOEXEC)");
+    for fd in [reader.as_raw_fd(), writer.as_raw_fd()] {
+        assert_ne!(unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) }, -1);
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     let pid = {
         // SAFETY: child uses direct descriptor IO, pre-resolved mincore and pure
         // machine code, then exits immediately without running destructors.
-        let pid = unsafe { proc::fork() };
+        let pid = unsafe { libc::fork() };
         assert!(pid >= 0, "fork: {}", std::io::Error::last_os_error());
         pid
     };
-    // SAFETY: the child only uses raw descriptor IO, mincore, pure machine code, and exit_now,
-    // touching no C-library state (no allocator, stdio, or locks).
-    #[cfg(target_os = "linux")]
-    let pid = match unsafe { proc::fork() }.expect("fork") {
-        blaze_sys::linux::Cloned::Child => 0,
-        blaze_sys::linux::Cloned::Parent(pid) => pid,
-    };
     if pid == 0 {
-        if io::close(writer).is_err() {
-            signal::exit_now(201);
+        if unsafe { libc::close(writer.as_raw_fd()) } != 0 {
+            unsafe { libc::_exit(201) };
         }
-        if retry_interrupted(|| io::read(reader.fd(), &mut [0]), |e| *e == blaze_sys::Errno::Intr) != Ok(1) {
-            signal::exit_now(202);
+        if retry_interrupted(|| io::read(&reader, &mut [0]), |e| *e == rustix::io::Errno::INTR) != Ok(1) {
+            unsafe { libc::_exit(202) };
         }
         // SAFETY: mincore probes exactly one aligned page, even if absent, and
         // the output slice has the required one byte. No mapped byte is read.
-        let probe = unsafe { io::mincore(write, page, &mut [0]) };
-        if probe != Err(blaze_sys::Errno::NoMem) {
-            signal::exit_now(200);
+        let probe = unsafe { libc::mincore(write.as_ptr().cast(), page, held.as_mut_ptr()) };
+        if probe != -1 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOMEM) {
+            unsafe { libc::_exit(200) };
         }
         let got = call(run);
-        signal::exit_now(got.cast_signed());
+        unsafe { libc::_exit(got.cast_signed()) };
     }
     // Close the writer even on failure so the child sees EOF instead of
     // waiting forever. Reap before reporting any parent-side failure.
     let rewritten = code.write(0, &replacement);
-    let sent = rewritten.is_ok().then(|| retry_interrupted(|| io::write(writer.fd(), &[0]), |e| *e == blaze_sys::Errno::Intr));
-    let closed = io::close(writer);
-    let reader_closed = io::close(reader);
-    let (waited, proc::WaitStatus(status)) = retry_interrupted(|| proc::wait_pid(pid, proc::WaitFlags::NONE), |e| *e == blaze_sys::Errno::Intr)
-        .unwrap_or_else(|err| panic!("waitpid: {}", std::io::Error::from_raw_os_error(err.raw().into())))
+    let sent = rewritten.is_ok().then(|| retry_interrupted(|| io::write(&writer, &[0]), |e| *e == rustix::io::Errno::INTR));
+    drop(writer);
+    drop(reader);
+    let (waited, status) = retry_interrupted(
+        || process::waitpid(process::Pid::from_raw(pid), process::WaitOptions::empty()),
+        |e| *e == rustix::io::Errno::INTR,
+    )
+        .unwrap_or_else(|err| panic!("waitpid: {}", std::io::Error::from_raw_os_error(err.raw_os_error())))
         .expect("waitpid with no WNOHANG returns a child");
-    assert_eq!(waited, pid, "waitpid");
+    assert_eq!(waited.as_raw_pid(), pid, "waitpid");
     rewritten.expect("the parent's new body");
     assert_eq!(sent, Some(Ok(1)), "write to the pipe");
-    closed.expect("close synchronization writer");
-    reader_closed.expect("close synchronization reader");
     let expected = if cfg!(target_os = "macos") { 42 } else { 7 };
     assert!(
-        proc::WIFEXITED(status) && proc::WEXITSTATUS(status) == expected,
-        "the child ended with status {status:#x} (signal {}; 200 is a write view it should not \
+        status.exited() && status.exit_status() == Some(expected),
+        "the child ended with status {:#x} (signal {}; 200 is a write view it should not \
          hold), not by returning {expected} from its code",
-        if proc::WIFSIGNALED(status) { proc::WTERMSIG(status) } else { 0 },
+        status.as_raw(), status.terminating_signal().unwrap_or(0),
     );
     assert_eq!(call(run), 7, "the parent runs its new body");
 }

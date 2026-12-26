@@ -39,6 +39,10 @@
 pub mod device_io;
 #[cfg(target_os = "linux")]
 pub mod direct_io;
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
+#[allow(unreachable_pub)]
+mod direct_kernel;
 pub mod io;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod mapped_file;
@@ -523,7 +527,7 @@ pub enum BlockKind {
     InvalidArg { what: &'static str },
     /// Simulated power loss interrupted the block operation.
     PowerLoss,
-    /// An OS system call through `blaze-sys` failed with raw errno `code`.
+    /// An OS system call failed with raw errno `code`.
     Errno { call: &'static str, code: u16 },
 }
 

@@ -233,9 +233,8 @@ mod held {
 #[test]
 fn the_np_calls_of_a_spawn_resolve() {
     for name in [c"posix_spawn_file_actions_addchdir_np"] {
-        use blaze_sys::posix::thread::{RTLD_DEFAULT, symbol};
         // SAFETY: RTLD_DEFAULT is the documented handle for a lookup in every image loaded.
-        let found = unsafe { symbol(RTLD_DEFAULT, name) };
-        assert!(found.is_some(), "{name:?} is gone from this macOS: every spawn needs it");
+        let found = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
+        assert!(!found.is_null(), "{name:?} is gone from this macOS: every spawn needs it");
     }
 }

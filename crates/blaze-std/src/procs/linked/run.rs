@@ -482,7 +482,7 @@ impl Spawner {
 fn channel_fault(error: ChannelError) -> RunFault {
     #[cfg(unix)]
     if let ChannelError::Os { op: channel::ChannelOp::Wait, os } = error {
-        if os == i32::from(blaze_sys::Errno::Canceled.raw()) {
+        if os == rustix::io::Errno::CANCELED.raw_os_error() {
             return RunFault::Stopped(Stopped::Cancelled { span: RUN_SPAN });
         }
     }
@@ -912,6 +912,23 @@ impl OutPipe {
 
 #[cfg(all(test, target_os = "windows"))]
 mod windows_tests {
+    fn process_alive(pid: u32) -> bool {
+        use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, WAIT_TIMEOUT},
+            System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE}};
+        if pid == 0 { return false; }
+        // SAFETY: OpenProcess yields a borrowed process handle or null for an inaccessible PID.
+        let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+        if handle.is_null() {
+            // SAFETY: GetLastError reads the current thread's last Win32 error.
+            return unsafe { GetLastError() } != ERROR_INVALID_PARAMETER;
+        }
+        // SAFETY: the handle is live until CloseHandle; zero timeout does not block.
+        let waiting = unsafe { WaitForSingleObject(handle, 0) };
+        // SAFETY: OpenProcess returned this owned handle and nothing uses it after the wait.
+        unsafe { CloseHandle(handle) };
+        waiting == WAIT_TIMEOUT
+    }
+
     use super::*;
 
     #[test]
@@ -1006,7 +1023,7 @@ mod windows_tests {
         let Waited::Running(child) = child.wait(soon).expect("short wait") else {
             panic!("sleeper exited unexpectedly early");
         };
-        assert_eq!(blaze_sys::windows::threading::is_process_alive(pid), Ok(true));
+        assert_eq!(process_alive(pid), true);
 
         drop(child);
 
@@ -1014,7 +1031,7 @@ mod windows_tests {
         let limit = Deadline::after(blaze_core::wait::Clock::now(&clock), Duration::from_secs(5));
         let mut dead = false;
         while !limit.passed(blaze_core::wait::Clock::now(&clock)) {
-            if blaze_sys::windows::threading::is_process_alive(pid) == Ok(false) {
+            if !process_alive(pid) {
                 dead = true;
                 break;
             }

@@ -3,17 +3,17 @@
 //! bstd is `#![no_std]`: every other module names only `core`, `alloc` and blaze's crates. The
 //! few things Rust's `std` alone provides today are named here and nowhere else, and this
 //! module is a row of S4's ban list (`harness/nostd.json`): it shrinks as `bstd::rt` (the
-//! process's entry, unwinding and exit on `blaze-sys`) is built, and is deleted with the row
+//! process's entry, unwinding and exit on native OS APIs) is built, and is deleted with the row
 //! (docs/plan/design/sys.md, "Runtime" and "Migration").
 //!
 //! | here | used by | replaced by |
 //! |---|---|---|
 //! | [`RootPath`] | `NativeWorld::root`, which blaze-core's drivers take as a `std::path::Path` | a `Dir` handle from the start block, when the drivers open beneath a handle |
-//! | [`panicking`] | the debug check that a one-thread value and a started task end on the thread they began on (`sync::home`, `Cx`; the thread's mark itself is `blaze_sys`'s `thread_id`) | its unwinder's flag |
-//! | [`exit`], [`fatal`] | `Host::exit` on a native `Io`, fatal startup errors | `blaze_sys`'s `exit_group`: `std::process::exit` also flushes Rust std's stdout buffer (`std::rt::cleanup`), which a linked Rust-edition crate's `println!` may still fill, so it moves with `lang_start` |
+//! | [`panicking`] | the debug check that a one-thread value and a started task end on the thread they began on (`sync::home`, `Cx`) | its unwinder's flag |
+//! | [`exit`], [`fatal`] | `Host::exit` on a native `Io`, fatal startup errors | the OS process-exit call |
 //! | [`catch_unwind`], [`resume_unwind`] | a task's panic failing only its task; the simulated exit's unwind | bstd's own unwinder entry (on `library/unwind`) |
 //! | [`LazyLock`], [`OnceLock`] | `bstd::sync`'s `Lazy` and `Once` | the same two on bstd's one wait |
-//! | [`run`], [`Exit`] | the entry of a program of the blaze edition (`bstd::entry`): the native world made from the process's arguments, environment and start directory, and the status handed to Rust std's `lang_start` | bstd's own entry on `blaze-sys`: the start block read directly, no `lang_start` |
+//! | [`run`], [`Exit`] | the entry of a program: the native world made from the process's arguments, environment and start directory, and the status handed to Rust std's `lang_start` | bstd's own entry |
 //! | [`write_out`] | `Out` on a native `Io`, both streams | an effect of blaze-core's drivers that writes to a handle the process was started with |
 //! | `Owns` for `HashMap`, `HashSet`, `Mutex`, `RwLock`, `OnceLock`, `LazyLock` | `bstd::own`'s reachability walk, for code that still holds one of Rust std's | nothing: gone with the last use of those types |
 
@@ -26,6 +26,8 @@ pub(crate) use std::{
 
 use alloc::{string::{String, ToString as _}, sync::Arc};
 use core::{fmt::Write as _, time::Duration};
+
+use std::os::fd::AsFd as _;
 
 use crate::{
     args::ArgList,
@@ -43,7 +45,10 @@ pub(crate) mod block;
 // The running image's linker id, read in place from its mapped header.
 #[expect(unsafe_code, reason = "the image's header and notes, read where the loader mapped them, each with its SAFETY")]
 pub(crate) mod image;
+#[allow(unreachable_pub, dead_code)]
+mod pe;
 // Whether a standard stream is a terminal, and its size.
+#[allow(unsafe_code)]
 pub(crate) mod tty;
 // The launcher of `#[bstd::main]`: the run spec read from file descriptor 3 (crate::grant).
 mod launch;
@@ -363,7 +368,7 @@ pub(crate) fn hang(scope: &'static str, task: &'static str) -> ! {
     }
     #[cfg(windows)]
     {
-        blaze_sys::windows::threading::abort()
+        std::process::abort()
     }
 }
 
@@ -529,7 +534,7 @@ pub(crate) mod pool {
     }
 }
 
-// Linux's calls (the affinity pair) are blaze-sys's safe ones; macOS's sysctl and QoS calls
+// Linux's calls (the affinity pair) use libc; macOS's sysctl and QoS calls
 // still go through the cold table here.
 #[cfg_attr(
     target_os = "macos",
@@ -576,7 +581,7 @@ mod machine {
     /// cache walk or heap allocation at process start).
     #[cfg(target_os = "linux")]
     pub(super) fn logical_cpus() -> usize {
-        match blaze_sys::linux::host::sched_getaffinity(0) {
+        match rustix::thread::sched_getaffinity(None) {
             Ok(set) => usize::try_from(set.count()).unwrap_or(usize::MAX),
             Err(_) => FILE_THREADS,
         }
@@ -619,25 +624,25 @@ mod machine {
     /// The machine's cores in last-level-cache groups, all foreground, pinned.
     #[cfg(target_os = "linux")]
     pub(super) fn read() -> Result<Topology, TopologyError> {
-        let mask = blaze_sys::linux::host::sched_getaffinity(0).map_err(|errno| failed("sched_getaffinity", errno))?;
+        let mask = rustix::thread::sched_getaffinity(None).map_err(|errno| failed("sched_getaffinity", errno))?;
         // A core at or past the set's 1024 is in no set (`CpuSet::contains`).
-        let allowed = |cpu: u32| mask.contains(crate::int::idx(cpu));
+        let allowed = |cpu: u32| mask.is_set(crate::int::idx(cpu));
         let online = std::fs::read_to_string("/sys/devices/system/cpu/online").map_err(|error| failed("/sys/devices/system/cpu/online", error))?;
         let online = cpu_list(&online).map_err(|why| failed("/sys/devices/system/cpu/online", why))?;
         let mut groups: StdVec<StdVec<u32>> = StdVec::new();
-        let mut seen = blaze_sys::linux::host::CpuSet::EMPTY;
+        let mut seen = rustix::thread::CpuSet::new();
         for cpu in online.into_iter().filter(|&cpu| allowed(cpu)) {
-            if seen.contains(crate::int::idx(cpu)) {
+            if seen.is_set(crate::int::idx(cpu)) {
                 continue;
             }
             let shared = last_level(cpu)?;
             let node = numa_node(cpu);
             let group: StdVec<u32> = shared
                 .into_iter()
-                .filter(|&it| allowed(it) && !seen.contains(crate::int::idx(it)) && numa_node(it) == node)
+                .filter(|&it| allowed(it) && !seen.is_set(crate::int::idx(it)) && numa_node(it) == node)
                 .collect();
             for &member in &group {
-                seen.insert(crate::int::idx(member));
+                seen.set(crate::int::idx(member));
             }
             if !group.is_empty() {
                 groups.push(group);
@@ -714,12 +719,13 @@ mod machine {
     /// Pins the calling thread to `cpu` (Linux has no QoS class: `class` places nothing).
     #[cfg(target_os = "linux")]
     pub(super) fn place(cpu: u32, _class: Class) -> Result<(), String> {
-        let mut mask = blaze_sys::linux::host::CpuSet::EMPTY;
-        if !mask.insert(crate::int::idx(cpu)) {
+        let mut mask = rustix::thread::CpuSet::new();
+        if crate::int::idx(cpu) >= rustix::thread::CpuSet::MAX_CPU {
             return Err(format!("core {cpu} is past cpu_set_t's 1024"));
         }
+        mask.set(crate::int::idx(cpu));
         // 0 is this thread.
-        match blaze_sys::linux::host::sched_setaffinity(0, &mask) {
+        match rustix::thread::sched_setaffinity(None, &mask) {
             Ok(()) => Ok(()),
             Err(errno) => Err(format!("sched_setaffinity to core {cpu}: {errno}")),
         }
@@ -736,19 +742,25 @@ mod machine {
         /// `pthread_set_qos_class_self_np` (`<pthread/qos.h>`): Darwin's own call, not POSIX
         /// (rule 45): it is how a thread says what kind of work it does, which is what places
         /// it on a performance or an efficiency core; there is no affinity call on macOS. It is
-        /// found at its first call through blaze-sys's table (`blaze_sys::macos::cold`), not
+        /// found at its first call through the native API, not
         /// bound at load: a program that starts no worker pays for it not at all. (The sysctls
-        /// are `blaze_sys::macos::sysctl_u32`, through the same table.)
-        pub(crate) use blaze_sys::macos::cold::pthread_set_qos_class_self_np;
+        /// are native sysctl queries.)
+        pub(crate) use libc::pthread_set_qos_class_self_np;
     }
 
     /// A sysctl's 32-bit value, by name.
     #[cfg(target_os = "macos")]
     fn sysctl(name: &'static core::ffi::CStr) -> Result<u32, TopologyError> {
-        match blaze_sys::macos::sysctl_u32(name) {
-            Ok(Some(value)) => Ok(value),
-            Ok(None) => Err(failed("sysctlbyname", format!("{name:?}: no such name on this macOS"))),
-            Err(errno) => Err(failed("sysctlbyname", format!("{name:?}: {errno}"))),
+        let mut value = 0u32;
+        let mut len = core::mem::size_of::<u32>();
+        // SAFETY: name is NUL-terminated and the output points to a live u32 of length len.
+        let status = unsafe {
+            libc::sysctlbyname(name.as_ptr(), (&raw mut value).cast(), &raw mut len, core::ptr::null_mut(), 0)
+        };
+        match status {
+            0 if len == core::mem::size_of::<u32>() => Ok(value),
+            0 => Err(failed("sysctlbyname", format!("{name:?}: expected a u32"))),
+            _ => Err(failed("sysctlbyname", format!("{name:?}: {}", std::io::Error::last_os_error()))),
         }
     }
 
@@ -1116,11 +1128,14 @@ pub(crate) type ThreadMark = u64;
 pub(crate) fn thread_mark() -> ThreadMark {
     #[cfg(unix)]
     {
-        blaze_sys::posix::thread::thread_id()
+        #[cfg(target_os = "linux")]
+        { rustix::thread::gettid().as_raw_nonzero().get() as u64 }
+        #[cfg(target_os = "macos")]
+        { unsafe { libc::pthread_self() as u64 } }
     }
     #[cfg(windows)]
     {
-        u64::from(blaze_sys::windows::threading::get_current_thread_id())
+        u64::from(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() })
     }
 }
 
@@ -1643,10 +1658,7 @@ impl<T> LockFreeReaper<T> {
         while let Err(held) = self.ring.try_push(item) {
             item = held;
             if spins == 6 {
-                match blaze_sys::posix::io::nanosleep(blaze_sys::Timespec { sec: 0, nsec: 1_000_000 }) {
-                    Ok(()) | Err(blaze_sys::Errno::Intr) => {}
-                    Err(errno) => crate::error::ignored(errno, RtIgnore::ReaperWait),
-                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
             } else {
                 for _ in 0..1 << spins {
                     #[cfg(blaze_check)]
@@ -1837,7 +1849,7 @@ pub(crate) fn retire_stalled_io(io: crate::io::Io, root: crate::fs::Dir<crate::f
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 struct OpenedRootDir {
-    fd: blaze_sys::posix::io::OwnedFd,
+    fd: std::os::fd::OwnedFd,
     dev: u64,
     ino: u64,
 }
@@ -1864,7 +1876,7 @@ pub(crate) struct NativeRootDir {
     /// What every lock's shared state (its workers' slots and signals) is made in.
     alloc: blaze_own::SharedAlloc<'static>,
     /// The world's lock workers and lock-handle reaper ([`LockRuntime`]).
-    locks: LockRuntime<blaze_sys::posix::io::OwnedFd>,
+    locks: LockRuntime<std::os::fd::OwnedFd>,
     /// The backend a dropped lock's handle is retired through.
     retire: blaze_own::Arc<RealRetireBackend, blaze_own::SharedAlloc<'static>>,
 }
@@ -1877,10 +1889,10 @@ const ROOT_PATH_MAX: usize = 4096;
 /// Match the filesystem driver's bound on consecutive interruptions. Only for
 /// restartable calls. Never replay close, timed waits or partial transfers.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn retry_intr<T>(mut call: impl FnMut() -> Result<T, blaze_sys::Errno>) -> Result<T, blaze_sys::Errno> {
+pub(crate) fn retry_intr<T>(mut call: impl FnMut() -> Result<T, rustix::io::Errno>) -> Result<T, rustix::io::Errno> {
     for _ in 0..64 {
         match call() {
-            Err(blaze_sys::Errno::Intr) => {}
+            Err(rustix::io::Errno::INTR) => {}
             result => return result,
         }
     }
@@ -1888,50 +1900,50 @@ pub(crate) fn retry_intr<T>(mut call: impl FnMut() -> Result<T, blaze_sys::Errno
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn fd_dev_ino(fd: blaze_sys::Fd) -> Result<(u64, u64), blaze_sys::Errno> {
-    let st = retry_intr(|| blaze_sys::posix::proc::stat_fd(fd))?;
+fn fd_dev_ino(fd: std::os::fd::BorrowedFd<'_>) -> Result<(u64, u64), rustix::io::Errno> {
+    let st = retry_intr(|| rustix::fs::fstat(fd))?;
     #[cfg(target_os = "linux")]
     let dev = st.st_dev;
     #[cfg(target_os = "macos")]
-    let dev = u64::try_from(st.st_dev).map_err(|_| blaze_sys::Errno::Overflow)?;
+    let dev = u64::try_from(st.st_dev).map_err(|_| rustix::io::Errno::OVERFLOW)?;
     Ok((dev, st.st_ino))
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 impl NativeRootDir {
-    fn open_root(cstr: &core::ffi::CStr) -> Result<blaze_sys::posix::io::OwnedFd, blaze_sys::Errno> {
-        use blaze_sys::posix::io::{CWD, OpenFlags, openat};
-        let flags = OpenFlags::DIRECTORY | OpenFlags::CLOSE_ON_EXEC;
-        retry_intr(|| openat(CWD, blaze_sys::Path::new(cstr), flags, 0))
+    fn open_root(cstr: &core::ffi::CStr) -> Result<std::os::fd::OwnedFd, rustix::io::Errno> {
+        use rustix::fs::{CWD, OFlags as OpenFlags, openat, Mode};
+        let flags = OpenFlags::DIRECTORY | OpenFlags::CLOEXEC;
+        retry_intr(|| openat(CWD, cstr, flags, Mode::from_bits_retain(0)))
     }
 
     /// Pins `root` (if it exists yet) for the world being made; `alloc` is that world's heap
     /// (its shared handle), what every lock's shared state over this root is made in.
-    pub(crate) fn open(root: &RootPath, alloc: blaze_own::SharedAlloc<'static>) -> Result<Self, blaze_sys::Errno> {
+    pub(crate) fn open(root: &RootPath, alloc: blaze_own::SharedAlloc<'static>) -> Result<Self, rustix::io::Errno> {
         use self::std::os::unix::ffi::OsStrExt as _;
         let raw = root.as_os_str().as_bytes();
         if raw.is_empty() || raw.contains(&0) {
-            return Err(blaze_sys::Errno::Inval);
+            return Err(rustix::io::Errno::INVAL);
         }
         if raw.len() >= ROOT_PATH_MAX {
-            return Err(blaze_sys::Errno::NameTooLong);
+            return Err(rustix::io::Errno::NAMETOOLONG);
         }
         let mut cpath = [0u8; ROOT_PATH_MAX];
         let cpath_len = raw.len() + 1;
-        cpath.get_mut(..raw.len()).ok_or(blaze_sys::Errno::NameTooLong)?.copy_from_slice(raw);
-        let cstr = core::ffi::CStr::from_bytes_with_nul(cpath.get(..cpath_len).ok_or(blaze_sys::Errno::NameTooLong)?)
-            .map_err(|_| blaze_sys::Errno::Inval)?;
+        cpath.get_mut(..raw.len()).ok_or(rustix::io::Errno::NAMETOOLONG)?.copy_from_slice(raw);
+        let cstr = core::ffi::CStr::from_bytes_with_nul(cpath.get(..cpath_len).ok_or(rustix::io::Errno::NAMETOOLONG)?)
+            .map_err(|_| rustix::io::Errno::INVAL)?;
         let opened = self::std::sync::OnceLock::new();
         match Self::open_root(cstr) {
             Ok(fd) => {
-                let (dev, ino) = fd_dev_ino(fd.fd())?;
+                let (dev, ino) = fd_dev_ino(fd.as_fd())?;
                 // A fresh cell: the set cannot find it set.
                 let _ = opened.set(OpenedRootDir { fd, dev, ino });
             }
             // Match `blaze_core::native_in`: a native world may be opened over a not-yet-created
             // directory (e.g. `~/.blaze/proc-macro/expansions` on a fresh `$HOME`) and lazily
             // created on first write; pin the directory descriptor on first lock instead.
-            Err(blaze_sys::Errno::NoEnt) => {}
+            Err(rustix::io::Errno::NOENT) => {}
             Err(errno) => return Err(errno),
         }
         let locks = LockRuntime::new(LockRuntimeOpts {
@@ -1956,15 +1968,15 @@ impl NativeRootDir {
 
     /// Returns the already-pinned root directory descriptor when the root existed at world open.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) fn opened_fd(&self) -> Option<blaze_sys::Fd> {
-        self.opened.get().map(|opened| opened.fd.fd())
+    pub(crate) fn opened_fd(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
+        self.opened.get().map(|opened| opened.fd.as_fd())
     }
 
     fn verify_unchanged_against(&self, expected: &OpenedRootDir) -> Result<(), LockFault> {
         let cstr = self.cpath()?;
         let cur = Self::open_root(cstr)
             .map_err(|e| lock_err_errno(LockStep::VerifyRootOpen, e))?;
-        let (cur_dev, cur_ino) = fd_dev_ino(cur.fd()).map_err(|e| lock_err_errno(LockStep::VerifyRootStat, e))?;
+        let (cur_dev, cur_ino) = fd_dev_ino(cur.as_fd()).map_err(|e| lock_err_errno(LockStep::VerifyRootStat, e))?;
         if cur_dev != expected.dev || cur_ino != expected.ino {
             return Err(LockFault::RootReplaced);
         }
@@ -1982,7 +1994,7 @@ impl NativeRootDir {
         let cstr = self.cpath()?;
         let fd = Self::open_root(cstr)
             .map_err(|e| lock_err_errno(LockStep::OpenRoot, e))?;
-        let (dev, ino) = fd_dev_ino(fd.fd()).map_err(|e| lock_err_errno(LockStep::StatRoot, e))?;
+        let (dev, ino) = fd_dev_ino(fd.as_fd()).map_err(|e| lock_err_errno(LockStep::StatRoot, e))?;
         // Another lock may have pinned it between the `get` and here: its pin stands, ours
         // (closed with the refused value) is compared with it.
         let _ = self.opened.set(OpenedRootDir { fd, dev, ino });
@@ -2408,7 +2420,7 @@ impl<H: Send + 'static> LockRuntime<H> {
 /// caller thread even under worker-cap overflow or `thread::spawn` failure.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 struct LockedFd {
-    fd: AtomicSlot<blaze_sys::posix::io::OwnedFd>,
+    fd: AtomicSlot<std::os::fd::OwnedFd>,
     in_flight: blaze_own::Arc<core::sync::atomic::AtomicUsize, blaze_own::SharedAlloc<'static>>,
     /// The root directory the lock was taken beneath: its runtime retires the handle on drop.
     root_dir: blaze_own::Arc<NativeRootDir, blaze_own::SharedAlloc<'static>>,
@@ -2439,13 +2451,13 @@ const MAX_LOCK_REAPER_PENDING: usize = 64;
 struct RealRetireBackend;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-impl LockBackend<blaze_sys::posix::io::OwnedFd> for RealRetireBackend {
-    fn open_and_try_lock(&self) -> Result<Option<blaze_sys::posix::io::OwnedFd>, LockFault> {
+impl LockBackend<std::os::fd::OwnedFd> for RealRetireBackend {
+    fn open_and_try_lock(&self) -> Result<Option<std::os::fd::OwnedFd>, LockFault> {
         Ok(None)
     }
 
-    fn unlock_and_close(&self, fd: blaze_sys::posix::io::OwnedFd) -> Result<(), LockFault> {
-        let res = retry_intr(|| blaze_sys::posix::io::flock(fd.fd(), blaze_sys::posix::io::LockOp::UNLOCK))
+    fn unlock_and_close(&self, fd: std::os::fd::OwnedFd) -> Result<(), LockFault> {
+        let res = retry_intr(|| rustix::fs::flock(fd.as_fd(), rustix::fs::FlockOperation::Unlock))
             .map_err(|e| lock_err_errno(LockStep::Unlock, e));
         drop(fd);
         res
@@ -2584,7 +2596,7 @@ impl LockedOp {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LockFault {
     /// A system call refused, with its errno.
-    Os { step: LockStep, errno: blaze_sys::Errno },
+    Os { step: LockStep, errno: rustix::io::Errno },
     /// A locked read or publish ran before any lock pinned the world's root directory.
     RootNotOpened,
     /// The world's root path holds a NUL or is longer than [`ROOT_PATH_MAX`].
@@ -2636,7 +2648,7 @@ pub enum LockFault {
 impl core::fmt::Display for LockFault {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            LockFault::Os { step, errno } => write!(f, "{} failed (errno {})", step.said(), errno.raw()),
+            LockFault::Os { step, errno } => write!(f, "{} failed (errno {})", step.said(), errno.raw_os_error()),
             LockFault::RootNotOpened => f.write_str("native root directory has not been opened"),
             LockFault::RootPathInvalid => f.write_str("invalid native root path"),
             LockFault::RootReplaced => {
@@ -2703,7 +2715,7 @@ fn lock_err_static(fault: LockFault) -> NativeLockErr {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn lock_err_errno(step: LockStep, errno: blaze_sys::Errno) -> LockFault {
+fn lock_err_errno(step: LockStep, errno: rustix::io::Errno) -> LockFault {
     LockFault::Os { step, errno }
 }
 
@@ -2715,7 +2727,7 @@ const COMPONENT_MAX: usize = 256;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn with_component_cstr<R>(
     part: &str,
-    f: impl FnOnce(blaze_sys::Path<'_>) -> Result<R, LockFault>,
+    f: impl FnOnce(&'_ core::ffi::CStr) -> Result<R, LockFault>,
 ) -> Result<R, LockFault> {
     let bytes = part.as_bytes();
     if bytes.is_empty() || bytes == b"." || bytes == b".." || bytes.contains(&0) || bytes.contains(&b'/') {
@@ -2733,25 +2745,25 @@ fn with_component_cstr<R>(
     dst.copy_from_slice(bytes);
     let cstr = core::ffi::CStr::from_bytes_with_nul(stack.get(..=bytes.len()).ok_or(LockFault::ComponentTooLong)?)
         .map_err(|_| LockFault::BadComponent)?;
-    f(blaze_sys::Path::new(cstr))
+    f(cstr)
 }
 
 #[cfg(target_os = "linux")]
 fn open_dir_beneath_no_symlink(
-    parent: blaze_sys::Fd,
+    parent: std::os::fd::BorrowedFd<'_>,
     part: &str,
-) -> Result<blaze_sys::posix::io::OwnedFd, LockFault> {
-    use blaze_sys::linux::{OpenFlags, OpenHow, Resolve, mkdirat, openat2};
-    let resolve = Resolve::BENEATH.with(Resolve::NO_SYMLINKS).with(Resolve::NO_MAGICLINKS);
-    let how = OpenHow::new(OpenFlags::DIRECTORY | OpenFlags::CLOSE_ON_EXEC, 0, resolve);
-    with_component_cstr(part, |cpath| match retry_intr(|| openat2(parent, cpath, &how)) {
+) -> Result<std::os::fd::OwnedFd, LockFault> {
+    use rustix::fs::{OFlags as OpenFlags, ResolveFlags as Resolve, Mode, mkdirat, openat2};
+    let resolve = Resolve::BENEATH | Resolve::NO_SYMLINKS | Resolve::NO_MAGICLINKS;
+    let how = (OpenFlags::DIRECTORY | OpenFlags::CLOEXEC, Mode::from_bits_retain(0), resolve);
+    with_component_cstr(part, |cpath| match retry_intr(|| openat2(parent, cpath, how.0, how.1, how.2)) {
         Ok(fd) => Ok(fd),
-        Err(blaze_sys::Errno::NoEnt) => {
-            match retry_intr(|| mkdirat(parent, cpath, 0o755)) {
-                Ok(()) | Err(blaze_sys::Errno::Exist) => {}
+        Err(rustix::io::Errno::NOENT) => {
+            match retry_intr(|| mkdirat(parent, cpath, Mode::from_bits_retain(0o755))) {
+                Ok(()) | Err(rustix::io::Errno::EXIST) => {}
                 Err(errno) => return Err(lock_err_errno(LockStep::MakeParent, errno)),
             }
-            retry_intr(|| openat2(parent, cpath, &how)).map_err(|e| lock_err_errno(LockStep::OpenParent, e))
+            retry_intr(|| openat2(parent, cpath, how.0, how.1, how.2)).map_err(|e| lock_err_errno(LockStep::OpenParent, e))
         }
         Err(errno) => Err(lock_err_errno(LockStep::OpenParent,errno)),
     })
@@ -2760,26 +2772,26 @@ fn open_dir_beneath_no_symlink(
 /// Darwin rejects O_NOFOLLOW | O_NOFOLLOW_ANY with EINVAL. O_NOFOLLOW_ANY
 /// alone rejects symlinks in every component, including the final one.
 #[cfg(target_os = "macos")]
-fn locked_open_flags() -> blaze_sys::posix::io::OpenFlags {
-    use blaze_sys::posix::io::OpenFlags;
-    OpenFlags::NO_FOLLOW_ANY | OpenFlags::CLOSE_ON_EXEC
+fn locked_open_flags() -> rustix::fs::OFlags {
+    use rustix::fs::OFlags as OpenFlags;
+    OpenFlags::NOFOLLOW_ANY | OpenFlags::CLOEXEC
 }
 
 #[cfg(target_os = "macos")]
 fn open_dir_beneath_no_symlink(
-    parent: blaze_sys::Fd,
+    parent: std::os::fd::BorrowedFd<'_>,
     part: &str,
-) -> Result<blaze_sys::posix::io::OwnedFd, LockFault> {
-    use blaze_sys::posix::io::{OpenFlags, mkdirat, openat};
+) -> Result<std::os::fd::OwnedFd, LockFault> {
+    use rustix::fs::{OFlags as OpenFlags, Mode, mkdirat, openat};
     let flags = locked_open_flags() | OpenFlags::DIRECTORY;
-    with_component_cstr(part, |cpath| match retry_intr(|| openat(parent, cpath, flags, 0)) {
+    with_component_cstr(part, |cpath| match retry_intr(|| openat(parent, cpath, flags, Mode::from_bits_retain(0))) {
         Ok(fd) => Ok(fd),
-        Err(blaze_sys::Errno::NoEnt) => {
-            match retry_intr(|| mkdirat(parent, cpath, 0o755)) {
-                Ok(()) | Err(blaze_sys::Errno::Exist) => {}
+        Err(rustix::io::Errno::NOENT) => {
+            match retry_intr(|| mkdirat(parent, cpath, Mode::from_bits_retain(0o755))) {
+                Ok(()) | Err(rustix::io::Errno::EXIST) => {}
                 Err(errno) => return Err(lock_err_errno(LockStep::MakeParent, errno)),
             }
-            retry_intr(|| openat(parent, cpath, flags, 0)).map_err(|e| lock_err_errno(LockStep::OpenParent, e))
+            retry_intr(|| openat(parent, cpath, flags, Mode::from_bits_retain(0))).map_err(|e| lock_err_errno(LockStep::OpenParent, e))
         }
         Err(errno) => Err(lock_err_errno(LockStep::OpenParent,errno)),
     })
@@ -2787,27 +2799,27 @@ fn open_dir_beneath_no_symlink(
 
 #[cfg(target_os = "linux")]
 fn open_leaf_beneath_no_symlink(
-    parent: blaze_sys::Fd,
+    parent: std::os::fd::BorrowedFd<'_>,
     leaf: &str,
-) -> Result<blaze_sys::posix::io::OwnedFd, LockFault> {
-    use blaze_sys::linux::{OpenFlags, OpenHow, Resolve, openat2};
-    let flags = OpenFlags::READ_WRITE | OpenFlags::CREATE | OpenFlags::CLOSE_ON_EXEC | OpenFlags::NONBLOCK;
-    let resolve = Resolve::BENEATH.with(Resolve::NO_SYMLINKS).with(Resolve::NO_MAGICLINKS);
-    let how = OpenHow::new(flags, 0o600, resolve);
+) -> Result<std::os::fd::OwnedFd, LockFault> {
+    use rustix::fs::{OFlags as OpenFlags, ResolveFlags as Resolve, Mode, openat2};
+    let flags = OpenFlags::RDWR | OpenFlags::CREATE | OpenFlags::CLOEXEC | OpenFlags::NONBLOCK;
+    let resolve = Resolve::BENEATH | Resolve::NO_SYMLINKS | Resolve::NO_MAGICLINKS;
+    let how = (flags, Mode::from_bits_retain(0o600), resolve);
     with_component_cstr(leaf, |cpath| {
-        retry_intr(|| openat2(parent, cpath, &how)).map_err(|e| lock_err_errno(LockStep::OpenLockFile, e))
+        retry_intr(|| openat2(parent, cpath, how.0, how.1, how.2)).map_err(|e| lock_err_errno(LockStep::OpenLockFile, e))
     })
 }
 
 #[cfg(target_os = "macos")]
 fn open_leaf_beneath_no_symlink(
-    parent: blaze_sys::Fd,
+    parent: std::os::fd::BorrowedFd<'_>,
     leaf: &str,
-) -> Result<blaze_sys::posix::io::OwnedFd, LockFault> {
-    use blaze_sys::posix::io::{OpenFlags, openat};
-    let flags = locked_open_flags() | OpenFlags::READ_WRITE | OpenFlags::CREATE | OpenFlags::NONBLOCK;
+) -> Result<std::os::fd::OwnedFd, LockFault> {
+    use rustix::fs::{OFlags as OpenFlags, Mode, openat};
+    let flags = locked_open_flags() | OpenFlags::RDWR | OpenFlags::CREATE | OpenFlags::NONBLOCK;
     with_component_cstr(leaf, |cpath| {
-        retry_intr(|| openat(parent, cpath, flags, 0o600)).map_err(|e| lock_err_errno(LockStep::OpenLockFile, e))
+        retry_intr(|| openat(parent, cpath, flags, Mode::from_bits_retain(0o600))).map_err(|e| lock_err_errno(LockStep::OpenLockFile, e))
     })
 }
 
@@ -2819,37 +2831,37 @@ fn open_leaf_beneath_no_symlink(
 fn open_and_try_lock_beneath(
     root_dir: &NativeRootDir,
     rel: &str,
-) -> Result<Option<blaze_sys::posix::io::OwnedFd>, LockFault> {
+) -> Result<Option<std::os::fd::OwnedFd>, LockFault> {
     let opened = root_dir.opened_and_verified()?;
-    let root_fd = opened.fd.fd();
+    let root_fd = opened.fd.as_fd();
     let mut parts = rel.split('/').peekable();
-    let mut owned_dir: Option<blaze_sys::posix::io::OwnedFd> = None;
+    let mut owned_dir: Option<std::os::fd::OwnedFd> = None;
     let mut leaf: Option<&str> = None;
     while let Some(part) = parts.next() {
         if parts.peek().is_none() {
             leaf = Some(part);
             break;
         }
-        let cur = owned_dir.as_ref().map_or(root_fd, |d| d.fd());
+        let cur = owned_dir.as_ref().map_or(root_fd, |d| d.as_fd());
         let next = open_dir_beneath_no_symlink(cur, part)?;
         owned_dir = Some(next);
     }
     let Some(leaf_name) = leaf else {
         return Err(LockFault::EmptyPath(LockedOp::Lock));
     };
-    let cur = owned_dir.as_ref().map_or(root_fd, |d| d.fd());
+    let cur = owned_dir.as_ref().map_or(root_fd, |d| d.as_fd());
     let fd = open_leaf_beneath_no_symlink(cur, leaf_name)?;
-    use blaze_sys::posix::io::{LockOp, flock};
-    match retry_intr(|| flock(fd.fd(), LockOp::EXCLUSIVE | LockOp::NONBLOCK)) {
+    use rustix::fs::{FlockOperation, flock};
+    match retry_intr(|| flock(fd.as_fd(), FlockOperation::NonBlockingLockExclusive)) {
         Ok(()) => {
             if let Err(err) = root_dir.verify_unchanged_against(opened) {
-                let _ = retry_intr(|| flock(fd.fd(), LockOp::UNLOCK));
+                let _ = retry_intr(|| flock(fd.as_fd(), FlockOperation::Unlock));
                 drop(fd);
                 return Err(err);
             }
             Ok(Some(fd))
         }
-        Err(blaze_sys::Errno::Again) => {
+        Err(rustix::io::Errno::AGAIN) => {
             drop(fd);
             Ok(None)
         }
@@ -2867,16 +2879,16 @@ struct RealOpBackend {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-impl LockBackend<blaze_sys::posix::io::OwnedFd> for RealOpBackend {
-    fn open_and_try_lock(&self) -> Result<Option<blaze_sys::posix::io::OwnedFd>, LockFault> {
+impl LockBackend<std::os::fd::OwnedFd> for RealOpBackend {
+    fn open_and_try_lock(&self) -> Result<Option<std::os::fd::OwnedFd>, LockFault> {
         let Some(root_dir) = &self.root_dir else {
             return Err(LockFault::MissingRootDir);
         };
         open_and_try_lock_beneath(root_dir, self.rel.as_str())
     }
 
-    fn unlock_and_close(&self, fd: blaze_sys::posix::io::OwnedFd) -> Result<(), LockFault> {
-        let res = retry_intr(|| blaze_sys::posix::io::flock(fd.fd(), blaze_sys::posix::io::LockOp::UNLOCK))
+    fn unlock_and_close(&self, fd: std::os::fd::OwnedFd) -> Result<(), LockFault> {
+        let res = retry_intr(|| rustix::fs::flock(fd.as_fd(), rustix::fs::FlockOperation::Unlock))
             .map_err(|e| lock_err_errno(LockStep::Unlock, e));
         drop(fd);
         res
@@ -2970,9 +2982,9 @@ enum SharedBoundedRead {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn fd_len_u64(fd: blaze_sys::Fd) -> Result<u64, blaze_sys::Errno> {
-    let st = retry_intr(|| blaze_sys::posix::proc::stat_fd(fd))?;
-    u64::try_from(st.st_size).map_err(|_| blaze_sys::Errno::Overflow)
+fn fd_len_u64(fd: std::os::fd::BorrowedFd<'_>) -> Result<u64, rustix::io::Errno> {
+    let st = retry_intr(|| rustix::fs::fstat(fd))?;
+    u64::try_from(st.st_size).map_err(|_| rustix::io::Errno::OVERFLOW)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -2982,89 +2994,89 @@ fn combine_io_and_cleanup(primary: LockFault, cleanup: Result<(), LockFault>) ->
 
 #[cfg(target_os = "linux")]
 fn open_existing_dir_beneath_no_symlink(
-    parent: blaze_sys::Fd,
+    parent: std::os::fd::BorrowedFd<'_>,
     part: &str,
-) -> Result<Option<blaze_sys::posix::io::OwnedFd>, LockFault> {
-    use blaze_sys::linux::{OpenFlags, OpenHow, Resolve, openat2};
-    let flags = OpenFlags::DIRECTORY | OpenFlags::CLOSE_ON_EXEC;
-    let resolve = Resolve::BENEATH.with(Resolve::NO_SYMLINKS).with(Resolve::NO_MAGICLINKS);
-    let how = OpenHow::new(flags, 0, resolve);
-    with_component_cstr(part, |cpath| match retry_intr(|| openat2(parent, cpath, &how)) {
+) -> Result<Option<std::os::fd::OwnedFd>, LockFault> {
+    use rustix::fs::{OFlags as OpenFlags, ResolveFlags as Resolve, Mode, openat2};
+    let flags = OpenFlags::DIRECTORY | OpenFlags::CLOEXEC;
+    let resolve = Resolve::BENEATH | Resolve::NO_SYMLINKS | Resolve::NO_MAGICLINKS;
+    let how = (flags, Mode::from_bits_retain(0), resolve);
+    with_component_cstr(part, |cpath| match retry_intr(|| openat2(parent, cpath, how.0, how.1, how.2)) {
         Ok(fd) => Ok(Some(fd)),
-        Err(blaze_sys::Errno::NoEnt) => Ok(None),
+        Err(rustix::io::Errno::NOENT) => Ok(None),
         Err(errno) => Err(lock_err_errno(LockStep::OpenReadParent, errno)),
     })
 }
 
 #[cfg(target_os = "macos")]
 fn open_existing_dir_beneath_no_symlink(
-    parent: blaze_sys::Fd,
+    parent: std::os::fd::BorrowedFd<'_>,
     part: &str,
-) -> Result<Option<blaze_sys::posix::io::OwnedFd>, LockFault> {
-    use blaze_sys::posix::io::{OpenFlags, openat};
+) -> Result<Option<std::os::fd::OwnedFd>, LockFault> {
+    use rustix::fs::{OFlags as OpenFlags, Mode, openat};
     let flags = locked_open_flags() | OpenFlags::DIRECTORY;
-    with_component_cstr(part, |cpath| match retry_intr(|| openat(parent, cpath, flags, 0)) {
+    with_component_cstr(part, |cpath| match retry_intr(|| openat(parent, cpath, flags, Mode::from_bits_retain(0))) {
         Ok(fd) => Ok(Some(fd)),
-        Err(blaze_sys::Errno::NoEnt) => Ok(None),
+        Err(rustix::io::Errno::NOENT) => Ok(None),
         Err(errno) => Err(lock_err_errno(LockStep::OpenReadParent, errno)),
     })
 }
 
 #[cfg(target_os = "linux")]
 fn open_existing_file_beneath_no_symlink(
-    parent: blaze_sys::Fd,
+    parent: std::os::fd::BorrowedFd<'_>,
     leaf: &str,
-) -> Result<Option<blaze_sys::posix::io::OwnedFd>, LockFault> {
-    use blaze_sys::linux::{OpenFlags, OpenHow, Resolve, openat2};
-    let flags = OpenFlags::READ | OpenFlags::CLOSE_ON_EXEC | OpenFlags::NONBLOCK;
-    let resolve = Resolve::BENEATH.with(Resolve::NO_SYMLINKS).with(Resolve::NO_MAGICLINKS);
-    let how = OpenHow::new(flags, 0, resolve);
-    with_component_cstr(leaf, |cpath| match retry_intr(|| openat2(parent, cpath, &how)) {
+) -> Result<Option<std::os::fd::OwnedFd>, LockFault> {
+    use rustix::fs::{OFlags as OpenFlags, ResolveFlags as Resolve, Mode, openat2};
+    let flags = OpenFlags::RDONLY | OpenFlags::CLOEXEC | OpenFlags::NONBLOCK;
+    let resolve = Resolve::BENEATH | Resolve::NO_SYMLINKS | Resolve::NO_MAGICLINKS;
+    let how = (flags, Mode::from_bits_retain(0), resolve);
+    with_component_cstr(leaf, |cpath| match retry_intr(|| openat2(parent, cpath, how.0, how.1, how.2)) {
         Ok(fd) => Ok(Some(fd)),
-        Err(blaze_sys::Errno::NoEnt) => Ok(None),
+        Err(rustix::io::Errno::NOENT) => Ok(None),
         Err(errno) => Err(lock_err_errno(LockStep::OpenReadFile, errno)),
     })
 }
 
 #[cfg(target_os = "macos")]
 fn open_existing_file_beneath_no_symlink(
-    parent: blaze_sys::Fd,
+    parent: std::os::fd::BorrowedFd<'_>,
     leaf: &str,
-) -> Result<Option<blaze_sys::posix::io::OwnedFd>, LockFault> {
-    use blaze_sys::posix::io::{OpenFlags, openat};
-    let flags = locked_open_flags() | OpenFlags::READ | OpenFlags::NONBLOCK;
-    with_component_cstr(leaf, |cpath| match retry_intr(|| openat(parent, cpath, flags, 0)) {
+) -> Result<Option<std::os::fd::OwnedFd>, LockFault> {
+    use rustix::fs::{OFlags as OpenFlags, Mode, openat};
+    let flags = locked_open_flags() | OpenFlags::RDONLY | OpenFlags::NONBLOCK;
+    with_component_cstr(leaf, |cpath| match retry_intr(|| openat(parent, cpath, flags, Mode::from_bits_retain(0))) {
         Ok(fd) => Ok(Some(fd)),
-        Err(blaze_sys::Errno::NoEnt) => Ok(None),
+        Err(rustix::io::Errno::NOENT) => Ok(None),
         Err(errno) => Err(lock_err_errno(LockStep::OpenReadFile, errno)),
     })
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn create_exclusive_file_beneath_no_symlink(
-    parent: blaze_sys::Fd,
+    parent: std::os::fd::BorrowedFd<'_>,
     leaf: &str,
-) -> Result<Option<blaze_sys::posix::io::OwnedFd>, LockFault> {
+) -> Result<Option<std::os::fd::OwnedFd>, LockFault> {
     with_component_cstr(leaf, |path| {
         #[cfg(target_os = "linux")]
         let opened = {
-            use blaze_sys::linux::{OpenFlags, OpenHow, Resolve, openat2};
-            let flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUSIVE | OpenFlags::CLOSE_ON_EXEC;
-            let resolve = Resolve::BENEATH.with(Resolve::NO_SYMLINKS).with(Resolve::NO_MAGICLINKS);
-            let how = OpenHow::new(flags, 0o600, resolve);
-            retry_intr(|| openat2(parent, path, &how))
+            use rustix::fs::{OFlags as OpenFlags, ResolveFlags as Resolve, Mode, openat2};
+            let flags = OpenFlags::WRONLY | OpenFlags::CREATE | OpenFlags::EXCL | OpenFlags::CLOEXEC;
+            let resolve = Resolve::BENEATH | Resolve::NO_SYMLINKS | Resolve::NO_MAGICLINKS;
+            let how = (flags, Mode::from_bits_retain(0o600), resolve);
+            retry_intr(|| openat2(parent, path, how.0, how.1, how.2))
         };
         #[cfg(target_os = "macos")]
         let opened = {
-            use blaze_sys::posix::io::{OpenFlags, openat};
-            let flags = locked_open_flags() | OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUSIVE;
-            retry_intr(|| openat(parent, path, flags, 0o600))
+            use rustix::fs::{OFlags as OpenFlags, Mode, openat};
+            let flags = locked_open_flags() | OpenFlags::WRONLY | OpenFlags::CREATE | OpenFlags::EXCL;
+            retry_intr(|| openat(parent, path, flags, Mode::from_bits_retain(0o600)))
         };
         match opened {
             Ok(fd) => Ok(Some(fd)),
             // A single leaf beneath an open parent can only encounter a
             // symlink at the candidate itself. Leave that name untouched.
-            Err(blaze_sys::Errno::Exist | blaze_sys::Errno::Loop) => Ok(None),
+            Err(rustix::io::Errno::EXIST | rustix::io::Errno::LOOP) => Ok(None),
             Err(errno) => Err(lock_err_errno(LockStep::OpenTemp, errno)),
         }
     })
@@ -3274,7 +3286,7 @@ where
     }
 }
 
-/// Reads `rel` (bounded at `max_bytes` before allocating) strictly beneath `lock.root_dir.fd()`
+/// Reads `rel` (bounded at `max_bytes` before allocating) strictly beneath `lock.root_dir.as_fd()`
 /// on a bounded off-thread worker that honors `cx` deadline/cancellation without traversing
 /// symlinks, sharing the exact opened directory inode holding the flock.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -3318,16 +3330,16 @@ fn read_bounded_under_lock_sync(
         return Err(LockFault::Cancelled(LockedOp::Read));
     }
     let opened = root_dir.require_opened()?;
-    let root_fd = opened.fd.fd();
+    let root_fd = opened.fd.as_fd();
     let mut parts = rel.split('/').peekable();
-    let mut owned_dir: Option<blaze_sys::posix::io::OwnedFd> = None;
+    let mut owned_dir: Option<std::os::fd::OwnedFd> = None;
     let mut leaf: Option<&str> = None;
     while let Some(part) = parts.next() {
         if parts.peek().is_none() {
             leaf = Some(part);
             break;
         }
-        let cur = owned_dir.as_ref().map_or(root_fd, |d| d.fd());
+        let cur = owned_dir.as_ref().map_or(root_fd, |d| d.as_fd());
         let Some(next) = open_existing_dir_beneath_no_symlink(cur, part)? else {
             return Ok(SharedBoundedRead::Absent);
         };
@@ -3336,11 +3348,11 @@ fn read_bounded_under_lock_sync(
     let Some(leaf_name) = leaf else {
         return Err(LockFault::EmptyPath(LockedOp::Read));
     };
-    let cur = owned_dir.as_ref().map_or(root_fd, |d| d.fd());
+    let cur = owned_dir.as_ref().map_or(root_fd, |d| d.as_fd());
     let Some(file) = open_existing_file_beneath_no_symlink(cur, leaf_name)? else {
         return Ok(SharedBoundedRead::Absent);
     };
-    let len_u64 = fd_len_u64(file.fd()).map_err(|e| lock_err_errno(LockStep::StatRead, e))?;
+    let len_u64 = fd_len_u64(file.as_fd()).map_err(|e| lock_err_errno(LockStep::StatRead, e))?;
     if len_u64 > max_bytes {
         return Ok(SharedBoundedRead::Oversized);
     }
@@ -3358,9 +3370,9 @@ fn read_bounded_under_lock_sync(
         let Some(dst) = bytes.as_mut_slice().get_mut(filled..) else {
             break;
         };
-        let n = match blaze_sys::posix::io::pread(file.fd(), dst, step_off) {
+        let n = match rustix::io::pread(file.as_fd(), dst, step_off) {
             Ok(n) => n,
-            Err(blaze_sys::Errno::Intr) => continue,
+            Err(rustix::io::Errno::INTR) => continue,
             Err(errno) => return Err(lock_err_errno(LockStep::ReadAt, errno)),
         };
         if n == 0 {
@@ -3380,7 +3392,7 @@ fn read_bounded_under_lock_sync(
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn sync_file_for_publish(
-    fd: blaze_sys::Fd,
+    fd: std::os::fd::BorrowedFd<'_>,
     synced: bool,
 ) -> Result<(), LockFault> {
     if !synced {
@@ -3388,17 +3400,17 @@ fn sync_file_for_publish(
     }
     #[cfg(target_os = "linux")]
     {
-        retry_intr(|| blaze_sys::posix::io::fsync(fd)).map_err(|e| lock_err_errno(LockStep::SyncFile, e))
+        retry_intr(|| rustix::fs::fsync(fd)).map_err(|e| lock_err_errno(LockStep::SyncFile, e))
     }
     #[cfg(target_os = "macos")]
     {
-        retry_intr(|| blaze_sys::posix::io::full_fsync(fd)).map_err(|e| lock_err_errno(LockStep::SyncFile, e))
+        retry_intr(|| crate::block::mapped_file::macos_full_fsync(fd)).map_err(|e| lock_err_errno(LockStep::SyncFile, e))
     }
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn sync_dir_for_publish(
-    parent_fd: blaze_sys::Fd,
+    parent_fd: std::os::fd::BorrowedFd<'_>,
     synced: bool,
 ) -> Result<(), LockFault> {
     if !synced {
@@ -3406,11 +3418,11 @@ fn sync_dir_for_publish(
     }
     #[cfg(target_os = "linux")]
     {
-        retry_intr(|| blaze_sys::posix::io::fsync(parent_fd)).map_err(|e| lock_err_errno(LockStep::SyncDir, e))
+        retry_intr(|| rustix::fs::fsync(parent_fd)).map_err(|e| lock_err_errno(LockStep::SyncDir, e))
     }
     #[cfg(target_os = "macos")]
     {
-        retry_intr(|| blaze_sys::posix::io::full_fsync(parent_fd))
+        retry_intr(|| crate::block::mapped_file::macos_full_fsync(parent_fd))
             .map_err(|e| lock_err_errno(LockStep::SyncDir, e))
     }
 }
@@ -3455,16 +3467,16 @@ fn publish_under_lock_sync(
         return Err(LockFault::Cancelled(LockedOp::Publish).into());
     }
     let opened = root_dir.require_opened()?;
-    let root_fd = opened.fd.fd();
+    let root_fd = opened.fd.as_fd();
     let mut parts = rel.split('/').peekable();
-    let mut owned_dir: Option<blaze_sys::posix::io::OwnedFd> = None;
+    let mut owned_dir: Option<std::os::fd::OwnedFd> = None;
     let mut leaf: Option<&str> = None;
     while let Some(part) = parts.next() {
         if parts.peek().is_none() {
             leaf = Some(part);
             break;
         }
-        let cur = owned_dir.as_ref().map_or(root_fd, |d| d.fd());
+        let cur = owned_dir.as_ref().map_or(root_fd, |d| d.as_fd());
         let next = open_dir_beneath_no_symlink(cur, part)?;
         // A child may have just been created here or by a concurrent
         // writer. Sync its name before releasing the parent descriptor.
@@ -3474,7 +3486,7 @@ fn publish_under_lock_sync(
     let Some(leaf_name) = leaf else {
         return Err(LockFault::EmptyPath(LockedOp::Publish).into());
     };
-    let parent_fd = owned_dir.as_ref().map_or(root_fd, |d| d.fd());
+    let parent_fd = owned_dir.as_ref().map_or(root_fd, |d| d.as_fd());
     let pid = self::std::process::id();
     // `.tmp.<u32>.<u64>` is at most 36 bytes: the name is made in place, never on a heap.
     let mut tmp_buf = [0u8; 64];
@@ -3493,22 +3505,22 @@ fn publish_under_lock_sync(
                 if cancelled.load(Ordering::Acquire) {
                     return Err(LockFault::Cancelled(LockedOp::Publish));
                 }
-                let n = retry_intr(|| blaze_sys::posix::io::write(fd.fd(), remaining))
+                let n = retry_intr(|| rustix::io::write(fd.as_fd(), remaining))
                     .map_err(|errno| lock_err_errno(LockStep::WriteTemp, errno))?;
                 if n == 0 {
                     return Err(LockFault::ZeroByteWrite);
                 }
                 remaining = remaining.get(n..)
-                    .ok_or_else(|| lock_err_errno(LockStep::WriteTemp, blaze_sys::Errno::Overflow))?;
+                    .ok_or_else(|| lock_err_errno(LockStep::WriteTemp, rustix::io::Errno::OVERFLOW))?;
             }
-            sync_file_for_publish(fd.fd(), synced)?;
+            sync_file_for_publish(fd.as_fd(), synced)?;
             drop(fd);
             if cancelled.load(Ordering::Acquire) {
                 return Err(LockFault::CancelledBeforeRename);
             }
             with_component_cstr(name, |from| {
                 with_component_cstr(leaf_name, |to| {
-                    retry_intr(|| blaze_sys::posix::proc::rename_at(parent_fd, from, parent_fd, to))
+                    retry_intr(|| rustix::fs::renameat(parent_fd, from, parent_fd, to))
                         .map_err(|e| lock_err_errno(LockStep::Rename, e))
                 })
             })
@@ -3526,7 +3538,7 @@ fn publish_under_lock_sync(
 /// error alongside the original failure. Unwinding still attempts the unlink.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 struct TempFileGuard<'a> {
-    parent: blaze_sys::Fd,
+    parent: std::os::fd::BorrowedFd<'a>,
     name: Option<&'a str>,
 }
 
@@ -3539,7 +3551,7 @@ impl TempFileGuard<'_> {
     fn cleanup(&mut self) -> Result<(), LockFault> {
         let Some(name) = self.name.take() else { return Ok(()) };
         with_component_cstr(name, |path| {
-            retry_intr(|| blaze_sys::posix::proc::unlink_at(self.parent, path, blaze_sys::posix::proc::Unlink::File))
+            retry_intr(|| rustix::fs::unlinkat(self.parent, path, rustix::fs::AtFlags::empty()))
                 .map_err(|e| lock_err_errno(LockStep::UnlinkTemp, e))
         })
     }

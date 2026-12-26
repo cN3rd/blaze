@@ -78,13 +78,13 @@ impl std::error::Error for MemError {
     }
 }
 
-/// A kernel's error code as this target spells it: blaze-sys's [`Errno`](blaze_sys::Errno) on
+/// A kernel's error code as this target spells it: rustix's [`Errno`](rustix::io::Errno) on
 /// Unix, `GetLastError`'s `WIN32_ERROR` on Windows, and nothing elsewhere (wasm has no kernel
 /// call that fails with a code).
 #[cfg(unix)]
-pub type SysCode = blaze_sys::Errno;
+pub type SysCode = rustix::io::Errno;
 #[cfg(windows)]
-pub type SysCode = blaze_sys::windows::foundation::WIN32_ERROR;
+pub type SysCode = u32;
 #[cfg(not(any(unix, windows)))]
 pub type SysCode = core::convert::Infallible;
 
@@ -153,7 +153,7 @@ impl fmt::Display for SettingText {
 }
 
 /// Why the system did not give blaze-mem the memory or the setting it asked for: the typed cause
-/// of a [`MemError`], over blaze-sys's error codes. Small and `Copy` (it rides in every
+/// of a [`MemError`], over kernel error codes. Small and `Copy` (it rides in every
 /// `Result` of a reservation), so it keeps numbers and static names, never text; [`fmt::Display`]
 /// words it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,7 +235,7 @@ impl OsError {
 /// `code`'s number on this target.
 #[cfg(unix)]
 fn raw(code: SysCode) -> i32 {
-    i32::from(code.raw())
+    code.raw_os_error()
 }
 #[cfg(windows)]
 fn raw(code: SysCode) -> i32 {
@@ -274,10 +274,8 @@ impl fmt::Display for OsError {
             OsError::Call { call, code } => write!(f, "{call}: {}", Code(code)),
             OsError::Kept { code } => {
                 #[cfg(unix)]
-                if let Ok(number) = u16::try_from(code) {
-                    if number != 0 {
-                        return write!(f, "{}", blaze_sys::Errno::from_raw(number));
-                    }
+                if code > 0 {
+                    return write!(f, "{}", rustix::io::Errno::from_raw_os_error(code));
                 }
                 write!(f, "the kernel's error {code}")
             }
@@ -371,9 +369,9 @@ impl std::error::Error for OsError {}
 /// What to do about a refused hugetlb step.
 #[cfg(unix)]
 fn hugetlb_hint(step: HugetlbStep, code: SysCode) -> &'static str {
-    if code == blaze_sys::Errno::Inval && step == HugetlbStep::Populate {
+    if code == rustix::io::Errno::INVAL && step == HugetlbStep::Populate {
         "populating needs Linux 5.14 (`MADV_POPULATE_WRITE`)"
-    } else if code == blaze_sys::Errno::NoMem || code == blaze_sys::Errno::Fault {
+    } else if code == rustix::io::Errno::NOMEM || code == rustix::io::Errno::FAULT {
         "the pool has too few free 2 MiB pages: reserve more (`sysctl vm.nr_hugepages`)"
     } else {
         "unset BLAZE_HUGE_PAGES for transparent huge pages"

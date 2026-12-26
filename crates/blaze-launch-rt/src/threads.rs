@@ -26,7 +26,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 #[cfg(unix)]
-use blaze_sys::posix::thread;
+use libc as thread;
 
 #[cfg(unix)]
 use crate::table::Birth;
@@ -154,9 +154,6 @@ pub(crate) fn ensure_key(
     if existing != 0 {
         return Ok(published_key(existing));
     }
-    #[cfg(target_os = "macos")]
-    let key = thread::key_create(destructor).map_err(|error| i32::from(error.raw()))?;
-    #[cfg(not(target_os = "macos"))]
     let key = {
         let mut key: thread::pthread_key_t = 0;
         // SAFETY: `key` is a live local the call fills; `destructor` has the key's signature
@@ -176,9 +173,6 @@ pub(crate) fn ensure_key(
     match slot.compare_exchange(0, encoded, Ordering::AcqRel, Ordering::Acquire) {
         Ok(_) => Ok(key),
         Err(winner) => {
-            #[cfg(target_os = "macos")]
-            thread::key_delete(key).map_err(|error| i32::from(error.raw()))?;
-            #[cfg(not(target_os = "macos"))]
             {
                 // SAFETY: this losing key was never published or bound to any thread.
                 let refused = unsafe { thread::pthread_key_delete(key) };
@@ -248,13 +242,6 @@ unsafe fn arm_ending(ending: *mut Ending) {
 #[cfg(unix)]
 // SAFETY: the caller transfers a value matching this live key's destructor.
 pub(crate) unsafe fn bind_key(key: thread::pthread_key_t, value: *mut c_void) {
-    #[cfg(target_os = "macos")]
-    // SAFETY: the caller supplies a live key and its matching value.
-    let errno = match unsafe { thread::set_specific(key, value) } {
-        Ok(()) => 0,
-        Err(error) => i32::from(error.raw()),
-    };
-    #[cfg(not(target_os = "macos"))]
     // SAFETY: the caller supplies a live key and its matching value.
     let errno = unsafe { thread::pthread_setspecific(key, value) };
     require_binding(errno, |error| {
@@ -423,9 +410,7 @@ fn concurrent_launchers_share_one_tls_key() {
         key
     });
     assert_eq!(slot.load(Ordering::Acquire), usize::try_from(key).expect("published key fits") + 1);
-    #[cfg(target_os = "macos")]
-    thread::key_delete(key).expect("delete test key");
-    #[cfg(not(target_os = "macos"))]
+
     // SAFETY: neither caller bound this test-only key and both have finished.
     assert_eq!(unsafe { thread::pthread_key_delete(key) }, 0);
 }

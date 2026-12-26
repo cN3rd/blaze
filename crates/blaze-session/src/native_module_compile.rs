@@ -2539,11 +2539,10 @@ enum CrateOrigin<'a> {
 
 /// Match the sidecar verifier's no-follow walk before handing bytes to the compiler.
 #[cfg(unix)]
-#[expect(unsafe_code, reason = "transfer the owned openat descriptor to std::fs::File")]
 fn read_native_input(full: &Path) -> std::io::Result<std::vec::Vec<u8>> {
-    use blaze_sys::posix::io::{OpenFlags, openat};
+    use rustix::fs::{Mode, OFlags, openat};
     use std::io::{Error, ErrorKind, Read};
-    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::fd::AsFd;
     use std::os::unix::ffi::OsStrExt;
 
     let mut file = fs::File::open("/")?;
@@ -2554,12 +2553,10 @@ fn read_native_input(full: &Path) -> std::io::Result<std::vec::Vec<u8>> {
             return Err(Error::new(ErrorKind::InvalidData, "invalid native input component"));
         };
         let name = std::ffi::CString::new(name.as_bytes())?;
-        let flags = OpenFlags::READ | OpenFlags::NO_FOLLOW | OpenFlags::CLOSE_ON_EXEC | OpenFlags::NONBLOCK;
-        let flags = if parts.peek().is_some() { flags | OpenFlags::DIRECTORY } else { flags };
-        let fd = openat(blaze_sys::Fd::new(file.as_raw_fd()), blaze_sys::Path::new(&name), flags, 0)
-            .map_err(|errno| Error::from_raw_os_error(i32::from(errno.raw())))?;
-        // SAFETY: into_raw transfers ownership of this newly opened descriptor exactly once.
-        file = unsafe { fs::File::from_raw_fd(fd.into_raw()) };
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+        let flags = if parts.peek().is_some() { flags | OFlags::DIRECTORY } else { flags };
+        let fd = openat(file.as_fd(), &name, flags, Mode::empty())?;
+        file = fd.into();
     }
     let meta = file.metadata()?;
     if !meta.is_file() {
@@ -8089,15 +8086,15 @@ fn publish_staged_module(
         options.read(true).write(create).create(create).truncate(false);
         #[cfg(unix)]
         {
-            use blaze_sys::posix::io::OpenFlags;
+            use rustix::fs::OFlags;
             use std::os::unix::fs::OpenOptionsExt as _;
-            options.custom_flags(i32::try_from((OpenFlags::NO_FOLLOW | OpenFlags::NONBLOCK).bits())
+            options.custom_flags(i32::try_from((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits())
                 .map_err(std::io::Error::other)?);
         }
         #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt as _;
-            options.custom_flags(blaze_sys::windows::fs::FILE_FLAG_OPEN_REPARSE_POINT);
+            options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
         }
         let file = options.open(path)?;
         if !file.metadata()?.is_file() {
@@ -8177,14 +8174,12 @@ fn publish_staged_module(
         blaze_proc_macro::include_reads::verify_sidecar(&stage).map_err(publish_error)?;
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let install = || -> std::io::Result<()> {
-            use blaze_sys::posix::io::CWD;
-            use blaze_sys::posix::proc::{RenameFlags, rename_at_ex};
+            use rustix::fs::CWD;
             use std::os::unix::ffi::OsStrExt as _;
             let from = std::ffi::CString::new(stage.as_os_str().as_bytes())?;
             let to = std::ffi::CString::new(final_dir.as_os_str().as_bytes())?;
-            let flags = if replace { RenameFlags::SWAP } else { RenameFlags::EXCL };
-            rename_at_ex(CWD, blaze_sys::Path::new(&from), CWD, blaze_sys::Path::new(&to), flags)
-                .map_err(|error| std::io::Error::from_raw_os_error(i32::from(error.raw())))
+            let flags = if replace { rustix::fs::RenameFlags::EXCHANGE } else { rustix::fs::RenameFlags::NOREPLACE };
+            rustix::fs::renameat_with(CWD, &from, CWD, &to, flags).map_err(Into::into)
         };
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         let install = || {

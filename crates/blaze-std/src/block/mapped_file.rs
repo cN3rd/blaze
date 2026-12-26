@@ -1,5 +1,5 @@
 //! Default local CLI [`BlockIo`] driver: single preallocated file with read-only `mmap` window,
-//! `pwrite`, and `F_FULLFSYNC` (macOS) / `fdatasync` (Linux), built exclusively on `blaze-sys`
+//! `pwrite`, and `F_FULLFSYNC` (macOS) / `fdatasync` (Linux), built on native OS APIs
 //! (zero `libc`, `#![no_std]`).
 //!
 //! - **Page-cache-only reads (Rule 51):** maintains a read-only `MAP_SHARED` mapping over the
@@ -15,15 +15,16 @@
 
 #![expect(
     unsafe_code,
-    reason = "read-only mmap/munmap window over a single owned file descriptor via blaze-sys, each with its SAFETY"
+    reason = "read-only mmap/munmap window over a single owned file descriptor, each with its SAFETY"
 )]
 
 use core::ptr::NonNull;
 
 use blaze_core::DirName;
-use blaze_sys::posix::io::{MapFlags, OpenFlags, OwnedFd, Prot, ftruncate, mmap, munmap, open, pread, pwrite};
-use blaze_sys::posix::proc::stat_fd;
-use blaze_sys::{Errno, Fd, Path as SysPath};
+use std::os::fd::{AsFd as _, BorrowedFd as Fd, OwnedFd};
+use rustix::fs::{self, OFlags as OpenFlags, Mode, FallocateFlags};
+use rustix::mm::{self, MapFlags, ProtFlags as Prot};
+use rustix::io::{self, Errno};
 
 use super::io::{BlockIo, BlockIoExt, check_page_buffer};
 use super::{Aligned, AlignedMut, BlockError, BlockKind, BlockOp, BlockSize, Blocks, Lba, Range};
@@ -33,7 +34,7 @@ use crate::rt::retry_intr;
 /// Maximum syscall retries on `EINTR` or partial `pread`/`pwrite` per call (bounded progress, Rule 18).
 const MAX_IO_ITERS: usize = 64;
 
-/// Default local CLI block-storage driver over one preallocated file via `blaze-sys`.
+/// Default local CLI block-storage driver over one preallocated file.
 pub struct MappedFileIo {
     fd: OwnedFd,
     map_ptr: Option<NonNull<u8>>,
@@ -48,7 +49,7 @@ impl MappedFileIo {
     ///
     /// The container requires exclusive write access. Other handles, including copies of
     /// the raw descriptor, must not truncate the file or modify borrowed mapped bytes.
-    pub fn open_or_create(path: SysPath<'_>, min_blocks: Blocks) -> Result<Self, BlockError> {
+    pub fn open_or_create(path: &core::ffi::CStr, min_blocks: Blocks) -> Result<Self, BlockError> {
         if min_blocks.0 < 2 {
             return Err(errno_err(
                 &DirName::Root,
@@ -58,11 +59,11 @@ impl MappedFileIo {
             ));
         }
 
-        let flags = OpenFlags::READ_WRITE | OpenFlags::CREATE | OpenFlags::CLOSE_ON_EXEC;
-        let fd = retry_intr(|| open(path, flags, 0o644))
+        let flags = OpenFlags::RDWR | OpenFlags::CREATE | OpenFlags::CLOEXEC;
+        let fd = retry_intr(|| fs::open(path, flags, Mode::from_bits_retain(0o644)))
             .map_err(|e| sys_err(&DirName::Root, BlockOp::Open, None, "open", e))?;
 
-        let stat = retry_intr(|| stat_fd(fd.fd()))
+        let stat = retry_intr(|| fs::fstat(fd.as_fd()))
             .map_err(|e| sys_err(&DirName::Root, BlockOp::Open, None, "fstat", e))?;
         let current_bytes = u64::try_from(stat.st_size).map_err(|_| {
             errno_err(&DirName::Root, BlockOp::Open, None, BlockKind::InvalidArg { what: "negative file size" })
@@ -86,8 +87,8 @@ impl MappedFileIo {
         })?;
         let target_bytes = current_bytes.max(min_bytes);
         if target_bytes > current_bytes {
-            preallocate_and_extend(fd.fd(), current_bytes, target_bytes, &DirName::Root, BlockOp::Open)?;
-            sync_fd(fd.fd(), &DirName::Root, BlockOp::Open)?;
+            preallocate_and_extend(fd.as_fd(), current_bytes, target_bytes, &DirName::Root, BlockOp::Open)?;
+            sync_fd(fd.as_fd(), &DirName::Root, BlockOp::Open)?;
         }
 
         let total_pages = Blocks(target_bytes / BlockSize::PAGE.bytes());
@@ -123,16 +124,16 @@ impl MappedFileIo {
             )
         })?;
 
-        preallocate_and_extend(self.fd.fd(), old_bytes, new_bytes, &self.device, BlockOp::Write)?;
-        sync_fd(self.fd.fd(), &self.device, BlockOp::Write)?;
+        preallocate_and_extend(self.fd.as_fd(), old_bytes, new_bytes, &self.device, BlockOp::Write)?;
+        sync_fd(self.fd.as_fd(), &self.device, BlockOp::Write)?;
         self.total_pages = new_total_blocks;
         self.remap_read_only(new_bytes, BlockOp::Write)
     }
 
     /// Raw file descriptor borrowed for diagnostics or kernel queries.
     #[inline]
-    pub const fn fd(&self) -> Fd {
-        self.fd.fd()
+    pub fn fd(&self) -> Fd<'_> {
+        self.fd.as_fd()
     }
 
     fn unmap(&mut self) {
@@ -142,7 +143,7 @@ impl MappedFileIo {
             if len > 0 {
                 // SAFETY: `ptr..ptr+len` is exclusively owned by `self` and no `&[u8]` borrow can
                 // live across `&mut self`.
-                let _ = unsafe { munmap(ptr, len) };
+                let _ = unsafe { mm::munmap(ptr.as_ptr().cast(), len) };
             }
         }
     }
@@ -156,9 +157,9 @@ impl MappedFileIo {
             return Ok(());
         }
         // SAFETY: `None` hint lets the kernel choose a fresh read-only mapping for `self.fd`.
-        let ptr = unsafe { mmap(None, len, Prot::READ, MapFlags::SHARED, Some(self.fd.fd()), 0) }
+        let ptr = unsafe { mm::mmap(core::ptr::null_mut(), len, Prot::READ, MapFlags::SHARED, self.fd.as_fd(), 0) }
             .map_err(|e| sys_err(&self.device, op, None, "mmap", e))?;
-        self.map_ptr = Some(ptr);
+        self.map_ptr = NonNull::new(ptr.cast());
         self.map_len = len;
         Ok(())
     }
@@ -208,10 +209,10 @@ impl BlockIo for MappedFileIo {
             if done == buf.len() {
                 return Ok(());
             }
-            match pread(self.fd.fd(), &mut buf[done..], offset + done.widen_to::<u64>()) {
+            match io::pread(self.fd.as_fd(), &mut buf[done..], offset + done.widen_to::<u64>()) {
                 Ok(0) => break,
                 Ok(n) => done += n,
-                Err(Errno::Intr) => continue,
+                Err(Errno::INTR) => continue,
                 Err(e) => return Err(sys_err(&self.device, BlockOp::Read, Some(Range { at, len: pages }), "pread", e)),
             }
         }
@@ -236,10 +237,10 @@ impl BlockIo for MappedFileIo {
             if done == bytes.len() {
                 return Ok(());
             }
-            match pwrite(self.fd.fd(), &bytes[done..], offset + done.widen_to::<u64>()) {
+            match io::pwrite(self.fd.as_fd(), &bytes[done..], offset + done.widen_to::<u64>()) {
                 Ok(0) => break,
                 Ok(n) => done += n,
-                Err(Errno::Intr) => continue,
+                Err(Errno::INTR) => continue,
                 Err(e) => return Err(sys_err(&self.device, BlockOp::Write, Some(Range { at, len: pages }), "pwrite", e)),
             }
         }
@@ -255,7 +256,7 @@ impl BlockIo for MappedFileIo {
     }
 
     fn sync_all(&mut self) -> Result<(), BlockError> {
-        sync_fd(self.fd.fd(), &self.device, BlockOp::Flush)
+        sync_fd(self.fd.as_fd(), &self.device, BlockOp::Flush)
     }
 }
 
@@ -279,7 +280,7 @@ impl BlockIoExt for MappedFileIo {
 }
 
 fn preallocate_and_extend(
-    fd: Fd,
+    fd: Fd<'_>,
     current_bytes: u64,
     target_bytes: u64,
     device: &DirName,
@@ -289,27 +290,54 @@ fn preallocate_and_extend(
     if delta > 0 {
         #[cfg(target_os = "macos")]
         {
-            blaze_sys::macos_block::preallocate(fd, delta)
+            macos_preallocate(fd, delta)
                 .map_err(|e| sys_err(device, op, None, "F_PREALLOCATE", e))?;
         }
         #[cfg(target_os = "linux")]
         {
-            use blaze_sys::posix::io::{FallocateFlags, fallocate};
-            retry_intr(|| fallocate(fd, FallocateFlags::NONE, current_bytes, delta))
+            retry_intr(|| fs::fallocate(fd, FallocateFlags::empty(), current_bytes, delta))
                 .map_err(|e| sys_err(device, op, None, "fallocate", e))?;
         }
     }
-    retry_intr(|| ftruncate(fd, target_bytes)).map_err(|e| sys_err(device, op, None, "ftruncate", e))
+    retry_intr(|| fs::ftruncate(fd, target_bytes)).map_err(|e| sys_err(device, op, None, "ftruncate", e))
 }
 
-fn sync_fd(fd: Fd, device: &DirName, op: BlockOp) -> Result<(), BlockError> {
+fn sync_fd(fd: Fd<'_>, device: &DirName, op: BlockOp) -> Result<(), BlockError> {
     #[cfg(target_os = "macos")]
     {
-        retry_intr(|| blaze_sys::posix::io::full_fsync(fd)).map_err(|e| sys_err(device, op, None, "F_FULLFSYNC", e))
+        retry_intr(|| macos_full_fsync(fd)).map_err(|e| sys_err(device, op, None, "F_FULLFSYNC", e))
+    }
+
+    #[cfg(target_os = "macos")]
+    fn macos_preallocate(fd: Fd<'_>, len: u64) -> Result<(), Errno> {
+        use std::os::fd::AsRawFd as _;
+        let length = i64::try_from(len).map_err(|_| Errno::INVAL)?;
+        let mut store = libc::fstore_t {
+            fst_flags: libc::F_ALLOCATEALL,
+            fst_posmode: libc::F_PEOFPOSMODE,
+            fst_offset: 0,
+            fst_length: length,
+            fst_bytesalloc: 0,
+        };
+        // SAFETY: fcntl synchronously reads/writes this live fstore_t for F_PREALLOCATE.
+        if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_PREALLOCATE, &mut store) } < 0 {
+            return Err(Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO)));
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn macos_full_fsync(fd: Fd<'_>) -> Result<(), Errno> {
+        use std::os::fd::AsRawFd as _;
+        // SAFETY: F_FULLFSYNC takes no pointer and operates on the borrowed descriptor.
+        if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_FULLFSYNC) } < 0 {
+            return Err(Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO)));
+        }
+        Ok(())
     }
     #[cfg(target_os = "linux")]
     {
-        retry_intr(|| blaze_sys::linux::fdatasync(fd)).map_err(|e| sys_err(device, op, None, "fdatasync", e))
+        retry_intr(|| fs::fdatasync(fd)).map_err(|e| sys_err(device, op, None, "fdatasync", e))
     }
 }
 
@@ -320,7 +348,7 @@ fn sys_err(
     call: &'static str,
     errno: Errno,
 ) -> BlockError {
-    errno_err(device, op, range, BlockKind::Errno { call, code: errno.raw() })
+    errno_err(device, op, range, BlockKind::Errno { call, code: u16::try_from(errno.raw_os_error()).unwrap_or(5) })
 }
 
 fn errno_err(device: &DirName, op: BlockOp, range: Option<Range>, kind: BlockKind) -> BlockError {

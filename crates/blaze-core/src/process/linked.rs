@@ -16,7 +16,7 @@
 //!
 //! Waits: on Linux [`crate::wait::exited`] (the thread's wait ring, or a pidfd), on macOS a
 //! kqueue holding `EVFILT_PROC`/`NOTE_EXIT` for the pid, waited on through
-//! [`crate::wait::until`]; both by the deadline asked, never forever, and both leave the child
+//! [`crate::wait::kevent`]; both by the deadline asked, never forever, and both leave the child
 //! unreaped until [`super::reap`], so its pid (and its group's id) is no one else's until then.
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
@@ -32,18 +32,30 @@ pub mod run;
 pub use std::os::fd::BorrowedFd;
 use std::{
     io,
-    os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd, RawFd},
+    os::fd::{OwnedFd, RawFd},
     path::PathBuf,
 };
+#[cfg(target_os = "macos")]
+use std::os::fd::AsRawFd as _;
+#[cfg(target_os = "macos")]
+use std::os::fd::FromRawFd as _;
 
-use blaze_sys::{
-    Errno, Fd,
-    posix::{
-        proc::{WEXITSTATUS, WIFEXITED, WIFSIGNALED, WTERMSIG},
-        signal::{self, SIGKILL},
-        types::pid_t,
-    },
-};
+use rustix::io::Errno;
+use libc::{pid_t, SIGKILL};
+
+mod signal {
+    use rustix::io::Errno;
+
+    #[expect(unsafe_code, reason = "one kill call on the selected child or process group")]
+    pub(super) fn kill(pid: libc::pid_t, signal: libc::c_int) -> Result<(), Errno> {
+        // SAFETY: kill reads only the integer process ID and signal number.
+        if unsafe { libc::kill(pid, signal) } == -1 {
+            Err(Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO)))
+        } else {
+            Ok(())
+        }
+    }
+}
 
 use crate::{
     Command,
@@ -141,7 +153,7 @@ pub fn start_linked(command: &Command, _link: &Link<'_>) -> Result<Piped, LinkEr
         // clone: an error path, the program's path.
         program: command.program.clone(),
         op: LinkOp::Spawn,
-        os: i32::from(Errno::NoSys.raw()),
+        os: Errno::NOSYS.raw_os_error(),
     })
 }
 
@@ -174,11 +186,11 @@ impl LinkedChild {
                     // group before reaping the leader so helpers never outlive a finished test
                     // or command. Report failures here while the pid is still pinned.
                     match signal::kill(-self.pid, SIGKILL) {
-                        Ok(()) | Err(Errno::Srch) => {}
+                        Ok(()) | Err(Errno::SRCH) => {}
                         // macOS can report EPERM for a group whose members all exited.
                         #[cfg(target_os = "macos")]
-                        Err(Errno::Perm) => {}
-                        Err(errno) => return Err(self.error(LinkOp::KillGroup, i32::from(errno.raw()))),
+                        Err(Errno::PERM) => {}
+                        Err(errno) => return Err(self.error(LinkOp::KillGroup, errno.raw_os_error())),
                     }
                 }
                 self.reap_now().map(Waited::Ended)
@@ -209,8 +221,8 @@ impl LinkedChild {
         // kill finds none (ESRCH).
         match signal::kill(target, SIGKILL) {
             // No member left: what was asked holds.
-            Ok(()) | Err(Errno::Srch) => {}
-            Err(errno) => return Err(self.error(LinkOp::KillGroup, i32::from(errno.raw()))),
+            Ok(()) | Err(Errno::SRCH) => {}
+            Err(errno) => return Err(self.error(LinkOp::KillGroup, errno.raw_os_error())),
         }
         self.reap_now()
     }
@@ -234,35 +246,21 @@ impl LinkedChild {
     /// Whether it exited by `deadline` on `clock`, leaving it unreaped: one look at whether it
     /// exited already (the watch may have been made on a zombie), then `kevent` on the watch.
     #[cfg(target_os = "macos")]
+    #[expect(unsafe_code, reason = "borrow a live kqueue and writable event for one wait")]
     fn exited_by(&self, deadline: Deadline, clock: &impl Clock) -> Result<bool, LinkError> {
         match crate::raw::has_exited(self.pid) {
             Ok(true) => return Ok(true),
             Ok(false) => {}
             Err(error) => return Err(self.error(LinkOp::Wait, os_of(&error))),
         }
-        use blaze_sys::posix::io::{Kevent, kevent};
-        let kq = Fd::new(self.watch.as_raw_fd());
-        // wakes: the kernel, at the child's exit (`NOTE_EXIT` on the watch), or the deadline.
-        let waited = crate::wait::until("a linked child's exit", clock, deadline.finite(), |left| {
-            let timeout = left.map(blaze_sys::Timespec::from_duration);
-            let mut event = [Kevent {
-                ident: 0,
-                filter: blaze_sys::posix::io::Filter(0),
-                flags: blaze_sys::posix::io::KeventFlags::NONE,
-                fflags: blaze_sys::posix::io::NoteFlags::NONE,
-                data: 0,
-                udata: 0,
-            }];
-            // The watch's kqueue; no changes; one event to write.
-            match kevent(kq, &[], &mut event, timeout) {
-                Ok(0) => Ok(crate::wait::Once::TimedOut),
-                Ok(_) => Ok(crate::wait::Once::Ready(())),
-                Err(Errno::Intr) => Ok(crate::wait::Once::Interrupted),
-                Err(errno) => Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
-            }
-        });
+        let mut event = core::mem::MaybeUninit::<libc::kevent>::uninit();
+        // SAFETY: kqueue and event storage remain live throughout the wait; no changes are sent.
+        let waited = unsafe {
+            crate::wait::kevent("a linked child's exit", self.watch.as_raw_fd(),
+                core::ptr::null(), 0, event.as_mut_ptr(), 1, deadline.finite(), clock)
+        };
         match waited {
-            Ok(crate::wait::Waited::Ready(())) => Ok(true),
+            Ok(crate::wait::Waited::Ready(_)) => Ok(true),
             Ok(crate::wait::Waited::Deadline) => Ok(false),
             Err(error) => Err(self.error(LinkOp::Wait, wait_os(&error))),
         }
@@ -271,7 +269,7 @@ impl LinkedChild {
     /// No wait for a child's exit by a deadline on this system.
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     fn exited_by(&self, _deadline: Deadline, _clock: &impl Clock) -> Result<bool, LinkError> {
-        Err(self.error(LinkOp::Wait, i32::from(Errno::NoSys.raw())))
+        Err(self.error(LinkOp::Wait, Errno::NOSYS.raw_os_error()))
     }
 
     /// Reaps it, which has exited or was killed: how it ended. Takes the child: once reaped its
@@ -282,10 +280,10 @@ impl LinkedChild {
         let (status, _used) = super::reap(self.pid).map_err(|error| self.error(LinkOp::Reap, os_of(&error)))?;
         // Reaped: the drop below kills nothing.
         self.reaped = true;
-        if WIFEXITED(status) {
-            Ok(Exit::Exited(WEXITSTATUS(status)))
-        } else if WIFSIGNALED(status) {
-            Ok(Exit::Signaled(WTERMSIG(status)))
+        if libc::WIFEXITED(status) {
+            Ok(Exit::Exited(libc::WEXITSTATUS(status)))
+        } else if libc::WIFSIGNALED(status) {
+            Ok(Exit::Signaled(libc::WTERMSIG(status)))
         } else {
             // A reap without WUNTRACED reports only an exit or a signal's end.
             Err(self.error(LinkOp::Reap, 0))
@@ -315,13 +313,9 @@ impl Drop for LinkedChild {
 }
 
 /// `fd` copied to the lowest free descriptor at `lowest` or above, closed on exec.
-#[expect(unsafe_code, reason = "take ownership of the new descriptor returned by dup_at_least")]
 fn copy_past(fd: BorrowedFd<'_>, lowest: RawFd) -> io::Result<OwnedFd> {
     // An open descriptor (borrowed for this call); the copy is a descriptor of its own.
-    let copied = crate::raw::retry_intr(|| blaze_sys::posix::io::dup_at_least(Fd::new(fd.as_raw_fd()), lowest, true))
-        .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))?;
-    // SAFETY: `into_raw` hands over the call's new descriptor, owned once from here.
-    Ok(unsafe { OwnedFd::from_raw_fd(copied.into_raw()) })
+    rustix::io::fcntl_dupfd_cloexec(fd, lowest).map(Into::into).map_err(io::Error::from)
 }
 
 /// A kqueue holding `EVFILT_PROC`/`NOTE_EXIT` of `pid`. A pid that has exited already (a
@@ -331,23 +325,20 @@ fn copy_past(fd: BorrowedFd<'_>, lowest: RawFd) -> io::Result<OwnedFd> {
 #[cfg(target_os = "macos")]
 #[expect(unsafe_code, reason = "take ownership of the new kqueue descriptor")]
 fn watch_exit(pid: pid_t) -> io::Result<OwnedFd> {
-    use blaze_sys::posix::io::{Filter, Kevent, KeventFlags, NoteFlags, kevent, kqueue};
-    let made = crate::raw::retry_intr(kqueue).map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))?;
-    // SAFETY: `into_raw` hands over the new kqueue, owned once from here.
-    let kq = unsafe { OwnedFd::from_raw_fd(made.into_raw()) };
+    let raw = unsafe { libc::kqueue() };
+    if raw == -1 { return Err(io::Error::last_os_error()); }
+    let kq: OwnedFd = unsafe { OwnedFd::from_raw_fd(raw) };
     crate::net::set_cloexec(kq.as_raw_fd())?;
-    let change = Kevent {
-        ident: usize::try_from(pid).map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?,
-        filter: Filter::PROC,
-        flags: KeventFlags::ADD | KeventFlags::ONESHOT,
-        fflags: NoteFlags::EXIT,
-        data: 0,
-        udata: 0,
+    let change = libc::kevent {
+        ident: pid as libc::uintptr_t, filter: libc::EVFILT_PROC,
+        flags: libc::EV_ADD | libc::EV_ONESHOT, fflags: libc::NOTE_EXIT,
+        data: 0, udata: core::ptr::null_mut(),
     };
-    // The kqueue made above; one change; no events asked.
-    match crate::raw::retry_intr(|| kevent(Fd::new(kq.as_raw_fd()), &[change], &mut [], None)) {
-        Ok(_) | Err(Errno::Srch) => {}
-        Err(errno) => return Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
+    // SAFETY: the registered pid is a child and the borrowed change remains live during kevent.
+    let result = unsafe { libc::kevent(kq.as_raw_fd(), &change, 1, core::ptr::null_mut(), 0, core::ptr::null()) };
+    if result == -1 {
+        let err = io::Error::last_os_error();
+        if err.raw_os_error() != Some(libc::ESRCH) { return Err(err); }
     }
     Ok(kq)
 }

@@ -217,7 +217,7 @@ impl core::error::Error for NativeScriptError {}
 /// The name of `signal` on this host, for a killed script's message.
 #[cfg(unix)]
 fn signal_name(signal: i32) -> &'static str {
-    use blaze_sys::posix::signal::{SIGABRT, SIGBUS, SIGILL, SIGKILL, SIGPIPE, SIGSEGV, SIGSYS, SIGTERM, SIGTRAP, SIGXCPU};
+    use libc::{SIGABRT, SIGBUS, SIGILL, SIGKILL, SIGPIPE, SIGSEGV, SIGSYS, SIGTERM, SIGTRAP, SIGXCPU};
     match signal {
         SIGABRT => "SIGABRT: it aborted, or the loader did",
         SIGKILL => "SIGKILL: the kernel or a sandbox killed it, or its group's kill",

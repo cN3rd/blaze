@@ -37,9 +37,9 @@ use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 #[cfg(unix)]
-use blaze_sys::Fd;
+use std::os::fd::BorrowedFd;
 #[cfg(unix)]
-use blaze_sys::posix::io::{MapFlags, Prot, mmap, munmap};
+use rustix::mm::{MapFlags, ProtFlags, mmap, mmap_anonymous, munmap};
 
 use crate::sys::SysError;
 
@@ -622,7 +622,7 @@ impl ShmPromoteRing {
     /// ring protocol, including the atomic claim of the first word before initialization.
     #[cfg(unix)]
     // SAFETY: Only the caller can exclude truncation and conflicting access through other aliases.
-    pub unsafe fn create_on_shared_fd(fd: Fd, config: ShmRingConfig) -> Result<Self, ShmRingError> {
+    pub unsafe fn create_on_shared_fd(fd: BorrowedFd<'_>, config: ShmRingConfig) -> Result<Self, ShmRingError> {
         let layout = ShmRingLayout::compute(config)?;
         let base = map_shared_fd(fd, layout.total_bytes)?;
         // SAFETY: the mapping starts with an aligned atomic magic word. Claim it
@@ -647,7 +647,7 @@ impl ShmPromoteRing {
     /// the specified atomic accesses to the remaining fields while any view exists.
     #[cfg(unix)]
     // SAFETY: Structural validation cannot enforce the backing lifetime or peer access protocol.
-    pub unsafe fn attach_shared_fd(fd: Fd, mapped_len: usize) -> Result<Self, ShmRingError> {
+    pub unsafe fn attach_shared_fd(fd: BorrowedFd<'_>, mapped_len: usize) -> Result<Self, ShmRingError> {
         let min_len = size_of::<ShmPromoteRingHeader>();
         if mapped_len < min_len {
             return Err(ShmRingError::MappingTooSmall { mapped_len, required_bytes: min_len });
@@ -1134,15 +1134,15 @@ impl Drop for ShmPromoteRing {
 }
 
 #[cfg(unix)]
-fn map_shared_fd(fd: Fd, len: usize) -> Result<NonNull<u8>, ShmRingError> {
+fn map_shared_fd(fd: BorrowedFd<'_>, len: usize) -> Result<NonNull<u8>, ShmRingError> {
     if isize::try_from(len).is_err() {
         return Err(ShmRingError::LayoutOverflow);
     }
     // mmap can succeed past EOF and fault on the first access, even to the magic word.
-    let stat = blaze_sys::posix::proc::stat_fd(fd).map_err(|err| {
+    let stat = rustix::fs::fstat(fd).map_err(|err| {
         ShmRingError::OsMap(SysError {
             call: "fstat (shm_jit_ring shared fd)",
-            errno: i32::from(err.raw()),
+            errno: err.raw_os_error(),
             at: 0,
             len,
         })
@@ -1153,10 +1153,11 @@ fn map_shared_fd(fd: Fd, len: usize) -> Result<NonNull<u8>, ShmRingError> {
     }
     // SAFETY: The file covers the requested extent, which the caller keeps backed.
     // The kernel chooses the mapping address. Callers initialize or validate before use.
-    unsafe { mmap(None, len, Prot::READ | Prot::WRITE, MapFlags::SHARED, Some(fd), 0) }
+    unsafe { mmap(ptr::null_mut(), len, ProtFlags::READ | ProtFlags::WRITE, MapFlags::SHARED, fd, 0) }
+        .and_then(|raw| NonNull::new(raw.cast()).ok_or(rustix::io::Errno::NOMEM))
         .map_err(|err| ShmRingError::OsMap(SysError {
             call: "mmap (shm_jit_ring shared fd)",
-            errno: i32::from(err.raw()),
+            errno: err.raw_os_error(),
             at: 0,
             len,
         }))
@@ -1168,19 +1169,18 @@ fn map_anonymous(len: usize) -> Result<NonNull<u8>, ShmRingError> {
         // SAFETY: anonymous `MAP_SHARED` mapping of `len` zero-initialized bytes at a kernel-chosen
         // page-aligned address; no existing mapping is replaced.
         unsafe {
-            mmap(
-                None,
+            mmap_anonymous(
+                ptr::null_mut(),
                 len,
-                Prot::READ | Prot::WRITE,
-                MapFlags::SHARED | MapFlags::ANONYMOUS,
-                None,
-                0,
+                ProtFlags::READ | ProtFlags::WRITE,
+                MapFlags::SHARED,
             )
         }
+        .and_then(|raw| NonNull::new(raw.cast()).ok_or(rustix::io::Errno::NOMEM))
         .map_err(|err| {
             ShmRingError::OsMap(SysError {
                 call: "mmap (shm_jit_ring anonymous)",
-                errno: i32::from(err.raw()),
+                errno: err.raw_os_error(),
                 at: 0,
                 len,
             })
@@ -1188,25 +1188,18 @@ fn map_anonymous(len: usize) -> Result<NonNull<u8>, ShmRingError> {
     }
     #[cfg(windows)]
     {
-        use blaze_sys::windows::memory::{Allocation, Protect, virtual_alloc};
+        use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_RESERVE, MEM_COMMIT, PAGE_READWRITE};
         // SAFETY: null base allocates a fresh committed RW page-aligned region of `len` bytes.
-        let raw = unsafe {
-            virtual_alloc(
-                ptr::null_mut(),
-                len,
-                Allocation::RESERVE | Allocation::COMMIT,
-                Protect::ReadWrite,
-            )
-        }
-        .map_err(|err| {
+        let raw = NonNull::new(unsafe { VirtualAlloc(ptr::null_mut(), len, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) }.cast::<u8>())
+            .ok_or_else(|| {
             ShmRingError::OsMap(SysError {
                 call: "VirtualAlloc (shm_jit_ring)",
-                errno: err.code().cast_signed(),
+                errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(0),
                 at: 0,
                 len,
             })
         })?;
-        Ok(raw.cast::<u8>())
+        Ok(raw)
     }
 }
 
@@ -1214,17 +1207,17 @@ fn map_anonymous(len: usize) -> Result<NonNull<u8>, ShmRingError> {
 fn unmap_region(base: NonNull<u8>, len: usize) {
     // SAFETY: `base..base + len` is the exact mapping created by `mmap` in this struct and no
     // references into it remain (`Drop` takes `&mut self`).
-    if unsafe { munmap(base, len) }.is_err() {
+    if unsafe { munmap(base.as_ptr().cast(), len) }.is_err() {
         // Best-effort teardown in `Drop`: nothing remains to undo if unmapping fails.
     }
 }
 
 #[cfg(windows)]
 fn unmap_region(base: NonNull<u8>, _len: usize) {
-    use blaze_sys::windows::memory::{MemFree, virtual_free};
+    use windows_sys::Win32::System::Memory::{VirtualFree, MEM_RELEASE};
     // SAFETY: `base` is the exact reservation returned by `virtual_alloc` and no references
     // into it remain (`Drop` takes `&mut self`).
-    if unsafe { virtual_free(base.cast(), MemFree::Release) }.is_err() {
+    if unsafe { VirtualFree(base.as_ptr().cast(), 0, MEM_RELEASE) } == 0 {
         // Best-effort teardown in `Drop`: nothing remains to undo if freeing fails.
     }
 }
@@ -1435,7 +1428,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn shared_ring_requires_backing_for_the_entire_mapping() {
-        use std::os::fd::AsRawFd;
+        use std::os::fd::AsFd;
 
         let path = std::env::temp_dir().join(format!("blaze-shm-ring-{}", std::process::id()));
         let file = std::fs::OpenOptions::new()
@@ -1445,7 +1438,7 @@ mod tests {
             .open(&path)
             .expect("create shared ring backing");
         std::fs::remove_file(&path).expect("unlink open ring backing");
-        let fd = blaze_sys::Fd::new(file.as_raw_fd());
+        let fd = file.as_fd();
         let config = ShmRingConfig { req_capacity: 2, done_capacity: 2, slot_count: 1 };
         let required_bytes = ShmPromoteRing::required_bytes(config).expect("tiny ring layout");
         for mapped_len in [0, required_bytes - 1] {

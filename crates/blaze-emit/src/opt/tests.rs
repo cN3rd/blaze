@@ -3536,7 +3536,7 @@ pub(super) mod std_readiness_tests {
             assert_eq!(f_bfxil(d, s), (d & !0xFF) | (s & 0xFF), "bfxil mismatch for ({d:#x}, {s:#x})");
         }
 
-        // 2b. Regression for `blaze_sys::posix::proc::status::major` on Linux ARM64:
+        // 2b. Regression for Linux ARM64 process status extraction:
         // `((dev >> 8) & 0xfff) | ((dev >> 32) & !0xfff)` must NOT let `Bfxil` fold an `And`
         // child that already fused its `Lshr` operand into `Ubfx` (`SKIP`), which previously
         // caused `MRaError::UndefinedVReg`.

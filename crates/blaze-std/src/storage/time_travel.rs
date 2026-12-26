@@ -2604,6 +2604,9 @@ impl<D: BlockDriver> TimeTravelVolume<D> {
         Ok(())
     }
 
+    // Inlined into thin wrappers such as `write_block`, LLVM 23 shrink-wrapping drops the
+    // callee-saved pushes around this large stack-probed frame (pops without pushes, SIGSEGV).
+    #[inline(never)]
     fn commit_mutations(
         &mut self,
         mutations: &[LogicalMutation],

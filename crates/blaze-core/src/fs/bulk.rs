@@ -46,7 +46,7 @@ impl Drop for BulkBufGuard {
 }
 
 use blaze_own::Share;
-use blaze_sys::{Errno, posix::proc};
+use libc as proc;
 use crate::{DirName, FileName, Meta, Stamp};
 
 /// What is asked of every entry (`ATTR_CMN_RETURNED_ATTRS` and `ATTR_CMN_NAME` the call
@@ -154,7 +154,7 @@ fn entry(entry: &[u8]) -> Option<(&[u8], Result<Stamp, &'static str>, Option<u64
     let file_len =
         if of_file & proc::ATTR_FILE_DATALENGTH != 0 { Some(fields.u64()?) } else { None };
     if error != 0 {
-        let stamp = if error == u32::from(Errno::NoEnt.raw()) || error == u32::from(Errno::NotDir.raw()) {
+        let stamp = if error == proc::ENOENT as u32 || error == proc::ENOTDIR as u32 {
             Stamp::GONE
         } else {
             Stamp::UNKNOWN

@@ -93,6 +93,60 @@ pub trait Bind {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Dlsym;
 
+#[cfg(windows)]
+fn find_process_symbol(name: &CStr) -> Option<usize> {
+    use windows_sys::Win32::Foundation::HMODULE;
+    use windows_sys::Win32::System::LibraryLoader::{
+        FreeLibrary, GetModuleHandleExW, GetProcAddress,
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN,
+    };
+
+    let mut modules: [HMODULE; 256] = [core::ptr::null_mut(); 256];
+    let mut needed = 0;
+    // SAFETY: enumeration writes at most modules.len() handles and the needed byte count.
+    if unsafe {
+        windows_sys::Win32::System::ProcessStatus::K32EnumProcessModules(
+            windows_sys::Win32::System::Threading::GetCurrentProcess(),
+            modules.as_mut_ptr(),
+            core::mem::size_of_val(&modules) as u32,
+            &mut needed,
+        )
+    } == 0 {
+        return None;
+    }
+    for &module in modules.iter().take(needed as usize / core::mem::size_of::<HMODULE>()) {
+        if module.is_null() {
+            continue;
+        }
+        let mut held = core::ptr::null_mut();
+        // SAFETY: FROM_ADDRESS looks up the module owning this snapshot address.
+        if unsafe { GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, module.cast(), &mut held) } == 0 {
+            continue;
+        }
+        // SAFETY: the held module remains live throughout symbol lookup and pinning.
+        let found = unsafe { GetProcAddress(held, name.as_ptr().cast()) }.and_then(|function| {
+            // SAFETY: FARPROC is a thin function pointer into an active module.
+            let ptr = unsafe { crate::fn_raw_ptr(function) };
+            let mut pinned = core::ptr::null_mut();
+            // SAFETY: a forwarder may reside in a different module; pin its actual address.
+            (unsafe {
+                GetModuleHandleExW(
+                    GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                    ptr.cast(), &mut pinned,
+                )
+            } != 0).then(|| ptr.expose_provenance())
+        });
+        // SAFETY: release the temporary reference; a successful result has a separate pin.
+        if unsafe { FreeLibrary(held) } == 0 {
+            return None;
+        }
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
 impl Bind for Dlsym {
     fn address(&mut self, name: &str, cname: &CStr) -> Result<u64, BindError> {
         // On pure-JIT Linux GNU runs (no guest native `.so`), bind glibc `libc_nonshared.a`
@@ -113,7 +167,7 @@ impl Bind for Dlsym {
         }
         #[cfg(target_os = "windows")]
         {
-            blaze_sys::windows::system::find_process_symbol(cname)
+            find_process_symbol(cname)
                 .map(wide)
                 .ok_or(BindError::NotFound)
         }
@@ -498,7 +552,7 @@ unsafe extern "C" fn traced_close(fd: c_int) -> c_int {
 // SAFETY: Caller supplies a live socket and a readable socket address of len bytes.
 unsafe extern "C" fn traced_connect(
     fd: c_int,
-    addr: *const blaze_sys::posix::net::sockaddr,
+    addr: *const libc::sockaddr,
     len: libc::socklen_t,
 ) -> c_int {
     let lr = caller_return_addr();

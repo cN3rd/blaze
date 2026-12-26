@@ -19,7 +19,7 @@ use core::{
     ffi::{CStr, c_char, c_void},
 };
 
-use blaze_sys::posix::thread;
+use libc as thread;
 use crate::raw::FrameworkImage;
 
 use super::{Looked, Place, Roots, TrustError, Why};

@@ -8,11 +8,13 @@
 //!   life. Chosen over reading the binary's file: no open, no path, the image actually running.
 //! - Linux: `dl_iterate_phdr` (glibc, link.h): its first callback is the main program, whose
 //!   `PT_NOTE` segments we read only inside read-only mappings. A binary linked without `--build-id` has none.
-//! - Windows: `GetModuleHandleW(NULL)` (`blaze_sys::windows::system::current_image_build_id`):
+//! - Windows: `GetModuleHandleW(NULL)`:
 //!   the main PE32/PE32+ image mapped in memory, reading `IMAGE_DEBUG_DIRECTORY`'s CodeView
 //!   `RSDS` (16-byte GUID + 4-byte Age) or deterministic COFF+Optional+Section header identity.
 
 use crate::host::BuildId;
+#[cfg(test)]
+use super::pe;
 
 /// A little-endian-or-native `u32` at `at`, when `bytes` holds one there.
 fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
@@ -104,7 +106,7 @@ pub fn build_id_in(file: &[u8]) -> Option<BuildId> {
         return uuid_in(commands, ncmds);
     }
     if magic != ELF_MAGIC {
-        let pe_id = blaze_sys::win_pure::parse_pe_file_build_id(file)?;
+        let pe_id = super::pe::parse_pe_file_build_id(file)?;
         return BuildId::of(pe_id.as_bytes());
     }
     // e_ident: EI_CLASS 2 (64-bit), EI_DATA 1 (little-endian).
@@ -186,13 +188,24 @@ impl crate::error::Why for ExePathUnavailable {
 
 #[cfg(target_os = "windows")]
 pub(crate) fn exe_path(out: &mut [u8]) -> Option<usize> {
-    match blaze_sys::windows::system::current_exe_path_utf8(out) {
+    match exe_path_windows(out) {
         Ok(len) => Some(len),
         Err(err) => {
             crate::error::ignored(err, ExePathUnavailable::Win32);
             None
         }
     }
+}
+
+#[cfg(target_os = "windows")]
+fn exe_path_windows(out: &mut [u8]) -> std::io::Result<usize> {
+    let path = std::env::current_exe()?;
+    let text = path.to_str().ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidData))?;
+    if text.len() >= out.len() {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    }
+    out[..text.len()].copy_from_slice(text.as_bytes());
+    Ok(text.len())
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
@@ -328,8 +341,74 @@ pub(crate) fn build_id() -> Option<BuildId> {
 
 #[cfg(target_os = "windows")]
 pub(crate) fn build_id() -> Option<BuildId> {
-    let pe_id = blaze_sys::windows::system::current_image_build_id()?;
+    let pe_id = current_image_build_id()?;
     BuildId::of(pe_id.as_bytes())
+}
+
+#[cfg(target_os = "windows")]
+fn current_image_build_id() -> Option<super::pe::PeBuildId> {
+    use windows_sys::Win32::System::{
+        Diagnostics::Debug::ReadProcessMemory, LibraryLoader::GetModuleHandleW,
+        Memory::{VirtualQuery, MEMORY_BASIC_INFORMATION, MEM_COMMIT, MEM_IMAGE, PAGE_READONLY},
+        Threading::GetCurrentProcess,
+    };
+    // SAFETY: null selects this process's main executable module.
+    let base = unsafe { GetModuleHandleW(core::ptr::null()) };
+    if base.is_null() {
+        return None;
+    }
+    // SAFETY: MEMORY_BASIC_INFORMATION is a plain C record; VirtualQuery fills it synchronously.
+    let mut region: MEMORY_BASIC_INFORMATION = unsafe { core::mem::zeroed() };
+    if unsafe { VirtualQuery(base.cast(), &raw mut region, core::mem::size_of_val(&region)) } != core::mem::size_of_val(&region)
+        || region.BaseAddress != base.cast()
+        || region.AllocationBase != base.cast()
+        || region.Type != MEM_IMAGE
+        || region.State != MEM_COMMIT
+        || region.Protect != PAGE_READONLY
+    {
+        return None;
+    }
+    let len = region.RegionSize.min(super::pe::PE_MAX_HEADER_SIZE as usize);
+    // SAFETY: VirtualQuery proved this complete prefix is committed, readable, and the live image.
+    let headers = unsafe { core::slice::from_raw_parts(base.cast::<u8>(), len) };
+    let info = super::pe::parse_pe_header_info(headers)?;
+    if info.debug_size == 0 {
+        return Some(super::pe::PeBuildId::HeaderIdentity(info.header_identity));
+    }
+    if info.debug_rva == 0 || !info.is_readable_rva_range(headers, info.debug_rva, info.debug_size) {
+        return None;
+    }
+    let read = |at: usize, into: &mut [u8]| -> Option<()> {
+        let mut copied = 0;
+        // SAFETY: ReadProcessMemory validates the source and writes at most into.len() bytes.
+        let ok = unsafe {
+            ReadProcessMemory(GetCurrentProcess(), base.cast::<u8>().wrapping_add(at).cast(),
+                into.as_mut_ptr().cast(), into.len(), &raw mut copied)
+        };
+        (ok != 0 && copied == into.len()).then_some(())
+    };
+    let count = (info.debug_size as usize / super::pe::PE_DEBUG_DIRECTORY_SIZE).min(super::pe::PE_MAX_DEBUG_ENTRIES);
+    for index in 0..count {
+        let mut record = [0; super::pe::PE_DEBUG_DIRECTORY_SIZE];
+        read((info.debug_rva as usize).checked_add(index.checked_mul(record.len())?)?, &mut record)?;
+        let entry = super::pe::parse_pe_debug_entry(&record, 0)?;
+        if entry.kind != super::pe::IMAGE_DEBUG_TYPE_CODEVIEW {
+            continue;
+        }
+        if entry.address_of_raw_data == 0
+            || !info.is_readable_rva_range(headers, entry.address_of_raw_data, entry.size_of_data)
+        {
+            return None;
+        }
+        let mut prefix = [0; super::pe::PE_RSDS_PREFIX_SIZE];
+        if entry.size_of_data as usize >= prefix.len() {
+            read(entry.address_of_raw_data as usize, &mut prefix)?;
+            if let Some(id) = super::pe::parse_codeview_rsds(&prefix) {
+                return Some(super::pe::PeBuildId::CodeViewRsds(id));
+            }
+        }
+    }
+    Some(super::pe::PeBuildId::HeaderIdentity(info.header_identity))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
@@ -428,14 +507,14 @@ mod tests {
     #[test]
     fn build_id_in_reads_pe_rsds_and_stripped_pe() {
         let mut pe = [0u8; 1024];
-        pe[0..2].copy_from_slice(&blaze_sys::win_pure::PE_DOS_SIGNATURE.to_le_bytes());
+        pe[0..2].copy_from_slice(&super::pe::PE_DOS_SIGNATURE.to_le_bytes());
         pe[0x3C..0x40].copy_from_slice(&64u32.to_le_bytes());
-        pe[64..68].copy_from_slice(&blaze_sys::win_pure::PE_NT_SIGNATURE.to_le_bytes());
+        pe[64..68].copy_from_slice(&super::pe::PE_NT_SIGNATURE.to_le_bytes());
         pe[68..70].copy_from_slice(&0x8664u16.to_le_bytes()); // AMD64
         pe[70..72].copy_from_slice(&1u16.to_le_bytes()); // NumberOfSections
         pe[72..76].copy_from_slice(&0x6700_0055u32.to_le_bytes()); // TimeDateStamp
         pe[84..86].copy_from_slice(&240u16.to_le_bytes()); // SizeOfOptionalHeader
-        pe[88..90].copy_from_slice(&blaze_sys::win_pure::PE32PLUS_OPT_SIGNATURE.to_le_bytes());
+        pe[88..90].copy_from_slice(&super::pe::PE32PLUS_OPT_SIGNATURE.to_le_bytes());
         pe[88 + 56..88 + 60].copy_from_slice(&1024u32.to_le_bytes()); // SizeOfImage
         pe[88 + 60..88 + 64].copy_from_slice(&512u32.to_le_bytes()); // SizeOfHeaders
         pe[88 + 108..88 + 112].copy_from_slice(&16u32.to_le_bytes()); // NumberOfRvaAndSizes
@@ -445,20 +524,20 @@ mod tests {
         pe[328 + 12..328 + 16].copy_from_slice(&512u32.to_le_bytes());
         pe[328 + 16..328 + 20].copy_from_slice(&512u32.to_le_bytes());
         pe[328 + 20..328 + 24].copy_from_slice(&512u32.to_le_bytes());
-        pe[328 + 36..328 + 40].copy_from_slice(&blaze_sys::win_pure::IMAGE_SCN_MEM_READ.to_le_bytes());
+        pe[328 + 36..328 + 40].copy_from_slice(&super::pe::IMAGE_SCN_MEM_READ.to_le_bytes());
 
         // Stripped PE (no debug directory) yields a deterministic 32-byte BuildId.
         let stripped_id = super::build_id_in(&pe).expect("stripped PE yields BuildId");
-        assert_eq!(stripped_id.as_bytes().len(), blaze_sys::win_pure::PE_HEADER_ID_LEN);
+        assert_eq!(stripped_id.as_bytes().len(), super::pe::PE_HEADER_ID_LEN);
 
         // Add Debug DataDirectory[6] + RSDS entry -> extracts exact 20-byte RSDS id.
         pe[88 + 160..88 + 164].copy_from_slice(&512u32.to_le_bytes());
         pe[88 + 164..88 + 168].copy_from_slice(&28u32.to_le_bytes());
-        pe[512 + 12..512 + 16].copy_from_slice(&blaze_sys::win_pure::IMAGE_DEBUG_TYPE_CODEVIEW.to_le_bytes());
+        pe[512 + 12..512 + 16].copy_from_slice(&super::pe::IMAGE_DEBUG_TYPE_CODEVIEW.to_le_bytes());
         pe[512 + 16..512 + 20].copy_from_slice(&24u32.to_le_bytes());
         pe[512 + 20..512 + 24].copy_from_slice(&560u32.to_le_bytes());
         pe[512 + 24..512 + 28].copy_from_slice(&560u32.to_le_bytes());
-        pe[560..564].copy_from_slice(&blaze_sys::win_pure::CODEVIEW_RSDS_SIGNATURE.to_le_bytes());
+        pe[560..564].copy_from_slice(&super::pe::CODEVIEW_RSDS_SIGNATURE.to_le_bytes());
         let want_rsds = [0x5Au8; 20];
         pe[564..584].copy_from_slice(&want_rsds);
         let rsds_id = super::build_id_in(&pe).expect("RSDS PE yields BuildId");

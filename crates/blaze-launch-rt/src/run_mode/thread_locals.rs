@@ -226,7 +226,7 @@ pub struct ThreadKey {
 pub struct PendingThreadKey {
     value: ThreadKey,
     #[cfg(target_os = "linux")]
-    native: Option<blaze_sys::posix::thread::pthread_key_t>,
+    native: Option<libc::pthread_key_t>,
     #[cfg(not(target_os = "linux"))]
     native: Option<u64>,
 }
@@ -249,13 +249,8 @@ impl Drop for PendingThreadKey {
             // On failed root lookup or publication, pthread_key_delete
             // consumes the one cleanup attempt. Retrying could delete a recycled key,
             // and Drop has no error channel separate from the primary failure.
-            #[cfg(target_os = "macos")]
-            let _ = blaze_sys::posix::thread::key_delete(key);
-            #[cfg(not(target_os = "macos"))]
-            {
-                // SAFETY: this is the unpublished key returned at creation, still owned here.
-                let _ = unsafe { blaze_sys::posix::thread::pthread_key_delete(key) };
-            }
+            // SAFETY: this is the unpublished key returned at creation, still owned here.
+            let _ = unsafe { libc::pthread_key_delete(key) };
         }
     }
 }
@@ -287,15 +282,11 @@ pub(super) fn native_thread_key(ender: u64) -> Result<PendingThreadKey, RunModeE
     // before key creation, with the C ABI of tls::index::ender (one table pointer,
     // no result). The test supplies a static function of the same ABI.
     let destructor = unsafe { core::mem::transmute::<*const (), unsafe extern "C" fn(*mut core::ffi::c_void)>(entry) };
-    #[cfg(target_os = "macos")]
-    let key = blaze_sys::posix::thread::key_create(Some(destructor))
-        .map_err(|error| RunModeError::ThreadKey { errno: i32::from(error.raw()) })?;
-    #[cfg(not(target_os = "macos"))]
     let key = {
-        let mut key: blaze_sys::posix::thread::pthread_key_t = 0;
+        let mut key: libc::pthread_key_t = 0;
         // SAFETY: `key` is a live local the call fills; the destructor lives as long as the
         // process (a thunk in the run's mapping, never unmapped).
-        let errno = unsafe { blaze_sys::posix::thread::pthread_key_create(&mut key, Some(destructor)) };
+        let errno = unsafe { libc::pthread_key_create(&mut key, Some(destructor)) };
         if errno != 0 {
             return Err(RunModeError::ThreadKey { errno });
         }
@@ -316,7 +307,8 @@ pub(super) fn native_thread_key(_ender: u64) -> Result<PendingThreadKey, RunMode
 /// thread (`tpidr_el0` on AArch64, `fs:[0]` on x86-64). Under self-hosted blaze (both AArch64 and
 /// x86-64), `#[thread_local]` lives on the heap inside the executable's own indexed-TLS table (NOT
 /// in `PT_TLS`), so `linux_{aarch64,x86_64}_hosted_tls_root` instead uses slot 1 of
-/// `blaze-export`'s static `PT_TLS` segment (`ELF_TLS_ROOT_SLOTS = 2`), read from `AT_PHDR`.
+/// `blaze-export`'s static `PT_TLS` segment (`ELF_TLS_ROOT_SLOTS = 2`), found through
+/// the loader's executable program headers.
 #[cfg(all(target_os = "linux", blaze_stage0_rustc, any(target_arch = "aarch64", target_arch = "x86_64")))]
 #[thread_local]
 static ROOT: core::cell::Cell<*mut u8> = core::cell::Cell::new(core::ptr::null_mut());
@@ -388,68 +380,50 @@ const fn encode_x86_64_root_offset(offset: u64) -> Result<u64, u64> {
     Ok(offset | blaze_code::tls::ROOT_OWN)
 }
 
-/// Which Linux auxiliary-vector source the zero-length `prctl(PR_GET_AUXV)` probe selected.
-#[cfg(all(target_os = "linux", any(test, all(not(blaze_stage0_rustc), any(target_arch = "aarch64", target_arch = "x86_64")))))]
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum AuxvSource {
-    Prctl,
-    Proc,
-}
-
-/// Selects the Linux auxiliary-vector source from a zero-length `prctl(PR_GET_AUXV)` probe.
-///
-/// Pre-6.4 kernels answer `EINVAL`; restricted container seccomp filters (e.g. Docker) may refuse
-/// `PR_GET_AUXV` with `EPERM`, `EACCES`, or `ENOSYS` (`blaze-sys` `linux/probe.rs`). Any other
-/// errno is propagated loudly.
-#[cfg(all(target_os = "linux", any(test, all(not(blaze_stage0_rustc), any(target_arch = "aarch64", target_arch = "x86_64")))))]
-const fn select_auxv_source(probe: Result<usize, blaze_sys::Errno>) -> Result<AuxvSource, blaze_sys::Errno> {
-    match probe {
-        Ok(_) => Ok(AuxvSource::Prctl),
-        Err(
-            blaze_sys::Errno::Inval
-            | blaze_sys::Errno::Perm
-            | blaze_sys::Errno::Acces
-            | blaze_sys::Errno::NoSys,
-        ) => Ok(AuxvSource::Proc),
-        Err(errno) => Err(errno),
-    }
-}
-
-// The ladder API reports an offset (zero before PT_TLS is available). The runtime
-// can additionally identify the failed kernel operation and preserve its errno.
+// The ladder API reports an offset (zero before PT_TLS is available).
 #[cfg(all(target_os = "linux", not(blaze_stage0_rustc), any(target_arch = "aarch64", target_arch = "x86_64")))]
 mod hosted {
-    use super::{AuxvSource, RunModeError, select_auxv_source};
-    use blaze_sys::facts::{Aux, AuxError};
+    use super::RunModeError;
 
-    pub(super) enum Failure {
-        Aux(AuxError),
-        Offset(u64),
-    }
+    pub(super) struct Failure(u64);
 
     impl Failure {
         pub(super) fn offset(self) -> u64 {
-            match self {
-                Self::Aux(_) => 0,
-                Self::Offset(offset) => offset,
-            }
+            self.0
         }
 
         pub(super) fn runtime(self) -> RunModeError {
-            let (call, errno) = match self {
-                Self::Offset(offset) => return RunModeError::TlsRoot { offset },
-                Self::Aux(AuxError::Prctl(errno)) => ("prctl(PR_GET_AUXV)", errno),
-                Self::Aux(AuxError::Proc(errno)) => ("read /proc/self/auxv", errno),
-                Self::Aux(AuxError::TooLong) => return RunModeError::NotBuilt { what: "oversized Linux auxiliary vector" },
-                Self::Aux(AuxError::Malformed) => return RunModeError::NotBuilt { what: "malformed Linux auxiliary vector" },
-                Self::Aux(AuxError::Missing { key }) => return RunModeError::NotBuilt { what: key },
-                Self::Aux(AuxError::Invalid { field }) => return RunModeError::NotBuilt { what: field },
-                Self::Aux(AuxError::Length { .. } | AuxError::Version { .. }) => {
-                    return RunModeError::NotBuilt { what: "invalid Linux auxiliary vector encoding" };
-                }
-            };
-            RunModeError::Sys(crate::sys::SysError { call, errno: i32::from(errno.raw()), at: 0, len: 0 })
+            RunModeError::TlsRoot { offset: self.0 }
         }
+    }
+
+    /// The loader already owns and validates the executable's program header table; avoid
+    /// parsing /proc/self/auxv or reading raw AT_PHDR memory a second time.
+    fn executable_pt_tls() -> Option<(u64, u64)> {
+        unsafe extern "C" fn find(info: *mut libc::dl_phdr_info, _size: libc::size_t, result: *mut libc::c_void) -> libc::c_int {
+            // SAFETY: dl_iterate_phdr lends `info` and its headers for this callback,
+            // and `result` points to our Option for the duration of the call.
+            let (info, result) = unsafe { (&*info, &mut *result.cast::<Option<(u64, u64)>>()) };
+            if info.dlpi_name.is_null() || unsafe { *info.dlpi_name } != 0 {
+                return 0;
+            }
+            let count = usize::from(info.dlpi_phnum);
+            if info.dlpi_phdr.is_null() || count > 4096 {
+                return 1;
+            }
+            // SAFETY: the loader supplies this mapped table and count.
+            for phdr in unsafe { core::slice::from_raw_parts(info.dlpi_phdr, count) } {
+                if phdr.p_type == libc::PT_TLS {
+                    *result = Some((phdr.p_memsz, phdr.p_align));
+                    break;
+                }
+            }
+            1
+        }
+        let mut result = None;
+        // SAFETY: the callback only borrows loader state and our stack-local result.
+        unsafe { libc::dl_iterate_phdr(Some(find), core::ptr::from_mut(&mut result).cast()) };
+        result
     }
 
     pub(super) fn root() -> Result<u64, Failure> {
@@ -460,15 +434,9 @@ mod hosted {
         #[cfg(target_arch = "x86_64")]
         use super::{encode_x86_64_root_offset as encode, x86_64_hosted_root_offset_from_pt_tls as root_offset};
 
-        let source = select_auxv_source(blaze_sys::linux::auxv::prctl_get_auxv(&mut []))
-            .map_err(|errno| Failure::Aux(AuxError::Prctl(errno)))?;
-        let aux = match source {
-            AuxvSource::Prctl => Aux::from_prctl(),
-            AuxvSource::Proc => Aux::from_proc(),
-        }.map_err(Failure::Aux)?;
-        let (memsz, align) = aux.pt_tls().ok_or(Failure::Offset(0))?;
-        let offset = root_offset(memsz, align).ok_or(Failure::Offset(memsz))?;
-        encode(offset).map_err(Failure::Offset)
+        let (memsz, align) = executable_pt_tls().ok_or(Failure(0))?;
+        let offset = root_offset(memsz, align).ok_or(Failure(memsz))?;
+        encode(offset).map_err(Failure)
     }
 }
 
@@ -619,17 +587,6 @@ mod tests {
         assert_eq!(encode_x86_64_root_offset(blaze_code::tls::ROOT_OWN), Err(blaze_code::tls::ROOT_OWN));
     }
 
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn auxv_source_selection_handles_pre_6_4_and_docker_seccomp() {
-        assert!(matches!(select_auxv_source(Ok(736)), Ok(AuxvSource::Prctl)));
-        assert!(matches!(select_auxv_source(Err(blaze_sys::Errno::Inval)), Ok(AuxvSource::Proc)));
-        assert!(matches!(select_auxv_source(Err(blaze_sys::Errno::Perm)), Ok(AuxvSource::Proc)));
-        assert!(matches!(select_auxv_source(Err(blaze_sys::Errno::Acces)), Ok(AuxvSource::Proc)));
-        assert!(matches!(select_auxv_source(Err(blaze_sys::Errno::NoSys)), Ok(AuxvSource::Proc)));
-        assert!(matches!(select_auxv_source(Err(blaze_sys::Errno::Fault)), Err(blaze_sys::Errno::Fault)));
-    }
-
     #[cfg(any(target_os = "macos", all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))))]
     #[test]
     fn native_thread_key_gives_valid_per_thread_root_slot() {
@@ -697,12 +654,12 @@ mod tests {
         }
 
         #[cfg(target_os = "macos")]
-        blaze_sys::posix::thread::key_delete(tk.key).expect("delete test TLS key");
+        assert_eq!(unsafe { libc::pthread_key_delete(tk.key.try_into().expect("native key round trip")) }, 0);
         #[cfg(target_os = "linux")]
         {
-            let key = blaze_sys::posix::thread::pthread_key_t::try_from(tk.key).expect("native key round trip");
+            let key = libc::pthread_key_t::try_from(tk.key).expect("native key round trip");
             // SAFETY: `tk.key` was created above and no thread holds a value under it.
-            assert_eq!(unsafe { blaze_sys::posix::thread::pthread_key_delete(key) }, 0);
+            assert_eq!(unsafe { libc::pthread_key_delete(key) }, 0);
         }
     }
 }

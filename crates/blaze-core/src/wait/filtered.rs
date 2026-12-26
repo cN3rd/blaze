@@ -23,7 +23,8 @@
 //!
 //! macOS has one wait driver and no equivalent syscall-filter test here.
 
-use blaze_sys::{Errno, linux, posix::{net, types::pid_t}};
+use rustix::io::Errno;
+use libc::pid_t;
 use std::{
     panic::{UnwindSafe, catch_unwind},
     time::Duration,
@@ -68,34 +69,47 @@ pub fn refuse_io_uring() {
     }
 }
 
+#[expect(unsafe_code, reason = "install a fixed seccomp filter for isolated test subprocesses")]
 fn install_filter() -> Result<(), String> {
-    let setup = u32::try_from(linux::nr::IO_URING_SETUP)
+    let setup = u32::try_from(libc::SYS_io_uring_setup)
         .map_err(|_| "io_uring_setup number exceeds the filter field".to_owned())?;
-    let insn = |code, jt, jf, k| linux::SockFilter { code, jt, jf, k };
+    let insn = |code, jt, jf, k| libc::sock_filter { code, jt, jf, k };
     let (load, jump, ret) = (
-        net::BPF_LD | net::BPF_W | net::BPF_ABS,
-        net::BPF_JMP | net::BPF_JEQ | net::BPF_K,
-        net::BPF_RET | net::BPF_K,
+        (libc::BPF_LD | libc::BPF_W | libc::BPF_ABS) as u16,
+        (libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16,
+        (libc::BPF_RET | libc::BPF_K) as u16,
     );
     let filter = [
         // The call's number, which is `io_uring_setup`'s or not.
         insn(load, 0, 0, 0),
         insn(jump, 0, 1, setup),
-        insn(ret, 0, 0, net::SECCOMP_RET_ERRNO | u32::from(Errno::NoSys.raw())),
-        insn(ret, 0, 0, net::SECCOMP_RET_ALLOW),
+        insn(ret, 0, 0, libc::SECCOMP_RET_ERRNO | Errno::NOSYS.raw_os_error() as u32),
+        insn(ret, 0, 0, libc::SECCOMP_RET_ALLOW),
     ];
-    linux::prctl(linux::Prctl::NoNewPrivs).map_err(|error| format!("no_new_privs: {error:?}"))?;
-    linux::seccomp_filter(&filter, linux::SeccompFlags::NONE).map_err(|error| {
-        format!("seccomp: {}", std::io::Error::from_raw_os_error(i32::from(error.raw())))
-    })
+    let program = libc::sock_fprog { len: filter.len() as u16, filter: filter.as_ptr().cast_mut() };
+    // SAFETY: prctl reads integer arguments only.
+    if unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } == -1 {
+        return Err(format!("no_new_privs: {}", std::io::Error::last_os_error()));
+    }
+    // SAFETY: the kernel copies the live program and its four instructions before returning.
+    if unsafe { libc::syscall(libc::SYS_seccomp, libc::SECCOMP_SET_MODE_FILTER, 0, &program) } == -1 {
+        return Err(format!("seccomp: {}", std::io::Error::last_os_error()));
+    }
+    Ok(())
 }
 
 /// What `io_uring_setup` answers this thread: the error's number.
 ///
 /// Returns `None` if the call unexpectedly makes a ring.
+#[expect(unsafe_code, reason = "a null io_uring probe with no user buffers")]
 pub fn io_uring_setup_errno() -> Option<i32> {
-    let errno = linux::probe_setup_null();
-    (errno.raw() != 0).then_some(i32::from(errno.raw()))
+    // SAFETY: a null parameters pointer is rejected before the kernel can create a ring.
+    let result = unsafe { libc::syscall(libc::SYS_io_uring_setup, 8, core::ptr::null::<u8>()) };
+    if result == -1 { std::io::Error::last_os_error().raw_os_error() } else {
+        // SAFETY: an unexpected successful setup returned a fresh owned fd.
+        unsafe { libc::close(result as i32) };
+        None
+    }
 }
 
 fn message(panic: &(dyn core::any::Any + Send)) -> &str {
@@ -126,7 +140,7 @@ pub fn take_over(cases: &[Case]) {
     };
     let code = match run_case(move || {
         refuse_io_uring();
-        if io_uring_setup_errno() != Some(i32::from(Errno::NoSys.raw())) {
+        if io_uring_setup_errno() != Some(Errno::NOSYS.raw_os_error()) {
             return Err("the filter is not in force".to_owned());
         }
         let waits = super::choose_from_env().map_err(|refused| refused.to_string())?;
@@ -211,7 +225,7 @@ mod tests {
     use crate::ok;
     use std::sync::Arc;
 
-    use super::{Case, Deadline, Duration, Ended, Monotonic, Waited, Waits, linux, run, take_over};
+    use super::{Case, Deadline, Duration, Ended, Monotonic, Waited, Waits, run, take_over};
     use crate::wait::{Clock as _, Parker, exited, pollable, sleep_until};
 
     const LONG: Duration = Duration::from_secs(60);
@@ -238,13 +252,14 @@ mod tests {
 
         ok(sleep_until("a filtered test's sleep", soon(&clock), &clock));
 
-        let (read, write) = ok(crate::raw::retry_intr(|| linux::pipe2(linux::PipeFlags::CLOSE_ON_EXEC)));
+        use std::os::fd::{AsFd as _, AsRawFd as _};
+        let (read, write) = ok(crate::raw::pipe());
         let what = "a filtered test's pipe";
-        let events = linux::PollEvents::IN.bits();
-        let polled = pollable(what, read.fd().raw(), events, Some(soon(&clock)), &clock);
+        let events = libc::POLLIN;
+        let polled = pollable(what, read.as_raw_fd(), events, Some(soon(&clock)), &clock);
         assert_eq!(ok(polled), Waited::Deadline, "an empty pipe polled readable");
-        assert_eq!(crate::raw::retry_intr(|| linux::write(write.fd(), &[1])), Ok(1));
-        match ok(pollable(what, read.fd().raw(), events, long(&clock), &clock)) {
+        assert_eq!(crate::raw::retry_intr(|| rustix::io::write(write.as_fd(), &[1])), Ok(1));
+        match ok(pollable(what, read.as_raw_fd(), events, long(&clock), &clock)) {
             Waited::Ready(revents) => assert_ne!(revents & events, 0),
             Waited::Deadline => panic!("a written pipe did not poll readable within 60 s"),
         }

@@ -41,7 +41,7 @@ use std::{
 };
 
 use blaze_own::FixedVec;
-use blaze_sys::posix::{proc, thread, types::dev_t};
+use libc::{self as proc, self as thread, dev_t};
 use parking_lot::{Mutex, MutexGuard};
 
 use crate::{Completion, Cursor, DirName, Done, FileName, Journaled, Lost, Tag};
@@ -307,7 +307,11 @@ unsafe fn symbol<F: Copy>(
 // libdispatch, in libSystem: through blaze-sys's table of calls found at first use, so a
 // program that never watches binds none of them at load. The signatures (dispatch/queue.h and
 // dispatch/object.h) are the table's.
-use blaze_sys::macos::cold::{dispatch_queue_create, dispatch_release, dispatch_sync_f};
+unsafe extern "C" {
+    fn dispatch_queue_create(label: *const c_char, attr: *const c_void) -> DispatchQueue;
+    fn dispatch_release(object: DispatchQueue);
+    fn dispatch_sync_f(queue: DispatchQueue, context: *mut c_void, work: extern "C" fn(*mut c_void));
+}
 
 /// Where a watch's completions go, from its queue's thread.
 pub(crate) trait Tell: Send + Sync + 'static {
@@ -559,10 +563,8 @@ fn started(pid: u32) -> Started {
         // ESRCH is 3 on every Unix.
         return if errno == 3 { Started::NoProcess } else { Started::Unknown(errno) };
     }
-    // sys/resource.h: ri_proc_start_abstime is word 8 following the UUID in rusage_info_v4.
     // SAFETY: filled by the call that returned 0.
-    let [_, _, _, _, _, _, _, _, start, ..] = unsafe { info.assume_init() }.words;
-    Started::At(start)
+    Started::At(unsafe { info.assume_init() }.ri_proc_start_abstime)
 }
 
 /// Whether the folder named `name` in the cookie area is of a process that is dead, asked of

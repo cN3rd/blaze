@@ -379,20 +379,18 @@ fn unadvised_memory_follows_the_process_opt_out_on_linux() {
     let bytes = 64 << 20;
     // SAFETY: a fresh anonymous mapping, unmapped below.
     let base = unsafe {
-        blaze_sys::posix::io::mmap(
-            None,
+        rustix::mm::mmap_anonymous(
+            core::ptr::null_mut(),
             bytes,
-            blaze_sys::posix::io::Prot::READ | blaze_sys::posix::io::Prot::WRITE,
-            blaze_sys::posix::io::MapFlags::PRIVATE | blaze_sys::posix::io::MapFlags::ANONYMOUS,
-            None,
-            0,
+            rustix::mm::ProtFlags::READ | rustix::mm::ProtFlags::WRITE,
+            rustix::mm::MapFlags::PRIVATE,
         )
     }
     .unwrap_or_else(|err| panic!("mmap: {err:?}"));
-    touch_sparsely(base.as_ptr(), bytes);
-    let kib = anon_huge_kib(base.as_ptr().addr());
+    touch_sparsely(base.cast(), bytes);
+    let kib = anon_huge_kib(base.addr());
     // SAFETY: the mapping made above, no longer used.
-    ok(unsafe { blaze_sys::posix::io::munmap(base, bytes) });
+    ok(unsafe { rustix::mm::munmap(base, bytes) });
     assert_eq!(
         kib, 0,
         "an unadvised mapping has {kib} KiB on huge pages under the process policy {thp}"
@@ -498,21 +496,18 @@ fn a_reserved_region_takes_pool_pages_or_names_the_pool() {
 fn apple_silicon_has_no_superpages_for_anonymous_memory() {
     // SAFETY: a fresh anonymous mapping at an address the kernel picks, unmapped below if made.
     let mapped = unsafe {
-        blaze_sys::posix::io::mmap(
-            None,
-            HUGE_PAGE,
-            blaze_sys::posix::io::Prot::READ | blaze_sys::posix::io::Prot::WRITE,
-            blaze_sys::posix::io::MapFlags::ANONYMOUS | blaze_sys::posix::io::MapFlags::PRIVATE,
-            Some(blaze_sys::Fd::new(blaze_sys::posix::proc::VM_FLAGS_SUPERPAGE_SIZE_2MB)),
-            0,
+        libc::mmap(
+            core::ptr::null_mut(), HUGE_PAGE, libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_ANON | libc::MAP_PRIVATE,
+            libc::VM_FLAGS_SUPERPAGE_SIZE_2MB, 0,
         )
     };
-    if let Ok(at) = mapped {
+    if mapped != libc::MAP_FAILED {
         // SAFETY: the mapping just made, which nothing else knows of.
-        ok(unsafe { blaze_sys::posix::io::munmap(at, HUGE_PAGE) });
+        assert_eq!(unsafe { libc::munmap(mapped, HUGE_PAGE) }, 0);
     }
     assert!(
-        mapped.is_err(),
+        mapped == libc::MAP_FAILED,
         "macOS made a 2 MiB superpage on arm64: blaze-mem's huge regions should use it (huge.rs)"
     );
     assert_eq!(ok(huge::choose(None)), Pages::Base);

@@ -27,7 +27,7 @@ use std::{
     sync::atomic::AtomicU64,
 };
 
-use blaze_sys::posix::{io::{MapFlags, Prot, munmap}, thread::geteuid};
+use rustix::process::geteuid;
 use crate::wait::{Clock, Deadline, WaitError, Waited};
 
 #[cfg(not(target_endian = "little"))]
@@ -85,7 +85,7 @@ impl Shared {
             Err(other) => return Err(io("open")(other)),
         };
         let meta = file.metadata().map_err(io("stat"))?;
-        let mine = geteuid();
+        let mine = geteuid().as_raw();
         if meta.uid() != mine {
             return Err(error(SharedWhy::Owner { uid: meta.uid(), mine }));
         }
@@ -146,7 +146,7 @@ impl Drop for Shared {
     fn drop(&mut self) {
         // SAFETY: the mapping `map` made, of this length, unmapped once; no `&` to its words
         // outlives `self`.
-        _ = unsafe { munmap(self.words.cast(), self.layout.size()) };
+        _ = unsafe { rustix::mm::munmap(self.words.cast().as_ptr(), self.layout.size()) };
     }
 }
 
@@ -196,22 +196,21 @@ fn create(path: &Path, initial: &[u64], layout: core::alloc::Layout) -> io::Resu
 }
 
 fn map(file: &File, layout: core::alloc::Layout) -> io::Result<NonNull<AtomicU64>> {
-    use std::os::fd::AsRawFd as _;
     // SAFETY: a new shared mapping of the whole file, readable and writable; the kernel picks
     // the address (no `FIXED`, so nothing is replaced). The descriptor may close after: the
     // mapping holds the file.
     let at = unsafe {
-        blaze_sys::posix::io::mmap(
-            None,
+        rustix::mm::mmap(
+            core::ptr::null_mut(),
             layout.size(),
-            Prot::READ | Prot::WRITE,
-            MapFlags::SHARED,
-            Some(blaze_sys::Fd::new(file.as_raw_fd())),
+            rustix::mm::ProtFlags::READ | rustix::mm::ProtFlags::WRITE,
+            rustix::mm::MapFlags::SHARED,
+            file,
             0,
         )
     }
-    .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))?;
-    Ok(at.cast())
+    .map_err(io::Error::from)?;
+    NonNull::new(at.cast()).ok_or_else(|| io::Error::other("mmap returned null"))
 }
 
 // --- Errors ----------------------------------------------------------------------------------

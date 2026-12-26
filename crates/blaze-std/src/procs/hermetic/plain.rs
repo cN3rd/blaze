@@ -10,7 +10,7 @@ pub(super) fn run<'a>(
     files: &dyn RootFiles,
     alloc: Alloc<'a>,
 ) -> Result<HermeticRun<'a>, HermeticError<'a>> {
-    use std::io::Read as _;
+    use std::{io::Read as _, os::fd::AsRawFd as _};
     use std::process::{Command, Stdio};
     let name = spec.program().name();
     let failed = |call, error: std::io::Error| Fault::Host {
@@ -22,7 +22,7 @@ pub(super) fn run<'a>(
             return Err(Fault::RecordsNeedExecution);
         };
         #[cfg(target_os = "linux")]
-        let pinned = spec.verified_exec_fd().map(|fd| std::format!("/proc/self/fd/{}", fd.raw()));
+        let pinned = spec.verified_exec_fd().map(|fd| std::format!("/proc/self/fd/{}", fd.as_raw_fd()));
         #[cfg(target_os = "linux")]
         let path = pinned.as_deref().unwrap_or(path);
         let mut command = Command::new(path);

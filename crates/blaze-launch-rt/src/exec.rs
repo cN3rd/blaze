@@ -48,12 +48,7 @@ impl Drop for Executable {
         #[cfg(windows)]
         // SAFETY: Release takes the original reservation base. Drop owns it
         // exclusively and callers of as_fn must have finished executing it.
-        let _ = unsafe {
-            blaze_sys::windows::memory::virtual_free(
-                self.at.cast(),
-                blaze_sys::windows::memory::MemFree::Release,
-            )
-        };
+        let _ = unsafe { windows_sys::Win32::System::Memory::VirtualFree(self.at.as_ptr().cast(), 0, windows_sys::Win32::System::Memory::MEM_RELEASE) };
     }
 }
 
@@ -102,18 +97,10 @@ impl Executable {
         };
         #[cfg(windows)]
         let at = {
-            use blaze_sys::windows::memory::{Allocation, Protect, virtual_alloc};
+            use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_RESERVE, MEM_COMMIT, PAGE_READWRITE};
             // SAFETY: null base allocates a fresh committed RW reservation owned exclusively by `exec`.
-            unsafe {
-                virtual_alloc(
-                    core::ptr::null_mut(),
-                    len,
-                    Allocation::RESERVE | Allocation::COMMIT,
-                    Protect::ReadWrite,
-                )
-            }
-            .map_err(|e| SysError { call: "VirtualAlloc", errno: e.code().cast_signed(), at: 0, len })?
-            .cast::<u8>()
+            NonNull::new(unsafe { VirtualAlloc(core::ptr::null_mut(), len, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) }.cast::<u8>())
+                .ok_or_else(|| SysError { call: "VirtualAlloc", errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(0), at: 0, len })?
         };
         let exec = Executable { at, code_pages, len, data: data_len };
         // SAFETY: `at..at + len` is freshly mapped RW and exclusively owned by `exec`;
@@ -138,19 +125,18 @@ impl Executable {
         #[cfg(windows)]
         // SAFETY: the committed reservation starts at exec.at and covers the
         // page-rounded code prefix. The write closure's borrows have ended.
-        unsafe {
-            blaze_sys::windows::memory::virtual_protect(
-                exec.at.cast(),
-                code_pages,
-                blaze_sys::windows::memory::Protect::ExecuteRead,
-            )
+        {
+            let mut old = 0;
+            // SAFETY: the code prefix belongs exclusively to this reservation.
+            if unsafe { windows_sys::Win32::System::Memory::VirtualProtect(exec.at.as_ptr().cast(), code_pages, windows_sys::Win32::System::Memory::PAGE_EXECUTE_READ, &mut old) } == 0 {
+                return Err(SysError {
+                    call: "VirtualProtect",
+                    errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(0),
+                    at: exec.at.addr().get(),
+                    len: code_pages,
+                });
+            }
         }
-        .map_err(|e| SysError {
-            call: "VirtualProtect",
-            errno: e.code().cast_signed(),
-            at: exec.at.addr().get(),
-            len: code_pages,
-        })?;
         if code_len > 0 {
             flush_exec_icache(exec.at, code_len)?;
         }

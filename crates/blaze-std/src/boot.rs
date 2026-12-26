@@ -26,7 +26,6 @@
 //!
 //! # OS Syscall Boundary (Rule 15)
 //!
-//! `bstd` never invokes raw `libc` or OS syscalls directly (`blaze-sys` owns all kernel FFI).
 //! This module is `#![blaze::sans_io]` with zero stored allocators and delegates concrete OS
 //! execution through [`BootDriver`], with [`SimBootDriver`] providing a zero-allocation
 //! deterministic implementation for simulation and unit tests.
@@ -452,7 +451,7 @@ pub const fn validate_stdio(mode: StdioMode<'_>) -> Result<(), BootError> {
 
 /// Explicit OS execution boundary delegated by [`Boot`] and [`BootMachine`] (rule 15).
 ///
-/// Concrete native implementations live in a thin driver over `blaze-sys`; deterministic tests
+/// Concrete native implementations live in a thin OS driver; deterministic tests
 /// supply [`SimBootDriver`].
 pub trait BootDriver {
     /// Sets environment variable `key` to `val` (pre-validated by [`BootMachine`] / [`Boot`]).

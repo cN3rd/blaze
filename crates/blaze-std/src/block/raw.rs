@@ -5,8 +5,8 @@
 //! # Its facts
 //!
 //! [`RawFacts`] is what the device says, each a value or not said; [`RawFacts::facts`] takes
-//! the conservative value for what is not said. The calls behind them are blaze-sys's
-//! `linux::block` (written, D182), whose table names each call's kernel:
+//! the conservative value for what is not said. Linux block-device calls
+//! provide these facts:
 //!
 //! - logical: `BLKSSZGET` (2.6); physical: `BLKPBSZGET` (2.6.32), else the logical block;
 //!   size: `BLKGETSIZE64` (2.6).
@@ -34,8 +34,8 @@
 //!
 //! # macOS
 //!
-//! The facts query only: blaze-sys `macos_block::disk_facts` (`DKIOCGETBLOCKSIZE`,
-//! `DKIOCGETPHYSICALBLOCKSIZE`, `DKIOCGETBLOCKCOUNT`, `DKIOCGETFEATURES`) on `/dev/rdiskN`.
+//! The facts query only: macOS `DKIOCGETBLOCKSIZE`,
+//! `DKIOCGETPHYSICALBLOCKSIZE`, `DKIOCGETBLOCKCOUNT`, `DKIOCGETFEATURES` on `/dev/rdiskN`.
 //! macOS says no atomic unit and no queue depth: one block, a queue of 1, a volatile cache.
 //!
 //! # NVMe passthrough (design, not built)

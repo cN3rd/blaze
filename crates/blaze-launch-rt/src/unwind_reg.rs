@@ -653,7 +653,7 @@ pub use macos::FINDER_SYMBOL;
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use blaze_sys::posix::thread::{RTLD_DEFAULT, dlsym};
+    use libc::{RTLD_DEFAULT, dlsym};
     use core::ffi::{c_int, c_void};
     use super::{RegError, active};
 

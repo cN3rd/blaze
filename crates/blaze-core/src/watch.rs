@@ -53,25 +53,24 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use blaze_mem::Tag as MemTag;
 use blaze_own::{blaze_int::idx};
-use blaze_sys::{
-    Errno, Fd, Path as SysPath, Timespec,
-    linux::{self, AtFlags, EntryKind, InotifyFlags, InotifyMask, PollEvents, PollFd},
-    posix::proc::{S_IFDIR, S_IFMT},
-};
+use rustix::io::Errno;
 use std::alloc::Global;
 
 use crate::{Done, FileName, region_alloc::RegionVec, utf8::push_lossy};
 
-const MASK: InotifyMask = InotifyMask::CREATE
-    .with(InotifyMask::DELETE)
-    .with(InotifyMask::MODIFY)
-    .with(InotifyMask::CLOSE_WRITE)
-    .with(InotifyMask::MOVED_FROM)
-    .with(InotifyMask::MOVED_TO)
-    .with(InotifyMask::ATTRIB)
-    .with(InotifyMask::DELETE_SELF)
-    .with(InotifyMask::MOVE_SELF)
-    .with(InotifyMask::EXCLUDE_UNLINKED);
+const MASK: u32 = libc::IN_CREATE | libc::IN_DELETE | libc::IN_MODIFY
+    | libc::IN_CLOSE_WRITE | libc::IN_MOVED_FROM | libc::IN_MOVED_TO
+    | libc::IN_ATTRIB | libc::IN_DELETE_SELF | libc::IN_MOVE_SELF | libc::IN_EXCL_UNLINK;
+
+fn add_watch(fd: RawFd, path: &CStr) -> Result<i32, Errno> {
+    // SAFETY: the path is NUL-terminated and the descriptor is borrowed for this syscall.
+    let wd = unsafe { libc::inotify_add_watch(fd, path.as_ptr(), MASK) };
+    if wd < 0 {
+        Err(Errno::from_raw_os_error(io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO)))
+    } else {
+        Ok(wd)
+    }
+}
 
 /// The head of an event, before its name.
 const HEAD: usize = 16;
@@ -376,9 +375,8 @@ impl Grow {
         let drops_found = false;
         let Grow { fd, most, mut into, .. } = self;
         let Grown { tops, dirs, wds, files, error } = &mut into;
-        let first = tops.get(0).unwrap_or_default();
         (|| {
-            let fd = Fd::new(fd.as_raw_fd());
+            let fd = fd.as_raw_fd();
             for at in 0..tops.len() {
                 let Some(top) = tops.get(at) else {
                     *error = Some(io::Error::other("invalid watch root name span"));
@@ -395,16 +393,16 @@ impl Grow {
                                  fanotify (CAP_SYS_ADMIN and CAP_DAC_READ_SEARCH)"
                             )));
                         }
-                        let wd = match crate::raw::retry_intr(|| linux::inotify_add_watch(fd, SysPath::new(path), MASK)) {
-                            Ok(wd) => wd.0,
-                            Err(Errno::NoEnt) => return Ok(Visit::Skip),
+                        let wd = match crate::raw::retry_intr(|| add_watch(fd, path)) {
+                            Ok(wd) => wd,
+                            Err(Errno::NOENT) => return Ok(Visit::Skip),
                             Err(errno) => {
-                                let error = io::Error::from_raw_os_error(i32::from(errno.raw()));
+                                let error = io::Error::from_raw_os_error(errno.raw_os_error());
                                 return Err(io::Error::other(format!(
                                     "watching {} with inotify, {} directories into {top}: {error}{}",
                                     path.to_string_lossy(),
                                     wds.len(),
-                                    if errno == Errno::NoSpc {
+                                    if errno == Errno::NOSPC {
                                         " (the most the system lets a user watch: \
                                          fs.inotify.max_user_watches)"
                                     } else {
@@ -461,12 +459,12 @@ impl Tree {
         #[cfg(not(test))]
         let fanotify_refused = false;
         let started = match fanotify_refused {
-            true => Err(io::Error::from_raw_os_error(i32::from(Errno::Perm.raw()))),
+            true => Err(io::Error::from_raw_os_error(Errno::PERM.raw_os_error())),
             false => crate::fanotify::Fanotify::new(root, dir, nonblocking, fanotify),
         };
         match started {
             Ok(it) => Ok(Begun::Watching(Tree(Kind::Fanotify(it)))),
-            Err(error) if error.raw_os_error() == Some(i32::from(Errno::Perm.raw())) => {
+            Err(error) if error.raw_os_error() == Some(Errno::PERM.raw_os_error()) => {
                 Ok(Begun::Walk(Walk::of(Room::new()?, dir, nonblocking)))
             }
             Err(error) => Err(error),
@@ -570,14 +568,16 @@ impl Tree {
         mut each: impl FnMut(Done),
     ) -> io::Result<()> {
         loop {
-            let mut fds = [PollFd::new(Fd::new(self.raw()), PollEvents::IN)];
-            let ready = match linux::ppoll(&mut fds, Some(Timespec::ZERO), None) {
-                Ok(ready) => ready,
-                Err(Errno::Intr) => continue,
-                Err(errno) => return Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
-            };
+            let mut fds = [libc::pollfd { fd: self.raw(), events: libc::POLLIN, revents: 0 }];
+            // SAFETY: the descriptor and pollfd array are valid for this nonblocking call.
+            let ready = unsafe { libc::poll(fds.as_mut_ptr(), 1, 0) };
+            if ready < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted { continue; }
+                return Err(error);
+            }
             let [fd] = fds;
-            if ready == 0 || !fd.found().contains(PollEvents::IN) {
+            if ready == 0 || fd.revents & libc::POLLIN == 0 {
                 return Ok(());
             }
             match self.read(buffer) {
@@ -589,8 +589,8 @@ impl Tree {
                     each(self.take(events));
                 }
                 Err(error) => match error.raw_os_error() {
-                    Some(code) if code == i32::from(Errno::Intr.raw()) => {}
-                    Some(code) if code == i32::from(Errno::Again.raw()) => return Ok(()),
+                    Some(code) if code == Errno::INTR.raw_os_error() => {}
+                    Some(code) if code == Errno::AGAIN.raw_os_error() => return Ok(()),
                     Some(_) | None => return Err(error),
                 },
             }
@@ -599,8 +599,10 @@ impl Tree {
 
     /// One read of the queued events into `buffer`: how many bytes.
     pub(crate) fn read(&self, buffer: &mut [u8]) -> io::Result<usize> {
-        crate::raw::retry_intr(|| linux::read(Fd::new(self.raw()), buffer))
-            .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))
+        // SAFETY: Tree retains this descriptor until the call returns.
+        let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(self.raw()) };
+        crate::raw::retry_intr(|| rustix::io::read(fd, &mut *buffer))
+            .map_err(|errno| io::Error::from_raw_os_error(errno.raw_os_error()))
     }
 }
 
@@ -902,7 +904,7 @@ impl Walker {
 /// Whether opening a directory failed because it is no longer one at that path (removed, or
 /// replaced by a file), which a walk racing edits meets as a normal answer.
 fn is_gone(error: &io::Error) -> bool {
-    matches!(error.raw_os_error(), Some(code) if code == i32::from(Errno::NoEnt.raw()) || code == i32::from(Errno::NotDir.raw()))
+    matches!(error.raw_os_error(), Some(code) if code == Errno::NOENT.raw_os_error() || code == Errno::NOTDIR.raw_os_error())
 }
 
 /// `root` joined with `rel` into `into`, as [`Path::join`] joins them.
@@ -924,34 +926,33 @@ fn open_dir(path: &CStr) -> io::Result<OwnedFd> {
 /// listed reads as its end (the kernel gives no more entries); any other refusal of the
 /// listing is the error, so no directory is listed in part unsaid.
 fn list(fd: RawFd, buffer: &mut [u8], mut each: impl FnMut(&[u8], bool)) -> io::Result<()> {
+    // SAFETY: callers keep this directory descriptor open throughout the listing.
+    let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+    // SAFETY: MaybeUninit<u8> and u8 have identical layout. The iterator initializes bytes
+    // before exposing entries, and retains exclusive access to the buffer.
+    let uninit = unsafe { &mut *(buffer as *mut [u8] as *mut [std::mem::MaybeUninit<u8>]) };
+    let mut entries = rustix::fs::RawDir::new(borrowed, uninit);
     loop {
-        let entries = match linux::getdents64(Fd::new(fd), buffer) {
-            Ok(entries) => entries,
-            Err(Errno::Intr) => continue,
-            Err(errno) => {
-                let error = io::Error::from_raw_os_error(i32::from(errno.raw()));
+        let entry = match entries.next() {
+            Some(Ok(entry)) => entry,
+            Some(Err(Errno::INTR)) => continue,
+            Some(Err(errno)) => {
+                let error = io::Error::from(errno);
                 if is_gone(&error) {
                     return Ok(());
                 }
                 return Err(error);
             }
+            None => return Ok(()),
         };
-        let mut any = false;
-        for entry in entries {
-            any = true;
-            if entry.name == b"." || entry.name == b".." {
-                continue;
-            }
-            let is_dir = match entry.kind {
-                EntryKind::Dir => true,
-                EntryKind::Unknown => is_dir_at(fd, entry.name)?,
-                EntryKind::Regular | EntryKind::Link | EntryKind::Other(_) => false,
-            };
-            each(entry.name, is_dir);
+        let name = entry.file_name().to_bytes();
+        if name == b"." || name == b".." {
+            continue;
         }
-        if !any {
-            return Ok(());
-        }
+        let is_dir = if entry.file_type() == rustix::fs::FileType::Unknown {
+            is_dir_at(fd, name)?
+        } else { entry.file_type().is_dir() };
+        each(name, is_dir);
     }
 }
 
@@ -962,11 +963,15 @@ fn list(fd: RawFd, buffer: &mut [u8], mut each: impl FnMut(&[u8], bool)) -> io::
 fn is_dir_at(dir: RawFd, name: &[u8]) -> io::Result<bool> {
     // NAME_MAX (255) and its NUL: every name getdents64 gives fits.
     let mut c = [0u8; 256];
-    let path = SysPath::in_buffer(name, &mut c).map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))?;
-    match crate::raw::retry_intr(|| linux::task::fstatat(Fd::new(dir), path, AtFlags::NO_FOLLOW)) {
-        Ok(stat) => Ok(stat.st_mode & S_IFMT == S_IFDIR),
-        Err(Errno::NoEnt) => Ok(false),
-        Err(errno) => Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
+    let path = c.get_mut(..name.len() + 1).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "entry name exceeds NAME_MAX"))?;
+    path[..name.len()].copy_from_slice(name);
+    let path = CStr::from_bytes_with_nul(path).map_err(io::Error::other)?;
+    // SAFETY: the caller keeps this directory descriptor open throughout the stat.
+    let dir = unsafe { std::os::fd::BorrowedFd::borrow_raw(dir) };
+    match crate::raw::retry_intr(|| rustix::fs::statat(dir, path, rustix::fs::AtFlags::SYMLINK_NOFOLLOW)) {
+        Ok(stat) => Ok(stat.st_mode & libc::S_IFMT == libc::S_IFDIR),
+        Err(Errno::NOENT) => Ok(false),
+        Err(errno) => Err(errno.into()),
     }
 }
 
@@ -1022,12 +1027,12 @@ impl Inotify {
     /// Watches `room.top` under `root` and every directory under it, into `room`'s tables: a
     /// walk of the whole tree, under a span naming the directory.
     fn new(root: &Path, nonblocking: bool, room: Room) -> io::Result<Inotify> {
-        let flags = InotifyFlags::CLOSE_ON_EXEC
-            | if nonblocking { InotifyFlags::NONBLOCK } else { InotifyFlags::NONE };
-        let fd = linux::inotify_init1(flags)
-            .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))?;
-        // SAFETY: into_raw transfers the new descriptor's sole ownership.
-        let fd = unsafe { OwnedFd::from_raw_fd(fd.into_raw()) };
+        let flags = libc::IN_CLOEXEC | if nonblocking { libc::IN_NONBLOCK } else { 0 };
+        // SAFETY: inotify_init1 returns a fresh descriptor on success.
+        let raw = unsafe { libc::inotify_init1(flags) };
+        if raw < 0 { return Err(io::Error::last_os_error()); }
+        // SAFETY: this is the fresh descriptor returned by inotify_init1.
+        let fd = unsafe { OwnedFd::from_raw_fd(raw) };
         let mut room = room;
         room.root.clear();
         room.root.extend_from_slice(root.as_os_str().as_bytes());
@@ -1148,7 +1153,7 @@ impl Inotify {
     /// Watches `rel` and the directories under it: a start's walk. A directory made after it is
     /// a [`Grow`]'s.
     fn add_tree(&mut self, rel: &str) -> io::Result<()> {
-        let fd = Fd::new(self.fd.as_raw_fd());
+        let fd = self.fd.as_raw_fd();
         let Room { dirs, names, root, walker, .. } = &mut self.room;
         let tree = rel;
         walker.walk(
@@ -1163,13 +1168,13 @@ impl Inotify {
                         dirs.len()
                     )));
                 }
-                let wd = match crate::raw::retry_intr(|| linux::inotify_add_watch(fd, SysPath::new(path), MASK)) {
-                    Ok(wd) => wd.0,
+                let wd = match crate::raw::retry_intr(|| add_watch(fd, path)) {
+                    Ok(wd) => wd,
                     // Gone before it was watched: its removal is an event of its parent's.
-                    Err(Errno::NoEnt) if !dirs.is_empty() => return Ok(Visit::Skip),
+                    Err(Errno::NOENT) if !dirs.is_empty() => return Ok(Visit::Skip),
                     Err(errno) => {
-                        let error = io::Error::from_raw_os_error(i32::from(errno.raw()));
-                        if errno == Errno::NoSpc {
+                        let error = io::Error::from_raw_os_error(errno.raw_os_error());
+                        if errno == Errno::NOSPC {
                             return Err(io::Error::other(format!(
                                 "watching {} with inotify: {} directories watched, the most the \
                                  system lets a user watch (fs.inotify.max_user_watches): {error}",
@@ -1228,7 +1233,7 @@ impl Inotify {
                 return;
             };
             remaining = rest;
-            if mask & InotifyMask::OVERFLOW.bits() != 0 {
+            if mask & libc::IN_Q_OVERFLOW != 0 {
                 // What was dropped may be the watched directory's own end.
                 self.room.batch.push(&self.room.top);
                 *lost = true;
@@ -1245,7 +1250,7 @@ impl Inotify {
                 }
                 continue;
             }
-            if mask & InotifyMask::IGNORED.bits() != 0 {
+            if mask & libc::IN_IGNORED != 0 {
                 if let Some(span) = self.room.dirs.remove(&wd) {
                     let top = self.room.names.str(span) == self.room.top;
                     self.room.names.free(span);
@@ -1258,7 +1263,7 @@ impl Inotify {
             }
             let Some(&span) = self.room.dirs.get(&wd) else { continue };
             let dir = self.room.names.str(span);
-            if mask & (InotifyMask::DELETE_SELF | InotifyMask::MOVE_SELF).bits() != 0
+            if mask & (libc::IN_DELETE_SELF | libc::IN_MOVE_SELF) != 0
                 && dir == self.room.top
             {
                 *lost = true;
@@ -1272,8 +1277,8 @@ impl Inotify {
                 }
                 push_lossy(rel, name);
             }
-            if mask & InotifyMask::IS_DIR.bits() != 0
-                && mask & (InotifyMask::CREATE | InotifyMask::MOVED_TO).bits() != 0
+            if mask & libc::IN_ISDIR != 0
+                && mask & (libc::IN_CREATE | libc::IN_MOVED_TO) != 0
             {
                 self.room.fresh.push(rel);
             }

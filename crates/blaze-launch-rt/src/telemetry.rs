@@ -29,6 +29,7 @@ use core::fmt;
 use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicPtr, AtomicU32, AtomicU64, Ordering};
+use std::os::fd::AsFd;
 
 pub use blaze_launch::telemetry::{
     AllocOp, Event, EventKind, IoOp, MAGIC, SHADOW_DEPTH, SpanId, VAR, VERSION,
@@ -446,16 +447,15 @@ impl MappedRing {
     /// Creates a new file at `path`, sizes it for `cap` events, mmaps it `MAP_SHARED`, and
     /// initializes the ring header.
     pub fn create(path: &core::ffi::CStr, cap: u32) -> Result<MappedRing, TelemetryError> {
-        use blaze_sys::posix::io;
+        use rustix::{fs, io, mm};
         let bytes = Telemetry::bytes_for(cap)?;
         // Truncating an existing inode could invalidate another live mapping.
-        let flags = io::OpenFlags::READ_WRITE | io::OpenFlags::CREATE
-            | io::OpenFlags::EXCLUSIVE | io::OpenFlags::CLOSE_ON_EXEC;
-        let fd = io::open(blaze_sys::Path::new(path), flags, 0o600)
-            .map_err(|err| TelemetryError::Os { call: "open(create)", errno: i32::from(err.raw()) })?;
-        io::ftruncate(fd.fd(), crate::wide(bytes))
-            .map_err(|err| TelemetryError::Os { call: "ftruncate", errno: i32::from(err.raw()) })?;
-        let base = map_fd(fd.fd(), bytes)?;
+        let flags = fs::OFlags::RDWR | fs::OFlags::CREATE | fs::OFlags::EXCL | fs::OFlags::CLOEXEC;
+        let fd = fs::open(path, flags, fs::Mode::RUSR | fs::Mode::WUSR)
+            .map_err(|err| TelemetryError::Os { call: "open(create)", errno: err.raw_os_error() })?;
+        fs::ftruncate(&fd, bytes as u64)
+            .map_err(|err| TelemetryError::Os { call: "ftruncate", errno: err.raw_os_error() })?;
+        let base = map_fd(fd.as_fd(), bytes)?;
         // SAFETY: exclusive creation and extension yield fresh zeroed pages.
         // Attachers can poll magic. The owner retains this mapping until Drop.
         let ring = match unsafe { Telemetry::init_zeroed(base, bytes, cap) } {
@@ -463,7 +463,7 @@ impl MappedRing {
             Err(err) => {
                 // Preserve the ring error if cleanup also fails. The mapping has no remaining users.
                 // SAFETY: map_fd just mapped this range and no view escaped.
-                let _ = unsafe { io::munmap(base, bytes) };
+                let _ = unsafe { mm::munmap(base.as_ptr().cast(), bytes) };
                 return Err(err);
             }
         };
@@ -472,21 +472,21 @@ impl MappedRing {
 
     /// Opens an existing telemetry ring file at `path` and attaches to it.
     pub fn attach_file(path: &core::ffi::CStr) -> Result<MappedRing, TelemetryError> {
-        use blaze_sys::posix::{io, proc};
-        let flags = io::OpenFlags::READ_WRITE | io::OpenFlags::CLOSE_ON_EXEC;
-        let fd = io::open(blaze_sys::Path::new(path), flags, 0).map_err(|err| {
-            if err == blaze_sys::Errno::NoEnt {
+        use rustix::{fs, mm};
+        let flags = fs::OFlags::RDWR | fs::OFlags::CLOEXEC;
+        let fd = fs::open(path, flags, fs::Mode::empty()).map_err(|err| {
+            if err == rustix::io::Errno::NOENT {
                 TelemetryError::Absent
             } else {
-                TelemetryError::Os { call: "open(attach)", errno: i32::from(err.raw()) }
+                TelemetryError::Os { call: "open(attach)", errno: err.raw_os_error() }
             }
         })?;
-        let st = proc::stat_fd(fd.fd())
-            .map_err(|err| TelemetryError::Os { call: "fstat", errno: i32::from(err.raw()) })?;
+        let st = fs::fstat(&fd)
+            .map_err(|err| TelemetryError::Os { call: "fstat", errno: err.raw_os_error() })?;
         let Ok(bytes) = usize::try_from(st.st_size) else {
             return Err(TelemetryError::TooSmall { have: 0, need: Telemetry::cells_offset() });
         };
-        let base = map_fd(fd.fd(), bytes)?;
+        let base = map_fd(fd.as_fd(), bytes)?;
         drop(fd);
         // SAFETY: mmap supplies initialized read/write bytes through Drop. Even a
         // malformed file contains valid atomic bit patterns. Attach validates
@@ -496,7 +496,7 @@ impl MappedRing {
             Err(err) => {
                 // Preserve the ring error if cleanup also fails. The mapping has no remaining users.
                 // SAFETY: `base..base + bytes` was mapped by `map_fd` above and is not aliased.
-                let _ = unsafe { io::munmap(base, bytes) };
+                let _ = unsafe { mm::munmap(base.as_ptr().cast(), bytes) };
                 return Err(err);
             }
         };
@@ -524,18 +524,18 @@ impl Drop for MappedRing {
         // Drop cannot report a failed unmap. Retrying could unmap a reused address.
         // SAFETY: this owner holds the exact mmap range, all borrowed views have
         // expired, and install_forever leaks the owner so it cannot run Drop.
-        let _ = unsafe { blaze_sys::posix::io::munmap(self.base, self.bytes) };
+        let _ = unsafe { rustix::mm::munmap(self.base.as_ptr().cast(), self.bytes) };
     }
 }
 
-fn map_fd(fd: blaze_sys::Fd, bytes: usize) -> Result<NonNull<u8>, TelemetryError> {
-    use blaze_sys::posix::io;
+fn map_fd(fd: std::os::fd::BorrowedFd<'_>, bytes: usize) -> Result<NonNull<u8>, TelemetryError> {
     if bytes == 0 {
         return Err(TelemetryError::TooSmall { have: 0, need: Telemetry::cells_offset() });
     }
     // SAFETY: `fd` is an open file descriptor of at least `bytes` bytes; no fixed address.
-    unsafe { io::mmap(None, bytes, io::Prot::READ | io::Prot::WRITE, io::MapFlags::SHARED, Some(fd), 0) }
-        .map_err(|err| TelemetryError::Os { call: "mmap", errno: i32::from(err.raw()) })
+    let raw = unsafe { rustix::mm::mmap(core::ptr::null_mut(), bytes, rustix::mm::ProtFlags::READ | rustix::mm::ProtFlags::WRITE, rustix::mm::MapFlags::SHARED, fd, 0) }
+        .map_err(|err| TelemetryError::Os { call: "mmap", errno: err.raw_os_error() })?;
+    NonNull::new(raw.cast()).ok_or(TelemetryError::Os { call: "mmap", errno: libc::ENOMEM })
 }
 
 // --- Process-global active telemetry sink (single Acquire load when disabled) ---
@@ -630,12 +630,15 @@ pub fn current_cpu_and_node() -> (u16, u8) {
     }
     #[cfg(target_os = "linux")]
     {
-        match blaze_sys::linux::host::getcpu() {
-            Ok((cpu, node)) => (
+        let mut cpu = 0u32;
+        let mut node = 0u32;
+        // SAFETY: getcpu fills these two writable stack words, or returns -1.
+        match unsafe { libc::syscall(libc::SYS_getcpu, &mut cpu, &mut node, core::ptr::null::<u8>()) } {
+            0 => (
                 u16::try_from(cpu).unwrap_or(blaze_launch::telemetry::CPU_UNKNOWN),
                 u8::try_from(node).unwrap_or(0),
             ),
-            Err(_) => (blaze_launch::telemetry::CPU_UNKNOWN, 0),
+            _ => (blaze_launch::telemetry::CPU_UNKNOWN, 0),
         }
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -706,13 +709,10 @@ pub fn now_ns() -> u64 {
     }
     #[cfg(not(target_arch = "aarch64"))]
     {
-        match blaze_sys::posix::io::clock_gettime(blaze_sys::posix::io::ClockId::Monotonic) {
-            Ok(ts) => match ts.to_duration() {
-                Some(time) => u64::try_from(time.as_nanos()).unwrap_or(u64::MAX),
-                None => 0,
-            },
-            Err(_) => 0,
-        }
+        let ts = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+        if ts.tv_sec >= 0 && ts.tv_nsec >= 0 {
+            u64::try_from(ts.tv_sec as u128 * 1_000_000_000 + ts.tv_nsec as u128).unwrap_or(u64::MAX)
+        } else { 0 }
     }
 }
 
@@ -730,9 +730,9 @@ pub fn current_thread_id() -> u32 {
         return cached;
     }
     #[cfg(target_os = "macos")]
-    let raw = crate::wide(blaze_sys::posix::thread::pthread_self().addr());
+    let raw = unsafe { libc::pthread_self() } as usize as u64;
     #[cfg(target_os = "linux")]
-    let raw = blaze_sys::posix::thread::pthread_self();
+    let raw = unsafe { libc::pthread_self() } as u64;
     let mixed = ((raw >> 32) ^ raw).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let [_, _, _, _, a, b, c, d] = mixed.to_le_bytes();
     let id = u32::from_le_bytes([a, b, c, d]) | 1;
@@ -1005,7 +1005,7 @@ mod tests {
         // SAFETY: `c"TMPDIR"` is NUL-terminated; when non-null, `getenv` returns a NUL-terminated
         // process env string that is not mutated by these tests.
         let dir: &[u8] = unsafe {
-            let ptr = blaze_sys::posix::proc::getenv(c"TMPDIR".as_ptr());
+            let ptr = libc::getenv(c"TMPDIR".as_ptr());
             if ptr.is_null() {
                 b"/tmp"
             } else {
@@ -1042,11 +1042,7 @@ mod tests {
     }
 
     fn unlink_ring(cpath: &core::ffi::CStr) {
-        let _ = blaze_sys::posix::proc::unlink_at(
-            blaze_sys::posix::io::CWD,
-            blaze_sys::Path::new(cpath),
-            blaze_sys::posix::proc::Unlink::File,
-        );
+        let _ = rustix::fs::unlinkat(rustix::fs::CWD, cpath, rustix::fs::AtFlags::empty());
     }
 
     #[test]
@@ -1167,7 +1163,7 @@ mod tests {
     /// a corrupt file maps to `Absent` (the launcher would then truncate the evidence).
     #[test]
     fn attach_says_absent_only_for_a_missing_file_and_keeps_a_corrupt_one() {
-        use blaze_sys::posix::io;
+        use rustix::{fs, io};
 
         let mut missing_buf = [0u8; 256];
         let missing_c = temp_ring_path(b"blaze-telem-absent-", &mut missing_buf);
@@ -1178,23 +1174,22 @@ mod tests {
         let corrupt_c = temp_ring_path(b"blaze-telem-corrupt-", &mut corrupt_buf);
         let junk = [0xa5u8; 4096];
         {
-            let flags = io::OpenFlags::READ_WRITE | io::OpenFlags::CREATE
-                | io::OpenFlags::TRUNCATE | io::OpenFlags::CLOSE_ON_EXEC;
-            let fd = io::open(blaze_sys::Path::new(corrupt_c), flags, 0o600).expect("create corrupt ring");
+            let flags = fs::OFlags::RDWR | fs::OFlags::CREATE | fs::OFlags::TRUNC | fs::OFlags::CLOEXEC;
+            let fd = fs::open(corrupt_c, flags, fs::Mode::RUSR | fs::Mode::WUSR).expect("create corrupt ring");
             let mut written = 0usize;
             while written < junk.len() {
-                written += io::write(fd.fd(), &junk[written..]).expect("write corrupt ring");
+                written += io::write(&fd, &junk[written..]).expect("write corrupt ring");
             }
         }
         let got = MappedRing::attach_file(corrupt_c).err();
         assert!(matches!(got, Some(TelemetryError::BadMagic { .. })), "{got:?}");
         let mut read_back = [0u8; 4096];
         {
-            let flags = io::OpenFlags::READ | io::OpenFlags::CLOSE_ON_EXEC;
-            let fd = io::open(blaze_sys::Path::new(corrupt_c), flags, 0).expect("open corrupt ring");
+            let flags = fs::OFlags::RDONLY | fs::OFlags::CLOEXEC;
+            let fd = fs::open(corrupt_c, flags, fs::Mode::empty()).expect("open corrupt ring");
             let mut got_len = 0usize;
             while got_len < read_back.len() {
-                let n = io::read(fd.fd(), &mut read_back[got_len..]).expect("read corrupt ring");
+                let n = io::read(&fd, &mut read_back[got_len..]).expect("read corrupt ring");
                 assert!(n > 0, "corrupt ring truncated");
                 got_len += n;
             }
@@ -1216,12 +1211,8 @@ mod tests {
         assert_eq!(reader.ring().pop(), None);
         drop(reader);
         drop(writer);
-        let st = blaze_sys::posix::proc::stat_at(blaze_sys::posix::io::CWD, blaze_sys::Path::new(cpath), 0);
-        let _ = blaze_sys::posix::proc::unlink_at(
-            blaze_sys::posix::io::CWD,
-            blaze_sys::Path::new(cpath),
-            blaze_sys::posix::proc::Unlink::File,
-        );
+        let st = rustix::fs::statat(rustix::fs::CWD, cpath, rustix::fs::AtFlags::empty());
+        let _ = rustix::fs::unlinkat(rustix::fs::CWD, cpath, rustix::fs::AtFlags::empty());
         let st = st.expect("stat telemetry ring");
         let allocated = u64::try_from(st.st_blocks).unwrap_or(u64::MAX).saturating_mul(512);
         // Linux keeps untouched pages sparse (<= 64 KiB); macOS APFS materializes the full

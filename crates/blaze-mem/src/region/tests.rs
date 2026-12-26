@@ -49,14 +49,10 @@ fn resident(region: &Region, at: usize, len: usize) -> usize {
     assert!(at % page == 0 && len % page == 0 && len <= region.reserved());
     assert!(at <= region.reserved() - len);
     let mut pages = vec![0u8; len / page]; // alloc: a test's residency vector
-    // SAFETY: the range is page-aligned inside the live region; `pages` holds one byte a page.
-    ok(unsafe {
-        blaze_sys::posix::io::mincore(
-            region.at(at),
-            len,
-            &mut pages,
-        )
-    });
+    // SAFETY: the aligned range is live and pages holds one byte per page.
+    assert_eq!(unsafe {
+        libc::mincore(region.at(at).as_ptr().cast(), len, pages.as_mut_ptr())
+    }, 0);
     pages.iter().filter(|&&it| it & 1 != 0).count()
 }
 
@@ -290,7 +286,12 @@ fn evicting_from_a_region_that_is_not_sparse_is_refused() {
 
 #[cfg(target_os = "macos")]
 fn phys_footprint() -> u64 {
-    ok(blaze_sys::macos::process_usage()).1.footprint()
+    // SAFETY: the kernel fills a live rusage_info_v4 record.
+    let mut info: libc::rusage_info_v4 = unsafe { core::mem::zeroed() };
+    assert_eq!(unsafe {
+        libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, (&raw mut info).cast())
+    }, 0);
+    info.ri_phys_footprint
 }
 
 /// `discard_after` drops footprint with 0 `MAP_FIXED` and 0 `mprotect` on regrow, issuing

@@ -259,6 +259,7 @@ pub fn machine() -> Result<NonZero<usize>, CoresError> {
 }
 
 #[cfg(target_os = "macos")]
+#[expect(unsafe_code, reason = "sysctlbyname writes the count into a stack integer")]
 fn performance_cores() -> Option<u32> {
     let mut count = 0u32;
     let mut size = core::mem::size_of::<u32>();

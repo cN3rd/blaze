@@ -11,7 +11,7 @@ use blaze_sim::{
     StorageFaultPoint, StorageFaultState, StorageFaultSwarm, StorageFaultTarget, Tape, controls,
     kind_test, plants, points, simulate,
 };
-use blaze_sys::bulk_io::{ReadAction, ReadProgress};
+use super::core::{ReadAction, ReadProgress};
 
 use super::{
     BatchReadOutcome, BatchReadReq, BulkError, BulkIo, BulkOp, BulkReader, BulkStats,
@@ -605,16 +605,16 @@ fn capacity_probe_shares_the_read_retry_budget_and_reports_its_errno() {
     let mut stats = BulkStats::default();
     let mut read = ReadProgress::new(1, None, 0);
     assert_eq!(read.next_action(), ReadAction::Read { offset: 0, len: 1 });
-    read.on_read(Err(Errno::Intr), &mut stats);
+    read.on_read(Err(Errno::INTR), &mut stats);
     read.on_read(Ok(1), &mut stats);
     for _ in 1..MAX_SHORT_IO_RETRIES {
-        read.on_probe(Err(Errno::Intr), &mut stats);
+        read.on_probe(Err(Errno::INTR), &mut stats);
     }
     assert_eq!(read.next_action(), ReadAction::ProbeCap { offset: 1 });
-    read.on_probe(Err(Errno::Again), &mut stats);
+    read.on_probe(Err(Errno::AGAIN), &mut stats);
     assert_eq!(
         read.next_action(),
-        ReadAction::Error(BulkError::Os { op: BulkOp::ReadFixed, errno: Errno::Again })
+        ReadAction::Error(BulkError::Os { op: BulkOp::ReadFixed, errno: Errno::AGAIN })
     );
     assert_eq!(stats.short_io_retries, crate::int::Cast::<usize, u64>::widen(MAX_SHORT_IO_RETRIES));
     assert_eq!(stats.fixed_reads, 0);

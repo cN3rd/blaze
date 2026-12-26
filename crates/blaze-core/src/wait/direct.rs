@@ -27,7 +27,7 @@
 //! `wait/tests.rs` runs this driver, its absolute times and its reading of each call's error,
 //! against the simulated kernel the cores are proven on; [`Kernel`] is the real one.
 
-use blaze_sys::{Errno, Fd, Timespec, linux};
+use rustix::io::Errno;
 use core::ffi::{c_int, c_short};
 use std::{
     io,
@@ -128,9 +128,9 @@ fn futex_once<S: FutexCalls>(
         Ok(()) => Ok(Once::Ready(())),
         Err(error) => match error.raw_os_error() {
             // The word no longer held `expected`: a wake came before the wait.
-            Some(code) if code == i32::from(Errno::Again.raw()) => Ok(Once::Ready(())),
-            Some(code) if code == i32::from(Errno::Intr.raw()) => Ok(Once::Interrupted),
-            Some(code) if code == i32::from(Errno::TimedOut.raw()) => Ok(Once::TimedOut),
+            Some(code) if code == Errno::AGAIN.raw_os_error() => Ok(Once::Ready(())),
+            Some(code) if code == Errno::INTR.raw_os_error() => Ok(Once::Interrupted),
+            Some(code) if code == Errno::TIMEDOUT.raw_os_error() => Ok(Once::TimedOut),
             Some(_) | None => Err(error),
         },
     }
@@ -161,7 +161,7 @@ pub(crate) fn word_wake(word: &AtomicU32, all: bool) {
     #[cfg(test)]
     // SAFETY: the test wrapper's as_ptr borrows its live aligned AtomicU32; every access is atomic.
     let word = unsafe { core::sync::atomic::AtomicU32::from_ptr(word.as_ptr()) };
-    _ = linux::futex_wake(word, count);
+    _ = futex_wake(word.as_ptr(), count, false);
 }
 
 impl<S: ChildCalls> Children for Direct<'_, S> {
@@ -211,9 +211,43 @@ pub(crate) struct Kernel;
 
 /// `CLOCK_MONOTONIC` now.
 pub(super) fn monotonic() -> io::Result<Duration> {
-    let now = linux::clock_gettime(linux::ClockId::Monotonic)
-        .map_err(|error| io::Error::from_raw_os_error(i32::from(error.raw())))?;
-    now.to_duration().ok_or_else(|| io::Error::other("clock_gettime(CLOCK_MONOTONIC): invalid timespec"))
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    Ok(Duration::new(
+        u64::try_from(now.tv_sec).map_err(|_| io::Error::other("clock_gettime: negative seconds"))?,
+        u32::try_from(now.tv_nsec).ok().filter(|&ns| ns < 1_000_000_000)
+            .ok_or_else(|| io::Error::other("clock_gettime: invalid nanoseconds"))?,
+    ))
+}
+
+fn os_errno() -> Errno {
+    Errno::from_raw_os_error(io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO))
+}
+
+fn at_time(at: Duration) -> io::Result<libc::timespec> {
+    Ok(libc::timespec {
+        tv_sec: libc::time_t::try_from(at.as_secs())
+            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?,
+        tv_nsec: libc::c_long::from(at.subsec_nanos()),
+    })
+}
+
+fn futex_wait(word: *const u32, expected: u32, at: Option<Duration>, shared: bool) -> io::Result<()> {
+    let timeout = at.map(at_time).transpose()?;
+    let timeout_ptr = timeout.as_ref().map_or(core::ptr::null(), core::ptr::from_ref);
+    let op = libc::FUTEX_WAIT_BITSET | if shared { 0 } else { libc::FUTEX_PRIVATE_FLAG };
+    // SAFETY: the caller lends a live, aligned atomic word; the kernel reads it atomically,
+    // and the optional timespec remains live throughout this syscall.
+    let result = unsafe {
+        libc::syscall(libc::SYS_futex, word, op, expected, timeout_ptr, 0, FUTEX_ANY)
+    };
+    if result == -1 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+fn futex_wake(word: *const u32, count: u32, shared: bool) -> io::Result<()> {
+    let op = libc::FUTEX_WAKE | if shared { 0 } else { libc::FUTEX_PRIVATE_FLAG };
+    // SAFETY: the kernel accesses this live aligned atomic word by address only.
+    let result = unsafe { libc::syscall(libc::SYS_futex, word, op, count) };
+    if result == -1 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
 /// One `ppoll` of `fd` for `events`, for up to `left` (no limit for `None`), under
@@ -223,17 +257,28 @@ fn ppoll_one(
     events: c_short,
     left: Option<Duration>,
 ) -> io::Result<Once<c_short>> {
-    let mut fds = [linux::PollFd::new(Fd::new(fd), linux::PollEvents::from_bits(events))];
-    match linux::ppoll(&mut fds, left.map(Timespec::from_duration), Some(linux::SigSet(WAITING_MASK))) {
-        Ok(0) => Ok(Once::TimedOut),
-        Ok(_) => {
-            let [ready] = fds;
-            Ok(Once::Ready(ready.found().bits()))
+    let mut fds = [libc::pollfd { fd, events, revents: 0 }];
+    let timeout = left.map(at_time).transpose()?;
+    // SAFETY: the sigset_t is initialized before ppoll copies it.
+    let mut mask: libc::sigset_t = unsafe { core::mem::zeroed() };
+    // SAFETY: libc's ppoll wrapper handles the kernel's shorter sigset size.
+    unsafe { libc::sigemptyset(&mut mask) };
+    for signal in 1..=64 {
+        if WAITING_MASK & (1 << (signal - 1)) != 0 {
+            // SAFETY: signal is a valid signal number except for kernel-reserved entries,
+            // which sigaddset ignores.
+            unsafe { libc::sigaddset(&mut mask, signal) };
         }
-        Err(Errno::Intr) => Ok(Once::Interrupted),
-        // The kernel could not allocate for the call this time.
-        Err(Errno::Again) => Ok(Once::Spurious),
-        Err(error) => Err(io::Error::from_raw_os_error(i32::from(error.raw()))),
+    }
+    // SAFETY: fds, timeout and the signal mask remain live and valid for the call.
+    match unsafe { libc::ppoll(fds.as_mut_ptr(), 1, timeout.as_ref().map_or(core::ptr::null(), core::ptr::from_ref), &mask) } {
+        0 => Ok(Once::TimedOut),
+        n if n > 0 => Ok(Once::Ready(fds[0].revents)),
+        _ => match os_errno() {
+            Errno::INTR => Ok(Once::Interrupted),
+            Errno::AGAIN => Ok(Once::Spurious),
+            error => Err(io::Error::from(error)),
+        },
     }
 }
 
@@ -246,8 +291,7 @@ impl FutexCalls for Kernel {
         #[cfg(test)]
         // SAFETY: the test wrapper's as_ptr borrows its live aligned AtomicU32; every access is atomic.
         let word = unsafe { core::sync::atomic::AtomicU32::from_ptr(word.as_ptr()) };
-        linux::futex_wait_bitset(word, expected, at.map(Timespec::from_duration), FUTEX_ANY)
-            .map_err(|error| io::Error::from_raw_os_error(i32::from(error.raw())))
+        futex_wait(word.as_ptr(), expected, at, false)
     }
 
     fn futex_wake(&self, word: &AtomicU32) {
@@ -275,14 +319,13 @@ pub(crate) fn wait_shared(
         let at = monotonic()?.saturating_add(left.unwrap_or_default());
         // An absolute `CLOCK_MONOTONIC` time, so a retry after an interruption waits only for
         // what is left.
-        match linux::futex_wait_bitset_shared(low, expected, Some(Timespec::from_duration(at)), FUTEX_ANY) {
+        match futex_wait(low.as_ptr(), expected, Some(at), true) {
             Ok(()) => Ok(Once::Ready(())),
             // The word no longer held `expected`: the caller looks again.
-            Err(Errno::Again) => Ok(Once::Ready(())),
-            Err(Errno::Intr) => Ok(Once::Interrupted),
-            Err(Errno::TimedOut) => Ok(Once::TimedOut),
-            Err(errno) => {
-                let error = io::Error::from_raw_os_error(i32::from(errno.raw()));
+            Err(error) if error.raw_os_error() == Some(Errno::AGAIN.raw_os_error()) => Ok(Once::Ready(())),
+            Err(error) if error.raw_os_error() == Some(Errno::INTR.raw_os_error()) => Ok(Once::Interrupted),
+            Err(error) if error.raw_os_error() == Some(Errno::TIMEDOUT.raw_os_error()) => Ok(Once::TimedOut),
+            Err(error) => {
                 // alloc: an error.
                 Err(io::Error::new(error.kind(), format!("futex(FUTEX_WAIT_BITSET), shared: {error}")))
             }
@@ -297,52 +340,65 @@ pub(crate) fn wake_shared(word: &core::sync::atomic::AtomicU64) {
     // kernel by its address.
     let low = unsafe { core::sync::atomic::AtomicU32::from_ptr(word.as_ptr().cast::<u32>()) };
     // A wake of a live aligned word cannot fail; the count woken is not needed.
-    _ = linux::futex_wake_shared(low, i32::MAX.unsigned_abs());
+    _ = futex_wake(low.as_ptr(), i32::MAX as u32, true);
 }
 
 impl ChildCalls for Kernel {
-    type Reaped = (c_int, linux::Rusage);
+    type Reaped = (c_int, libc::rusage);
     type Pidfd = OwnedFd;
 
     fn reap_now(&self, pid: i32) -> io::Result<Option<Self::Reaped>> {
         // `WNOHANG` never blocks; an interruption is retried a few times, then is the error.
         for _ in 0..4 {
-            match linux::wait4_now(pid) {
-                Ok(reaped) => return Ok(reaped),
-                Err(Errno::Intr) => {}
-                Err(error) => return Err(io::Error::from_raw_os_error(i32::from(error.raw()))),
+            let mut status = 0;
+            // SAFETY: wait4 fills the live status and rusage records and retains neither.
+            let mut usage: libc::rusage = unsafe { core::mem::zeroed() };
+            // SAFETY: status and usage are writable and pid names the child.
+            match unsafe { libc::wait4(pid, &mut status, libc::WNOHANG, &mut usage) } {
+                0 => return Ok(None),
+                found if found == pid => return Ok(Some((status, usage))),
+                _ if os_errno() == Errno::INTR => {}
+                _ => return Err(io::Error::last_os_error()),
             }
         }
-        Err(io::Error::from_raw_os_error(i32::from(Errno::Intr.raw())))
+        Err(io::Error::from(Errno::INTR))
     }
 
     fn exited_now(&self, pid: i32, keep: bool) -> io::Result<bool> {
-        let mut options = linux::WaitOptions::EXITED | linux::WaitOptions::NO_HANG;
+        let mut options = libc::WEXITED | libc::WNOHANG;
         if keep {
-            options = options | linux::WaitOptions::NO_WAIT;
+            options |= libc::WNOWAIT;
         }
         if pid < 0 {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "a negative process id"));
         }
         // As `reap_now`: `WNOHANG` never blocks.
         for _ in 0..4 {
-            match linux::waitid(linux::Children::Pid(pid), options) {
-                Ok(child) => return Ok(child.map_or(0, |child| child.pid) == pid),
-                Err(Errno::Intr) => {}
-                Err(error) => return Err(io::Error::from_raw_os_error(i32::from(error.raw()))),
+            // SAFETY: waitid writes into this initialized siginfo_t and retains no pointer.
+            let mut info: libc::siginfo_t = unsafe { core::mem::zeroed() };
+            // SAFETY: the child PID and option flags follow the waitid ABI.
+            if unsafe { libc::waitid(libc::P_PID, pid as _, &mut info, options) } == 0 {
+                // SAFETY: libc provides this accessor for SIGCHLD siginfo_t.
+                return Ok(unsafe { info.si_pid() } == pid);
+            }
+            if os_errno() != Errno::INTR {
+                return Err(io::Error::last_os_error());
             }
         }
-        Err(io::Error::from_raw_os_error(i32::from(Errno::Intr.raw())))
+        Err(io::Error::from(Errno::INTR))
     }
 
     fn pidfd(&self, pid: i32) -> io::Result<OwnedFd> {
-        let fd = linux::pidfd_open(pid).map_err(|error| io::Error::from_raw_os_error(i32::from(error.raw())))?;
-        // SAFETY: into_raw transfers sole ownership of the open pidfd.
-        Ok(unsafe { OwnedFd::from_raw_fd(fd.into_raw()) })
+        // SAFETY: pidfd_open reads only PID and flags and returns a fresh fd on success.
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+        if fd == -1 { Err(io::Error::last_os_error()) } else {
+            // SAFETY: this is a freshly returned, solely owned descriptor.
+            Ok(unsafe { OwnedFd::from_raw_fd(fd as RawFd) })
+        }
     }
 
     fn poll_exit(&self, fd: &OwnedFd, left: Option<Duration>) -> io::Result<Once<()>> {
-        Ok(match ppoll_one(fd.as_raw_fd(), linux::PollEvents::IN.bits(), left)? {
+        Ok(match ppoll_one(fd.as_raw_fd(), libc::POLLIN, left)? {
             Once::Ready(_) => Once::Ready(()),
             Once::Interrupted => Once::Interrupted,
             Once::Spurious => Once::Spurious,
@@ -372,11 +428,13 @@ pub(crate) fn sleep_until(
     // Never ready: it ends as its deadline passes on `clock`.
     until(what, clock, Some(deadline), |left| {
         let at = monotonic()?.saturating_add(left.unwrap_or(Duration::ZERO));
-        match linux::clock_nanosleep_until(linux::ClockId::Monotonic, Timespec::from_duration(at)) {
+        let at = at_time(at)?;
+        // SAFETY: absolute timespec lives until clock_nanosleep returns; no remainder is used.
+        match unsafe { libc::clock_nanosleep(libc::CLOCK_MONOTONIC, libc::TIMER_ABSTIME, &at, core::ptr::null_mut()) } {
             // The kernel's time came: the wait ends once the deadline has passed on its clock.
-            Ok(()) => Ok(Once::<()>::TimedOut),
-            Err(Errno::Intr) => Ok(Once::Interrupted),
-            Err(error) => Err(io::Error::from_raw_os_error(i32::from(error.raw()))),
+            0 => Ok(Once::<()>::TimedOut),
+            code if code == libc::EINTR => Ok(Once::Interrupted),
+            code => Err(io::Error::from_raw_os_error(code)),
         }
     })
     .map(|_| ())
@@ -388,10 +446,7 @@ mod tests {
     //! the ring's): a park woken, one that ends at its deadline, one a signal interrupts, a
     //! child's exit waited for past a deadline and to its end, a poll and a sleep.
 
-    use blaze_sys::posix::{
-        proc,
-        signal::{SIGKILL, SIGUSR2},
-    };
+    use libc::{SIGKILL, SIGUSR2};
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -399,7 +454,7 @@ mod tests {
 
     use super::{
         AtomicU32, Children, Clock, Deadline, Direct, Duration, Errno, FutexCalls, Kernel, Waited,
-        c_int, io, linux, poll, sleep_until,
+        c_int, io, poll, sleep_until,
     };
     use crate::ok;
     use crate::wait::{
@@ -490,7 +545,7 @@ mod tests {
             at: Option<Duration>,
         ) -> io::Result<()> {
             let waited = Kernel.futex_wait(word, expected, at);
-            if waited.as_ref().is_err_and(|it| it.raw_os_error() == Some(i32::from(Errno::Intr.raw()))) {
+            if waited.as_ref().is_err_and(|it| it.raw_os_error() == Some(Errno::INTR.raw_os_error())) {
                 self.0.fetch_add(1, Ordering::SeqCst);
             }
             waited
@@ -509,13 +564,15 @@ mod tests {
     fn a_park_interrupted_by_signals_ends_at_its_deadline() {
         // A handler that does nothing, so the signal ends the wait and not the process. The
         // one place a blaze thread is signalled: a test of what an interruption does.
-        let mut action = linux::signal::SigAction::DEFAULT;
-        let signal = ok(u32::try_from(SIGUSR2));
+        // SAFETY: all-zero sigaction is valid before setting its handler.
+        let mut action: libc::sigaction = unsafe { core::mem::zeroed() };
+        let signal = SIGUSR2;
         action.sa_sigaction = nothing as extern "C" fn(c_int) as usize;
         // SAFETY: nothing is a static one-argument handler, has no effects and needs no alternate stack.
-        ok(unsafe { linux::signal::set_action(signal, &action) });
-        let me = linux::sample::gettid();
-        let process = linux::getpid();
+        assert_eq!(unsafe { libc::sigaction(signal, &action, core::ptr::null_mut()) }, 0);
+        // SAFETY: gettid and getpid have no pointer arguments.
+        let me = unsafe { libc::syscall(libc::SYS_gettid) };
+        let process = unsafe { libc::getpid() };
         let parked = Arc::new(AtomicU32::new(0));
         let signaller = {
             let parked = Arc::clone(&parked); // clone: a reference count, for the signalling thread
@@ -525,7 +582,8 @@ mod tests {
                         return;
                     }
                     nap(ms(5));
-                    _ = linux::signal::tgkill(process, me, signal);
+                    // SAFETY: target the specific live test thread and the test handler.
+                    _ = unsafe { libc::syscall(libc::SYS_tgkill, process, me, signal) };
                 }
             })
         };
@@ -579,7 +637,7 @@ mod tests {
         let reaped = reaping::reap(what, &mut Direct(&Kernel), pid, deadline, &clock, plant);
         match ok(reaped) {
             Waited::Ready((status, _)) => {
-                assert!(proc::WIFSIGNALED(status) && proc::WTERMSIG(status) == SIGKILL);
+                assert!(libc::WIFSIGNALED(status) && libc::WTERMSIG(status) == SIGKILL);
             }
             Waited::Deadline => panic!("a killed child was not reaped within 60 s"),
         }
@@ -587,7 +645,7 @@ mod tests {
         let deadline = Some(Deadline::after(clock.now(), LONG));
         let again = Direct(&Kernel).exited("a test's child", pid, true, deadline, &clock);
         let error = again.expect_err("a reaped child was waited for again");
-        assert_eq!(error.io_error().and_then(io::Error::raw_os_error), Some(i32::from(Errno::Child.raw())));
+        assert_eq!(error.io_error().and_then(io::Error::raw_os_error), Some(Errno::CHILD.raw_os_error()));
     }
 
     #[test]
@@ -604,8 +662,8 @@ mod tests {
         let reaped = reaping::reap(what, &mut Direct(&Kernel), pid, deadline, &clock, plant);
         match ok(reaped) {
             Waited::Ready((status, _)) => {
-                assert!(proc::WIFEXITED(status));
-                assert_eq!(proc::WEXITSTATUS(status), 7);
+                assert!(libc::WIFEXITED(status));
+                assert_eq!(libc::WEXITSTATUS(status), 7);
             }
             Waited::Deadline => panic!("a child that exits at once was not reaped within 60 s"),
         }
@@ -613,16 +671,17 @@ mod tests {
 
     #[test]
     fn a_poll_ends_at_its_deadline_and_is_ready_once_written() {
-        let (read, write) = ok(crate::raw::retry_intr(|| linux::pipe2(linux::PipeFlags::CLOSE_ON_EXEC)));
+        use std::os::fd::{AsFd as _, AsRawFd as _};
+        let (read, write) = ok(crate::raw::pipe());
         let clock = Monotonic::new();
         let deadline = Deadline::after(clock.now(), ms(30));
-        let events = linux::PollEvents::IN.bits();
-        let polled = poll("a test's pipe", read.fd().raw(), events, Some(deadline), &clock);
+        let events = libc::POLLIN;
+        let polled = poll("a test's pipe", read.as_raw_fd(), events, Some(deadline), &clock);
         assert_eq!(ok(polled), Waited::Deadline);
         assert!(deadline.passed(clock.now()));
-        assert_eq!(crate::raw::retry_intr(|| linux::write(write.fd(), &[1])), Ok(1));
+        assert_eq!(crate::raw::retry_intr(|| rustix::io::write(write.as_fd(), &[1])), Ok(1));
         let deadline = Some(Deadline::after(clock.now(), LONG));
-        match ok(poll("a test's pipe", read.fd().raw(), events, deadline, &clock)) {
+        match ok(poll("a test's pipe", read.as_raw_fd(), events, deadline, &clock)) {
             Waited::Ready(revents) => assert_ne!(revents & events, 0),
             Waited::Deadline => panic!("a written pipe did not poll readable within 60 s"),
         }

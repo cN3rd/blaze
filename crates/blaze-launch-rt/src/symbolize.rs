@@ -411,22 +411,20 @@ impl GlobalJitCodeTable {
         }
         #[cfg(unix)]
         {
-            use blaze_sys::posix::io;
+            use rustix::mm::{self, MapFlags, ProtFlags};
             let bytes = core::mem::size_of::<GlobalStorage>();
             // SAFETY: anonymous private zero-initialized mapping; all-zero bytes are valid for
             // `GlobalStorage` (`JitCodeEntry::EMPTY`, `(0, 0)`, and `AtomicUsize::new(0)`).
             let mapped = unsafe {
-                io::mmap(
-                    None,
+                mm::mmap_anonymous(
+                    core::ptr::null_mut(),
                     bytes,
-                    io::Prot::READ | io::Prot::WRITE,
-                    io::MapFlags::PRIVATE | io::MapFlags::ANONYMOUS,
-                    None,
-                    0,
+                    ProtFlags::READ | ProtFlags::WRITE,
+                    MapFlags::PRIVATE,
                 )
             }
             .ok()?;
-            let ptr = mapped.as_ptr().cast::<GlobalStorage>();
+            let ptr = mapped.cast::<GlobalStorage>();
             match self.storage.compare_exchange(
                 core::ptr::null_mut(),
                 ptr,
@@ -439,7 +437,7 @@ impl GlobalJitCodeTable {
                 }
                 Err(winner) => {
                     // SAFETY: `mapped` was freshly allocated by this call and never published.
-                    _ = unsafe { io::munmap(mapped, bytes) };
+                    _ = unsafe { mm::munmap(mapped, bytes) };
                     // SAFETY: `winner` is a non-null `GlobalStorage` published by another thread.
                     Some(unsafe { &*winner })
                 }

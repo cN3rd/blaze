@@ -30,7 +30,7 @@ use bstd::io::bulk::BulkError;
     all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 use bstd::io::bulk::NativeSliceWriter;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(windows)]
 use bstd::io::bulk::SliceWriter;
 #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
 use bstd::io::bulk::{BulkWriter, FixedSlabPool, FixedSlabPoolOpts, SlabPolicy};
@@ -558,7 +558,7 @@ struct OutputLock {
     #[cfg(windows)]
     _file: std::fs::File,
     #[cfg(unix)]
-    _fd: blaze_sys::posix::io::OwnedFd,
+    _fd: std::os::fd::OwnedFd,
 }
 
 #[cfg(windows)]
@@ -575,20 +575,20 @@ impl OutputLock {
 #[cfg(unix)]
 impl OutputLock {
     fn acquire(sidecar_path: &str, shared: SharedAlloc<'static>) -> Result<Self, OutputIoWorkerError> {
-        use blaze_sys::Errno;
-        use blaze_sys::posix::io::{LockOp, OpenFlags, flock, open};
+        use rustix::io::Errno;
+        use rustix::fs::{FlockOperation, Mode, OFlags, flock, open};
 
         let path = crate::guarded::format_scratch(shared.local(), format_args!("{sidecar_path}.lock"));
         let path = path.as_str();
         let mut buf = [0; 4096];
         let sys_path = syscall_path(path, &mut buf, shared)?;
-        let flags = OpenFlags::WRITE.with(OpenFlags::CREATE).with(OpenFlags::CLOSE_ON_EXEC);
-        let fd = open(sys_path, flags, 0o644)
+        let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::CLOEXEC;
+        let fd = open(sys_path, flags, Mode::from_bits_retain(0o644))
             .map_err(|errno| executable_io(path, "open output lock", errno, shared))?;
         loop {
-            match flock(fd.fd(), LockOp::EXCLUSIVE) {
+            match flock(&fd, FlockOperation::LockExclusive) {
                 Ok(()) => return Ok(Self { _fd: fd }),
-                Err(Errno::Intr) => continue,
+                Err(Errno::INTR) => continue,
                 Err(errno) => return Err(executable_io(path, "lock output", errno, shared)),
             }
         }
@@ -665,15 +665,13 @@ fn posix_slice_backend() -> BulkIoBackend {
     all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 struct PosixNativeSliceWriter<'a> {
-    fd: &'a blaze_sys::posix::io::OwnedFd,
+    fd: &'a std::os::fd::OwnedFd,
     path: &'a str,
     shared: SharedAlloc<'static>,
     // No `&Cx`: the writer is shared by the output workers (`BulkSliceWriter: Sync`), and a
     // task context is local to its thread.
     #[cfg(target_os = "linux")]
     lanes: Vec<bstd::sync::Lock<Option<LinuxSliceLane>>, SharedAlloc<'static>>,
-    #[cfg(target_os = "macos")]
-    writer: NativeSliceWriter<'static>,
 }
 
 #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
@@ -687,8 +685,8 @@ struct LinuxSliceLane {
 impl LinuxSliceLane {
     const SLOT_BYTES: usize = 256 << 10;
 
-    fn new(fd: blaze_sys::Fd) -> Result<Self, BulkError> {
-        let fd = blaze_sys::posix::io::dup_at_least(fd, 0, true)
+    fn new(fd: std::os::fd::BorrowedFd<'_>) -> Result<Self, BulkError> {
+        let fd = rustix::io::fcntl_dupfd_cloexec(fd, 0)
             .map_err(|errno| BulkError::Os { op: bstd::io::bulk::BulkOp::Open, errno })?;
         let writer = NativeSliceWriter::from_owned_fd_worker_pool(fd)?;
         let slab = FixedSlabPool::try_new(FixedSlabPoolOpts {
@@ -706,7 +704,7 @@ impl LinuxSliceLane {
 ))]
 impl<'a> PosixNativeSliceWriter<'a> {
     fn new(
-        fd: &'a blaze_sys::posix::io::OwnedFd,
+        fd: &'a std::os::fd::OwnedFd,
         sink: &'a HostSliceOutputSink<'_>,
         len: Option<usize>,
     ) -> Result<Self, OutputIoWorkerError> {
@@ -714,7 +712,7 @@ impl<'a> PosixNativeSliceWriter<'a> {
         #[cfg(target_os = "linux")]
         {
             if let Some(len) = len {
-                NativeSliceWriter::prepare_file(fd.fd(), (len as u64)).map_err(error)?;
+                NativeSliceWriter::prepare_file(std::os::fd::AsFd::as_fd(fd), len as u64).map_err(error)?;
             }
             // Bound total pinned buffers to 4 MiB. A patch emitter runs sequentially.
             let lanes = len.map_or(1, |len| {
@@ -729,22 +727,19 @@ impl<'a> PosixNativeSliceWriter<'a> {
         }
         #[cfg(target_os = "macos")]
         {
-            let duplicate = blaze_sys::posix::io::dup_at_least(fd.fd(), 0, true)
-                .map_err(|errno| executable_io(sink.output_path, "duplicate executable descriptor", errno, sink.shared))?;
-            let mut writer = NativeSliceWriter::from_owned_fd(duplicate);
             if let Some(len) = len {
-                writer.prepare_output((len as u64)).map_err(error)?;
+                NativeSliceWriter::prepare_file(std::os::fd::AsFd::as_fd(fd), len as u64).map_err(error)?;
             }
-            Ok(Self { fd, path: sink.output_path, shared: sink.shared, writer })
+            Ok(Self { fd, path: sink.output_path, shared: sink.shared })
         }
     }
 
     fn sync_full(&mut self) -> Result<(), OutputIoWorkerError> {
         #[cfg(target_os = "linux")]
-        return blaze_sys::posix::io::fsync(self.fd.fd())
+        return rustix::fs::fsync(self.fd)
             .map_err(|errno| executable_io(self.path, "sync executable", errno, self.shared));
         #[cfg(target_os = "macos")]
-        self.writer.sync_full().map_err(|error| bulk_output_error(self.path, error, self.shared))
+        rustix::fs::fsync(self.fd).map_err(|errno| executable_io(self.path, "sync executable", errno, self.shared))
     }
 }
 
@@ -760,6 +755,7 @@ impl BulkSliceWriter for PosixNativeSliceWriter<'_> {
     }
 
     fn write_slice_at(&self, offset: u64, bytes: &[u8]) -> Result<(), Self::Error> {
+        #[cfg(target_os = "linux")]
         let error = |error| bulk_output_error(self.path, error, self.shared);
         #[cfg(target_os = "linux")]
         {
@@ -779,16 +775,28 @@ impl BulkSliceWriter for PosixNativeSliceWriter<'_> {
             };
             let lane = match &mut *slot {
                 Some(lane) => lane,
-                vacant => vacant.insert(LinuxSliceLane::new(self.fd.fd()).map_err(error)?),
+                vacant => vacant.insert(LinuxSliceLane::new(std::os::fd::AsFd::as_fd(self.fd)).map_err(error)?),
             };
             lane.writer.write_slice_at(&mut lane.slab, offset, bytes).map(|_| ()).map_err(error)
         }
         #[cfg(target_os = "macos")]
-        self.writer.write_positioned_slice(offset, bytes).map(|_| ()).map_err(error)
+        {
+            let mut rest = bytes;
+            let mut at = offset;
+            while !rest.is_empty() {
+                match rustix::io::pwrite(self.fd, rest, at) {
+                    Ok(0) => return Err(executable_io(self.path, "write executable", rustix::io::Errno::IO, self.shared)),
+                    Ok(n) => { rest = &rest[n..]; at += n as u64; }
+                    Err(rustix::io::Errno::INTR) => continue,
+                    Err(errno) => return Err(executable_io(self.path, "write executable", errno, self.shared)),
+                }
+            }
+            Ok(())
+        }
     }
 
     fn read_slice_at(&self, offset: u64, dst: &mut [u8]) -> Result<(), Self::Error> {
-        bstd::io::bulk::read_output_slice_at(self.fd.fd(), offset, dst)
+        bstd::io::bulk::read_output_slice_at(std::os::fd::AsFd::as_fd(self.fd), offset, dst)
             .map_err(|error| bulk_output_error(self.path, error, self.shared))
     }
 }
@@ -806,8 +814,8 @@ impl SliceOutputSink for HostSliceOutputSink<'_> {
         len: usize,
         emit: impl FnOnce(&Self::Writer<'_>) -> Result<R, ExportError>,
     ) -> Result<Result<R, ExportError>, Self::Error> {
-        use blaze_sys::posix::io::{CWD, OpenFlags, close, openat};
-        use blaze_sys::posix::proc::{Unlink, change_mode, rename_at, unlink_at};
+        use rustix::fs::{AtFlags, CWD, Mode, OFlags, fchmod, openat, renameat, unlinkat};
+
 
         let output = self.output_path;
         let shared = self.shared;
@@ -817,9 +825,8 @@ impl SliceOutputSink for HostSliceOutputSink<'_> {
         let stage = syscall_path(stage.as_str(), &mut stage_buf, shared)?;
         let final_name = syscall_path(output, &mut output_buf, shared)?;
         let error = |what, errno| executable_io(output, what, errno, shared);
-        let flags = OpenFlags::READ_WRITE.with(OpenFlags::CREATE)
-            .with(OpenFlags::EXCLUSIVE).with(OpenFlags::CLOSE_ON_EXEC);
-        let fd = openat(CWD, stage, flags, 0o755)
+        let flags = OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
+        let fd = openat(CWD, stage, flags, Mode::from_bits_retain(0o755))
             .map_err(|errno| error("create executable staging file", errno))?;
 
         let _backend_span = self.cx.span(posix_slice_backend().name());
@@ -827,13 +834,13 @@ impl SliceOutputSink for HostSliceOutputSink<'_> {
             let mut writer = PosixNativeSliceWriter::new(&fd, self, Some(len))?;
             let result = emit(&writer);
             if result.is_ok() {
-                change_mode(fd.fd(), 0o755).map_err(|errno| error("mark staged executable", errno))?;
+                fchmod(&fd, Mode::from_bits_retain(0o755)).map_err(|errno| error("mark staged executable", errno))?;
                 writer.sync_full()?;
             }
             drop(writer);
-            close(fd).map_err(|errno| error("close staged executable", errno))?;
+            drop(fd);
             if result.is_ok() {
-                rename_at(CWD, stage, CWD, final_name)
+                renameat(CWD, stage, CWD, final_name)
                     .map_err(|errno| error("publish executable", errno))?;
             }
             Ok(result)
@@ -841,8 +848,8 @@ impl SliceOutputSink for HostSliceOutputSink<'_> {
         if matches!(&result, Ok(Ok(_))) {
             // Rename consumed the staging name. Never unlink it on a later stat failure.
             self.stamp = executable_stamp(output, shared)?;
-        } else if let Err(why) = unlink_at(CWD, stage, Unlink::File) {
-            drop(why);
+        } else {
+            let _ = unlinkat(CWD, stage, AtFlags::empty());
         }
         result
     }
@@ -965,12 +972,12 @@ pub(super) enum OutputIoWorkerError {
     WriteOutput(bstd::fs::FsError),
     ReadOutput(bstd::fs::FsError),
     #[cfg(unix)]
-    Chmod { path: String<SharedAlloc<'static>>, errno: blaze_sys::Errno },
+    Chmod { path: String<SharedAlloc<'static>>, errno: rustix::io::Errno },
     #[cfg(unix)]
     ExecutableIo {
         path: String<SharedAlloc<'static>>,
         what: &'static str,
-        errno: blaze_sys::Errno,
+        errno: rustix::io::Errno,
     },
     BulkExecutableIo { path: String<SharedAlloc<'static>>, error: BulkError },
     SliceRange,
@@ -997,7 +1004,7 @@ impl OutputIoWorkerError {
             #[cfg(unix)]
             OutputIoWorkerError::ExecutableIo { path, what, errno } => {
                 let shown = super::error::ErrorText::format(
-                    format_args!("`{}`: {} ({}): {}", path.as_str(), errno.name(), errno.raw(), errno.what()),
+                    format_args!("`{}`: {} ({}): {}", path.as_str(), errno, errno.raw_os_error(), std::io::Error::from(errno)),
                     heap.alloc(),
                 );
                 ExportCliError::Decode { symbol: [0; 32], what, shown }
@@ -1072,8 +1079,8 @@ fn ensure_output_parent_dir_send(
                 let path = crate::guarded::format_scratch(shared.local(), format_args!("{}/{dir}", parent.trim_end_matches('/')));
                 let mut buf = [0; 4096];
                 let sys_path = syscall_path(path.as_str(), &mut buf, shared)?;
-                match blaze_sys::posix::proc::make_dir_mode(sys_path, 0o777) {
-                    Ok(()) | Err(blaze_sys::Errno::Exist) => {}
+                match rustix::fs::mkdir(sys_path, rustix::fs::Mode::from_bits_retain(0o777)) {
+                    Ok(()) | Err(rustix::io::Errno::EXIST) => {}
                     Err(errno) => return Err(executable_io(path.as_str(), "create executable parent", errno, shared)),
                 }
             }
@@ -1435,7 +1442,7 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
     if !simulated {
         match executable_stamp(output_path, shared) {
             Ok(stamp) if stamp == prev_slots.file_stamp() && stamp.len == prev_slots.image_len() => {}
-            Ok(_) | Err(OutputIoWorkerError::ExecutableIo { errno: blaze_sys::Errno::NoEnt, .. }) => {
+            Ok(_) | Err(OutputIoWorkerError::ExecutableIo { errno: rustix::io::Errno::NOENT, .. }) => {
                 return Ok(IncrementalPatchAttempt::NeedFullLink { reason: DeltaSkipNote::FileStampChanged });
             }
             Err(error) => return Err(error.into_cli_error(heap)),
@@ -1621,24 +1628,23 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
     })
 }
 
-/// Marks `output_path` executable (`0o755`) via safe `blaze_sys::posix` calls (`openat` + `fchmod`),
+/// Marks `output_path` executable (`0o755`) via `openat` + `fchmod`,
 /// returning a `Send`-safe [`OutputIoWorkerError`].
 #[cfg(unix)]
 fn chmod_executable_send(output_path: &str, shared: SharedAlloc<'static>) -> Result<(), OutputIoWorkerError> {
-    use blaze_sys::posix::io::{CWD, OpenFlags, openat};
-    use blaze_sys::posix::proc::change_mode;
+    use rustix::fs::{CWD, OFlags, Mode, openat, fchmod};
 
     let mut buf = [0; 4096];
     let path = syscall_path(output_path, &mut buf, shared)?;
 
-    let fd = openat(CWD, path, OpenFlags::READ.with(OpenFlags::CLOSE_ON_EXEC), 0)
+    let fd = openat(CWD, path, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
         .map_err(|errno| OutputIoWorkerError::Chmod { path: String::from_str_in(output_path, shared), errno })?;
-    change_mode(fd.fd(), 0o755)
+    fchmod(&fd, Mode::from_bits_retain(0o755))
         .map_err(|errno| OutputIoWorkerError::Chmod { path: String::from_str_in(output_path, shared), errno })?;
     Ok(())
 }
 
-/// Marks `output_path` executable (`0o755`) via safe `blaze_sys::posix` calls (`openat` + `fchmod`).
+/// Marks `output_path` executable (`0o755`) via `openat` + `fchmod`.
 #[cfg(unix)]
 pub(super) fn chmod_executable(output_path: &str, heap: &'static blaze_own::Heap) -> Result<(), CliError> {
     chmod_executable_send(output_path, heap.shared()).map_err(|err| err.into_cli_error(heap))
@@ -1649,7 +1655,7 @@ fn syscall_path<'b>(
     path: &str,
     buf: &'b mut [u8; 4096],
     shared: SharedAlloc<'static>,
-) -> Result<blaze_sys::Path<'b>, OutputIoWorkerError> {
+) -> Result<&'b core::ffi::CStr, OutputIoWorkerError> {
     let bytes = path.as_bytes();
     // The path and its NUL in one window of `buf`, which the returned path borrows for `'b`.
     let filled = buf.get_mut(..=bytes.len()).map(|window| {
@@ -1662,11 +1668,11 @@ fn syscall_path<'b>(
         path: String::from_str_in(path, shared),
         why: OutputPathIssue::ContainsNulOrTooLong,
     })?;
-    Ok(blaze_sys::Path::new(cstr))
+    Ok(cstr)
 }
 
 #[cfg(unix)]
-fn executable_io(path: &str, what: &'static str, errno: blaze_sys::Errno, shared: SharedAlloc<'static>) -> OutputIoWorkerError {
+fn executable_io(path: &str, what: &'static str, errno: rustix::io::Errno, shared: SharedAlloc<'static>) -> OutputIoWorkerError {
     OutputIoWorkerError::ExecutableIo { path: String::from_str_in(path, shared), what, errno }
 }
 
@@ -1674,7 +1680,7 @@ fn executable_io(path: &str, what: &'static str, errno: blaze_sys::Errno, shared
     target_os = "macos",
     all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
-fn file_stamp(stat: blaze_sys::posix::proc::stat) -> FileStamp {
+fn file_stamp(stat: rustix::fs::Stat) -> FileStamp {
     FileStamp {
         #[cfg(target_os = "linux")]
         dev: stat.st_dev,
@@ -1683,9 +1689,9 @@ fn file_stamp(stat: blaze_sys::posix::proc::stat) -> FileStamp {
         ino: stat.st_ino,
         len: u64::from_ne_bytes(stat.st_size.to_ne_bytes()),
         mtime: stat.st_mtime,
-        mtime_nsec: stat.st_mtime_nsec,
+        mtime_nsec: stat.st_mtime_nsec as i64,
         ctime: stat.st_ctime,
-        ctime_nsec: stat.st_ctime_nsec,
+        ctime_nsec: stat.st_ctime_nsec as i64,
     }
 }
 
@@ -1694,11 +1700,11 @@ fn file_stamp(stat: blaze_sys::posix::proc::stat) -> FileStamp {
     all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
 fn executable_stamp(path: &str, shared: SharedAlloc<'static>) -> Result<FileStamp, OutputIoWorkerError> {
-    use blaze_sys::posix::{io::CWD, proc::stat_at};
+    use rustix::fs::{CWD, statat, AtFlags};
 
     let mut buf = [0; 4096];
     let sys_path = syscall_path(path, &mut buf, shared)?;
-    stat_at(CWD, sys_path, 0).map(file_stamp)
+    statat(CWD, sys_path, AtFlags::empty()).map(file_stamp)
         .map_err(|errno| executable_io(path, "stat executable", errno, shared))
 }
 
@@ -1710,23 +1716,22 @@ fn open_executable_for_patch(
     path: &str,
     expected: Option<FileStamp>,
     shared: SharedAlloc<'static>,
-) -> Result<Option<blaze_sys::posix::io::OwnedFd>, OutputIoWorkerError> {
-    use blaze_sys::posix::io::{CWD, OpenFlags, openat};
-    use blaze_sys::posix::proc::stat_fd;
+) -> Result<Option<std::os::fd::OwnedFd>, OutputIoWorkerError> {
+    use rustix::fs::{CWD, OFlags, Mode, openat, fstat};
 
     let error = |what, errno| executable_io(path, what, errno, shared);
     let mut buf = [0; 4096];
     let sys_path = syscall_path(path, &mut buf, shared)?;
-    let flags = OpenFlags::READ_WRITE.with(OpenFlags::CLOSE_ON_EXEC).with(OpenFlags::NO_FOLLOW);
-    let fd = match openat(CWD, sys_path, flags, 0) {
+    let flags = OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+    let fd = match openat(CWD, sys_path, flags, Mode::empty()) {
         Ok(fd) => fd,
-        Err(blaze_sys::Errno::TxtBsy) => return Ok(None),
+        Err(rustix::io::Errno::TXTBSY) => return Ok(None),
         Err(errno) => return Err(error("open executable for patch", errno)),
     };
     if let Some(expected) = expected {
-        let actual = stat_fd(fd.fd()).map(file_stamp).map_err(|errno| error("stat executable before patch", errno))?;
+        let actual = fstat(&fd).map(file_stamp).map_err(|errno| error("stat executable before patch", errno))?;
         if actual != expected {
-            return Err(error("executable changed before patch", blaze_sys::Errno::Stale));
+            return Err(error("executable changed before patch", rustix::io::Errno::STALE));
         }
     }
     Ok(Some(fd))
@@ -1739,25 +1744,25 @@ fn open_executable_for_patch(
 fn patch_opened_executable(
     cx: &Cx,
     path: &str,
-    fd: blaze_sys::posix::io::OwnedFd,
+    fd: std::os::fd::OwnedFd,
     mark_executable: bool,
     flush: impl FnOnce(&PosixNativeSliceWriter<'_>) -> Result<(), OutputIoWorkerError>,
     shared: SharedAlloc<'static>,
 ) -> Result<FileStamp, OutputIoWorkerError> {
-    use blaze_sys::posix::io::close;
-    use blaze_sys::posix::proc::{change_mode, stat_fd};
+
+    use rustix::fs::{Mode, fchmod, fstat};
 
     let error = |what, errno| executable_io(path, what, errno, shared);
     let sink = HostSliceOutputSink { cx, output_path: path, shared, stamp: FileStamp::default() };
     let mut writer = PosixNativeSliceWriter::new(&fd, &sink, None)?;
     flush(&writer)?;
     if mark_executable {
-        change_mode(fd.fd(), 0o755).map_err(|errno| error("mark staged executable", errno))?;
+        fchmod(&fd, Mode::from_bits_retain(0o755)).map_err(|errno| error("mark staged executable", errno))?;
     }
     writer.sync_full()?;
     drop(writer);
-    let stamp = stat_fd(fd.fd()).map(file_stamp).map_err(|errno| error("stat patched executable", errno))?;
-    close(fd).map_err(|errno| error("close patched executable", errno))?;
+    let stamp = fstat(&fd).map(file_stamp).map_err(|errno| error("stat patched executable", errno))?;
+    drop(fd);
     Ok(stamp)
 }
 
@@ -1770,12 +1775,13 @@ fn patch_executable(
     shared: SharedAlloc<'static>,
 ) -> Result<FileStamp, OutputIoWorkerError> {
     let Some(fd) = open_executable_for_patch(path, expected, shared)? else {
-        return Err(executable_io(path, "open executable for patch", blaze_sys::Errno::TxtBsy, shared));
+        return Err(executable_io(path, "open executable for patch", rustix::io::Errno::TXTBSY, shared));
     };
     patch_opened_executable(cx, path, fd, expected.is_none(), flush, shared)
 }
 
 #[cfg(target_os = "macos")]
+#[expect(unsafe_code, reason = "clonefile reads two live NUL-terminated paths")]
 fn patch_cloned_executable(
     cx: &Cx,
     output: &str,
@@ -1785,34 +1791,37 @@ fn patch_cloned_executable(
 ) -> Result<FileStamp, OutputIoWorkerError> {
     use core::fmt::Write as _;
     use core::sync::atomic::{AtomicU64, Ordering};
-    use blaze_sys::posix::io::CWD;
-    use blaze_sys::posix::proc::{Unlink, clone_file, rename_at, unlink_at};
+    use rustix::fs::{AtFlags, CWD, renameat, unlinkat};
 
     static STAGE_SEQ: AtomicU64 = AtomicU64::new(0);
     let pid = rustix::process::getpid().as_raw_pid();
     let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
     let mut staged = String::new_in(shared);
     write!(staged, "{output}.blaze-patch.{pid}.{seq}")
-        .map_err(|_| executable_io(output, "format executable staging path", blaze_sys::Errno::Inval, shared))?;
+        .map_err(|_| executable_io(output, "format executable staging path", rustix::io::Errno::INVAL, shared))?;
     let staged = staged.as_str();
     let mut src_buf = [0; 4096];
     let mut dst_buf = [0; 4096];
     let src = syscall_path(output, &mut src_buf, shared)?;
     let dst = syscall_path(staged, &mut dst_buf, shared)?;
     if executable_stamp(output, shared)? != expected {
-        return Err(executable_io(output, "executable changed before clone", blaze_sys::Errno::Stale, shared));
+        return Err(executable_io(output, "executable changed before clone", rustix::io::Errno::STALE, shared));
     }
-    clone_file(src, dst).map_err(|errno| executable_io(output, "clone executable for patch", errno, shared))?;
+    // SAFETY: both C strings remain valid during this call.
+    if unsafe { libc::clonefile(src.as_ptr(), dst.as_ptr(), 0) } != 0 {
+        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO);
+        return Err(executable_io(output, "clone executable for patch", rustix::io::Errno::from_raw_os_error(errno), shared));
+    }
     let result = (|| {
         let staged_stamp = patch_executable(cx, staged, None, flush, shared)?;
         if executable_stamp(output, shared)? != expected {
-            return Err(executable_io(output, "executable changed before rename", blaze_sys::Errno::Stale, shared));
+            return Err(executable_io(output, "executable changed before rename", rustix::io::Errno::STALE, shared));
         }
-        rename_at(CWD, dst, CWD, src).map_err(|errno| executable_io(output, "publish patched executable", errno, shared))?;
+        renameat(CWD, dst, CWD, src).map_err(|errno| executable_io(output, "publish patched executable", errno, shared))?;
         Ok(staged_stamp)
     })();
     if result.is_err() {
-        if let Err(why) = unlink_at(CWD, dst, Unlink::File) {
+        if let Err(why) = unlinkat(CWD, dst, AtFlags::empty()) {
             drop(why);
         }
     }
@@ -1820,7 +1829,7 @@ fn patch_cloned_executable(
     // Rename consumed the staging name and can update ctime.
     let stamp = executable_stamp(output, shared)?;
     if stamp.dev != staged_stamp.dev || stamp.ino != staged_stamp.ino {
-        return Err(executable_io(output, "executable changed after rename", blaze_sys::Errno::Stale, shared));
+        return Err(executable_io(output, "executable changed after rename", rustix::io::Errno::STALE, shared));
     }
     Ok(stamp)
 }

@@ -376,7 +376,7 @@ fn private_dir(package: &str, dir: &Path) -> Result<u32, ScriptError> {
                 package: package.to_owned(),
                 why: ScriptWhy::Load(format!("{}: path contains NUL at {}", dir.display(), error.nul_position())),
             })?;
-            match blaze_sys::macos::has_extended_acl(&cpath) {
+            match crate::macos_host::has_extended_acl(&cpath) {
                 Ok(false) => {}
                 Ok(true) => {
                     return Err(ScriptError {
@@ -394,7 +394,7 @@ fn private_dir(package: &str, dir: &Path) -> Result<u32, ScriptError> {
                         why: ScriptWhy::Load(format!(
                             "{}: checking macOS extended ACL failed: {}",
                             dir.display(),
-                            std::io::Error::from_raw_os_error(i32::from(errno.raw()))
+                            std::io::Error::from(errno)
                         )),
                     });
                 }

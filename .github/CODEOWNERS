@@ -15,7 +15,6 @@
 # -----------------------------------------------------------------------------
 /crates/blaze-sfi-verify/ @andrewgazelka
 /crates/blaze-spawn/ @andrewgazelka
-/crates/blaze-sys/ @andrewgazelka
 
 # -----------------------------------------------------------------------------
 # Tier 2: Allocator, Dependency Pinning & Release Surface

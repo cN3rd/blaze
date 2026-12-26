@@ -78,9 +78,6 @@ blaze-roots.workspace = true
 blaze-comptime-sys.workspace = true
 # Multi-call native fact shim (`shim_main`, `rpc_ask_rustc_probe`, `load_rpc_ready`).
 blaze-fact-shim = { workspace = true, optional = true }
-# `host.rs`, `jobserver.rs`, `fact_pins.rs`, `native_script.rs`, `sandbox.rs`,
-# `comptime_script.rs`: OS syscalls, dynamic loader, signals, sockets, fifos and poll.
-blaze-sys.workspace = true
 # Canonical `.blaze/` home and checkout paths (`blaze_paths`).
 blaze-paths.workspace = true
 # `clang_shelf.rs`: on-demand HTTPS fetch of the pinned C toolchain archive, streamed (D69).
@@ -88,6 +85,9 @@ blaze-paths.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 rustix.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
 
 [dev-dependencies]
 # `blaze_own::testing::heap()`: a test's root allocator (D102).

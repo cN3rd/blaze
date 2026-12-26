@@ -228,14 +228,14 @@ pub(crate) unsafe fn map_pages(
     len: usize,
     range: core::ops::Range<usize>,
 ) -> Result<(), SysError> {
-    use blaze_sys::linux::{MapFlags, Prot, mmap};
+    use rustix::mm::{MapFlags, ProtFlags, mmap};
     use bzex::ExtentAccess;
     if range.is_empty() {
         return Ok(());
     }
-    let failure = |errno: blaze_sys::Errno| SysError {
+    let failure = |errno: rustix::io::Errno| SysError {
         call: "mmap(sealed BZEX01 extent)",
-        errno: errno.raw().into(),
+        errno: errno.raw_os_error(),
         at: range.start,
         len: range.len(),
     };
@@ -244,22 +244,22 @@ pub(crate) unsafe fn map_pages(
         || extent.target_offset.checked_add(extent.len).is_none_or(|end| range.end > end)
         || range.end > len || !range.start.is_multiple_of(page) || !range.end.is_multiple_of(page)
     {
-        return Err(failure(blaze_sys::Errno::Inval));
+        return Err(failure(rustix::io::Errno::INVAL));
     }
     let dest = base.checked_add(range.start)
         .and_then(|addr| core::ptr::NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(addr)))
-        .ok_or_else(|| failure(blaze_sys::Errno::Inval))?;
+        .ok_or_else(|| failure(rustix::io::Errno::INVAL))?;
     let prot = match extent.access {
-        ExtentAccess::Execute => Prot::READ | Prot::EXEC,
-        ExtentAccess::ReadOnly => Prot::READ,
-        ExtentAccess::PrivateData => Prot::READ | Prot::WRITE,
+        ExtentAccess::Execute => ProtFlags::READ | ProtFlags::EXEC,
+        ExtentAccess::ReadOnly => ProtFlags::READ,
+        ExtentAccess::PrivateData => ProtFlags::READ | ProtFlags::WRITE,
     };
     let offset = extent.file_offset.checked_add(range.start - extent.target_offset)
-        .ok_or_else(|| failure(blaze_sys::Errno::Inval))?;
+        .ok_or_else(|| failure(rustix::io::Errno::INVAL))?;
     // SAFETY: range checked above, caller exclusively owns these pages. The sealed
     // file cannot shrink or change and PRIVATE keeps each launch's data isolated.
     unsafe {
-        mmap(Some(dest), range.len(), prot, MapFlags::PRIVATE | MapFlags::FIXED, Some(image.fd()), wide(offset))
+        mmap(dest.as_ptr().cast(), range.len(), prot, MapFlags::PRIVATE | MapFlags::FIXED, image.fd(), offset as u64)
     }.map_err(failure)?;
     Ok(())
 }
@@ -2393,7 +2393,9 @@ mod tests {
     fn count_open_fds() -> usize {
         let mut count = 0usize;
         for fd in 0..512 {
-            if blaze_sys::posix::proc::stat_fd(blaze_sys::Fd::new(fd)).is_ok() {
+            let mut stat = core::mem::MaybeUninit::uninit();
+            // SAFETY: `fstat` validates fd and initializes `stat` only on success.
+            if unsafe { libc::fstat(fd, stat.as_mut_ptr()) } == 0 {
                 count += 1;
             }
         }

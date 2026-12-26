@@ -14,12 +14,9 @@ use std::{
 use blaze_own::Share as _;
 
 #[cfg(unix)]
-use blaze_sys::{
-    Errno, Fd, Path as SysPath,
-    posix::{io as sys_io, proc as sys_proc, types::off_t},
-};
+use rustix::{fs::{self as sys_io, OFlags, Mode}, io::Errno};
 #[cfg(unix)]
-use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, FromRawFd as _, OwnedFd};
+use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
 
 use crate::{FileName, threads::inline::LentRead};
 
@@ -168,35 +165,24 @@ const fn choose_route(fact: Openat2Fact) -> BeneathRoute {
     }
 }
 
-/// Why the system's facts could not be had: blaze-sys's [`KernelFacts`] probe answered
-/// something it should not (Linux); nothing elsewhere.
-///
-/// [`KernelFacts`]: blaze_sys::linux::probe::KernelFacts
+/// Why probing the system's openat2 support failed.
 #[cfg(target_os = "linux")]
-type FactsError = blaze_sys::linux::probe::ProbeError;
+type FactsError = rustix::io::Errno;
 #[cfg(all(unix, not(target_os = "linux")))]
 type FactsError = core::convert::Infallible;
 
-/// The system's `openat2` fact. On Linux, blaze-sys's one probe home, [`KernelFacts::probe`]
-/// (`openat2(-1, NULL, NULL, 0)`: `EINVAL` present, `ENOSYS` absent, `EPERM`/`EACCES` denied).
-///
-/// The end state: the top-level process's `KernelFacts`, probed before its second thread, is
-/// handed down to the driver and its [`crate::threads::inline::Inline`] (rule 75), and this
-/// process-wide probe goes. Nothing makes one at the top yet; only `presence(Openat2)` is read
-/// here, which the probe answers truly in a process with threads too.
-///
-/// [`KernelFacts::probe`]: blaze_sys::linux::probe::KernelFacts::probe
+/// The system's `openat2` fact, probed by opening the working directory.
 #[cfg(unix)]
 fn openat2_fact() -> Result<Openat2Fact, FactsError> {
     #[cfg(target_os = "linux")]
     {
-        use blaze_sys::linux::probe::{Fact, KernelFacts, Presence};
-        let facts = KernelFacts::probe()?;
-        Ok(match facts.presence(Fact::Openat2) {
-            Presence::Present => Openat2Fact::Present,
-            Presence::Absent => Openat2Fact::Absent,
-            Presence::Denied => Openat2Fact::Denied,
-        })
+        use rustix::fs::{openat2, ResolveFlags};
+        match openat2(sys_io::CWD, c".", OFlags::PATH, Mode::empty(), ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS) {
+            Ok(_) => Ok(Openat2Fact::Present),
+            Err(Errno::NOSYS) => Ok(Openat2Fact::Absent),
+            Err(Errno::PERM | Errno::ACCESS) => Ok(Openat2Fact::Denied),
+            Err(other) => Err(other),
+        }
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -273,12 +259,11 @@ fn open_beneath(root_dir: &RootDir, root: &Path, rel: &FileName, leaf: Leaf) -> 
     let opened = match route {
         #[cfg(target_os = "linux")]
         BeneathRoute::Openat2 => {
-            use blaze_sys::linux::OpenFlags;
             let kind = match leaf {
-                Leaf::File => OpenFlags::NONBLOCK,
-                Leaf::Directory => OpenFlags::DIRECTORY,
+                Leaf::File => OFlags::NONBLOCK,
+                Leaf::Directory => OFlags::DIRECTORY,
             };
-            openat2_beneath(base_fd, rel, OpenFlags::READ | kind)
+            openat2_beneath(base_fd, rel, OFlags::RDONLY | kind)
         }
         BeneathRoute::Walk { .. } => walk_beneath(base_fd, rel, leaf),
     };
@@ -292,29 +277,19 @@ fn open_beneath(root_dir: &RootDir, root: &Path, rel: &FileName, leaf: Leaf) -> 
 fn openat2_beneath(
     base_fd: BorrowedFd<'_>,
     rel: &FileName,
-    flags: blaze_sys::linux::OpenFlags,
+    flags: OFlags,
 ) -> io::Result<OwnedFd> {
-    use blaze_sys::{
-        Errno,
-        linux::{OpenFlags, OpenHow, Resolve},
-    };
-    let how = OpenHow::new(flags | OpenFlags::CLOSE_ON_EXEC, 0, Resolve::BENEATH | Resolve::NO_SYMLINKS);
+    use rustix::fs::ResolveFlags;
     super::with_c_path(Path::new(rel.as_str()), |cpath| {
         let mut interrupted = 0;
         loop {
-            let opened = blaze_sys::linux::openat2(
-                blaze_sys::Fd::new(base_fd.as_raw_fd()),
-                blaze_sys::Path::new(cpath),
-                &how,
-            );
+            let opened = sys_io::openat2(base_fd, cpath, flags | OFlags::CLOEXEC, Mode::empty(), ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS);
             match opened {
-                #[expect(unsafe_code, reason = "a freshly opened kernel file descriptor, handed from blaze-sys's owner")]
-                // SAFETY: the call opened it for this caller alone; owned once from here.
-                Ok(fd) => return Ok(unsafe { OwnedFd::from_raw_fd(fd.into_raw()) }),
-                Err(Errno::Intr) if interrupted < INTERRUPTS_MOST => {
+                Ok(fd) => return Ok(fd),
+                Err(Errno::INTR) if interrupted < INTERRUPTS_MOST => {
                     interrupted += 1;
                 }
-                Err(errno) => return Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
+                Err(errno) => return Err(errno.into()),
             }
         }
     })
@@ -349,26 +324,22 @@ fn walk_beneath(base: BorrowedFd<'_>, rel: &FileName, leaf: Leaf) -> io::Result<
 
 #[cfg(unix)]
 fn openat_one(dir: BorrowedFd<'_>, component: &str, kind: Leaf) -> io::Result<OwnedFd> {
-    let flags = sys_io::OpenFlags::READ
-        | sys_io::OpenFlags::NO_FOLLOW
-        | sys_io::OpenFlags::CLOSE_ON_EXEC
+    let flags = OFlags::RDONLY
+        | OFlags::NOFOLLOW
+        | OFlags::CLOEXEC
         | match kind {
-            Leaf::File => sys_io::OpenFlags::NONBLOCK,
-            Leaf::Directory => sys_io::OpenFlags::DIRECTORY,
+            Leaf::File => OFlags::NONBLOCK,
+            Leaf::Directory => OFlags::DIRECTORY,
         };
     super::with_c_path(Path::new(component), |cpath| {
         let mut interrupted = 0;
         loop {
-            match sys_io::openat(Fd::new(dir.as_raw_fd()), SysPath::new(cpath), flags, 0) {
-                Ok(fd) => {
-                    #[expect(unsafe_code, reason = "transferring sole ownership of freshly opened fd from blaze-sys")]
-                    // SAFETY: `sys_io::openat` returned a freshly opened descriptor owned exclusively by `fd`.
-                    return Ok(unsafe { OwnedFd::from_raw_fd(fd.into_raw()) });
-                }
-                Err(Errno::Intr) if interrupted < INTERRUPTS_MOST => {
+            match sys_io::openat(dir, cpath, flags, Mode::empty()) {
+                Ok(fd) => return Ok(fd),
+                Err(Errno::INTR) if interrupted < INTERRUPTS_MOST => {
                     interrupted += 1;
                 }
-                Err(errno) => return Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
+                Err(errno) => return Err(errno.into()),
             }
         }
     })
@@ -393,18 +364,18 @@ pub(crate) fn read_at_uninit(file: &File, into: &mut [MaybeUninit<u8>], at: u64)
         return Ok(0);
     }
     let count = into.len().min(usize::try_from(i32::MAX).unwrap_or(usize::MAX));
-    off_t::try_from(at)
+    libc::off_t::try_from(at)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "offset exceeds off_t"))?;
     let mut interrupted = 0;
     loop {
         let dst = into.get_mut(..count).ok_or_else(|| io::Error::other("short pread buffer"))?;
-        match sys_io::pread_uninit(Fd::new(file.as_raw_fd()), dst, at) {
+        match rustix::io::pread(file, dst, at).map(|(read, _)| read.len()) {
             Ok(n) if n <= count => return Ok(n),
             Ok(_) => return Err(io::Error::new(io::ErrorKind::InvalidData, "pread exceeded destination")),
-            Err(Errno::Intr) if interrupted < INTERRUPTS_MOST => {
+            Err(Errno::INTR) if interrupted < INTERRUPTS_MOST => {
                 interrupted += 1;
             }
-            Err(errno) => return Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
+            Err(errno) => return Err(errno.into()),
         }
     }
 }
@@ -519,40 +490,22 @@ fn for_each_entry(
     mut visit: impl FnMut(BorrowedFd<'_>, &core::ffi::CStr) -> io::Result<()>,
 ) -> io::Result<()> {
     let borrowed = dir_fd.as_fd();
-    let mut buf = [0u8; 16 << 10];
-    let mut cbuf = [0u8; 256];
+    let mut buf = [MaybeUninit::uninit(); 16 << 10];
+    let mut entries = sys_io::RawDir::new(borrowed, &mut buf);
     let mut interrupted = 0;
     loop {
-        let entries = match blaze_sys::linux::getdents64(Fd::new(borrowed.as_raw_fd()), &mut buf) {
-            Ok(entries) => {
-                interrupted = 0;
-                entries
-            }
-            Err(Errno::Intr) if interrupted < INTERRUPTS_MOST => {
+        let entry = match entries.next() {
+            Some(Ok(entry)) => { interrupted = 0; entry }
+            None => return Ok(()),
+            Some(Err(Errno::INTR)) if interrupted < INTERRUPTS_MOST => {
                 interrupted += 1;
                 continue;
             }
-            Err(errno) => return Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
+            Some(Err(errno)) => return Err(errno.into()),
         };
-        let mut any = false;
-        for entry in entries {
-            any = true;
-            let bytes = entry.name;
-            if bytes == b"." || bytes == b".." {
-                continue;
-            }
-            let name = cbuf.get_mut(..=bytes.len()).ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidData, "directory entry name exceeds NAME_MAX")
-            })?;
-            let (nul, payload) = name.split_last_mut().ok_or_else(|| io::Error::other("missing NUL slot"))?;
-            payload.copy_from_slice(bytes);
-            *nul = 0;
-            let cname = core::ffi::CStr::from_bytes_with_nul(name)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-            visit(borrowed, cname)?;
-        }
-        if !any {
-            return Ok(());
+        let name = entry.file_name();
+        if name.to_bytes() != b"." && name.to_bytes() != b".." {
+            visit(borrowed, name)?;
         }
     }
 }
@@ -560,95 +513,41 @@ fn for_each_entry(
 /// Walks every non-`.` / non-`..` entry of an open directory descriptor via `fdopendir` +
 /// `readdir` on macOS.
 #[cfg(target_os = "macos")]
+#[expect(unsafe_code, reason = "fdopendir takes ownership of a valid directory fd; readdir borrows its entries")]
 fn for_each_entry(
     dir_fd: OwnedFd,
     mut visit: impl FnMut(BorrowedFd<'_>, &core::ffi::CStr) -> io::Result<()>,
 ) -> io::Result<()> {
-    use blaze_sys::{macos::cold, posix::signal};
-    use core::ffi::{c_char, c_void};
-    use std::os::fd::IntoRawFd as _;
-
-    /// `struct dirent` on 64-bit-inode macOS (`__DARWIN_STRUCT_DIRENTRY`, `<sys/dirent.h>`).
-    #[repr(C)]
-    struct MacDirent {
-        d_ino: u64,
-        d_seekoff: u64,
-        d_reclen: u16,
-        d_namlen: u16,
-        d_type: u8,
-        d_name: [c_char; 1024],
-    }
-    const _: () = assert!(size_of::<MacDirent>() == 1048);
-    let layout = MaybeUninit::<MacDirent>::uninit();
-    let base = layout.as_ptr();
-    #[expect(unsafe_code, reason = "checking the Darwin dirent layout without reading it")]
-    // SAFETY: both pointers are in the same allocation. No field is read or referenced.
-    let offset = unsafe {
-        core::ptr::addr_of!((*base).d_name).cast::<u8>().offset_from(base.cast::<u8>())
-    };
-    if offset != 21 {
-        return Err(io::Error::other("unexpected Darwin dirent name offset"));
-    }
-
-    struct DirGuard(*mut c_void);
-    impl Drop for DirGuard {
-        fn drop(&mut self) {
-            #[expect(unsafe_code, reason = "closing the DIR* opened by fdopendir")]
-            // SAFETY: `self.0` is the live `DIR *` returned by `fdopendir`, closed once on drop.
-            unsafe {
-                cold::closedir(self.0);
-            }
-        }
-    }
-    let guard = crate::raw::retry_io(|| {
-        #[expect(unsafe_code, reason = "fdopendir takes ownership only on success")]
-        // SAFETY: the directory is open and exclusively owned throughout each failed attempt.
-        let dir = unsafe { cold::fdopendir(dir_fd.as_raw_fd()) };
-        if dir.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(DirGuard(dir))
-    })?;
-    // The stream now owns the descriptor. Only closedir may close it.
+    use std::os::fd::{AsRawFd as _, IntoRawFd as _};
+    // SAFETY: fdopendir takes ownership only on success; on failure dir_fd closes normally.
+    let dir = unsafe { libc::fdopendir(dir_fd.as_raw_fd()) };
+    if dir.is_null() { return Err(io::Error::last_os_error()); }
     let _ = dir_fd.into_raw_fd();
-    #[expect(unsafe_code, reason = "dirfd borrows the valid DIR* held by guard")]
-    // SAFETY: `guard.0` is a live `DIR *` for the duration of this scope.
-    let borrowed_raw = unsafe { cold::dirfd(guard.0) };
-    if borrowed_raw < 0 {
-        return Err(io::Error::last_os_error());
+    struct Dir(*mut libc::DIR);
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            // SAFETY: the DIR* is owned and closed once.
+            unsafe { libc::closedir(self.0); }
+        }
     }
-    #[expect(unsafe_code, reason = "borrowed_raw is the valid fd owned by guard for the loop duration")]
-    // SAFETY: `borrowed_raw` stays open until `guard` drops at the end of this function.
-    let borrowed = unsafe { BorrowedFd::borrow_raw(borrowed_raw) };
-    let mut interrupted = 0;
+    let guard = Dir(dir);
+    // SAFETY: guard keeps the stream and its fd alive through the iteration.
+    let fd = unsafe { libc::dirfd(guard.0) };
+    if fd < 0 { return Err(io::Error::last_os_error()); }
+    // SAFETY: guard owns this descriptor until the function returns.
+    let borrowed = unsafe { BorrowedFd::borrow_raw(fd) };
     loop {
-        // Clear errno before readdir so we distinguish end-of-stream (errno == 0) from IO error.
-        signal::set_errno(Errno::from_raw(0));
-        #[expect(unsafe_code, reason = "readdir on our exclusively owned DIR*")]
-        // SAFETY: `guard.0` is an exclusively owned live `DIR *`.
-        let ent = unsafe { cold::readdir(guard.0) };
+        // SAFETY: libc::__error points to this thread's errno; readdir borrows the live DIR*.
+        unsafe { *libc::__error() = 0; }
+        let ent = unsafe { libc::readdir(guard.0) };
         if ent.is_null() {
-            let code = signal::errno();
-            if code == Errno::Intr && interrupted < INTERRUPTS_MOST {
-                interrupted += 1;
-                continue;
-            }
-            if code.raw() != 0 {
-                return Err(io::Error::from_raw_os_error(i32::from(code.raw())));
-            }
-            return Ok(());
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() == Some(libc::EINTR) { continue; }
+            return if error.raw_os_error() == Some(0) { Ok(()) } else { Err(error) };
         }
-        interrupted = 0;
-        let ent = ent.cast::<MacDirent>();
-        #[expect(unsafe_code, reason = "ent is non-null from readdir; d_name is NUL-terminated C string")]
-        // SAFETY: `ent` is a valid non-null Darwin `struct dirent *` live until the next `readdir`
-        // call, and `d_name` is guaranteed NUL-terminated within its 1024-byte array.
-        let cname = unsafe { core::ffi::CStr::from_ptr((&raw const (*ent).d_name).cast()) };
-        let bytes = cname.to_bytes();
-        if bytes == b"." || bytes == b".." {
-            continue;
-        }
-        visit(borrowed, cname)?;
+        // SAFETY: d_name is a NUL-terminated field in the live dirent, until the next readdir.
+        let name = unsafe { core::ffi::CStr::from_ptr((*ent).d_name.as_ptr()) };
+        if name.to_bytes() != b"." && name.to_bytes() != b".." { visit(borrowed, name)?; }
     }
 }
 
@@ -732,19 +631,18 @@ pub(crate) fn sweep_parts_confined(
         if !should_remove(name, tag) {
             return Ok(());
         }
-        let dir = Fd::new(borrowed.as_raw_fd());
-        let st = match sys_proc::stat_at(dir, SysPath::new(cname), sys_proc::AT_SYMLINK_NOFOLLOW) {
+        let st = match sys_io::statat(borrowed, cname, sys_io::AtFlags::SYMLINK_NOFOLLOW) {
             Ok(st) => st,
-            Err(Errno::NoEnt) => return Ok(()),
-            Err(errno) => return Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
+            Err(Errno::NOENT) => return Ok(()),
+            Err(errno) => return Err(errno.into()),
         };
-        if (st.st_mode & sys_proc::S_IFMT) != sys_proc::S_IFREG {
+        if (st.st_mode & libc::S_IFMT) != libc::S_IFREG {
             return Ok(());
         }
-        match sys_proc::unlink_at(dir, SysPath::new(cname), sys_proc::Unlink::File) {
+        match sys_io::unlinkat(borrowed, cname, sys_io::AtFlags::empty()) {
             Ok(()) => removed = removed.saturating_add(1),
-            Err(Errno::NoEnt) => {}
-            Err(errno) => return Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
+            Err(Errno::NOENT) => {}
+            Err(errno) => return Err(errno.into()),
         }
         Ok(())
     })?;

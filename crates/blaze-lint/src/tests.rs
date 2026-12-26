@@ -2297,7 +2297,7 @@ fn sans_io_core_rooted_bare_heads() {
 }
 
 #[test]
-fn sans_io_core_os_ffi_exemption_and_blaze_sys_detection() {
+fn sans_io_core_os_ffi_exemption() {
     let only = RuleSet::only(&[Rule::SansIoCore]);
     let core = |text| found(&only, text, CORE);
     let empty = [];
@@ -2318,8 +2318,8 @@ fn sans_io_core_os_ffi_exemption_and_blaze_sys_detection() {
         "use crate::platform::{os::Target, io::Plan};",
         "fn f(os: u32) -> u32 { os }",
         "fn f(x: S) -> u32 { x.os }",
-        "fn f() { let blaze_sys = 1; }",
-        "fn f(x: S) { x.blaze_sys(); }",
+        "fn f() { let platform = 1; }",
+        "fn f(x: S) { x.platform(); }",
     ] {
         assert_eq!(core(pure_case), empty, "sans-io-core false-positived on {pure_case:?}");
     }
@@ -2333,18 +2333,6 @@ fn sans_io_core_os_ffi_exemption_and_blaze_sys_detection() {
     assert_eq!(core("use bstd::os::Fd;"), [("io", "os")]);
     assert_eq!(core("use bstd::{ os::Fd };"), [("io", "os")]);
 
-    // Direct `blaze_sys::*` syscall invocations & imports inside `#![blaze::sans_io]` ARE flagged.
-    assert_eq!(core("fn f() { unsafe { blaze_sys::linux::openat(fd, p, flags, mode) }; }"), [("io", "blaze_sys")]);
-    assert_eq!(core("fn f() { unsafe { blaze_sys::macos::kqueue() }; }"), [("io", "blaze_sys")]);
-    assert_eq!(core("use blaze_sys::linux::openat;"), [("io", "blaze_sys")]);
-    assert_eq!(core("use blaze_sys;"), [("io", "blaze_sys")]);
-    assert_eq!(core("extern crate blaze_sys;"), [("io", "blaze_sys")]);
-
-    // Outside a sans-IO core, `blaze_sys::*` is allowed (driver / runtime code).
-    assert_eq!(
-        found(&only, "fn f() { unsafe { blaze_sys::linux::openat(fd, p, flags, mode) }; }", FILE),
-        empty
-    );
 }
 
 #[test]

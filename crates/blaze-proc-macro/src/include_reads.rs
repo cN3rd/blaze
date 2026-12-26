@@ -362,13 +362,12 @@ fn open_nofollow(path: &Path) -> io::Result<File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        use blaze_sys::posix::io::OpenFlags;
-        options.custom_flags(i32::from_ne_bytes((OpenFlags::NO_FOLLOW | OpenFlags::NONBLOCK).bits().to_ne_bytes()));
+        options.custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32);
     }
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        options.custom_flags(blaze_sys::windows::fs::FILE_FLAG_OPEN_REPARSE_POINT);
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
     }
     options.open(path)
 }
@@ -495,7 +494,7 @@ pub(crate) fn open_root(root: &Path) -> io::Result<File> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        options.custom_flags(blaze_sys::windows::fs::FILE_FLAG_BACKUP_SEMANTICS);
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS);
     }
     let mut dir = options.open(base)?;
     for part in components {
@@ -512,22 +511,21 @@ fn child(_dir: &File, _name: &std::ffi::OsStr, _directory: bool) -> io::Result<F
 
 #[cfg(unix)]
 fn child(dir: &File, name: &std::ffi::OsStr, directory: bool) -> io::Result<File> {
-    use std::os::fd::{AsRawFd, FromRawFd};
-    use blaze_sys::posix::io::{OpenFlags, openat};
+    use std::os::fd::AsFd;
+    use rustix::fs::{Mode, OFlags, openat};
     use std::os::unix::ffi::OsStrExt;
     let name = std::ffi::CString::new(name.as_bytes()).map_err(|error| invalid(format!("NUL in include name: {error}")))?;
-    let flags = OpenFlags::READ | OpenFlags::NO_FOLLOW | OpenFlags::CLOSE_ON_EXEC | OpenFlags::NONBLOCK;
-    let flags = if directory { flags | OpenFlags::DIRECTORY } else { flags };
-    let fd = openat(blaze_sys::Fd::new(dir.as_raw_fd()), blaze_sys::Path::new(&name), flags, 0)
-        .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))?;
-    // SAFETY: into_raw transfers sole ownership of the descriptor returned by openat.
-    Ok(unsafe { File::from_raw_fd(fd.into_raw()) })
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    let flags = if directory { flags | OFlags::DIRECTORY } else { flags };
+    let fd = openat(dir.as_fd(), &name, flags, Mode::empty())
+        .map_err(io::Error::from)?;
+    Ok(File::from(fd))
 }
 
 #[cfg(windows)]
 fn reject_reparse(meta: &fs::Metadata) -> io::Result<()> {
     use std::os::windows::fs::MetadataExt;
-    if meta.file_attributes() & blaze_sys::windows::fs::FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+    if meta.file_attributes() & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(invalid("include path contains a reparse point"));
     }
     Ok(())
@@ -535,21 +533,17 @@ fn reject_reparse(meta: &fs::Metadata) -> io::Result<()> {
 
 #[cfg(windows)]
 fn child(dir: &File, name: &std::ffi::OsStr, directory: bool) -> io::Result<File> {
-    use std::os::windows::io::{AsRawHandle, FromRawHandle};
-    use blaze_sys::windows::{Handle, fs as win, open_beneath};
-    let kind = if directory { win::FILE_DIRECTORY_FILE } else { win::FILE_NON_DIRECTORY_FILE };
+    use windows_sys::Win32::Storage::FileSystem as win;
+    let kind = if directory { 0x0000_0001 } else { 0x0000_0040 };
     use std::os::windows::ffi::OsStrExt;
     let storage = blaze_own::Erased::new(std::alloc::Global);
     let mut wide = blaze_build_script::guarded::GuardedVec::new_in(storage.handle());
     wide.extend_from_iter(name.encode_wide());
-    let handle = open_beneath(
-        Handle::from_raw(dir.as_raw_handle()), &wide,
-        win::FILE_READ_DATA | win::FILE_READ_ATTRIBUTES | win::SYNCHRONIZE,
-        win::FILE_SHARE_READ, win::FILE_OPEN,
-        win::FILE_SYNCHRONOUS_IO_NONALERT | win::FILE_OPEN_REPARSE_POINT | kind,
-    ).map_err(|error| io::Error::from_raw_os_error(i32::from_ne_bytes(error.0.to_ne_bytes())))?;
-    // SAFETY: open_beneath returned a new owned handle, transferred exactly once.
-    let file = unsafe { File::from_raw_handle(handle.into_raw().raw()) };
+    let handle = crate::windows_host::open_beneath(
+        dir, &wide, win::FILE_READ_DATA | win::FILE_READ_ATTRIBUTES | win::SYNCHRONIZE,
+        win::FILE_SHARE_READ, 1, 0x0000_0020 | kind,
+    )?;
+    let file = File::from(handle);
     reject_reparse(&file.metadata()?)?;
     Ok(file)
 }
@@ -574,40 +568,28 @@ mod publication {
     }
 
     #[cfg(unix)]
-    fn errno(error: blaze_sys::Errno) -> io::Error {
-        io::Error::from_raw_os_error(i32::from(error.raw()))
+    fn errno(error: rustix::io::Errno) -> io::Error {
+        io::Error::from(error)
     }
 
     #[cfg(unix)]
-    fn fd(file: &File) -> blaze_sys::Fd {
-        use std::os::fd::AsRawFd;
-        blaze_sys::Fd::new(file.as_raw_fd())
-    }
-
     #[cfg(windows)]
-    fn handle(file: &File) -> blaze_sys::windows::Handle {
-        use std::os::windows::io::AsRawHandle;
-        blaze_sys::windows::Handle::from_raw(file.as_raw_handle())
-    }
-
     #[cfg(windows)]
     fn create(dir: &File, name: &str, directory: bool) -> io::Result<File> {
-        use blaze_sys::windows::{fs as win, open_beneath};
-        use std::os::windows::io::FromRawHandle;
+        use windows_sys::Win32::Storage::FileSystem as win;
         let (kind, access, disposition, share) = if directory {
-            (win::FILE_DIRECTORY_FILE, win::FILE_READ_DATA, win::FILE_OPEN_IF, win::FILE_SHARE_READ)
+            (0x0000_0001, win::FILE_READ_DATA, 3, win::FILE_SHARE_READ)
         } else {
-            (win::FILE_NON_DIRECTORY_FILE, win::FILE_WRITE_DATA | win::DELETE, win::FILE_CREATE, 0)
+            (0x0000_0040, win::FILE_WRITE_DATA | win::DELETE, 2, 0)
         };
         let storage = blaze_own::Erased::new(std::alloc::Global);
         let mut wide = blaze_build_script::guarded::GuardedVec::new_in(storage.handle());
         wide.extend_from_iter(name.encode_utf16());
-        let opened = open_beneath(
-            handle(dir), &wide, access | win::FILE_READ_ATTRIBUTES | win::SYNCHRONIZE, share, disposition,
-            win::FILE_SYNCHRONOUS_IO_NONALERT | win::FILE_OPEN_REPARSE_POINT | kind,
-        ).map_err(|error| io::Error::from_raw_os_error(i32::from_ne_bytes(error.0.to_ne_bytes())))?;
-        // SAFETY: transfer the newly created handle to its sole owner.
-        let file = unsafe { File::from_raw_handle(opened.into_raw().raw()) };
+        let opened = crate::windows_host::open_beneath(
+            dir, &wide, access | win::FILE_READ_ATTRIBUTES | win::SYNCHRONIZE,
+            share, disposition, 0x0000_0020 | kind,
+        )?;
+        let file = File::from(opened);
         if directory {
             reject_reparse(&file.metadata()?)?;
         }
@@ -619,7 +601,7 @@ mod publication {
         #[cfg(unix)]
         {
             let entry = std::ffi::CString::new(name)?;
-            if let Err(error) = blaze_sys::posix::io::mkdirat(fd(dir), blaze_sys::Path::new(&entry), 0o700).map_err(errno) {
+            if let Err(error) = rustix::fs::mkdirat(dir, &entry, rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR | rustix::fs::Mode::XUSR).map_err(errno) {
                 if error.kind() != ErrorKind::AlreadyExists {
                     return Err(error);
                 }
@@ -634,17 +616,18 @@ mod publication {
 
     #[cfg(windows)]
     fn rename(dir: &File, file: &File, name: &str) -> io::Result<()> {
-        use blaze_sys::windows::{Handle, fs as win};
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem as win;
         #[repr(C)]
         struct Rename {
             flags: u32,
-            root: Handle,
+            root: windows_sys::Win32::Foundation::HANDLE,
             bytes: u32,
             name: [u16; 255],
         }
         let mut info = Rename {
-            flags: win::FILE_RENAME_FLAG_REPLACE_IF_EXISTS | win::FILE_RENAME_FLAG_POSIX_SEMANTICS,
-            root: handle(dir), bytes: 0, name: [0; 255],
+            flags: 0x0000_0001 | 0x0000_0002,
+            root: dir.as_raw_handle(), bytes: 0, name: [0; 255],
         };
         for (index, unit) in name.encode_utf16().enumerate() {
             *info.name.get_mut(index).ok_or_else(|| invalid("publication name too long"))? = unit;
@@ -653,10 +636,11 @@ mod publication {
         let size = u32::try_from(core::mem::size_of::<Rename>()).map_err(|error| invalid(format!("oversized rename information: {error}")))?;
         // SAFETY: FILE_RENAME_INFO has this C layout. Its counted UTF-16 leaf
         // fits in the inline array, and both handles remain live across the call.
-        unsafe {
-            win::SetFileInformationByHandle(handle(file), win::FileRenameInfoEx,
+        let ok = unsafe {
+            win::SetFileInformationByHandle(file.as_raw_handle(), win::FileRenameInfoEx,
                 core::ptr::addr_of!(info).cast(), size)
-        }.ok().map_err(|error| io::Error::from_raw_os_error(i32::from_ne_bytes(error.0.to_ne_bytes())))
+        };
+        if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
     }
 
     /// A writer chooses a final leaf after streaming, or None for an existing hit.
@@ -675,12 +659,9 @@ mod publication {
             let entry = std::ffi::CString::new(part).map_err(|error| io_error(invalid(format!("invalid staging name: {error}"))))?;
             #[cfg(unix)]
             let opened = {
-                use std::os::fd::FromRawFd;
-                use blaze_sys::posix::io::{OpenFlags, openat};
-                let flags = OpenFlags::WRITE | OpenFlags::NO_FOLLOW | OpenFlags::CREATE | OpenFlags::EXCLUSIVE | OpenFlags::CLOSE_ON_EXEC;
-                openat(fd(dir), blaze_sys::Path::new(&entry), flags, 0o600).map_err(errno)
-                    // SAFETY: openat returns a fresh owned descriptor, consumed once.
-                    .map(|file| unsafe { File::from_raw_fd(file.into_raw()) })
+                use rustix::fs::{Mode, OFlags, openat};
+                let flags = OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
+                openat(dir, &entry, flags, Mode::RUSR | Mode::WUSR).map_err(errno).map(File::from)
             };
             #[cfg(not(unix))]
             let entry = ();
@@ -703,7 +684,7 @@ mod publication {
                 #[cfg(unix)]
                 {
                     let to = std::ffi::CString::new(name).map_err(|error| io_error(invalid(format!("invalid publication name: {error}"))))?;
-                    blaze_sys::posix::proc::rename_at(fd(dir), blaze_sys::Path::new(&entry), fd(dir), blaze_sys::Path::new(&to))
+                    rustix::fs::renameat(dir, &entry, dir, &to)
                         .map_err(|e| io_error(errno(e)))?;
                 }
                 #[cfg(windows)]
@@ -718,9 +699,9 @@ mod publication {
             Err(error) => Err(error),
         };
         #[cfg(unix)]
-        let cleanup = blaze_sys::posix::proc::unlink_at(fd(dir), blaze_sys::Path::new(&entry), blaze_sys::posix::proc::Unlink::File).map_err(errno);
+        let cleanup = rustix::fs::unlinkat(dir, &entry, rustix::fs::AtFlags::empty()).map_err(errno);
         #[cfg(windows)]
-        let cleanup = blaze_sys::windows::fs::dispose_posix(handle(&temp)).map_err(|e| io::Error::from_raw_os_error(i32::from_ne_bytes(e.0.to_ne_bytes())));
+        let cleanup = crate::windows_host::dispose_posix(&temp);
         #[cfg(any(unix, windows))]
         if let Err(error) = cleanup {
             return Err(io_error(match discarded {

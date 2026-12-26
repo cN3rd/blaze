@@ -103,6 +103,7 @@ mod pkg_selector;
 mod host_grants;
 // Live incremental hot-reload watcher & atomic slot-patching driver (`blaze run --live` / `--hot`).
 mod hot_reload;
+mod fs_watch;
 // `blaze run` of a Rust-edition program: in its own process, under the run parent (D103).
 mod own_process;
 // The local std shard image the global check maps (engine_check/global.rs).
@@ -1722,12 +1723,17 @@ const PROCESS_NAME_MAX: usize = 31;
 const PROCESS_NAME_BYTES: [u8; 64] = build_process_name(BLAZE_VERSION, PROCESS_NAME_MAX);
 
 #[cfg(test)]
+#[cfg_attr(target_os = "macos", expect(unsafe_code, reason = "pthread_setname_np reads a live C string"))]
 fn set_versioned_process_name() {
     if let Ok(name) = core::ffi::CStr::from_bytes_until_nul(&PROCESS_NAME_BYTES) {
         #[cfg(target_os = "linux")]
         let _ = rustix::thread::set_name(name);
         #[cfg(not(target_os = "linux"))]
-        blaze_sys::set_process_name(name);
+        {
+            #[cfg(target_os = "macos")]
+            // SAFETY: name is a valid NUL-terminated process name.
+            let _ = unsafe { libc::pthread_setname_np(name.as_ptr()) };
+        }
     }
 }
 
@@ -1738,17 +1744,26 @@ pub fn entry() -> bstd::entry::Exit {
 }
 
 #[cfg(test)]
+#[cfg_attr(windows, expect(unsafe_code, reason = "Win32 console handles are borrowed and may be redirected"))]
 fn cli_main(start: impl FnOnce() -> bstd::entry::Exit) -> bstd::entry::Exit {
     blaze_proc_macro::host::maybe_run_worker_and_exit();
     set_versioned_process_name();
     #[cfg(windows)]
     {
-        let _ = blaze_sys::windows::console::enable_virtual_terminal(
-            blaze_sys::windows::console::StdStream::Output,
-        );
-        let _ = blaze_sys::windows::console::enable_virtual_terminal(
-            blaze_sys::windows::console::StdStream::Error,
-        );
+        use windows_sys::Win32::System::Console::{
+            GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+            STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
+        };
+        for stream in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            // SAFETY: Win32 console handles are borrowed and may be invalid when redirected.
+            unsafe {
+                let handle = GetStdHandle(stream);
+                let mut mode = 0;
+                if !handle.is_null() && GetConsoleMode(handle, &mut mode) != 0 {
+                    let _ = SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+                }
+            }
+        }
     }
     // The process's heap is a grant bstd's entry hands `main` (D102, D120), never reached for
     // here or below: every allocator under the command is its handle, a frame, or an arena.

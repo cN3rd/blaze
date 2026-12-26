@@ -273,9 +273,9 @@ pub const SOCKET_PATH_MOST: usize = 104;
 #[cfg(not(target_os = "macos"))]
 pub const SOCKET_PATH_MOST: usize = 108;
 
-// The constant is the system's: blaze-sys' `sockaddr_un` is the one the driver binds through.
+// The constant is the system's: `sockaddr_un` is the address the driver binds through.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-const _: () = assert!(SOCKET_PATH_MOST == blaze_sys::posix::net::sockaddr_un::ZERO.sun_path.len());
+const _: () = assert!(SOCKET_PATH_MOST == core::mem::size_of::<libc::sockaddr_un>() - core::mem::offset_of!(libc::sockaddr_un, sun_path));
 
 /// The named local sockets beneath one directory: from [`Local::beneath`].
 #[derive(Clone)]

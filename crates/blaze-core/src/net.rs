@@ -23,10 +23,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use blaze_sys::{
-    Errno, Fd,
-    posix::{net as sys, types::{sa_family_t, socklen_t}},
-};
+use libc::{self as sys, sa_family_t, socklen_t};
+use rustix::io::Errno;
+use std::os::fd::{AsFd as _, BorrowedFd};
 
 use crate::{Address, RECV_MOST};
 
@@ -80,7 +79,7 @@ impl Listener {
         match self {
             Listener::Unix { listener, user, .. } => {
                 let stream = listener.accept()?.0;
-                peer_is(Fd::new(stream.as_raw_fd()), *user)?;
+                peer_is(stream.as_fd(), *user)?;
                 Ok(Socket::Unix(stream))
             }
             Listener::Tcp(listener, options) => {
@@ -97,7 +96,7 @@ impl Listener {
     /// (its options were set on the listener before its bind, and a connection inherits them).
     /// Refused: `ConnectionAborted`, and the caller closes `peer` unread.
     #[cfg(target_os = "linux")]
-    pub(crate) fn admit(&self, peer: Fd) -> io::Result<()> {
+    pub(crate) fn admit(&self, peer: BorrowedFd<'_>) -> io::Result<()> {
         match self {
             Listener::Unix { user, .. } => peer_is(peer, *user),
             Listener::Tcp(..) => Ok(()),
@@ -125,17 +124,22 @@ impl Listener {
 /// A peer may hang up before its connection is accepted. Whether its uid can still be read
 /// then is the kernel's (it records the uid at the connect); where it cannot, the connection
 /// is refused ([`peer_judged`]'s `Err` arm), never taken and never a panic.
-fn peer_is(fd: Fd, user: u32) -> io::Result<()> {
+fn peer_is(fd: BorrowedFd<'_>, user: u32) -> io::Result<()> {
     #[cfg(target_os = "macos")]
-    let peer = sys::peer_ids(fd).map(|(uid, _)| uid);
+    let peer = {
+        let (mut uid, mut gid) = (0, 0);
+        // SAFETY: the borrowed socket stays open, and both output integers are writable.
+        let got = unsafe { libc::getpeereid(fd.as_raw_fd(), &mut uid, &mut gid) };
+        if got == 0 { Ok(uid) } else { Err(Errno::from_raw_os_error(io::Error::last_os_error().raw_os_error().unwrap_or(0))) }
+    };
     #[cfg(target_os = "linux")]
-    let peer = sys::peer_cred(fd).map(|cred| cred.uid);
+    let peer = rustix::net::sockopt::socket_peercred(fd).map(|cred| cred.uid.as_raw());
     peer_judged(peer, user)
 }
 
 /// [`peer_is`]'s decision on the peer's uid as it was read (sans-IO, so its refusal of an
 /// unreadable uid is tested without a kernel that refuses the read).
-fn peer_judged(peer: Result<u32, blaze_sys::Errno>, user: u32) -> io::Result<()> {
+fn peer_judged(peer: Result<u32, rustix::io::Errno>, user: u32) -> io::Result<()> {
     match peer {
         Ok(uid) if uid == user => Ok(()),
         Ok(uid) => Err(io::Error::new(
@@ -148,7 +152,7 @@ fn peer_judged(peer: Result<u32, blaze_sys::Errno>, user: u32) -> io::Result<()>
             // alloc: an error path.
             format!(
                 "a connection refused unread: its peer's uid could not be read ({}), and this socket answers uid {user} alone (blaze-core net.rs `peer_is`)",
-                io::Error::from_raw_os_error(i32::from(error.raw()))
+                io::Error::from(error)
             ),
         )),
     }
@@ -311,18 +315,24 @@ fn inherited(root: &Path, fd: RawFd, at: &crate::FileName) -> io::Result<Listene
             format!("the socket passed as fd {fd} for {}: {what}", path.display()),
         )
     };
-    let copy = crate::raw::retry_intr(|| blaze_sys::posix::io::dup_at_least(Fd::new(fd), 0, true)).map_err(|error| {
-        let error = io::Error::from_raw_os_error(i32::from(error.raw()));
+    // SAFETY: the service manager owns `fd` during the duplication; fcntl validates it.
+    let borrowed = unsafe { BorrowedFd::borrow_raw(fd) };
+    let copy = crate::raw::retry_intr(|| rustix::io::fcntl_dupfd_cloexec(borrowed, 0)).map_err(|error| {
+        let error = io::Error::from(error);
         // alloc: an error path.
         refused(format!("not open ({error})"))
     })?;
-    // SAFETY: `into_raw` transfers sole ownership of the new descriptor.
-    let copy = unsafe { OwnedFd::from_raw_fd(copy.into_raw()) };
-    let copied_fd = Fd::new(copy.as_raw_fd());
+    let copied_fd = copy.as_fd();
     let option = |name: c_int| -> io::Result<c_int> {
         let mut value = [0; size_of::<c_int>()];
-        sys::getsockopt_bytes(copied_fd, sys::SOL_SOCKET, name, &mut value)
-            .map_err(|error| io::Error::from_raw_os_error(i32::from(error.raw())))?;
+        // SAFETY: `value` is writable and `copy` stays open for the syscall.
+        let mut len = socklen_t::try_from(value.len()).map_err(io::Error::other)?;
+        if unsafe { sys::getsockopt(copy.as_raw_fd(), sys::SOL_SOCKET, name, value.as_mut_ptr().cast(), &mut len) } == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        if usize::try_from(len).ok() != Some(value.len()) {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "short socket option"));
+        }
         Ok(c_int::from_ne_bytes(value))
     };
     match option(sys::SO_TYPE) {
@@ -337,10 +347,12 @@ fn inherited(root: &Path, fd: RawFd, at: &crate::FileName) -> io::Result<Listene
         // alloc: an error path.
         return Err(refused("not listening".to_owned()));
     }
-    let (storage, len) = sys::getsockname(copied_fd).map_err(|error| {
-        // alloc: an error path.
-        refused(io::Error::from_raw_os_error(i32::from(error.raw())).to_string())
-    })?;
+    // SAFETY: `storage` has capacity for any sockaddr and the kernel bounds writes by `len`.
+    let mut storage: sys::sockaddr_storage = unsafe { core::mem::zeroed() };
+    let mut len = socklen_t::try_from(size_of::<sys::sockaddr_storage>()).map_err(io::Error::other)?;
+    if unsafe { sys::getsockname(copied_fd.as_raw_fd(), (&raw mut storage).cast(), &mut len) } == -1 {
+        return Err(refused(io::Error::last_os_error().to_string()));
+    }
     if c_int::from(storage.ss_family) != sys::AF_UNIX {
         // alloc: an error path.
         return Err(refused("not a Unix socket".to_owned()));
@@ -393,7 +405,7 @@ fn accepting(
     let pid = rustix::process::getpid().as_raw_pid();
     // SAFETY: `info` is valid for writes of `size` bytes, and the call writes at most that.
     let got = unsafe {
-        blaze_sys::posix::thread::proc_pidfdinfo(
+        libc::proc_pidfdinfo(
             pid,
             fd.as_raw_fd(),
             PROC_PIDFDSOCKETINFO,
@@ -473,17 +485,10 @@ impl Socket {
         let spare = into.spare_capacity_mut().get_mut(..most)
             .ok_or_else(|| io::Error::other("insufficient socket receive capacity"))?;
         loop {
-            #[cfg(target_os = "linux")]
-            let res = blaze_sys::linux::recvmsg(
-                Fd::new(self.fd()),
-                &mut [blaze_sys::linux::IoSliceMut::uninit(spare)],
-                blaze_sys::linux::MsgFlags::NONE,
-            );
-            #[cfg(target_os = "macos")]
             let res = {
                 // SAFETY: `spare` has `most` writable bytes. `recv` initializes only the returned count.
-                let got = unsafe { sys::c::recv(self.fd(), spare.as_mut_ptr().cast(), spare.len(), 0) };
-                usize::try_from(got).map_err(|_| blaze_sys::posix::signal::errno())
+                let got = unsafe { sys::recv(self.fd(), spare.as_mut_ptr().cast(), spare.len(), 0) };
+                if got < 0 { Err(Errno::from_raw_os_error(io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO))) } else { Ok(got as usize) }
             };
             match res {
                 Ok(got) if got > most => {
@@ -495,10 +500,10 @@ impl Socket {
                     unsafe { into.set_len(into.len() + got) };
                     return Ok(got);
                 }
-                Err(Errno::Intr) => continue,
+                Err(Errno::INTR) => continue,
                 // The peer reset it: as good as hung up, for a reader.
-                Err(Errno::ConnReset) => return Ok(0),
-                Err(errno) => return Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
+                Err(Errno::CONNRESET) => return Ok(0),
+                Err(errno) => return Err(io::Error::from(errno)),
             }
         }
     }
@@ -562,7 +567,8 @@ pub(crate) struct SockAddr {
 }
 
 pub(crate) fn sockaddr(root: &Path, at: &Address) -> io::Result<SockAddr> {
-    let mut storage = sys::sockaddr_storage::ZERO;
+    // SAFETY: zero is a valid empty socket address storage.
+    let mut storage: sys::sockaddr_storage = unsafe { core::mem::zeroed() };
     let (len, domain) = match at {
         Address::Unix(name) => blaze_mem::scratch::with_path(|path| {
             path.push(root);
@@ -621,10 +627,10 @@ fn set_len(_: &mut sys::sockaddr_storage, len: usize) -> io::Result<socklen_t> {
 }
 
 /// Resolve a pending connect after the socket becomes writable.
-pub(crate) fn connect_result(socket: Fd) -> Result<(), Errno> {
-    match crate::raw::retry_intr(|| sys::pending_error(socket)) {
-        Ok(None) => Ok(()),
-        Ok(Some(errno)) | Err(errno) => Err(errno),
+pub(crate) fn connect_result(socket: BorrowedFd<'_>) -> Result<(), Errno> {
+    match crate::raw::retry_intr(|| rustix::net::sockopt::socket_error(socket)) {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(errno)) | Err(errno) => Err(errno),
     }
 }
 
@@ -637,18 +643,24 @@ pub(crate) fn stream_socket(domain: c_int) -> io::Result<OwnedFd> {
 pub(crate) fn socket(domain: c_int, kind: c_int) -> Result<OwnedFd, (&'static str, io::Error)> {
     #[cfg(target_os = "linux")]
     let kind = kind | sys::SOCK_CLOEXEC;
-    let fd = sys::socket(domain, kind, 0)
-        .map_err(|error| ("socket", io::Error::from_raw_os_error(i32::from(error.raw()))))?;
+    // SAFETY: socket returns a fresh fd on success.
+    let fd = unsafe { sys::socket(domain, kind, 0) };
+    if fd < 0 { return Err(("socket", io::Error::last_os_error())); }
     // SAFETY: the call returned a descriptor of its own.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd.raw()) };
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     #[cfg(not(target_os = "linux"))]
     set_cloexec(fd.as_raw_fd()).map_err(|error| ("FD_CLOEXEC", error))?;
     Ok(fd)
 }
 
 pub(crate) fn set_cloexec(fd: RawFd) -> io::Result<()> {
-    crate::raw::retry_intr(|| blaze_sys::posix::io::set_close_on_exec(Fd::new(fd), true))
-        .map_err(|error| io::Error::from_raw_os_error(i32::from(error.raw())))
+    // SAFETY: fcntl checks the descriptor and changes only its close-on-exec flag.
+    crate::raw::retry_io(|| {
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0 {
+            Err(io::Error::last_os_error())
+        } else { Ok(()) }
+    })
 }
 
 pub(crate) mod udp;

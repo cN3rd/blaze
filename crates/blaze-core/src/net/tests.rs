@@ -32,9 +32,10 @@ fn an_inherited_socket_bound_at_its_name_is_listened_on_through_a_copy() {
     let listener = crate::ok(listen(&root, &inherited(passed.as_raw_fd()), &crate::sockopt::Tcp::DEFAULT));
     assert!(listener.is_unix());
     assert_ne!(listener.fd(), passed.as_raw_fd());
-    let closes = blaze_sys::posix::io::close_on_exec(blaze_sys::Fd::new(listener.fd()));
+    // SAFETY: fcntl checks the descriptor without taking ownership of it.
+    let closes = unsafe { libc::fcntl(listener.fd(), libc::F_GETFD) };
     // F_GETFD's -1 error sentinel also had the close-on-exec bit set.
-    assert!(closes.unwrap_or(true), "the copy is close-on-exec");
+    assert!(closes == -1 || closes & libc::FD_CLOEXEC != 0, "the copy is close-on-exec");
     let _client = crate::ok(UnixStream::connect(&socket));
     assert!(listener.accept().is_ok());
     drop(listener);
@@ -184,7 +185,7 @@ fn a_connection_of_another_user_is_refused_before_a_byte_is_read() {
 /// never taken. CONTROL: the same decision on a readable uid of the socket's own user takes it.
 #[test]
 fn a_peer_whose_uid_cannot_be_read_is_refused_not_taken() {
-    let refused = peer_judged(Err(blaze_sys::Errno::Inval), 501).expect_err("a peer of no readable uid was taken");
+    let refused = peer_judged(Err(rustix::io::Errno::INVAL), 501).expect_err("a peer of no readable uid was taken");
     assert_eq!(refused.kind(), std::io::ErrorKind::ConnectionAborted, "{refused}");
     let said = refused.to_string();
     assert!(said.contains("could not be read") && said.contains("uid 501"), "the refusal says why and whom the socket answers: {said}");

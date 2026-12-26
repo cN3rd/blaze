@@ -19,16 +19,13 @@
 use std::{
     alloc::Allocator,
     io,
-    os::fd::{AsFd, AsRawFd as _, BorrowedFd, FromRawFd as _, OwnedFd},
+    os::fd::{AsFd, AsRawFd as _, BorrowedFd, OwnedFd},
 };
 
-use blaze_sys::{
-    Errno, Fd,
-    posix::{
-        io::{PollEvents, PollFd},
-        net::{AF_UNIX, MsgFlags, SO_RCVBUF, SO_SNDBUF, SOCK_STREAM, SOL_SOCKET, setsockopt_int},
-    },
-};
+use rustix::io::Errno;
+use rustix::net::{self, AddressFamily, SendFlags, SocketFlags, SocketType};
+use crate::raw::{PollEvents, PollFd};
+use libc::{SO_RCVBUF, SO_SNDBUF, SOL_SOCKET};
 use core::ffi::c_int;
 use core::sync::atomic::{AtomicU8, Ordering};
 
@@ -97,10 +94,8 @@ impl WakePipe {
     /// Allocates a new non-blocking, close-on-exec wake pipe.
     pub fn new() -> Result<WakePipe, ChannelError> {
         let (read, write) = crate::raw::pipe().map_err(|error| io_os(ChannelOp::Pair, &error))?;
-        crate::raw::retry_intr(|| blaze_sys::posix::io::set_nonblocking(Fd::new(read.as_raw_fd()), true))
-            .map_err(|errno| sys(ChannelOp::Flags, errno))?;
-        crate::raw::retry_intr(|| blaze_sys::posix::io::set_nonblocking(Fd::new(write.as_raw_fd()), true))
-            .map_err(|errno| sys(ChannelOp::Flags, errno))?;
+        crate::raw::set_nonblocking(read.as_fd()).map_err(|error| io_os(ChannelOp::Flags, &error))?;
+        crate::raw::set_nonblocking(write.as_fd()).map_err(|error| io_os(ChannelOp::Flags, &error))?;
         Ok(WakePipe { read, write, state: AtomicU8::new(Self::IDLE) })
     }
 
@@ -111,9 +106,9 @@ impl WakePipe {
         if self.state.swap(Self::ARMED, Ordering::SeqCst) != Self::ARMED {
             let byte = [1u8; 1];
             loop {
-                match blaze_sys::posix::io::write(Fd::new(self.write.as_raw_fd()), &byte) {
-                    Ok(1) | Err(Errno::Again) => break,
-                    Err(Errno::Intr) => continue,
+                match rustix::io::write(&self.write, &byte) {
+                    Ok(1) | Err(Errno::AGAIN) => break,
+                    Err(Errno::INTR) => continue,
                     Ok(_) | Err(_) => {
                         // No byte to consume. Preserve coalesced completions for the
                         // coordinator and let the next notifier attempt a fresh write.
@@ -141,10 +136,10 @@ impl WakePipe {
         }
         let mut buf = [0u8; 1];
         loop {
-            match blaze_sys::posix::io::read(Fd::new(self.read.as_raw_fd()), &mut buf) {
+            match rustix::io::read(&self.read, &mut buf) {
                 Ok(0) => return false,
                 Ok(_) => break,
-                Err(Errno::Intr) => continue,
+                Err(Errno::INTR) => continue,
                 Err(_) => return false,
             }
         }
@@ -160,25 +155,22 @@ pub struct Channel {
 }
 
 /// A connected pair: the parent's [`Channel`] and the [`ChildEnd`] to give as [`CHILD_FD`].
-#[expect(unsafe_code, reason = "adopt both socketpair descriptors exactly once")]
 pub fn pair() -> Result<(Channel, ChildEnd), ChannelError> {
     #[cfg(target_os = "linux")]
-    let kind = SOCK_STREAM | blaze_sys::posix::net::SOCK_CLOEXEC;
+    let flags = SocketFlags::CLOEXEC;
     #[cfg(not(target_os = "linux"))]
-    let kind = SOCK_STREAM;
-    let [parent, child] = crate::raw::retry_intr(|| blaze_sys::posix::net::socketpair(AF_UNIX, kind, 0))
+    let flags = SocketFlags::empty();
+    let (parent, child) = crate::raw::retry_intr(|| net::socketpair(AddressFamily::UNIX, SocketType::STREAM, flags, None))
         .map_err(|errno| sys(ChannelOp::Pair, errno))?;
-    // SAFETY: the call made both; each is owned once from here.
-    let parent = unsafe { OwnedFd::from_raw_fd(parent.raw()) };
-    // SAFETY: as above.
-    let child = unsafe { OwnedFd::from_raw_fd(child.raw()) };
+    let parent: OwnedFd = parent.into();
+    let child: OwnedFd = child.into();
     #[cfg(not(target_os = "linux"))]
     {
         crate::net::set_cloexec(parent.as_raw_fd()).map_err(|error| io_os(ChannelOp::Flags, &error))?;
         crate::net::set_cloexec(child.as_raw_fd()).map_err(|error| io_os(ChannelOp::Flags, &error))?;
     }
     #[cfg(target_os = "macos")]
-    setsockopt_int(Fd::new(parent.as_raw_fd()), SOL_SOCKET, blaze_sys::posix::net::SO_NOSIGPIPE, 1)
+    setsockopt_int(parent.as_raw_fd(), SOL_SOCKET, libc::SO_NOSIGPIPE, 1)
         .map_err(|errno| sys(ChannelOp::Flags, errno))?;
     set_socket_buf(parent.as_raw_fd())?;
     set_socket_buf(child.as_raw_fd())?;
@@ -190,9 +182,23 @@ pub fn pair() -> Result<(Channel, ChildEnd), ChannelError> {
 /// each: a refusal is the error ([`ChannelOp::Buffers`]), not a smaller size tried after.
 fn set_socket_buf(fd: c_int) -> Result<(), ChannelError> {
     for opt in [SO_SNDBUF, SO_RCVBUF] {
-        setsockopt_int(Fd::new(fd), SOL_SOCKET, opt, SOCKET_BUF).map_err(|errno| sys(ChannelOp::Buffers, errno))?;
+        setsockopt_int(fd, SOL_SOCKET, opt, SOCKET_BUF).map_err(|errno| sys(ChannelOp::Buffers, errno))?;
     }
+
     Ok(())
+}
+
+#[expect(unsafe_code, reason = "one integer socket option on an open descriptor")]
+fn setsockopt_int(fd: c_int, level: c_int, opt: c_int, value: c_int) -> Result<(), Errno> {
+    // SAFETY: the kernel reads the live integer value during the call and retains no pointer.
+    let result = unsafe {
+        libc::setsockopt(fd, level, opt, (&raw const value).cast(), core::mem::size_of_val(&value) as _)
+    };
+    if result == -1 {
+        Err(Errno::from_raw_os_error(io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO)))
+    } else {
+        Ok(())
+    }
 }
 
 enum ChannelPoll {
@@ -214,8 +220,7 @@ impl DeadlineFd {
     /// `fd` made non-blocking (and close-on-exec), read by deadline from here on; `what` names
     /// its waits.
     pub fn new(fd: OwnedFd, what: &'static str) -> io::Result<DeadlineFd> {
-        crate::raw::retry_intr(|| blaze_sys::posix::io::set_nonblocking(Fd::new(fd.as_raw_fd()), true))
-            .map_err(|errno| io::Error::from_raw_os_error(i32::from(errno.raw())))?;
+        crate::raw::set_nonblocking(fd.as_fd())?;
         crate::net::set_cloexec(fd.as_raw_fd())?;
         Ok(DeadlineFd { fd, what })
     }
@@ -223,14 +228,14 @@ impl DeadlineFd {
     /// Up to `into.len()` bytes by `deadline` on `clock`.
     pub fn read_some(&self, into: &mut [u8], deadline: Deadline, clock: &impl Clock) -> Result<Read, ChannelError> {
         loop {
-            match blaze_sys::posix::io::read(Fd::new(self.fd.as_raw_fd()), into) {
+            match rustix::io::read(&self.fd, &mut *into) {
                 Ok(0) => return Ok(Read::Closed),
                 Ok(n) => return Ok(Read::Bytes(n)),
-                Err(Errno::Intr) => continue,
+                Err(Errno::INTR) => continue,
                 // A Unix socket whose peer closed with bytes it never read (Linux), or a reset:
                 // the peer is gone, which is the end of what it sends.
-                Err(Errno::ConnReset) => return Ok(Read::Closed),
-                Err(Errno::Again) => {}
+                Err(Errno::CONNRESET) => return Ok(Read::Closed),
+                Err(Errno::AGAIN) => {}
                 Err(errno) => return Err(sys(ChannelOp::Read, errno)),
             }
             if deadline.passed(clock.now()) {
@@ -244,16 +249,16 @@ impl DeadlineFd {
 
     fn poll_events(&self, events: PollEvents, interrupt_fd: Option<c_int>, deadline: Deadline, clock: &impl Clock) -> Result<ChannelPoll, ChannelError> {
         let mut poll = [
-            PollFd::new(Fd::new(self.fd.as_raw_fd()), events),
-            PollFd::new(Fd::new(interrupt_fd.unwrap_or(-1)), PollEvents::IN),
+            PollFd::new(self.fd.as_raw_fd(), events),
+            PollFd::new(interrupt_fd.unwrap_or(-1), PollEvents::IN),
         ];
         let count = if interrupt_fd.is_some() { 2 } else { 1 };
-        let active = poll.get_mut(..count).ok_or_else(|| sys(ChannelOp::Wait, Errno::Overflow))?;
+        let active = poll.get_mut(..count).ok_or_else(|| sys(ChannelOp::Wait, Errno::OVERFLOW))?;
         match crate::wait::readable(self.what, active, deadline.finite(), clock) {
             Ok(Waited::Ready(_)) => {
                 let [channel, _] = poll;
                 let found = channel.found();
-                if found == PollEvents::NONE {
+                if found.is_empty() {
                     Ok(ChannelPoll::Interrupt)
                 } else {
                     Ok(ChannelPoll::Ready(found))
@@ -290,7 +295,7 @@ fn wait_channel(
     let mut polled = false;
     loop {
         if cancelled() {
-            return Err(sys(ChannelOp::Wait, Errno::Canceled));
+            return Err(sys(ChannelOp::Wait, Errno::CANCELED));
         }
         if polled && deadline.passed(clock.now()) {
             return Ok(None);
@@ -304,7 +309,7 @@ fn wait_channel(
             ChannelPoll::Ready(events) => return Ok(Some(events)),
             ChannelPoll::Interrupt if confirming => {
                 if cancelled() {
-                    return Err(sys(ChannelOp::Wait, Errno::Canceled));
+                    return Err(sys(ChannelOp::Wait, Errno::CANCELED));
                 }
                 return Ok(None);
             }
@@ -348,8 +353,8 @@ impl Channel {
                 if len > most {
                     return Err(ChannelError::TooLong { len, most });
                 }
-                let body = usize::try_from(len).map_err(|_| sys(ChannelOp::Read, Errno::Overflow))?;
-                body.checked_add(PREFIX).ok_or_else(|| sys(ChannelOp::Read, Errno::Overflow))?
+                let body = usize::try_from(len).map_err(|_| sys(ChannelOp::Read, Errno::OVERFLOW))?;
+                body.checked_add(PREFIX).ok_or_else(|| sys(ChannelOp::Read, Errno::OVERFLOW))?
             } else {
                 PREFIX
             };
@@ -359,7 +364,7 @@ impl Channel {
             // What the message still lacks, at least: a read takes what is there, up to
             // READ_MOST, so the next messages come in the same call.
             let ask = want.saturating_mul(4).min(READ_MOST);
-            into.try_reserve(ask).map_err(|_| sys(ChannelOp::Read, Errno::NoMem))?;
+            into.try_reserve(ask).map_err(|_| sys(ChannelOp::Read, Errno::NOMEM))?;
             let at = into.len();
             // read_some takes initialized bytes. Keep only the bytes read, including
             // when the call returns a deadline, EOF or an error, or the clock unwinds.
@@ -377,7 +382,7 @@ impl Channel {
             }
             let mut pending = PendingRead { buffer: &mut *into, at, committed: false };
             pending.buffer.resize(at + ask, 0);
-            let room = pending.buffer.as_mut_slice().get_mut(at..).ok_or_else(|| sys(ChannelOp::Read, Errno::Overflow))?;
+            let room = pending.buffer.as_mut_slice().get_mut(at..).ok_or_else(|| sys(ChannelOp::Read, Errno::OVERFLOW))?;
             let read = self.end.read_some(room, deadline, clock);
             let filled = match &read {
                 Ok(Read::Bytes(n)) => *n,
@@ -406,12 +411,12 @@ impl Channel {
         }
         let mut sent = 0;
         while sent < bytes.len() {
-            let rest = bytes.get(sent..).ok_or_else(|| sys(ChannelOp::Write, Errno::Overflow))?;
+            let rest = bytes.get(sent..).ok_or_else(|| sys(ChannelOp::Write, Errno::OVERFLOW))?;
             #[cfg(target_os = "linux")]
-            let flags = MsgFlags::NO_SIGNAL;
+            let flags = SendFlags::NOSIGNAL;
             #[cfg(not(target_os = "linux"))]
-            let flags = MsgFlags::NONE;
-            match blaze_sys::posix::net::send(Fd::new(self.end.fd.as_raw_fd()), rest, flags) {
+            let flags = SendFlags::empty();
+            match net::send(&self.end.fd, rest, flags) {
                 // A send of a non-empty `rest` that took nothing and failed nothing: no room
                 // now, waited for as `EAGAIN` is (never a spin of sends).
                 Ok(0) => {}
@@ -419,11 +424,11 @@ impl Channel {
                     sent += put;
                     continue;
                 }
-                Err(Errno::Intr) => continue,
+                Err(Errno::INTR) => continue,
                 // On macOS XNU (`uipc_send`), a `socketpair(AF_UNIX, SOCK_STREAM)` whose peer exits
                 // can clear `SS_ISCONNECTED` and return `ENOTCONN` in addition to `EPIPE`/`ECONNRESET`.
-                Err(Errno::Pipe | Errno::ConnReset | Errno::NotConn) => return Err(ChannelError::Hangup),
-                Err(Errno::Again) => {}
+                Err(Errno::PIPE | Errno::CONNRESET | Errno::NOTCONN) => return Err(ChannelError::Hangup),
+                Err(Errno::AGAIN) => {}
                 Err(errno) => return Err(sys(ChannelOp::Write, errno)),
             }
             if sent > 0 {
@@ -486,7 +491,7 @@ impl Channel {
         deadline: Deadline,
         clock: &impl Clock,
     ) -> Result<PollReady, ChannelError> {
-        let mut events = PollEvents::NONE;
+        let mut events = PollEvents::empty();
         if want_read {
             events = events | PollEvents::IN;
         }
@@ -495,31 +500,31 @@ impl Channel {
         }
         let interrupt = interrupt_reader(crate::interrupt::pin_active_wake_fd())?;
         let interrupt_fd = interrupt.as_ref().map(|fd| fd.as_raw_fd());
-        if (events == PollEvents::NONE && wake.is_none() && extra_read.is_none() && interrupt_fd.is_none()) || deadline.passed(clock.now()) {
+        if (events.is_empty() && wake.is_none() && extra_read.is_none() && interrupt_fd.is_none()) || deadline.passed(clock.now()) {
             return Ok(PollReady::default());
         }
         let mut poll = [
-            PollFd::new(Fd::new(-1), PollEvents::NONE),
-            PollFd::new(Fd::new(-1), PollEvents::NONE),
-            PollFd::new(Fd::new(-1), PollEvents::NONE),
-            PollFd::new(Fd::new(-1), PollEvents::NONE),
+            PollFd::new(-1, PollEvents::empty()),
+            PollFd::new(-1, PollEvents::empty()),
+            PollFd::new(-1, PollEvents::empty()),
+            PollFd::new(-1, PollEvents::empty()),
         ];
         let mut count = 0usize;
-        let overflow = || sys(ChannelOp::Wait, Errno::Overflow);
+        let overflow = || sys(ChannelOp::Wait, Errno::OVERFLOW);
         let mut add = |fd, mask| -> Result<usize, ChannelError> {
             let idx = count;
             *poll.get_mut(idx).ok_or_else(overflow)? = PollFd::new(fd, mask);
             count += 1;
             Ok(idx)
         };
-        let ch_idx = if events != PollEvents::NONE {
-            Some(add(Fd::new(self.end.fd.as_raw_fd()), events)?)
+        let ch_idx = if !events.is_empty() {
+            Some(add(self.end.fd.as_raw_fd(), events)?)
         } else {
             None
         };
-        let wake_idx = wake.map(|w| add(Fd::new(w.read.as_raw_fd()), PollEvents::IN)).transpose()?;
-        let extra_idx = extra_read.map(|fd| add(Fd::new(fd), PollEvents::IN)).transpose()?;
-        let interrupt_idx = interrupt_fd.map(|fd| add(Fd::new(fd), PollEvents::IN)).transpose()?;
+        let wake_idx = wake.map(|w| add(w.read.as_raw_fd(), PollEvents::IN)).transpose()?;
+        let extra_idx = extra_read.map(|fd| add(fd, PollEvents::IN)).transpose()?;
+        let interrupt_idx = interrupt_fd.map(|fd| add(fd, PollEvents::IN)).transpose()?;
         let active = poll.get_mut(..count).ok_or_else(overflow)?;
         // wakes: the kernel, when the peer writes/reads/closes, a worker rings `wake`, `extra_read`
         // receives child PTY output, a stop signal rings the command interrupt self-pipe, or `deadline` passes.
@@ -528,7 +533,7 @@ impl Channel {
                 let hup_mask = (PollEvents::HUP | PollEvents::ERR | PollEvents::NVAL).bits();
                 let found = |idx: Option<usize>| match idx {
                     Some(i) => active.get(i).map(|fd| fd.found()).ok_or_else(overflow),
-                    None => Ok(PollEvents::NONE),
+                    None => Ok(PollEvents::empty()),
                 };
                 let channel = channel_ready(found(ch_idx)?, want_read, want_write);
                 let worker_woken = found(wake_idx)?.contains(PollEvents::IN);
@@ -553,7 +558,7 @@ impl Channel {
         }
         let mut sent = 0;
         while sent < bytes.len() {
-            let rest = bytes.get(sent..).ok_or_else(|| sys(ChannelOp::Write, Errno::Overflow))?;
+            let rest = bytes.get(sent..).ok_or_else(|| sys(ChannelOp::Write, Errno::OVERFLOW))?;
             match self.send_some(rest, deadline, clock)? {
                 Write::Bytes(n) if n > 0 => sent += n,
                 Write::Bytes(_) | Write::Deadline => {
@@ -574,7 +579,7 @@ fn channel_ready(rev: PollEvents, want_read: bool, want_write: bool) -> ChannelR
 }
 
 fn sys(op: ChannelOp, errno: Errno) -> ChannelError {
-    ChannelError::Os { op, os: i32::from(errno.raw()) }
+    ChannelError::Os { op, os: errno.raw_os_error() }
 }
 
 fn io_os(op: ChannelOp, error: &io::Error) -> ChannelError {
@@ -595,7 +600,7 @@ mod tests {
 
     use super::{
         Channel, ChannelError, ChannelOp, ChannelPoll, ChildEnd, Clock, Deadline,
-        DeadlineFd, Errno, Fd, Message, Ordering, PREFIX, PollEvents, READ_MOST, SOL_SOCKET,
+        DeadlineFd, Errno, Message, Ordering, PREFIX, PollEvents, READ_MOST, SOL_SOCKET,
         SO_RCVBUF, SO_SNDBUF, WakePipe, Write, c_int, pair, set_socket_buf, setsockopt_int,
         sys, wait_channel, whole_messages,
     };
@@ -645,7 +650,7 @@ mod tests {
             assert!(!cancelled.replace(true));
             Ok(ChannelPoll::Interrupt)
         });
-        assert!(stopped == Err(sys(ChannelOp::Wait, Errno::Canceled)));
+        assert!(stopped == Err(sys(ChannelOp::Wait, Errno::CANCELED)));
 
         let expired = wait_channel(end, &clock, || false, |_| {
             assert_eq!(clock.0.replace(end.get()), Duration::ZERO);
@@ -656,7 +661,7 @@ mod tests {
 
     fn raw_write(end: &ChildEnd, bytes: &[u8]) {
         // The child's end, a blocking socket.
-        let put = crate::raw::retry_intr(|| blaze_sys::posix::io::write(Fd::new(end.0.as_raw_fd()), bytes));
+        let put = crate::raw::retry_intr(|| rustix::io::write(&end.0, bytes));
         assert_eq!(put, Ok(bytes.len()), "the test's write went whole");
     }
 
@@ -666,10 +671,10 @@ mod tests {
     #[test]
     fn a_refused_buffer_size_is_named() {
         let (read, write) = crate::ok(crate::raw::pipe());
-        assert_eq!(
+        assert!(matches!(
             set_socket_buf(read.as_raw_fd()),
-            Err(ChannelError::Os { op: ChannelOp::Buffers, os: i32::from(Errno::NotSock.raw()) })
-        );
+            Err(ChannelError::Os { op: ChannelOp::Buffers, os }) if os == Errno::NOTSOCK.raw_os_error()
+        ));
         drop(write);
         crate::ok(pair());
     }
@@ -738,7 +743,7 @@ mod tests {
         let tiny: c_int = 8192;
         for fd in [parent.as_fd().as_raw_fd(), child.as_fd().as_raw_fd()] {
             for opt in [SO_SNDBUF, SO_RCVBUF] {
-                crate::ok(setsockopt_int(Fd::new(fd), SOL_SOCKET, opt, tiny));
+                crate::ok(setsockopt_int(fd, SOL_SOCKET, opt, tiny));
             }
         }
 
@@ -839,8 +844,7 @@ mod tests {
         let wake = crate::ok(WakePipe::new());
         assert_eq!(wake.state.swap(WakePipe::ARMED, Ordering::SeqCst), WakePipe::IDLE);
         assert!(!wake.clear_if_armed());
-        let fd = Fd::new(wake.write.as_raw_fd());
-        assert_eq!(crate::raw::retry_intr(|| blaze_sys::posix::io::write(fd, &[1])), Ok(1));
+        assert_eq!(crate::raw::retry_intr(|| rustix::io::write(&wake.write, &[1])), Ok(1));
         assert!(wake.clear_if_armed());
         assert!(!wake.clear_if_armed());
     }

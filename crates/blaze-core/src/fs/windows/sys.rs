@@ -10,10 +10,9 @@ use std::{
     path::Path,
 };
 
-use blaze_sys::windows::{
-    Bool, Handle,
-    foundation::GetLastError,
-    fs::{
+use windows_sys::Win32::{
+    Foundation::{GetLastError, HANDLE, INVALID_HANDLE_VALUE},
+    Storage::FileSystem::{
         CreateFileW, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
         GetVolumeInformationByHandleW, OPEN_EXISTING,
     },
@@ -84,7 +83,7 @@ pub(super) fn open_shared(
             core::ptr::null(),
             disposition,
             flags,
-            Handle::NULL,
+            core::ptr::null_mut(),
         )
     })
 }
@@ -117,24 +116,24 @@ pub(super) fn volume_info(handle: &OwnedHandle) -> io::Result<(String, u32)> {
 }
 
 /// The handle a call returned, or the error it set where it returned none.
-pub(super) fn owned(raw: Handle) -> io::Result<OwnedHandle> {
-    if raw.is_null() || raw.is_invalid() {
+pub(super) fn owned(raw: HANDLE) -> io::Result<OwnedHandle> {
+    if raw.is_null() || raw == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: a handle the call just made, owned by no one else.
-    Ok(unsafe { OwnedHandle::from_raw_handle(raw.raw()) })
+    Ok(unsafe { OwnedHandle::from_raw_handle(raw) })
 }
 
 /// The handle std's `handle` owns, as the declarations take it; it stays `handle`'s.
-pub(super) fn handle_of(handle: &impl std::os::windows::io::AsRawHandle) -> Handle {
-    Handle::from_raw(handle.as_raw_handle())
+pub(super) fn handle_of(handle: &impl std::os::windows::io::AsRawHandle) -> HANDLE {
+    handle.as_raw_handle()
 }
 
 /// Ok where a call that returns a `BOOL` returned true.
-pub(super) fn check(ok: Bool) -> io::Result<()> {
-    match ok.is_true() {
-        false => Err(io::Error::last_os_error()),
-        true => Ok(()),
+pub(super) fn check(ok: windows_sys::core::BOOL) -> io::Result<()> {
+    match ok {
+        0 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
     }
 }
 

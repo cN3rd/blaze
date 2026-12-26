@@ -970,24 +970,20 @@ fn ensure_global_log() -> Option<*mut JitTelemetryLog<DEFAULT_TELEMETRY_CAP>> {
     }
     #[cfg(unix)]
     {
-        use blaze_sys::posix::io;
+        use rustix::mm::{self, MapFlags, ProtFlags};
         let bytes = core::mem::size_of::<JitTelemetryLog<DEFAULT_TELEMETRY_CAP>>();
         // SAFETY: anonymous private zero-initialized mapping; all-zero bytes are a valid
         // `JitTelemetryLog::new()` (`JitTier::Interp = 0`, `BustReason::Cold = 0`, `len = 0`).
         let mapped = unsafe {
-            io::mmap(
-                None,
+            mm::mmap_anonymous(
+                core::ptr::null_mut(),
                 bytes,
-                io::Prot::READ | io::Prot::WRITE,
-                io::MapFlags::PRIVATE | io::MapFlags::ANONYMOUS,
-                None,
-                0,
+                ProtFlags::READ | ProtFlags::WRITE,
+                MapFlags::PRIVATE,
             )
         }
         .ok()?;
-        let ptr = mapped
-            .as_ptr()
-            .cast::<JitTelemetryLog<DEFAULT_TELEMETRY_CAP>>();
+        let ptr = mapped.cast::<JitTelemetryLog<DEFAULT_TELEMETRY_CAP>>();
         match GLOBAL_LOG_PTR.compare_exchange(
             core::ptr::null_mut(),
             ptr,
@@ -997,7 +993,7 @@ fn ensure_global_log() -> Option<*mut JitTelemetryLog<DEFAULT_TELEMETRY_CAP>> {
             Ok(_) => Some(ptr),
             Err(winner) => {
                 // SAFETY: `mapped` was freshly allocated by this call and never published.
-                _ = unsafe { io::munmap(mapped, bytes) };
+                _ = unsafe { mm::munmap(mapped, bytes) };
                 Some(winner)
             }
         }
@@ -1070,64 +1066,68 @@ pub fn analyze_global() -> JitTelemetryReport {
 }
 
 /// Flushes the process-wide JIT telemetry log to `path_bytes` (e.g.
-/// `$HOME/.blaze/profiles/jit-latest.tab`) using `blaze-sys` POSIX syscalls so a separate
+/// `$HOME/.blaze/profiles/jit-latest.tab`) using POSIX syscalls so a separate
 /// `blaze prof --jit` invocation can inspect it after the JIT run completes.
 #[cfg(unix)]
 pub fn flush_global_to_path(path_bytes: &[u8]) -> Result<usize, i32> {
-    use blaze_sys::posix::io::{self, OpenFlags};
-    use blaze_sys::{Errno, Fd, Path};
+    use rustix::fs::{self, Mode, OFlags};
+    use rustix::io::{self, Errno};
+    use std::os::fd::{AsFd, BorrowedFd};
 
     let ptr = GLOBAL_LOG_PTR.load(Ordering::Acquire);
     if ptr.is_null() {
         return Ok(0);
     }
     let mut path_buf = [0u8; 512];
-    let path = Path::in_buffer(path_bytes, &mut path_buf)
-        .map_err(|e| i32::from(e.raw()))?;
+    if path_bytes.len() >= path_buf.len() {
+        return Err(Errno::NAMETOOLONG.raw_os_error());
+    }
+    if path_bytes.contains(&0) {
+        return Err(Errno::INVAL.raw_os_error());
+    }
+    path_buf[..path_bytes.len()].copy_from_slice(path_bytes);
+    let path = core::ffi::CStr::from_bytes_with_nul(&path_buf[..=path_bytes.len()])
+        .map_err(|_| Errno::INVAL.raw_os_error())?;
 
     // Acquire the log lock BEFORE opening with `TRUNCATE` so lock contention (`EBUSY`)
     // never truncates an existing trace file to zero bytes.
     if !lock_global_log() {
-        return Err(i32::from(Errno::Busy.raw()));
+        return Err(Errno::BUSY.raw_os_error());
     }
 
-    let flags = OpenFlags::WRITE
-        | OpenFlags::CREATE
-        | OpenFlags::TRUNCATE
-        | OpenFlags::NO_FOLLOW
-        | OpenFlags::CLOSE_ON_EXEC;
-    let file = match io::open(path, flags, 0o644) {
+    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::TRUNC | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let file = match fs::open(path, flags, Mode::from_raw_mode(0o644)) {
         Ok(file) => file,
         Err(e) => {
             GLOBAL_LOG_LOCK.store(false, Ordering::Release);
-            return Err(i32::from(e.raw()));
+            return Err(e.raw_os_error());
         }
     };
 
-    struct BufferedFdWriter {
-        fd: Fd,
+    struct BufferedFdWriter<'a> {
+        fd: BorrowedFd<'a>,
         buf: [u8; 512],
         pos: usize,
         written: usize,
         err: Option<i32>,
     }
 
-    impl BufferedFdWriter {
+    impl BufferedFdWriter<'_> {
         fn flush(&mut self) -> fmt::Result {
             let mut rest = self.buf.get(..self.pos).ok_or(fmt::Error)?;
             while !rest.is_empty() {
                 match io::write(self.fd, rest) {
                     Ok(0) => {
-                        self.err = Some(i32::from(Errno::Io.raw()));
+                        self.err = Some(Errno::IO.raw_os_error());
                         return Err(fmt::Error);
                     }
                     Ok(n) => {
                         self.written = self.written.checked_add(n).ok_or(fmt::Error)?;
                         rest = rest.get(n..).ok_or(fmt::Error)?;
                     }
-                    Err(Errno::Intr) => continue,
+                    Err(Errno::INTR) => continue,
                     Err(e) => {
-                        self.err = Some(i32::from(e.raw()));
+                        self.err = Some(e.raw_os_error());
                         return Err(fmt::Error);
                     }
                 }
@@ -1137,7 +1137,7 @@ pub fn flush_global_to_path(path_bytes: &[u8]) -> Result<usize, i32> {
         }
     }
 
-    impl Write for BufferedFdWriter {
+    impl Write for BufferedFdWriter<'_> {
         fn write_str(&mut self, s: &str) -> fmt::Result {
             let mut rest = s.as_bytes();
             while !rest.is_empty() {
@@ -1157,7 +1157,7 @@ pub fn flush_global_to_path(path_bytes: &[u8]) -> Result<usize, i32> {
     }
 
     let mut writer = BufferedFdWriter {
-        fd: file.fd(),
+        fd: file.as_fd(),
         buf: [0u8; 512],
         pos: 0,
         written: 0,
@@ -1167,14 +1167,12 @@ pub fn flush_global_to_path(path_bytes: &[u8]) -> Result<usize, i32> {
     let fmt_res = unsafe { (*ptr).encode_tab_lines(&mut writer) };
     let flush_res = if fmt_res.is_ok() { writer.flush() } else { Ok(()) };
     GLOBAL_LOG_LOCK.store(false, Ordering::Release);
-    let close = io::close(file);
     if let Some(errno) = writer.err {
         return Err(errno);
     }
     if fmt_res.is_err() || flush_res.is_err() {
-        return Err(i32::from(Errno::Io.raw()));
+        return Err(Errno::IO.raw_os_error());
     }
-    close.map_err(|e| i32::from(e.raw()))?;
     Ok(writer.written)
 }
 

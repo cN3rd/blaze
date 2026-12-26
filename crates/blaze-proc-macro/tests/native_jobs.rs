@@ -57,7 +57,7 @@ fn child() {
         Some(_) => panic!("a FIFO jobserver requires Unix"),
         #[cfg(unix)]
         Some((_, path)) => {
-            let nonblock = blaze_sys::posix::io::OpenFlags::NONBLOCK.bits() as core::ffi::c_int;
+            let nonblock = rustix::fs::OFlags::NONBLOCK.bits() as core::ffi::c_int;
             match std::fs::OpenOptions::new().read(true).write(true).custom_flags(nonblock).open(path) {
                 Err(error) => format!("open refused: {error}"),
                 Ok(mut fifo) => {

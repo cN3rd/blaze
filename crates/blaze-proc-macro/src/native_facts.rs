@@ -27,7 +27,6 @@ use core::time::Duration;
 use std::{
     io,
     os::{
-        fd::AsRawFd as _,
         unix::fs::{FileTypeExt as _, OpenOptionsExt as _, PermissionsExt as _},
     },
 };
@@ -54,7 +53,7 @@ use blaze_build_script::{
     },
 };
 #[cfg(unix)]
-use blaze_core::wait::{Clock as _, Deadline, Monotonic, Waited, readable};
+use blaze_core::wait::{Clock as _, Deadline, Monotonic};
 use blaze_fact_shim::{REPLY_V1, pkg_config};
 #[cfg(unix)]
 use blaze_fact_shim::{format_rustc_subject, make_fifo_path, open_fifo_rw_nonblock, reply_digest};
@@ -64,10 +63,7 @@ use blaze_own::Alloc;
 #[cfg(unix)]
 use blaze_own::Heap;
 #[cfg(unix)]
-use blaze_sys::{
-    Fd,
-    posix::io::{OpenFlags, PollEvents, PollFd},
-};
+use rustix::event::{PollFd, PollFlags};
 
 #[cfg(unix)]
 const MAX_RPC_DOORBELL_BUF: usize = 64 * 1024;
@@ -367,7 +363,7 @@ fn write_rpc_response_and_wake(rpc_dir: &str, id: &str, resp: &ProbeRpcResponse<
     file.write_all(encoded.as_slice()).map_err(files(&res_tmp))?;
     std::fs::rename(&res_tmp, &res_path).map_err(files(&res_path))?;
     let reply_fifo = format!("{rpc_dir}/r-{id}.fifo");
-    let flags = core::ffi::c_int::try_from(OpenFlags::NONBLOCK.with(OpenFlags::NO_FOLLOW).bits())
+    let flags = core::ffi::c_int::try_from((rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::NOFOLLOW).bits())
         .map_err(|e| NativeFactsError::Files { path: reply_fifo.clone(), why: e.to_string() })?;
     let mut f = std::fs::OpenOptions::new().write(true).custom_flags(flags).open(&reply_fifo).map_err(files(&reply_fifo))?;
     if !f.metadata().map_err(files(&reply_fifo))?.file_type().is_fifo() {
@@ -516,16 +512,17 @@ impl ProbeRpcServer {
 
                 'outer: loop {
                     check_deadline()?;
-                    let slice = Deadline::at(abs_deadline.get().min(clock.now().saturating_add(RPC_POLL_SLICE)));
-                    let mut fds = [PollFd::new(Fd::new(req_file.as_raw_fd()), PollEvents::IN)];
-                    match readable("native build-script probe RPC doorbell", &mut fds, Some(slice), &clock) {
-                        Ok(Waited::Deadline) => {
+                    let slice = abs_deadline.get().saturating_sub(clock.now()).min(RPC_POLL_SLICE);
+                    let mut fds = [PollFd::new(&req_file, PollFlags::IN)];
+                    let timeout = rustix::time::Timespec::try_from(slice).expect("poll slice fits timespec");
+                    match rustix::event::poll(&mut fds, Some(&timeout)) {
+                        Ok(0) | Err(rustix::io::Errno::INTR) => {
                             if shutdown_thread.load(Ordering::Acquire) {
                                 break 'outer;
                             }
                             continue;
                         }
-                        Ok(Waited::Ready(_)) => {}
+                        Ok(_) => {}
                         Err(error) => return Err(NativeFactsError::Files { path: rpc_dir_thread.clone(), why: error.to_string() }),
                     }
                     loop {

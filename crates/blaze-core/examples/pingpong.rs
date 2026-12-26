@@ -1,7 +1,7 @@
 //! Round trips between two threads pinned to the CPUs named, through one cache line they
 //! spin on and through a channel one of them sleeps on: what handing work from one core to
 //! another costs. `cargo run --release -p blaze-core --example pingpong -- A B [ROUNDS]`
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 use core::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -14,11 +14,12 @@ mod affinity {
     pub(crate) fn pin(cpu: usize) {
         #[cfg(target_os = "linux")]
         {
-            use blaze_sys::posix::thread::{cpu_set_t, set_affinity};
+            use rustix::thread::{CpuSet, sched_setaffinity};
 
-            let mut set = cpu_set_t::EMPTY;
-            assert!(set.insert(cpu), "CPU {cpu} exceeds the affinity mask");
-            let pinned = set_affinity(&set);
+            assert!(cpu < CpuSet::MAX_CPU, "CPU {cpu} exceeds the affinity mask");
+            let mut set = CpuSet::new();
+            set.set(cpu);
+            let pinned = sched_setaffinity(None, &set);
             assert!(pinned.is_ok(), "pinning to CPU {cpu}: {pinned:?}");
         }
         #[cfg(not(target_os = "linux"))]

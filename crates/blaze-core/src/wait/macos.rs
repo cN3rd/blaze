@@ -1,7 +1,7 @@
 //! macOS's waits: `kevent` for the kqueue driver, `mach_wait_until` for a sleep, and the
 //! wait on an address (`os_sync_wait_on_address_with_deadline`) for a [`super::Parker`].
 
-use blaze_sys::{Errno, Timespec, posix::thread};
+use rustix::io::Errno;
 use core::ffi::c_int;
 use std::{
     convert::Infallible,
@@ -53,15 +53,16 @@ const KERN_ABORTED: c_int = 14;
 // each wait and each wake, and the wake took that lock; this is one call each on the word
 // the park's core already keeps, with nothing else shared.
 //
-// There is no other park on macOS (rule no-fallback). They are reached through blaze-sys's
-// table of calls found at first use (`blaze_sys::macos::cold`), not bound at load: a program
+// There is no other park on macOS (rule no-fallback). They are reached through a
+// table of calls found at first use (`cold`), not bound at load: a program
 // that never parks never pays for them. A blaze on a macOS before 14.4 stops at its first park,
-// naming the symbol it could not find. The test below and blaze-sys's
-// `every_cold_symbol_exists` resolve each at run time, so a system that drops one fails CI
+// naming the symbol it could not find. The test below resolves each at run time, so a system that drops one fails CI
 // naming it. The signatures are the header's, in the table: `os_sync_wait_on_address_flags_t`,
 // `os_sync_wake_by_address_flags_t` and `os_clockid_t` are `uint32_t` options and `size` is a
 // `size_t`; each returns an `int`, -1 with `errno` set on an error.
-use blaze_sys::macos::cold::{
+#[path = "macos/cold.rs"]
+mod cold;
+use cold::{
     os_sync_wait_on_address, os_sync_wait_on_address_with_deadline, os_sync_wake_by_address_all,
     os_sync_wake_by_address_any,
 };
@@ -108,25 +109,19 @@ fn timebase() -> io::Result<(u32, u32)> {
 /// ways: they give the start as wall-clock microseconds, which a wall-clock step moves and
 /// which would have to be set against a second clock read at another instant.
 pub(crate) fn process_age() -> io::Result<Duration> {
-    let mut info = core::mem::MaybeUninit::<thread::rusage_info_v4>::zeroed();
+    let mut info = core::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
     // SAFETY: the flavour says the buffer is a `rusage_info_v4`, which `info` is, for the
     // kernel to fill; this process's own id needs no right.
     let got = unsafe {
-        thread::proc_pid_rusage(thread::getpid(), thread::RUSAGE_INFO_V4, info.as_mut_ptr().cast())
+        libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, info.as_mut_ptr().cast())
     };
     if got != 0 {
         let error = io::Error::last_os_error();
         // alloc: an error.
         return Err(io::Error::new(error.kind(), format!("proc_pid_rusage(RUSAGE_INFO_V4): {error}")));
     }
-    // sys/resource.h: ri_proc_start_abstime is word 8 following the UUID in rusage_info_v4.
-    const START_ABSTIME: usize = 8;
     // SAFETY: filled by the call that returned 0.
-    let began = unsafe { info.assume_init() }
-        .words
-        .get(START_ABSTIME)
-        .copied()
-        .ok_or_else(|| io::Error::other("proc_pid_rusage: missing process start time"))?;
+    let began = unsafe { info.assume_init() }.ri_proc_start_abstime;
     let (numer, denom) = timebase()?;
     // SAFETY: a read of Mach's clock.
     let now = unsafe { mach_absolute_time() };
@@ -230,12 +225,12 @@ fn address_once(word: &AtomicU32, expected: u32, left: Option<Duration>) -> io::
     }
     let error = io::Error::last_os_error();
     match error.raw_os_error() {
-        Some(code) if code == i32::from(Errno::Intr.raw()) => Ok(Once::Interrupted),
-        Some(code) if code == i32::from(Errno::TimedOut.raw()) => Ok(Once::TimedOut),
+        Some(code) if code == Errno::INTR.raw_os_error() => Ok(Once::Interrupted),
+        Some(code) if code == Errno::TIMEDOUT.raw_os_error() => Ok(Once::TimedOut),
         // The header's two transient returns under low memory (the kernel could not allocate,
         // or could not page the word in to read it; the word is a live reference, so `EFAULT`
         // is never a bad address): waited for again.
-        Some(code) if code == i32::from(Errno::NoMem.raw()) || code == i32::from(Errno::Fault.raw()) => Ok(Once::Spurious),
+        Some(code) if code == Errno::NOMEM.raw_os_error() || code == Errno::FAULT.raw_os_error() => Ok(Once::Spurious),
         // alloc: an error.
         Some(_) | None => Err(io::Error::new(
             error.kind(),
@@ -285,10 +280,10 @@ pub(crate) fn wait_shared(
         }
         let error = io::Error::last_os_error();
         match error.raw_os_error() {
-            Some(code) if code == i32::from(Errno::Intr.raw()) => Ok(Once::Interrupted),
-            Some(code) if code == i32::from(Errno::TimedOut.raw()) => Ok(Once::TimedOut),
+            Some(code) if code == Errno::INTR.raw_os_error() => Ok(Once::Interrupted),
+            Some(code) if code == Errno::TIMEDOUT.raw_os_error() => Ok(Once::TimedOut),
             // The header's transient returns under low memory: waited for again.
-            Some(code) if code == i32::from(Errno::NoMem.raw()) || code == i32::from(Errno::Fault.raw()) => Ok(Once::Spurious),
+            Some(code) if code == Errno::NOMEM.raw_os_error() || code == Errno::FAULT.raw_os_error() => Ok(Once::Spurious),
             // alloc: an error.
             Some(_) | None => Err(io::Error::new(
                 error.kind(),
@@ -320,9 +315,9 @@ pub(crate) fn wake_shared(word: &AtomicU64) {
 pub(crate) unsafe fn kevent(
     what: &'static str,
     kq: RawFd,
-    changes: *const blaze_sys::posix::io::Kevent,
+    changes: *const libc::kevent,
     nchanges: usize,
-    events: *mut blaze_sys::posix::io::Kevent,
+    events: *mut libc::kevent,
     room: usize,
     deadline: Option<Deadline>,
     clock: &impl Clock,
@@ -334,18 +329,18 @@ pub(crate) unsafe fn kevent(
     let mut nchanges = nchanges;
     until(what, clock, deadline, |left| {
         // SAFETY: the caller's changes and room, valid for the counts given.
-        let got = unsafe { kevent_once(kq, changes, nchanges, events, room, left.map(Timespec::from_duration)) };
+        let got = unsafe { kevent_once(kq, changes, nchanges, events, room, left) };
         nchanges = 0;
         match got {
             Ok(got) if got > 0 || room == 0 => Ok(Once::Ready(got)),
             Ok(_) => Ok(Once::TimedOut),
-            Err(Errno::Intr) => Ok(Once::Interrupted),
-            Err(errno) => Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
+            Err(Errno::INTR) => Ok(Once::Interrupted),
+            Err(errno) => Err(io::Error::from(errno)),
         }
     })
 }
 
-/// One `kevent` call, through blaze-sys: how many events it wrote.
+/// One `kevent` call through libc: how many events it wrote.
 ///
 /// # Safety
 ///
@@ -353,26 +348,27 @@ pub(crate) unsafe fn kevent(
 /// `room` to write (either may be null where its count is 0), valid until this returns.
 unsafe fn kevent_once(
     kq: RawFd,
-    changes: *const blaze_sys::posix::io::Kevent,
+    changes: *const libc::kevent,
     nchanges: usize,
-    events: *mut blaze_sys::posix::io::Kevent,
+    events: *mut libc::kevent,
     room: usize,
-    timeout: Option<Timespec>,
+    timeout: Option<Duration>,
 ) -> Result<usize, Errno> {
-    use blaze_sys::posix::io::Kevent;
-    use core::mem::MaybeUninit;
-    let changes: &[Kevent] = match nchanges {
-        0 => &[],
-        // SAFETY: the caller's `nchanges` live `kevent`s, read only, for the call.
-        _ => unsafe { core::slice::from_raw_parts(changes, nchanges) },
+    let timeout = timeout.map(|duration| libc::timespec {
+        tv_sec: libc::time_t::try_from(duration.as_secs()).unwrap_or(libc::time_t::MAX),
+        tv_nsec: duration.subsec_nanos().into(),
+    });
+    // SAFETY: caller guarantees both buffers live and disjoint; the kernel writes at most
+    // `room` events and retains none of these pointers after returning.
+    let written = unsafe {
+        libc::kevent(kq, changes, nchanges as c_int, events, room as c_int,
+            timeout.as_ref().map_or(core::ptr::null(), core::ptr::from_ref))
     };
-    let events: &mut [MaybeUninit<Kevent>] = match room {
-        0 => &mut [],
-        // SAFETY: the caller's room for `room` `kevent`s, which the call only writes; a slot
-        // of `MaybeUninit` asks nothing of what is there.
-        _ => unsafe { core::slice::from_raw_parts_mut(events.cast::<MaybeUninit<Kevent>>(), room) },
-    };
-    blaze_sys::posix::io::kevent_uninit(blaze_sys::Fd::new(kq), changes, events, timeout).map(|written| written.len())
+    if written == -1 {
+        Err(Errno::from_raw_os_error(io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO)))
+    } else {
+        Ok(written as usize)
+    }
 }
 
 /// Sleeps until `deadline` on `clock`. Each call is a `mach_wait_until` to what is left on
@@ -402,7 +398,7 @@ pub fn sleep_until(
 #[cfg(test)]
 mod tests {
     use crate::ok;
-    use blaze_sys::{Errno, posix::thread::{RTLD_DEFAULT, symbol}};
+    use rustix::io::Errno;
     use std::{
         sync::{Arc, atomic::Ordering},
         time::Duration,
@@ -421,9 +417,9 @@ mod tests {
     fn the_mach_calls_of_a_sleep_resolve() {
         for name in [c"mach_wait_until", c"mach_absolute_time", c"mach_timebase_info"] {
             // SAFETY: RTLD_DEFAULT is the loader's handle for every loaded image.
-            let found = unsafe { symbol(RTLD_DEFAULT, name) };
+            let found = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
             assert!(
-                found.is_some(),
+                !found.is_null(),
                 "{name:?} is gone from this macOS: wait::sleep_until needs it"
             );
         }
@@ -449,9 +445,9 @@ mod tests {
             c"os_sync_wake_by_address_any",
         ] {
             // SAFETY: RTLD_DEFAULT is the loader's handle for every loaded image.
-            let found = unsafe { symbol(RTLD_DEFAULT, name) };
+            let found = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
             assert!(
-                found.is_some(),
+                !found.is_null(),
                 "{name:?} is gone from this macOS (it is there from 14.4): wait::Parker \
                  needs it, and there is no other park"
             );
@@ -464,9 +460,9 @@ mod tests {
     fn the_shared_address_waits_resolve() {
         for name in [c"os_sync_wait_on_address_with_deadline", c"os_sync_wake_by_address_all"] {
             // SAFETY: RTLD_DEFAULT is the loader's handle for every loaded image.
-            let found = unsafe { symbol(RTLD_DEFAULT, name) };
+            let found = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
             assert!(
-                found.is_some(),
+                !found.is_null(),
                 "{name:?} is gone from this macOS (it is there from 14.4): wait::wait_shared \
                  needs it, and there is no other cross-process wait"
             );
@@ -483,7 +479,7 @@ mod tests {
         let error = std::io::Error::last_os_error();
         assert_eq!(
             error.raw_os_error(),
-            Some(i32::from(Errno::NoEnt.raw())),
+            Some(Errno::NOENT.raw_os_error()),
             "a wake of a word nobody waits on fails with something other than ENOENT: {error}"
         );
         false

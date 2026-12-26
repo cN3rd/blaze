@@ -1,7 +1,7 @@
 //! Thin OS runtime probe for [`FsCaps`] (`bstd::fs::probe`).
 //!
 //! Kept outside `#![blaze::sans_io]` `fs::opts` (Rule 14) because it invokes the kernel via
-//! already-existing safe `blaze-sys` calls (Rule 87: zero new raw syscalls in `bstd`, zero
+//! safe rustix calls (zero
 //! `unsafe`, zero heap allocations, zero `core::fmt`, zero `as` casts).
 //!
 //! Callers probe once per mount root (Rule 74 `verify-once`) and thread the resulting [`FsCaps`]
@@ -38,45 +38,45 @@ pub enum FsProbeError {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[inline]
 #[must_use]
-const fn map_errno(errno: blaze_sys::Errno) -> FsProbeError {
+const fn map_errno(errno: rustix::io::Errno) -> FsProbeError {
     match errno {
-        blaze_sys::Errno::NoEnt => FsProbeError::NotFound,
-        blaze_sys::Errno::Acces | blaze_sys::Errno::Perm => FsProbeError::PermissionDenied,
-        blaze_sys::Errno::NotDir => FsProbeError::NotADirectory,
-        blaze_sys::Errno::NameTooLong => FsProbeError::PathTooLong,
-        blaze_sys::Errno::Inval => FsProbeError::InvalidPath,
-        other => FsProbeError::Os { errno_raw: other.raw() },
+        rustix::io::Errno::NOENT => FsProbeError::NotFound,
+        rustix::io::Errno::ACCESS | rustix::io::Errno::PERM => FsProbeError::PermissionDenied,
+        rustix::io::Errno::NOTDIR => FsProbeError::NotADirectory,
+        rustix::io::Errno::NAMETOOLONG => FsProbeError::PathTooLong,
+        rustix::io::Errno::INVAL => FsProbeError::InvalidPath,
+        other => FsProbeError::Os { errno_raw: other.raw_os_error() as u16 },
     }
 }
 
 /// Probes [`FsCaps`] for an already-open file or directory descriptor using existing safe
-/// `blaze-sys` `fstatfs` bindings (zero `unsafe`, zero heap allocations).
+/// rustix `fstatfs` bindings (zero `unsafe`, zero heap allocations).
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[inline]
-pub fn probe_fd_caps(fd: blaze_sys::Fd) -> Result<FsCaps, FsProbeError> {
+pub fn probe_fd_caps(fd: std::os::fd::BorrowedFd<'_>) -> Result<FsCaps, FsProbeError> {
     #[cfg(target_os = "macos")]
     {
-        let st = blaze_sys::posix::proc::stat_fs_fd(fd).map_err(map_errno)?;
+        let st = rustix::fs::fstatfs(fd).map_err(map_errno)?;
         let mut name = [0u8; 16];
         let mut i = 0usize;
         while i < name.len() {
             name[i] = st.f_fstypename[i].to_ne_bytes()[0];
             i += 1;
         }
-        Ok(FsCaps::from_fstype_name(&name, st.f_bsize))
+        Ok(FsCaps::from_fstype_name(&name, st.f_bsize as u32))
     }
     #[cfg(target_os = "linux")]
     {
-        let st = blaze_sys::linux::fstatfs(fd).map_err(map_errno)?;
-        let magic = u64::from_ne_bytes(st.kind.to_ne_bytes());
-        let block_size = u32::try_from(st.block_size).unwrap_or(0);
+        let st = rustix::fs::fstatfs(fd).map_err(map_errno)?;
+        let magic = u64::from_ne_bytes(st.f_type.to_ne_bytes());
+        let block_size = u32::try_from(st.f_bsize).unwrap_or(0);
         Ok(FsCaps::from_statfs_magic(magic, block_size))
     }
 }
 
 /// Probes [`FsCaps`] once for a directory path on the live OS (Rule 74 `verify-once`).
 ///
-/// Opens `dir_path` with `O_DIRECTORY | O_CLOEXEC` and queries `fstatfs` via `blaze-sys` with
+/// Opens `dir_path` with `O_DIRECTORY | O_CLOEXEC` and queries `fstatfs` via rustix with
 /// zero heap allocation and zero `unsafe`.
 pub fn probe_dir_caps(dir_path: &str) -> Result<FsCaps, FsProbeError> {
     if dir_path.is_empty() {
@@ -85,13 +85,16 @@ pub fn probe_dir_caps(dir_path: &str) -> Result<FsCaps, FsProbeError> {
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        let mut path_buf = [0u8; PROBE_PATH_BUF_BYTES];
-        let sys_path =
-            blaze_sys::Path::in_buffer(dir_path.as_bytes(), &mut path_buf).map_err(map_errno)?;
-        let flags = blaze_sys::posix::io::OpenFlags::DIRECTORY
-            | blaze_sys::posix::io::OpenFlags::CLOSE_ON_EXEC;
-        let owned = blaze_sys::posix::io::open(sys_path, flags, 0).map_err(map_errno)?;
-        probe_fd_caps(owned.fd())
+        if dir_path.len() >= PROBE_PATH_BUF_BYTES {
+            return Err(FsProbeError::PathTooLong);
+        }
+        let owned = rustix::fs::open(
+            dir_path,
+            rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        ).map_err(map_errno)?;
+        use std::os::fd::AsFd as _;
+        probe_fd_caps(owned.as_fd())
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]

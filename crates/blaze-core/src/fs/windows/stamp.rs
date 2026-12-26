@@ -14,12 +14,12 @@ use std::{
 };
 
 use blaze_own::LenIdx as _;
-use blaze_sys::windows::{
-    foundation::{
+use windows_sys::Win32::{
+    Foundation::{
         ERROR_BAD_PATHNAME, ERROR_DIRECTORY, ERROR_FILE_NOT_FOUND, ERROR_INVALID_NAME,
         ERROR_NO_MORE_FILES, ERROR_PATH_NOT_FOUND,
     },
-    fs::{
+    Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_READONLY,
         FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO, FILE_BASIC_INFO,
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
@@ -52,7 +52,7 @@ const NAME_SURROGATE: u32 = 0x2000_0000;
 #[cfg(test)]
 #[test]
 fn record_field_offsets() {
-    use blaze_sys::windows::fs::FILE_ID_BOTH_DIR_INFO;
+    use windows_sys::Win32::Storage::FileSystem::FILE_ID_BOTH_DIR_INFO;
     let storage = core::mem::MaybeUninit::<FILE_ID_BOTH_DIR_INFO>::uninit();
     let base = storage.as_ptr();
     // SAFETY: form raw field pointers within the allocation without reading it.
@@ -314,7 +314,7 @@ fn list(dir: &Path, name: &crate::DirName, buffer: &mut [u64]) -> io::Result<cra
                 u32::try_from(LISTING).map_err(io::Error::other)?,
             )
         };
-        if !ok.is_true() {
+        if ok == 0 {
             return match sys::last() {
                 ERROR_NO_MORE_FILES => Ok(found.finish()?),
                 _ => Err(named(io::Error::last_os_error())),

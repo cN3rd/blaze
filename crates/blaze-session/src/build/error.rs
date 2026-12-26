@@ -169,7 +169,7 @@ pub enum ExportCliError {
     WriteOutput(FsError),
     /// Marking the published file executable (`0o755`) failed.
     #[cfg(unix)]
-    Chmod { path: ErrorText, errno: blaze_sys::Errno },
+    Chmod { path: ErrorText, errno: rustix::io::Errno },
     /// Build interrupted by `SIGINT` or `SIGTERM`.
     Interrupted(bstd::procs::By),
 }

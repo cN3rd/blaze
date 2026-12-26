@@ -146,9 +146,9 @@ impl InodeStamp {
 
     /// Stats the already-opened live descriptor `fd`. Returns `Ok(None)` for non-regular files.
     #[cfg(target_os = "linux")]
-    pub fn from_fd(fd: blaze_sys::Fd) -> Result<Option<Self>, Fault> {
-        let st = super::retry_intr(|| blaze_sys::linux::task::fstat(fd))
-            .map_err(|errno| Fault::Host { call: "fstat (nix runtime closure)", code: errno.raw() })?;
+    pub fn from_fd(fd: std::os::fd::BorrowedFd<'_>) -> Result<Option<Self>, Fault> {
+        let st = super::retry_intr(|| rustix::fs::fstat(fd))
+            .map_err(|errno| Fault::Host { call: "fstat (nix runtime closure)", code: u16::try_from(errno.raw_os_error()).unwrap_or(5) })?;
         if (st.st_mode & Self::S_IFMT) != Self::S_IFREG || st.st_size < 0 {
             return Ok(None);
         }
@@ -158,9 +158,9 @@ impl InodeStamp {
             mode: st.st_mode,
             size: st.st_size,
             mtime_sec: st.st_mtime,
-            mtime_nsec: st.st_mtime_nsec,
+            mtime_nsec: i64::try_from(st.st_mtime_nsec).unwrap_or(i64::MAX),
             ctime_sec: st.st_ctime,
-            ctime_nsec: st.st_ctime_nsec,
+            ctime_nsec: i64::try_from(st.st_ctime_nsec).unwrap_or(i64::MAX),
         }))
     }
 

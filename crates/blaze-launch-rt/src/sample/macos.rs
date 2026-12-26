@@ -25,14 +25,21 @@ use blaze_own::SharedAlloc;
 use core::ffi::{CStr, c_int};
 use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
-use blaze_sys::posix::thread::mach_task_self;
-
 use super::clock::Clock;
 use super::ring::Ring;
 use super::{Bounds, CodeRange, Direct, Pace, Plan, Regs, Rotation, SampleError, Step, Stop, capture};
 
 /// A Mach port name (`mach_port_t`, `thread_act_t`).
 type Port = u32;
+
+unsafe extern "C" {
+    static mach_task_self_: Port;
+}
+
+fn mach_task_self() -> Port {
+    // SAFETY: libSystem initializes the process task's borrowed send right.
+    unsafe { mach_task_self_ }
+}
 
 struct ControlPort(Option<Port>);
 

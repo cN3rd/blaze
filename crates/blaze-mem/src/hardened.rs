@@ -8,7 +8,7 @@
 //!   a `SeqCst` compiler fence so dead-store elimination can never elide secret wiping.
 //! - [`GuardedSpan`] & [`protect_guard_pages`] / [`unprotect_guard_pages`]: hardware `PROT_NONE`
 //!   / `PAGE_NOACCESS` guard pages through [`crate::os`] (never introducing raw syscalls outside
-//!   `os.rs`/`blaze-sys`), plus [`RedzoneLayout`] / [`write_redzones`] / [`check_redzones`] for
+//!   `os.rs`/the OS), plus [`RedzoneLayout`] / [`write_redzones`] / [`check_redzones`] for
 //!   sub-page allocations.
 //! - [`QuarantineRing`]: fixed-capacity inline FIFO quarantine ring holding recently freed
 //!   `(ptr, len, tag)` entries, wiping immediately on free and verifying redzone + poison/zero

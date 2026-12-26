@@ -9,20 +9,20 @@
 // #![blaze::driver]
 
 use blaze_own::Alloc;
-use blaze_sys::Errno;
+use rustix::io::Errno;
 
 use super::resources::{Refused, Resources, ResourcesError};
 
 /// `call` refused for process `pid` with `errno`.
 fn refused(call: &'static str, pid: u32, errno: Errno) -> ResourcesError {
-    let refused = if matches!(errno, Errno::Srch | Errno::NoEnt) {
+    let refused = if matches!(errno, Errno::SRCH | Errno::NOENT) {
         Refused::Gone
-    } else if matches!(errno, Errno::Perm | Errno::Acces) {
+    } else if matches!(errno, Errno::PERM | Errno::ACCESS) {
         Refused::Denied
     } else {
         Refused::Failed
     };
-    ResourcesError { call, pid, errno: errno.raw(), name: errno.name(), refused }
+    ResourcesError { call, pid, errno: errno.raw_os_error() as u16, name: "OS error", refused }
 }
 
 /// Process `pid`'s descriptors, sockets and open files (none asked for pid 0).
@@ -31,7 +31,7 @@ pub(super) fn gather(pid: u32, alloc: Alloc<'_>) -> Result<Resources<'_>, Resour
     if pid == 0 {
         return Ok(facts);
     }
-    let raw = i32::try_from(pid).map_err(|_| refused("the query's pid", pid, Errno::Srch))?;
+    let raw = i32::try_from(pid).map_err(|_| refused("the query's pid", pid, Errno::SRCH))?;
     gather_os(raw, &mut facts, alloc)?;
     Ok(facts)
 }
@@ -40,20 +40,28 @@ pub(super) fn gather(pid: u32, alloc: Alloc<'_>) -> Result<Resources<'_>, Resour
 mod macos_procfd {
     use blaze_own::Alloc;
     use blaze_own::cap::Vec;
-    use blaze_sys::Errno;
-    use blaze_sys::posix::{
-        net::{AF_INET, AF_INET6, IPPROTO_TCP},
-        proc::{INI_IPV4, PROX_FDTYPE_SOCKET, PROX_FDTYPE_VNODE, VREG},
-        thread::{proc_fd_list_capacity, proc_fd_socket_info, proc_fd_vnode_path, proc_fdinfo, proc_list_fds, socket_info},
-    };
+    use rustix::io::Errno;
+    use libc::{self, proc_fdinfo};
 
     use crate::guarded::guard;
 
     use super::{Resources, ResourcesError, refused};
     use super::super::resources::{End, Ip, Proto, Socket, TcpState};
 
-    /// `IPPROTO_UDP` (netinet/in.h).
-    const IPPROTO_UDP: i32 = 17;
+    fn error() -> Errno {
+        Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EINVAL))
+    }
+
+    fn word(bytes: &[u8], offset: usize) -> i32 {
+        i32::from_ne_bytes(bytes[offset..offset + 4].try_into().unwrap())
+    }
+
+    fn answer<const N: usize>(pid: i32, fd: i32, flavor: i32) -> Result<[u64; N], Errno> {
+        let mut data = [0u64; N];
+        let size = i32::try_from(core::mem::size_of_val(&data)).map_err(|_| Errno::OVERFLOW)?;
+        let got = unsafe { libc::proc_pidfdinfo(pid, fd, flavor, data.as_mut_ptr().cast(), size) };
+        if got == size { Ok(data) } else if got <= 0 { Err(error()) } else { Err(Errno::INVAL) }
+    }
 
     /// An `in_port_t` in network order in the low 16 bits of an `int`.
     fn port(raw: i32) -> u16 {
@@ -61,29 +69,35 @@ mod macos_procfd {
     }
 
     /// The socket `info` is, if it is a TCP or UDP one over IP.
-    fn socket(info: &socket_info) -> Option<Socket> {
-        if info.soi_family != AF_INET && info.soi_family != AF_INET6 {
+    fn socket(info: &[u64; 99]) -> Option<Socket> {
+        // socket_fdinfo is 24-byte proc_fileinfo followed by 768-byte socket_info.
+        let bytes = unsafe { core::slice::from_raw_parts(info.as_ptr().cast::<u8>(), 792) };
+        let family = word(bytes, 184);
+        if family != libc::AF_INET && family != libc::AF_INET6 {
             return None;
         }
-        let proto = match info.soi_protocol {
-            IPPROTO_TCP => Proto::Tcp,
-            IPPROTO_UDP => Proto::Udp,
+        let proto = match word(bytes, 180) {
+            libc::IPPROTO_TCP => Proto::Tcp,
+            libc::IPPROTO_UDP => Proto::Udp,
             _ => return None,
         };
-        let inet = info.inet()?;
-        let v4 = inet.insi_vflag & INI_IPV4 != 0;
+        let kind = word(bytes, 256);
+        if kind != 1 && kind != 2 { return None; }
+        let v4 = bytes[288] & 1 != 0;
         let ip = |bytes: [u8; 16]| match bytes {
             [.., a, b, c, d] if v4 => Ip::V4([a, b, c, d]),
             bytes => Ip::V6(bytes),
         };
         let state = match proto {
-            Proto::Tcp => info.tcp().and_then(|tcp| TcpState::from_darwin(tcp.tcpsi_state)),
+            Proto::Tcp if kind == 2 => TcpState::from_darwin(word(bytes, 344)),
+            Proto::Tcp => None,
             Proto::Udp => None,
         };
+        let addr = |at| bytes[at..at + 16].try_into().unwrap();
         Some(Socket {
             proto,
-            local: End { ip: ip(inet.insi_laddr), port: port(inet.insi_lport) },
-            remote: End { ip: ip(inet.insi_faddr), port: port(inet.insi_fport) },
+            local: End { ip: ip(addr(312)), port: port(word(bytes, 268)) },
+            remote: End { ip: ip(addr(296)), port: port(word(bytes, 264)) },
             state,
         })
     }
@@ -93,30 +107,43 @@ mod macos_procfd {
         let listed = "proc_pidinfo(PROC_PIDLISTFDS)";
         // The list's room from libproc's own first answer (the table and 20 spare); a descriptor
         // opened between the two calls past the spare is not listed, as with any snapshot.
-        let room = proc_fd_list_capacity(raw).map_err(|errno| refused(listed, pid, errno))?;
+        let size = core::mem::size_of::<proc_fdinfo>();
+        unsafe { *libc::__error() = 0 };
+        let listed_bytes = unsafe { libc::proc_pidinfo(raw, libc::PROC_PIDLISTFDS, 0, core::ptr::null_mut(), 0) };
+        if listed_bytes <= 0 { return Err(refused(listed, pid, error())); }
+        if listed_bytes as usize % size != 0 { return Err(refused(listed, pid, Errno::INVAL)); }
+        let room = (listed_bytes as usize / size).saturating_add(20);
+        let bytes = room.checked_mul(size).and_then(|n| i32::try_from(n).ok())
+            .ok_or_else(|| refused(listed, pid, Errno::OVERFLOW))?;
         {
-            let mut fds = guard(Vec::from_iter(core::iter::repeat_n(proc_fdinfo::default(), room)), alloc);
-            let got = proc_list_fds(raw, fds.as_mut_slice()).map_err(|errno| refused(listed, pid, errno))?;
-            fds.get_mut().0.truncate(got);
+            let mut fds = guard(Vec::from_iter(core::iter::repeat_with(|| unsafe { core::mem::zeroed::<proc_fdinfo>() }).take(room)), alloc);
+            unsafe { *libc::__error() = 0 };
+            let got = unsafe { libc::proc_pidinfo(raw, libc::PROC_PIDLISTFDS, 0, fds.as_mut_slice().as_mut_ptr().cast(), bytes) };
+            if got < 0 { return Err(refused(listed, pid, error())); }
+            if got == 0 && error().raw_os_error() != 0 { return Err(refused(listed, pid, error())); }
+            if got > bytes || got as usize % size != 0 { return Err(refused(listed, pid, Errno::INVAL)); }
+            fds.get_mut().0.truncate(got as usize / size);
             for fd in fds.as_slice().iter() {
                 facts.fd_count = facts.fd_count.saturating_add(1);
                 match fd.proc_fdtype {
-                    PROX_FDTYPE_SOCKET if facts.wants_socket() => match proc_fd_socket_info(raw, fd.proc_fd) {
+                    x if x == libc::PROX_FDTYPE_SOCKET as u32 && facts.wants_socket() => match answer::<99>(raw, fd.proc_fd, 3) {
                         Ok(info) => {
-                            if let Some(socket) = socket(&info.psi) {
+                            if let Some(socket) = socket(&info) {
                                 facts.push_socket(socket);
                             }
                         }
-                        Err(Errno::BadF) => {}
+                        Err(Errno::BADF) => {}
                         Err(errno) => return Err(refused("proc_pidfdinfo(PROC_PIDFDSOCKETINFO)", pid, errno)),
                     },
-                    PROX_FDTYPE_VNODE if facts.wants_file() => match proc_fd_vnode_path(raw, fd.proc_fd) {
+                    x if x == libc::PROX_FDTYPE_VNODE as u32 && facts.wants_file() => match answer::<150>(raw, fd.proc_fd, 2) {
                         Ok(info) => {
-                            if info.pvip.vip_vi.vi_type == VREG {
-                                facts.push_file(info.pvip.path());
+                            let bytes = unsafe { core::slice::from_raw_parts(info.as_ptr().cast::<u8>(), 1200) };
+                            if word(bytes, 160) == 1 {
+                                let path = &bytes[176..];
+                                facts.push_file(&path[..path.iter().position(|&byte| byte == 0).unwrap_or(path.len())]);
                             }
                         }
-                        Err(Errno::BadF) => {}
+                        Err(Errno::BADF) => {}
                         Err(errno) => return Err(refused("proc_pidfdinfo(PROC_PIDFDVNODEPATHINFO)", pid, errno)),
                     },
                     _ => {}
@@ -148,7 +175,7 @@ const MOST_TABLE_BYTES: usize = 4 << 20;
 
 #[cfg(target_os = "linux")]
 fn io_refused(call: &'static str, pid: u32, error: &io::Error) -> ResourcesError {
-    let errno = error.raw_os_error().and_then(|raw| u16::try_from(raw).ok()).map_or(Errno::Inval, Errno::from_raw);
+    let errno = error.raw_os_error().map_or(Errno::INVAL, Errno::from_raw_os_error);
     refused(call, pid, errno)
 }
 
@@ -159,7 +186,7 @@ fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Resul
         // A decimal i32 and the longest table name fit in this path.
         let mut path = FixedString::<64>::new();
         if write!(path, "/proc/{raw}/fd").is_err() {
-            return Err(refused("format proc fd path", pid, Errno::Inval));
+            return Err(refused("format proc fd path", pid, Errno::INVAL));
         }
         let listing = "opendir(/proc/<pid>/fd)";
         let entries = fs::read_dir(path.as_str()).map_err(|error| io_refused(listing, pid, &error))?;
@@ -196,7 +223,7 @@ fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Resul
             for (table, call, proto, v6) in tables {
                 path.clear();
                 if write!(path, "/proc/{raw}/net/{table}").is_err() {
-                    return Err(refused("format proc net path", pid, Errno::Inval));
+                    return Err(refused("format proc net path", pid, Errno::INVAL));
                 }
                 let bytes = match super::read_bounded(path.as_str(), MOST_TABLE_BYTES, alloc) {
                     Ok(bytes) => bytes,
@@ -204,7 +231,7 @@ fn gather_os<'a>(raw: i32, facts: &mut Resources<'a>, alloc: Alloc<'a>) -> Resul
                     Err(error) if error.kind() == io::ErrorKind::NotFound && v6 => continue,
                     Err(error) => return Err(io_refused(call, pid, &error)),
                 };
-                proc_net_sockets(bytes.as_slice(), proto, v6, wanted.as_slice(), &mut sockets).map_err(|_| refused(call, pid, Errno::Inval))?;
+                proc_net_sockets(bytes.as_slice(), proto, v6, wanted.as_slice(), &mut sockets).map_err(|_| refused(call, pid, Errno::INVAL))?;
             }
         }
         sockets.as_mut_slice().sort_unstable_by_key(|&(inode, _)| inode);

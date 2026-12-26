@@ -1452,7 +1452,7 @@ fn absent_direct(root_abs: &str, path: &str) -> bool {
 }
 
 /// Conservatively skips the absent-path `DIRECT_PATH` optimization off Unix until native reparse-point
-/// ancestor probing lands in `blaze-sys` (issue `#1389`).
+/// ancestor probing stays at the platform boundary (issue `#1389`).
 #[cfg(not(unix))]
 fn absent_direct(_root_abs: &str, _path: &str) -> bool {
     false

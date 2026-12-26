@@ -154,8 +154,6 @@ mod windows;
 
 #[cfg(target_os = "linux")]
 pub use self::linux::sleep_until;
-#[cfg(target_os = "linux")]
-pub(crate) use self::linux::uring_enter;
 #[cfg(target_os = "macos")]
 pub(crate) use self::macos::kevent;
 #[cfg(target_os = "macos")]
@@ -163,7 +161,7 @@ pub use self::macos::sleep_until;
 #[cfg(not(any(unix, windows)))]
 pub use self::other::sleep_until;
 #[cfg(unix)]
-pub use self::unix::readable;
+pub(crate) use self::unix::readable;
 #[cfg(windows)]
 pub(crate) use self::windows::completions;
 #[cfg(windows)]
@@ -604,7 +602,7 @@ pub(crate) fn reap(
     pid: libc::pid_t,
     deadline: Option<Deadline>,
     clock: &impl Clock,
-) -> Result<Waited<(core::ffi::c_int, blaze_sys::linux::Rusage)>, WaitError> {
+) -> Result<Waited<(core::ffi::c_int, libc::rusage)>, WaitError> {
     let plant = reaping::ReapPlant::None;
     match choice::chosen() {
         Waits::Ring => reaping::reap(what, &mut ring::Kids, pid, deadline, clock, plant),

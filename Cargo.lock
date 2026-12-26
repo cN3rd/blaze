@@ -608,10 +608,10 @@ dependencies = [
  "blaze-own",
  "blaze-paths",
  "blaze-sim",
- "blaze-sys",
  "const-hex",
  "crossbeam-queue",
  "foldhash",
+ "getrandom 0.4.4",
  "hashbrown",
  "libc",
  "papaya",
@@ -619,6 +619,7 @@ dependencies = [
  "rand_xoshiro",
  "rustix",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1031,7 +1032,6 @@ dependencies = [
  "blaze-paths",
  "blaze-run",
  "blaze-sim",
- "blaze-sys",
  "blaze-tier",
  "const-hex",
  "crossbeam-queue",
@@ -1042,6 +1042,7 @@ dependencies = [
  "rustix",
  "sha1",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1198,10 +1199,10 @@ dependencies = [
  "blaze-own",
  "blaze-reclaim",
  "blaze-sim",
- "blaze-sys",
  "libc",
  "rand_xoshiro",
  "rustix",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1297,7 +1298,6 @@ dependencies = [
  "blaze-sim",
  "blaze-std",
  "blaze-surface",
- "blaze-sys",
  "blaze-toolchain",
  "blaze-typeck",
  "blaze-unit-graph",
@@ -1315,6 +1315,7 @@ dependencies = [
  "unicode-ident",
  "unicode-normalization",
  "ureq",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1496,7 +1497,6 @@ dependencies = [
  "blaze-sim",
  "blaze-std",
  "blaze-surface",
- "blaze-sys",
  "blaze-text",
  "blaze-tier",
  "blaze-tool-rt",
@@ -1528,6 +1528,7 @@ dependencies = [
  "toml",
  "toml_edit",
  "ureq",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1581,7 +1582,6 @@ dependencies = [
  "blaze-report",
  "blaze-roots",
  "blaze-sim",
- "blaze-sys",
  "blaze-text",
  "bzip2",
  "const-hex",
@@ -1612,6 +1612,7 @@ dependencies = [
  "tracing",
  "unicode-normalization",
  "unicode-width",
+ "windows-sys 0.61.2",
  "zstd",
 ]
 
@@ -1627,13 +1628,6 @@ dependencies = [
  "foldhash",
  "hashbrown",
  "unicode-normalization",
-]
-
-[[package]]
-name = "blaze-sys"
-version = "0.0.0"
-dependencies = [
- "libc",
 ]
 
 [[package]]

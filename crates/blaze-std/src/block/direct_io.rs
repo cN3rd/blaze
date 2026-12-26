@@ -1,25 +1,25 @@
 //! Linux 128-core server [`BlockIo`] driver: `O_DIRECT` + `io_uring` (`IORING_OP_READ`,
 //! `IORING_OP_WRITE`, `IORING_OP_FSYNC`) with `RWF_DSYNC` / `RWF_ATOMIC` support over a
-//! preallocated file or raw `/dev/nvme*` block device, built exclusively on `blaze-sys` (zero
+//! preallocated file or raw `/dev/nvme*` block device, built on Linux system APIs (zero
 //! `libc`, `#![no_std]`).
 
 #![cfg(target_os = "linux")]
 #![expect(
     unsafe_code,
-    reason = "io_uring ring mmap and SQE/CQE ring protocol over raw Linux syscalls via blaze-sys, each with its SAFETY"
+    reason = "io_uring ring mmap and SQE/CQE ring protocol over raw Linux syscalls, each with its SAFETY"
 )]
 
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use blaze_core::DirName;
-use blaze_sys::linux::{
-    self, EnterFlags, MapFlags, OpenFlags, OwnedFd, Prot, QueueFact, RWF_ATOMIC, RWF_DSYNC, SetupFlags, UringParams,
-    atomic_write_bounds, block_logical, block_numbers, block_physical, block_size, ftruncate, io_uring_enter,
-    io_uring_setup, mmap, munmap, openat, sysfs_queue,
-};
-use blaze_sys::posix::io::{FallocateFlags, fallocate};
-use blaze_sys::{Errno, Fd, Path as SysPath};
+use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd as Fd, OwnedFd};
+use rustix::io::Errno;
+use rustix::fs::{self as linux, CWD, OFlags as OpenFlags, Mode, FallocateFlags, openat, ftruncate, fallocate};
+use rustix::mm::{self, MapFlags, ProtFlags as Prot};
+use super::direct_kernel::{EnterFlags, QueueFact, RWF_ATOMIC, RWF_DSYNC, SetupFlags, UringParams,
+    atomic_write_bounds, block_logical, block_numbers, block_physical, block_size, io_uring_enter,
+    io_uring_setup, sysfs_queue};
 
 use super::io::{BlockIo, BlockIoExt, check_page_buffer};
 use super::raw::{Cache, RawFacts};
@@ -80,20 +80,20 @@ struct RingMap {
 }
 
 impl RingMap {
-    fn map(fd: Fd, len: usize, offset: u64, device: &DirName) -> Result<Self, BlockError> {
+    fn map(fd: Fd<'_>, len: usize, offset: u64, device: &DirName) -> Result<Self, BlockError> {
         // SAFETY: `None` hint lets the kernel choose a fresh shared mapping of the io_uring fd.
         let ptr = unsafe {
-            mmap(
-                None,
+            mm::mmap(
+                core::ptr::null_mut(),
                 len,
                 Prot::READ | Prot::WRITE,
                 MapFlags::SHARED | MapFlags::POPULATE,
-                Some(fd),
+                fd,
                 offset,
             )
         }
         .map_err(|e| sys_err(device, BlockOp::Open, None, "io_uring mmap", e))?;
-        Ok(Self { ptr, len })
+        Ok(Self { ptr: NonNull::new(ptr.cast()).expect("mapped io_uring ring"), len })
     }
 
     fn ptr_at<T>(&self, offset: usize) -> *mut T {
@@ -104,7 +104,7 @@ impl RingMap {
 impl Drop for RingMap {
     fn drop(&mut self) {
         // SAFETY: `self` owns this mapping exclusively and unmaps it once after the ring fd closes.
-        let _ = unsafe { munmap(self.ptr, self.len) };
+        let _ = unsafe { mm::munmap(self.ptr.as_ptr().cast(), self.len) };
     }
 }
 
@@ -141,10 +141,10 @@ extern "C" fn abort_dma_inflight(raw_errno: u16) -> ! {
 }
 
 /// Probes optional kernel `STATX_WRITE_ATOMIC` bounds without swallowing unexpected I/O errors.
-fn probe_atomic_bounds(fd: Fd, device: &DirName) -> Result<Option<(u32, u32)>, BlockError> {
+fn probe_atomic_bounds(fd: Fd<'_>, device: &DirName) -> Result<Option<(u32, u32)>, BlockError> {
     match retry_intr(|| atomic_write_bounds(fd)) {
         Ok(bounds) => Ok(bounds),
-        Err(Errno::NoSys | Errno::OpNotSupp | Errno::Perm) => Ok(None),
+        Err(Errno::NOSYS | Errno::OPNOTSUPP | Errno::PERM) => Ok(None),
         Err(e) => Err(sys_err(device, BlockOp::Open, None, "statx(STATX_WRITE_ATOMIC)", e)),
     }
 }
@@ -163,7 +163,7 @@ const fn supports_atomic_4k_bounds(bounds: Option<(u32, u32)>) -> bool {
 
 impl DirectIo {
     /// Opens a preallocated file with `O_DIRECT` and attaches an `io_uring` submission ring.
-    pub fn open_file(path: SysPath<'_>, min_blocks: Blocks) -> Result<Self, BlockError> {
+    pub fn open_file(path: &core::ffi::CStr, min_blocks: Blocks) -> Result<Self, BlockError> {
         if min_blocks.0 < 2 {
             return Err(BlockError {
                 device: DirName::Root,
@@ -172,11 +172,11 @@ impl DirectIo {
                 kind: BlockKind::InvalidArg { what: "DirectIo requires at least 2 blocks" },
             });
         }
-        let flags = OpenFlags::READ_WRITE | OpenFlags::CREATE | OpenFlags::DIRECT | OpenFlags::CLOSE_ON_EXEC;
-        let data_fd = retry_intr(|| openat(linux::CWD, path, flags, 0o644))
+        let flags = OpenFlags::RDWR | OpenFlags::CREATE | OpenFlags::DIRECT | OpenFlags::CLOEXEC;
+        let data_fd = retry_intr(|| openat(CWD, path, flags, Mode::from_bits_retain(0o644)))
             .map_err(|e| sys_err(&DirName::Root, BlockOp::Open, None, "openat(O_DIRECT)", e))?;
 
-        let st = retry_intr(|| linux::task::fstat(data_fd.fd()))
+        let st = retry_intr(|| linux::fstat(data_fd.as_fd()))
             .map_err(|e| sys_err(&DirName::Root, BlockOp::Open, None, "fstat", e))?;
         let current_bytes = u64::try_from(st.st_size).map_err(|_| BlockError {
             device: DirName::Root,
@@ -192,15 +192,15 @@ impl DirectIo {
         })?;
         let target_bytes = current_bytes.max(min_bytes);
         if target_bytes > current_bytes {
-            retry_intr(|| fallocate(data_fd.fd(), FallocateFlags::NONE, current_bytes, target_bytes - current_bytes))
+            retry_intr(|| fallocate(data_fd.as_fd(), FallocateFlags::empty(), current_bytes, target_bytes - current_bytes))
                 .map_err(|e| sys_err(&DirName::Root, BlockOp::Open, None, "fallocate", e))?;
-            retry_intr(|| ftruncate(data_fd.fd(), target_bytes))
+            retry_intr(|| ftruncate(data_fd.as_fd(), target_bytes))
                 .map_err(|e| sys_err(&DirName::Root, BlockOp::Open, None, "ftruncate", e))?;
-            retry_intr(|| linux::fdatasync(data_fd.fd()))
+            retry_intr(|| linux::fdatasync(data_fd.as_fd()))
                 .map_err(|e| sys_err(&DirName::Root, BlockOp::Open, None, "fdatasync", e))?;
         }
 
-        let atomic_bounds: Option<(u32, u32)> = probe_atomic_bounds(data_fd.fd(), &DirName::Root)?;
+        let atomic_bounds: Option<(u32, u32)> = probe_atomic_bounds(data_fd.as_fd(), &DirName::Root)?;
         let atomic_max: Option<u32> = atomic_bounds.map(|(_, max)| max);
         let raw_facts = RawFacts {
             logical: BlockSize::PAGE.get(),
@@ -221,11 +221,11 @@ impl DirectIo {
 
     /// Opens a raw Linux block device (`/dev/nvme*`) with `O_DIRECT`, queries its [`RawFacts`]
     /// via `BLKSSZGET`/`BLKPBSZGET`/`BLKGETSIZE64`/`statx`/`sysfs`, and attaches an `io_uring`.
-    pub fn open_block_device(path: SysPath<'_>) -> Result<Self, BlockError> {
-        let flags = OpenFlags::READ_WRITE | OpenFlags::DIRECT | OpenFlags::CLOSE_ON_EXEC;
-        let data_fd = retry_intr(|| openat(linux::CWD, path, flags, 0))
+    pub fn open_block_device(path: &core::ffi::CStr) -> Result<Self, BlockError> {
+        let flags = OpenFlags::RDWR | OpenFlags::DIRECT | OpenFlags::CLOEXEC;
+        let data_fd = retry_intr(|| openat(CWD, path, flags, Mode::empty()))
             .map_err(|e| sys_err(&DirName::Root, BlockOp::Open, None, "openat(O_DIRECT raw)", e))?;
-        let (raw_facts, atomic_bounds): (RawFacts, Option<(u32, u32)>) = query_raw_facts(data_fd.fd())?;
+        let (raw_facts, atomic_bounds): (RawFacts, Option<(u32, u32)>) = query_raw_facts(data_fd.as_fd())?;
         let facts = raw_facts.facts(Cache::Direct).map_err(|kind| BlockError {
             device: DirName::Root,
             range: None,
@@ -264,7 +264,7 @@ impl DirectIo {
         })?;
         let sqe = Sqe {
             opcode: IORING_OP_WRITE,
-            fd: self.data_fd.fd().raw(),
+            fd: self.data_fd.as_fd().as_raw_fd(),
             off,
             addr: from.bytes().as_ptr().expose_provenance().widen_to::<u64>(),
             len,
@@ -306,9 +306,9 @@ impl DirectIo {
 
         let sq_len = idx(params.sq_off.array) + idx(params.sq_entries) * size_of::<u32>();
         let cq_len = idx(params.cq_off.cqes) + idx(params.cq_entries) * size_of::<Cqe>();
-        let rings_map = RingMap::map(ring_fd.fd(), sq_len.max(cq_len), IORING_OFF_SQ_RING, &device)?;
+        let rings_map = RingMap::map(ring_fd.as_fd(), sq_len.max(cq_len), IORING_OFF_SQ_RING, &device)?;
         let sqes_map = RingMap::map(
-            ring_fd.fd(),
+            ring_fd.as_fd(),
             idx(params.sq_entries) * size_of::<Sqe>(),
             IORING_OFF_SQES,
             &device,
@@ -406,7 +406,7 @@ impl DirectIo {
                         op,
                         kind: BlockKind::InvalidArg { what: "io_uring CQE errno exceeds u16" },
                     })?;
-                    let errno = Errno::from_raw(raw);
+                    let errno = Errno::from_raw_os_error(i32::from(raw));
                     return Err(sys_err(&self.device, op, range, "io_uring cqe", errno));
                 }
                 return Ok(cqe.res.unsigned_abs());
@@ -416,9 +416,9 @@ impl DirectIo {
             let sq_head: u32 = unsafe { (*self.sq_head).load(Ordering::Acquire) };
             let to_submit: u32 = self.local_sq_tail.wrapping_sub(sq_head);
             // SAFETY: the buffer referenced by `sqe` stays alive until this function reaps its CQE.
-            match unsafe { io_uring_enter(self.ring_fd.fd(), to_submit, 1, EnterFlags::GET_EVENTS, None) } {
+            match unsafe { io_uring_enter(self.ring_fd.as_fd(), to_submit, 1, EnterFlags::GET_EVENTS, None) } {
                 Ok(_) => {}
-                Err(e @ (Errno::Intr | Errno::Again | Errno::Busy)) => {
+                Err(e @ (Errno::INTR | Errno::AGAIN | Errno::BUSY)) => {
                     if to_submit > 0 {
                         unsubmitted_retries = unsubmitted_retries.saturating_add(1);
                         if unsubmitted_retries >= MAX_ENTER_RETRIES {
@@ -445,7 +445,7 @@ impl DirectIo {
                     }
                     // SQE is already in flight referencing the caller's borrowed DMA buffer: we
                     // cannot unwind or return the buffer without risking DMA use-after-free.
-                    abort_dma_inflight(e.raw());
+                    abort_dma_inflight(e.raw_os_error() as u16);
                 }
             }
         }
@@ -465,7 +465,7 @@ impl BlockIo for DirectIo {
         })?;
         let sqe = Sqe {
             opcode: IORING_OP_READ,
-            fd: self.data_fd.fd().raw(),
+            fd: self.data_fd.as_fd().as_raw_fd(),
             off,
             addr: into.bytes_mut().as_mut_ptr().expose_provenance().widen_to::<u64>(),
             len,
@@ -497,7 +497,7 @@ impl BlockIo for DirectIo {
         let rw_flags = if self.atomic_4k && pages.0 == 1 { RWF_ATOMIC } else { 0 };
         let sqe = Sqe {
             opcode: IORING_OP_WRITE,
-            fd: self.data_fd.fd().raw(),
+            fd: self.data_fd.as_fd().as_raw_fd(),
             off,
             addr: from.bytes().as_ptr().expose_provenance().widen_to::<u64>(),
             len,
@@ -520,7 +520,7 @@ impl BlockIo for DirectIo {
     fn sync_all(&mut self) -> Result<(), BlockError> {
         let sqe = Sqe {
             opcode: IORING_OP_FSYNC,
-            fd: self.data_fd.fd().raw(),
+            fd: self.data_fd.as_fd().as_raw_fd(),
             op_flags: IORING_FSYNC_DATASYNC,
             user_data: 1,
             ..Sqe::default()
@@ -536,7 +536,7 @@ impl BlockIoExt for DirectIo {
     }
 }
 
-fn query_raw_facts(fd: Fd) -> Result<(RawFacts, Option<(u32, u32)>), BlockError> {
+fn query_raw_facts(fd: Fd<'_>) -> Result<(RawFacts, Option<(u32, u32)>), BlockError> {
     let logical = retry_intr(|| block_logical(fd))
         .map_err(|e| sys_err(&DirName::Root, BlockOp::Open, None, "BLKSSZGET", e))?;
     let physical = retry_intr(|| block_physical(fd)).ok();
@@ -589,7 +589,7 @@ fn sys_err(
         device: device.clone(),
         range,
         op,
-        kind: BlockKind::Errno { call, code: errno.raw() },
+        kind: BlockKind::Errno { call, code: u16::try_from(errno.raw_os_error()).unwrap_or(5) },
     }
 }
 

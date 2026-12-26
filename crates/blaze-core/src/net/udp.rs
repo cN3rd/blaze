@@ -22,14 +22,7 @@
 use core::ffi::c_void;
 use core::ffi::{c_int, c_uint};
 use blaze_own::LenIdx as _;
-use blaze_sys::{
-    Fd,
-    posix::{
-        io::{IoSlice, IoSliceMut},
-        net,
-        types::{sa_family_t, socklen_t},
-    },
-};
+use libc::{self as net, sa_family_t, socklen_t};
 use std::{
     io,
     mem::MaybeUninit,
@@ -118,8 +111,10 @@ fn set(
     value: c_int,
     what: &'static str,
 ) -> Result<(), (&'static str, io::Error)> {
-    net::setsockopt_int(Fd::new(fd), level, name, value)
-        .map_err(|error| (what, io::Error::from_raw_os_error(i32::from(error.raw()))))
+    // SAFETY: the kernel reads the integer by pointer during the call only.
+    if unsafe { net::setsockopt(fd, level, name, (&raw const value).cast(), size_of::<c_int>() as net::socklen_t) } < 0 {
+        Err((what, io::Error::last_os_error()))
+    } else { Ok(()) }
 }
 
 /// How far a send of a batch has got: the next datagram to send is at byte `offset` of run
@@ -147,7 +142,7 @@ fn write_addr(peer: SocketAddr, v6: bool, storage: &mut net::sockaddr_storage) -
         (SocketAddr::V4(it), false) => SocketAddr::V4(it),
         (SocketAddr::V6(it), _) => SocketAddr::V6(it),
     };
-    *storage = net::sockaddr_storage::ZERO;
+    *storage = unsafe { core::mem::zeroed() };
     let len = match peer {
         SocketAddr::V4(address) => {
             // SAFETY: `sockaddr_storage` is large and aligned enough for any address.
@@ -252,7 +247,7 @@ fn cmsgs(head: &Head, peer_v4: bool, out: &mut [Option<Cmsg>; 3]) -> io::Result<
     match head.local {
         #[cfg(target_os = "linux")]
         Some(IpAddr::V4(ip)) => {
-            let mut info = net::in_pktinfo::ZERO;
+            let mut info: net::in_pktinfo = unsafe { core::mem::zeroed() };
             info.ipi_spec_dst = net::in_addr { s_addr: u32::from_ne_bytes(ip.octets()) };
             *local = Some(Cmsg::Pktinfo4(info));
         }
@@ -262,7 +257,7 @@ fn cmsgs(head: &Head, peer_v4: bool, out: &mut [Option<Cmsg>; 3]) -> io::Result<
         #[cfg(not(target_os = "linux"))]
         Some(IpAddr::V4(_)) => {}
         Some(IpAddr::V6(ip)) => {
-            let mut info = net::in6_pktinfo::ZERO;
+            let mut info: net::in6_pktinfo = unsafe { core::mem::zeroed() };
             info.ipi6_addr = net::in6_addr { s6_addr: ip.octets() };
             *local = Some(Cmsg::Pktinfo6(info));
         }
@@ -333,12 +328,12 @@ struct Said {
 unsafe fn cmsg_payload<'a>(msg: &'a net::msghdr, cmsg: *const net::cmsghdr) -> Option<&'a [u8]> {
     let ctrl_start = msg.msg_control.addr();
     let ctrl_end = ctrl_start.checked_add(msg.msg_controllen.to_usize())?;
-    let data = net::CMSG_DATA(cmsg);
+    let data = unsafe { net::CMSG_DATA(cmsg) };
     let data_addr = data.addr();
     if data_addr < ctrl_start || data_addr > ctrl_end {
         return None;
     }
-    let header_len = net::CMSG_LEN(0).to_usize();
+    let header_len = unsafe { net::CMSG_LEN(0) }.to_usize();
     // SAFETY: caller guarantees `cmsg` is a valid `cmsghdr` inside `msg`'s control buffer.
     let cmsg_len = unsafe { (*cmsg).cmsg_len }.to_usize();
     let declared_len = cmsg_len.checked_sub(header_len)?;
@@ -458,8 +453,8 @@ struct Messages {
 impl Messages {
     fn new() -> Messages {
         Messages {
-            msgs: [net::msghdr::ZERO; MESSAGES],
-            names: [net::sockaddr_storage::ZERO; MESSAGES],
+            msgs: [unsafe { core::mem::zeroed() }; MESSAGES],
+            names: [unsafe { core::mem::zeroed() }; MESSAGES],
             controls: [Control::ZERO; MESSAGES],
             after: [At::default(); MESSAGES],
             got: [(0, 0); MESSAGES],
@@ -475,7 +470,7 @@ impl Messages {
         mut at: At,
         v6: bool,
         whole: bool,
-        iovs: &mut [IoSlice<'a>; MESSAGES],
+        iovs: &mut [net::iovec; MESSAGES],
     ) -> io::Result<()> {
         self.len = 0;
         let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "invalid UDP run or cursor");
@@ -503,14 +498,14 @@ impl Messages {
                 return Err(invalid());
             }
             let namelen = write_addr(head.peer, v6, name)?;
-            *iov = IoSlice::new(bytes);
+            *iov = net::iovec { iov_base: bytes.as_ptr().cast_mut().cast(), iov_len: bytes.len() };
             let mut one = *head;
             if !whole {
                 one.len = u32::try_from(bytes.len()).map_err(|_| invalid())?;
                 one.segment = one.len;
             }
             cmsgs(&one, head.peer.is_ipv4(), &mut items)?;
-            *msg = net::msghdr::ZERO;
+            *msg = unsafe { core::mem::zeroed() };
             msg.msg_name = (&raw mut *name).cast();
             msg.msg_namelen = namelen;
             // IoSlice is a C iovec. A send only reads the payload it borrows.
@@ -545,9 +540,9 @@ fn send_into(
     at: At,
     messages: &mut Messages,
 ) -> io::Result<At> {
-    let mut iovs = [IoSlice::new(&[]); MESSAGES];
+    let mut iovs = [net::iovec { iov_base: ptr::null_mut(), iov_len: 0 }; MESSAGES];
     messages.fill(batch, at, v6, true, &mut iovs)?;
-    let mut mmsgs = [net::mmsghdr::ZERO; MESSAGES];
+    let mut mmsgs: [net::mmsghdr; MESSAGES] = [unsafe { core::mem::zeroed() }; MESSAGES];
     for (to, from) in mmsgs.iter_mut().zip(messages.msgs.iter().take(messages.len)) {
         // A copy of a header whose pointers point into `messages`.
         to.msg_hdr = *from;
@@ -556,19 +551,16 @@ fn send_into(
         // SAFETY: each header points at live iovecs, batch bytes, addresses and control
         // buffers for its full length. All remain unmoved across the call.
         let sent = unsafe {
-            blaze_sys::linux::sock::sendmmsg(
-                Fd::new(socket.as_raw_fd()),
-                mmsgs.get_mut(..messages.len).ok_or_else(|| io::Error::other("invalid UDP send count"))?,
-                net::MsgFlags::NONE,
-            )
+            net::sendmmsg(socket.as_raw_fd(), mmsgs.as_mut_ptr(), c_uint::try_from(messages.len).map_err(io::Error::other)?, 0)
         };
+        let sent = if sent < 0 { Err(io::Error::last_os_error()) } else { Ok(sent as usize) };
         let error = match sent {
             Ok(0) => return Err(io::Error::new(io::ErrorKind::WriteZero, "sendmmsg sent 0 datagrams")),
             Ok(n) if n <= messages.len => return messages.after
                 .get(n - 1).copied()
                 .ok_or_else(|| io::Error::other("missing UDP send cursor")),
             Ok(_) => return Err(io::Error::new(io::ErrorKind::InvalidData, "sendmmsg exceeded message count")),
-            Err(error) => io::Error::from_raw_os_error(i32::from(error.raw())),
+            Err(error) => error,
         };
         if error.kind() != io::ErrorKind::Interrupted {
             return Err(error);
@@ -583,7 +575,7 @@ fn send_into(
 struct MsghdrX {
     msg_name: *mut c_void,
     msg_namelen: socklen_t,
-    msg_iov: *mut blaze_sys::posix::io::IoSliceMut<'static>,
+    msg_iov: *mut net::iovec,
     msg_iovlen: c_int,
     msg_control: *mut c_void,
     msg_controllen: socklen_t,
@@ -628,7 +620,7 @@ fn send_into(
             "a v4 source address named per datagram: macOS's IP_SENDSRCADDR is not built",
         ));
     }
-    let mut iovs = [IoSlice::new(&[]); MESSAGES];
+    let mut iovs = [net::iovec { iov_base: ptr::null_mut(), iov_len: 0 }; MESSAGES];
     messages.fill(batch, at, v6, false, &mut iovs)?;
     let mut xs = [MsghdrX {
         msg_name: ptr::null_mut(),
@@ -682,14 +674,14 @@ pub(crate) fn recv(socket: &UdpSocket, batch: &mut Batch, slots: Slots) -> io::R
     batch.heads.reserve(most);
     let mut messages = Messages::new();
     let got = {
-        let mut iovs = [const { MaybeUninit::<IoSliceMut<'_>>::uninit() }; MESSAGES];
+        let mut iovs = [const { MaybeUninit::<net::iovec>::uninit() }; MESSAGES];
         let spare = batch.bytes.spare_capacity_mut().get_mut(..most * size)
             .ok_or_else(|| io::Error::other("insufficient UDP receive capacity"))?;
         let buffers = messages.msgs.iter_mut().zip(&mut messages.names)
             .zip(&mut messages.controls).zip(&mut iovs);
         for ((((msg, name), control), slot), chunk) in buffers.zip(spare.chunks_exact_mut(size)) {
-            let iov = slot.write(IoSliceMut::uninit(chunk));
-            *msg = net::msghdr::ZERO;
+            let iov = slot.write(net::iovec { iov_base: chunk.as_mut_ptr().cast(), iov_len: chunk.len() });
+            *msg = unsafe { core::mem::zeroed() };
             msg.msg_name = (&raw mut *name).cast();
             msg.msg_namelen = socklen_t::try_from(size_of::<net::sockaddr_storage>()).map_err(io::Error::other)?;
             msg.msg_iov = (&raw mut *iov).cast();
@@ -742,7 +734,7 @@ fn recv_into(
     received: &mut [(usize, c_int); MESSAGES],
     most: usize,
 ) -> io::Result<usize> {
-    let mut mmsgs = [net::mmsghdr::ZERO; MESSAGES];
+    let mut mmsgs: [net::mmsghdr; MESSAGES] = [unsafe { core::mem::zeroed() }; MESSAGES];
     for (to, from) in mmsgs.iter_mut().zip(msgs.iter().take(most)) {
         // A copy of a header whose pointers point into `messages` and the batch.
         to.msg_hdr = *from;
@@ -751,13 +743,9 @@ fn recv_into(
         // SAFETY: each header points to its exclusive live slot of the batch, iovec, address
         // and control buffer, each valid for its length and unmoved across the call.
         let got = unsafe {
-            blaze_sys::linux::sock::recvmmsg(
-                Fd::new(socket.as_raw_fd()),
-                mmsgs.get_mut(..most).ok_or_else(|| io::Error::other("invalid UDP receive count"))?,
-                net::MsgFlags::NONE,
-                None,
-            )
+            net::recvmmsg(socket.as_raw_fd(), mmsgs.as_mut_ptr(), c_uint::try_from(most).map_err(io::Error::other)?, 0, ptr::null_mut())
         };
+        let got = if got < 0 { Err(io::Error::last_os_error()) } else { Ok(got as usize) };
         match got {
             Ok(n) if n > most => return Err(io::Error::new(io::ErrorKind::InvalidData, "recvmmsg exceeded message count")),
             Ok(n) => {
@@ -768,8 +756,8 @@ fn recv_into(
                 }
                 return Ok(n);
             }
-            Err(blaze_sys::Errno::Intr) => continue,
-            Err(error) => return Err(io::Error::from_raw_os_error(i32::from(error.raw()))),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
         }
     }
 }
@@ -825,7 +813,7 @@ fn recv_into(
 
 #[cfg(test)]
 mod tests {
-    use super::{At, Batch, Control, Ecn, Fd, Options, Slots, SocketAddr, bind, c_int, c_uint, decode, io, net, recv, send};
+    use super::{At, Batch, Control, Ecn, Options, Slots, SocketAddr, bind, c_int, c_uint, decode, io, net, recv, send};
 
     #[test]
     fn stream_and_datagram_sockets_are_close_on_exec() {
@@ -834,7 +822,8 @@ mod tests {
         let tcp = crate::ok(crate::net::stream_socket(net::AF_INET));
         let udp = crate::ok(bind(crate::ok("127.0.0.1:0".parse()), Options::default()));
         for raw in [tcp.as_raw_fd(), udp.as_raw_fd()] {
-            assert!(crate::ok(blaze_sys::posix::io::close_on_exec(Fd::new(raw))));
+            // SAFETY: fcntl checks this open descriptor without taking ownership.
+            assert!(unsafe { net::fcntl(raw, net::F_GETFD) } & net::FD_CLOEXEC != 0);
         }
     }
 
@@ -843,12 +832,10 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn the_private_batch_calls_are_there() {
-        use blaze_sys::posix::thread::{RTLD_DEFAULT, symbol};
-
         for name in [c"sendmsg_x", c"recvmsg_x"] {
             // SAFETY: RTLD_DEFAULT searches the process's own loaded images.
-            let found = unsafe { symbol(RTLD_DEFAULT, name) };
-            assert!(found.is_some(), "{name:?} is not in libSystem");
+            let found = unsafe { net::dlsym(net::RTLD_DEFAULT, name.as_ptr()) };
+            assert!(!found.is_null(), "{name:?} is not in libSystem");
         }
     }
 
@@ -898,7 +885,7 @@ mod tests {
     #[test]
     fn decode_ignores_truncated_cmsgs_and_parses_valid_ones() {
         let mut control = Control::ZERO;
-        let mut msg = net::msghdr::ZERO;
+        let mut msg: net::msghdr = unsafe { core::mem::zeroed() };
         msg.msg_control = control.0.as_mut_ptr().cast();
         msg.msg_controllen = crate::ok(size_of::<net::cmsghdr>().try_into());
         // Zero-length IP_TOS payload: must not read past the header.
@@ -918,7 +905,7 @@ mod tests {
         // short after 4 payload bytes (simulating `MSG_CTRUNC`).
         control = Control::ZERO;
         msg.msg_control = control.0.as_mut_ptr().cast();
-        msg.msg_controllen = crate::ok(net::CMSG_LEN(4).try_into());
+        msg.msg_controllen = crate::ok(unsafe { net::CMSG_LEN(4) }.try_into());
         // SAFETY: `control` is large enough for the header + 4 bytes; `decode` must clamp to `msg_controllen`.
         unsafe {
             let cmsg = net::CMSG_FIRSTHDR(&msg);
@@ -933,7 +920,7 @@ mod tests {
         // Truncated 4-byte IPV6_TCLASS cut down to 1 available byte: must NOT be misread as valid ECN.
         control = Control::ZERO;
         msg.msg_control = control.0.as_mut_ptr().cast();
-        msg.msg_controllen = crate::ok(net::CMSG_LEN(1).try_into());
+        msg.msg_controllen = crate::ok(unsafe { net::CMSG_LEN(1) }.try_into());
         // SAFETY: `control` holds header + 1 byte; `cmsg_len` claims a full `c_int`.
         unsafe {
             let cmsg = net::CMSG_FIRSTHDR(&msg);
@@ -949,7 +936,7 @@ mod tests {
         // Valid 1-byte IP_TOS payload (`ECT(0)` = 0x02).
         control = Control::ZERO;
         msg.msg_control = control.0.as_mut_ptr().cast();
-        msg.msg_controllen = crate::ok(net::CMSG_SPACE(1).try_into());
+        msg.msg_controllen = crate::ok(unsafe { net::CMSG_SPACE(1) }.try_into());
         // SAFETY: `control` holds `CMSG_SPACE(1)` bytes.
         unsafe {
             let cmsg = net::CMSG_FIRSTHDR(&msg);

@@ -24,11 +24,10 @@
 
 #![cfg(target_os = "linux")]
 
-use blaze_sys::Errno;
-use blaze_sys::linux::fdctl::{MemfdFlags, memfd_create};
-use blaze_sys::posix::proc::{Elf64_Phdr, PF_R, PF_X, PT_LOAD};
-use blaze_sys::posix::thread::{dl_iterate_phdr, dl_phdr_info};
-use libc::{c_int, c_void, size_t};
+use rustix::io::Errno;
+use rustix::fs::{MemfdFlags, memfd_create};
+use libc::{Elf64_Phdr, PF_R, PF_X, PT_LOAD, dl_iterate_phdr, dl_phdr_info, c_int, c_void, size_t};
+use std::os::fd::IntoRawFd;
 use parking_lot::Mutex;
 use blaze_own::{Alloc, AllocFailure, cap};
 use core::ffi::CStr;
@@ -104,7 +103,7 @@ fn section(out: &mut cap::Vec<u8>, name: u32, kind: u32, offset: u64, size: u64,
 /// allocating so the symbol and name sections can go directly into the final file.
 pub fn file(bodies: &[(u64, u64, Box<str>)], alloc: Alloc<'_>) -> Result<cap::Vec<u8>, SymbolsError> {
     let symbols = 64 + 4 * 64 + NAMES.len();
-    let overflow = SymbolsError::Create { errno: Errno::Overflow };
+    let overflow = SymbolsError::Create { errno: Errno::OVERFLOW };
     let names = bodies.len().checked_add(1)
         .and_then(|count| count.checked_mul(SYMBOL))
         .and_then(|bytes| symbols.checked_add(bytes))
@@ -190,19 +189,19 @@ fn kept(bodies: &SharedBuffer<(u64, u64, Box<str>)>) -> Result<i32, SymbolsError
     let alloc = bodies.alloc();
     let image = { file(bodies.as_slice(), alloc)? };
     let bytes = image.as_slice();
-    let file = memfd_create(blaze_sys::Path::new(c"blaze-launch-symbols"), MemfdFlags::CLOSE_ON_EXEC)
+    let file = memfd_create(c"blaze-launch-symbols", MemfdFlags::CLOEXEC)
         .map_err(|errno| SymbolsError::Create { errno })?;
     let mut rest = bytes;
     while !rest.is_empty() {
         let done = bytes.len() - rest.len();
-        let wrote = blaze_sys::linux::write(file.fd(), rest)
+        let wrote = rustix::io::write(&file, rest)
             .map_err(|errno| SymbolsError::Write { done, of: bytes.len(), errno })?;
         if wrote == 0 {
             return Err(SymbolsError::Stalled { done, of: bytes.len() });
         }
-        rest = rest.get(wrote..).ok_or(SymbolsError::Write { done, of: bytes.len(), errno: Errno::Overflow })?;
+        rest = rest.get(wrote..).ok_or(SymbolsError::Write { done, of: bytes.len(), errno: Errno::OVERFLOW })?;
     }
-    Ok(file.into_raw())
+    Ok(file.into_raw_fd())
 }
 
 /// `dl_iterate_phdr` as the program is bound to it: every image the system reports, then the
@@ -267,9 +266,14 @@ pub unsafe extern "C" fn iterate(
         p_type: PT_LOAD,
         p_flags: PF_R | PF_X,
         p_memsz: crate::wide(len),
-        ..Elf64_Phdr::default()
+        p_offset: 0,
+        p_vaddr: 0,
+        p_paddr: 0,
+        p_filesz: 0,
+        p_align: 0,
     };
-    let mut info = dl_phdr_info::ZERO;
+    // SAFETY: libc's dl_phdr_info is a C data structure; all optional fields are zero.
+    let mut info: dl_phdr_info = unsafe { core::mem::zeroed() };
     info.dlpi_addr = crate::wide(base);
     info.dlpi_name = name.as_ptr();
     info.dlpi_phdr = core::ptr::from_ref(&segment);
@@ -282,9 +286,9 @@ pub unsafe extern "C" fn iterate(
 const FD_PATH: usize = 48;
 
 fn fd_path(fd: i32, room: &mut [u8; FD_PATH]) -> Result<&CStr, Errno> {
-    let end = crate::native_lib::format_proc_fd_path(fd, room).ok_or(Errno::Overflow)?.len();
-    *room.get_mut(end).ok_or(Errno::Overflow)? = 0;
-    CStr::from_bytes_with_nul(room.get(..=end).ok_or(Errno::Overflow)?).map_err(|_| Errno::Inval)
+    let end = crate::native_lib::format_proc_fd_path(fd, room).ok_or(Errno::OVERFLOW)?.len();
+    *room.get_mut(end).ok_or(Errno::OVERFLOW)? = 0;
+    CStr::from_bytes_with_nul(room.get(..=end).ok_or(Errno::OVERFLOW)?).map_err(|_| Errno::INVAL)
 }
 
 #[cfg(test)]

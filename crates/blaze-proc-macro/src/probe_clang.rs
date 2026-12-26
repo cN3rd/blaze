@@ -500,7 +500,7 @@ impl HermeticClangProbe {
     /// Base strategy id of this answerer, derived directly from the complete transitive
     /// implementation source bytes of `probe_clang.rs`, `spawn_route.rs`, `record.rs`,
     /// `c_tasks_probe.rs`, and every runner/launcher/confinement source file across `blaze-std`,
-    /// `blaze-core`, and `blaze-sys` (AGENTS.md rule 69).
+    /// `blaze-core` (AGENTS.md rule 69).
     pub fn strategy_id() -> ContentId {
         let mut h = blaze_ids::Hasher::new(HERMETIC_STRATEGY_DOMAIN);
         h.part(include_bytes!("probe_clang.rs"))

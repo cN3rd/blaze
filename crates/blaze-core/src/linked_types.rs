@@ -2,6 +2,10 @@
 //! non-Unix targets (one home, rule 30).
 
 use core::fmt;
+#[cfg(not(unix))]
+type RawFd = i32;
+#[cfg(unix)]
+use std::os::fd::RawFd;
 pub(crate) use std::{
     io,
     path::PathBuf,
@@ -271,8 +275,8 @@ pub enum Input {
     Inherit,
     /// `/dev/null`: a read sees the end at once.
     Null,
-    /// A copy of an explicit open descriptor (e.g. a PTY slave allocated via `blaze_sys::tty::openpty`).
-    Fd(blaze_sys::Fd),
+    /// A copy of an explicit open Unix descriptor, such as a PTY slave.
+    Fd(RawFd),
 }
 
 /// Where one of a linked child's standard output and error goes.
@@ -285,8 +289,8 @@ pub enum Output {
     Pipe,
     /// `/dev/null`: what it writes is dropped.
     Null,
-    /// A copy of an explicit open descriptor (e.g. a PTY slave allocated via `blaze_sys::tty::openpty`).
-    Fd(blaze_sys::Fd),
+    /// A copy of an explicit open Unix descriptor, such as a PTY slave.
+    Fd(RawFd),
 }
 
 /// The three standard streams of a linked child.
@@ -304,12 +308,12 @@ impl Streams {
     /// outputs piped.
     pub const PIPED: Streams = Streams { stdin: Input::Null, stdout: Output::Pipe, stderr: Output::Pipe };
     /// Attaches all three standard streams to a PTY slave descriptor.
-    pub const fn pty(slave: blaze_sys::Fd) -> Streams {
+    pub const fn pty(slave: RawFd) -> Streams {
         Streams { stdin: Input::Fd(slave), stdout: Output::Fd(slave), stderr: Output::Fd(slave) }
     }
     /// Inherits stdin (preserving piped stdin or host TTY job control) while routing stdout and
     /// stderr through a PTY slave descriptor for split-pane rendering.
-    pub const fn pty_outputs(slave: blaze_sys::Fd) -> Streams {
+    pub const fn pty_outputs(slave: RawFd) -> Streams {
         Streams { stdin: Input::Inherit, stdout: Output::Fd(slave), stderr: Output::Fd(slave) }
     }
 }

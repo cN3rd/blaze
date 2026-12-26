@@ -39,16 +39,14 @@ base64.workspace = true
 # FSEvents cookie folder (`blaze_paths::checkout::FSEVENTS`).
 blaze-paths.workspace = true
 url.workspace = true
-
-# The one home of system calls (docs/plan/design/sys.md): direct syscalls on Linux,
-# libSystem/Mach (`blaze_sys::macos::cold`) on macOS, and system DLL declarations
-# (`blaze_sys::windows`, D180) on Windows.
-[target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
-blaze-sys.workspace = true
+getrandom = "0.4.4"
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true
 libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_JobObjects", "Win32_System_Pipes", "Win32_Security", "Win32_System_Memory", "Win32_System_Ioctl", "Win32_System_SystemServices", "Win32_UI_Shell", "Win32_Security_Cryptography", "Win32_Security_Authorization"] }
 
 [target.'cfg(blaze_check)'.dependencies]
 blaze-check.workspace = true

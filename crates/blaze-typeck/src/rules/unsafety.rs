@@ -102,7 +102,6 @@ pub(crate) const BLESSED_PLATFORM_CRATES: &[&str] = &[
     "proc_macro",
     "bstd",
     "blaze_own",
-    "blaze_sys",
     "blaze_std",
 ];
 
@@ -820,7 +819,6 @@ mod tests {
         assert!(is_blessed_platform_crate("std", true));
         assert!(is_blessed_platform_crate("bstd", true));
         assert!(is_blessed_platform_crate("blaze_own", true));
-        assert!(is_blessed_platform_crate("blaze_sys", true));
         assert!(is_blessed_platform_crate("blaze_std", true));
         // Anti-spoofing: a crates.io or remote crate merely named `core` is NEVER blessed.
         assert!(!is_blessed_platform_crate("core", false));

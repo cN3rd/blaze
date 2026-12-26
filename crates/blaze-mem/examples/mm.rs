@@ -53,18 +53,15 @@ fn rusage() -> Result<(f64, f64, i64), String> {
         let usec = u64::try_from(usec).map_err(|err| format!("getrusage microseconds: {err}"))?;
         Ok((Duration::from_secs(sec) + Duration::from_micros(usec)).as_secs_f64())
     };
-    let usage = blaze_sys::posix::thread::process_rusage().map_err(|err| format!("getrusage: {err:?}"))?;
-    #[cfg(target_os = "linux")]
+    // SAFETY: getrusage writes a complete rusage record to the live local.
+    let mut usage: libc::rusage = unsafe { core::mem::zeroed() };
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } != 0 {
+        return Err(format!("getrusage: {}", std::io::Error::last_os_error()));
+    }
     let (user, system, faults) = (
-        seconds(usage.user[0], usage.user[1])?,
-        seconds(usage.system[0], usage.system[1])?,
-        usage.rest[3],
-    );
-    #[cfg(target_os = "macos")]
-    let (user, system, faults) = (
-        seconds(usage.user.sec, i64::from(usage.user.usec))?,
-        seconds(usage.system.sec, i64::from(usage.system.usec))?,
-        usage.minflt,
+        seconds(usage.ru_utime.tv_sec, usage.ru_utime.tv_usec.into())?,
+        seconds(usage.ru_stime.tv_sec, usage.ru_stime.tv_usec.into())?,
+        usage.ru_minflt,
     );
     Ok((user, system, faults))
 }

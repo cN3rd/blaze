@@ -8,7 +8,7 @@
 //! <hex_start> <hex_size> <blaze::symbol_name>
 //! ```
 //!
-//! using `blaze-sys` POSIX syscalls directly (zero `std::fs`, zero `libc`). GDB/LLDB JIT symbol
+//! using POSIX syscalls directly. GDB/LLDB JIT symbol
 //! batches coordinate with the crate's single canonical `__jit_debug_descriptor` and
 //! `__jit_debug_register_code` symbols in [`crate::jit_debug`] (zero duplicate linker symbols).
 
@@ -336,12 +336,12 @@ impl<const N: usize> Default for PerfMapIndex<N> {
     }
 }
 
-/// Appends one or more entries to `/tmp/perf-<pid>.map` via `blaze-sys` POSIX syscalls.
+/// Appends one or more entries to `/tmp/perf-<pid>.map` via POSIX syscalls.
 /// Returns total bytes written.
 #[cfg(unix)]
 pub fn write_perf_map_entries(pid: u32, entries: &[PerfMapEntry]) -> Result<usize, PerfMapError> {
-    use blaze_sys::posix::io::{self, OpenFlags};
-    use blaze_sys::{Errno, Path};
+    use rustix::fs::{self, Mode, OFlags};
+    use rustix::io::{self, Errno};
 
     if entries.is_empty() {
         return Ok(0);
@@ -349,15 +349,12 @@ pub fn write_perf_map_entries(pid: u32, entries: &[PerfMapEntry]) -> Result<usiz
     let mut path_raw = [0u8; PERF_MAP_PATH_MAX];
     let path_len = format_perf_map_path(pid, &mut path_raw)?;
     let mut path_nul = [0u8; PERF_MAP_PATH_MAX + 1];
-    let path = Path::in_buffer(path_raw.split_at(path_len).0, &mut path_nul)
-        .map_err(|e| PerfMapError::Syscall { errno: i32::from(e.raw()) })?;
-    let flags = OpenFlags::WRITE
-        | OpenFlags::CREATE
-        | OpenFlags::APPEND
-        | OpenFlags::NO_FOLLOW
-        | OpenFlags::CLOSE_ON_EXEC;
-    let file = io::open(path, flags, 0o644)
-        .map_err(|e| PerfMapError::Syscall { errno: i32::from(e.raw()) })?;
+    path_nul[..path_len].copy_from_slice(&path_raw[..path_len]);
+    let path = core::ffi::CStr::from_bytes_with_nul(&path_nul[..=path_len])
+        .map_err(|_| PerfMapError::Syscall { errno: Errno::INVAL.raw_os_error() })?;
+    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let file = fs::open(path, flags, Mode::from_raw_mode(0o644))
+        .map_err(|e| PerfMapError::Syscall { errno: e.raw_os_error() })?;
 
     let mut total_written = 0usize;
     let mut line_buf = [0u8; PERF_MAP_LINE_MAX];
@@ -365,29 +362,26 @@ pub fn write_perf_map_entries(pid: u32, entries: &[PerfMapEntry]) -> Result<usiz
         let len = format_perf_map_line(entry, &mut line_buf)?;
         let mut remaining = line_buf.split_at(len).0;
         while !remaining.is_empty() {
-            match io::write(file.fd(), remaining) {
+            match io::write(&file, remaining) {
                 Ok(0) => {
                     return Err(PerfMapError::Syscall {
-                        errno: i32::from(Errno::Io.raw()),
+                        errno: Errno::IO.raw_os_error(),
                     });
                 }
                 Ok(n) => {
-                    let invalid = PerfMapError::Syscall { errno: i32::from(Errno::Io.raw()) };
+                    let invalid = PerfMapError::Syscall { errno: Errno::IO.raw_os_error() };
                     remaining = remaining.get(n..).ok_or(invalid)?;
                     total_written = total_written.checked_add(n).ok_or(invalid)?;
                 }
-                Err(Errno::Intr) => continue,
+                Err(Errno::INTR) => continue,
                 Err(e) => {
                     return Err(PerfMapError::Syscall {
-                        errno: i32::from(e.raw()),
+                        errno: e.raw_os_error(),
                     });
                 }
             }
         }
     }
-    io::close(file).map_err(|e| PerfMapError::Syscall {
-        errno: i32::from(e.raw()),
-    })?;
     Ok(total_written)
 }
 

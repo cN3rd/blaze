@@ -24,7 +24,7 @@
 //! [`Buffers`] is what the kernel says after every option is set, read back with
 //! `getsockopt`: a datagram socket's arrives in [`crate::Done::Bound`].
 //!
-//! Bind and connect pass the address prepared by [`crate::net::sockaddr`] to blaze-sys.
+//! Bind and connect pass the address prepared by [`crate::net::sockaddr`] to the kernel.
 
 use std::{alloc::Global, fmt};
 
@@ -758,10 +758,11 @@ pub fn check_udp(options: &crate::dgram::Options, platform: Platform) -> Result<
 }
 
 #[cfg(unix)]
-pub(crate) use native::{accepted, bind_udp, buffers, connect_tcp, for_stream, listen_tcp, unix_refused};
+pub(crate) use native::{accepted, bind_udp, buffers, connect_tcp, listen_tcp, unix_refused};
 
 /// The system calls: the table, the setters, the read-back and the sockets made with them.
 #[cfg(unix)]
+#[expect(unsafe_code, reason = "socket options, bind and connect use borrowed libc arguments")]
 pub(crate) mod native {
     use std::{
         io,
@@ -770,10 +771,8 @@ pub(crate) mod native {
         path::Path,
     };
 
-    use blaze_sys::{
-        Fd,
-        posix::{net, types::c_int},
-    };
+    use libc::{self as net, c_int};
+    use std::os::fd::AsFd as _;
 
     use super::{
         Buffers, Bytes, FastOpen, KeepAlive, Linger, MulticastV4, Opt, Platform, Pmtu, Side, Skipped, Tcp, TcpOptions,
@@ -911,8 +910,9 @@ pub(crate) mod native {
 
     /// `bytes` written as `knob` of `fd`.
     fn set_bytes(fd: RawFd, knob: Knob, value: &[u8]) -> io::Result<()> {
-        net::setsockopt_bytes(Fd::new(fd), knob.level, knob.name, value).map_err(|errno| {
-            let error = io::Error::from_raw_os_error(i32::from(errno.raw()));
+        // SAFETY: the kernel reads exactly `value.len()` bytes and retains no pointer.
+        let result = unsafe { net::setsockopt(fd, knob.level, knob.name, value.as_ptr().cast(), value.len() as net::socklen_t) };
+        if result < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }.map_err(|error| {
             // alloc: an error path.
             io::Error::new(error.kind(), format!("setting socket option {}: {error}", knob.text))
         })
@@ -972,8 +972,10 @@ pub(crate) mod native {
 
     /// `knob` of `fd` read back into `into`: how many bytes the kernel wrote.
     fn get_bytes(fd: RawFd, knob: Knob, into: &mut [u8]) -> io::Result<usize> {
-        net::getsockopt_bytes(Fd::new(fd), knob.level, knob.name, into).map_err(|errno| {
-            let error = io::Error::from_raw_os_error(i32::from(errno.raw()));
+        let mut len = net::socklen_t::try_from(into.len()).map_err(io::Error::other)?;
+        // SAFETY: the kernel writes at most `len` bytes into this exclusive slice.
+        let result = unsafe { net::getsockopt(fd, knob.level, knob.name, into.as_mut_ptr().cast(), &mut len) };
+        if result < 0 { Err(io::Error::last_os_error()) } else { Ok(len as usize) }.map_err(|error| {
             // alloc: an error path.
             io::Error::new(error.kind(), format!("reading socket option {}: {error}", knob.text))
         })
@@ -1121,15 +1123,6 @@ pub(crate) mod native {
         }
     }
 
-    /// `options` set on the stream socket `fd` of `domain` before it connects: a Unix socket's
-    /// as [`unix_refused`] says.
-    pub(crate) fn for_stream(fd: RawFd, domain: c_int, options: &Tcp, side: Side) -> io::Result<()> {
-        match domain {
-            net::AF_UNIX => unix_refused(options),
-            _ => apply_tcp(fd, domain == net::AF_INET6, options.get(), side).map(drop),
-        }
-    }
-
     /// The options that act per connection set again on a connection a listen accepted:
     /// macOS's and the threads driver's accept call; Linux's ring accepts straight into its
     /// table, and its connections keep the listen's (the test
@@ -1144,6 +1137,14 @@ pub(crate) mod native {
         crate::net::sockaddr(Path::new(""), &crate::Address::Tcp(at))
     }
 
+    fn bind_address(fd: RawFd, address: &crate::net::SockAddr) -> io::Result<()> {
+        // SAFETY: the address is initialized, its length was checked when constructed, and
+        // the descriptor remains open during the call.
+        if unsafe { net::bind(fd, (&raw const address.storage).cast(), address.len) } < 0 {
+            Err(io::Error::last_os_error())
+        } else { Ok(()) }
+    }
+
     fn os(what: &'static str, error: io::Error) -> io::Error {
         // alloc: an error path.
         io::Error::new(error.kind(), format!("{what}: {error}"))
@@ -1155,10 +1156,11 @@ pub(crate) mod native {
         let address = sockaddr(at)?;
         let fd = crate::net::stream_socket(address.domain)?;
         let skipped = apply_tcp(fd.as_raw_fd(), at.is_ipv6(), options, Side::Listen)?;
-        net::bind(Fd::new(fd.as_raw_fd()), &address.storage, address.len)
-            .map_err(|errno| os("bind", io::Error::from_raw_os_error(i32::from(errno.raw()))))?;
-        net::listen(Fd::new(fd.as_raw_fd()), net::SOMAXCONN)
-            .map_err(|errno| os("listen", io::Error::from_raw_os_error(i32::from(errno.raw()))))?;
+        bind_address(fd.as_raw_fd(), &address).map_err(|error| os("bind", error))?;
+        // SAFETY: fd remains open and listen accepts a valid backlog.
+        if unsafe { net::listen(fd.as_raw_fd(), net::SOMAXCONN) } < 0 {
+            return Err(os("listen", io::Error::last_os_error()));
+        }
         fast_open_in(knob, fd.as_raw_fd(), at.is_ipv6(), options, skipped)?;
         Ok(TcpListener::from(fd))
     }
@@ -1170,21 +1172,19 @@ pub(crate) mod native {
         let address = sockaddr(at)?;
         let fd = crate::net::stream_socket(address.domain)?;
         apply_tcp(fd.as_raw_fd(), at.is_ipv6(), options.get(), Side::Connect)?;
-        let socket = Fd::new(fd.as_raw_fd());
-        let result = match net::connect(socket, &address.storage, address.len) {
-            Err(blaze_sys::Errno::Intr) => {
-                use blaze_sys::posix::io::{PollEvents, PollFd};
-
+        // SAFETY: address contains initialized storage and the socket remains open.
+        let connected = unsafe { net::connect(fd.as_raw_fd(), (&raw const address.storage).cast(), address.len) };
+        let result = if connected == 0 { Ok(()) } else {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
                 // Retry the wait, never connect twice on the same socket. Writability
                 // signals completion, and SO_ERROR distinguishes success from refusal.
-                let mut fds = [PollFd::new(socket, PollEvents::OUT)];
-                crate::raw::retry_intr(|| blaze_sys::posix::io::poll(&mut fds, None))
-                    .and_then(|_| crate::net::connect_result(socket))
-            }
-            Ok(()) => Ok(()),
-            Err(error) => Err(error),
+                let mut fds = [crate::raw::PollFd::new(fd.as_raw_fd(), crate::raw::PollEvents::OUT)];
+                crate::raw::retry_io(|| crate::raw::poll(&mut fds, -1))
+                    .and_then(|_| crate::net::connect_result(fd.as_fd()).map_err(io::Error::from))
+            } else { Err(error) }
         };
-        result.map_err(|errno| os("connect", io::Error::from_raw_os_error(i32::from(errno.raw()))))?;
+        result.map_err(|error| os("connect", error))?;
         Ok(TcpStream::from(fd))
     }
 
@@ -1238,8 +1238,7 @@ pub(crate) mod native {
                 None => return Err(named(io::Error::new(io::ErrorKind::Unsupported, "IP_MULTICAST_LOOP: IPv4-only socket option"))),
             }
         }
-        net::bind(Fd::new(raw), &address.storage, address.len)
-            .map_err(|errno| ("the bind", io::Error::from_raw_os_error(i32::from(errno.raw()))))?;
+        bind_address(raw, &address).map_err(|error| ("the bind", error))?;
         if let (Some(mreq), true) = (t.multicast_join.value(), wanted(Opt::MulticastJoin)) {
             match knob(Call::MulticastJoin, v6) {
                 Some(k) => set_mreq(raw, k, mreq).map_err(named)?,

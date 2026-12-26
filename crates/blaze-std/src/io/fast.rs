@@ -333,7 +333,7 @@ impl Io {
     /// On Linux native worlds (when not recording and not forced through the queue), returns the
     /// already-opened root directory descriptor for lock-free inline `Stat` / `Lstat` / `Stamp`.
     #[cfg(target_os = "linux")]
-    pub(super) fn linux_root_fd(&self) -> Option<blaze_sys::Fd> {
+    pub(super) fn linux_root_fd(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
         if self.is_recording() {
             return None;
         }
@@ -406,7 +406,7 @@ impl Io {
     pub(super) fn call_linux_inline(
         &self,
         cx: &Cx,
-        root_fd: blaze_sys::Fd,
+        root_fd: std::os::fd::BorrowedFd<'_>,
         effect: impl FnOnce(Tag) -> Effect,
     ) -> Result<Done, Stopped> {
         let built = effect(Tag(0));
@@ -770,8 +770,8 @@ const LINUX_STATX_STAMP: u32 = 0x0001 | 0x0002 | LINUX_STATX_MTIME | LINUX_STATX
 const LINUX_AT_STATX_DONT_SYNC: u32 = 0x4000;
 
 #[cfg(target_os = "linux")]
-fn linux_stamp_of_errno(errno: blaze_sys::Errno) -> blaze_core::Stamp {
-    if errno == blaze_sys::Errno::NoEnt || errno == blaze_sys::Errno::NotDir {
+fn linux_stamp_of_errno(errno: rustix::io::Errno) -> blaze_core::Stamp {
+    if errno == rustix::io::Errno::NOENT || errno == rustix::io::Errno::NOTDIR {
         blaze_core::Stamp::GONE
     } else {
         blaze_core::Stamp::UNKNOWN
@@ -779,32 +779,32 @@ fn linux_stamp_of_errno(errno: blaze_sys::Errno) -> blaze_core::Stamp {
 }
 
 #[cfg(target_os = "linux")]
-fn linux_statx_at(dir: blaze_sys::Fd, leaf_with_nul: &[u8]) -> blaze_core::Stamp {
-    use blaze_sys::linux;
+fn linux_statx_at(dir: std::os::fd::BorrowedFd<'_>, leaf_with_nul: &[u8]) -> blaze_core::Stamp {
+    use rustix::fs as linux;
     let Ok(leaf) = core::ffi::CStr::from_bytes_until_nul(leaf_with_nul) else {
         return blaze_core::Stamp::UNKNOWN;
     };
-    let flags = linux::AtFlags::NO_FOLLOW | linux::AtFlags::from_bits(LINUX_AT_STATX_DONT_SYNC);
-    let mask = linux::StatxMask::from_bits(LINUX_STATX_STAMP);
-    let stat = match retry_intr(|| linux::statx(dir, blaze_sys::Path::new(leaf), flags, mask)) {
+    let flags = linux::AtFlags::SYMLINK_NOFOLLOW | linux::AtFlags::STATX_DONT_SYNC;
+    let mask = linux::StatxFlags::from_bits_retain(LINUX_STATX_STAMP);
+    let stat = match retry_intr(|| linux::statx(dir, leaf, flags, mask)) {
         Ok(stat) => stat,
         Err(errno) => return linux_stamp_of_errno(errno),
     };
-    if stat.mask & LINUX_STATX_STAMP != LINUX_STATX_STAMP {
+    if stat.stx_mask & LINUX_STATX_STAMP != LINUX_STATX_STAMP {
         return blaze_core::Stamp::UNKNOWN;
     }
-    let ns = |t: &linux::StatxTime| {
-        u64::from_ne_bytes(t.sec.to_ne_bytes())
+    let ns = |t: &linux::StatxTimestamp| {
+        u64::from_ne_bytes(t.tv_sec.to_ne_bytes())
             .wrapping_mul(1_000_000_000)
-            .wrapping_add(u64::from(t.nsec))
+            .wrapping_add(u64::from(t.tv_nsec))
     };
     blaze_core::Stamp {
-        ino: stat.ino,
-        size: stat.size,
-        mtime_ns: ns(&stat.mtime),
-        ctime_ns: ns(&stat.ctime),
-        dev: blaze_sys::posix::proc::makedev(stat.dev_major, stat.dev_minor),
-        mode: u32::from(stat.mode),
+        ino: stat.stx_ino,
+        size: stat.stx_size,
+        mtime_ns: ns(&stat.stx_mtime),
+        ctime_ns: ns(&stat.stx_ctime),
+        dev: rustix::fs::makedev(stat.stx_dev_major, stat.stx_dev_minor),
+        mode: u32::from(stat.stx_mode),
     }
 }
 
@@ -812,13 +812,13 @@ fn linux_statx_at(dir: blaze_sys::Fd, leaf_with_nul: &[u8]) -> blaze_core::Stamp
 /// opening each parent directory once per contiguous directory run via `openat(O_PATH)` and
 /// delivering each stamp directly to `put` (zero heap allocation, zero global lock).
 #[cfg(target_os = "linux")]
-fn linux_stamp_into(root: blaze_sys::Fd, names: &blaze_core::Names, mut put: impl FnMut(usize, blaze_core::Stamp)) {
-    use blaze_sys::linux;
+fn linux_stamp_into(root: std::os::fd::BorrowedFd<'_>, names: &blaze_core::Names, mut put: impl FnMut(usize, blaze_core::Stamp)) {
+    use rustix::fs as linux;
     let count = names.len();
     let mut parent_buf = [0u8; 4096];
     let mut parent_len: usize = 0;
     let mut has_parent = false;
-    let mut dir: Result<Option<blaze_sys::posix::io::OwnedFd>, blaze_core::Stamp> = Ok(None);
+    let mut dir: Result<Option<std::os::fd::OwnedFd>, blaze_core::Stamp> = Ok(None);
     for at in 0..count {
         let name = names.with_nul(at);
         let (up, leaf) = match name.iter().rposition(|&b| b == b'/') {
@@ -844,9 +844,9 @@ fn linux_stamp_into(root: blaze_sys::Fd, names: &blaze_core::Names, mut put: imp
                         Ok(cstr) => retry_intr(|| {
                             linux::openat(
                                 root,
-                                blaze_sys::Path::new(cstr),
-                                linux::OpenFlags::PATH | linux::OpenFlags::DIRECTORY | linux::OpenFlags::CLOSE_ON_EXEC,
-                                0,
+                                cstr,
+                                linux::OFlags::PATH | linux::OFlags::DIRECTORY | linux::OFlags::CLOEXEC,
+                                linux::Mode::empty(),
                             )
                         })
                         .map(Some)
@@ -864,7 +864,7 @@ fn linux_stamp_into(root: blaze_sys::Fd, names: &blaze_core::Names, mut put: imp
         }
         let stamp = match &dir {
             Ok(None) => linux_statx_at(root, leaf),
-            Ok(Some(fd)) => linux_statx_at(fd.fd(), leaf),
+            Ok(Some(fd)) => linux_statx_at(std::os::fd::AsFd::as_fd(fd), leaf),
             Err(stamp) => *stamp,
         };
         put(at, stamp);
@@ -874,15 +874,15 @@ fn linux_stamp_into(root: blaze_sys::Fd, names: &blaze_core::Names, mut put: imp
 /// Mutex-free Linux single-path `statx` (`Effect::Stat` when `follow`, `Effect::Lstat` otherwise),
 /// matching `crates/blaze-core/src/uring/files.rs::statted`.
 #[cfg(target_os = "linux")]
-fn linux_stat(root: blaze_sys::Fd, file: &FileName, follow: bool) -> Done {
-    use blaze_sys::linux;
+fn linux_stat(root: std::os::fd::BorrowedFd<'_>, file: &FileName, follow: bool) -> Done {
+    use rustix::fs as linux;
     let op = if follow { blaze_core::EffectKind::Stat } else { blaze_core::EffectKind::Lstat };
     let raw = file.as_str().as_bytes();
     let mut stack = [0u8; 4096];
     let Some((nul, head)) = stack.get_mut(..=raw.len()).and_then(|buf| buf.split_last_mut()) else {
         return Done::Failed(blaze_core::IoError::from(blaze_core::IoFault {
             op,
-            code: Some(blaze_core::OsCode(i32::from(blaze_sys::Errno::NameTooLong.raw()))),
+            code: Some(blaze_core::OsCode(i32::from(rustix::io::Errno::NAMETOOLONG.raw_os_error()))),
             path: Some(file.share()),
         }));
     };
@@ -891,47 +891,47 @@ fn linux_stat(root: blaze_sys::Fd, file: &FileName, follow: bool) -> Done {
     let Some(slice) = stack.get(..=raw.len()) else {
         return Done::Failed(blaze_core::IoError::from(blaze_core::IoFault {
             op,
-            code: Some(blaze_core::OsCode(i32::from(blaze_sys::Errno::NameTooLong.raw()))),
+            code: Some(blaze_core::OsCode(i32::from(rustix::io::Errno::NAMETOOLONG.raw_os_error()))),
             path: Some(file.share()),
         }));
     };
     let Ok(cstr) = core::ffi::CStr::from_bytes_with_nul(slice) else {
         return Done::Failed(blaze_core::IoError::from(blaze_core::IoFault {
             op,
-            code: Some(blaze_core::OsCode(i32::from(blaze_sys::Errno::Inval.raw()))),
+            code: Some(blaze_core::OsCode(i32::from(rustix::io::Errno::INVAL.raw_os_error()))),
             path: Some(file.share()),
         }));
     };
     let flags = if follow {
-        linux::AtFlags::from_bits(LINUX_AT_STATX_DONT_SYNC)
+        linux::AtFlags::STATX_DONT_SYNC
     } else {
-        linux::AtFlags::NO_FOLLOW | linux::AtFlags::from_bits(LINUX_AT_STATX_DONT_SYNC)
+        linux::AtFlags::SYMLINK_NOFOLLOW | linux::AtFlags::STATX_DONT_SYNC
     };
-    let mask = linux::StatxMask::from_bits(LINUX_STATX_STAMP);
-    let stat = match retry_intr(|| linux::statx(root, blaze_sys::Path::new(cstr), flags, mask)) {
+    let mask = linux::StatxFlags::from_bits_retain(LINUX_STATX_STAMP);
+    let stat = match retry_intr(|| linux::statx(root, cstr, flags, mask)) {
         Ok(stat) => stat,
-        Err(blaze_sys::Errno::NoEnt) => return Done::Stat(None),
+        Err(rustix::io::Errno::NOENT) => return Done::Stat(None),
         Err(errno) => {
             return Done::Failed(blaze_core::IoError::from(blaze_core::IoFault {
                 op,
-                code: Some(blaze_core::OsCode(i32::from(errno.raw()))),
+                code: Some(blaze_core::OsCode(i32::from(errno.raw_os_error()))),
                 path: Some(file.share()),
             }));
         }
     };
-    let time = |t: &linux::StatxTime, bit: u32| -> u64 {
-        match (stat.mask & bit != 0, u64::try_from(t.sec)) {
-            (true, Ok(seconds)) => seconds.saturating_mul(1_000_000_000).saturating_add(u64::from(t.nsec)),
+    let time = |t: &linux::StatxTimestamp, bit: u32| -> u64 {
+        match (stat.stx_mask & bit != 0, u64::try_from(t.tv_sec)) {
+            (true, Ok(seconds)) => seconds.saturating_mul(1_000_000_000).saturating_add(u64::from(t.tv_nsec)),
             (false, _) | (true, Err(_)) => 0,
         }
     };
-    let modified_ns = time(&stat.mtime, LINUX_STATX_MTIME);
-    let changed_ns = time(&stat.ctime, LINUX_STATX_CTIME);
-    let ino = if stat.mask & LINUX_STATX_INO != 0 { stat.ino } else { 0 };
-    let dev = blaze_sys::posix::proc::makedev(stat.dev_major, stat.dev_minor);
+    let modified_ns = time(&stat.stx_mtime, LINUX_STATX_MTIME);
+    let changed_ns = time(&stat.stx_ctime, LINUX_STATX_CTIME);
+    let ino = if stat.stx_mask & LINUX_STATX_INO != 0 { stat.stx_ino } else { 0 };
+    let dev = rustix::fs::makedev(stat.stx_dev_major, stat.stx_dev_minor);
     Done::Stat(Some(blaze_core::Meta {
-        len: stat.size,
-        dir: stat.is_dir(),
+        len: stat.stx_size,
+        dir: (stat.stx_mode & libc::S_IFMT as u16 == libc::S_IFDIR as u16),
         modified_ns,
         changed_ns,
         ino,

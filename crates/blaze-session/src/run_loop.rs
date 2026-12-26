@@ -949,14 +949,14 @@ mod tests {
     /// 1st `SIGINT`.
     #[cfg(unix)]
     #[test]
+    #[expect(unsafe_code, reason = "signal and raise set test-only process dispositions")]
     fn foreground_guard_coexists_with_command_interrupt_and_relays_sigterm() {
-        use blaze_sys::posix::signal as sig;
         use bstd::procs::{By, CommandInterrupt, CommandInterruptOpts, ForegroundGuard, ParentSignals};
 
         // Ensure SIGINT and SIGTERM start as SIG_DFL (e.g. if an older test runner spawned us
         // with SIG_IGN inherited across execve).
-        let _ = sig::reset_default(sig::SIGINT);
-        let _ = sig::reset_default(sig::SIGTERM);
+        // SAFETY: test restores these process signal dispositions before the guard is installed.
+        unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL); libc::signal(libc::SIGTERM, libc::SIG_DFL); }
 
         let Ok(cmd) = CommandInterrupt::install_with(CommandInterruptOpts { tty_restore: Some(false) }) else {
             panic!("install CommandInterrupt");
@@ -966,16 +966,19 @@ mod tests {
             let Ok(mut fg) = ForegroundGuard::enter() else {
                 panic!("ForegroundGuard must coexist with CommandInterrupt");
             };
-            let _ = sig::raise_signal(sig::SIGINT);
+            // SAFETY: raise delivers the signal to the current process.
+            let _ = unsafe { libc::raise(libc::SIGINT) };
             assert!(!token.is_cancelled(), "SIGINT while foreground child runs must not cancel parent");
             assert!(!fg.take_terminate(Duration::ZERO));
 
-            let _ = sig::raise_signal(sig::SIGTERM);
+            // SAFETY: the foreground guard receives SIGTERM.
+            let _ = unsafe { libc::raise(libc::SIGTERM) };
             assert!(fg.take_terminate(Duration::ZERO), "SIGTERM must be delivered to run_loop Relay");
             assert!(!fg.take_terminate(Duration::ZERO), "SIGTERM taken once");
         }
         // Back in Command mode after ForegroundGuard drops: 1st SIGINT cancels immediately.
-        let _ = sig::raise_signal(sig::SIGINT);
+        // SAFETY: the command interrupt guard handles SIGINT.
+        let _ = unsafe { libc::raise(libc::SIGINT) };
         assert!(token.is_cancelled());
         assert_eq!(token.reason(), Some(By::Interrupt));
         assert_eq!(token.exit_code(), Some(130));

@@ -1440,13 +1440,15 @@ pub use sealed::SealedImage;
 mod sealed {
     use super::*;
     use crate::bundle_mmap::MmapBundleSlice;
-    use blaze_sys::{Errno, Fd, Path, posix::{io, proc}};
+    use rustix::fs::{self, MemfdFlags, SealFlags};
+    use rustix::io::{self, Errno};
+    use std::os::fd::{AsFd, OwnedFd};
 
     /// An authenticated, immutable object, never a path or a cache stamp. All views borrow
     /// the same sealed mapping. A private mapping made from its fd retains its own kernel
     /// reference even after the last loader drops this object.
     pub struct SealedImage {
-        fd: io::OwnedFd,
+        fd: OwnedFd,
         mapping: MmapBundleSlice,
         wire: core::ops::Range<usize>,
         digest: [u8; 32],
@@ -1462,10 +1464,10 @@ mod sealed {
     // crate-private borrowed descriptor for mmap. No method mutates the mapping.
     unsafe impl Sync for SealedImage {}
 
-    fn write_at(fd: Fd, mut offset: usize, mut bytes: &[u8]) -> Result<(), BzexError> {
+    fn write_at(fd: &OwnedFd, mut offset: usize, mut bytes: &[u8]) -> Result<(), BzexError> {
         while !bytes.is_empty() {
-            match io::pwrite(fd, bytes, wide(offset)) {
-                Err(Errno::Intr) => continue,
+            match io::pwrite(fd, bytes, offset as u64) {
+                Err(Errno::INTR) => continue,
                 Err(_) | Ok(0) => return Err(BzexError::BadSection { what: "pwrite image extent" }),
                 Ok(n) => {
                     offset += n;
@@ -1527,7 +1529,7 @@ mod sealed {
     /// Stubs and thunks are PC-relative on both architectures. Generate their complete
     /// pages once. Empty stub blocks remain holes in the memfd, never executable targets.
     fn emit_slots(
-        fd: Fd, view: BzexView<'_>, file_offset: usize, stubs: bool,
+        fd: &OwnedFd, view: BzexView<'_>, file_offset: usize, stubs: bool,
     ) -> Result<PageMapping, BzexError> {
         let g = view.header.geometry;
         let (first, stride) = if stubs {
@@ -1591,10 +1593,10 @@ mod sealed {
             let area = idx(g.area_start);
             let start = (area - HEADER_LEN) % page;
             let wire = start..start + bytes.len();
-            let flags = io::MemfdFlags::CLOSE_ON_EXEC.with(io::MemfdFlags::ALLOW_SEALING);
-            let fd = io::memfd_create(Path::new(c"blaze-bzex"), flags)
+            let flags = MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING;
+            let fd = fs::memfd_create(c"blaze-bzex", flags)
                 .map_err(|_| BzexError::BadSection { what: "memfd_create image" })?;
-            write_at(fd.fd(), start, bytes)?;
+            write_at(&fd, start, bytes)?;
             let area_file = start + HEADER_LEN;
             let overflow = BzexError::Overflow { what: "sealed image alignment" };
             let exec = area.checked_add(idx(view.header.code_exec_len))
@@ -1609,7 +1611,7 @@ mod sealed {
                 data_file
             } else {
                 let source = cursor;
-                write_at(fd.fd(), source, data)?;
+                write_at(&fd, source, data)?;
                 cursor = cursor.checked_add(data_len).ok_or(overflow)?;
                 source
             };
@@ -1619,25 +1621,22 @@ mod sealed {
                     view.area_bytes().len() - exec)?,
                 whole_pages(page, ExtentAccess::PrivateData, data_source, 0, data_len)?,
             ];
-            let stubs = emit_slots(fd.fd(), view, cursor, true)?;
-            let thunks = emit_slots(fd.fd(), view, stubs.file_offset + stubs.len, false)?;
+            let stubs = emit_slots(&fd, view, cursor, true)?;
+            let thunks = emit_slots(&fd, view, stubs.file_offset + stubs.len, false)?;
             let len = thunks.file_offset + thunks.len;
-            io::ftruncate(fd.fd(), wide(len))
+            fs::ftruncate(&fd, len as u64)
                 .map_err(|_| BzexError::BadSection { what: "ftruncate image" })?;
-            let seals = io::Seals::SHRINK.with(io::Seals::GROW)
-                .with(io::Seals::WRITE).with(io::Seals::SEAL);
-            io::add_seals(fd.fd(), seals)
+            let seals = SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL;
+            fs::fcntl_add_seals(&fd, seals)
                 .map_err(|_| BzexError::BadSection { what: "seal image" })?;
-            let stat = proc::stat_fd(fd.fd())
+            let stat = fs::fstat(&fd)
                 .map_err(|_| BzexError::BadSection { what: "stat sealed image" })?;
             if usize::try_from(stat.st_size) != Ok(len) {
                 return Err(BzexError::BadSection { what: "sealed image size changed" });
             }
             // SAFETY: this live memfd has permanent write and shrink seals, and
             // stat confirmed the entire range after those seals took effect.
-            // SAFETY: fd stays open through the map call and owns this descriptor.
-            let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd.fd().raw()) };
-            let mapping = unsafe { MmapBundleSlice::map_sealed(&borrowed, len) }
+            let mapping = unsafe { MmapBundleSlice::map_sealed(&fd, len) }
                 .map_err(|_| BzexError::BadSection { what: "map sealed image" })?;
             let sealed = mapping.as_bytes();
             // Compare *after* sealing, including any separately aligned copy and the
@@ -1674,8 +1673,8 @@ mod sealed {
             self.digest
         }
 
-        pub(crate) fn fd(&self) -> Fd {
-            self.fd.fd()
+        pub(crate) fn fd(&self) -> std::os::fd::BorrowedFd<'_> {
+            self.fd.as_fd()
         }
 
         pub const fn extents(&self) -> [PageMapping; 3] {
@@ -2063,7 +2062,6 @@ mod extent_tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn sealed_pages_are_aligned_authenticated_and_immutable() {
-        use blaze_sys::posix::io;
 
         let page = crate::sys::page().expect("page size");
         let mut bytes = image(page);
@@ -2088,16 +2086,14 @@ mod extent_tests {
             assert!(extent.len > 0 && extent.len.is_multiple_of(page));
             assert!(extent.file_offset.is_multiple_of(page));
             assert!(extent.target_offset.is_multiple_of(page));
-            // SAFETY: the sealed image owns this live descriptor throughout the mapping call.
-            let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(sealed.fd().raw()) };
             let mapped = crate::bundle_mmap::MmapBundleSlice::map_fd(
-                &borrowed, wide(extent.file_offset), extent.len, page,
+                &sealed.fd(), wide(extent.file_offset), extent.len, page,
             ).expect("map checked extent");
             assert_eq!(
                 ExtentRef::new(extent.access.kind(), wide(page), mapped.as_bytes()).id,
                 extent.digest,
             );
-            assert!(io::pwrite(sealed.fd(), &[0xff], wide(extent.file_offset)).is_err());
+            assert!(rustix::io::pwrite(sealed.fd(), &[0xff], extent.file_offset as u64).is_err());
             if extent == stubs {
                 let first = (stubs.target_offset - idx(g.stubs) - ARCH_STUB_HEAD) / ARCH_STUB;
                 let expected = crate::arch::stub(u32::try_from(first).expect("fixture index fits")).expect("cold stub");
@@ -2105,6 +2101,6 @@ mod extent_tests {
                 assert!(mapped.as_bytes()[stubs.len - page..].iter().all(|&b| b == 0));
             }
         }
-        assert!(io::ftruncate(sealed.fd(), 0).is_err());
+        assert!(rustix::fs::ftruncate(sealed.fd(), 0).is_err());
     }
 }

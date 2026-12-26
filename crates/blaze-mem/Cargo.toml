@@ -26,12 +26,11 @@ blaze-reclaim.workspace = true
 testing = []
 
 [target.'cfg(unix)'.dependencies]
-blaze-sys.workspace = true
 rustix.workspace = true
 libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-blaze-sys.workspace = true
+windows-sys = { workspace = true, features = ["Win32_System_Memory", "Win32_System_SystemInformation"] }
 
 [target.'cfg(blaze_check)'.dependencies]
 blaze-check.workspace = true

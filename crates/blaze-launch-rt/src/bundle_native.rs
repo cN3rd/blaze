@@ -24,14 +24,10 @@ use blaze_launch::bundle_archive::{
     BundleArchiveView, MOST_EMBEDDED_NATIVE_BYTES, NativeArtifactKind, NativeArtifactView,
 };
 use blaze_launch::wire::RecordId;
-use blaze_sys::posix::io::{CWD, OpenFlags, OwnedFd, mkdirat, openat, read, write};
-use blaze_sys::posix::proc::{
-    RenameFlags, S_IFDIR, S_IFMT, S_IFREG, Unlink, change_mode, make_dir_mode, rename_at_ex,
-    stat_fd, unlink_at,
-};
-use blaze_sys::posix::thread::{geteuid, getpid};
-use libc::mode_t;
-use blaze_sys::{Errno, Fd, Path};
+use rustix::fs::{self, AtFlags, Mode, OFlags, RenameFlags, CWD};
+use rustix::io::{self, Errno};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use libc::{mode_t, S_IFDIR, S_IFMT, S_IFREG};
 
 use crate::native_lib::{DlNatives, PATH_MOST};
 use crate::run_mode::RunModeError;
@@ -43,6 +39,15 @@ const MODE_READ_EXEC_FILE: mode_t = 0o500;
 const CACHE_TAIL_RESERVE: usize = 200;
 
 static TMP_NONCE: AtomicU64 = AtomicU64::new(0);
+
+fn path_in<'a>(bytes: &[u8], buffer: &'a mut [u8]) -> Result<&'a core::ffi::CStr, BundleNativeError> {
+    if bytes.len() >= buffer.len() || bytes.contains(&0) {
+        return Err(BundleNativeError::PathTooLong);
+    }
+    buffer[..bytes.len()].copy_from_slice(bytes);
+    core::ffi::CStr::from_bytes_with_nul(&buffer[..=bytes.len()])
+        .map_err(|_| BundleNativeError::PathTooLong)
+}
 
 /// Planted-bug control for deterministic verification tests (Rule 23 / Rule 43).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -253,24 +258,24 @@ pub fn resolve_cache_root(
     Ok(len)
 }
 
-fn write_all(fd: Fd, mut bytes: &[u8]) -> Result<(), BundleNativeError> {
+fn write_all(fd: BorrowedFd<'_>, mut bytes: &[u8]) -> Result<(), BundleNativeError> {
     while !bytes.is_empty() {
-        match write(fd, bytes) {
+        match io::write(fd, bytes) {
             Ok(0) => {
                 return Err(BundleNativeError::Io {
                     op: "write native library bytes",
-                    errno: i32::from(Errno::Inval.raw()),
+                    errno: Errno::INVAL.raw_os_error(),
                 });
             }
             Ok(n) => bytes = bytes.get(n..).ok_or(BundleNativeError::Io {
                 op: "write native library byte count",
-                errno: i32::from(Errno::Io.raw()),
+                errno: Errno::IO.raw_os_error(),
             })?,
-            Err(Errno::Intr) => continue,
+            Err(Errno::INTR) => continue,
             Err(err) => {
                 return Err(BundleNativeError::Io {
                     op: "write native library bytes",
-                    errno: i32::from(err.raw()),
+                    errno: err.raw_os_error(),
                 });
             }
         }
@@ -278,47 +283,44 @@ fn write_all(fd: Fd, mut bytes: &[u8]) -> Result<(), BundleNativeError> {
     Ok(())
 }
 
-fn open_verified_private_dir(parent: Fd, rel: &[u8]) -> Result<OwnedFd, BundleNativeError> {
+fn open_verified_private_dir(parent: BorrowedFd<'_>, rel: &[u8]) -> Result<OwnedFd, BundleNativeError> {
     let mut buf = [0u8; PATH_MOST];
-    let path = Path::in_buffer(rel, &mut buf).map_err(|_| BundleNativeError::PathTooLong)?;
-    match mkdirat(parent, path, u32::from(MODE_PRIVATE_DIR)) {
-        Ok(()) | Err(Errno::Exist) => {}
+    let path = path_in(rel, &mut buf)?;
+    match fs::mkdirat(parent, path, Mode::from_raw_mode(MODE_PRIVATE_DIR.into())) {
+        Ok(()) | Err(Errno::EXIST) => {}
         Err(err) => {
             return Err(BundleNativeError::Io {
                 op: "mkdir bundle native cache dir",
-                errno: i32::from(err.raw()),
+                errno: err.raw_os_error(),
             });
         }
     }
-    let flags = OpenFlags::READ
-        .with(OpenFlags::DIRECTORY)
-        .with(OpenFlags::NO_FOLLOW)
-        .with(OpenFlags::CLOSE_ON_EXEC);
-    let dir = openat(parent, path, flags, 0).map_err(|err| {
-        if err == Errno::NotDir || err == Errno::Loop {
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let dir = fs::openat(parent, path, flags, Mode::empty()).map_err(|err| {
+        if err == Errno::NOTDIR || err == Errno::LOOP {
             BundleNativeError::InsecureCacheDir
         } else {
             BundleNativeError::Io {
                 op: "open bundle native cache dir",
-                errno: i32::from(err.raw()),
+                errno: err.raw_os_error(),
             }
         }
     })?;
-    let st = stat_fd(dir.fd()).map_err(|err| BundleNativeError::Io {
+    let st = fs::fstat(&dir).map_err(|err| BundleNativeError::Io {
         op: "stat bundle native cache dir",
-        errno: i32::from(err.raw()),
+        errno: err.raw_os_error(),
     })?;
-    if (st.st_mode & S_IFMT) != S_IFDIR || st.st_uid != geteuid() {
+    if (st.st_mode & S_IFMT) != S_IFDIR || st.st_uid != rustix::process::geteuid().as_raw() {
         return Err(BundleNativeError::InsecureCacheDir);
     }
     if (st.st_mode & MODE_PERM_MASK) != MODE_PRIVATE_DIR {
-        change_mode(dir.fd(), MODE_PRIVATE_DIR).map_err(|err| BundleNativeError::Io {
+        fs::fchmod(&dir, Mode::from_raw_mode(MODE_PRIVATE_DIR.into())).map_err(|err| BundleNativeError::Io {
             op: "chmod bundle native cache dir",
-            errno: i32::from(err.raw()),
+            errno: err.raw_os_error(),
         })?;
-        let re = stat_fd(dir.fd()).map_err(|err| BundleNativeError::Io {
+        let re = fs::fstat(&dir).map_err(|err| BundleNativeError::Io {
             op: "restat bundle native cache dir",
-            errno: i32::from(err.raw()),
+            errno: err.raw_os_error(),
         })?;
         if (re.st_mode & MODE_PERM_MASK) != MODE_PRIVATE_DIR {
             return Err(BundleNativeError::InsecureCacheDir);
@@ -336,14 +338,13 @@ fn ensure_cache_root_dir(cache_root: &[u8]) -> Result<OwnedFd, BundleNativeError
     for (i, &byte) in cache_root.iter().enumerate().skip(1) {
         if byte == b'/' {
             let ancestor = cache_root.get(..i).ok_or(BundleNativeError::PathTooLong)?;
-            let p = Path::in_buffer(ancestor, &mut prefix)
-                .map_err(|_| BundleNativeError::PathTooLong)?;
-            match make_dir_mode(p, MODE_PRIVATE_DIR) {
-                Ok(()) | Err(Errno::Exist | Errno::IsDir | Errno::Acces | Errno::Perm) => {}
+            let p = path_in(ancestor, &mut prefix)?;
+            match fs::mkdirat(CWD, p, Mode::from_raw_mode(MODE_PRIVATE_DIR.into())) {
+                Ok(()) | Err(Errno::EXIST | Errno::ISDIR | Errno::ACCESS | Errno::PERM) => {}
                 Err(err) => {
                     return Err(BundleNativeError::Io {
                         op: "mkdir ancestor dir",
-                        errno: i32::from(err.raw()),
+                        errno: err.raw_os_error(),
                     });
                 }
             }
@@ -353,20 +354,20 @@ fn ensure_cache_root_dir(cache_root: &[u8]) -> Result<OwnedFd, BundleNativeError
 }
 
 fn verify_existing_cached_file(
-    fd: Fd,
+    fd: BorrowedFd<'_>,
     expected_len: usize,
     expected_digest: [u8; 32],
     check: DigestCheck,
     index: usize,
 ) -> Result<(), BundleNativeError> {
-    let st = stat_fd(fd).map_err(|err| BundleNativeError::Io {
+    let st = fs::fstat(fd).map_err(|err| BundleNativeError::Io {
         op: "stat cached native library",
-        errno: i32::from(err.raw()),
+        errno: err.raw_os_error(),
     })?;
     let expected_size = crate::wide(expected_len);
     let actual_size = u64::try_from(st.st_size).map_err(|_| BundleNativeError::CacheCorrupt { index })?;
     if (st.st_mode & S_IFMT) != S_IFREG
-        || st.st_uid != geteuid()
+        || st.st_uid != rustix::process::geteuid().as_raw()
         || (st.st_mode & MODE_PERM_MASK) != MODE_READ_EXEC_FILE
         || actual_size != expected_size
     {
@@ -378,7 +379,7 @@ fn verify_existing_cached_file(
             let mut buf = [0u8; 16 * 1024];
             let mut total: u64 = 0;
             loop {
-                match read(fd, &mut buf) {
+                match io::read(fd, &mut buf) {
                     Ok(0) => break,
                     Ok(n) => {
                         let chunk = buf.get(..n).ok_or(BundleNativeError::CacheCorrupt { index })?;
@@ -388,11 +389,11 @@ fn verify_existing_cached_file(
                         }
                         hasher.update(chunk);
                     }
-                    Err(Errno::Intr) => continue,
+                    Err(Errno::INTR) => continue,
                     Err(err) => {
                         return Err(BundleNativeError::Io {
                             op: "read cached native library",
-                            errno: i32::from(err.raw()),
+                            errno: err.raw_os_error(),
                         });
                     }
                 }
@@ -436,22 +437,18 @@ pub fn materialize_verified_to_cache(
     }
 
     let root_dir = ensure_cache_root_dir(cache_root)?;
-    let slot_dir = open_verified_private_dir(root_dir.fd(), &digest_hex)?;
+    let slot_dir = open_verified_private_dir(root_dir.as_fd(), &digest_hex)?;
 
     let mut name_buf = [0u8; 256];
-    let name_path = Path::in_buffer(name_bytes, &mut name_buf)
-        .map_err(|_| BundleNativeError::PathTooLong)?;
+    let name_path = path_in(name_bytes, &mut name_buf)?;
 
     // Fast path: already materialized in the content-addressed cache slot.
     // Open with `O_NONBLOCK | O_NOFOLLOW` so a rogue FIFO or symlink cannot block or redirect.
-    let read_flags = OpenFlags::READ
-        .with(OpenFlags::NONBLOCK)
-        .with(OpenFlags::NO_FOLLOW)
-        .with(OpenFlags::CLOSE_ON_EXEC);
-    match openat(slot_dir.fd(), name_path, read_flags, 0) {
+    let read_flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    match fs::openat(&slot_dir, name_path, read_flags, Mode::empty()) {
         Ok(existing) => {
             verify_existing_cached_file(
-                existing.fd(),
+                existing.as_fd(),
                 entry.payload().len(),
                 entry.content_digest(),
                 check,
@@ -459,89 +456,84 @@ pub fn materialize_verified_to_cache(
             )?;
             return Ok((final_len, MaterializeOutcome::CacheHit));
         }
-        Err(Errno::NoEnt) => {}
-        Err(Errno::Loop) => return Err(BundleNativeError::CacheCorrupt { index: entry.index() }),
+        Err(Errno::NOENT) => {}
+        Err(Errno::LOOP) => return Err(BundleNativeError::CacheCorrupt { index: entry.index() }),
         Err(err) => {
             return Err(BundleNativeError::Io {
                 op: "probe cached native library",
-                errno: i32::from(err.raw()),
+                errno: err.raw_os_error(),
             });
         }
     }
 
     // First unpack: write to a unique temp file in `slot_dir`, tighten mode to `0500`, and
     // publish atomically via exclusive rename so an already-dlopen'd vnode is never replaced.
-    let pid = getpid();
+    let pid = rustix::process::getpid().as_raw_pid();
     let seq = TMP_NONCE.fetch_add(1, Ordering::Relaxed);
     let mut tmp_name = [0u8; 64];
     let mut dst = tmp_name.as_mut_slice();
     write!(dst, ".tmp.{pid}.{seq}").map_err(|_| BundleNativeError::PathTooLong)?;
     let tmp_len = 64 - dst.len();
     let mut tmp_buf = [0u8; 128];
-    let tmp_path = Path::in_buffer(tmp_name.get(..tmp_len).ok_or(BundleNativeError::PathTooLong)?, &mut tmp_buf)
-        .map_err(|_| BundleNativeError::PathTooLong)?;
+    let tmp_path = path_in(tmp_name.get(..tmp_len).ok_or(BundleNativeError::PathTooLong)?, &mut tmp_buf)?;
 
-    let create_flags = OpenFlags::WRITE
-        .with(OpenFlags::CREATE)
-        .with(OpenFlags::EXCLUSIVE)
-        .with(OpenFlags::NO_FOLLOW)
-        .with(OpenFlags::CLOSE_ON_EXEC);
-    let tmp_fd = openat(slot_dir.fd(), tmp_path, create_flags, u32::from(MODE_PRIVATE_DIR)).map_err(|err| {
+    let create_flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let tmp_fd = fs::openat(&slot_dir, tmp_path, create_flags, Mode::from_raw_mode(MODE_PRIVATE_DIR.into())).map_err(|err| {
         BundleNativeError::Io {
             op: "create temp native library file",
-            errno: i32::from(err.raw()),
+            errno: err.raw_os_error(),
         }
     })?;
 
     // On failure, preserve the primary write, chmod or rename error even if
     // best-effort removal of the unpublished temporary file also fails.
-    if let Err(err) = write_all(tmp_fd.fd(), entry.payload()) {
+    if let Err(err) = write_all(tmp_fd.as_fd(), entry.payload()) {
         drop(tmp_fd);
-        let _ = unlink_at(slot_dir.fd(), tmp_path, Unlink::File);
+        let _ = fs::unlinkat(&slot_dir, tmp_path, AtFlags::empty());
         return Err(err);
     }
-    if let Err(err) = change_mode(tmp_fd.fd(), MODE_READ_EXEC_FILE) {
+    if let Err(err) = fs::fchmod(&tmp_fd, Mode::from_raw_mode(MODE_READ_EXEC_FILE.into())) {
         drop(tmp_fd);
-        let _ = unlink_at(slot_dir.fd(), tmp_path, Unlink::File);
+        let _ = fs::unlinkat(&slot_dir, tmp_path, AtFlags::empty());
         return Err(BundleNativeError::Io {
             op: "fchmod temp native library file",
-            errno: i32::from(err.raw()),
+            errno: err.raw_os_error(),
         });
     }
     drop(tmp_fd);
 
-    match rename_at_ex(slot_dir.fd(), tmp_path, slot_dir.fd(), name_path, RenameFlags::EXCL) {
+    match fs::renameat_with(&slot_dir, tmp_path, &slot_dir, name_path, RenameFlags::NOREPLACE) {
         Ok(()) => Ok((final_len, MaterializeOutcome::Extracted)),
-        Err(Errno::Exist) => {
+        Err(Errno::EXIST) => {
             // Another process won the race for this exact content-addressed `<digest>/<name>`.
             // Clean up immediately, but give errors opening or verifying the winner priority.
-            let cleanup = unlink_at(slot_dir.fd(), tmp_path, Unlink::File);
-            let existing = openat(slot_dir.fd(), name_path, read_flags, 0).map_err(|err| {
+            let cleanup = fs::unlinkat(&slot_dir, tmp_path, AtFlags::empty());
+            let existing = fs::openat(&slot_dir, name_path, read_flags, Mode::empty()).map_err(|err| {
                 BundleNativeError::Io {
                     op: "open concurrently published native library",
-                    errno: i32::from(err.raw()),
+                    errno: err.raw_os_error(),
                 }
             })?;
             verify_existing_cached_file(
-                existing.fd(),
+                existing.as_fd(),
                 entry.payload().len(),
                 entry.content_digest(),
                 check,
                 entry.index(),
             )?;
             match cleanup {
-                Ok(()) | Err(Errno::NoEnt) => Ok((final_len, MaterializeOutcome::CacheHit)),
+                Ok(()) | Err(Errno::NOENT) => Ok((final_len, MaterializeOutcome::CacheHit)),
                 Err(err) => Err(BundleNativeError::Io {
                     op: "remove redundant temp native library file",
-                    errno: i32::from(err.raw()),
+                    errno: err.raw_os_error(),
                 }),
             }
         }
         Err(err) => {
-            let _ = unlink_at(slot_dir.fd(), tmp_path, Unlink::File);
+            let _ = fs::unlinkat(&slot_dir, tmp_path, AtFlags::empty());
             Err(BundleNativeError::Io {
                 op: "exclusive rename temp native library file",
-                errno: i32::from(err.raw()),
+                errno: err.raw_os_error(),
             })
         }
     }
@@ -568,7 +560,6 @@ fn try_materialize_memfd(
 ) -> Result<Option<std::os::fd::OwnedFd>, BundleNativeError> {
     use std::os::fd::AsRawFd as _;
     use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
-    use blaze_sys::posix::proc::stat_at;
 
     let entry = verified.entry;
     if entry.name().len() >= 256 || entry.name().as_bytes().contains(&0) {
@@ -601,7 +592,7 @@ fn try_materialize_memfd(
         }
     };
 
-    write_all(Fd::new(fd.as_raw_fd()), entry.payload())?;
+    write_all(fd.as_fd(), entry.payload())?;
     let seals = SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL;
     if fcntl_add_seals(&fd, seals).is_err() {
         // Never pass an unsealed memfd to `dlopen`; fall back to the verified disk cache.
@@ -612,9 +603,8 @@ fn try_materialize_memfd(
     let path = crate::native_lib::format_proc_fd_path(fd.as_raw_fd(), &mut proc_buf)
         .ok_or(BundleNativeError::PathTooLong)?;
     let mut cbuf = [0u8; 64];
-    let proc_path = Path::in_buffer(path, &mut cbuf)
-        .map_err(|_| BundleNativeError::PathTooLong)?;
-    if stat_at(CWD, proc_path, 0).is_err() {
+    let proc_path = path_in(path, &mut cbuf)?;
+    if fs::statat(CWD, proc_path, AtFlags::empty()).is_err() {
         return Ok(None);
     }
     Ok(Some(fd))
@@ -629,7 +619,7 @@ fn cache_root_from_env(out: &mut [u8; PATH_MOST]) -> Result<usize, BundleNativeE
         blaze_home.as_ref().map(|v| v.as_os_str().as_bytes()),
         home.as_ref().map(|v| v.as_os_str().as_bytes()),
         tmpdir.as_ref().map(|v| v.as_os_str().as_bytes()),
-        geteuid(),
+        rustix::process::geteuid().as_raw(),
         out,
     )
 }

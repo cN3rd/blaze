@@ -24,9 +24,8 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use blaze_own::SharedAlloc;
-use blaze_sys::{Errno, Timespec};
-use blaze_sys::linux::sample::{TimerId, timer_create_thread_cpu, timer_delete, timer_settime};
-use blaze_sys::posix::signal;
+use rustix::io::Errno;
+use libc as signal;
 
 use super::ring::Ring;
 use super::{Bounds, CodeRange, Direct, Plan, Regs, SampleError, capture};
@@ -42,6 +41,44 @@ const LIVE: u32 = 2;
 
 // Every kernel timer id occupies just the low 32 bits, including negative ids.
 const NO_TIMER: u64 = u64::MAX;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct TimerId(i32);
+
+fn syscall_error() -> Errno {
+    Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO))
+}
+
+fn timer_create_thread_cpu(signo: u32, tid: i32, value: usize) -> Result<TimerId, Errno> {
+    #[repr(C)]
+    struct SigEvent {
+        value: usize,
+        signo: i32,
+        notify: i32,
+        tid: i32,
+        pad: [i32; 11],
+    }
+    const { assert!(core::mem::size_of::<SigEvent>() == 64) };
+    let event = SigEvent { value, signo: signo as i32, notify: libc::SIGEV_THREAD_ID, tid, pad: [0; 11] };
+    let mut id = 0;
+    // SAFETY: the kernel reads the initialized event and writes the timer id.
+    let result = unsafe { libc::syscall(libc::SYS_timer_create, libc::CLOCK_THREAD_CPUTIME_ID, &event, &mut id) };
+    if result == -1 { Err(syscall_error()) } else { Ok(TimerId(id)) }
+}
+
+fn timer_settime(id: TimerId, duration: core::time::Duration) -> Result<(), Errno> {
+    let ts = libc::timespec { tv_sec: duration.as_secs() as libc::time_t, tv_nsec: duration.subsec_nanos().into() };
+    let spec = libc::itimerspec { it_interval: ts, it_value: ts };
+    // SAFETY: spec is initialized and the kernel reads it synchronously.
+    let result = unsafe { libc::syscall(libc::SYS_timer_settime, id.0, 0, &spec, ptr::null::<libc::itimerspec>()) };
+    if result == -1 { Err(syscall_error()) } else { Ok(()) }
+}
+
+fn timer_delete(id: TimerId) -> Result<(), Errno> {
+    // SAFETY: timer_delete only consumes the integer id.
+    let result = unsafe { libc::syscall(libc::SYS_timer_delete, id.0) };
+    if result == -1 { Err(syscall_error()) } else { Ok(()) }
+}
 
 fn encode_timer(timer: TimerId) -> u64 {
     u64::from(timer.0.cast_unsigned())
@@ -143,26 +180,35 @@ impl Table {
         if cfg!(blaze_check) {
             return Err(SampleError::NotStarted);
         }
-        let old = signal::get_action(self.signal)
-            .map_err(|error| SampleError::Kernel { call: "sigaction", code: i32::from(error.raw()), thread: u32::MAX })?;
+        let mut old = core::mem::MaybeUninit::<signal::sigaction>::uninit();
+        // SAFETY: a null new action queries the installed action into the output.
+        if unsafe { signal::sigaction(self.signal, ptr::null(), old.as_mut_ptr()) } != 0 {
+            return Err(SampleError::Kernel { call: "sigaction", code: syscall_error().raw_os_error(), thread: u32::MAX });
+        }
+        // SAFETY: successful sigaction initialized old.
+        let old = unsafe { old.assume_init() };
         if old.sa_sigaction != signal::SIG_DFL && old.sa_sigaction != signal::SIG_IGN {
             return Err(SampleError::SignalTaken { signal: self.signal });
         }
         let me = ptr::from_ref(self).cast_mut();
         let handler: unsafe extern "C" fn(c_int, *mut signal::siginfo_t, *mut c_void) = on_tick;
-        let action = signal::sigaction {
+        let mut action = signal::sigaction {
             // SAFETY: handler is a thin C function pointer.
             sa_sigaction: unsafe { crate::fn_raw_ptr(handler) }.expose_provenance(),
             sa_flags: signal::SA_SIGINFO | signal::SA_RESTART | signal::SA_ONSTACK,
-            ..signal::sigaction::DEFAULT
+            ..unsafe { core::mem::zeroed() }
         };
+        // SAFETY: action contains a valid signal mask buffer.
+        unsafe { signal::sigemptyset(&mut action.sa_mask) };
         install(&STARTED, me, || {
             // SAFETY: SA_SIGINFO supplies both live kernel records to this C handler.
             // It uses only lock-free atomics and raw syscalls and ignores INSTALLING
             // until the static table is published for the process lifetime.
-            unsafe { signal::set_action(self.signal, &action) }
-                .map(|_| ())
-                .map_err(|error| SampleError::Kernel { call: "sigaction", code: i32::from(error.raw()), thread: u32::MAX })
+            if unsafe { signal::sigaction(self.signal, &action, ptr::null_mut()) } != 0 {
+                Err(SampleError::Kernel { call: "sigaction", code: syscall_error().raw_os_error(), thread: u32::MAX })
+            } else {
+                Ok(())
+            }
         })
     }
 
@@ -213,8 +259,8 @@ impl Table {
     fn arm(&self, payload: usize, slot: &Slot, tid: u32) -> Result<bool, SampleError> {
         let index = slot.index.load(Ordering::Relaxed);
         let timer = timer_create_thread_cpu(self.signal.cast_unsigned(), tid.cast_signed(), payload)
-            .map_err(|error| SampleError::Kernel { call: "timer_create", code: i32::from(error.raw()), thread: index })?;
-        let period = Timespec::from_duration(core::time::Duration::from_nanos(self.plan.period_ns));
+            .map_err(|error| SampleError::Kernel { call: "timer_create", code: error.raw_os_error(), thread: index })?;
+        let period = core::time::Duration::from_nanos(self.plan.period_ns);
         self.arm_with(slot, timer, |id| timer_settime(id, period), timer_delete)
     }
 
@@ -234,7 +280,7 @@ impl Table {
         }
         if let Err(error) = settime(timer) {
             super::register::record_leave(delete_with(timer, index, delete));
-            return Err(SampleError::Kernel { call: "timer_settime", code: i32::from(error.raw()), thread: index });
+            return Err(SampleError::Kernel { call: "timer_settime", code: error.raw_os_error(), thread: index });
         }
         // In the SeqCst order either stop's swap sees the publication or this
         // load sees stop's store. Only the winning swap owns the deletion.
@@ -311,7 +357,7 @@ fn take_and_delete_with(
     }
     let index = slot.index.load(Ordering::Relaxed);
     let id = u32::try_from(timer).map_err(|_| SampleError::Kernel {
-        call: "invalid timer id", code: i32::from(Errno::Inval.raw()), thread: index,
+        call: "invalid timer id", code: Errno::INVAL.raw_os_error(), thread: index,
     })?;
     delete_with(TimerId(id.cast_signed()), index, delete)
 }
@@ -322,12 +368,33 @@ fn delete_with(
     delete: impl FnOnce(TimerId) -> Result<(), Errno>,
 ) -> Result<(), SampleError> {
     delete(timer)
-        .map_err(|error| SampleError::Kernel { call: "timer_delete", code: i32::from(error.raw()), thread: index })
+        .map_err(|error| SampleError::Kernel { call: "timer_delete", code: error.raw_os_error(), thread: index })
 }
 
 /// The calling thread's kernel id. A system call: async-signal-safe.
 fn gettid() -> u32 {
-    blaze_sys::linux::sample::gettid().cast_unsigned()
+    // SAFETY: gettid takes no pointer arguments and cannot fail.
+    (unsafe { libc::syscall(libc::SYS_gettid) } as i32).cast_unsigned()
+}
+
+struct PreserveErrno {
+    saved: c_int,
+    slot: *mut c_int,
+}
+
+impl PreserveErrno {
+    fn new() -> Self {
+        // SAFETY: glibc returns this thread's errno slot, stable through the signal handler.
+        let slot = unsafe { libc::__errno_location() };
+        Self { saved: unsafe { *slot }, slot }
+    }
+}
+
+impl Drop for PreserveErrno {
+    fn drop(&mut self) {
+        // SAFETY: the handler returns on the same thread that captured this errno slot.
+        unsafe { *self.slot = self.saved };
+    }
 }
 
 // SAFETY: only the kernel calls this handler, registered by Table::start
@@ -337,6 +404,7 @@ unsafe extern "C" fn on_tick(
     info: *mut signal::siginfo_t,
     context: *mut c_void,
 ) {
+    let _errno = PreserveErrno::new();
     let started = STARTED.load(Ordering::Acquire);
     if started.is_null() || started == INSTALLING || info.is_null() || context.is_null() {
         return;
@@ -388,7 +456,7 @@ unsafe extern "C" fn on_tick(
             };
             let Some(pc) = register(signal::REG_RIP) else { return };
             let Some(fp) = register(signal::REG_RBP) else { return };
-            let Some(sp) = register(signal::GREGS_BY_ENCODING[4]) else { return };
+            let Some(sp) = register(signal::REG_RSP) else { return };
             (Regs { pc, lr: 0, fp }, sp)
         };
         let bounds = Bounds { low: slot.low.load(Ordering::Relaxed), high: slot.high.load(Ordering::Relaxed) };
@@ -522,7 +590,7 @@ mod timer_tests {
         let table = table();
         let slot = table.slots.0.as_slice().get(0).expect("slot");
         let deleted = Cell::new(None);
-        let result = table.arm_with(slot, TimerId(0), |_| Err(Errno::Inval), |id| {
+        let result = table.arm_with(slot, TimerId(0), |_| Err(Errno::INVAL), |id| {
             deleted.set(Some(id));
             Ok(())
         });

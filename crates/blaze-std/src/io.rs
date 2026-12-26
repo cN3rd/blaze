@@ -2350,7 +2350,7 @@ fn yield_thread() {
     #[cfg(unix)]
     std::thread::yield_now();
     #[cfg(windows)]
-    blaze_sys::windows::threading::switch_to_thread();
+    unsafe { windows_sys::Win32::System::Threading::SwitchToThread() };
     #[cfg(not(any(unix, windows)))]
     core::hint::spin_loop();
 }

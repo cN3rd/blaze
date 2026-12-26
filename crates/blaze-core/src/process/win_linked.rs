@@ -2,37 +2,33 @@
 //! `SetHandleInformation` non-inheritable parent ends) + `JobObject` (`KILL_ON_JOB_CLOSE`) +
 //! `WaitForSingleObject` / `GetExitCodeProcess` / `TerminateProcess`.
 //!
-//! Zero `unsafe` here: every Win32 `raw-dylib` call and handle lifecycle lives in
-//! `blaze_sys::windows`.
+//! Win32 calls and handle lifecycles are isolated in the private `native` module.
+
+#[path = "win_linked/native.rs"]
+mod native;
 
 use core::time::Duration;
+use std::{ffi::{OsStr, OsString}, path::Path, os::windows::ffi::{OsStrExt as _, OsStringExt as _}};
 
 use blaze_mem::{Frame, Tag as MemTag};
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, cap};
-use blaze_sys::windows::{
+use blaze_own::{Alloc, Erased, cap};
+use native::{
     Handle, OwnedHandle, WinError,
-    confine::{JobLimits, JobObject},
-    console::{self, StdStream},
-    foundation::{
-        ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_HANDLE_EOF, ERROR_INVALID_PARAMETER,
-        ERROR_NOT_ENOUGH_MEMORY, duplicate_inheritable,
-    },
-    fs::{FILE_ATTRIBUTE_DIRECTORY, WideCStr, get_file_attributes, open_null_device, read_file_sync},
-    io::{create_pipe_pair, peek_pipe_available},
-    threading::{
-        CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED, DETACHED_PROCESS, SpawnStdio,
-        STILL_ACTIVE, Wait, process_exit_code, resume_thread, spawn_with_stdio, terminate_process,
-        wait_for_single_object,
-    },
-    u32_to_usize,
+    JobLimits, JobObject, StdStream, HandleRef as _, console,
+    ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_HANDLE_EOF, ERROR_INVALID_PARAMETER,
+    ERROR_NOT_ENOUGH_MEMORY, duplicate_inheritable,
+    FILE_ATTRIBUTE_DIRECTORY, WideCStr, get_file_attributes, open_null_device, read_file_sync,
+    create_pipe_pair, peek_pipe_available,
+    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED, DETACHED_PROCESS, SpawnStdio,
+    STILL_ACTIVE, Wait, process_exit_code, resume_thread, spawn_with_stdio, terminate_process,
+    wait_for_single_object, u32_to_usize,
 };
 
 use crate::{
     Command, Sandbox,
     linked_types::{
-        ChannelError, ChannelOp, Exit, Input, LinkError, LinkOp, OsStr, OsString, Output,
-        ParentDeath, Path, PathBuf, Read, Streams, Waited, io,
-        os::windows::ffi::{OsStrExt as _, OsStringExt as _},
+        ChannelError, ChannelOp, Exit, Input, LinkError, LinkOp, Output,
+        ParentDeath, PathBuf, Read, Streams, Waited, io,
     },
     wait::{self, Clock, Deadline, Once},
 };
@@ -49,7 +45,7 @@ const KILL_WAIT_MS: u32 = 5_000;
 /// Bump arena capacity reserved for one spawn's UTF-16 path and `PATH` lookup buffers.
 const SPAWN_FRAME_BYTES: usize = 256 << 10;
 
-fn wide_buf<'a>(alloc: Alloc<'a>) -> cap::Vec<u16> {
+fn wide_buf(_alloc: Alloc<'_>) -> cap::Vec<u16> {
     cap::Vec::new()
 }
 
@@ -286,7 +282,7 @@ fn encoding_error(command: &Command, error: io::Error) -> LinkError {
 }
 
 /// Encodes `os` as a NUL-terminated UTF-16 sequence into `out`, refusing embedded NULs.
-fn encode_wide_nul_into(os: &OsStr, out: &mut cap::Vec<u16>, alloc: Alloc<'_>) -> Result<(), WinError>
+fn encode_wide_nul_into(os: &OsStr, out: &mut cap::Vec<u16>, _alloc: Alloc<'_>) -> Result<(), WinError>
 {
     out.clear();
     out.try_reserve(os.len() + 1).map_err(|_| WinError(ERROR_NOT_ENOUGH_MEMORY))?;
@@ -294,9 +290,10 @@ fn encode_wide_nul_into(os: &OsStr, out: &mut cap::Vec<u16>, alloc: Alloc<'_>) -
         if unit == 0 {
             return Err(WinError(ERROR_INVALID_PARAMETER));
         }
-        out.try_push(unit).map_err(|_| WinError(ERROR_NOT_ENOUGH_MEMORY))?;
+        out.push(unit);
     }
-    out.try_push(0).map_err(|_| WinError(ERROR_NOT_ENOUGH_MEMORY))
+    out.push(0);
+    Ok(())
 }
 
 /// Returns `true` iff `path` names an existing non-directory file on Windows.
@@ -347,7 +344,8 @@ fn resolve_program_into(
     };
 
     let mut path_units = wide_buf(alloc);
-    path_units.try_extend_from_iter(path_val.encode_wide()).map_err(|_| WinError(ERROR_NOT_ENOUGH_MEMORY))?;
+    path_units.try_reserve(path_val.len()).map_err(|_| WinError(ERROR_NOT_ENOUGH_MEMORY))?;
+    path_units.extend(path_val.encode_wide());
     let mut probe_scratch = wide_buf(alloc);
     let has_ext = program.extension().is_some();
     for part in path_units.as_slice().split(|&u| u == u16::from(b';')) {
@@ -482,11 +480,11 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
         None => command.program.as_path(),
     };
     // The environment can exceed the PATH scratch frame's bound.
-    let encoded = Frame::new(MemTag::Frames).map_err(|_| map_win(WinError(ERROR_NOT_ENOUGH_MEMORY)))?;
+    let encoded = Frame::with_reserve(SPAWN_FRAME_BYTES, MemTag::Frames).map_err(|_| map_win(WinError(ERROR_NOT_ENOUGH_MEMORY)))?;
     let (mut cmd_line, env_block) = { let alloc = Alloc::of(&encoded);
         (
             crate::create_process::command_line(argv0, &command.args, alloc).map_err(map_io)?,
-            crate::create_process::environment(&command.env).map_err(map_io)?,
+            crate::create_process::environment(&command.env, alloc).map_err(map_io)?,
         )
     };
     let mut dir_wide = wide_buf(alloc);
@@ -599,11 +597,11 @@ pub fn start_detached(command: &Command) -> Result<u32, LinkError> {
     let has_app = {
         resolve_program_into(&command.program, &command.env, &command.dir, &mut app_wide, alloc)
     }.map_err(map_win)?;
-    let encoded = Frame::new(MemTag::Frames).map_err(|_| map_win(WinError(ERROR_NOT_ENOUGH_MEMORY)))?;
+    let encoded = Frame::with_reserve(SPAWN_FRAME_BYTES, MemTag::Frames).map_err(|_| map_win(WinError(ERROR_NOT_ENOUGH_MEMORY)))?;
     let (mut cmd_line, env_block) = { let alloc = Alloc::of(&encoded);
         (
             crate::create_process::command_line(&command.program, &command.args, alloc).map_err(map_io)?,
-            crate::create_process::environment(&command.env).map_err(map_io)?,
+            crate::create_process::environment(&command.env, alloc).map_err(map_io)?,
         )
     };
     let mut dir_wide = wide_buf(alloc);
@@ -657,9 +655,9 @@ fn wait_os(error: &wait::WaitError) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        Clock as _, Command, Deadline, DeadlinePipe, DropWith, Duration, Exit, Input, LinearGuard,
+        Clock as _, Command, Deadline, DeadlinePipe, Duration, Exit, Input,
         OsString, Output, ParentDeath, PathBuf, Read, RunLink, Sandbox, Streams, Waited, cap,
-        start_detached, start_run, wait,
+        native, start_detached, start_run, wait,
     };
     use crate::wait::Monotonic;
 
@@ -680,7 +678,6 @@ mod tests {
         bound: Deadline,
         clock: &Monotonic,
     ) -> cap::Vec<u8> {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut out = cap::Vec::<u8>::new();
         let mut buf = [0u8; 256];
         loop {
@@ -763,7 +760,7 @@ mod tests {
             }
         };
         assert_eq!(
-            blaze_sys::windows::threading::is_process_alive(pid),
+            native::is_process_alive(pid),
             Ok(true),
             "child pid {pid} should be alive before drop"
         );
@@ -774,7 +771,7 @@ mod tests {
         let limit = Deadline::after(clock.now(), Duration::from_secs(5));
         let mut dead = false;
         while !limit.passed(clock.now()) {
-            if blaze_sys::windows::threading::is_process_alive(pid) == Ok(false) {
+            if native::is_process_alive(pid) == Ok(false) {
                 dead = true;
                 break;
             }

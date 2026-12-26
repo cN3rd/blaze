@@ -253,25 +253,28 @@ fn unlock(file: &File) {
 }
 
 #[cfg(windows)]
+#[expect(unsafe_code, reason = "Windows file locks use synchronous Win32 calls")]
 fn try_lock(file: &File) -> io::Result<SlotTry> {
     use std::os::windows::io::AsRawHandle;
 
-    use blaze_sys::windows::{Handle, foundation::ERROR_LOCK_VIOLATION, fs::lock_file_range};
+    use windows_sys::Win32::{Foundation::ERROR_LOCK_VIOLATION, Storage::FileSystem::LockFile};
 
-    match lock_file_range(Handle::from_raw(file.as_raw_handle()), 0, 1, true, true) {
-        Ok(()) => Ok(SlotTry::Acquired),
-        Err(error) if error.code() == ERROR_LOCK_VIOLATION => Ok(SlotTry::Contended),
-        Err(error) => Err(io::Error::from_raw_os_error(i32::from_ne_bytes(error.code().to_ne_bytes()))),
+    // SAFETY: the file remains live for this synchronous one-byte lock.
+    match unsafe { LockFile(file.as_raw_handle(), 0, 0, 1, 0) } {
+        0 if io::Error::last_os_error().raw_os_error() == Some(ERROR_LOCK_VIOLATION as i32) => Ok(SlotTry::Contended),
+        0 => Err(io::Error::last_os_error()),
+        _ => Ok(SlotTry::Acquired),
     }
 }
 
 #[cfg(windows)]
+#[expect(unsafe_code, reason = "Windows file locks use synchronous Win32 calls")]
 fn unlock(file: &File) {
     use std::os::windows::io::AsRawHandle;
 
-    use blaze_sys::windows::{Handle, fs::unlock_file_range};
-
-    let _ = unlock_file_range(Handle::from_raw(file.as_raw_handle()), 0, 1);
+    use windows_sys::Win32::Storage::FileSystem::UnlockFile;
+    // SAFETY: the file owns the same byte range acquired by try_lock.
+    let _ = unsafe { UnlockFile(file.as_raw_handle(), 0, 0, 1, 0) };
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]

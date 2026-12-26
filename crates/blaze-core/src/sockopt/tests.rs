@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use blaze_sys::posix::net;
+use libc as net;
 
 use super::{
     Ask, Bytes, Congestion, Dscp, FastOpen, KeepAlive, Linger, MulticastV4, Opt, Platform, Pmtu,

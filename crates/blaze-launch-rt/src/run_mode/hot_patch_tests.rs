@@ -183,11 +183,12 @@ fn socketpair_unix() -> (OwnedFd, OwnedFd) {
 }
 
 fn write_all_fd(fd: i32, mut bytes: &[u8]) {
-    let f = blaze_sys::Fd::new(fd);
+    // SAFETY: callers hold this descriptor open until the write completes.
+    let f = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
     while !bytes.is_empty() {
-        match blaze_sys::posix::io::write(f, bytes) {
+        match rustix::io::write(f, bytes) {
             Ok(n) if n > 0 => bytes = &bytes[n..],
-            Err(blaze_sys::Errno::Intr) => {}
+            Err(rustix::io::Errno::INTR) => {}
             other => panic!("write_all_fd failed: {other:?}"),
         }
     }
@@ -195,9 +196,10 @@ fn write_all_fd(fd: i32, mut bytes: &[u8]) {
 
 fn recv_one_frame(fd: i32, inbox: &mut cap::Vec<u8>) -> cap::Vec<u8> {
     let alloc = inbox.get().1;
-    let f = blaze_sys::Fd::new(fd);
+    // SAFETY: callers hold this descriptor open until the frame is received.
+    let f = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
     let mut tmp = [0u8; 4096];
-    let timeout = blaze_sys::Timespec::from_duration(Duration::from_secs(5));
+    let timeout = rustix::time::Timespec::try_from(Duration::from_secs(5)).expect("timeout fits");
     loop {
         if let Some((item, took)) = split(inbox.as_slice()).expect("split frame") {
             let owned = <[_]>::to_vec(item);
@@ -206,10 +208,10 @@ fn recv_one_frame(fd: i32, inbox: &mut cap::Vec<u8>) -> cap::Vec<u8> {
             inbox.truncate(remaining);
             return owned;
         }
-        let mut pfd = [blaze_sys::posix::io::PollFd::new(f, blaze_sys::posix::io::PollEvents::IN)];
-        let ready = blaze_sys::posix::io::poll(&mut pfd, Some(timeout)).expect("poll parent");
+        let mut pfd = [rustix::event::PollFd::from_borrowed_fd(f, rustix::event::PollFlags::IN)];
+        let ready = rustix::event::poll(&mut pfd, Some(&timeout)).expect("poll parent");
         assert!(ready > 0, "timed out waiting for child wire frame");
-        let n = blaze_sys::posix::io::read(f, &mut tmp).expect("read parent");
+        let n = rustix::io::read(f, &mut tmp).expect("read parent");
         assert!(n > 0, "child closed socket unexpectedly");
         inbox.extend_from_slice(&tmp[..n]);
     }

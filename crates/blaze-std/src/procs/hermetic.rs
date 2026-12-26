@@ -24,6 +24,8 @@
 
 use blaze_own::cap::VecCompat;
 use core::time::Duration;
+#[cfg(target_os = "linux")]
+use std::os::fd::{AsFd as _, AsRawFd as _};
 
 use blaze_core::wait::Deadline;
 use blaze_own::{Alloc, cap::Vec};
@@ -92,7 +94,7 @@ pub struct VerifiedStamp {
 /// nor in-place writes can ever alter the verified bytes before execution.
 #[cfg(target_os = "linux")]
 pub struct VerifiedExec {
-    fd: blaze_sys::linux::OwnedFd,
+    fd: std::os::fd::OwnedFd,
     len: u64,
 }
 
@@ -228,8 +230,8 @@ impl RootReader {
         self.inner.root.as_ref().ok_or(Fault::Host { call: "bstd::fs root io (retired)", code: 5 })
     }
 
-    fn fd_rel(fd: blaze_sys::Fd) -> Result<crate::path::Path, Fault> {
-        let raw = u32::try_from(fd.raw()).map_err(|_| Fault::Host { call: "proc/self/fd path", code: 9 })?;
+    fn fd_rel(fd: std::os::fd::BorrowedFd<'_>) -> Result<crate::path::Path, Fault> {
+        let raw = u32::try_from(fd.as_raw_fd()).map_err(|_| Fault::Host { call: "proc/self/fd path", code: 9 })?;
         let mut buf = [0u8; 32];
         const PREFIX: &[u8] = b"proc/self/fd/";
         if let Some(dst) = buf.get_mut(..PREFIX.len()) {
@@ -333,7 +335,7 @@ impl RootReader {
     pub(super) fn read_exact_or_eof(
         &self,
         cx: &Cx,
-        fd: blaze_sys::Fd,
+        fd: std::os::fd::BorrowedFd<'_>,
         out: &mut [u8],
         offset: u64,
         call: &'static str,
@@ -368,7 +370,7 @@ impl RootReader {
     pub(super) fn stream_fd(
         &self,
         cx: &Cx,
-        fd: blaze_sys::Fd,
+        fd: std::os::fd::BorrowedFd<'_>,
         call: &'static str,
         mut feed: impl FnMut(&[u8]),
     ) -> Result<u64, Fault> {
@@ -428,23 +430,19 @@ impl VerifiedExec {
         mut on_chunk: impl FnMut(&[u8]),
     ) -> Result<VerifiedExec, VerifiedExecError> {
         let _ = remaining_for_cx(cx).map_err(VerifiedExecError::Stopped)?;
-        let memfd_flags = match blaze_sys::posix::io::probe_memfd_exec()
-            .map_err(|errno| VerifiedExecError::Os { call: "memfd_create (probe MFD_EXEC)", errno })?
-        {
-            blaze_sys::posix::io::MemfdExec::Supported => blaze_sys::posix::io::MemfdFlags::CLOSE_ON_EXEC
-                .with(blaze_sys::posix::io::MemfdFlags::ALLOW_SEALING)
-                .with(blaze_sys::posix::io::MemfdFlags::EXEC),
-            blaze_sys::posix::io::MemfdExec::LegacyKernel => blaze_sys::posix::io::MemfdFlags::CLOSE_ON_EXEC
-                .with(blaze_sys::posix::io::MemfdFlags::ALLOW_SEALING),
-            blaze_sys::posix::io::MemfdExec::Denied(errno) => return Err(VerifiedExecError::ExecMemfdDenied(errno)),
+        let memfd_flags = match rustix::fs::memfd_create(c"blaze-memfd-exec-probe", rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::EXEC) {
+            Ok(_probe) => rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::ALLOW_SEALING | rustix::fs::MemfdFlags::EXEC,
+            Err(rustix::io::Errno::INVAL) => rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::ALLOW_SEALING,
+            Err(errno @ (rustix::io::Errno::PERM | rustix::io::Errno::ACCESS)) => return Err(VerifiedExecError::ExecMemfdDenied(errno)),
+            Err(errno) => return Err(VerifiedExecError::Os { call: "memfd_create (probe MFD_EXEC)", errno }),
         };
         let file = dir.open_read(cx, rel).map_err(VerifiedExecError::from_fs)?;
-        let memfd = match blaze_sys::posix::io::memfd_create(
-            blaze_sys::Path::new(c"blaze-verified-exec"),
+        let memfd = match rustix::fs::memfd_create(
+            c"blaze-verified-exec",
             memfd_flags,
         ) {
             Ok(fd) => fd,
-            Err(errno @ (blaze_sys::Errno::Perm | blaze_sys::Errno::Acces)) => {
+            Err(errno @ (rustix::io::Errno::PERM | rustix::io::Errno::ACCESS)) => {
                 return Err(VerifiedExecError::ExecMemfdDenied(errno));
             }
             Err(errno) => return Err(VerifiedExecError::Os { call: "memfd_create", errno }),
@@ -470,21 +468,18 @@ impl VerifiedExec {
                 let Some(rem) = chunk.get(written..) else {
                     break;
                 };
-                let w = retry_intr(|| blaze_sys::linux::write(memfd.fd(), rem))
+                let w = retry_intr(|| rustix::io::write(memfd.as_fd(), rem))
                     .map_err(|errno| VerifiedExecError::Os { call: "write (memfd)", errno })?;
                 if w == 0 {
-                    return Err(VerifiedExecError::Os { call: "write (memfd short)", errno: blaze_sys::Errno::Io });
+                    return Err(VerifiedExecError::Os { call: "write (memfd short)", errno: rustix::io::Errno::IO });
                 }
                 written += w;
             }
             let step = u64::try_from(n).map_err(|_| VerifiedExecError::BadPath)?;
             offset = offset.checked_add(step).ok_or(VerifiedExecError::BadPath)?;
         }
-        let seals = blaze_sys::posix::io::Seals::WRITE
-            .with(blaze_sys::posix::io::Seals::SHRINK)
-            .with(blaze_sys::posix::io::Seals::GROW)
-            .with(blaze_sys::posix::io::Seals::SEAL);
-        blaze_sys::posix::io::add_seals(memfd.fd(), seals)
+        let seals = rustix::fs::SealFlags::WRITE | rustix::fs::SealFlags::SHRINK | rustix::fs::SealFlags::GROW | rustix::fs::SealFlags::SEAL;
+        rustix::fs::fcntl_add_seals(memfd.as_fd(), seals)
             .map_err(|errno| VerifiedExecError::Os { call: "fcntl (F_ADD_SEALS)", errno })?;
         Ok(VerifiedExec { fd: memfd, len: offset })
     }
@@ -498,22 +493,22 @@ impl VerifiedExec {
     /// (used by tests to verify immutability of the sealed `memfd`).
     pub fn stream_chunks(&self, cx: &Cx, mut on_chunk: impl FnMut(&[u8])) -> Result<(), VerifiedExecError> {
         let reader = RootReader::new(cx)
-            .map_err(|_| VerifiedExecError::Os { call: "bstd::fs root io", errno: blaze_sys::Errno::Io })?;
+            .map_err(|_| VerifiedExecError::Os { call: "bstd::fs root io", errno: rustix::io::Errno::IO })?;
         let _ = reader
-            .stream_fd(cx, self.fd.fd(), "read (sealed memfd)", |chunk| on_chunk(chunk))
-            .map_err(|_| VerifiedExecError::Os { call: "read (sealed memfd)", errno: blaze_sys::Errno::Io })?;
+            .stream_fd(cx, self.fd.as_fd(), "read (sealed memfd)", |chunk| on_chunk(chunk))
+            .map_err(|_| VerifiedExecError::Os { call: "read (sealed memfd)", errno: rustix::io::Errno::IO })?;
         Ok(())
     }
 
     /// Attempts a write directly against the sealed `memfd` (always rejected by the kernel with
     /// `EPERM` once `F_SEAL_WRITE` is installed; exposed for verification tests).
     pub fn try_write_for_test(&self, bytes: &[u8]) -> Result<usize, VerifiedExecError> {
-        retry_intr(|| blaze_sys::linux::write(self.fd.fd(), bytes))
+        retry_intr(|| rustix::io::write(self.fd.as_fd(), bytes))
             .map_err(|errno| VerifiedExecError::Os { call: "write (sealed memfd)", errno })
     }
 
-    pub(super) fn fd(&self) -> blaze_sys::Fd {
-        self.fd.fd()
+    pub(super) fn fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        self.fd.as_fd()
     }
 }
 
@@ -524,9 +519,9 @@ pub enum VerifiedExecError {
     BadPath,
     NotRegular,
     NotFound,
-    ExecMemfdDenied(blaze_sys::Errno),
+    ExecMemfdDenied(rustix::io::Errno),
     Stopped(crate::Stopped),
-    Os { call: &'static str, errno: blaze_sys::Errno },
+    Os { call: &'static str, errno: rustix::io::Errno },
 }
 
 #[cfg(target_os = "linux")]
@@ -548,7 +543,7 @@ impl VerifiedExecError {
             | crate::fs::FsKind::TooLong { .. }
             | crate::fs::FsKind::Confined(_)
             | crate::fs::FsKind::NoRootDescriptor
-            | crate::fs::FsKind::TwoContents { .. } => VerifiedExecError::Os { call: "bstd::fs read", errno: blaze_sys::Errno::Io },
+            | crate::fs::FsKind::TwoContents { .. } => VerifiedExecError::Os { call: "bstd::fs read", errno: rustix::io::Errno::IO },
         }
     }
 }
@@ -563,10 +558,10 @@ impl core::fmt::Display for VerifiedExecError {
             VerifiedExecError::ExecMemfdDenied(errno) => write!(
                 f,
                 "kernel/namespace forbids executable memfd (vm.memfd_noexec=2 or seccomp, errno {})",
-                errno.raw()
+                errno.raw_os_error()
             ),
             VerifiedExecError::Stopped(s) => write!(f, "stopped: {s}"),
-            VerifiedExecError::Os { call, errno } => write!(f, "{call} failed (errno {})", errno.raw()),
+            VerifiedExecError::Os { call, errno } => write!(f, "{call} failed (errno {})", errno.raw_os_error()),
         }
     }
 }
@@ -1188,7 +1183,7 @@ impl<'a> HermeticSpec<'a> {
     }
 
     #[cfg(target_os = "linux")]
-    pub(super) fn verified_exec_fd(&self) -> Option<blaze_sys::Fd> {
+    pub(super) fn verified_exec_fd(&self) -> Option<std::os::fd::BorrowedFd<'_>> {
         self.verified_exec.map(VerifiedExec::fd)
     }
 

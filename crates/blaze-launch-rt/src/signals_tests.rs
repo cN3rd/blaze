@@ -20,7 +20,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use blaze_launch::Slot;
-use blaze_sys::posix::{io, signal as os};
+use libc as os;
 
 use super::{Path, ProgramAction, install, own, sigaction};
 use crate::retired::{Retired, Table};
@@ -34,7 +34,7 @@ const DEADLINE: Duration = Duration::from_secs(60);
 
 /// The program's handler of cases `handler` and `retired`: ends the process with 42.
 extern "C" fn exit_42(_sig: c_int, _info: *mut os::siginfo_t, _ctx: *mut c_void) {
-    os::exit_now(42)
+    unsafe { os::_exit(42) }
 }
 
 fn page() -> usize {
@@ -44,9 +44,9 @@ fn page() -> usize {
 /// A fresh page mapped with no access: a read of it faults (SIGSEGV on Linux, SIGBUS on macOS).
 fn no_access_page() -> usize {
     // SAFETY: a fresh private anonymous mapping that nothing else names.
-    let at = unsafe { io::mmap(None, page(), io::Prot::NONE, io::MapFlags::PRIVATE | io::MapFlags::ANONYMOUS, None, 0) }
+    let at = unsafe { rustix::mm::mmap_anonymous(ptr::null_mut(), page(), rustix::mm::ProtFlags::empty(), rustix::mm::MapFlags::PRIVATE) }
         .expect("mmap of a PROT_NONE page");
-    at.as_ptr().expose_provenance()
+    at.expose_provenance()
 }
 
 /// The launcher's code area for a child: a reserved page apart from every page a case faults on.
@@ -131,19 +131,19 @@ fn child() {
             let old = unsafe { super::signal(os::SIGBUS, crate::fn_raw_ptr::<extern "C" fn(c_int)>(clobber).expose_provenance()) };
             assert_eq!(old, os::SIG_DFL);
             super::set_errno(37);
-            let sent = os::raise_signal(os::SIGBUS);
+            let sent = super::raise_signal(os::SIGBUS);
             let after = super::errno();
             sent.expect("raise SIGBUS");
             assert!(CALLED.load(Ordering::Acquire));
             assert_eq!(after, 37);
-            os::exit_now(42)
+            unsafe { os::_exit(42) }
         }
         Some("native-mask") => {
             native_mask();
-            os::exit_now(42)
+            unsafe { os::_exit(42) }
         }
         Some("reset-error") => {
-            super::required::<()>(os::SIGBUS, b"restoring default action", Err(blaze_sys::Errno::Inval));
+            super::required::<()>(os::SIGBUS, b"restoring default action", Err(rustix::io::Errno::INVAL));
             panic!("a failed reset returned");
         }
         Some(_) | None => panic!("{CASE} names no case: {case:?}"),
@@ -158,12 +158,12 @@ fn a_returning_plain_handler_preserves_interrupted_errno() {
 
 #[test]
 fn only_uninstalled_alt_stacks_release_their_mapping() {
-    let error = super::failed("sigaltstack", blaze_sys::Errno::NoMem);
+    let error = super::failed("sigaltstack", rustix::io::Errno::NOMEM);
     let mut unmapped = false;
     assert_eq!(super::finish_alt_stack(Err(error), || {
         unmapped = true;
         Ok(())
-    }), Err(super::failed("sigaltstack", blaze_sys::Errno::NoMem)));
+    }), Err(super::failed("sigaltstack", rustix::io::Errno::NOMEM)));
     assert!(unmapped);
     assert_eq!(super::finish_alt_stack(Ok(()), || panic!("released a live stack")), Ok(()));
 }
@@ -177,16 +177,13 @@ fn a_failed_default_reset_stops_instead_of_retrying_the_fault() {
 
 #[test]
 fn action_update_blocks_unrelated_handlers_and_restores_the_mask() {
-    let mask = || os::set_mask(os::SIG_BLOCK, &os::SIGSET_EMPTY).expect("read mask");
+    let mask = || super::set_mask(os::SIG_BLOCK, &unsafe { core::mem::zeroed() }).expect("read mask");
     let before = mask();
-    let during = super::with_blocked(os::SIGBUS, &os::full_set(), mask);
-    assert_eq!(mask(), before);
-    #[cfg(target_os = "linux")]
-    let bits = during.0;
-    #[cfg(target_os = "macos")]
-    let bits = u64::from(during);
+    let during = super::with_blocked(os::SIGBUS, &super::full_set(), mask);
+    let after = mask();
     for sig in [os::SIGBUS, os::SIGSEGV, os::SIGUSR1] {
-        assert_ne!(bits & (1u64 << (sig - 1)), 0);
+        assert_eq!(unsafe { os::sigismember(&after, sig) }, unsafe { os::sigismember(&before, sig) });
+        assert_eq!(unsafe { os::sigismember(&during, sig) }, 1);
     }
 }
 
@@ -207,7 +204,9 @@ fn native_mask() {
     unsafe {
         (&raw mut (*act).sa_sigaction).write(os::SIG_IGN);
         (&raw mut (*act).sa_flags).write(os::SA_RESTART);
-        (&raw mut (*act).sa_mask).cast::<os::sigset_t>().write(os::full_set());
+        let mask = super::full_set();
+        let mask_bytes = if cfg!(target_os = "linux") { 8 } else { core::mem::size_of::<os::sigset_t>() };
+        ptr::copy_nonoverlapping((&raw const mask).cast::<u8>(), (&raw mut (*act).sa_mask).cast::<u8>(), mask_bytes);
         assert_eq!(super::MASK_WORDS, 1);
         assert_eq!(sigaction(os::SIGBUS, act, old.as_mut_ptr()), 0);
         let original = old.assume_init();
@@ -219,7 +218,8 @@ fn native_mask() {
         let previous = previous.assume_init();
         assert_eq!(previous.sa_sigaction, os::SIG_IGN);
         assert_eq!(previous.sa_flags, os::SA_RESTART);
-        assert_eq!((&raw const previous.sa_mask).cast::<os::sigset_t>().read(), os::full_set());
+        assert_eq!(core::slice::from_raw_parts((&raw const previous.sa_mask).cast::<u8>(), mask_bytes),
+            core::slice::from_raw_parts((&raw const mask).cast::<u8>(), mask_bytes));
     }
 }
 
@@ -239,14 +239,16 @@ fn osr_reads_only_the_fast_frame_and_spills_only_off_the_signal_stack() {
     assert_eq!(stack.write(base + 8, 9), Some(()));
     assert_eq!(words, [1, 9, 3, 4, 5, 6]);
 
-    let mut alt = os::stack_t::DISABLED;
+    let mut alt: os::stack_t = unsafe { core::mem::zeroed() };
     alt.ss_flags = 0;
     alt.ss_sp = ptr::without_provenance_mut(0x8000);
     alt.ss_size = 0x1000;
     let mut stack = super::SignalStack { new_sp: 0x2010, sp: 0x2020, fp: 0x2100 };
     assert!(stack.can_spill(0x8100, &alt));
     assert!(!stack.can_spill(0x1900, &alt));
-    assert!(!stack.can_spill(0x8100, &os::stack_t::DISABLED));
+    let mut disabled: os::stack_t = unsafe { core::mem::zeroed() };
+    disabled.ss_flags = os::SS_DISABLE;
+    assert!(!stack.can_spill(0x8100, &disabled));
     stack.new_sp = 0x2018;
     assert!(!stack.can_spill(0x8100, &alt));
     stack.new_sp = 0x1ff0;

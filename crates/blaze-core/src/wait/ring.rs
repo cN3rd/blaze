@@ -29,14 +29,18 @@
 //! (`wait/direct.rs`); a process not told so that meets the filter fails here, naming it.
 
 use blaze_own::blaze_int::idx;
-use blaze_sys::{Errno, Fd, Timespec, linux, posix::{proc, signal::siginfo_t, types::pid_t}};
+#[path = "uring_abi.rs"]
+mod uring_abi;
+use uring_abi::{self as linux, Timespec};
+use rustix::io::Errno;
+use libc::{pid_t, siginfo_t};
 use core::ffi::{c_int, c_short};
 use std::{
     alloc::Global,
     boxed::Box,
     cell::RefCell,
     io,
-    os::fd::RawFd,
+    os::fd::{AsFd as _, AsRawFd as _, OwnedFd, RawFd},
     ptr,
     sync::atomic::{AtomicU32, AtomicU64, Ordering},
     time::Duration,
@@ -124,16 +128,18 @@ struct Map {
 impl Map {
     /// `len` bytes of `fd` at `offset`, or anonymous memory for `fd` -1.
     fn new(fd: RawFd, len: usize, offset: u64) -> io::Result<Map> {
-        let flags = match fd {
-            -1 => linux::MapFlags::PRIVATE | linux::MapFlags::ANONYMOUS | linux::MapFlags::POPULATE,
-            _ => linux::MapFlags::SHARED | linux::MapFlags::POPULATE,
+        let flags = if fd == -1 {
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_POPULATE
+        } else {
+            libc::MAP_SHARED | libc::MAP_POPULATE
         };
         // SAFETY: the kernel places a new mapping. Shared ring words are accessed through
         // raw pointers and atomics according to the io_uring ownership protocol.
-        let at = unsafe {
-            linux::mmap(None, len, linux::Prot::READ | linux::Prot::WRITE, flags, (fd != -1).then(|| Fd::new(fd)), offset)
-        }
-        .map_err(|error| io::Error::from_raw_os_error(i32::from(error.raw())))?;
+        let offset = libc::off_t::try_from(offset).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+        let at = unsafe { libc::mmap(ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, flags, fd, offset) };
+        if at == libc::MAP_FAILED { return Err(io::Error::last_os_error()); }
+        // SAFETY: MAP_FAILED was excluded; mmap returned a non-null mapping of len bytes.
+        let at = unsafe { ptr::NonNull::new_unchecked(at.cast::<u8>()) };
         Ok(Map { at, len })
     }
 
@@ -150,7 +156,7 @@ impl Map {
 impl Drop for Map {
     fn drop(&mut self) {
         // SAFETY: the mapping is owned by this Map and no user accesses it after drop.
-        _ = unsafe { linux::munmap(self.at, self.len) };
+        _ = unsafe { libc::munmap(self.at.as_ptr().cast(), self.len) };
     }
 }
 
@@ -170,14 +176,14 @@ enum WaitArgKind {
 /// Classifies the kernel's answer to `IORING_REGISTER_MEM_REGION` with
 /// `MEM_REGION_REG_WAIT_ARG`:
 /// - `Ok(())` => registered wait region ([`WaitArgKind::Region`], Linux 6.13+);
-/// - `Err(Errno::Inval | Errno::NoSys)` => kernel lacks `IORING_REGISTER_MEM_REGION`
+/// - `Err(Errno::INVAL | Errno::NOSYS)` => kernel lacks `IORING_REGISTER_MEM_REGION`
 ///   (Linux 6.7–6.12), use inline `io_uring_getevents_arg` ([`WaitArgKind::Inline`]);
 /// - any other error (`EPERM`, `EACCES`, `EBADF`, `ENOMEM`, ...) fails ring creation loudly,
 ///   naming the step (`no-fallback`).
 const fn wait_arg_of(registered: Result<(), Errno>) -> Result<WaitArgKind, Errno> {
     match registered {
         Ok(()) => Ok(WaitArgKind::Region),
-        Err(Errno::Inval | Errno::NoSys) => Ok(WaitArgKind::Inline),
+        Err(Errno::INVAL | Errno::NOSYS) => Ok(WaitArgKind::Inline),
         Err(refused) => Err(refused),
     }
 }
@@ -208,7 +214,7 @@ fn inline_wait(left: Option<Duration>) -> linux::EnterWait {
 /// A thread's wait ring.
 struct WaitRing {
     // Closed first: the kernel ends what is in flight, then the memory it names goes.
-    fd: linux::OwnedFd,
+    fd: OwnedFd,
     sq_head: *const AtomicU32,
     sq_tail: *const AtomicU32,
     sq_mask: u32,
@@ -258,14 +264,14 @@ impl WaitRing {
         };
         let fd = linux::io_uring_setup(ENTRIES, &mut params).map_err(|error| {
             // The sandbox's filter answers so, as a kernel with no io_uring does.
-            let step = if error == Errno::NoSys {
+            let step = if error == Errno::NOSYS {
                 "io_uring_setup (a kernel with no io_uring answers so, and so does blaze's sandbox to what it \
                  runs: a blaze the sandbox launched waits with direct system calls when its environment has \
                  the launcher's `__BLAZE_SANDBOXED=1`, which this process's has not)"
             } else {
                 "io_uring_setup"
             };
-            refused(step, io::Error::from_raw_os_error(i32::from(error.raw())))
+            refused(step, io::Error::from(error))
         })?;
         let (sq, cq) = (&params.sq_off, &params.cq_off);
         let extent = |offset: u32, count: u32, stride: usize| {
@@ -278,10 +284,10 @@ impl WaitRing {
         let sq_len = extent(sq.array, params.sq_entries, size_of::<u32>())?;
         let cq_len = extent(cq.cqes, params.cq_entries, size_of::<Cqe>())?;
         let sqe_len = extent(0, params.sq_entries, size_of::<Sqe>())?;
-        let rings = Map::new(fd.fd().raw(), sq_len.max(cq_len), OFF_SQ_RING)
+        let rings = Map::new(fd.as_raw_fd(), sq_len.max(cq_len), OFF_SQ_RING)
             .map_err(|error| refused("mapping its rings", error))?;
         let sqe_map =
-            Map::new(fd.fd().raw(), sqe_len, OFF_SQES)
+            Map::new(fd.as_raw_fd(), sqe_len, OFF_SQES)
                 .map_err(|error| refused("mapping its requests", error))?;
         let array: *mut u32 = rings.at(idx(sq.array))?;
         for index in 0..params.sq_entries {
@@ -301,7 +307,7 @@ impl WaitRing {
             unsafe {
                 wait.write(linux::RegWait {
                     sigmask: kernel_addr(mask),
-                    sigmask_sz: KERNEL_SIGSET,
+                    sigmask_sz: KERNEL_SIGSET as u32,
                     ..linux::RegWait::ZERO
                 });
             };
@@ -320,7 +326,7 @@ impl WaitRing {
             // `WaitArg::Region` until after `fd` is closed (or is dropped below if inline mode is
             // selected).
             let registered =
-                unsafe { linux::io_uring_register(fd.fd(), linux::Register::MemRegion(&reg)) };
+                unsafe { linux::io_uring_register(fd.as_fd(), linux::Register::MemRegion(&reg)) };
             match wait_arg_of(registered) {
                 Ok(WaitArgKind::Region) => WaitArg::Region { wait, _region: region },
                 Ok(WaitArgKind::Inline) => {
@@ -330,15 +336,15 @@ impl WaitRing {
                 Err(error) => {
                     return Err(refused(
                         "registering its wait region",
-                        io::Error::from_raw_os_error(i32::from(error.raw())),
+                        io::Error::from(error),
                     ));
                 }
             }
         };
         // Enabled by the thread that waits on it, its one issuer.
         // SAFETY: no submission entries are queued yet; `fd` is a valid ring owned here.
-        unsafe { linux::io_uring_register(fd.fd(), linux::Register::EnableRings) }.map_err(
-            |error| refused("enabling it", io::Error::from_raw_os_error(i32::from(error.raw()))),
+        unsafe { linux::io_uring_register(fd.as_fd(), linux::Register::EnableRings) }.map_err(
+            |error| refused("enabling it", io::Error::from(error)),
         )?;
         // SAFETY: the kernel put each ring's mask, a `u32` it never changes, at its offset.
         let sq_mask = unsafe { *rings.at::<u32>(idx(sq.ring_mask))? };
@@ -359,7 +365,8 @@ impl WaitRing {
             cqes: rings.at::<Cqe>(idx(cq.cqes))?.cast_const(),
             tail: 0,
             arg,
-            info: Box::new_in(siginfo_t::ZERO, Global), // alloc: once per thread's ring.
+            // SAFETY: a zeroed C siginfo record is valid for waitid's output.
+            info: Box::new_in(unsafe { core::mem::zeroed() }, Global), // alloc: once per thread's ring.
             sleep: Box::new_in(Timespec::ZERO, Global), // alloc: once per thread's ring.
             lost: false,
             fd,
@@ -391,7 +398,7 @@ impl WaitRing {
         let submit = self.tail.wrapping_sub(head);
         let entered = if !wait {
             // SAFETY: the ring's submissions stay live through completion.
-            unsafe { linux::io_uring_enter(self.fd.fd(), submit, 0, linux::EnterFlags::NONE, None) }
+            unsafe { linux::io_uring_enter(self.fd.as_fd(), submit, 0, linux::EnterFlags::NONE, None) }
         } else {
             match &self.arg {
                 WaitArg::Region { wait, .. } => {
@@ -412,7 +419,7 @@ impl WaitRing {
                     }
                     // SAFETY: the ring's submissions stay live through completion; offset 0 in the
                     // registered wait region was written above and is not modified during the call.
-                    unsafe { linux::io_uring_enter_reg_wait(self.fd.fd(), submit, 1, flags, 0) }
+                    unsafe { linux::io_uring_enter_reg_wait(self.fd.as_fd(), submit, 1, flags, 0) }
                 }
                 WaitArg::Inline => {
                     let inline = inline_wait(left);
@@ -420,7 +427,7 @@ impl WaitRing {
                     // the timespec/sigmask it holds live for the duration of the syscall.
                     unsafe {
                         linux::io_uring_enter(
-                            self.fd.fd(),
+                            self.fd.as_fd(),
                             submit,
                             1,
                             linux::EnterFlags::GET_EVENTS,
@@ -432,10 +439,10 @@ impl WaitRing {
         };
         match entered {
             Ok(_) => Ok(Once::Ready(())),
-            Err(Errno::Intr) => Ok(Once::Interrupted),
+            Err(Errno::INTR) => Ok(Once::Interrupted),
             Err(linux::ETIME) => Ok(Once::TimedOut),
-            Err(Errno::Busy | Errno::Again) => Ok(Once::Ready(())),
-            Err(error) => Err(io::Error::from_raw_os_error(i32::from(error.raw()))),
+            Err(Errno::BUSY | Errno::AGAIN) => Ok(Once::Ready(())),
+            Err(error) => Err(io::Error::from(error)),
         }
     }
 
@@ -481,11 +488,11 @@ impl WaitRing {
                 // An interrupted completion retired the request, unlike EINTR from
                 // enter itself. Reissue it under the original deadline. If the ring
                 // has no room, report that failure without cancelling a retired SQE.
-                if res == -i32::from(Errno::Intr.raw()) {
+                if res == -Errno::INTR.raw_os_error() {
                     return Ok(if self.push(request) {
                         Once::Interrupted
                     } else {
-                        Once::Ready(-i32::from(Errno::Busy.raw()))
+                        Once::Ready(-Errno::BUSY.raw_os_error())
                     });
                 }
                 return Ok(Once::Ready(res));
@@ -499,7 +506,7 @@ impl WaitRing {
         match waited {
             Ok(Waited::Ready(res)) => Ok(Waited::Ready(res)),
             Ok(Waited::Deadline) => match self.cancel(what)? {
-                res if res == -i32::from(Errno::Canceled.raw()) || res == -i32::from(Errno::Intr.raw()) => {
+                res if res == -Errno::CANCELED.raw_os_error() || res == -Errno::INTR.raw_os_error() => {
                     Ok(Waited::Deadline)
                 }
                 // It ended between the deadline and the cancel: what it ended with.
@@ -578,7 +585,7 @@ impl WaitRing {
         match self.wait_for(what, sqe, deadline, clock)? {
             Waited::Deadline => Ok(Waited::Deadline),
             // Woken, or the word no longer held `expected`: the parker looks again.
-            Waited::Ready(res) if res >= 0 || res == -i32::from(Errno::Again.raw()) => Ok(Waited::Ready(())),
+            Waited::Ready(res) if res >= 0 || res == -Errno::AGAIN.raw_os_error() => Ok(Waited::Ready(())),
             Waited::Ready(res) => Err(WaitError::io(what, io::Error::from_raw_os_error(-res))),
         }
     }
@@ -616,10 +623,10 @@ impl WaitRing {
         deadline: Option<Deadline>,
         clock: &impl Clock,
     ) -> Result<Waited<()>, WaitError> {
-        let options = proc::WEXITED | if keep { proc::WNOWAIT } else { 0 };
+        let options = libc::WEXITED | if keep { libc::WNOWAIT } else { 0 };
         let sqe = Sqe {
             opcode: OP_WAITID,
-            len: proc::P_PID,
+            len: libc::P_PID as u32,
             fd: pid,
             file_index: u32::from_ne_bytes(options.to_ne_bytes()),
             off: kernel_addr(core::ptr::addr_of_mut!(*self.info)),
@@ -677,7 +684,7 @@ impl WaitRing {
         match self.wait_for(what, sqe, Some(deadline), clock)? {
             // The ring's timeout fired (`ETIME`), or the deadline passed on the wait's clock.
             Waited::Deadline => Ok(()),
-            Waited::Ready(res) if res == -i32::from(linux::ETIME.raw()) || res >= 0 => Ok(()),
+            Waited::Ready(res) if res == -linux::ETIME.raw_os_error() || res >= 0 => Ok(()),
             Waited::Ready(res) => Err(WaitError::io(what, io::Error::from_raw_os_error(-res))),
         }
     }
@@ -788,20 +795,20 @@ pub(crate) fn wait_shared(
 pub(crate) struct Kids;
 
 impl Children for Kids {
-    type Reaped = (c_int, linux::Rusage);
+    type Reaped = (c_int, libc::rusage);
 
     fn reap_now(&mut self, pid: i32) -> Result<Option<Self::Reaped>, CallError> {
         // `WNOHANG` never blocks; an interruption is retried a few times, then is the error.
         for _ in 0..4 {
             match linux::wait4_now(pid) {
                 Ok(reaped) => return Ok(reaped),
-                Err(Errno::Intr) => {}
+                Err(Errno::INTR) => {}
                 Err(error) => {
-                    return Err(CallError::Os(io::Error::from_raw_os_error(i32::from(error.raw()))));
+                    return Err(CallError::Os(io::Error::from(error)));
                 }
             }
         }
-        Err(CallError::Os(io::Error::from_raw_os_error(i32::from(Errno::Intr.raw()))))
+        Err(CallError::Os(io::Error::from(Errno::INTR)))
     }
 
     fn exited<C: Clock>(
@@ -863,9 +870,9 @@ mod tests {
     #[test]
     fn the_wait_arguments_form_follows_the_kernels_answer() {
         assert_eq!(wait_arg_of(Ok(())), Ok(WaitArgKind::Region));
-        assert_eq!(wait_arg_of(Err(Errno::Inval)), Ok(WaitArgKind::Inline));
-        assert_eq!(wait_arg_of(Err(Errno::NoSys)), Ok(WaitArgKind::Inline));
-        for refused in [Errno::Perm, Errno::Acces, Errno::BadF, Errno::NoMem, Errno::Fault] {
+        assert_eq!(wait_arg_of(Err(Errno::INVAL)), Ok(WaitArgKind::Inline));
+        assert_eq!(wait_arg_of(Err(Errno::NOSYS)), Ok(WaitArgKind::Inline));
+        for refused in [Errno::PERM, Errno::ACCESS, Errno::BADF, Errno::NOMEM, Errno::FAULT] {
             assert_eq!(wait_arg_of(Err(refused)), Err(refused), "must refuse {refused:?} loudly");
         }
     }
@@ -887,7 +894,7 @@ mod tests {
     /// Returns `true` when `io_uring_setup` is reachable on this host (not blocked by a sandbox
     /// seccomp filter or disabled in the kernel).
     fn uring_available() -> bool {
-        matches!(linux::probe_setup_null(), Errno::Fault)
+        matches!(linux::probe_setup_null(), Errno::FAULT)
     }
 
     /// A sleep on this thread's ring ends at its deadline on whichever wait-argument form this
@@ -977,7 +984,7 @@ mod tests {
     /// `direct::*` syscalls instead of panicking with `AccessError` inside an `extern "C"` frame.
     #[test]
     fn ring_waits_survive_tls_destruction_via_direct_syscalls() {
-        use blaze_sys::posix::thread::{
+        use libc::{
             pthread_key_create, pthread_key_delete, pthread_key_t, pthread_setspecific,
         };
         use core::ffi::c_void;

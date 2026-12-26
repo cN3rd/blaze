@@ -1,5 +1,5 @@
 // #![blaze::host_glue]
-//! Direct in-process native ARM64/host proc-macro execution: `blaze-sys` `dlopen` + `dlsym`
+//! Direct in-process native ARM64/host proc-macro execution: `dlopen` + `dlsym`
 //! once per module key, invoking `blaze_proc_macro_expand` directly on the calling worker thread
 //! with [`BlazePmHostCallbacks`] (~2 ns call overhead, zero Wasmtime, zero Cranelift, zero child
 //! process).
@@ -330,7 +330,7 @@ impl Drop for NativeLib {
             }
             #[cfg(windows)]
             // SAFETY: `self.handle` was returned non-null by `LoadLibraryW` in `NativeLib::open`.
-            if unsafe { blaze_sys::windows::system::free_library(self.handle) }.is_err() {}
+            unsafe { windows_sys::Win32::Foundation::FreeLibrary(self.handle); }
         }
     }
 }
@@ -384,10 +384,10 @@ impl NativeLib {
                 return Err(on_err("path exceeds 4095 UTF-16 code units"));
             };
             // SAFETY: Verified shared library path, NUL-terminated UTF-16.
-            let handle = match unsafe { blaze_sys::windows::system::load_library_w(wide) } {
-                Ok(h) => h,
-                Err(win) => return Err(on_err(&format!("LoadLibraryW({}) failed: Win32 error {}", path.display(), win.code()))),
-            };
+            let handle = unsafe { windows_sys::Win32::System::LibraryLoader::LoadLibraryW(wide.as_ptr()) };
+            if handle.is_null() {
+                return Err(on_err(&format!("LoadLibraryW({}) failed: {}", path.display(), std::io::Error::last_os_error())));
+            }
             Ok(NativeLib { handle })
         }
     }
@@ -407,7 +407,7 @@ impl NativeLib {
         {
             // SAFETY: `self.handle` is a live `HMODULE` and `name` is NUL-terminated ASCII.
             let sym = unsafe {
-                blaze_sys::windows::system::GetProcAddress(self.handle, name.as_ptr().cast::<u8>())
+                windows_sys::Win32::System::LibraryLoader::GetProcAddress(self.handle, name.as_ptr().cast::<u8>())
             }?;
             Some(sym as *mut c_void)
         }
@@ -427,7 +427,7 @@ impl NativeLib {
                     Err(on_err(&format!(
                         "GetProcAddress({sym_name}) in {} failed: Win32 error {}",
                         path.display(),
-                        blaze_sys::windows::WinError::last().code()
+                        std::io::Error::last_os_error()
                     )))
                 }
             }
@@ -906,7 +906,7 @@ fn private_dir(dir: &Path) -> Result<u32, RuntimeError> {
                 path: dir.to_owned(),
                 error: io::Error::new(io::ErrorKind::InvalidInput, error),
             })?;
-            match blaze_sys::macos::has_extended_acl(&cpath) {
+            match crate::macos_host::has_extended_acl(&cpath) {
                 Ok(false) => {}
                 Ok(true) => {
                     return Err(RuntimeError::Io {
@@ -923,7 +923,7 @@ fn private_dir(dir: &Path) -> Result<u32, RuntimeError> {
                 Err(errno) => {
                     return Err(RuntimeError::Io {
                         path: dir.to_owned(),
-                        error: io::Error::from_raw_os_error(i32::from(errno.raw())),
+                        error: io::Error::from(errno),
                     });
                 }
             }

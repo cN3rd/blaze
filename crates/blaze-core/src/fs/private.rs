@@ -68,6 +68,7 @@ pub(crate) fn private(dir: &Path, name: &FileName) -> io::Result<Option<(FileNam
 }
 
 #[cfg(unix)]
+#[cfg_attr(target_os = "macos", expect(unsafe_code, reason = "macOS ACL queries use the native C ABI"))]
 mod os {
     use std::{
         io,
@@ -137,13 +138,34 @@ mod os {
     /// because an inherited ACL can grant read/write/connect access that POSIX `0700` hides.
     #[cfg(target_os = "macos")]
     fn check_acl(path: &Path) -> io::Result<Access> {
+        unsafe extern "C" {
+            fn acl_get_file(path: *const libc::c_char, kind: libc::c_int) -> *mut libc::c_void;
+            fn acl_get_entry(acl: *mut libc::c_void, index: libc::c_int, entry: *mut *mut libc::c_void) -> libc::c_int;
+            fn acl_free(acl: *mut libc::c_void) -> libc::c_int;
+        }
         let Ok(cpath) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()) else {
             return Ok(Access::Unknown);
         };
-        match blaze_sys::macos::has_extended_acl(&cpath) {
-            Ok(true) => Ok(Access::ExtendedAcl),
-            Ok(false) => Ok(Access::Alone),
-            Err(errno) => Err(io::Error::from_raw_os_error(i32::from(errno.raw()))),
+        // SAFETY: cpath is NUL-terminated; a successful ACL lookup transfers one allocation.
+        let acl = unsafe { acl_get_file(cpath.as_ptr(), 0x100) };
+        if acl.is_null() {
+            let error = io::Error::last_os_error();
+            return if error.raw_os_error() == Some(libc::ENOENT) { Ok(Access::Alone) } else { Err(error) };
+        }
+        let mut entry = core::ptr::null_mut();
+        // SAFETY: acl remains owned and live until acl_free below.
+        let found = unsafe { acl_get_entry(acl, 0, &mut entry) };
+        let result = if found == 0 {
+            Ok(Access::ExtendedAcl)
+        } else {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() == Some(libc::EINVAL) { Ok(Access::Alone) } else { Err(error) }
+        };
+        // SAFETY: exactly one successful acl_get_file allocation is freed.
+        if unsafe { acl_free(acl) } != 0 {
+            result.and(Err(io::Error::last_os_error()))
+        } else {
+            result
         }
     }
 
@@ -175,18 +197,18 @@ mod os {
         ptr,
     };
 
-    use blaze_sys::windows::{
-        Handle,
-        foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, LocalFree},
-        fs::{FILE_FLAG_BACKUP_SEMANTICS, READ_CONTROL},
-        security::{
-            ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetSecurityInfo,
-            GetTokenInformation, IsWellKnownSid, OWNER_SECURITY_INFORMATION, PSID, SE_FILE_OBJECT,
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HANDLE, LocalFree},
+        Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, READ_CONTROL},
+        Security::{
+            ACL, DACL_SECURITY_INFORMATION, EqualSid, GetAce,
+            GetTokenInformation, IsWellKnownSid, OWNER_SECURITY_INFORMATION, PSID,
             TOKEN_QUERY, TOKEN_USER, TokenUser, WinBuiltinAdministratorsSid,
             WinCreatorOwnerRightsSid, WinLocalSystemSid,
         },
-        threading::{GetCurrentProcess, OpenProcessToken},
+        System::Threading::{GetCurrentProcess, OpenProcessToken},
     };
+    use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
 
     use crate::Access;
 
@@ -216,7 +238,7 @@ mod os {
     }
 
     /// A handle that is closed when this is dropped.
-    struct Token(Handle);
+    struct Token(HANDLE);
 
     impl Drop for Token {
         fn drop(&mut self) {
@@ -259,17 +281,17 @@ mod os {
     }
 
     fn user() -> io::Result<Vec<u64>> {
-        let mut token = Handle::NULL;
+        let mut token = ptr::null_mut();
         // SAFETY: `GetCurrentProcess` takes nothing and returns the process's pseudo-handle,
         // which needs no closing; `token` is where the token's handle goes.
-        if !unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.is_true() {
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
             return Err(io::Error::last_os_error());
         }
         let token = Token(token);
         let mut len = 0;
         // SAFETY: with no buffer the call only says how long one has to be, in `len`.
         let probe = unsafe { GetTokenInformation(token.0, TokenUser, ptr::null_mut(), 0, &mut len) };
-        if probe.is_true() {
+        if probe != 0 {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "TokenUser probe returned no user"));
         }
         let error = io::Error::last_os_error();
@@ -290,7 +312,7 @@ mod os {
         let got = unsafe {
             GetTokenInformation(token.0, TokenUser, buffer.as_mut_ptr().cast(), room, &mut len)
         };
-        if !got.is_true() {
+        if got == 0 {
             return Err(io::Error::last_os_error());
         }
         if len > room || usize::try_from(len).map_err(io::Error::other)? < size_of::<TOKEN_USER>() {
@@ -307,9 +329,9 @@ mod os {
     unsafe fn trusted(sid: PSID, user: PSID) -> bool {
         // SAFETY: both are valid identifiers, by the caller.
         unsafe {
-            EqualSid(sid, user).is_true()
-                || IsWellKnownSid(sid, WinLocalSystemSid).is_true()
-                || IsWellKnownSid(sid, WinBuiltinAdministratorsSid).is_true()
+            EqualSid(sid, user) != 0
+                || IsWellKnownSid(sid, WinLocalSystemSid) != 0
+                || IsWellKnownSid(sid, WinBuiltinAdministratorsSid) != 0
         }
     }
 
@@ -325,7 +347,7 @@ mod os {
         // are where the owner, the list and the descriptor that holds both are put.
         let status = unsafe {
             GetSecurityInfo(
-                Handle::from_raw(file.as_raw_handle()),
+                file.as_raw_handle(),
                 SE_FILE_OBJECT,
                 OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
                 &mut owner,
@@ -352,7 +374,7 @@ mod os {
         for at in 0..u32::from(entries) {
             let mut entry: *mut c_void = ptr::null_mut();
             // SAFETY: `list` is a valid list and `at` is below its count of entries.
-            if !unsafe { GetAce(list, at, &mut entry) }.is_true() {
+            if unsafe { GetAce(list, at, &mut entry) } == 0 {
                 return Ok(Access::Unknown);
             }
             if entry.is_null() {
@@ -386,7 +408,7 @@ mod os {
             // SAFETY: `sid` is in the list, which the descriptor keeps alive, and `user` in the
             // gate's buffer; the owner's own rights are the owner's, who was found trusted.
             let known =
-                unsafe { trusted(sid, user) || IsWellKnownSid(sid, WinCreatorOwnerRightsSid).is_true() };
+                unsafe { trusted(sid, user) || IsWellKnownSid(sid, WinCreatorOwnerRightsSid) != 0 };
             if !known {
                 return Ok(Access::OthersWrite);
             }
