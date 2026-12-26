@@ -335,6 +335,13 @@ mod tests {
 
     use super::*;
 
+    fn tempdir(prefix: &str) -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix(prefix)
+            .tempdir_in(env!("CARGO_MANIFEST_DIR"))
+            .expect("temp dir")
+    }
+
     fn make_payload() -> [u8; 8192] {
         let mut payload = [0; 8192];
         let (prefix, body) = payload.split_at_mut(blaze_launch::bundle_archive::MAGIC.len());
@@ -358,7 +365,7 @@ mod tests {
 
     #[test]
     fn mmap_bundle_slice_checks_extent_through_exact_eof() {
-        let dir = blaze_core::temp::TempDir::new("blaze-bundle-extent").expect("temp dir");
+        let dir = tempdir("blaze-bundle-extent");
         let path = dir.path().join("bundle");
         std::fs::write(&path, b"abcd").expect("write bundle");
         let file = std::fs::File::open(&path).expect("open bundle");
@@ -380,7 +387,7 @@ mod tests {
 
     #[test]
     fn mmap_bundle_slice_rejects_directory() {
-        let dir = blaze_core::temp::TempDir::new("blaze-bundle-directory").expect("temp dir");
+        let dir = tempdir("blaze-bundle-directory");
         let directory = std::fs::File::open(dir.path()).expect("open directory");
         let page = crate::sys::page().expect("page");
         assert!(matches!(MmapBundleSlice::map_fd(&directory, 0, 1, page), Err(Errno::INVAL)));
@@ -388,7 +395,7 @@ mod tests {
 
     #[test]
     fn mmap_bundle_slice_maps_unaligned_offset_and_reuses_boot_marker() {
-        let dir = blaze_core::temp::TempDir::new("blaze-bundle-mmap").expect("temp dir");
+        let dir = tempdir("blaze-bundle-mmap");
         let exe_path = dir.path().join("bundle-bin");
         let cache_dir = dir.path().join("cache");
         std::fs::create_dir_all(&cache_dir).expect("cache dir");

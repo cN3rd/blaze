@@ -67,6 +67,7 @@ blaze-own = { workspace = true, features = ["std", "testing"] }
 blaze-mem.workspace = true
 # sample/tests.rs: the frame check's property and planted-bug control, the pace's property.
 blaze-sim.workspace = true
+tempfile = "3"
 # stub_wait_tests.rs: the stub path's allocation count (`#[global_allocator]` of the test binary).
 blaze-alloc-count.workspace = true
 
