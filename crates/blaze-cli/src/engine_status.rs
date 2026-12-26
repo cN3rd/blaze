@@ -820,9 +820,10 @@ pub(crate) fn write_status(board: &Board<'_>, heading: Heading, now: u64, into: 
     board.bodies_mem.line(into)?;
     let s = blaze_mem::tag::snapshot();
     write!(into, "memory now (bytes): regions {} frames {} heap {}", s.resident_committed(), s.get(blaze_mem::Tag::Frames).live, s.heap_outside.saturating_add(s.heap()))?;
-    match blaze_core::own_footprint() {
-        Some((now_bytes, most)) => writeln!(into, " · footprint {now_bytes} (most {most})")?,
-        None => writeln!(into, " · footprint unknown (the system did not answer)")?,
+    let resident = blaze_mem::tag::resident().unwrap_or_else(|| s.resident_committed());
+    match blaze_mem::meter::Process::now().most_resident.got() {
+        Some(most) => writeln!(into, " · footprint {resident} (most {most})")?,
+        None => writeln!(into, " · footprint {resident}")?,
     }
     // Each tag's share (blaze-mem tag.rs `Counters`), which the totals above do not name
     // (tempo, 2026-11-18, tree 2c98ace5cf: the Bodies stage took 11 GB of regions in 21 s and
@@ -871,11 +872,12 @@ pub(crate) fn line(board: &Board<'_>, now: u64, into: &mut impl fmt::Write) -> f
     if op != CoordinatorOp::Idle {
         write!(into, " · coordinator: {op:?} ({} s)", Secs(now.saturating_sub(since_ns)))?;
     }
-    match blaze_core::own_footprint() {
-        Some((now_bytes, most)) => write!(into, " · footprint {} GB (most {})", Gb(now_bytes), Gb(most))?,
-        None => write!(into, " · footprint unknown")?,
-    }
     let s = blaze_mem::tag::snapshot();
+    let resident = blaze_mem::tag::resident().unwrap_or_else(|| s.resident_committed());
+    match blaze_mem::meter::Process::now().most_resident.got() {
+        Some(most) => write!(into, " · footprint {} GB (most {})", Gb(resident), Gb(most))?,
+        None => write!(into, " · footprint {} GB", Gb(resident))?,
+    }
     write!(into, " · frames {} GB · heap {} GB", Gb(s.get(blaze_mem::Tag::Frames).live), Gb(s.heap_outside.saturating_add(s.heap())))?;
     // The stage whose ended phases kept the most on the heap (engine_phase_mem.rs): the debt
     // named as it grows; the whole row a stage is the status's.
@@ -990,7 +992,7 @@ fn crate_prefix(label: &str) -> &str {
 /// Fills `out` with a complete [`blaze_cli_core::status::DashboardSnapshot`] from `board` at `now` (ns
 /// since `board.began`): up to [`blaze_cli_core::status::MAX_WORKERS`] (64) active worker lanes, all 7
 /// [`Stage`] [`blaze_cli_core::status::PhaseProgress`] entries, active crate summary rows, completed
-/// slowest items (`>= 200 ms`), `blaze_core::own_footprint()` `(rss_bytes, peak_rss_bytes)`, and
+/// slowest items (`>= 200 ms`), memory from `blaze_mem`, and
 /// diagnostic error/warning counts.
 ///
 /// Returns `false` when the board has nothing known, nothing active, and no stage begun yet.
@@ -1117,10 +1119,9 @@ pub(crate) fn fill_dashboard_snapshot(
             }
         }
     }
-    if let Some((rss, peak)) = blaze_core::own_footprint() {
-        out.rss_bytes = rss;
-        out.peak_rss_bytes = peak;
-    }
+    out.rss_bytes = blaze_mem::tag::resident()
+        .unwrap_or_else(|| blaze_mem::tag::snapshot().resident_committed());
+    out.peak_rss_bytes = blaze_mem::meter::Process::now().most_resident.got().unwrap_or(0);
     out.errors = board.errors.load(Ordering::Relaxed);
     out.warnings = board.warnings.load(Ordering::Relaxed);
 
