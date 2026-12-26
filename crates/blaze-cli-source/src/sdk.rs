@@ -56,7 +56,7 @@
 
 use core::fmt;
 
-use blaze_cli_core::env::held_str;
+use blaze_tool_rt::guarded::held_str;
 use blaze_tool_rt::guarded;
 
 use blaze_apple_sdk::{SETTINGS, SYSTEM_VERSION, Sdk, SdkRefused, Unread, XcrunFailed};
@@ -2315,7 +2315,7 @@ impl AsyncSdk {
 }
 
 #[cfg(test)]
-#[path = "../../blaze-cli/src/tests/sdk_tests.rs"]
+#[path = "../../blaze-session/src/tests/sdk_tests.rs"]
 mod tests;
 
 #[cfg(test)]

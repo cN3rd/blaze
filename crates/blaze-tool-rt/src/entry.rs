@@ -8,7 +8,6 @@ use core::fmt;
 use blaze_own::fixed::FixedString;
 use blaze_report::frame::{Caps, Choice};
 use bstd::args::Args;
-use bstd::entry::Status;
 use bstd::env::Env;
 use bstd::fs::FsError;
 use bstd::io::Missing;
@@ -17,7 +16,6 @@ use bstd::path::PathError;
 use bstd::Cx;
 
 use crate::cli_util::{EnvReadError, env_var, format_usage_text};
-use crate::guarded::Scratch;
 
 #[derive(Debug)]
 pub enum CliError<E = Infallible> {
@@ -120,41 +118,11 @@ fn validate_words<'a>(words: impl Iterator<Item = &'a str>, mut remaining: usize
     Ok(())
 }
 
-/// Parse normalized sibling argv with the same command tree used for help and completion.
-pub fn parse<'a, E>(
-    args: &'a Args,
-    alloc: blaze_own::Alloc<'_>,
-) -> Result<blaze_cli_spec::clap_app::Parsed<'a>, CliError<E>> {
-    // Direct invocation replaces the executable with a subcommand after skipping "blaze".
-    validate_words(args.each().skip(1), MAX_ARGV_BYTES + 32).map_err(CliError::Usage)?;
-    let argv = {
-        let mut argv = Scratch::with_capacity(args.len().saturating_sub(1), alloc);
-        argv.extend(args.each().skip(1));
-        argv
-    };
-    blaze_cli_spec::clap_app::parse(argv.as_slice())
-        .map_err(|error| CliError::UsageText(format_usage_text(&error)))
-}
-
 pub fn check_cancelled<E>() -> Result<(), CliError<E>> {
     match bstd::procs::CancelToken::active().reason() {
         Some(by) => Err(CliError::Interrupted(by)),
         None => Ok(()),
     }
-}
-
-pub fn render_help<'a>(cx: &'a Cx, sub: Option<&str>, color: bool) -> Result<blaze_own::String<&'a bstd::mem::Frame>, &'static str> {
-    let _ = color;
-    Ok(blaze_own::String::from_str_in(
-        &blaze_cli_spec::clap_app::help(sub),
-        cx.frame(),
-    ))
-}
-
-pub fn print_help<E>(cx: &Cx, sub: Option<&str>, out: &Out) -> Result<Status, CliError<E>> {
-    let buf = render_help(cx, sub, out.is_terminal()).map_err(|what| CliError::Text { what })?;
-    out.line(cx, format_args!("{}", buf.as_str().trim_end_matches('\n')))?;
-    Ok(Status::OK)
 }
 
 pub fn report_caps<E>(env: Option<&Env>, out: &Out, color: Choice) -> Result<Caps, CliError<E>> {
@@ -180,8 +148,12 @@ pub fn detect_caps<'e, E>(
     Ok(blaze_report::frame::detect(&var, out.is_terminal(), out.size().map(|size| size.cols), color))
 }
 
-fn telemetry_level(_args: &Args) -> bstd::telemetry::Level {
-    bstd::telemetry::Level::Totals
+pub fn telemetry_level(args: &Args) -> bstd::telemetry::Level {
+    if args.each().skip(2).take_while(|arg| *arg != "--").any(|arg| arg == "--stats") {
+        bstd::telemetry::Level::Spans
+    } else {
+        bstd::telemetry::Level::Totals
+    }
 }
 
 /// Only the root command declares a version. Handle a standalone request after
@@ -192,23 +164,4 @@ pub fn print_version_if_requested(cx: &Cx, argv: &[&str], out: &Out) -> Result<b
         return Ok(true);
     }
     Ok(false)
-}
-
-fn requests_help(args: &Args, alloc: blaze_own::Alloc<'_>) -> bool {
-    // Only the parser knows whether "--help" is an option value, a flag,
-    // or part of a passthrough. Completion receives an opaque command line.
-    if !args.each().skip(2).take_while(|a| *a != "--").any(|a| a == "-h" || a == "--help") {
-        return false;
-    }
-    // Leave errors to the tool's own diagnostics, including credential redaction.
-    let argv = {
-        let mut words = Scratch::with_capacity(args.len().saturating_sub(1), alloc);
-        words.extend(args.each().skip(1));
-        words
-    };
-    matches!(
-        blaze_cli_spec::clap_app::command()
-            .try_get_matches_from(core::iter::once("blaze").chain(argv.iter().copied())),
-        Err(error) if error.kind() == clap::error::ErrorKind::DisplayHelp
-    )
 }

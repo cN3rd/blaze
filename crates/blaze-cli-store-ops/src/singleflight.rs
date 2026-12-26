@@ -21,11 +21,11 @@ use core::fmt;
 use core::time::Duration;
 
 use blaze_cas::plain::ExclusiveLock;
-use blaze_cli_ui::util::metric;
+use crate::util::metric;
 use blaze_core::FileName;
 use blaze_ids::ContentId;
 use blaze_keyed::store::StoreError;
-use blaze_cli_core::store_consts::STORE_ROOT;
+use crate::store_consts::STORE_ROOT;
 use bstd::clock::Clock;
 use bstd::cx::Cx;
 use bstd::fs::{Dir, ReadWrite};

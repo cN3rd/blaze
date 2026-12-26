@@ -19,8 +19,6 @@ host-path = ["blaze-std/std-bridge"]
 pkg-index = ["dep:blaze-fetch"]
 
 [dependencies]
-blaze-cli-spec.workspace = true
-clap.workspace = true
 blaze-fetch = { workspace = true, optional = true }
 blaze-text = { workspace = true, optional = true }
 blaze-own.workspace = true

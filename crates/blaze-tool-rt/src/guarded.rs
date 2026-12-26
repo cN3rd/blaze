@@ -8,6 +8,11 @@ use core::ops::{Deref, DerefMut};
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, DropWith, LinearGuard};
 
+/// `text` copied into `frame`, held as long as it is.
+pub fn held_str<'f>(text: &str, frame: &'f bstd::mem::Frame) -> &'f str {
+    frame.alloc_str(text)
+}
+
 // Accept any allocator borrow in the teardown callback so the guard stays covariant in `'a`,
 // and hide the higher-ranked function pointer behind a nominal struct so generic callers never
 // instantiate `for<'b> fn(...)` directly.

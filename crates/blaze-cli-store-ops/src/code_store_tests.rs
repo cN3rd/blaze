@@ -12,7 +12,7 @@ use blaze_cas::plain::{
     Driven, Lent, LentError, Liveness, LockStep, Namespace, PlainConfig, Settings as StoreSettings,
     Tag, Visibility,
 };
-use blaze_cli_core::store_consts::{STORE_DIR, StoreAlloc};
+use crate::store_consts::{STORE_DIR, StoreAlloc};
 use blaze_core::FileName;
 use blaze_core::sim::{Faults, Sim};
 use blaze_emit::{Isa, Os};

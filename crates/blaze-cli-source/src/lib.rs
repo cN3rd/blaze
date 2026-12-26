@@ -5,6 +5,7 @@
 #![feature(allocator_ext)]
 
 pub mod launcher_stub;
+pub mod item_name;
 pub mod sdk;
 pub mod source_io;
 pub mod toolchain;

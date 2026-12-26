@@ -18,7 +18,7 @@ control-flow analysis and basic-block layout	crates/blaze-cfg-layout	blaze_cfg_l
 cpu LIR optimization and verified rewrites	crates/blaze-lir	blaze_lir::simplify
 diff and patch	crates/blaze-std	bstd::diff
 dwarf 4 line tables	crates/blaze-dwarf	blaze_dwarf
-engine answer indirect store keys	crates/blaze-cli	crate::engine_answer_rows::verify_page_record
+engine answer indirect store keys	crates/blaze-session	crate::engine_answer_rows::verify_page_record
 fnv-1a	crates/blaze-fnv	blaze_fnv
 gpu IR and compute graphs	crates/blaze-gpu-emit	blaze_gpu_emit::gpu
 hashbrown reserved insertion	crates/blaze-own	blaze_own::hash_tables

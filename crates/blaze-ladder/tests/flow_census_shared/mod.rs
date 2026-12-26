@@ -66,7 +66,7 @@ const SLOWEST: usize = 5;
 /// The switch the gate reads: blaze-cli body_types.rs, whose `BORROWS_ARE_ERRORS` line is read
 /// from its text (blaze-ladder cannot depend on blaze-cli: the dependency runs the other way).
 /// Included, so the test is built again when that file changes.
-const BODY_TYPES: &str = include_str!("../../../blaze-cli/src/body_types.rs");
+const BODY_TYPES: &str = include_str!("../../../blaze-session/src/body_types.rs");
 const SWITCH: &str = "pub const BORROWS_ARE_ERRORS: bool = ";
 
 /// Why the switch could not be read from blaze-cli body_types.rs.
@@ -87,7 +87,7 @@ impl core::fmt::Display for SwitchUnread {
             SwitchUnread::Twice => "two lines declare it",
             SwitchUnread::NotABool => "its value is not `true;` or `false;`",
         };
-        write!(f, "`BORROWS_ARE_ERRORS` in crates/blaze-cli/src/body_types.rs: {what} (the census reads the line `{SWITCH}<bool>;`)")
+        write!(f, "`BORROWS_ARE_ERRORS` in crates/blaze-session/src/body_types.rs: {what} (the census reads the line `{SWITCH}<bool>;`)")
     }
 }
 
@@ -561,9 +561,9 @@ pub(crate) fn finish(report: &Report, out_path: Option<&str>) {
     let dirty = g.refused + g.findings;
     let capped = if g.capped { " (a capped run: the bodies after the cap were not checked)" } else { "" };
     if on {
-        assert!(dirty == 0, "gate: BORROWS_ARE_ERRORS is true (crates/blaze-cli/src/body_types.rs) and the census is dirty: {} refused + {} false findings", g.refused, g.findings);
+        assert!(dirty == 0, "gate: BORROWS_ARE_ERRORS is true (crates/blaze-session/src/body_types.rs) and the census is dirty: {} refused + {} false findings", g.refused, g.findings);
         println!("gate: BORROWS_ARE_ERRORS is true and the census is clean{capped}");
     } else {
-        println!("gate note: BORROWS_ARE_ERRORS is false (crates/blaze-cli/src/body_types.rs), so the census passes; with it true this run would {} (refused + false findings = {dirty}){capped}", if dirty == 0 { "pass" } else { "fail" });
+        println!("gate note: BORROWS_ARE_ERRORS is false (crates/blaze-session/src/body_types.rs), so the census passes; with it true this run would {} (refused + false findings = {dirty}){capped}", if dirty == 0 { "pass" } else { "fail" });
     }
 }

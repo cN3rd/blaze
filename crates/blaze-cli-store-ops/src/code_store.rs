@@ -23,10 +23,10 @@ use core::cell::RefCell;
 
 use blaze_cas::Key as CasKey;
 use blaze_cas::plain::{CommittedLend, INDEX_KEYS_MOST, Lent, LentError, Namespace};
-use blaze_cli_core::single_flight::{
+use crate::single_flight::{
     FlightError, FlightKey, FlightRunError, OsSingleFlight, SingleFlightLimits,
 };
-use blaze_cli_core::store_consts::{COMMIT_BYTES, StoreAlloc};
+use crate::store_consts::{COMMIT_BYTES, StoreAlloc};
 use blaze_core::Driver;
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;

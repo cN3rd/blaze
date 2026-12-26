@@ -621,7 +621,7 @@ pub fn root_of<'n>(
         Err(_) => return Err(NoRoot::Ambiguous),
         Ok(None) => {}
     }
-    let root_main_entry = root_file && item.parent.is_none() && matches!(item.kind(), ItemKind::Function) && blaze_cli_core::item_name::shown_name(item, text) == "main";
+    let root_main_entry = root_file && item.parent.is_none() && matches!(item.kind(), ItemKind::Function) && blaze_cli_source::item_name::shown_name(item, text) == "main";
     if !root_main_entry {
         return Err(NoRoot::NoBody);
     }

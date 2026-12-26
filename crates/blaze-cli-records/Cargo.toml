@@ -14,7 +14,8 @@ repository.workspace = true
 doctest = false
 
 [dependencies]
-blaze-cli-core.workspace = true
+blaze-code.workspace = true
+blaze-cli-source = { workspace = true, default-features = false }
 blaze-drive.workspace = true
 blaze-expand.workspace = true
 blaze-id.workspace = true

@@ -44,8 +44,6 @@ std-allow-rust = [
     "blaze-cas",
     "blaze-check",
     "blaze-cli",
-    "blaze-cli-cmd",
-    "blaze-cli-core",
     "blaze-cli-source",
     "blaze-cli-store-ops",
     "blaze-consteval",
@@ -288,8 +286,6 @@ blaze-cas = { path = "crates/blaze-cas" }
 blaze-cfg-layout = { path = "crates/blaze-cfg-layout" }
 blaze-check = { path = "crates/blaze-check" }
 blaze-cli = { path = "crates/blaze-cli" }
-blaze-cli-cmd = { path = "crates/blaze-cli-cmd" }
-blaze-cli-core = { path = "crates/blaze-cli-core" }
 blaze-cli-fault = { path = "crates/blaze-cli-fault" }
 blaze-cli-inputs = { path = "crates/blaze-cli-inputs" }
 blaze-cli-journal = { path = "crates/blaze-cli-journal" }
@@ -297,14 +293,12 @@ blaze-cli-lint = { path = "crates/blaze-cli-lint" }
 blaze-cli-pgo = { path = "crates/blaze-cli-pgo" }
 blaze-cli-records = { path = "crates/blaze-cli-records" }
 blaze-cli-source = { path = "crates/blaze-cli-source", default-features = false }
-blaze-cli-spec = { path = "crates/blaze-cli-spec" }
 clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions", "derive", "string"] }
 clap_complete = "4.6.12"
 clap_complete_nushell = "4.6.3"
 clap_mangen = "0.3.4"
 crossterm = { version = "0.29", default-features = false }
 blaze-cli-store-ops = { path = "crates/blaze-cli-store-ops", default-features = false }
-blaze-cli-ui = { path = "crates/blaze-cli-ui" }
 blaze-code = { path = "crates/blaze-code" }
 blaze-codesign = { path = "crates/blaze-codesign" }
 blaze-columns = { path = "crates/blaze-columns" }

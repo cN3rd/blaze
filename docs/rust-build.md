@@ -11,6 +11,8 @@ cargo +nightly build --release -p blaze-cli -p blaze-launcher
 
 `apps/Cargo.toml` defines a second workspace for `blaze-ctx`, `intern`, `syntax` and `syntax-tree`. The release build places `blaze` and `blaze-launcher` together in `target/release/`. Some tests remain failing; record the exact result instead of substituting a check for tests. CI's only workflow is `.github/workflows/rustc.yaml`; consult it for its currently enforced and report-only steps.
 
+`blaze-cli` owns clap commands and terminal output. `blaze-session` exposes typed `Session::check`, `run`, `test` and `build` operations plus maintenance commands. The caller supplies process capabilities and an `Output` sink; outcomes include status, counts and elapsed time. The incremental BER5 cache still stores rendered diagnostics, so the session currently emits view-specific bytes rather than semantic diagnostic records. A few worker cleanup/unwind failures still write directly to stderr; those paths need an output handle or a lossless deferred error channel.
+
 ## Smoke a release binary
 
 In a **separate, disposable directory** under a fresh HOME, create a hello Cargo crate with its own `[workspace]` table. Make a Cargo.lock using `cargo generate-lockfile` before using Blaze. From the repository root, with a release build already completed:
