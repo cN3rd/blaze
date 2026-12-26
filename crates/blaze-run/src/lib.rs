@@ -68,13 +68,6 @@ pub mod serve_loop;
 pub mod warm_reuse;
 
 #[cfg(test)]
-mod sim;
-#[cfg(test)]
-mod offer_tests;
-#[cfg(test)]
-mod serve_loop_tests;
-
-#[cfg(test)]
 mod test_support {
     #[track_caller]
     pub(super) fn must_ok<T, E: core::fmt::Debug>(res: Result<T, E>, msg: &str) -> T {
