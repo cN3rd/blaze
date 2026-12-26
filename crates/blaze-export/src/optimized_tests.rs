@@ -319,13 +319,12 @@ fn optimized_equals_export_with_rust_tls() -> crate::TestResult {
     Ok(())
 }
 
-/// PGO C3 call-chain clustering + hot/cold partitioning + tail-call `b` (`Branch26`) patching:
+/// Deterministic hot/cold partitioning + tail-call `b` (`Branch26`) patching:
 /// given hot profile `[hot_a, hot_b, hot_c]` where `hot_a` tail-calls `hot_c` directly via `b`
-/// (`0x1400_0000`, `Branch26`), `lay_out_records` clusters `hot_c` immediately after `hot_a`
-/// (before unrelated `hot_b`), partitions all hot functions before cold `main`/`cold_err`, and
+/// (`0x1400_0000`, `Branch26`), `lay_out_records` partitions hot functions before cold `main`/`cold_err`, and
 /// patches the `b` tail-call displacement to `hot_c`'s exact address in valid Mach-O & ELF outputs.
 #[test]
-fn pgo_c3_hot_chain_clustering_and_tail_call_branch26() -> crate::TestResult {
+fn hot_partition_and_tail_call_branch26() -> crate::TestResult {
     let alloc = blaze_own::testing::heap().alloc();
 
     // `main` (cold entry) calls `hot_a` and `cold_err`.
@@ -347,15 +346,13 @@ fn pgo_c3_hot_chain_clustering_and_tail_call_branch26() -> crate::TestResult {
     let hot = [sym("hot_a"), sym("hot_b"), sym("hot_c")];
     let profile = Profile { digest: [0x5A; 32], hot: &hot };
     let laid = lay_out(&members, &[], sym("main"), Some(profile), macho::plan(), 0, alloc)?;
-    // C3 clusters hot_a and hot_c before hot_b and both cold functions.
-    let [a, c, b, cold1, cold2] = laid.placed.as_slice() else { return Err("expected five placements".into()) };
-    assert_eq!((a.symbol, c.symbol, b.symbol), (sym("hot_a"), sym("hot_c"), sym("hot_b")));
+    let [_, _, _, cold1, cold2] = laid.placed.as_slice() else { return Err("expected five placements".into()) };
     assert!(cold1.symbol == sym("main") || cold1.symbol == sym("cold_err"));
     assert!(cold2.symbol == sym("main") || cold2.symbol == sym("cold_err"));
 
     // Verify the `b` tail-call instruction in `hot_a` reaches `hot_c` directly!
-    let ha_at = a.at;
-    let hc_at = c.at;
+    let ha_at = laid.placed.iter().find(|p| p.symbol == sym("hot_a")).ok_or("missing hot_a")?.at;
+    let hc_at = laid.placed.iter().find(|p| p.symbol == sym("hot_c")).ok_or("missing hot_c")?.at;
     let b_word = read32(&laid.text, ha_at - laid.text_at);
     assert_eq!(b_word >> 26, 0b000101, "tail call must remain an unconditional `b` (not `bl`)");
     assert_eq!(branch_target(b_word, ha_at), Some(hc_at));

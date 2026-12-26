@@ -6,7 +6,6 @@
 //! | module | what |
 //! |---|---|
 //! | [`input`] | what an export is given: functions (symbol, record, tier), statics and vtables, the entry's form, the panic strategy, the profile earlier runs left |
-//! | [`exttsp`] | deterministic function ordering from code sizes and weighted calls, shared by native exports and boot images |
 //! | [`layout`] | the whole program laid out: equal records folded, ordered by profile then call graph, every call in reach a direct `bl`, C names through one GOT, relro parts and data in their regions, every word the loader fixes |
 //! | [`start`] | the start records the loader enters (dyld's `LC_MAIN` wrapper; Linux's `_start` into glibc's `__libc_start_main`) |
 //! | [`macho`] | the Mach-O writer: `__PAGEZERO`, `__TEXT`, `__DATA_CONST`, `__DATA`, `__LINKEDIT`, chained fixups, `LC_MAIN`, libSystem, `LC_UUID` of the content |
@@ -47,13 +46,6 @@ pub mod eh_out;
 pub mod elf;
 pub mod error;
 pub mod export;
-/// Function ordering and locality scoring shared by native exports and boot images.
-pub mod exttsp {
-    pub use blaze_exttsp::{
-        CallEdge, MAX_CHAIN_BYTES, exttsp_edge_score, exttsp_score, order_functions,
-    };
-    pub(crate) use blaze_exttsp::{MAX_CHAIN_LEN, order_functions_with_cap};
-}
 /// Headerless flat position-independent image exporter with caller-supplied function layout order.
 pub mod flat_pic;
 use blaze_icf as icf_core;

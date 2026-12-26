@@ -962,7 +962,6 @@ dependencies = [
  "blaze-dwarf",
  "blaze-emit",
  "blaze-export",
- "blaze-exttsp",
  "blaze-icf",
  "blaze-ids",
  "blaze-lir",
@@ -981,10 +980,6 @@ dependencies = [
  "leb128",
  "sha2",
 ]
-
-[[package]]
-name = "blaze-exttsp"
-version = "0.0.0"
 
 [[package]]
 name = "blaze-fact-shim"

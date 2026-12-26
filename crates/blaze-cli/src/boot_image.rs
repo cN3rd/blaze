@@ -38,8 +38,6 @@ use blaze_code::tls::{CAP as TLS_CAP, DESC_BYTES as TLS_DESC_BYTES, ROW_BYTES as
 use blaze_code::unwind::{self, UnwindError};
 use blaze_core::{Driver, Mapping};
 use blaze_emit::Isa;
-use blaze_export::exttsp::{CallEdge, order_functions};
-use blaze_export::layout::for_each_direct_call;
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as ByHash;
 use hashbrown::HashMap as Map;
@@ -100,10 +98,10 @@ pub(crate) use blaze_launch_rt::bzex::{
 };
 
 /// Cache / key domain strings (also documented in `docs/plan/design/caches.md`).
-/// ExtTSP changes executable offsets in all three builders, without changing BZEX01.
-pub(crate) const FULL_KEY_DOMAIN: &str = "blaze-cli warm boot image key 3";
-pub(crate) const CLOSED_KEY_DOMAIN: &str = "blaze-cli warm boot closed image key 4";
-pub(crate) const BIN_KEY_DOMAIN: &str = "blaze-cli test bin warm boot image key 3";
+/// Changes to physical code ordering must change these domains.
+pub(crate) const FULL_KEY_DOMAIN: &str = "blaze-cli warm boot image key 4";
+pub(crate) const CLOSED_KEY_DOMAIN: &str = "blaze-cli warm boot closed image key 5";
+pub(crate) const BIN_KEY_DOMAIN: &str = "blaze-cli test bin warm boot image key 4";
 const TEST_KEY_DOMAIN: &str = "blaze-cli warm boot test key 1";
 pub(crate) const BIN_FRONTIER_PTR_DOMAIN: &str = "blaze-cli test bin warm boot frontier ptr 1";
 pub(crate) const BIN_FRONTIER_REC_DOMAIN: &str = "blaze-cli test bin warm boot frontier rec 1";
@@ -961,28 +959,10 @@ fn build_image_with_cx(
     }
 
     // 3. Layout pass 1: executable code slab [0 .. code_exec_len).
-    // The start list has no execution counts. Count real call sites to bound bodies
-    // only, leaving stubs and address-taken references out of the static graph.
-    let order = {
-        let mut lengths = Scratch::with_capacity(groups.len(), alloc);
-        let mut edges = Scratch::new(alloc);
-        for &view in code_views {
-            let caller = u32::try_from(lengths.len()).map_err(|_| BootImageError::Overflow { what: "caller index" })?;
-            // Every successor has at least 16-byte alignment. Larger alignments
-            // depend on the chosen successor and are applied during placement.
-            let footprint = aligned_offset(view.code().len(), 1usize << LEAST_CODE_ALIGN)
-                .and_then(|len| u32::try_from(len).ok())
-                .ok_or_else(|| BootImageError::Overflow { what: "code footprint" })?;
-            lengths.push(footprint);
-            for_each_direct_call(view, |target| {
-                // BuildBinder also resolves outside calls to matching local slots.
-                if let Some(&callee) = bound_groups.0.get(&target.symbol.0) {
-                    edges.push(CallEdge { caller, callee, weight: 1 });
-                }
-            });
-        }
-        order_functions(&lengths, &[], &edges)
-    };
+    // The input groups are already in deterministic start-list order.
+    let order = (0..groups.len())
+        .map(|i| u32::try_from(i).map_err(|_| BootImageError::Overflow { what: "group index" }))
+        .collect::<Result<CapVec<_>, _>>()?;
     drop(bound_groups);
     // Only physical code order changes. Keep every offset table indexed by input group.
     let code_order = order.iter().map(|&gi| {
@@ -2744,7 +2724,7 @@ mod tests {
     }
 
     #[test]
-    fn static_calls_pack_bound_bodies_without_renumbering_slots() {
+    fn start_list_order_places_bound_bodies_without_renumbering_slots() {
         let alloc = blaze_own::testing::heap().alloc();
         let caller_symbol = [1; 32];
         let cold = [2; 32];
@@ -2785,8 +2765,8 @@ mod tests {
         let mut area = { CapVec::from_iter(core::iter::repeat_n(0u8, view.area_bytes().len())) };
         let area = area.as_mut_slice();
         rebase_buffers(&view, base, 0, &[0x2000], area, &mut [0; 16]).expect("rebase ordered image");
-        // 40-byte caller, then two 20-byte leaves, all 16-byte aligned.
-        for (i, (slot, group, off)) in [(4, 1, 0), (0, 2, 48), (3, 0, 80)].into_iter().enumerate() {
+        // Input order: a 20-byte leaf, a 40-byte caller, then a 20-byte leaf.
+        for (i, (slot, group, off)) in [(3, 0, 0), (4, 1, 32), (0, 2, 80)].into_iter().enumerate() {
             let row = view.slot(slot);
             assert_eq!(row.symbol, groups[group].symbol);
             assert_eq!(row.record_id, groups[group].record_id);

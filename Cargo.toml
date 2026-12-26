@@ -168,7 +168,6 @@ blaze-code.opt-level = 2
 blaze-codesign.opt-level = 2
 blaze-dwarf.opt-level = 2
 blaze-export.opt-level = 2
-blaze-exttsp.opt-level = 2
 blaze-icf.opt-level = 2
 blaze-native.opt-level = 2
 blaze-native-object.opt-level = 2
@@ -331,7 +330,6 @@ blaze-enc-x64 = { path = "crates/blaze-enc-x64" }
 blaze-engine = { path = "crates/blaze-engine" }
 blaze-expand = { path = "crates/blaze-expand", features = ["mem", "pins"] }
 blaze-export = { path = "crates/blaze-export", features = ["native"] }
-blaze-exttsp = { path = "crates/blaze-exttsp" }
 blaze-fact-shim = { path = "crates/blaze-fact-shim" }
 blaze-fetch = { path = "crates/blaze-fetch" }
 blaze-fixed = { path = "crates/blaze-fixed" }

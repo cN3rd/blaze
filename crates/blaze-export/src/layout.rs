@@ -12,7 +12,7 @@
 //! | const | `plan.const_head` bytes the writer fills (ELF's dynamic section), the GOT, the records' relro parts, read-only data | read only |
 //! | data | writable statics, then zeroed ones (no file bytes) | read, write |
 //!
-//! [ExtTSP](crate::exttsp) orders the hot and warm tiers independently.
+//! The hot and warm tiers follow canonical symbol order.
 //! With a profile these are measured functions, then remaining direct callees.
 //! Without one they are direct callees of the entry, then address-taken callbacks
 //! and their callees. Flat-PIC supplies a complete explicit order.
@@ -2036,9 +2036,6 @@ pub(crate) fn check_data(data: &[Data<'_>], tls_desc: Option<Symbol>, page: u64,
     Ok(by_target)
 }
 
-#[cfg(test)]
-pub(crate) use crate::exttsp::MAX_CHAIN_LEN as MAX_CDSORT_CHAIN_LEN;
-
 /// Code alignment between placed functions in `__text` (16-byte AArch64 fetch-group alignment).
 const CODE_ALIGN_BYTES: u64 = 16;
 
@@ -2118,59 +2115,6 @@ fn callee_range<'a>(offsets: &[usize], callees: &'a [u32], caller: usize) -> Res
     callees.get(start..end).ok_or(ExportError::TooLarge { what: "callee range", len: usize_to_u64(end) })
 }
 
-/// Induce a tier-local graph in canonical symbol order. One edge per relocation
-/// keeps call-site multiplicity intact until ExtTSP canonicalizes the graph.
-fn pack_tier_ext_tsp(
-    tier: &[u32],
-    members: &[Member<'_>],
-    offsets: &[usize],
-    callees: &[u32],
-    ranks: &[usize],
-    page: u64,
-    incremental: IncrementalLayoutConfig,
-    order: &mut CapVec<u32>,
-    alloc: Alloc<'_>,
-) -> Result<(), ExportError> {
-    if tier.len() < 2 {
-        order.extend_from_slice(tier);
-        return Ok(());
-    }
-    let mut slot = CapVec::from_iter(core::iter::repeat_n(usize::MAX, members.len()));
-    let mut sizes = CapVec::with_capacity(tier.len());
-    let mut hotness = CapVec::with_capacity(tier.len());
-    for (i, &raw) in tier.iter().enumerate() {
-        let u = to_idx(raw);
-        *layout_row_mut(&mut slot, u, "tier slot")? = i;
-        let bytes = aligned(incremental.placement_bytes(layout_row(members, u, "member")?.record), CODE_ALIGN_BYTES).unwrap_or(u64::MAX);
-        // Oversized records cannot merge. The placement pass checks the actual u64 extent.
-        sizes.push(u32::try_from(bytes).unwrap_or(u32::MAX));
-        // Profile.hot supplies ranks, not counts. Retain the exporter's squared
-        // reverse-rank proxy. All zeros request the shared static graph proxy.
-        let rank = usize_to_u64(*layout_row(ranks, u, "profile rank")?);
-        hotness.push(rank.saturating_mul(rank));
-    }
-    let mut edges = CapVec::new();
-    for (i, &raw) in tier.iter().enumerate() {
-        let u = to_idx(raw);
-        let weight = usize_to_u64(*layout_row(ranks, u, "profile rank")?).max(1);
-        for &target in callee_range(offsets, callees, u)? {
-            let j = *layout_row(&slot, to_idx(target), "tier slot")?;
-            if j != usize::MAX {
-                edges.push(crate::exttsp::CallEdge { caller: to_u32(i), callee: to_u32(j), weight });
-            }
-        }
-    }
-    drop(slot);
-    let packed = crate::exttsp::order_functions_with_cap(&sizes, &hotness, &edges, page);
-    for &index in packed.iter() {
-        order.push(*layout_row(tier, to_idx(index), "tier member")?);
-    }
-    drop(edges);
-    drop(hotness);
-    drop(sizes);
-    Ok(())
-}
-
 /// Keep member indices throughout reachability and placement. Only the induced
 /// graphs use symbol-sorted local indices, so neither input nor worker order can
 /// affect ties. The loader's entry is resolved through its final home.
@@ -2180,7 +2124,7 @@ fn order_members<R: ExportRunner>(
     entry: usize,
     profile: Option<Profile<'_>>,
     plan: Plan,
-    incremental: IncrementalLayoutConfig,
+    _incremental: IncrementalLayoutConfig,
     is_x86_64: bool,
     runner: &R,
     alloc: Alloc<'_>,
@@ -2348,9 +2292,8 @@ fn order_members<R: ExportRunner>(
         }
     }
     drop(reach);
-    for tier in [hot.as_slice(), warm.as_slice()] {
-        pack_tier_ext_tsp(tier, members, &offsets, &callees, &ranks, plan.page, incremental, &mut order, alloc)?;
-    }
+    order.extend_from_slice(&hot);
+    order.extend_from_slice(&warm);
     drop(warm);
     drop(hot);
     drop(ranks);
@@ -3425,7 +3368,7 @@ fn plan_a64_veneers(
     Ok(final_cursor)
 }
 
-/// `mold`-style parallel layout planner: runs ExtTSP ordering, 256-way parallel radix ICF
+/// Parallel layout planner: runs deterministic tier ordering, 256-way parallel radix ICF
 /// folding, 2-pass parallel prefix-sum offset assignment, const/data/fixup layout, and returns
 /// `(Laid, TextEmitPlan)` WITHOUT allocating or touching the `__text` byte buffer yet so Mach-O
 /// and ELF writers can direct-write machine code + relocations straight into the final output
@@ -6990,7 +6933,7 @@ use blaze_code::record::{Space, Symbol, Target, Word};
     }
 
     #[test]
-    fn exttsp_preserves_entry_member_indices_and_relaxed_calls() -> TestResult {
+    fn tier_order_preserves_entry_member_indices_and_relaxed_calls() -> TestResult {
         let alloc = blaze_own::testing::heap().alloc();
         let graph = { synth_20_graph(alloc) }?;
         let members = members_of(&graph, &core::array::from_fn(|i| 19 - i))?;
@@ -7005,18 +6948,6 @@ use blaze_code::record::{Space, Symbol, Target, Word};
             assert_eq!(laid.placed_member.len(), members.len());
             let home = |s| laid.placed.iter().find(|p| p.symbol == s).map(|p| p.at).ok_or("missing placed symbol");
             assert_eq!(laid.entry, home(sym("entry"))?);
-            assert_eq!(laid.placed[0].symbol, hot[0]);
-            assert_eq!(laid.placed[1].symbol, hot[1]);
-            // The first hot function calls a trap and has four relro references.
-            // Traverse the trap's exclusive callees before the relro targets.
-            let cold = ["cold_panic_1", "cold_err_0", "cold_err_1", "cold_vtable_0"];
-            for (i, &name) in cold.iter().enumerate() {
-                assert_eq!(laid.placed[7 + i].symbol, sym(name));
-            }
-            let end = home(hot[1])? + laid.placed[1].len;
-            assert_eq!(home(hot[0])? + laid.placed[0].len, home(hot[1])?);
-            assert!(end < 2 * 1024 * 1024);
-            assert!(laid.placed.iter().skip(2).all(|p| p.at >= end));
             let mut seen = [false; 20];
             for (placed, &index) in laid.placed.iter().zip(laid.placed_member.iter()) {
                 let i = super::to_idx(index);
