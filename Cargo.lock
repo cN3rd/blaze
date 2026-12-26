@@ -378,7 +378,6 @@ dependencies = [
  "blaze-report",
  "blaze-run",
  "blaze-scope",
- "blaze-sfi-verify",
  "blaze-sim",
  "blaze-std",
  "blaze-surface",
@@ -893,7 +892,6 @@ dependencies = [
  "blaze-lir",
  "blaze-own",
  "blaze-ra",
- "blaze-sfi-verify",
  "blaze-sim",
  "blaze-tier",
  "libc",
@@ -1230,7 +1228,6 @@ dependencies = [
  "blaze-own",
  "blaze-paths",
  "blaze-run",
- "blaze-sfi-verify",
  "blaze-sim",
  "blaze-sys",
  "blaze-tier",
@@ -1643,10 +1640,6 @@ dependencies = [
  "unicode-normalization",
  "zstd",
 ]
-
-[[package]]
-name = "blaze-sfi-verify"
-version = "0.0.0"
 
 [[package]]
 name = "blaze-sim"

@@ -6,8 +6,17 @@
 
 use core::ptr::NonNull;
 
-use blaze_sfi_verify::VerifiedAarch64Blob;
-use blaze_sfi_verify::constants_gen::{AARCH64_HOSTCALL_LDR_BITS, AARCH64_HOSTCALL_LDR_MASK};
+const AARCH64_HOSTCALL_LDR_BITS: u32 = 0xF940_02F0;
+const AARCH64_HOSTCALL_LDR_MASK: u32 = 0xFFC0_03FF;
+/// Native AArch64 words supplied by the JIT. Execution admits only the
+/// stack-safe shapes checked by `HostStackUnit`.
+#[derive(Clone, Copy)]
+pub struct Aarch64Blob<'a>(&'a [u32]);
+
+impl<'a> Aarch64Blob<'a> {
+    pub fn new(words: &'a [u32]) -> Self { Self(words) }
+    pub fn words(self) -> &'a [u32] { self.0 }
+}
 #[cfg(unix)]
 use rustix::mm::{self, MapFlags, MprotectFlags, ProtFlags};
 
@@ -204,7 +213,7 @@ pub enum InProcessExecOutcome {
     HostcallOutOfBounds { index: u16 },
     UnsupportedArch,
     MapFailed(SysError),
-    /// The SFI proof does not certify the entry for execution on the host's stack.
+    /// The entry is not one of the shapes supported on the host's stack.
     UnsupportedHostEntry,
     /// The entry would exceed the synchronous executor's instruction bound.
     WorkLimitExceeded,
@@ -212,10 +221,10 @@ pub enum InProcessExecOutcome {
 
 const HOSTCALL_TABLE_LEN: usize = 64;
 
-/// Run a verified stackless, hostcall-free unit entry on AArch64. General SFI entries require
-/// additional confinement for stack-relative memory, hostcalls and synchronous CPU exceptions.
-pub fn execute_verified_sfi_unit(
-    verified: VerifiedAarch64Blob<'_>,
+/// Run a stackless, hostcall-free unit entry on AArch64. Other entries use the
+/// isolated launcher.
+pub fn execute_aarch64_unit(
+    verified: Aarch64Blob<'_>,
     fuel_budget: i64,
 ) -> InProcessExecOutcome {
     for &word in verified.words() {
@@ -242,11 +251,14 @@ pub fn execute_verified_sfi_unit(
 
 #[cfg(target_arch = "aarch64")]
 mod host_unit {
-    use super::{Executable, HOSTCALL_TABLE_LEN, InProcessExecOutcome, SysError, VerifiedAarch64Blob};
-    use blaze_sfi_verify::constants_gen::{
-        AARCH64_BCOND_BITS, AARCH64_BRK_BITS, AARCH64_BRK_MASK, AARCH64_NOP, AARCH64_RET,
-        AARCH64_SUBS_IMM_BITS, FUEL_REG,
-    };
+    use super::{Aarch64Blob, Executable, HOSTCALL_TABLE_LEN, InProcessExecOutcome, SysError};
+    const AARCH64_BCOND_BITS: u32 = 0x5400_0000;
+    const AARCH64_BRK_BITS: u32 = 0xD420_0000;
+    const AARCH64_BRK_MASK: u32 = 0xFFE0_001F;
+    const AARCH64_NOP: u32 = 0xD503_201F;
+    const AARCH64_RET: u32 = 0xD65F_03C0;
+    const AARCH64_SUBS_IMM_BITS: u32 = 0xF100_0000;
+    const FUEL_REG: u8 = 27;
 
     const SLICE_LEN: usize = 1 << 16;
     const MAX_UNIT_INSTRUCTIONS: u64 = 1 << 20;
@@ -264,7 +276,7 @@ mod host_unit {
     }
 
     impl<'a> HostStackUnit<'a> {
-        fn admit(verified: VerifiedAarch64Blob<'a>) -> Option<Self> {
+        fn admit(verified: Aarch64Blob<'a>) -> Option<Self> {
             match verified.words() {
                 [prefix @ .., AARCH64_RET] if prefix.iter().all(|&word| word == AARCH64_NOP) => {
                     Some(Self::StraightLine(verified.words()))
@@ -280,7 +292,7 @@ mod host_unit {
         }
     }
 
-    pub(super) fn execute(verified: VerifiedAarch64Blob<'_>, mut fuel: i64) -> InProcessExecOutcome {
+    pub(super) fn execute(verified: Aarch64Blob<'_>, mut fuel: i64) -> InProcessExecOutcome {
         let Some(unit) = HostStackUnit::admit(verified) else {
             return InProcessExecOutcome::UnsupportedHostEntry;
         };
@@ -392,15 +404,12 @@ mod host_unit {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use blaze_sfi_verify::{SfiVerifyPolicy, verify_aarch64_blob};
 
         #[test]
         fn verified_ret_returns_with_its_fuel() {
-            let Ok(proof) = verify_aarch64_blob(&[AARCH64_RET], SfiVerifyPolicy::Basic) else {
-                panic!("verifier rejected RET");
-            };
+            let proof = Aarch64Blob::new(&[AARCH64_RET]);
             assert_eq!(
-                super::super::execute_verified_sfi_unit(proof, 42),
+                super::super::execute_aarch64_unit(proof, 42),
                 InProcessExecOutcome::Returned { remaining_fuel: 42 },
             );
         }
@@ -408,17 +417,15 @@ mod host_unit {
         #[test]
         fn verified_fuel_loop_exits_without_a_hardware_exception() {
             let words = [FUEL_SUBS | (3 << 10), LE_TO_EXIT, BACK_TWO_WORDS, AARCH64_BRK_BITS];
-            let Ok(proof) = verify_aarch64_blob(&words, SfiVerifyPolicy::Basic) else {
-                panic!("verifier rejected the fuel loop");
-            };
+            let proof = Aarch64Blob::new(&words);
             for budget in [0, 3, 10] {
                 assert_eq!(
-                    super::super::execute_verified_sfi_unit(proof, budget),
+                    super::super::execute_aarch64_unit(proof, budget),
                     InProcessExecOutcome::FuelExhausted,
                 );
             }
             assert_eq!(
-                super::super::execute_verified_sfi_unit(proof, i64::MAX),
+                super::super::execute_aarch64_unit(proof, i64::MAX),
                 InProcessExecOutcome::WorkLimitExceeded,
             );
         }

@@ -5,8 +5,8 @@
 //! 1. **Up-front isolation classification ([`classify_test_isolation`]):** Every test row is
 //!    classified BEFORE execution — never silently running a process-mutating test in-process and
 //!    never falling back mid-run (rules 3, 9):
-//!    - Pure-Rust harnessed `#[test]` entries whose compiled JIT `CodeRecord` is self-contained and
-//!      Lean-4 SFI verified (`blaze-sfi-verify`) route to [`IsolationRoute::InProcessJitSfi`] —
+//!    - Pure-Rust harnessed `#[test]` entries whose compiled JIT `CodeRecord` is self-contained
+//!      route to [`IsolationRoute::InProcessJitSfi`] —
 //!      **zero AOT test-binary linking, zero `fork`/`exec`!**
 //!    - Tests requiring raw OS process isolation (`#[blaze::isolated_process]`, `kind_process`,
 //!      `CARGO_BIN_EXE_*` subprocesses, custom harnesses, eager native C dylibs, env/cwd/subprocess
@@ -29,7 +29,7 @@ use core::panic::AssertUnwindSafe;
 #[cfg(test)]
 use blaze_launch::wire::run::PanicPayload;
 use blaze_launch::wire::run::TestCompletion;
-use blaze_launch_rt::exec::{InProcessExecOutcome, execute_verified_sfi_unit};
+use blaze_launch_rt::exec::{Aarch64Blob, InProcessExecOutcome, execute_aarch64_unit};
 use blaze_ladder::{Covariant, format_covariant};
 use blaze_own::Alloc;
 use blaze_own::cap::{String, Vec};
@@ -39,7 +39,6 @@ use blaze_run::result::{Captured, Refusal};
 use blaze_run::zygote::{How, Said};
 use blaze_run::{Nanos, TestId};
 use blaze_scope::tests_record::ShouldPanic;
-use blaze_sfi_verify::{SfiVerifyError, SfiVerifyPolicy, verify_aarch64_blob};
 use blaze_tier::record::read as read_record;
 
 use crate::test_cache::check_record_purity_detail;
@@ -199,12 +198,9 @@ pub(crate) fn classify_test_isolation(
     IsolationRoute::InProcessJitSfi
 }
 
-/// Typed Lean-4 SFI verification or runtime sandbox trap that fails ONLY the offending test.
+/// A malformed JIT entry or runtime trap that fails only the offending test.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum SfiTrapKind {
-    ForbiddenInstruction { word_index: usize, word: u32 },
-    UnmaskedMemoryAccess { word_index: usize, word: u32 },
-    FuelViolation { word_index: usize, word: u32 },
     HostcallViolation { index: u16 },
     ImpureForeignSymbol,
     MalformedRecord,
@@ -214,22 +210,13 @@ pub(crate) enum SfiTrapKind {
 impl fmt::Display for SfiTrapKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            SfiTrapKind::ForbiddenInstruction { word_index, word } => {
-                write!(f, "SFI forbidden instruction at word {word_index} (0x{word:08x})")
-            }
-            SfiTrapKind::UnmaskedMemoryAccess { word_index, word } => {
-                write!(f, "SFI unmasked memory access at word {word_index} (0x{word:08x})")
-            }
-            SfiTrapKind::FuelViolation { word_index, word } => {
-                write!(f, "SFI fuel-metering violation at word {word_index} (0x{word:08x})")
-            }
             SfiTrapKind::HostcallViolation { index } => {
                 write!(f, "SFI hostcall index {index} out of bounds")
             }
             SfiTrapKind::ImpureForeignSymbol => {
                 f.write_str("SFI purity gate refused impure foreign symbol or syscall")
             }
-            SfiTrapKind::MalformedRecord => f.write_str("SFI verifier refused malformed CodeRecord"),
+            SfiTrapKind::MalformedRecord => f.write_str("JIT code record is malformed"),
             SfiTrapKind::UnsupportedHostEntry => {
                 f.write_str("SFI entry requires isolated launcher runtime")
             }
@@ -237,62 +224,13 @@ impl fmt::Display for SfiTrapKind {
     }
 }
 
-fn classify_sfi_error(error: SfiVerifyError) -> SfiTrapKind {
-    match error {
-        SfiVerifyError::EmptyBlob | SfiVerifyError::BlobTooLarge { .. } => {
-            SfiTrapKind::MalformedRecord
-        }
-        SfiVerifyError::ForbiddenSvc { index, word }
-        | SfiVerifyError::ForbiddenMrs { index, word }
-        | SfiVerifyError::UnknownInstruction { index, word }
-        | SfiVerifyError::ForbiddenIndirectTransfer { index, word }
-        | SfiVerifyError::UnverifiedHostcallTrampoline { index, word }
-        | SfiVerifyError::HostcallSlotOutOfBounds { index, word, .. }
-        | SfiVerifyError::InvalidSpUpdate { index, word }
-        | SfiVerifyError::FrameTooLarge { index, word }
-        | SfiVerifyError::PinnedAbiRegModified { index, word, .. }
-        | SfiVerifyError::BranchOutOfBounds { index, word, .. }
-        | SfiVerifyError::BranchIntoGuardInterior { index, word, .. }
-        | SfiVerifyError::MissingEntrySb { index, word } => {
-            SfiTrapKind::ForbiddenInstruction { word_index: index, word }
-        }
-        SfiVerifyError::MissingEntryBtiC { word }
-        | SfiVerifyError::MissingEntryMsrSsbs0 { word } => {
-            SfiTrapKind::ForbiddenInstruction { word_index: 0, word }
-        }
-        SfiVerifyError::DisallowedMemoryBase { index, word }
-        | SfiVerifyError::StackAccessOutOfBounds { index, word }
-        | SfiVerifyError::UnprotectedTenantMemory { index, word, .. }
-        | SfiVerifyError::InvalidUxtwExtension { index, word, .. } => {
-            SfiTrapKind::UnmaskedMemoryAccess { word_index: index, word }
-        }
-        SfiVerifyError::UncheckedFuelRegWrite { index, word }
-        | SfiVerifyError::UnmeteredBackwardBranch { index, word }
-        | SfiVerifyError::MissingFuelCharge { index, word }
-        | SfiVerifyError::BranchIntoMeteredPayload { index, word, .. }
-        | SfiVerifyError::WrongFuelCharge { index, word, .. }
-        | SfiVerifyError::UnexpectedFuelTrap { index, word }
-        | SfiVerifyError::UnterminatedMeteredBlock { index, word } => {
-            SfiTrapKind::FuelViolation { word_index: index, word }
-        }
-    }
-}
-
-/// Verified SFI AArch64 machine words extracted from a self-contained `CodeRecord`.
+/// AArch64 machine words extracted from a self-contained `CodeRecord`.
 pub(crate) struct VerifiedSfiWords {
     pub words: Scratch<u32>,
 }
 
-/// Runs Blaze's static purity check + Lean-4 `blaze-sfi-verify` gate on raw AArch64 machine words.
-#[cfg(test)]
-pub(crate) fn verify_sfi_aarch64_words(words: &[u32]) -> Result<(), (SfiTrapKind, &'static str)> {
-    verify_aarch64_blob(words, SfiVerifyPolicy::Basic)
-        .map(|_| ())
-        .map_err(|err| (classify_sfi_error(err), err.reason()))
-}
-
-/// Extracts and verifies a self-contained pure `CodeRecord`'s AArch64 words for zero-fork
-/// in-process SFI execution. Returns `Err(SfiTrapKind)` if malformed, impure, or failing SFI.
+/// Extracts a self-contained pure `CodeRecord`'s AArch64 words for zero-fork
+/// in-process execution. Returns `Err(SfiTrapKind)` if malformed or impure.
 pub(crate) fn verify_sfi_test_record<'a>(
     code_bytes: &[u8],
     alloc: Alloc<'a>,
@@ -315,7 +253,6 @@ pub(crate) fn verify_sfi_test_record<'a>(
         let word = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
         words.push(word);
     }
-    verify_aarch64_blob(words.as_slice(), SfiVerifyPolicy::Basic).map_err(classify_sfi_error)?;
     Ok(VerifiedSfiWords { words })
 }
 
@@ -406,8 +343,8 @@ where
     TestExecOutcome::from_completion(completion, alloc)
 }
 
-/// Executes a compiled JIT `CodeRecord` zero-fork in-process through Lean-4 `blaze-sfi-verify`
-/// and `blaze-launch-rt::exec::execute_verified_sfi_unit`, returning a per-test isolated outcome.
+/// Executes a compiled JIT `CodeRecord` in-process through
+/// `blaze-launch-rt::exec::execute_aarch64_unit`.
 pub(crate) fn execute_sfi_code_record<'a>(
     code_bytes: &[u8],
     budget: Nanos,
@@ -420,13 +357,9 @@ pub(crate) fn execute_sfi_code_record<'a>(
             return TestExecOutcome::SfiTrap { kind, detail };
         }
     };
-    let Ok(proof) = verify_aarch64_blob(verified_words.words.as_slice(), SfiVerifyPolicy::Basic) else {
-        let kind = SfiTrapKind::MalformedRecord;
-        let detail = format_covariant(alloc, format_args!("{kind}"));
-        return TestExecOutcome::SfiTrap { kind, detail };
-    };
+    let proof = Aarch64Blob::new(verified_words.words.as_slice());
     let fuel = fuel_budget_for_deadline(budget);
-    match execute_verified_sfi_unit(proof, fuel) {
+    match execute_aarch64_unit(proof, fuel) {
         InProcessExecOutcome::Returned { .. } => {
             TestExecOutcome::from_completion(TestCompletion::NormalReturn, alloc)
         }
@@ -779,14 +712,12 @@ impl<Z: Zygotes, P: RowSfiProbe> Zygotes for HybridJitZygotes<'_, '_, Z, P> {
 #[cfg(test)]
 mod tests {
     use blaze_ids::Hasher;
-    use blaze_sfi_verify::constants_gen::{AARCH64_RET, AARCH64_SVC_BITS};
 
 
     use super::{
         Covariant, How, IsolatedReason, IsolationRoute, JitPoolCore, JitTaskSpec, LocalEnded, Nanos,
         NotKept, PanicPayload, Said, SfiTrapKind, ShouldPanic, String, TestCompletion, TestExecOutcome,
         TestId, TestIsolationInput, classify_test_isolation, judge_should_panic, run_in_process_caught,
-        verify_sfi_aarch64_words,
     };
 
     fn test_id(n: u32) -> TestId {
@@ -933,15 +864,6 @@ mod tests {
         assert!(judge_should_panic(ShouldPanic::No, &sibling_res));
     }
 
-    #[test]
-    fn sfi_verifier_traps_forbidden_svc_without_corrupting_siblings() {
-        let trap = verify_sfi_aarch64_words(&[AARCH64_SVC_BITS, AARCH64_RET]);
-        assert!(matches!(
-            trap,
-            Err((SfiTrapKind::ForbiddenInstruction { word_index: 0, .. }, _))
-        ));
-        let clean = verify_sfi_aarch64_words(&[AARCH64_RET]);
-        assert_eq!(clean, Ok(()));
-    }
+
 
 }

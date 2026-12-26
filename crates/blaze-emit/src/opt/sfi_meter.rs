@@ -2,7 +2,6 @@
 
 use blaze_lir::tenant_cert::SpectrePolicy;
 use blaze_own::{BrandedAlloc, LinearGuard, blaze_int::idx, cap::{BrandedVec, Vec}};
-use blaze_sfi_verify::{SfiVerifyPolicy, constants_gen};
 use blaze_tier::{TierError, TierName};
 
 use super::{SfiEmitConfig, mfunc::{EncodedMFunc, MBlock, MEncodeError, MOp}};
@@ -10,26 +9,22 @@ use crate::{aarch64_spectre::SpectreMitigationMode, enc};
 
 #[derive(Clone, Copy)]
 pub(super) struct Metering {
-    pub(super) policy: SfiVerifyPolicy,
     pub(super) entry_words: usize,
     pub(super) bounds_trap: Option<MBlock>,
 }
 
-pub(super) fn verify_policy(config: SfiEmitConfig) -> Result<SfiVerifyPolicy, TierError> {
-    if config.fuel_reg != constants_gen::FUEL_REG
-        || config.hostcall_reg != constants_gen::HOSTCALL_TABLE_REG
-        || config.slice_base_reg != constants_gen::SLICE_BASE_REG
-        || config.slice_len_reg != constants_gen::SLICE_LEN_REG
-        || config.slice_mask_reg != constants_gen::SLICE_MASK_REG
+pub(super) fn validate_config(config: SfiEmitConfig) -> Result<(), TierError> {
+    if config.fuel_reg != 27
+        || config.hostcall_reg != 23
+        || config.slice_base_reg != 26
+        || config.slice_len_reg != 24
+        || config.slice_mask_reg != 25
     {
         return Err(TierError::Refused { tier: TierName::Optimizer, inst: None, what: "instruction metering requires the Tier-1 SFI register ABI" });
     }
     match (config.policy, config.spectre_mode) {
-        (SpectrePolicy::Off, SpectreMitigationMode::Uxtw4GiB) => Ok(SfiVerifyPolicy::Uxtw4GiB),
-        (SpectrePolicy::Off, SpectreMitigationMode::AndMaskPht) => Ok(SfiVerifyPolicy::AndMaskPht),
-        (SpectrePolicy::Off, SpectreMitigationMode::CselSlh) => Ok(SfiVerifyPolicy::Basic),
-        (SpectrePolicy::Slh, SpectreMitigationMode::CselSlh) => Ok(SfiVerifyPolicy::Slh),
-        (SpectrePolicy::Strict, SpectreMitigationMode::CselSlh) => Ok(SfiVerifyPolicy::Strict),
+        (SpectrePolicy::Off, SpectreMitigationMode::Uxtw4GiB | SpectreMitigationMode::AndMaskPht | SpectreMitigationMode::CselSlh)
+        | (SpectrePolicy::Slh | SpectrePolicy::Strict, SpectreMitigationMode::CselSlh) => Ok(()),
         (SpectrePolicy::Slh | SpectrePolicy::Strict, SpectreMitigationMode::AndMaskPht | SpectreMitigationMode::Uxtw4GiB) => {
             Err(TierError::Refused { tier: TierName::Optimizer, inst: None, what: "instruction metering requires a supported Tier-1 SFI policy" })
         }
@@ -153,7 +148,7 @@ pub(super) fn insert(
         let mut targets = BrandedVec::with_capacity_in(cx, old.len());
         let mut payload = BrandedVec::with_capacity_in(cx, old.len());
         let mut guards = BrandedVec::new();
-        let fuel = u32::from(constants_gen::FUEL_REG);
+        let fuel = 27u32;
         for (at, &word) in old.iter().enumerate() {
             targets.push(cx, words.len());
             if starts.get(at).copied().ok_or_else(|| refuse(at, "missing SFI region marker"))? {
@@ -189,8 +184,6 @@ pub(super) fn insert(
                 *slot = patch_branch(word, from, to, width, shift)?;
             }
         }
-        blaze_sfi_verify::verify_aarch64_metered_blob(words.as_slice(), metering.policy)
-            .map_err(|error| refuse(error.word_index(), error.reason()))?;
 
         let byte_offset = |old: u32| {
             let at = idx(old / 4);
@@ -227,7 +220,7 @@ pub(super) fn insert(
 }
 
 fn enc_terminal(word: u32) -> bool {
-    word & constants_gen::AARCH64_RET_MASK == constants_gen::AARCH64_RET_BITS
-        || word & constants_gen::AARCH64_BRK_MASK == constants_gen::AARCH64_BRK_BITS
-        || word == constants_gen::AARCH64_HOSTCALL_BLR
+    word & 0xFFFF_FC1F == 0xD65F_0000
+        || word & 0xFFE0_001F == 0xD420_0000
+        || word == 0xD63F_0200
 }

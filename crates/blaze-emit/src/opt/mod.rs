@@ -272,7 +272,7 @@ impl SfiEmitConfig {
 
     /// LFI-style 4 GiB hardware zero-extension SFI configuration (`[x26, wN, uxtw]` with zero
     /// preceding `and` mask and zero 4-word SLH sequence; verified under
-    /// `blaze_sfi_verify::SfiVerifyPolicy::Uxtw4GiB`).
+    /// the 4 GiB tenant slice layout).
     pub const fn uxtw_4gib() -> Self {
         Self {
             spectre_mode: crate::aarch64_spectre::SpectreMitigationMode::Uxtw4GiB,
@@ -282,7 +282,7 @@ impl SfiEmitConfig {
 
     /// Monocle-style dataflow `AND`-mask SFI configuration (`and rm, rn, x25; ldr/str [x26, rm]`
     /// without the 4-word `cmp/b.hs/csel/csdb` SLH sequence; verified under
-    /// `blaze_sfi_verify::SfiVerifyPolicy::AndMaskPht`).
+    /// the masked tenant slice layout).
     pub const fn and_mask_pht() -> Self {
         Self::new(blaze_lir::tenant_cert::SpectrePolicy::Off)
     }

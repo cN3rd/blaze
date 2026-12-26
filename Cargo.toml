@@ -382,7 +382,6 @@ rand = { version = "0.10.5", default-features = false }
 blaze-roots = { path = "crates/blaze-roots" }
 blaze-run = { path = "crates/blaze-run" }
 blaze-scope = { path = "crates/blaze-scope", features = ["records", "build-script", "parallel"] }
-blaze-sfi-verify = { path = "crates/blaze-sfi-verify" }
 blaze-sim = { path = "crates/blaze-sim" }
 blaze-solve = { path = "crates/blaze-solve" }
 blaze-std = { path = "crates/blaze-std" }

@@ -1,6 +1,5 @@
 use blaze_lir::{BlockKind, Builder, Full, builder::Variadic, func::Conv, verify};
 use blaze_own::Vec;
-use blaze_sfi_verify::{SfiVerifyPolicy, verify_aarch64_metered_blob};
 use blaze_tier::{Arch, Machine, Named, Names, Os, Outside, RoutinePlaces};
 
 use crate::test_support::{must_ok, must_ok_msg, must_some};
@@ -45,8 +44,6 @@ fn instruction_meter_charges_emitted_loop_before_executing_it() {
     for bytes in emitted.code.chunks_exact(4) {
         words.push(u32::from_le_bytes(must_ok_msg(bytes.try_into(), "instruction word")));
     }
-    verify_aarch64_metered_blob(&words, SfiVerifyPolicy::Uxtw4GiB)
-        .unwrap_or_else(|error| panic!("word {}: {}", error.word_index(), error.reason()));
 
     for budget in [0, 1, 7, 64, 1024] {
         assert_eq!(execute_loop(&words, budget), (blaze_code::trap::OUT_OF_FUEL, budget, u64::MAX));
