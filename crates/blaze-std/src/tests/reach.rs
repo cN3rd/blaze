@@ -54,6 +54,7 @@ fn allowed(file: &str, reach: &str) -> bool {
         || (file == "io.rs" && reach == "Os::process()")
         || (file == "entry.rs" && reach == "Os::process()")
         || (file == "procs/hermetic/elf_runtime.rs" && reach == "blaze_sys::")
+        || (file == "procs/hermetic/plain.rs" && matches!(reach, "std::process::" | "std::os::"))
         // The sampler (D178): `sampler/mac.rs` and `sampler/linux.rs` are its two drivers (they
         // stop a thread and read its registers through blaze-sys); `sampler.rs` re-exports the
         // pure ring, slot and walk, which live in blaze-sys because every `unsafe` of the
