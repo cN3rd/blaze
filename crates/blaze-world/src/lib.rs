@@ -45,8 +45,6 @@ pub mod crate_list;
 #[cfg(any(test, feature = "std"))]
 pub mod fixture;
 pub mod lib_features_record;
-#[cfg(feature = "std")]
-pub mod machine;
 #[cfg(feature = "procs")]
 pub mod procs;
 mod list;
@@ -81,8 +79,6 @@ use blaze_unit_graph::sources::Records;
 pub use checkout::Checkout;
 pub use list::{Listed, ScriptWorld, Side, crate_list, needs, open_list, open_list_light, script_world, world, world_from_list};
 pub use script::{ScriptRecords, ScriptRecordsError, joined, script_subject};
-#[cfg(feature = "std")]
-pub use machine::StoredFileFetchMachine;
 #[cfg(feature = "std")]
 pub use stored_files::StoredFiles;
 pub use toolchain::{Needs, Toolchain, ToolchainCrate};

@@ -7,17 +7,17 @@ use std::path::PathBuf;
 
 use blaze_build_script::outputs::{StoredBytes, StoredError, StoredRef, StoredWhy};
 
-/// Stored files, each mapped read-only from `<folder>/<sha256 hex>` the first time a reader
-/// asks it, and never before. Opening a record maps nothing, so `check` of a crate that
-/// includes a native script's `bindings.rs` maps that one file and never the 810 MB archive
-/// beside it; a link maps the archive. Each mapping is verified once before publication.
+/// Stored files, each read from `<folder>/<sha256 hex>` the first time a reader
+/// asks it, and never before. Opening a record reads nothing, so `check` of a crate that
+/// includes a native script's `bindings.rs` does not load the archive beside it.
+/// Each file is verified once before publication.
 pub struct StoredFiles {
     /// `None`: there is no area (the command has no home, or an exported folder has no
     /// `files`): each ask is refused [`StoredWhy::NoArea`].
     folder: Option<PathBuf>,
     /// One slot per stored file the readers may ask, by digest, sorted and each once.
-    #[expect(clippy::disallowed_types, reason = "a slot of one file, mapped on its first ask and read by every reader after: per value, not global state")]
-    files: std::vec::Vec<([u8; 32], std::sync::OnceLock<Result<blaze_core::Mapping, StoredWhy>>)>,
+    #[expect(clippy::disallowed_types, reason = "a slot of one file, read on its first ask and reused by every reader after: per value, not global state")]
+    files: std::vec::Vec<([u8; 32], std::sync::OnceLock<Result<std::vec::Vec<u8>, StoredWhy>>)>,
 }
 
 impl StoredFiles {
@@ -25,7 +25,7 @@ impl StoredFiles {
     /// A digest not given here is answered [`StoredWhy::NotThere`].
     pub fn new(folder: Option<PathBuf>, digests: impl IntoIterator<Item = [u8; 32]>) -> StoredFiles {
         #[expect(clippy::disallowed_types, reason = "see the field")]
-        let mut files: std::vec::Vec<([u8; 32], std::sync::OnceLock<Result<blaze_core::Mapping, StoredWhy>>)> =
+        let mut files: std::vec::Vec<([u8; 32], std::sync::OnceLock<Result<std::vec::Vec<u8>, StoredWhy>>)> =
             digests.into_iter().map(|digest| (digest, std::sync::OnceLock::new())).collect();
         files.sort_by(|a, b| a.0.cmp(&b.0));
         files.dedup_by(|a, b| a.0 == b.0);
@@ -39,16 +39,16 @@ impl StoredBytes for StoredFiles {
         let folder = self.folder.as_ref().ok_or(refused(StoredWhy::NoArea))?;
         let at = self.files.binary_search_by(|(digest, _)| digest.cmp(file.sha256)).map_err(|_| refused(StoredWhy::NotThere))?;
         let (_, slot) = self.files.get(at).ok_or_else(|| refused(StoredWhy::NotThere))?;
-        let mapped = slot.get_or_init(|| {
+        let stored = slot.get_or_init(|| {
             let mut name = [0u8; 64];
-            match blaze_core::Mapping::map_file(&folder.join(const_hex::encode_to_str(file.sha256, &mut name).expect("exact hex output buffer"))) {
-                Ok(mapping) if blaze_fetch::peer::sha256(mapping.bytes()) == *file.sha256 => Ok(mapping),
+            match std::fs::read(folder.join(const_hex::encode_to_str(file.sha256, &mut name).expect("exact hex output buffer"))) {
+                Ok(bytes) if blaze_fetch::peer::sha256(&bytes) == *file.sha256 => Ok(bytes),
                 Ok(_) => Err(StoredWhy::Unreadable),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(StoredWhy::NotThere),
                 Err(_) => Err(StoredWhy::Unreadable),
             }
         });
-        let bytes = mapped.as_ref().map_err(|why| refused(*why))?.bytes();
+        let bytes = stored.as_ref().map_err(|why| refused(*why))?.as_slice();
         // Length is a claim of the individual record, not a property of the digest slot.
         let found = u64::try_from(bytes.len()).map_err(|_| refused(StoredWhy::Unreadable))?;
         if found != file.len {
