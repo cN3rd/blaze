@@ -141,7 +141,7 @@ pub(crate) fn payload_parts(payload: &[u8]) -> Option<(RanAs, &[u8])> {
 
 /// The stored files of `outputs` as this command reads them: from the canonical home root's
 /// file area (`<home_root>/build-script/files/<sha256 hex>`, honoring `BLAZE_HOME` over `HOME`),
-/// each mapped on its first ask ([`blaze_world::StoredFiles`]); no home root, no area (each ask
+/// each read on its first ask ([`blaze_world::StoredFiles`]); no home root, no area (each ask
 /// refused).
 pub(crate) fn file_area(home_root: Option<crate::store::HomeRoot<'_>>, outputs: &OutputsRef<'_>) -> blaze_world::StoredFiles {
     let folder = home_root.map(|root| root.store_dir().join(blaze_build_script::outputs::FILE_AREA));
