@@ -2051,7 +2051,7 @@ impl AsyncSdk {
         heap: &'static blaze_own::Heap,
         frame: &Frame,
     ) -> AsyncSdk {
-        if cx.is_simulated() || !cfg!(target_os = "macos") || from != SdkFrom::Recorded {
+        if !cfg!(target_os = "macos") || from != SdkFrom::Recorded {
             return AsyncSdk { inner: AsyncSdkInner::Inline };
         }
         Self::start_on(cx, blaze_home, Host { wall_ns }, sdkroot, env, from, ASYNC_SDK_WAIT_BUDGET, heap, frame)

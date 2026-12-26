@@ -7,8 +7,8 @@
 //!   Linux; positioned `pread` into aligned slabs on macOS). Oversized mutable workspace files
 //!   (> 256 KiB, up to the caller's cap) are read via `Dir::stat` + `Dir::read_all` after checking
 //!   size so a concurrent editor truncation can never trigger `SIGBUS`.
-//! - On simulated worlds (`cx.is_simulated()`) or targets without a pinned directory anchor,
-//!   reads deterministically through `bstd::fs::Dir` (chosen once up front at loader creation).
+//! - On targets without a pinned directory anchor, reads through `bstd::fs::Dir`
+//!   (chosen once up front at loader creation).
 //! - Installed/immutable host binaries (e.g., `blaze-launcher`) are read safely through
 //!   [`read_host_file_chunked`] backed by a 2 MiB-aligned [`FixedSlabPool`] across Linux, macOS,
 //!   and Windows (zero `mmap` aliasing UB, zero sequential 64 KiB read loops, zero `unsafe`).
@@ -141,14 +141,14 @@ pub struct WorkspaceSourceLoader {
 impl WorkspaceSourceLoader {
     /// Opens a reusable batch source loader anchored on `root`.
     ///
-    /// Selects native zero-LCD bulk I/O once upfront when running on a real Unix OS world, and
-    /// `bstd::fs::Dir` on simulated worlds or targets without a pinned root descriptor.
+    /// Selects native zero-LCD bulk I/O when a pinned Unix root descriptor is available,
+    /// and uses the directory reader otherwise.
     pub fn open(cx: &Cx, root: &Dir<ReadWrite>) -> Self {
         #[cfg(any(
             target_os = "macos",
             all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
         ))]
-        if !cx.is_simulated() {
+        {
             if let Some(anchor) = root.native_bulk_anchor() {
                 if let Ok(reader) = anchor.open_reader() {
                     if let Ok(pool) = FixedSlabPool::try_new(FixedSlabPoolOpts {
