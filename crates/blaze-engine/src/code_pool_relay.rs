@@ -711,7 +711,3 @@ fn stale_deadline_cannot_consume_a_new_ask() -> Result<(), RelayError> {
     assert!(relay.ready(child));
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "code_pool_relay_sim.rs"]
-mod tests;

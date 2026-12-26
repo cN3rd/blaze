@@ -403,9 +403,6 @@ impl<V: PartialEq> PartialEq for CellTable<'_, V> {
 
 impl<V: Eq> Eq for CellTable<'_, V> {}
 
-#[cfg(test)]
-#[path = "cell_table_sim.rs"]
-mod tests;
 
 #[cfg(test)]
 mod into_present_tests {

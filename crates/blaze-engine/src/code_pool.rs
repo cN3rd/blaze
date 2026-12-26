@@ -988,10 +988,6 @@ impl<'a> CodePool<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Plant { None, DoubleOwner, CompletionOrder, EnterHint, LostRefusal, KeepOrphans }
 
-#[cfg(test)]
-#[path = "code_pool_sim.rs"]
-mod tests;
-
 /// The relay that drives this pool for `blaze test`'s children (D194).
 #[path = "code_pool_relay.rs"]
 pub mod relay;

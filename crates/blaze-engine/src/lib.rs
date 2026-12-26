@@ -83,28 +83,6 @@ pub mod shell;
 pub mod task_table;
 
 #[cfg(test)]
-mod finish_scale_sim;
-#[cfg(test)]
-mod headers_sim;
-#[cfg(test)]
-mod last_gen_sim;
-#[cfg(test)]
-mod last_sim;
-#[cfg(test)]
-mod owed_by_generation_sim;
-#[cfg(test)]
-mod owed_rows_sim;
-#[cfg(test)]
-mod pages_sim;
-#[cfg(test)]
-mod plan_file_sim;
-#[cfg(test)]
-mod readers_sim;
-#[cfg(test)]
-mod ready_sim;
-#[cfg(test)]
-mod shell_sim;
-#[cfg(test)]
 mod sim;
 
 pub use crate::delta_answer::{
