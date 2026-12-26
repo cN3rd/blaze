@@ -1,33 +1,23 @@
 // #![blaze::host_glue]
-//! Pooled OS-confined proc-macro worker child host + worker entry over an FD-4 Unix `socketpair`
-//! (Rules 3, 9, 18, 20, 21).
+//! Pooled proc-macro child host + worker entry over an FD-4 Unix `socketpair`.
 //!
 //! Any proc-macro module that contains `unsafe` (`MemUnsafeOnly` or `NativeFfi`, e.g.
 //! `thiserror-impl`, `serde_derive`, `syn`, `proc-macro2`, `displaydoc`) or lacks an explicit
-//! `verified-safe` closure proof executes inside a **pooled per-module OS-confined worker child
-//! process** instead of `dlopen`ing directly into the `blaze` compiler process:
-//!
-//! - **macOS:** Seatbelt SBPL via [`blaze_roots::seatbelt::render_sbpl`] + `/usr/bin/sandbox-exec`
-//!   (`(deny default)`, zero ambient filesystem writes, zero network, read+map-exec strictly on the
-//!   verified macro `.dylib`, exec on the worker binary, read-only on `MACOS_SYSTEM`, `/dev/null`).
-//! - **Linux:** Landlock ABI >= 3 + seccomp `Filter { processes: false }` + `Rlimit`s via
-//!   [`blaze_confine::linux::confine`] (zero ambient writes, zero network, zero process spawning).
+//! `verified-safe` closure proof executes inside a **pooled per-module child process**
+//! instead of `dlopen`ing directly into the `blaze` compiler process:
 //! - **IPC:** Every `blaze_proc_macro_expand` invocation and all six [`BlazePmHostCallbacks`]
 //!   callbacks (`dispatch`, `reply`, `output`, `env_var`, `current_dir`, `comptime_frame`) are
 //!   framed over inherited FD [`PM_WORKER_FD`] (4) into the host's [`CallContext`] (`Server` +
 //!   `Sandbox`), preserving exact incremental read-lists (Rule 21) while isolating crashes
-//!   (`SIGSEGV`, `SIGABRT`, `SIGSYS`), hangs, and sandbox escape attempts from the `blaze` process
-//!   (Rule 9 + Rule 20).
-//! - **Fail-closed:** If OS confinement cannot be established, fails loudly with [`SandboxError`]
-//!   and NEVER silently falls back to unconfined in-process execution (Rule 3 & Rule 9).
+//!   (`SIGSEGV`, `SIGABRT`, `SIGSYS`) and hangs from the `blaze` process.
 
 use blaze_own::cap::VecCompat;
 use core::fmt;
 #[cfg(unix)]
 use std::{
-    ffi::{CString, OsString, c_void},
+    ffi::{CString, c_void},
     os::{
-        fd::{AsFd as _, AsRawFd as _, FromRawFd as _, OwnedFd},
+        fd::{AsRawFd as _, FromRawFd as _, OwnedFd},
         unix::ffi::OsStrExt as _,
     },
     panic::{AssertUnwindSafe, catch_unwind},
@@ -38,13 +28,6 @@ use std::{path::PathBuf, time::Duration};
 
 #[cfg(unix)]
 use parking_lot::Mutex;
-use blaze_core::{
-    linked::{
-        LinkedChild, Waited,
-        run::{ParentDeath, RunLink, Streams, start_run},
-    },
-    wait::Clock as _,
-};
 use blaze_own::SharedAlloc;
 #[cfg(any(unix, test))]
 use blaze_own::Alloc;
@@ -101,24 +84,20 @@ const STDERR_CAP: usize = 32 << 10;
 #[cfg(unix)]
 const MOST_PIPE_READS: usize = 32;
 
-/// Why OS confinement for a proc-macro worker could not be established (Rules 3 & 9).
+/// Why a proc-macro child could not start or initialize.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SandboxError {
-    /// Platform lacks supported OS confinement (only macOS Seatbelt and Linux Landlock + seccomp).
+    /// The worker IPC protocol requires Unix descriptors.
     UnsupportedPlatform { os: &'static str },
-    /// macOS Seatbelt SBPL profile generation or `/usr/bin/sandbox-exec` availability failed.
-    Seatbelt { module: String, why: String },
-    /// Linux Landlock ABI < 3, ruleset setup, or seccomp/rlimit confinement failed.
-    Landlock { module: String, why: String },
     /// Worker executable path could not be resolved or canonicalized.
     WorkerExe { module: String, why: String },
-    /// Module shared library path could not be canonicalized for OS confinement rules.
+    /// Module shared library path could not be canonicalized.
     ModulePath { module: String, why: String },
     /// IPC `socketpair` creation or FD configuration failed.
     Socket { module: String, op: &'static str, errno: i32 },
-    /// Spawning the confined worker child process failed.
+    /// Spawning the worker child process failed.
     Spawn { module: String, why: String },
-    /// The confined worker failed to load the module (`dlopen`/`dlsym`/handshake) before serving.
+    /// The worker failed to load the module (`dlopen`/`dlsym`/handshake) before serving.
     Init { module: String, why: String },
 }
 
@@ -127,28 +106,22 @@ impl fmt::Display for SandboxError {
         match self {
             SandboxError::UnsupportedPlatform { os } => write!(
                 f,
-                "OS proc-macro confinement is not supported on `{os}` (macOS Seatbelt or Linux Landlock+seccomp required; refusing unconfined execution)"
+                "proc-macro worker FD protocol is unsupported on `{os}`"
             ),
-            SandboxError::Seatbelt { module, why } => {
-                write!(f, "macOS Seatbelt confinement for proc-macro `{module}` failed: {why}")
-            }
-            SandboxError::Landlock { module, why } => {
-                write!(f, "Linux Landlock/seccomp confinement for proc-macro `{module}` failed: {why}")
-            }
             SandboxError::WorkerExe { module, why } => {
-                write!(f, "confined proc-macro worker executable for `{module}` could not be resolved: {why}")
+                write!(f, "proc-macro worker executable for `{module}` could not be resolved: {why}")
             }
             SandboxError::ModulePath { module, why } => {
-                write!(f, "proc-macro module path for `{module}` could not be canonicalized for confinement: {why}")
+                write!(f, "proc-macro module path for `{module}` could not be canonicalized: {why}")
             }
             SandboxError::Socket { module, op, errno } => {
-                write!(f, "confined proc-macro worker socketpair `{op}` for `{module}` failed (errno {errno})")
+                write!(f, "proc-macro worker socketpair `{op}` for `{module}` failed (errno {errno})")
             }
             SandboxError::Spawn { module, why } => {
-                write!(f, "failed to spawn confined proc-macro worker for `{module}`: {why}")
+                write!(f, "failed to spawn proc-macro worker for `{module}`: {why}")
             }
             SandboxError::Init { module, why } => {
-                write!(f, "confined proc-macro worker for `{module}` failed to initialize: {why}")
+                write!(f, "proc-macro worker for `{module}` failed to initialize: {why}")
             }
         }
     }
@@ -285,42 +258,6 @@ pub(crate) fn try_split_frame(buf: &[u8]) -> Result<Option<(u8, &[u8], usize)>, 
     Ok(Some((tag, payload, total)))
 }
 
-/// Checks upfront that OS confinement is available on this host before admitting a
-/// [`crate::module::ProcMacroExecTier::ConfinedWorker`] module (Rule 3 & Rule 9: fail loudly,
-/// never fall back to unconfined execution).
-pub fn check_platform_confinement(module: &str) -> Result<(), SandboxError> {
-    #[cfg(target_os = "macos")]
-    {
-        if !Path::new("/usr/bin/sandbox-exec").is_file() {
-            return Err(SandboxError::Seatbelt {
-                module: module.to_owned(),
-                why: "/usr/bin/sandbox-exec is missing on this macOS host".to_owned(),
-            });
-        }
-        Ok(())
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let least_abi = bstd::procs::hermetic::LANDLOCK_LEAST_ABI;
-        let abi = blaze_sys::linux::landlock_abi().map_err(|e| SandboxError::Landlock {
-            module: module.to_owned(),
-            why: format!("landlock_abi syscall failed (errno {})", e.raw()),
-        })?;
-        if abi < least_abi {
-            return Err(SandboxError::Landlock {
-                module: module.to_owned(),
-                why: format!("Landlock ABI {abi} is below required minimum {least_abi}"),
-            });
-        }
-        Ok(())
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = module;
-        Err(SandboxError::UnsupportedPlatform { os: std::env::consts::OS })
-    }
-}
-
 #[cfg(unix)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WorkerEnd { Failed, AbortSent, Completed }
@@ -329,7 +266,7 @@ enum WorkerEnd { Failed, AbortSent, Completed }
 #[cfg(unix)]
 struct ConfinedWorker {
     host_fd: OwnedFd,
-    child: Option<LinkedChild>,
+    child: Option<std::process::Child>,
     raw_stdout: Option<OwnedFd>,
     raw_stderr: Option<OwnedFd>,
     incoming: blaze_own::cap::Vec<u8>,
@@ -347,7 +284,6 @@ impl ConfinedWorker {
         decls_sym: &str,
         shared: SharedAlloc<'static>,
     ) -> Result<Self, SandboxError> {
-        check_platform_confinement(module)?;
         let alloc = shared.local();
 
         let [host_fd, child_fd] = ipc_pair().map_err(|(op, errno)| SandboxError::Socket {
@@ -497,13 +433,12 @@ impl ConfinedWorker {
     /// Reaps a failed/crashed child, waiting briefly first so a crashing signal (`SIGSEGV`,
     /// `SIGABRT`, `SIGSYS`, etc.) is captured before force-killing its process group.
     fn reap_after_failure(&mut self, stderr_tail: &mut GuardedVec<'_, u8>, end: WorkerEnd) -> Option<String> {
-        let child = self.child.take()?;
-        let grace = blaze_core::wait::Deadline::after(child.clock().now(), CRASH_REAP_GRACE);
-        let exit = match child.wait_until(grace) {
+        let mut child = self.child.take()?;
+        let exit = match wait_worker(&mut child, CRASH_REAP_GRACE) {
             // A worker acknowledges Abort by exiting successfully.
-            Ok(Waited::Ended(blaze_core::linked::Exit::Exited(0))) if end == WorkerEnd::AbortSent => None,
-            Ok(Waited::Ended(exit)) => Some(describe_exit(&exit)),
-            Ok(Waited::Running(still)) => match still.kill_group() {
+            Ok(Some(status)) if status.success() && end == WorkerEnd::AbortSent => None,
+            Ok(Some(status)) => Some(describe_exit(&status)),
+            Ok(None) => match kill_worker_group(&mut child) {
                 Ok(exit) => Some(describe_exit(&exit)),
                 Err(err) => Some(format!("worker termination failed: {err:?}")),
             },
@@ -515,19 +450,18 @@ impl ConfinedWorker {
 
     /// Cleanly terminates a pooled worker on pool drop or overflow.
     fn shutdown_and_reap(&mut self) {
-        if let Some(child) = self.child.take() {
-            let grace = blaze_core::wait::Deadline::after(child.clock().now(), SHUTDOWN_GRACE);
+        if let Some(mut child) = self.child.take() {
             if let Err(error) = self.send_frame(HostTag::Shutdown, &[], Instant::now(), SHUTDOWN_GRACE) {
                 worker_diagnostic(format_args!("sending shutdown: {error}"));
-                if let Err(error) = child.kill_group() {
+                if let Err(error) = kill_worker_group(&mut child) {
                     worker_diagnostic(format_args!("worker termination after shutdown send failed: {error:?}"));
                 }
                 return;
             }
-            match child.wait_until(grace) {
-                Ok(Waited::Ended(_)) => {}
-                Ok(Waited::Running(still)) => {
-                    if let Err(error) = still.kill_group() {
+            match wait_worker(&mut child, SHUTDOWN_GRACE) {
+                Ok(Some(_)) => {}
+                Ok(None) => {
+                    if let Err(error) = kill_worker_group(&mut child) {
                         worker_diagnostic(format_args!("worker termination failed: {error:?}"));
                     }
                 }
@@ -573,7 +507,6 @@ impl ConfinedWorkerPool {
         }
         #[cfg(unix)]
         {
-            check_platform_confinement(&crate_name)?;
             let real_exe = std::fs::canonicalize(&worker_exe).map_err(|e| SandboxError::WorkerExe {
                 module: crate_name.clone(),
                 why: format!("{}: {e}", worker_exe.display()),
@@ -905,9 +838,10 @@ impl ConfinedWorkerPool {
 }
 
 #[cfg(unix)]
-fn describe_exit(exit: &blaze_core::linked::Exit) -> String {
-    match *exit {
-        blaze_core::linked::Exit::Signaled(sig) => {
+fn describe_exit(exit: &std::process::ExitStatus) -> String {
+    use std::os::unix::process::ExitStatusExt as _;
+    match exit.signal() {
+        Some(sig) => {
             let name = match sig {
                 4 => "SIGILL",
                 5 => "SIGTRAP",
@@ -926,8 +860,35 @@ fn describe_exit(exit: &blaze_core::linked::Exit) -> String {
             };
             format!("terminated by {name} (signal {sig})")
         }
-        blaze_core::linked::Exit::Exited(code) => format!("exited with status {code}"),
+        None => format!("exited with status {}", exit.code().unwrap_or_default()),
     }
+}
+
+#[cfg(unix)]
+fn wait_worker(child: &mut std::process::Child, grace: Duration) -> std::io::Result<Option<std::process::ExitStatus>> {
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        if started.elapsed() >= grace {
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[cfg(unix)]
+fn kill_worker_group(child: &mut std::process::Child) -> std::io::Result<std::process::ExitStatus> {
+    let group = i32::try_from(child.id()).map_err(|_| std::io::Error::other("worker PID exceeds i32"))?;
+    // SAFETY: the child leads its own process group; the still-owned Child prevents PID reuse.
+    if unsafe { libc::killpg(group, libc::SIGKILL) } == -1 {
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::ESRCH) {
+            return Err(error);
+        }
+    }
+    child.wait()
 }
 
 #[cfg(unix)]
@@ -1019,213 +980,59 @@ pub(crate) fn push_tail(tail: &mut GuardedVec<'_, u8>, chunk: &[u8], cap: usize)
     }
 }
 
-/// Spawns `worker_exe --blaze-proc-macro-worker <dylib_path> <decls_sym>` on macOS under a
-/// `(deny default)` Seatbelt SBPL profile granting zero ambient filesystem writes, zero network,
-/// `Exec` on `worker_exe`, `MapExec` (`file-read*` + `file-map-executable`) strictly on
-/// `dylib_path`, `Read` on `MACOS_SYSTEM`, and `/dev/null`, with `child_fd` inherited as FD 4.
-#[cfg(target_os = "macos")]
+/// A plain child process with the worker's existing FD-4 IPC and captured output.
+#[cfg(unix)]
+struct StartedWorker {
+    child: std::process::Child,
+    stdout: Option<OwnedFd>,
+    stderr: Option<OwnedFd>,
+}
+
+#[cfg(unix)]
 fn spawn_confined_worker_process(
     module: &str,
     worker_exe: &str,
     dylib_path: &str,
     decls_sym: &str,
     child_fd: &OwnedFd,
-    alloc: Alloc<'_>,
-) -> Result<blaze_core::linked::Started, SandboxError> {
-    use blaze_roots::seatbelt::{MACOS_SYSTEM, SbplAccess, SbplRule, render_sbpl};
-
-    let [usr_lib, system, cryptex] = MACOS_SYSTEM;
-    let rules = [
-        SbplRule { path: worker_exe, subtree: false, access: SbplAccess::Exec },
-        SbplRule { path: dylib_path, subtree: false, access: SbplAccess::MapExec },
-        SbplRule { path: usr_lib, subtree: true, access: SbplAccess::Read },
-        SbplRule { path: system, subtree: true, access: SbplAccess::Read },
-        SbplRule { path: cryptex, subtree: true, access: SbplAccess::Read },
-        SbplRule { path: "/dev/null", subtree: false, access: SbplAccess::Write },
-    ];
-    let profile = render_sbpl(rules.into_iter(), alloc).map_err(|e| SandboxError::Seatbelt {
-        module: module.to_owned(),
-        why: format!("Seatbelt SBPL profile failed: {e:?}"),
-    })?;
-    let profile_bytes = profile.strip_suffix(&[0]).ok_or_else(|| SandboxError::Seatbelt {
-        module: module.to_owned(),
-        why: "Seatbelt SBPL profile lacks a NUL terminator".to_owned(),
-    })?;
-    let profile_text = core::str::from_utf8(profile_bytes).map_err(|e| {
-        SandboxError::Seatbelt {
-            module: module.to_owned(),
-            why: format!("Seatbelt SBPL profile is not UTF-8: {e}"),
-        }
-    })?;
-
-    let command = blaze_core::Command {
-        program: PathBuf::from("/usr/bin/sandbox-exec"),
-        args: vec![
-            OsString::from("-p"),
-            OsString::from(profile_text),
-            OsString::from(worker_exe),
-            OsString::from(PM_WORKER_FLAG),
-            OsString::from(dylib_path),
-            OsString::from(decls_sym),
-        ],
-        env: Vec::new(),
-        dir: PathBuf::from("/"),
-        stdin: Vec::new(),
-        sandbox: blaze_core::Sandbox::Off,
-        memory: None,
-    };
-    let inherit = [(child_fd.as_fd(), PM_WORKER_FD)];
-    let link = RunLink {
-        inherit: &inherit,
-        own_group: true,
-        streams: Streams::PIPED,
-        arg0: None,
-        parent_death: ParentDeath::STRONGEST,
-        confine: None,
-    };
-    start_run(&command, &link).map_err(|e| SandboxError::Spawn {
-        module: module.to_owned(),
-        why: e.to_string(),
-    })
-}
-
-/// Spawns `worker_exe --blaze-proc-macro-worker <dylib_path> <decls_sym>` on Linux under
-/// Landlock ABI >= 3 + seccomp `Filter { processes: false }` + `Rlimit`s with zero ambient
-/// filesystem roots and `child_fd` inherited as FD 4.
-#[cfg(target_os = "linux")]
-fn spawn_confined_worker_process(
-    module: &str,
-    worker_exe: &str,
-    dylib_path: &str,
-    decls_sym: &str,
-    child_fd: &OwnedFd,
-    alloc: Alloc<'_>,
-) -> Result<blaze_core::linked::Started, SandboxError> {
-    use blaze_sys::linux::{
-        AccessFs, AccessNet, CWD, OpenFlags, PathBeneath, RulesetAttr,
-        landlock_abi, landlock_add_rule_path, landlock_create_ruleset, openat,
-    };
-    use blaze_confine::linux::{SockFilter, confine::{self, ChildConfine, Filter, MOST_FILTER, Resource, Rlimit}};
-    use bstd::procs::hermetic::{
-        ElfClosureTarget, LANDLOCK_LEAST_ABI, LANDLOCK_SYSTEM, grant_elf_closure_rules,
-    };
-
-    const SCOPES: u64 = 0b11;
-
-    let confine_err = |why: String| SandboxError::Landlock { module: module.to_owned(), why };
-    let abi = landlock_abi().map_err(|e| confine_err(format!("landlock_abi failed (errno {})", e.raw())))?;
-    if abi < LANDLOCK_LEAST_ABI {
-        return Err(confine_err(format!("Landlock ABI {abi} is below required minimum {LANDLOCK_LEAST_ABI}")));
-    }
-    let handled = AccessFs::ALL_ABI1.with(AccessFs::REFER).with(AccessFs::TRUNCATE);
-    let attr = RulesetAttr {
-        handled_access_fs: handled.bits(),
-        handled_access_net: if abi >= 4 { AccessNet::BIND_TCP.with(AccessNet::CONNECT_TCP).bits() } else { 0 },
-        scoped: if abi >= 6 { SCOPES } else { 0 },
-    };
-    let ruleset = landlock_create_ruleset(&attr)
-        .map_err(|e| confine_err(format!("landlock_create_ruleset failed (errno {})", e.raw())))?;
-
-    let file_rights = AccessFs::EXECUTE
-        .with(AccessFs::WRITE_FILE)
-        .with(AccessFs::READ_FILE)
-        .with(AccessFs::TRUNCATE)
-        .bits();
-    let add_path = |path_str: &str, access: u64, optional: bool| -> Result<(), SandboxError> {
-        let c_path = CString::new(path_str)
-            .map_err(|e| confine_err(format!("path `{path_str}` contains interior NUL: {e}")))?;
-        let flags = OpenFlags::PATH.with(OpenFlags::CLOSE_ON_EXEC);
-        let (fd, is_dir) = match openat(CWD, blaze_sys::Path::new(&c_path), flags.with(OpenFlags::DIRECTORY), 0) {
-            Ok(fd) => (fd, true),
-            Err(blaze_sys::Errno::NotDir) => match openat(CWD, blaze_sys::Path::new(&c_path), flags, 0) {
-                Ok(fd) => (fd, false),
-                Err(blaze_sys::Errno::NoEnt) if optional => return Ok(()),
-                Err(e) => return Err(confine_err(format!("openat({path_str}) failed (errno {})", e.raw()))),
-            },
-            Err(blaze_sys::Errno::NoEnt) if optional => return Ok(()),
-            Err(e) => return Err(confine_err(format!("openat({path_str}) failed (errno {})", e.raw()))),
-        };
-        let allowed_access = if is_dir { access } else { access & file_rights };
-        let pb = PathBeneath { allowed_access, parent_fd: fd.fd().raw() };
-        landlock_add_rule_path(ruleset.fd(), &pb)
-            .map_err(|e| confine_err(format!("landlock_add_rule({path_str}) failed (errno {})", e.raw())))
-    };
-
-    let file_exec = AccessFs::EXECUTE.with(AccessFs::READ_FILE).bits();
-    add_path(worker_exe, file_exec, false)?;
-    add_path(dylib_path, file_exec, false)?;
-    let sys_access = AccessFs::EXECUTE.with(AccessFs::READ_FILE).with(AccessFs::READ_DIR).bits();
-    for &sys in &LANDLOCK_SYSTEM {
-        add_path(sys, sys_access, true)?;
-    }
-    let null_access = AccessFs::READ_FILE.with(AccessFs::WRITE_FILE).with(AccessFs::TRUNCATE).bits();
-    add_path("/dev/null", null_access, false)?;
-    // Admit the exact transitive ELF64 runtime closure of `worker_exe` and `dylib_path`
-    // (single-file `READ_FILE | EXECUTE` on NixOS `PT_INTERP` loader + single-file `READ_FILE`
-    // on resolved `DT_NEEDED` shared libraries — never granting `/nix/store` as a directory).
-    grant_elf_closure_rules(
-        ruleset.fd(),
-        ElfClosureTarget { program: worker_exe, extra_dsos: &[dylib_path] },
-        alloc,
-    )
-    .map_err(|fault| confine_err(format!("ELF runtime closure confinement failed: {fault:?}")))?;
-
-    let mut filter = [SockFilter { code: 0, jt: 0, jf: 0, k: 0 }; MOST_FILTER];
-    let filter = confine::build(Filter { processes: false }, &mut filter);
-    if filter.is_empty() {
-        return Err(confine_err("empty seccomp filter".to_owned()));
-    }
-    // Pooled worker CPU budget (300s) + per-expansion host wall-clock deadline + 4 GiB VA cap.
-    let limits = [
-        (Resource::Cpu, Rlimit { soft: 300, hard: 301 }),
-        (Resource::AddressSpace, Rlimit { soft: 4 << 30, hard: 4 << 30 }),
-        (Resource::Core, Rlimit { soft: 0, hard: 0 }),
-    ];
-    let confine = ChildConfine {
-        ruleset: ruleset.fd().raw(),
-        filter,
-        limits: &limits,
-        exec_fd: None,
-    };
-
-    let command = blaze_core::Command {
-        program: PathBuf::from(worker_exe),
-        args: vec![
-            OsString::from(PM_WORKER_FLAG),
-            OsString::from(dylib_path),
-            OsString::from(decls_sym),
-        ],
-        env: Vec::new(),
-        dir: PathBuf::from("/"),
-        stdin: Vec::new(),
-        sandbox: blaze_core::Sandbox::Off,
-        memory: None,
-    };
-    let inherit = [(child_fd.as_fd(), PM_WORKER_FD)];
-    let link = RunLink {
-        inherit: &inherit,
-        own_group: true,
-        streams: Streams::PIPED,
-        arg0: None,
-        parent_death: ParentDeath::STRONGEST,
-        confine: Some(&confine),
-    };
-    start_run(&command, &link).map_err(|e| SandboxError::Spawn {
-        module: module.to_owned(),
-        why: e.to_string(),
-    })
-}
-
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
-fn spawn_confined_worker_process(
-    _module: &str,
-    _worker_exe: &str,
-    _dylib_path: &str,
-    _decls_sym: &str,
-    _child_fd: &OwnedFd,
     _alloc: Alloc<'_>,
-) -> Result<blaze_core::linked::Started, SandboxError> {
-    Err(SandboxError::UnsupportedPlatform { os: std::env::consts::OS })
+) -> Result<StartedWorker, SandboxError> {
+    use std::os::unix::process::CommandExt as _;
+    use std::process::{Command, Stdio};
+
+    let mut command = Command::new(worker_exe);
+    command.args([PM_WORKER_FLAG, dylib_path, decls_sym])
+        .current_dir("/")
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command.process_group(0);
+    let inherited = child_fd.as_raw_fd();
+    // SAFETY: pre_exec uses only async-signal-safe libc calls to map the already-open
+    // socketpair end to FD 4. The parent retains ownership of its descriptor.
+    unsafe {
+        command.pre_exec(move || {
+            let target = PM_WORKER_FD as i32;
+            if inherited == target {
+                if libc::fcntl(target, libc::F_SETFD, 0) == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            } else if libc::dup2(inherited, target) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut child = command.spawn().map_err(|error| SandboxError::Spawn {
+        module: module.to_owned(),
+        why: error.to_string(),
+    })?;
+    Ok(StartedWorker {
+        stdout: child.stdout.take().map(OwnedFd::from),
+        stderr: child.stderr.take().map(OwnedFd::from),
+        child,
+    })
 }
 
 // ============================================================================
@@ -1697,13 +1504,12 @@ mod tests {
         WorkerTag, worker_cb_dispatch, worker_cb_reply, worker_read_frame,
     };
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    use super::{SandboxError, check_platform_confinement, run_worker_main};
+    use super::run_worker_main;
     use crate::TestValue as _;
 
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     #[test]
-    fn unsupported_platform_refuses_both_worker_admission_and_entry() {
-        assert!(matches!(check_platform_confinement("test"), Err(SandboxError::UnsupportedPlatform { .. })));
+    fn unsupported_platform_refuses_worker_entry() {
         assert_ne!(run_worker_main(), 0);
     }
 

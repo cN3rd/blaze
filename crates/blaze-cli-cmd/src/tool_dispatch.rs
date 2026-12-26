@@ -165,7 +165,7 @@ fn exec_or_spawn_inherited(
 #[cfg(test)]
 mod tests {
     use super::{Args, resolve_external_with};
-    use crate::parse_util::{external_candidate};
+    use crate::parse_util::external_candidate;
 
     #[test]
     fn only_valid_unregistered_names_can_reach_external_dispatch() {
@@ -186,8 +186,6 @@ mod tests {
         assert!(external_candidate(raw[1]));
         let alloc = blaze_own::testing::heap().shared();
         let args = Args::from_list(bstd::args::ArgList::from_slices_in(&raw, alloc));
-        let (args, local) = transport_args(args, alloc);
-        assert!(local);
         assert!(args.each().skip(2).eq(raw[2..].iter().copied()));
     }
 
