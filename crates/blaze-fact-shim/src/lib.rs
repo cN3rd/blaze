@@ -1,4 +1,4 @@
-//! Multi-call fact shim (`cargo`, `pkg-config`, `pkgconf`, `rustc`, `sw_vers`) for confined
+//! Multi-call fact shim (`cargo`, `pkg-config`, `pkgconf`, `rustc`, `sw_vers`) for
 //! native build scripts (`blaze_build_script::fact_shim::PROGRAMS`).
 //!
 //! Answers only from the pins file, static probe table, or parent `ProbeRpcServer` that blaze's
@@ -271,7 +271,7 @@ fn collect_probe_env<'s>(
     Ok(())
 }
 
-/// Sends one `rustc` probe request from a confined `blaze-fact-shim` child to the parent
+/// Sends one `rustc` probe request from a `blaze-fact-shim` child to the parent
 /// `ProbeRpcServer` over `<folder>/rpc/` with bounded `blaze_core::wait::readable` waits.
 #[cfg(unix)]
 pub fn rpc_ask_rustc_probe<'a>(
