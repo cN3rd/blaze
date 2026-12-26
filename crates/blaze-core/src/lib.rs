@@ -2788,18 +2788,10 @@ pub fn run_until_idle(
 }
 
 /// The one driver of this target. The build path is monomorphized over it and never picks
-/// another at run time: a kernel that refuses it (io_uring blocked by a seccomp policy) is an
-/// error naming it, not a slower driver. [`sim::Sim`] and [`threads::Threads`] stay for tests
-/// and for the effects a native driver hands off (`threads::run`).
-#[cfg(target_os = "linux")]
-pub type Native = uring::Uring;
-#[cfg(target_os = "macos")]
-pub type Native = kqueue::Kqueue;
-#[cfg(windows)]
-pub type Native = iocp::Iocp;
+/// another at run time. [`sim::Sim`] remains the deterministic test driver.
+pub type Native = threads::Threads;
 
-/// This target's [`Native`] driver over `root`. `threads` sizes the pool kqueue and IOCP run
-/// file calls on; io_uring's off-ring errands start their own.
+/// This target's [`Native`] driver over `root`. `threads` sizes its blocking-call pool.
 ///
 /// The authority to touch the real system from nowhere: it reaches the root itself. Its one
 /// home is [`native_in`], which takes the root of real-OS authority ([`Os`]); this form goes

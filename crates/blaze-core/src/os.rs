@@ -52,25 +52,9 @@ impl core::fmt::Debug for Os {
 }
 
 /// This target's [`Native`] driver over `root`, made with the root of real-OS authority
-/// `_os` (the parameter is the proof; it carries nothing). `threads` sizes the pool kqueue
-/// and IOCP run file calls on; io_uring's off-ring errands start their own.
-#[cfg(target_os = "linux")]
-pub fn native_in(_os: &Os, root: &Path, _threads: usize) -> io::Result<Native> {
-    crate::uring::Uring::new(root)
-}
-/// This target's [`Native`] driver over `root`, made with the root of real-OS authority
-/// `_os` (the parameter is the proof; it carries nothing). `threads` sizes the pool kqueue
-/// runs file calls on.
-#[cfg(target_os = "macos")]
+/// `_os` (the parameter is the proof; it carries nothing). `threads` sizes the blocking-call pool.
 pub fn native_in(_os: &Os, root: &Path, threads: usize) -> io::Result<Native> {
-    crate::kqueue::Kqueue::new(root, threads)
-}
-/// This target's [`Native`] driver over `root`, made with the root of real-OS authority
-/// `_os` (the parameter is the proof; it carries nothing). `threads` sizes the pool IOCP
-/// runs file calls on.
-#[cfg(windows)]
-pub fn native_in(_os: &Os, root: &Path, threads: usize) -> io::Result<Native> {
-    crate::iocp::Iocp::new(root, threads)
+    Ok(crate::threads::Threads::new(root, threads))
 }
 
 /// The system's wall clock now, in nanoseconds since the Unix epoch, read with the root of
