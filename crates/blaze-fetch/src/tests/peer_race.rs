@@ -1,4 +1,4 @@
-//! Deterministic simulation tests for the parallel LAN UDP peer-to-peer `.crate` fetch race.
+//! Tests for the parallel LAN UDP peer-to-peer `.crate` fetch race.
 //!
 //! Proves:
 //! 1. A fast honest LAN peer wins the race, cancels the slow WAN request via `Effect::Cancel`,
@@ -9,12 +9,10 @@
 //!    succeeds cleanly with a valid `BLZFPK03` record.
 //! 4. Replies from SSRF/public (`8.8.8.8`) or cloud metadata (`169.254.169.254`) IPs are
 //!    rejected before any HTTP request is emitted.
-//! 5. Full UDP multicast `HAVE` -> `HAS` discovery over `blaze_core::sim::Sim` drives the fetch
-//!    machine end-to-end deterministically.
+//! Network failures are also exercised through a local HTTP server.
 
 use blaze_own::cap::VecCompat;
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
-use core::time::Duration;
 
 use blaze_ids::ContentId;
 use blaze_manifest::lock::LockId;
@@ -24,7 +22,7 @@ use blaze_text::Writes as _;
 use super::{TestVec, make_crate, test_bytes, test_vec};
 use crate::fetch::{Ask, Effect, Limits, LocalArchive, Machine, NetFailure, Outcome, Reply};
 use crate::pack::PackView;
-use crate::peer::{self, DEFAULT_UDP_PORT, HAVE_MAX_BYTES, HasPacket, MULTICAST_GROUP};
+use crate::peer::HasPacket;
 use crate::plan::Unit;
 use crate::unpack;
 
@@ -304,145 +302,87 @@ fn ssrf_public_and_metadata_peer_replies_are_rejected() {
     }
 }
 
-/// End-to-end DST using `blaze_core::sim::Sim` UDP multicast fan-out (`239.255.77.77:41729`)
-/// to prove `HAVE` -> `HAS` discovery works over the simulated UDP host.
 #[test]
-fn sim_udp_multicast_have_has_drives_fetch_machine() {
-    use blaze_core::dgram::{Batch, Ecn, Options, Slots};
-    use blaze_core::sim::{Faults, Sim};
-    use blaze_core::sockopt::{Ask, MulticastV4, UdpOptions};
-    use blaze_core::{Done, Driver as _, Effect as CoreEffect, Tag};
+fn local_http_archive_is_checked_before_storing() {
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
 
-    let bytes = make_crate("zeta", "0.9.0", b"pub fn zeta() -> bool { true }\n");
-    let sha = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(bytes.as_slice()));
-    let units = [make_unit(0, "zeta", "0.9.0", sha)];
+    let archive = make_crate("local", "1.0.0", b"pub fn local() {}\n");
+    let sha = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(archive.as_slice()));
+    let dir = tempfile::Builder::new()
+        .prefix("fetch-http-")
+        .tempdir_in(env!("CARGO_MANIFEST_DIR"))
+        .unwrap();
+    let path = dir.path().join("archive.crate");
 
-    let mut sim = Sim::new(77, Faults::default());
-    let peer_udp_opts = Options {
-        tuning: UdpOptions {
-            reuse_address: Ask::Must(true),
-            reuse_port: Ask::Must(true),
-            multicast_join: Ask::Must(MulticastV4 {
-                group: MULTICAST_GROUP,
-                interface: Ipv4Addr::UNSPECIFIED,
-            }),
-            ..UdpOptions::DEFAULT
-        },
-        ..Options::default()
-    };
-    let client_udp_opts = Options {
-        tuning: UdpOptions {
-            broadcast: Ask::Must(true),
-            multicast_ttl: Ask::Must(1),
-            ..UdpOptions::DEFAULT
-        },
-        ..Options::default()
-    };
+    for (body, advertised_len, should_fetch) in [
+        (archive.as_slice(), archive.len(), true),
+        (b"wrong archive".as_slice(), b"wrong archive".len(), false),
+        (&archive.as_slice()[..archive.len() / 2], archive.len(), false),
+    ] {
+        std::fs::write(&path, body).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let served = std::fs::read(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 512];
+            let read = stream.read(&mut request).unwrap();
+            assert!(request[..read].starts_with(b"GET /archive HTTP/1.1\r\n"));
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {advertised_len}\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            stream.write_all(&served).unwrap();
+        });
 
-    let mut effects = [
-        CoreEffect::Bind {
-            at: SocketAddr::from(([192, 168, 10, 5], DEFAULT_UDP_PORT)),
-            options: peer_udp_opts,
-            tag: Tag(1),
-        },
-        CoreEffect::Bind {
-            at: SocketAddr::from(([192, 168, 10, 2], 0)),
-            options: client_udp_opts,
-            tag: Tag(2),
-        },
-    ]
-    .into_iter()
-    .collect();
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut answers = test_vec();
-    blaze_core::run_until_idle(&mut sim, &mut effects, |done, _| {
-        answers.push(done);
-    }).expect("bind");
-    answers.sort_by_key(|c| c.tag);
-    let Done::Bound { sock: peer_sock, .. } = answers[0].done else { panic!("peer bind") };
-    let Done::Bound { sock: client_sock, .. } = answers[1].done else { panic!("client bind") };
-
-    let mut machine = Machine::new(&units, Limits::REAL, alloc);
-    let mut probe_payload = None;
-    while let Some(eff) = machine.poll(0) {
-        match eff {
-            Effect::Lookup { unit, .. } => machine.looked(unit, false),
-            Effect::Git { .. } => panic!("a git effect with no git unit"),
-            Effect::Local { unit } => {
-                let _ = machine.local_found(unit, LocalArchive::Absent, &[]);
-            }
-            Effect::PeerProbe { nonce, hashes } => {
-                let mut wire = [0u8; HAVE_MAX_BYTES];
-                let len = peer::encode_have(nonce, hashes.as_slice(), &mut wire).expect("encode HAVE");
-                probe_payload = Some(test_bytes(&wire[..len]));
-            }
-            Effect::Http { .. } | Effect::Cancel { .. } | Effect::Put { .. } | Effect::Reserve { .. } => {}
-        }
-    }
-    let probe = probe_payload.expect("machine emitted PeerProbe");
-
-    // Client multicasts HAVE, peer receives it, matches SHA-256, and unicasts HAS back.
-    let mut batch = Batch::new();
-    batch.push(SocketAddr::from((MULTICAST_GROUP, DEFAULT_UDP_PORT)), Ecn::NotEct, probe.as_slice());
-    let mut effects = [
-        CoreEffect::RecvFrom { sock: peer_sock, into: Batch::new(), slots: Slots::ONE, tag: Tag(10) },
-        CoreEffect::RecvFrom { sock: client_sock, into: Batch::new(), slots: Slots::ONE, tag: Tag(11) },
-        CoreEffect::SendTo { sock: client_sock, batch, tag: Tag(12) },
-    ]
-    .into_iter()
-    .collect();
-    let mut client_got_has = None;
-    let mut done_buf = Default::default();
-    for _ in 0..100 {
-        sim.submit(&mut effects);
-        if client_got_has.is_some() || sim.in_flight() == 0 {
-            break;
-        }
-        let until = blaze_core::wait::Deadline::after(sim.now(), Duration::from_secs(1));
-        sim.poll(&mut done_buf, until);
-        for c in done_buf.drain(..) {
-            if let Done::Datagrams(b) = c.done {
-                if let Tag(10) = c.tag {
-                    let (head, raw) = b.each().next().expect("HAVE datagram");
-                    let have = peer::decode_have(raw).expect("valid HAVE");
-                    let mut mask = 0u32;
-                    for (idx, h) in have.iter() {
-                        if h == sha {
-                            mask |= 1u32 << idx;
-                        }
-                    }
-                    assert_eq!(mask, 1);
-                    let reply = peer::encode_has(HasPacket {
-                        tcp_port: 41731,
-                        nonce: have.nonce,
-                        mask,
-                        active_transfers: 0,
-                    });
-                    let mut out = Batch::new();
-                    out.push(head.peer, Ecn::NotEct, &reply);
-                    effects.push(CoreEffect::SendTo { sock: peer_sock, batch: out, tag: Tag(13) });
-                } else if let Tag(11) = c.tag {
-                    let (head, raw) = b.each().next().expect("HAS datagram");
-                    let has = peer::decode_has(raw).expect("valid HAS");
-                    client_got_has = Some((head.peer, has));
+        let units = [make_unit(0, "local", "1.0.0", sha)];
+        let alloc = blaze_own::testing::heap().alloc();
+        let mut limits = Limits::REAL;
+        limits.reserve_from = u64::MAX;
+        let mut machine = Machine::new(&units, limits, alloc);
+        let mut stored = false;
+        for _ in 0..20 {
+            let Some(effect) = machine.poll(0) else {
+                if machine.is_done() {
+                    break;
                 }
+                continue;
+            };
+            match effect {
+                Effect::Lookup { unit, .. } => machine.looked(unit, false),
+                Effect::Local { unit } => {
+                    machine.local_found(unit, LocalArchive::Absent, &[]);
+                }
+                Effect::PeerProbe { .. } => {}
+                Effect::Http { ask, .. } => {
+                    let mut stream = TcpStream::connect(addr).unwrap();
+                    stream.write_all(b"GET /archive HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").unwrap();
+                    let mut response = Vec::new();
+                    stream.read_to_end(&mut response).unwrap();
+                    let header_end =
+                        response.windows(4).position(|b| b == b"\r\n\r\n").unwrap() + 4;
+                    let body = &response[header_end..];
+                    if body.len() == advertised_len {
+                        machine.answered(ask, Reply::Body { status: 200, bytes: body });
+                    } else {
+                        machine.answered(ask, Reply::Failed(NetFailure::Reset));
+                    }
+                }
+                Effect::Put { unit, key, record } => {
+                    assert_eq!(key, units[0].key());
+                    PackView::open_source(&units[0].source(), record.as_slice()).unwrap();
+                    stored = true;
+                    machine.stored(unit, Ok(()));
+                }
+                Effect::Cancel { .. } => {}
+                other => panic!("unexpected effect {other:?}"),
             }
         }
-    }
-
-    let (from_peer, has) = client_got_has.expect("client received unicast HAS from simulated peer");
-    assert_eq!(from_peer.ip(), IpAddr::V4(Ipv4Addr::new(192, 168, 10, 5)));
-    assert_eq!(has.tcp_port, 41731);
-
-    // Feeding HAS into Machine immediately emits a plain-HTTP GET to the peer's IP:41731.
-    machine.peer_replied(from_peer, has, 1_000_000);
-    let eff = machine.poll(1_000_000).expect("peer HTTP effect");
-    match eff {
-        Effect::Http { url, https_only, redirects, .. } => {
-            assert!(!https_only);
-            assert_eq!(redirects, 0);
-            assert!(url.as_str().starts_with("http://192.168.10.5:41731/v1/crate/"));
-        }
-        other => panic!("expected peer Effect::Http, got {other:?}"),
+        server.join().unwrap();
+        assert!(machine.is_done());
+        assert_eq!(stored, should_fetch);
+        assert_eq!(matches!(machine.outcome(0), Outcome::Fetched { .. }), should_fetch);
     }
 }

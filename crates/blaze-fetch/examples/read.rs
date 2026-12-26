@@ -1,6 +1,6 @@
-//! Reads a fetched store in place: every unit of a lock's record mapped, opened by its
+//! Reads a fetched store: every unit of a lock's record loaded, opened by its
 //! `SourceId` (verified once) and its `Cargo.toml`s read as borrowed slices; then one whole
-//! record's files. Prints the time of each part and the lifetime peak footprint.
+//! record's files. Prints the time of each part.
 //!
 //! `read <Cargo.lock> <store folder> [whole=<crate name>]`
 
@@ -13,10 +13,6 @@ use blaze_fetch::plan;
 use blaze_manifest::lock::Lock;
 use blaze_own::String as OwnString;
 use blaze_text::Writes as _;
-
-fn max_footprint() -> u64 {
-    blaze_core::own_footprint().unwrap_or_else(|| fail("cannot measure process footprint")).1
-}
 
 fn main() {
     let args: Vec<std::string::String> = std::env::args().collect();
@@ -33,26 +29,24 @@ fn main() {
     let lock = Lock::read(&text, alloc).unwrap_or_else(|e| fail(&format!("{lock_path}: {e}")));
     let plan = plan::plan(&lock, alloc).unwrap_or_else(|e| fail(&shown(&e)));
     let records = std::path::Path::new(store).join("records");
-    let at_start = max_footprint();
-
-    // Every record mapped and opened by its id: verified once, here.
+    // Every record loaded and opened by its id: verified once, here.
     let started = Instant::now();
-    let mut maps = Vec::with_capacity(plan.units.len());
-    let mut mapped_bytes = 0u64;
+    let mut records_bytes = Vec::with_capacity(plan.units.len());
+    let mut loaded_bytes = 0u64;
     for unit in plan.units.iter() {
         let path = records.join(format!("{:x}", unit.key()));
-        let map = blaze_core::Mapping::map_file(&path).unwrap_or_else(|e| fail(&format!("{}: {e} ({})", path.display(), shown(unit))));
-        mapped_bytes += map.bytes().len() as u64;
-        maps.push(map);
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| fail(&format!("{}: {e} ({})", path.display(), shown(unit))));
+        loaded_bytes += bytes.len() as u64;
+        records_bytes.push(bytes);
     }
-    let mapped = started.elapsed();
+    let loaded = started.elapsed();
     // `READ_PUT=1`: records this machine put, their digests not hashed again.
     let put = std::env::var_os("READ_PUT").is_some();
     let open = if put { PackView::open_source_put } else { PackView::open_source };
     println!("open: {}", if put { "open_source_put (form, rows and source; no hash)" } else { "open_source (BLAKE3 of every byte)" });
-    let mut views = Vec::with_capacity(maps.len());
-    for (unit, map) in plan.units.iter().zip(&maps) {
-        let view = open(&unit.source(), map.bytes())
+    let mut views = Vec::with_capacity(records_bytes.len());
+    for (unit, bytes) in plan.units.iter().zip(&records_bytes) {
+        let view = open(&unit.source(), bytes)
             .unwrap_or_else(|e| fail(&format!("{}: {}", shown(unit), shown(&e))));
         views.push(view);
     }
@@ -75,10 +69,10 @@ fn main() {
     let read = started.elapsed();
     let files: usize = views.iter().map(|v| v.len()).sum();
     println!(
-        "units: {} records mapped ({:.1} MiB) in {:.1} ms; opened by their ids, each verified once, at {:.1} ms; {files} files listed",
+        "units: {} records loaded ({:.1} MiB) in {:.1} ms; opened by their ids, each verified once, at {:.1} ms; {files} files listed",
         views.len(),
-        mapped_bytes as f64 / (1 << 20) as f64,
-        mapped.as_secs_f64() * 1e3,
+        loaded_bytes as f64 / (1 << 20) as f64,
+        loaded.as_secs_f64() * 1e3,
         opened.as_secs_f64() * 1e3
     );
     println!(
@@ -87,15 +81,9 @@ fn main() {
         (read - opened).as_secs_f64() * 1e3,
         read.as_secs_f64() * 1e3
     );
-    println!(
-        "footprint: lifetime peak phys_footprint {:.1} MiB (at the start {:.1} MiB)",
-        max_footprint() as f64 / (1 << 20) as f64,
-        at_start as f64 / (1 << 20) as f64
-    );
-
     if let Some(name) = whole {
         // `whole=largest`: the crate of the largest record.
-        let largest = (0..maps.len()).filter(|at| matches!(plan.units[*at], plan::Unit::Crate { .. })).max_by_key(|at| maps[*at].bytes().len());
+        let largest = (0..records_bytes.len()).filter(|at| matches!(plan.units[*at], plan::Unit::Crate { .. })).max_by_key(|at| records_bytes[*at].len());
         let found = if name == "largest" {
             largest
         } else {
@@ -107,8 +95,8 @@ fn main() {
         let unit = &plan.units[at];
         let started = Instant::now();
         let path = records.join(format!("{:x}", unit.key()));
-        let map = blaze_core::Mapping::map_file(&path).unwrap_or_else(|e| fail(&format!("{}: {e}", path.display())));
-        let view = PackView::open_source(&unit.source(), map.bytes()).unwrap_or_else(|e| fail(&shown(&e)));
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| fail(&format!("{}: {e}", path.display())));
+        let view = PackView::open_source(&unit.source(), &bytes).unwrap_or_else(|e| fail(&shown(&e)));
         let opened = started.elapsed();
         let mut sum = 0u64;
         let mut bytes = 0u64;
@@ -127,7 +115,6 @@ fn main() {
             all.as_secs_f64() * 1e3,
             bytes as f64 / (all - opened).as_secs_f64().max(1e-9) / 1e9
         );
-        println!("footprint: lifetime peak phys_footprint {:.1} MiB", max_footprint() as f64 / (1 << 20) as f64);
     }
 }
 

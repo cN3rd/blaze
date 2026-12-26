@@ -780,7 +780,6 @@ name = "blaze-fact-shim"
 version = "0.0.0"
 dependencies = [
  "blaze-build-script",
- "blaze-core",
  "blaze-ids",
  "blaze-own",
  "const-hex",
@@ -793,7 +792,6 @@ name = "blaze-fetch"
 version = "0.0.0"
 dependencies = [
  "blake3",
- "blaze-core",
  "blaze-ids",
  "blaze-json-check",
  "blaze-lex",
@@ -814,6 +812,7 @@ dependencies = [
  "sha1",
  "sha2",
  "tar",
+ "tempfile",
  "zstd",
 ]
 
@@ -3191,6 +3190,19 @@ dependencies = [
  "blaze-sim",
  "foldhash",
  "hashbrown",
+]
+
+[[package]]
+name = "tempfile"
+version = "3.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+dependencies = [
+ "fastrand",
+ "getrandom 0.4.4",
+ "once_cell",
+ "rustix",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
