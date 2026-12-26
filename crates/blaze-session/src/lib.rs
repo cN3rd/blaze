@@ -1854,7 +1854,7 @@ fn run(_os: &'static bstd::entry::Os, cx: &Cx, io: Io, heap: bstd::mem::Heap) ->
     // (Rule 30). Restores all signal dispositions and closes its self-pipe on drop.
     let _command_interrupt = bstd::procs::CommandInterrupt::install().map_err(CliError::Signals)?;
     let args = io.need_args()?;
-    if !cx.is_simulated() && args.get(1).map_or(false, external_candidate) {
+    if args.get(1).map_or(false, external_candidate) {
         let env = io.env();
         let err = io.need_err()?;
         if let Some(status) = tool_dispatch::dispatch_external(cx, &args, env.as_ref(), &err, heap.root())? {

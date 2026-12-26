@@ -71,14 +71,9 @@ pub(crate) fn sources_dir(cx: &Cx, env: &FetchEnv<'_>) -> Result<Dir<ReadWrite>,
     let dir = home_root
         .open_subpath(cx, &env.fs, blaze_paths::home::names::SOURCES, cx.frame())
         .map_err(SourcesDirError::Home)?;
-    let simulated = cx.is_simulated();
     dir.sweep_parts(cx, |_name, tag| {
         let pid = u32::try_from(tag >> 32).unwrap_or(0);
-        if simulated {
-            pid == 0
-        } else {
-            pid > 0 && crate::gc::PidProbe::probe(&crate::gc::OsPidProbe, pid) == crate::gc::PidState::Dead
-        }
+        pid > 0 && crate::gc::PidProbe::probe(&crate::gc::OsPidProbe, pid) == crate::gc::PidState::Dead
     })
     .map_err(SourcesDirError::Sweep)?;
     Ok(dir)
@@ -1451,7 +1446,7 @@ mod net {
             // By the plan's sorted index: a scan would hash every unit's key at each lookup.
             let (units, index) = (self.units, self.index);
             let Some(at) = fetch_task::unit_of(index, Name::new(TaskKind::Fetch, *key)) else { return false };
-            let Some(unit) = units.get(bstd::int::idx(at)) else { return false };
+            let Some(unit) = units.get(usize::try_from(at).unwrap_or(usize::MAX)) else { return false };
             match held_record(self.cx, self.root, unit) {
                 Ok(true) => return true,
                 Ok(false) => {}

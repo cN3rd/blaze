@@ -660,7 +660,7 @@ fn collect_doctor_snapshot(
         }
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    if !cx.is_simulated() {
+    {
         let staging = crate::env_var(env, "TMPDIR")?;
         native_facts(&mut snapshot, home, staging.filter(|path| !path.is_empty()).unwrap_or("/tmp"), cx.frame());
     }

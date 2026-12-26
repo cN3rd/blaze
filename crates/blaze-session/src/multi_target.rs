@@ -123,9 +123,8 @@ impl Inputs {
             self.reads.fetch_add(1, Ordering::Relaxed);
             return Ok(n);
         }
-        let stamp = stamps.stamp(path.as_str(), &source).filter(|stamp| {
-            cx.is_simulated() || stamp.settled(stamps.swept_at_ns(), stamps.granularity_ns())
-        });
+        let stamp = stamps.stamp(path.as_str(), &source)
+            .filter(|stamp| stamp.settled(stamps.swept_at_ns(), stamps.granularity_ns()));
         if let Some((_, bytes)) = files.get(path.as_str()).filter(|(cached, _)| Some(*cached) == stamp) {
             into.try_extend(bytes).map_err(|why| error(FsKind::Stopped(why)))?;
             return Ok(bytes.len());

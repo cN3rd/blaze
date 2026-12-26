@@ -164,7 +164,7 @@ use super::{
     /// `CrateEnv`) on first proc-macro invocation in that crate, instead of eagerly building all
     /// 1,200+ crates up front in `proc_runner::make`.
     struct LazyCallers {
-        slots: HeapOwner<Vec<bstd::sync::PublishOnce<Result<CallerPkg, CallerError>>>>,
+        slots: HeapOwner<Vec<std::sync::OnceLock<Result<CallerPkg, CallerError>>>>,
         list: CrateList<'static>,
         placed: HeapOwner<Vec<(blaze_manifest::lock::LockId, blaze_world::Place<'static>)>>,
         package_of: HeapOwner<Vec<Option<blaze_manifest::lock::LockId>>>,
@@ -184,7 +184,7 @@ use super::{
             { 
                 let mut slots = heap_owner(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(list.len())
                     .map_err(|why| MakeError::Allocation("callers table", blaze_own::AllocFailure::from(why)))?, heap);
-                slots.0.extend((0..list.len()).map(|_| bstd::sync::PublishOnce::new()));
+                slots.0.extend((0..list.len()).map(|_| std::sync::OnceLock::new()));
                 let mut package_of = heap_owner(<Vec<_> as blaze_own::cap::TryAlloc>::try_reserved(world.crates.len())
                     .map_err(|why| MakeError::Allocation("caller packages", blaze_own::AllocFailure::from(why)))?, heap);
                 package_of.0.extend(world.crates.iter().map(|krate| match krate.origin {
@@ -209,14 +209,7 @@ use super::{
 
         fn of(&self, cx: &bstd::cx::Cx, packs: crate::job_texts::Packs<'_>, krate: usize) -> Result<&CallerPkg, CallerFailure<'_>> {
             let slot = self.slots.0.get(krate).ok_or(CallerFailure::Missing)?;
-            let got = match slot.get() {
-                Some(got) => got,
-                None => {
-                    let built = self.build(cx, packs, krate);
-                    let _ = slot.set(built);
-                    slot.get().ok_or(CallerFailure::Build("proc-macro caller slot was not published"))?
-                }
-            };
+            let got = slot.get_or_init(|| self.build(cx, packs, krate));
             got.as_ref().map_err(|CallerError(words)| CallerFailure::Build(words.0.as_str()))
         }
 

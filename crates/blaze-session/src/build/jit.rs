@@ -1464,7 +1464,7 @@ pub(super) fn build_jit_program<'f>(
     // skip reading and parsing the root `Cargo.toml` just to build unused lint rules.
     let mut facts = start_facts(&standing, fs, phases, crate::lints::Lints::NONE);
     let answered = run_names::FromEngine { graph: standing.graph, names: standing.names };
-    let launcher_home = if bundle_scope.is_none() && !cx.is_simulated() {
+    let launcher_home = if bundle_scope.is_none() {
         Some(standing.place.home_root().ok_or_else(|| box_err(ExportCliError::JitLauncher {
             shown: owned_str("HOME and BLAZE_HOME are unset; JIT executable requires a store home path", heap.alloc()),
         }, heap))?)
@@ -1472,9 +1472,8 @@ pub(super) fn build_jit_program<'f>(
         None
     };
 
-    // Only native launchers need an SDK path. Simulated hosts intentionally
-    // have no SDK, and non-Apple targets have no xcrun.
-    let sdk_root = if bundle_scope.is_some() || cx.is_simulated() {
+    // Only native launchers need an SDK path; non-Apple targets have no xcrun.
+    let sdk_root = if bundle_scope.is_some() {
         None
     } else {
         match standing.place.sdk {

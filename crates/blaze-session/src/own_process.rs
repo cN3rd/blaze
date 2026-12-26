@@ -1382,7 +1382,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         let mut tier_table = SymbolTierTable::new();
         let mut pre_opt_cas_keys = CapVec::new();
         let shared = heap.shared();
-        let startup_avail_cores = host.cores().get().min(bstd::int::idx(cx.workers()));
+        let startup_avail_cores = host.cores().get().min(usize::try_from(cx.workers()).unwrap_or(usize::MAX));
         let startup_jit_config =
             JitConfig::for_cores(startup_avail_cores, crate::code_pool::MAX_WORKERS, DEMAND_BOUND);
         let spec_limit = startup_jit_config.max_speculative_queued;
@@ -1953,8 +1953,8 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     let entry = blaze_own::text::format(frame, core::format_args!("{line}"));
     // 3. Resolve the binary and start it from the same decision. A grant wire only
     // takes effect at process startup, including a remote checkout's empty grant set.
-    let route = launch_route(line.form, cx.is_simulated(), grants_wire, overrides.launcher.is_some());
-    let exe = if route != LaunchRoute::InProcess && overrides.launcher.is_none() {
+    let route = launch_route(grants_wire);
+    let exe = if overrides.launcher.is_none() {
         Some(host.exe().map_err(OwnError::Missing)?)
     } else {
         None
@@ -2121,29 +2121,6 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             } else {
                 None
             };
-            #[cfg(any(
-                all(target_os = "macos", target_arch = "aarch64"),
-                all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
-                all(target_os = "windows", any(target_arch = "x86_64", target_arch = "aarch64")),
-            ))]
-            let inproc = {
-                let hosted_grants_wire = vars
-                    .iter()
-                    .rev()
-                    .find(|&&(k, _)| k == grants::VAR)
-                    .map(|&(_, v)| v);
-                InProcessLaunch {
-                    store_dir: store.as_str(),
-                    entry_form: line.form,
-                    entry_symbol: line.symbol,
-                    native_library: native.map(|s| s.library),
-                    boot_image_path: boot_image_path.as_deref(),
-                    boot_image_digest: boot_image_digest.as_deref(),
-                    arg0,
-                    args: launch.args,
-                    hosted_grants_wire,
-                }
-            };
             let run = TieredRun {
                 cx: &cx,
                 err_stream: launch.err,
@@ -2178,15 +2155,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 }),
                 alloc,
             };
-            let ran = run_program_tiered(
-                run, env, launch.out, &spawner, &started, route,
-                #[cfg(any(
-                    all(target_os = "macos", target_arch = "aarch64"),
-                    all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
-                    all(target_os = "windows", any(target_arch = "x86_64", target_arch = "aarch64")),
-                ))]
-                &inproc,
-            );
+            let ran = run_program_tiered(run, &spawner, &started);
             if let Err(why) = lazy.withdraw_all_in_flight() {
                 bstd::error::ignored(why, Ignore::WithdrawInFlight);
             }
@@ -3718,7 +3687,7 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
     }
 
     fn loaded_opt_len(&self) -> usize {
-        bstd::int::idx(self.loaded_opt_count)
+        usize::try_from(self.loaded_opt_count).unwrap_or(usize::MAX)
     }
 
     fn mark_loaded_no_tierup(&mut self, alloc: &BrandedAlloc<'id, Alloc<'_>>, sym: [u8; 32]) {
@@ -4340,7 +4309,7 @@ where
             return Ok(false);
         }
         let wake = self.ensure_wake()?;
-        let want = bstd::int::idx(self.pool_config.tier_up_workers);
+        let want = usize::try_from(self.pool_config.tier_up_workers).unwrap_or(usize::MAX);
         let started = CodePool::start_cached_lir_tier(
             self.cx,
             self.scope,
@@ -4399,7 +4368,7 @@ where
             self.heap,
         )
         .map_err(|err| tiered_jit_error([0; 32], err, self.heap.shared()))?;
-        let wanted = bstd::int::idx(cfg.compile_workers);
+        let wanted = usize::try_from(cfg.compile_workers).unwrap_or(usize::MAX);
         if started.compile_workers() < wanted {
             let spawned = started.compile_workers();
             started.join_and_drain(WALK_END_WAIT, |_| {}, |_| {})
@@ -4564,7 +4533,7 @@ where
         };
         // A lazy pool can start fewer optimizer workers than the scheduler
         // reserved. Settle this request without poisoning the symbol.
-        if bstd::int::idx(worker.0) >= pool.tier_up_workers() {
+        if usize::try_from(worker.0).unwrap_or(usize::MAX) >= pool.tier_up_workers() {
             return Ok(false);
         }
         pool.dispatch_tier_up(worker, work)
@@ -4836,521 +4805,19 @@ fn format_dock_symbol<'r, 'a, F: Front, R: run_parent::Folder>(
     }
 }
 
-/// Darwin process-wide exit callbacks can point into guest code. Joining the
-/// entry pthread only runs thread destructors. Use the launcher there so C exit
-/// runs with live JIT control, and wait for the process before retiring the run.
-const IN_PROCESS_JIT_SUPPORTED: bool = cfg!(any(
-    all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
-    all(target_os = "windows", any(target_arch = "x86_64", target_arch = "aarch64")),
-));
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LaunchRoute {
-    InProcess,
     External,
     /// The child's std provider reads its own immutable grants at startup. Give
     /// the application its original streams, with no intervening PTY or JIT UI.
     WithGrants,
 }
 
-fn launch_route(form: EntryForm, simulated: bool, grants_wire: Option<&str>, explicit_launcher: bool) -> LaunchRoute {
+fn launch_route(grants_wire: Option<&str>) -> LaunchRoute {
     if grants_wire.is_some() {
         LaunchRoute::WithGrants
-    } else if explicit_launcher || form == EntryForm::Comptime || simulated || !IN_PROCESS_JIT_SUPPORTED {
-        LaunchRoute::External
     } else {
-        LaunchRoute::InProcess
-    }
-}
-
-/// Typed 1-process launch parameters handed directly to [`blaze_launch_rt::run_mode::run_in_process`]
-/// without env-var serialization or Unix-socket IPC.
-#[cfg(any(
-    all(target_os = "macos", target_arch = "aarch64"),
-    all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
-    all(target_os = "windows", any(target_arch = "x86_64", target_arch = "aarch64")),
-))]
-struct InProcessLaunch<'a> {
-    store_dir: &'a str,
-    entry_form: EntryForm,
-    entry_symbol: CodeSymbol,
-    native_library: Option<RecordId>,
-    boot_image_path: Option<&'a str>,
-    boot_image_digest: Option<&'a str>,
-    arg0: &'a str,
-    args: &'a [&'a str],
-    hosted_grants_wire: Option<&'a str>,
-}
-
-#[cfg(any(
-    all(target_os = "macos", target_arch = "aarch64"),
-    all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
-    all(target_os = "windows", any(target_arch = "x86_64", target_arch = "aarch64")),
-))]
-mod in_process_jit {
-    use core::alloc::Allocator;
-    use core::time::Duration;
-    use std::sync::{Arc, Condvar, Mutex};
-    use std::thread::JoinHandle;
-
-    use blaze_ladder::run::special::EntryForm;
-    use blaze_launch_rt::run_mode::{
-        Dlsym, Folder, InProcessBridge, InProcessExit, InProcessHanded, InProcessRecv,
-        LauncherOwn, NativeStart, RunModeError, STOPPED, run_in_process,
-    };
-    use bstd::Deadline;
-    use bstd::Cx;
-    use bstd::clock::Clock;
-    use bstd::out::Out;
-    use bstd::procs::{
-        ChannelError, ChannelReady, Exit, Message, PREFIX, ParentSignals, Reaped, RunChild,
-        RunError, RunFault, RunStep, RunWaited, Waited, WakePipe, whole_messages,
-    };
-
-    use super::InProcessLaunch;
-
-    /// In-process signal adapter: leaves `SIGINT`/`SIGTERM` at the single process's natural
-    /// dispositions so Ctrl-C ends the guest directly (no child process group to shield).
-    pub(super) struct InProcessSignals;
-
-    impl ParentSignals for InProcessSignals {
-        fn take_terminate(&mut self, _now: Duration) -> bool {
-            false
-        }
-    }
-
-    /// Zero-socket 1-process [`RunChild`] driving [`run_in_process`] over [`InProcessBridge`] and
-    /// its lock-free [`blaze_launch_rt::ShmPromoteRing`].
-    pub(super) struct InProcessJitChild<'c> {
-        bridge: Arc<InProcessBridge>,
-        cx: &'c Cx,
-        err: &'c Out,
-        clock: &'c Clock,
-        finished: Arc<(Mutex<Option<InProcessExit>>, Condvar)>,
-        runner: Option<JoinHandle<()>>,
-    }
-
-    impl<'c> InProcessJitChild<'c> {
-        pub(super) fn start(
-            inproc: &InProcessLaunch<'_>,
-            cx: &'c Cx,
-            err: &'c Out,
-            clock: &'c Clock,
-            heap: &'static blaze_own::Heap,
-        ) -> Result<Self, RunError> {
-            let bridge = InProcessBridge::new().map_err(|_| RunError {
-                step: RunStep::Start,
-                proc: None,
-                fault: RunFault::Host {
-                    what: "could not allocate in-process ShmPromoteRing",
-                    os: 0,
-                },
-            })?;
-            let finished = Arc::new((Mutex::new(None), Condvar::new()));
-
-            let store_bytes = inproc.store_dir.as_bytes().to_vec();
-            let entry_form = inproc.entry_form;
-            let entry_symbol = inproc.entry_symbol;
-            let native_start = inproc.native_library.map(NativeStart::Eager);
-            let boot_image_path = inproc.boot_image_path.map(|p| p.as_bytes().to_vec());
-            let boot_image_digest = inproc.boot_image_digest.map(|d| d.as_bytes().to_vec());
-            let mut guest_args: std::vec::Vec<std::string::String> =
-                std::vec::Vec::with_capacity(inproc.args.len().saturating_add(1));
-            guest_args.push(std::string::String::from(inproc.arg0));
-            for &arg in inproc.args {
-                guest_args.push(std::string::String::from(arg));
-            }
-            let hosted_grants: std::vec::Vec<(std::string::String, std::string::String)> =
-                match inproc.hosted_grants_wire {
-                    Some(wire) => blaze_launch::grants::parse(wire.as_bytes())
-                        .map_err(|_| RunError {
-                            step: RunStep::Start,
-                            proc: None,
-                            fault: RunFault::Host {
-                                what: "malformed BLAZE_LAUNCH_GRANTS wire for in-process hosted run",
-                                os: 0,
-                            },
-                        })?
-                        .iter()
-                        .map(|(k, v)| (std::string::String::from(k), std::string::String::from(v)))
-                        .collect(),
-                    None => std::vec::Vec::new(),
-                };
-
-            let runner_bridge = Arc::clone(&bridge);
-            let runner_finished = Arc::clone(&finished);
-            let shared = heap.shared();
-
-            let runner = std::thread::Builder::new()
-                .name("blaze-jit-inproc".to_owned())
-                .spawn(move || {
-                    let folder = Folder::new(&store_bytes);
-                    let boot_image: Option<(&[u8], Option<&[u8]>)> = boot_image_path
-                        .as_deref()
-                        .map(|path| (path, boot_image_digest.as_deref()));
-                    let arg_refs: std::vec::Vec<&str> =
-                        guest_args.iter().map(std::string::String::as_str).collect();
-                    let outcome = match entry_form {
-                        EntryForm::Unit | EntryForm::CMain => {
-                            type NoHost = fn() -> Result<((), ()), &'static str>;
-                            let handed = if entry_form == EntryForm::Unit {
-                                InProcessHanded::Unit
-                            } else {
-                                InProcessHanded::CMain
-                            };
-                            run_in_process::<_, _, NoHost, (), ()>(
-                                &runner_bridge,
-                                &folder,
-                                entry_symbol,
-                                native_start,
-                                boot_image,
-                                &arg_refs,
-                                handed,
-                                LauncherOwn::new(Dlsym),
-                                shared,
-                            )
-                        }
-                        EntryForm::Hosted => {
-                            let hosted_args = guest_args.clone();
-                            let make_hosted = move || -> Result<
-                                (std::boxed::Box<bstd::hosting::Hosting>, bstd::wire::HostTable),
-                                &'static str,
-                            > {
-                                let os = blaze_core::Os::process();
-                                let world = bstd::io::NativeWorld {
-                                    root: std::path::Path::new("."),
-                                    threads: 1,
-                                    env: bstd::env::Vars::given(std::vec::Vec::new()),
-                                    args: bstd::args::ArgList::given(std::vec::Vec::new()),
-                                    host_name: Arc::from(""),
-                                    seed: None,
-                                    above: 0,
-                                    limits: bstd::io::Limits::USUAL,
-                                };
-                                let io = bstd::io::Io::native_in(os, world).map_err(|_| {
-                                    "in-process hosted program world could not be made"
-                                })?;
-                                let host = bstd::hosting::Hosting::new(
-                                    io,
-                                    hosted_args,
-                                    hosted_grants,
-                                    4096,
-                                    shared,
-                                );
-                                let table = host.table();
-                                Ok((host, table))
-                            };
-                            run_in_process(
-                                &runner_bridge,
-                                &folder,
-                                entry_symbol,
-                                native_start,
-                                boot_image,
-                                &arg_refs,
-                                InProcessHanded::Hosted(make_hosted),
-                                LauncherOwn::new(Dlsym),
-                                shared,
-                            )
-                        }
-                        EntryForm::Comptime => Err(RunModeError::NotBuilt {
-                            what: "comptime entry routed to in-process JIT runner",
-                        }),
-                    };
-                    let exit = match outcome {
-                        Ok(status) => InProcessExit::Returned(status),
-                        Err(RunModeError::Unwound) => InProcessExit::Unwound,
-                        Err(why) => {
-                            let detail = runner_bridge
-                                .take_runtime_error()
-                                .unwrap_or_else(|| format!("{why}"));
-                            InProcessExit::Failed(detail)
-                        }
-                    };
-                    let (lock, cv) = &*runner_finished;
-                    let mut slot = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                    *slot = Some(exit);
-                    cv.notify_all();
-                })
-                .map_err(|_| RunError {
-                    step: RunStep::Start,
-                    proc: None,
-                    fault: RunFault::Host {
-                        what: "could not spawn in-process JIT runner thread",
-                        os: 0,
-                    },
-                })?;
-
-            Ok(Self { bridge, cx, err, clock, finished, runner: Some(runner) })
-        }
-
-        fn join_runner(&mut self) -> Result<(), RunError> {
-            if let Some(handle) = self.runner.take() {
-                if let Err(payload) = handle.join() {
-                    // RunFault::Host carries only static text. Report the payload
-                    // here, preserving the run failure even with closed stderr.
-                    let detail = crate::code_pool::failure::panic_payload_message(payload.as_ref());
-                    if let Err(why) = self.err.line(self.cx, format_args!("blaze: in-process JIT runner panicked: {detail}")) {
-                        bstd::error::ignored(why, super::Ignore::Unsaid);
-                    }
-                    return Err(Self::runner_error("in-process JIT runner panicked"));
-                }
-            }
-            Ok(())
-        }
-
-        fn runner_error(what: &'static str) -> RunError {
-            RunError { step: RunStep::Wait, proc: None, fault: RunFault::Host { what, os: 0 } }
-        }
-
-        fn exit_to_bstd(&self, exit: InProcessExit) -> Exit {
-            match exit {
-                InProcessExit::Returned(code) => Exit::Exited(code),
-                InProcessExit::Unwound => Exit::Signaled(6),
-                InProcessExit::Failed(msg) => {
-                    if !msg.is_empty() {
-                        if let Err(why) = self.err.line(self.cx, format_args!("blaze: {msg}")) {
-                            bstd::error::ignored(why, super::Ignore::Unsaid);
-                        }
-                    }
-                    Exit::Exited(STOPPED)
-                }
-            }
-        }
-    }
-
-    impl Drop for InProcessJitChild<'_> {
-        fn drop(&mut self) {
-            // An IPC error can bypass both wait and kill. Never detach the
-            // runner while dropping its bridge and shared promotion ring.
-            if self.runner.is_some() {
-                self.bridge.request_stop();
-                if let Err(why) = self.join_runner() {
-                    // Drop may already be unwinding after a run error.
-                    if let Err(error) = self.err.line(self.cx, format_args!("blaze: failed to join guest during teardown: {why}")) {
-                        bstd::error::ignored(error, super::Ignore::Unsaid);
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn dropping_child_joins_guest_and_worker_before_releasing_ring() {
-        use core::sync::atomic::{AtomicBool, Ordering};
-        use bstd::io::{Io, Limits, SimWorld};
-        use super::TestValue;
-
-        let io = Io::simulated(SimWorld::new(38, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("context");
-        let err = io.need_err().must("stderr");
-        let clock = io.need_clock().must("clock");
-        let bridge = InProcessBridge::new().must("promotion ring");
-        let ring = Arc::downgrade(&bridge);
-        let worker_ring = ring.clone();
-        let finished = Arc::new(AtomicBool::new(false));
-        let joined = Arc::clone(&finished);
-        let runner = std::thread::spawn(move || {
-            let worker = std::thread::spawn(move || {
-                assert!(worker_ring.upgrade().is_some(), "ring released during guest teardown");
-            });
-            worker.join().must("guest worker");
-            joined.store(true, Ordering::Release);
-        });
-        drop(InProcessJitChild {
-            bridge, cx: &cx, err: &err, clock: &clock, runner: Some(runner),
-            finished: Arc::new((Mutex::new(None), Condvar::new())),
-        });
-        assert!(finished.load(Ordering::Acquire));
-        assert!(ring.upgrade().is_none());
-    }
-
-    #[test]
-    fn panicked_guest_reports_through_the_supplied_error_stream() {
-        use bstd::io::{Io, Limits, SimWorld};
-        use super::TestValue;
-
-        let io = Io::simulated(SimWorld::new(39, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).must("context");
-        let err = io.need_err().must("stderr");
-        let clock = io.need_clock().must("clock");
-        let mut child = InProcessJitChild {
-            bridge: InProcessBridge::new().must("promotion ring"),
-            cx: &cx,
-            err: &err,
-            clock: &clock,
-            finished: Arc::new((Mutex::new(None), Condvar::new())),
-            runner: Some(std::thread::spawn(|| panic!("guest panic marker"))),
-        };
-        assert!(child.join_runner().is_err());
-        let said = io.script(|host| host.err.clone()).must("captured stderr");
-        assert!(std::string::String::from_utf8_lossy(&said).contains("guest panic marker"));
-    }
-
-    impl RunChild for InProcessJitChild<'_> {
-        type Left = ();
-
-        fn now(&self) -> Duration {
-            self.clock.now().since_start()
-        }
-
-        fn recv_message<A: Allocator>(
-            &mut self,
-            into: &mut blaze_own::Vec<u8, A>,
-            most: u32,
-            deadline: Deadline,
-        ) -> Result<Message, RunError> {
-            loop {
-                let whole = whole_messages(into.as_slice());
-                if whole > 0 {
-                    return Ok(Message::Whole { len: whole });
-                }
-                let body_len = if let [a, b, c, d, ..] = into.as_slice() {
-                    Some(u32::from_be_bytes([*a, *b, *c, *d]))
-                } else {
-                    None
-                };
-                if let Some(body_len) = body_len {
-                    if body_len > most {
-                        return Err(RunError {
-                            step: RunStep::Recv,
-                            proc: None,
-                            fault: RunFault::Channel(ChannelError::TooLong { len: body_len, most }),
-                        });
-                    }
-                }
-                let now = self.now();
-                let wait = if deadline.passed(now) {
-                    Duration::ZERO
-                } else {
-                    deadline.left(now).min(Duration::from_millis(50))
-                };
-                match self.bridge.recv_into(into, wait) {
-                    InProcessRecv::Bytes(_) => {}
-                    InProcessRecv::Closed => {
-                        if into.is_empty() {
-                            return Ok(Message::Closed);
-                        }
-                        let want = body_len.map_or(PREFIX, |len| {
-                            PREFIX.saturating_add(usize::try_from(len).unwrap_or(usize::MAX))
-                        });
-                        return Err(RunError {
-                            step: RunStep::Recv,
-                            proc: None,
-                            fault: RunFault::Channel(ChannelError::Torn {
-                                have: into.len(),
-                                want,
-                            }),
-                        });
-                    }
-                    InProcessRecv::TimedOut => {
-                        if deadline.passed(self.now()) {
-                            return Ok(Message::Deadline);
-                        }
-                    }
-                }
-            }
-        }
-
-        fn send(&mut self, bytes: &[u8], _deadline: Deadline) -> Result<(), RunError> {
-            if self.bridge.send_to_guest(bytes) {
-                Ok(())
-            } else {
-                Err(RunError {
-                    step: RunStep::Send,
-                    proc: None,
-                    fault: RunFault::Channel(ChannelError::Hangup),
-                })
-            }
-        }
-
-        fn wait_ready(
-            &mut self,
-            want_read: bool,
-            want_write: bool,
-            deadline: Deadline,
-        ) -> Result<ChannelReady, RunError> {
-            let readable = want_read && self.bridge.has_parent_readable();
-            if readable || want_write || !want_read {
-                return Ok(ChannelReady { readable, writable: want_write });
-            }
-            let now = self.now();
-            let wait = if deadline.passed(now) { Duration::ZERO } else { deadline.left(now) };
-            let readable = self.bridge.wait_parent_readable(wait);
-            Ok(ChannelReady { readable, writable: false })
-        }
-
-        fn wait_ready_or_wake(
-            &mut self,
-            want_read: bool,
-            want_write: bool,
-            wake: Option<&WakePipe>,
-            deadline: Deadline,
-        ) -> Result<(ChannelReady, bool), RunError> {
-            let woken = wake.map_or(false, WakePipe::clear_if_armed);
-            let readable = want_read && self.bridge.has_parent_readable();
-            if readable || want_write || woken {
-                return Ok((ChannelReady { readable, writable: want_write }, woken));
-            }
-            loop {
-                let now = self.now();
-                if deadline.passed(now) {
-                    let readable = want_read && self.bridge.has_parent_readable();
-                    let woken = wake.map_or(false, WakePipe::clear_if_armed);
-                    return Ok((ChannelReady { readable, writable: false }, woken));
-                }
-                let left = deadline.left(now);
-                let slice = if wake.is_some() { left.min(Duration::from_micros(250)) } else { left };
-                let readable = want_read && self.bridge.wait_parent_readable(slice);
-                let woken = wake.map_or(false, WakePipe::clear_if_armed);
-                if readable || woken {
-                    return Ok((ChannelReady { readable, writable: false }, woken));
-                }
-            }
-        }
-
-        fn wait(mut self, deadline: Deadline) -> Result<RunWaited<Self>, RunError> {
-            let (lock, cv) = &*self.finished;
-            let Ok(mut guard) = lock.lock() else {
-                return Err(Self::runner_error("guest exit lock poisoned"));
-            };
-            while guard.is_none() {
-                if self.runner.as_ref().map_or(false, JoinHandle::is_finished) {
-                    drop(guard);
-                    self.join_runner()?;
-                    return Err(Self::runner_error("guest runner ended without a status"));
-                }
-                let now = self.now();
-                if deadline.passed(now) {
-                    drop(guard);
-                    return Ok(Waited::Running(self));
-                }
-                let slice = deadline.left(now).min(Duration::from_millis(50));
-                let Ok((next, _)) = cv.wait_timeout(guard, slice) else {
-                    return Err(Self::runner_error("guest exit lock poisoned during wait"));
-                };
-                guard = next;
-            }
-            let exit = guard.take().ok_or_else(|| Self::runner_error("guest exit missing after wait"))?;
-            drop(guard);
-            self.join_runner()?;
-            Ok(Waited::Ended(Reaped { exit: self.exit_to_bstd(exit), left: () }))
-        }
-
-        fn kill(mut self) -> Result<Reaped<Self::Left>, RunError> {
-            self.bridge.request_stop();
-            self.join_runner()?;
-            let Ok(mut guard) = self.finished.0.lock() else {
-                return Err(Self::runner_error("guest exit lock poisoned during kill"));
-            };
-            let exit = guard.take().ok_or_else(|| Self::runner_error("guest runner ended without a status"))?;
-            drop(guard);
-            Ok(Reaped { exit: self.exit_to_bstd(exit), left: () })
-        }
-
-        fn terminate(&mut self) -> Result<(), RunError> {
-            self.bridge.request_stop();
-            Ok(())
-        }
+        LaunchRoute::External
     }
 }
 
@@ -5402,36 +4869,13 @@ struct TieredRun<'s, 'r, 'a, 'm, 't, 'b, 'n, 'id, F: Front> {
 
 fn run_program_tiered<'h, 'm, 't, 'b, F: Front<Maker = run_parent::VerifiedRunMaker<'h>>>(
     run: TieredRun<'_, '_, '_, 'm, 't, 'b, '_, '_, F>,
-    _env: &bstd::env::Env,
-    _out_stream: &bstd::out::Out,
     spawner: &Spawner,
     launch: &run_loop::Launch<'_>,
-    route: LaunchRoute,
-    #[cfg(any(
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
-        all(target_os = "windows", any(target_arch = "x86_64", target_arch = "aarch64")),
-    ))]
-    inproc: &InProcessLaunch<'_>,
 ) -> Result<Ran, LoopError>
 where
     'm: 't,
     'h: 'b,
 {
-    #[cfg(any(
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")),
-        all(target_os = "windows", any(target_arch = "x86_64", target_arch = "aarch64")),
-    ))]
-    if route == LaunchRoute::InProcess {
-        run.lazy.watch().see(Step::Started);
-        let child = in_process_jit::InProcessJitChild::start(inproc, run.cx, run.err_stream, run.clock, run.heap)
-            .map_err(LoopError::Start)?;
-        let mut dock = crate::jit_progress::NoopJitDock;
-        let mut signals = in_process_jit::InProcessSignals;
-        return run_program_tiered_with_child(run, child, &mut dock, &mut signals);
-    }
-
     let mut dock = NoopJitDock;
     let spec = RunSpec {
         program: launch.launcher,
@@ -5498,7 +4942,7 @@ where
 
     let ran = {
         let scope = cx.scope();
-        let avail_cores = host_cores.min(bstd::int::idx(cx.workers()));
+        let avail_cores = host_cores.min(usize::try_from(cx.workers()).unwrap_or(usize::MAX));
         let base_jit_config =
             JitConfig::for_cores(avail_cores, crate::code_pool::MAX_WORKERS, DEMAND_BOUND);
         let tier_up_inflight = base_jit_config.max_tier_up_inflight.max(MAX_INFLIGHT_TIERUP);
@@ -7307,7 +6751,7 @@ use core::num::NonZeroUsize;
         CachedLirWork, CapVec, CasKey, CertMatch, CheckpointDelta, Chosen, CodeKey, CodePool, CodeStore,
         CodeSymbol, CompileDone, CompileMade, CompileResult, ContentId, Covariant, DEMAND_BOUND, Delivery,
         DemandHint, DemandTarget, Driver, DropWith, Duration, EntryError, EntryForm, ExportLtoMachine,
-        Form, Frame, Front, GuardedVec, IN_PROCESS_JIT_SUPPORTED, Isa, ItemKey,
+        Form, Frame, Front, GuardedVec, Isa, ItemKey,
         JitConfig, JitEffect, JitScheduler, JitWorkerId, LAUNCHER, LaunchHint, LaunchRoute, Lazy, Lent, LentError,
         LinearGuard, Locality, LoopError, LtHashMap, LtoProducerId, MOST_BYTES, Namespace, Nanos, Needed, Needs,
         OPT_CODE_REC_DOMAIN, OptLookup, OptOverride, Os, OwnError, ParentError, Path, PoolClock, PrevWarmImage,
@@ -7504,24 +6948,10 @@ use core::num::NonZeroUsize;
 
     #[test]
     fn process_grants_always_reach_a_fresh_runtime_with_inherited_streams() {
-        for form in [EntryForm::Unit, EntryForm::CMain, EntryForm::Hosted] {
-            for wire in ["1:", "1:fs-read=.", "1:all"] {
-                assert_eq!(launch_route(form, false, Some(wire), true), LaunchRoute::WithGrants);
-                assert_eq!(launch_route(form, false, Some(wire), false), LaunchRoute::WithGrants);
-            }
-            assert_eq!(launch_route(form, false, None, true), LaunchRoute::External);
-            assert_eq!(launch_route(form, true, None, false), LaunchRoute::External);
-            assert_eq!(launch_route(form, false, None, false) == LaunchRoute::InProcess, IN_PROCESS_JIT_SUPPORTED);
+        for wire in ["1:", "1:fs-read=.", "1:all"] {
+            assert_eq!(launch_route(Some(wire)), LaunchRoute::WithGrants);
         }
-        assert_eq!(launch_route(EntryForm::Comptime, false, None, false), LaunchRoute::External);
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn darwin_guest_exit_callbacks_run_in_the_launcher() {
-        for form in [EntryForm::Unit, EntryForm::CMain, EntryForm::Hosted] {
-            assert_eq!(launch_route(form, false, None, false), LaunchRoute::External);
-        }
+        assert_eq!(launch_route(None), LaunchRoute::External);
     }
 
     /// Asserts: the launcher is found beside the binary; a hosted program gets
