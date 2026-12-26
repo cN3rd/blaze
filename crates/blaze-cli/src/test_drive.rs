@@ -3292,7 +3292,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         // A plain child may read ambient host state outside recorded roots.
         // Do not reuse its result as an incremental certificate.
         let (mut keep, mut keep_detail): (Result<(), NotKept>, Option<cap::String>) =
-            (Err(NotKept::Unsandboxed), Some(str::to_owned("plain child process")));
+            (Err(NotKept::Ambient), Some(str::to_owned("plain child process")));
         let can_boot = cfg!(target_arch = "aarch64")
             && self.boot.visible
             && may_load_test_image(keep, head.line.form);
@@ -5948,7 +5948,7 @@ mod native_tests {
         use blaze_ladder::run::special::EntryForm;
         assert!(!may_load_test_image(Ok(()), EntryForm::Unit));
         assert!(!may_load_test_image(Ok(()), EntryForm::CMain));
-        for reason in [NotKept::Foreign, NotKept::Untraced, NotKept::Unsandboxed] {
+        for reason in [NotKept::Foreign, NotKept::Untraced, NotKept::Ambient] {
             assert!(may_load_test_image(Err(reason), EntryForm::Unit));
             assert!(!may_load_test_image(Err(reason), EntryForm::Comptime));
         }

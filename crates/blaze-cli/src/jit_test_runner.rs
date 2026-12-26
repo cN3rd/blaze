@@ -179,7 +179,7 @@ pub(crate) fn classify_test_isolation(
             not_kept,
             NotKept::WroteOutside
                 | NotKept::Foreign
-                | NotKept::Unsandboxed
+                | NotKept::Ambient
                 | NotKept::Threads
         );
         if mutates {

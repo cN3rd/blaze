@@ -84,8 +84,8 @@ pub enum NotKept {
     WroteOutside,
     /// It entered code the tracer cannot see (inline assembly, an unbound foreign call).
     Foreign,
-    /// It ran outside the sandbox.
-    Unsandboxed,
+    /// A plain child may observe ambient host state outside its declared inputs.
+    Ambient,
     /// It read through a descriptor the tracer did not see opened.
     Descriptor,
     /// It started a second thread and no reach set was given for it.

@@ -46,7 +46,7 @@ fn table<'r>(short: &'r [u8], long: &'r [u8], refused: &'r str) -> GuardedVec<Ve
         NotKept::Network,
         NotKept::WroteOutside,
         NotKept::Foreign,
-        NotKept::Unsandboxed,
+        NotKept::Ambient,
         NotKept::Descriptor,
         NotKept::Threads,
         NotKept::Untraced,

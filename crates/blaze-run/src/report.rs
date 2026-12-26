@@ -39,12 +39,12 @@
 //! - The summary: for every test in path order `event` (`"test"`), `test`, `path`, `outcome`
 //!   (`kept`, `passed`, `failed`, `ignored`, `bench`), `ran_because` (`run_all`, `no_record`,
 //!   `last_failed`, `last_not_kept`, `moved`, `unsettled`), `basis` (`unchanged`, `answers`),
-//!   `not_kept` (`clock`, `network`, `wrote_outside`, `foreign`, `unsandboxed`, `descriptor`,
+//!   `not_kept` (`clock`, `network`, `wrote_outside`, `foreign`, `ambient`, `descriptor`,
 //!   `threads`), `failure` (as `ended`, with `timed_out` for a kill); then each finding `event`
 //!   (`"flaky"`), `test`, `path`, `address`, `passed_on`, `failed_on`, `failure`, `rule`; then
 //!   `{"event":"summary","result":"failed","ran":3,"passed":2,"failed":1,"reused":2,
 //!   "not_kept":1,"not_kept_by":{"clock":1,"network":0,"wrote_outside":0,"foreign":0,
-//!   "unsandboxed":0,"descriptor":0,"threads":0},"ignored":1,"benches":1,"filtered_out":2,
+//!   "ambient":0,"descriptor":0,"threads":0},"ignored":1,"benches":1,"filtered_out":2,
 //!   "flaky":2}` (one line).
 
 // #![blaze::sans_io]
@@ -170,7 +170,7 @@ const NOT_KEPT: [NotKept; 8] = [
     NotKept::Network,
     NotKept::WroteOutside,
     NotKept::Foreign,
-    NotKept::Unsandboxed,
+    NotKept::Ambient,
     NotKept::Descriptor,
     NotKept::Threads,
     NotKept::Untraced,
@@ -182,7 +182,7 @@ const fn not_kept_key(why: NotKept) -> &'static str {
         NotKept::Network => "network",
         NotKept::WroteOutside => "wrote_outside",
         NotKept::Foreign => "foreign",
-        NotKept::Unsandboxed => "unsandboxed",
+        NotKept::Ambient => "ambient",
         NotKept::Descriptor => "descriptor",
         NotKept::Threads => "threads",
         NotKept::Untraced => "untraced",
@@ -190,13 +190,13 @@ const fn not_kept_key(why: NotKept) -> &'static str {
 }
 
 fn not_kept_count(counts: &mut [u32; NOT_KEPT.len()], why: NotKept) -> &mut u32 {
-    let [clock, network, outside, foreign, unsandboxed, descriptor, threads, untraced] = counts;
+    let [clock, network, outside, foreign, ambient, descriptor, threads, untraced] = counts;
     match why {
         NotKept::Clock => clock,
         NotKept::Network => network,
         NotKept::WroteOutside => outside,
         NotKept::Foreign => foreign,
-        NotKept::Unsandboxed => unsandboxed,
+        NotKept::Ambient => ambient,
         NotKept::Descriptor => descriptor,
         NotKept::Threads => threads,
         NotKept::Untraced => untraced,

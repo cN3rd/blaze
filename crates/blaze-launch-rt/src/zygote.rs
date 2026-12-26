@@ -98,8 +98,6 @@ pub enum DriverError<'s> {
     Call { call: &'static str, errno: i32, row: Option<u32> },
     /// A system framework is loaded: its state does not survive a fork (zygote.rs, "macOS").
     Framework { image: String },
-    /// No test sandbox is built for this platform.
-    NoSandbox { platform: &'static str },
 }
 
 impl fmt::Display for DriverError<'_> {
@@ -115,7 +113,6 @@ impl fmt::Display for DriverError<'_> {
                 "the test program loads a framework from {image}; a system framework's threads and Mach ports do not survive a fork, \
                  so its tests cannot run one process each from a zygote"
             ),
-            DriverError::NoSandbox { platform } => write!(f, "no test sandbox is built for {platform}: blaze does not run tests unsandboxed"),
         }
     }
 }

@@ -222,7 +222,7 @@ One row per operation and site in blaze-run oscall.rs `RULES`; the reasons are p
 | Code the tracer cannot see (inline assembly, an unbound foreign call, a program not of the workspace) | Not kept (`Foreign`) |
 | A spawned workspace binary (`CARGO_BIN_EXE_<n>`) | Traced: its asks join the test's |
 | A descriptor the sandbox did not see opened | Not kept (`Descriptor`) |
-| Not sandboxed | Not kept (`Unsandboxed`); its base key says it ran outside |
+| Ambient child | Not kept (`Ambient`); host reads beyond declared inputs are not inferred |
 
 A test that cannot be traced is not kept, by name, every time it runs: never an error, never rerun
 under another rule. Failures are not kept: a failing test runs every time it is asked. An undone
