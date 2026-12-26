@@ -22,8 +22,9 @@ pub use blaze_ids::crc32c::{crc32c, extend as crc32c_extend};
 pub use sha2::Sha256;
 use sha2::Digest as _;
 
-// Large by-value block volumes can leave nightly-generated call frames under-aligned.
-// Align the local hash state before SIMD initialization in filesystem block paths.
+// Align streaming hash state for filesystem block paths. Large by-value
+// time-travel volumes instead use one-shot hashes: nightly can misalign this
+// type's return slot in their deeper call frames.
 #[repr(align(32))]
 pub(crate) struct AlignedBlake3(Blake3);
 

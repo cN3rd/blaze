@@ -4688,81 +4688,66 @@ fn sync_driver<D: BlockDriver>(driver: &mut D) -> Result<(), TimeTravelError> {
 // Domain-Separated BLAKE3 Hash Functions & Delta Stream Verifier
 // ============================================================================
 
+// A one-shot buffer avoids returning a large SIMD hash state through nightly's
+// under-aligned return slot in deeply nested block-volume calls.
+fn block_hash<const N: usize>(domain: &[u8; 32], fields: &[u8; N], blk: &Block4K) -> [u8; BLAKE3_LEN] {
+    const { assert!(N <= 24); }
+    let mut input = [0u8; BLOCK_SIZE + 32 + 24];
+    input[..32].copy_from_slice(domain);
+    input[32..32 + N].copy_from_slice(fields);
+    input[32 + N..32 + N + BLOCK_SIZE].copy_from_slice(blk.as_bytes());
+    *blake3::hash(&input[..32 + N + BLOCK_SIZE]).as_bytes()
+}
+
 fn compute_superblock_checksum(slot_pba: u64, raw: &[u8; BLOCK_SIZE]) -> [u8; BLAKE3_LEN] {
-    let mut h = crate::digest::AlignedBlake3::new();
-    h.update(DOMAIN_SUPERBLOCK);
-    h.update(&slot_pba.to_le_bytes());
-    h.update(raw.get(0..SB_CHECKSUM_OFFSET).unwrap_or(&[]));
-    h.update(raw.get(SB_CHECKSUM_OFFSET + BLAKE3_LEN..SB_TRAILER_OFFSET).unwrap_or(&[]));
-    h.finalize()
+    let mut input = [0u8; BLOCK_SIZE + 32 + 8];
+    input[..32].copy_from_slice(DOMAIN_SUPERBLOCK);
+    input[32..40].copy_from_slice(&slot_pba.to_le_bytes());
+    input[40..40 + SB_CHECKSUM_OFFSET].copy_from_slice(&raw[..SB_CHECKSUM_OFFSET]);
+    let suffix = &raw[SB_CHECKSUM_OFFSET + BLAKE3_LEN..SB_TRAILER_OFFSET];
+    input[40 + SB_CHECKSUM_OFFSET..40 + SB_CHECKSUM_OFFSET + suffix.len()].copy_from_slice(suffix);
+    *blake3::hash(&input[..40 + SB_CHECKSUM_OFFSET + suffix.len()]).as_bytes()
 }
 
 fn compute_radix_node_hash(level: u8, pba: u64, blk: &Block4K) -> u64 {
-    let mut h = crate::digest::AlignedBlake3::new();
-    h.update(DOMAIN_RADIX_NODE);
-    h.update(&[level]);
-    h.update(&pba.to_le_bytes());
-    h.update(blk.as_bytes());
-    let digest = h.finalize();
-    read_u64_le(&digest, 0).unwrap_or(0)
+    let mut fields = [0u8; 9];
+    fields[0] = level;
+    fields[1..].copy_from_slice(&pba.to_le_bytes());
+    read_u64_le(&block_hash(DOMAIN_RADIX_NODE, &fields, blk), 0).unwrap_or(0)
 }
 
 fn compute_data_block_hash(logical_lba: u64, pba: u64, born_txg: u64, blk: &Block4K) -> u64 {
-    let mut h = crate::digest::AlignedBlake3::new();
-    h.update(DOMAIN_DATA_BLOCK);
-    h.update(&logical_lba.to_le_bytes());
-    h.update(&pba.to_le_bytes());
-    h.update(&born_txg.to_le_bytes());
-    h.update(blk.as_bytes());
-    let digest = h.finalize();
-    read_u64_le(&digest, 0).unwrap_or(0)
+    let mut fields = [0u8; 24];
+    fields[..8].copy_from_slice(&logical_lba.to_le_bytes());
+    fields[8..16].copy_from_slice(&pba.to_le_bytes());
+    fields[16..].copy_from_slice(&born_txg.to_le_bytes());
+    read_u64_le(&block_hash(DOMAIN_DATA_BLOCK, &fields, blk), 0).unwrap_or(0)
 }
 
 fn compute_delta_data_hash(logical_lba: u64, born_txg: u64, blk: &Block4K) -> u64 {
-    let mut h = crate::digest::AlignedBlake3::new();
-    h.update(DOMAIN_DELTA_STREAM);
-    h.update(&logical_lba.to_le_bytes());
-    h.update(&born_txg.to_le_bytes());
-    h.update(blk.as_bytes());
-    let digest = h.finalize();
-    read_u64_le(&digest, 0).unwrap_or(0)
+    let mut fields = [0u8; 16];
+    fields[..8].copy_from_slice(&logical_lba.to_le_bytes());
+    fields[8..].copy_from_slice(&born_txg.to_le_bytes());
+    read_u64_le(&block_hash(DOMAIN_DELTA_STREAM, &fields, blk), 0).unwrap_or(0)
 }
 
 fn compute_bitmap_dir_hash(pba: u64, blk: &Block4K) -> u64 {
-    let mut h = crate::digest::AlignedBlake3::new();
-    h.update(DOMAIN_BITMAP_DIR);
-    h.update(&pba.to_le_bytes());
-    h.update(blk.as_bytes());
-    let digest = h.finalize();
-    read_u64_le(&digest, 0).unwrap_or(0)
+    read_u64_le(&block_hash(DOMAIN_BITMAP_DIR, &pba.to_le_bytes(), blk), 0).unwrap_or(0)
 }
 
 fn compute_bitmap_leaf_hash(shard: usize, pba: u64, blk: &Block4K) -> u64 {
-    let mut h = crate::digest::AlignedBlake3::new();
-    h.update(DOMAIN_BITMAP_LEAF);
-    h.update(&shard.widen_to::<u64>().to_le_bytes());
-    h.update(&pba.to_le_bytes());
-    h.update(blk.as_bytes());
-    let digest = h.finalize();
-    read_u64_le(&digest, 0).unwrap_or(0)
+    let mut fields = [0u8; 16];
+    fields[..8].copy_from_slice(&shard.widen_to::<u64>().to_le_bytes());
+    fields[8..].copy_from_slice(&pba.to_le_bytes());
+    read_u64_le(&block_hash(DOMAIN_BITMAP_LEAF, &fields, blk), 0).unwrap_or(0)
 }
 
 fn compute_snap_table_hash(pba: u64, blk: &Block4K) -> u64 {
-    let mut h = crate::digest::AlignedBlake3::new();
-    h.update(DOMAIN_SNAP_TABLE);
-    h.update(&pba.to_le_bytes());
-    h.update(blk.as_bytes());
-    let digest = h.finalize();
-    read_u64_le(&digest, 0).unwrap_or(0)
+    read_u64_le(&block_hash(DOMAIN_SNAP_TABLE, &pba.to_le_bytes(), blk), 0).unwrap_or(0)
 }
 
 fn compute_dead_list_hash(pba: u64, blk: &Block4K) -> u64 {
-    let mut h = crate::digest::AlignedBlake3::new();
-    h.update(DOMAIN_DEAD_LIST);
-    h.update(&pba.to_le_bytes());
-    h.update(blk.as_bytes());
-    let digest = h.finalize();
-    read_u64_le(&digest, 0).unwrap_or(0)
+    read_u64_le(&block_hash(DOMAIN_DEAD_LIST, &pba.to_le_bytes(), blk), 0).unwrap_or(0)
 }
 
 fn emit_delta_chunk<S: DeltaSink>(
@@ -4934,6 +4919,31 @@ mod tests {
     };
     use crate::block::{Blocks, SimBlockIo};
     use crate::storage::{BlockIoDriver, CowKv, SimBlockVol};
+
+    #[test]
+    fn one_shot_block_hashes_keep_the_stored_wire_bytes() {
+        let block = make_pattern_block(7, 11);
+        let mut old = blake3::Hasher::new();
+        old.update(super::DOMAIN_DATA_BLOCK);
+        old.update(&2u64.to_le_bytes());
+        old.update(&3u64.to_le_bytes());
+        old.update(&4u64.to_le_bytes());
+        old.update(block.as_bytes());
+        assert_eq!(
+            super::compute_data_block_hash(2, 3, 4, &block),
+            super::read_u64_le(old.finalize().as_bytes(), 0).unwrap_or(0),
+        );
+
+        let mut raw = [0u8; BLOCK_SIZE];
+        raw[super::SB_CHECKSUM_OFFSET - 1] = 0x23;
+        raw[super::SB_CHECKSUM_OFFSET + super::BLAKE3_LEN] = 0x45;
+        let mut old = blake3::Hasher::new();
+        old.update(super::DOMAIN_SUPERBLOCK);
+        old.update(&9u64.to_le_bytes());
+        old.update(&raw[..super::SB_CHECKSUM_OFFSET]);
+        old.update(&raw[super::SB_CHECKSUM_OFFSET + super::BLAKE3_LEN..super::SB_TRAILER_OFFSET]);
+        assert_eq!(super::compute_superblock_checksum(9, &raw), *old.finalize().as_bytes());
+    }
 
     impl fmt::Debug for SnapId {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
