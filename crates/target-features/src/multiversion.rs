@@ -323,7 +323,6 @@ fn level_features<'a>(
 #[cfg(test)]
 mod tests {
     use blaze_own::{Alloc, FixedString, String as OwnString, format_in};
-    use blaze_sim::{Config, Tape};
 
     use super::*;
 
@@ -425,21 +424,16 @@ mod tests {
         Selected::Baseline
     }
 
-    /// A drawn case: a unit past the baseline, up to four levels, and what the CPU has (closed
-    /// by what it implies, as a CPU's features are). Check valid plans while the names live.
-    fn drawn(tape: &Tape, inspect: impl FnOnce(&Plan<'_>, TargetFeatureSet)) {
-        let unit = baseline().union(&subset(tape.int_in(0..=127u8, "unit mask")));
-        // A level names at least one feature, so masks start at one.
-        let names = tape.vec(0..=4, "level masks", |tape| {
-            level(tape.int_in(0..=126u8, "level mask") + 1)
-        });
-        // No levels would ask for the defaults: a drawn plan names its own.
-        if names.is_empty() {
-            return;
+    /// Check a valid plan while the level names live.
+    fn drawn(unit_mask: u8, level_masks: &[u8], cpu_mask: u8, inspect: impl FnOnce(&Plan<'_>, TargetFeatureSet)) {
+        let unit = baseline().union(&subset(unit_mask));
+        let mut names: FixedVec<FixedString<64>, MOST_LEVELS> = FixedVec::new();
+        for mask in level_masks {
+            assert!(names.try_push(level(*mask)).is_ok());
         }
         let mut levels: FixedVec<&str, MOST_LEVELS> = FixedVec::new();
         assert!(levels.try_extend(names.iter().map(|name| name.as_str())).is_ok());
-        let has = subset(tape.int_in(0..=127u8, "cpu mask")).implied_in(TargetArch::X86);
+        let has = subset(cpu_mask).implied_in(TargetArch::X86);
         match plan(&unit, &levels) {
             Ok(plan) => inspect(&plan, has),
             Err(Refusal::Same { .. }) => {}
@@ -452,13 +446,16 @@ mod tests {
     /// only when no clone is supported.
     #[test]
     fn the_selected_clone_is_supported_and_the_best() {
-        blaze_sim::check(Config::DEFAULT, |tape| {
-            drawn(tape, |plan, has| {
-                if let Err(why) = check(plan, &has, plan.select(&has)) {
-                    panic!("{plan:?} on {has:?}: {why}");
-                }
-            });
-        });
+        for mask in 0..=127u8 {
+            let levels = [mask % 127 + 1, mask.rotate_left(1) % 127 + 1, mask.rotate_left(3) % 127 + 1, mask.rotate_left(5) % 127 + 1];
+            for cpu in (0..=127u8).step_by(17) {
+                drawn(mask, &levels[..usize::from(mask % 4 + 1)], cpu, |plan, has| {
+                    if let Err(why) = check(plan, &has, plan.select(&has)) {
+                        panic!("{plan:?} on {has:?}: {why}");
+                    }
+                });
+            }
+        }
     }
 
     #[test]
@@ -536,13 +533,14 @@ mod tests {
     /// names being part of an instance's shape) never share a code identity.
     #[test]
     fn clones_never_share_a_feature_set() {
-        blaze_sim::check(Config::DEFAULT, |tape| {
-            drawn(tape, |plan, _| {
+        for mask in 0..=127u8 {
+            let levels = [mask % 127 + 1, mask.rotate_left(1) % 127 + 1, mask.rotate_left(3) % 127 + 1, mask.rotate_left(5) % 127 + 1];
+            drawn(mask, &levels[..usize::from(mask % 4 + 1)], mask.wrapping_mul(71), |plan, _| {
                 if let Err(why) = distinct(plan.unit(), plan.clones()) {
                     panic!("{plan:?}: {why}");
                 }
             });
-        });
+        }
     }
 
     /// The oracle of [`clones_never_share_a_feature_set`].

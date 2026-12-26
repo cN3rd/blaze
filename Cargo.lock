@@ -3188,7 +3188,6 @@ version = "0.0.0"
 dependencies = [
  "blaze-ids",
  "blaze-own",
- "blaze-sim",
  "foldhash",
  "hashbrown",
 ]
