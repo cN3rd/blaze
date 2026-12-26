@@ -740,7 +740,7 @@ impl<'h> Failures<'h> {
         let row = self.rows.get(at)?;
         let text = |range: Option<(u32, u32)>| {
             let Some((at, to)) = range else { return Some(None) };
-            let bytes = self.text.get(bstd::int::idx(at)..bstd::int::idx(to))?;
+            let bytes = self.text.get(usize::try_from(at).unwrap_or(usize::MAX)..usize::try_from(to).unwrap_or(usize::MAX))?;
             // Paths arrive as arbitrary bytes. Only omit the unprintable field,
             // since failed_notes groups failures by their original row index.
             let Ok(value) = core::str::from_utf8(bytes) else { return Some(None) };

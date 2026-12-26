@@ -513,7 +513,7 @@ fn scenario(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     asked_exactly(&sixth, &wanted, "the tests asked while nothing builds")?;
     let n = wanted.len();
     let honest = !sixth.status.passed()
-        && bstd::int::idx(sixth.status.not_run) == n
+        && usize::try_from(sixth.status.not_run).unwrap_or(usize::MAX) == n
         && !sixth.text().contains("test result: ok")
         && sixth.text().contains(&format!("; {n} could not be run yet"));
     if !honest {

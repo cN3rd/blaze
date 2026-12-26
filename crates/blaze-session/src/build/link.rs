@@ -720,7 +720,7 @@ impl<'a> PosixNativeSliceWriter<'a> {
             let lanes = len.map_or(1, |len| {
                 let slot = LinuxSliceLane::SLOT_BYTES;
                 (len / slot + usize::from(len % slot != 0))
-                    .min(bstd::int::idx(sink.cx.workers()))
+                    .min(usize::try_from(sink.cx.workers()).unwrap_or(usize::MAX))
                     .clamp(1, 16)
             });
             let mut ring_lanes = Vec::with_capacity_in(lanes, sink.shared);

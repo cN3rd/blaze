@@ -699,7 +699,7 @@ fn fetch_step_budget_resets_on_progress_and_catches_stuck_unit() {
     // 1. 650 small units, 2 waits per unit => 1,300 total steps (> 600 and > STEPS_MOST = 480).
     // Must pass both when driven sequentially and when all units are wanted ahead.
     const MANY: u32 = 650;
-    let mut units = GuardedVec::with_capacity_in(bstd::int::idx(MANY), alloc);
+    let mut units = GuardedVec::with_capacity_in(usize::try_from(MANY).unwrap_or(usize::MAX), alloc);
     for i in 0..MANY {
         let mut sha = [0u8; 32];
         sha[..4].copy_from_slice(&i.to_le_bytes());

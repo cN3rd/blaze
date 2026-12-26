@@ -490,7 +490,7 @@ pub(super) fn demand_reserve(config: JitConfig) -> usize {
     if config.compile_workers < 2 {
         return 0;
     }
-    bstd::int::idx(config.reserve_demand_workers.clamp(1, config.compile_workers - 1))
+    usize::try_from(config.reserve_demand_workers.clamp(1, config.compile_workers - 1)).unwrap_or(usize::MAX)
 }
 
 /// Typed coordinator-side failure of [`TieredJitPool`].
@@ -802,7 +802,7 @@ impl<'s, 'n, 't, G, B> TieredJitPool<'s, 'n, 't, G, B> {
         if self.compile_spawned == 0 {
             return Err(TieredJitError::NoCompileWorkers { wanted: 1, scope_workers: 0 });
         }
-        let slot = bstd::int::idx(worker.0);
+        let slot = usize::try_from(worker.0).unwrap_or(usize::MAX);
         if slot >= self.compile_spawned {
             return Err(TieredJitError::InvalidCompileWorker {
                 worker: worker.0,
@@ -842,7 +842,7 @@ impl<'s, 'n, 't, G, B> TieredJitPool<'s, 'n, 't, G, B> {
         if self.tier_up_spawned == 0 {
             return Ok(false);
         }
-        let slot = bstd::int::idx(worker.0);
+        let slot = usize::try_from(worker.0).unwrap_or(usize::MAX);
         let Some(ch) = self.channels.tier_up_inboxes.get(slot) else {
             return Err(TieredJitError::InvalidTierUpWorker {
                 worker: worker.0,
@@ -1171,7 +1171,7 @@ impl<'s, 't> CachedLirTierPool<'s, 't> {
         if self.spawned == 0 {
             return Ok(false);
         }
-        let slot = bstd::int::idx(worker.0);
+        let slot = usize::try_from(worker.0).unwrap_or(usize::MAX);
         if slot >= self.spawned {
             return Err(TieredJitError::InvalidTierUpWorker {
                 worker: worker.0,
@@ -2176,7 +2176,7 @@ mod tests {
                 cx,
                 &scope,
                 pool_clock,
-                bstd::int::idx(tier_up_want),
+                usize::try_from(tier_up_want).unwrap_or(usize::MAX),
                 &tier_arena,
                 Some(&cache),
                 machine,

@@ -3637,7 +3637,7 @@ fn unoutlined<'p>(task: Name, krate: &str, resolved: &'p Resolved, outlined: &[O
             needed.push(NeedFile { read, path });
         }
     }
-    if bstd::int::idx(count) > cap {
+    if usize::try_from(count).unwrap_or(usize::MAX) > cap {
         return Err(EngineCheckError::FoundTooMany {
             task,
             krate: blaze_own::String::from_str_in(krate, heap.clone()),

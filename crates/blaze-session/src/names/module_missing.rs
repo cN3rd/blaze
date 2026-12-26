@@ -41,7 +41,7 @@ pub(crate) struct ModuleMissing {
 pub(crate) fn findings(c: &CrateNames<'_>, kept: SharedAlloc<'static>) -> std::vec::Vec<ModuleMissing, SharedAlloc<'static>> {
     let mut own = std::vec::Vec::new_in(kept);
     let mut push = |rule: u16, at: Loc, places: [&str; 2]| {
-        let Some(file) = c.files.get(bstd::int::idx(at.file)).copied() else { return };
+        let Some(file) = c.files.get(usize::try_from(at.file).unwrap_or(usize::MAX)).copied() else { return };
         if !file.path.starts_with("/0/") {
             return;
         }
@@ -55,7 +55,7 @@ pub(crate) fn findings(c: &CrateNames<'_>, kept: SharedAlloc<'static>) -> std::v
                 let entry = item.range.of(file.text);
                 range = match item.name {
                     Some(name) => {
-                        let head = entry.get(..bstd::int::idx(name.start)).map_or("", str::trim_end);
+                        let head = entry.get(..usize::try_from(name.start).unwrap_or(usize::MAX)).map_or("", str::trim_end);
                         let start = match head.strip_suffix("mod") {
                             // The prefix cannot exceed name.start bytes.
                             Some(before) => before.len().sat_u32(),

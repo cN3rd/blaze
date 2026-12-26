@@ -2759,7 +2759,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                 How::Done(_) => {}
             }
             for &callee in started.walk.declared(at) {
-                let callee = bstd::int::idx(callee);
+                let callee = usize::try_from(callee).unwrap_or(usize::MAX);
                 if matches!(started.walk.kind(callee), RowKind::Static | RowKind::ThreadLocal)
                     && !told.contains(&started.walk.symbol(callee).0)
                     && !readying.contains(&callee)
@@ -4712,7 +4712,7 @@ fn ready<'a, F: Front>(
         }
         // Done now (stepped here, kept ahead, or served before): its declared rows are read.
         for &callee in started.walk.declared(at) {
-            let callee = bstd::int::idx(callee);
+            let callee = usize::try_from(callee).unwrap_or(usize::MAX);
             if matches!(started.walk.kind(callee), RowKind::Static | RowKind::ThreadLocal)
                 && !told.contains(&started.walk.symbol(callee).0)
                 && !readying.contains(&callee)
@@ -4740,7 +4740,7 @@ fn entry_of<'e>(served: &'e Served, store: &'e dyn CodeStore, scratch: &'e Scrat
 /// into `told` at once (so a cycle of statics is one batch, each once).
 fn callees(walk: &Walk<'_>, row: usize, declares: &mut CapVec<Symbol>, told: &mut Set<[u8; 32], BuildKeyHasher, Alloc<'_>>, statics: &mut CapVec<usize>) {
     for &callee in walk.declared(row) {
-        let callee = bstd::int::idx(callee);
+        let callee = usize::try_from(callee).unwrap_or(usize::MAX);
         let symbol = walk.symbol(callee).0;
         match walk.kind(callee) {
             RowKind::Instance => {  declares.push(Symbol(symbol)) },
@@ -5222,7 +5222,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
                     }
                 }
                 for &callee in started.walk.declared(at) {
-                    let callee = bstd::int::idx(callee);
+                    let callee = usize::try_from(callee).unwrap_or(usize::MAX);
                     if matches!(started.walk.kind(callee), RowKind::Static | RowKind::ThreadLocal)
                         && !told.contains(&started.walk.symbol(callee).0)
                         && !readying.contains(&callee)
@@ -5742,7 +5742,7 @@ impl<'a> Needs<'a> {
                 }
                 for static_ in named {
                     if !self.sent.contains(&static_.0) {
-                        let instance = self.slots.as_slice().get(bstd::int::idx(slot.0)).map(|s| s.0);
+                        let instance = self.slots.as_slice().get(usize::try_from(slot.0).unwrap_or(usize::MAX)).map(|s| s.0);
                         let touches_tls = named.iter().any(|it| it.0 == descriptor);
                         return Err(ParentError::StaticUnsent { record: record.0, symbol: static_.0, instance, touches_tls });
                     }
@@ -5819,7 +5819,7 @@ impl<'a> Needs<'a> {
 
     /// O(1) lookup of the [`Symbol`] numbered for `slot`, if declared.
     pub(crate) fn slot_symbol(&self, slot: Slot) -> Option<Symbol> {
-        self.slots.as_slice().get(bstd::int::idx(slot.0)).copied()
+        self.slots.as_slice().get(usize::try_from(slot.0).unwrap_or(usize::MAX)).copied()
     }
 
     /// Resolves `need` (`Needed::Symbol` or `Needed::Slot`) to its [`Symbol`], refusing an
@@ -5829,7 +5829,7 @@ impl<'a> Needs<'a> {
             Needed::Symbol(symbol) => Ok(symbol),
             Needed::Slot(slot) => self
                 .slots
-                .as_slice().get(bstd::int::idx(slot.0))
+                .as_slice().get(usize::try_from(slot.0).unwrap_or(usize::MAX))
                 .copied()
                 .ok_or_else(|| ParentError::UndeclaredSlot { slot: slot.0 }),
         }
@@ -5994,7 +5994,7 @@ impl<'a> Needs<'a> {
 
     /// `symbol` entered as `met`: a symbol not met before counts against [`MOST_SLOTS`].
     fn enter(&mut self, symbol: Symbol, met: Met) -> Result<(), ParentError> {
-        if !self.met.contains_key(&symbol.0) && self.met.len() >= bstd::int::idx(MOST_SLOTS) {
+        if !self.met.contains_key(&symbol.0) && self.met.len() >= usize::try_from(MOST_SLOTS).unwrap_or(usize::MAX) {
             return Err(ParentError::Full);
         }
         self.met.insert(symbol.0, met);

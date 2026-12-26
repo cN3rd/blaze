@@ -169,7 +169,7 @@ pub(crate) fn inspect_source_functions(
         .map_err(|why| {
             let (line, diagnostic) = match why {
                 ParseError::Syntax { byte, message } => {
-                    let line = src.bytes().take(bstd::int::idx(byte)).filter(|&b| b == b'\n').count() + 1;
+                    let line = src.bytes().take(usize::try_from(byte).unwrap_or(usize::MAX)).filter(|&b| b == b'\n').count() + 1;
                     (line, message.into_owned())
                 }
                 other => (1, std::format!("{other:?}")),
@@ -181,7 +181,7 @@ pub(crate) fn inspect_source_functions(
     if let Some(error) = outline.errors().next() {
         return Err(HotReloadError::Syntax {
             path: path.to_path_buf(),
-            line: bstd::int::idx(view.span_map().line_column(error.range.start).0),
+            line: usize::try_from(view.span_map().line_column(error.range.start).0).unwrap_or(usize::MAX),
             diagnostic: outline.message(&error).unwrap_or("outline error without a diagnostic message").into(),
         });
     }
@@ -835,7 +835,7 @@ impl LiveReloadSession {
                 let Some(info) = self.pending_txns.remove(&txn.0) else {
                     return std::format!("ignored unexpected hot-reload acknowledgement for transaction {}", txn.0);
                 };
-                if bstd::int::idx(patched) != info.updates.len() {
+                if usize::try_from(patched).unwrap_or(usize::MAX) != info.updates.len() {
                     self.defer_edit(info.edit);
                     return std::format!("hot-reload transaction {} acknowledged {patched} of {} functions", txn.0, info.updates.len());
                 }

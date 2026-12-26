@@ -290,7 +290,7 @@ impl<'t> SimZygote<'t> {
                         let child = ChildId(self.next_child);
                         self.next_child += 1;
                         pool.forked(row, child, t).expect("the sim's fork by the pool's protocol");
-                        let script = self.scripts[bstd::int::idx(row)];
+                        let script = self.scripts[usize::try_from(row).unwrap_or(usize::MAX)];
                         let ends = match script {
                             Script::Hang => None,
                             Script::Pass if self.stagger => Some(t.after(Nanos(BUDGET.0 * 3 / 4))),
@@ -355,7 +355,7 @@ impl Zygotes for SimZygote<'_> {
         if self.stagger && row == 1 {
             self.now = self.now.after(Nanos(BUDGET.0 * 3 / 4));
         }
-        self.asks[bstd::int::idx(row)] += 1;
+        self.asks[usize::try_from(row).unwrap_or(usize::MAX)] += 1;
         // A dead zygote's socket buffer takes the ask; nothing reads it.
         if let Some(pool) = self.pool.as_mut() {
             pool.ask(row, test, budget).expect("the runner asks each row once");
@@ -590,7 +590,7 @@ fn request(tape: &Tape, plant: RunPlant) -> Result<(), Broke> {
             }
             let (f, p) = (failing.len(), n - failing.len());
             oracle(text.contains(&format!("ran {n}: {p} passed, {f} failed")), || format!("the summary's counts are not ran {n}: {p} passed, {f} failed:\n{text}"))?;
-            oracle(bstd::int::idx(status.failed) == f, || format!("the status counts {} failures of {f}", status.failed))?;
+            oracle(usize::try_from(status.failed).unwrap_or(usize::MAX) == f, || format!("the status counts {} failures of {f}", status.failed))?;
             for row in failing.iter() {
                 oracle(text.contains(&format!("m::t{row}")), || format!("the failure of m::t{row} is not printed:\n{text}"))?;
             }
@@ -600,7 +600,7 @@ fn request(tape: &Tape, plant: RunPlant) -> Result<(), Broke> {
             oracle(zygote.now <= bound, || format!("the request took until {} ns, past {} ns: a hang blocked other tests", zygote.now.0, bound.0))
         }
         (Some(after), Some(RunError::ZygoteDied { .. })) => {
-            let answered = bstd::int::idx(runner.answered());
+            let answered = usize::try_from(runner.answered()).unwrap_or(usize::MAX);
             let sent = zygote.sent;
             oracle(answered == sent, || format!("lost a result the zygote sent before it died: {answered} answered of {sent} sent (it died after {after})"))
         }
@@ -709,7 +709,7 @@ fn runner_drains_ready_completions_before_declaring_zygote_silent() {
             Ok(Start::Running)
         }
         fn ask(&mut self, row: u32, test: TestId, _budget: Nanos) -> Result<(), RunError> {
-            self.rows[bstd::int::idx(row)] = Some(test);
+            self.rows[usize::try_from(row).unwrap_or(usize::MAX)] = Some(test);
             Ok(())
         }
         fn end(&mut self) -> Result<(), RunError> {

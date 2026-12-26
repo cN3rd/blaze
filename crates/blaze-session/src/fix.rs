@@ -227,8 +227,8 @@ pub(crate) fn item_in(outline: Option<&blaze_zir::file_items::Outline>, text: &s
     }
     // Only offsets representable in a finding can delimit its line. The listing
     // rejects larger files before placing a finding.
-    let bytes = &text.as_bytes()[..text.len().min(bstd::int::idx(u32::MAX))];
-    let at = bstd::int::idx(at).min(bytes.len());
+    let bytes = &text.as_bytes()[..text.len().min(usize::try_from(u32::MAX).unwrap_or(usize::MAX))];
+    let at = usize::try_from(at).unwrap_or(usize::MAX).min(bytes.len());
     let start = bytes[..at].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
     let end = bytes[at..].iter().position(|&b| b == b'\n').map_or(bytes.len(), |i| at + i + 1);
     (Cast::<usize, u32>::saturate(start), Cast::<usize, u32>::saturate(end), 0)
@@ -414,7 +414,7 @@ pub(crate) fn apply<'f, 's, W: Writer>(cx: &Cx, root: &Dir<ReadWrite>, writer: &
                 return Ok(Err(Refusal::NoFix { id: finding.id, code: finding.code() }));
             };
             let text = source.map_err(|_| CliError::Text { what: "a file to fix is not UTF-8" })?;
-            if text.get(bstd::int::idx(change.start)..bstd::int::idx(change.end)).is_none() {
+            if text.get(usize::try_from(change.start).unwrap_or(usize::MAX)..usize::try_from(change.end).unwrap_or(usize::MAX)).is_none() {
                 return Err(CliError::Text { what: "a fix's range is outside its file or splits a UTF-8 character" });
             }
         }
@@ -431,12 +431,12 @@ pub(crate) fn apply<'f, 's, W: Writer>(cx: &Cx, root: &Dir<ReadWrite>, writer: &
         for finding in group {
             let Some(change) = finding.fix else { return Ok(Err(Refusal::NoFix { id: finding.id, code: finding.code() })) };
             // A fix's range is in the text its digest names, which `text` is.
-            let (Some(kept), true) = (text.get(from..bstd::int::idx(change.start)), bstd::int::idx(change.end) <= text.len()) else {
+            let (Some(kept), true) = (text.get(from..usize::try_from(change.start).unwrap_or(usize::MAX)), usize::try_from(change.end).unwrap_or(usize::MAX) <= text.len()) else {
                 return Err(CliError::Text { what: "a fix's range is outside its file" });
             };
             bytes.extend_from_slice(kept);
             bytes.extend_from_slice(change.insert.as_bytes());
-            from = bstd::int::idx(change.end);
+            from = usize::try_from(change.end).unwrap_or(usize::MAX);
             fixed.push(finding.id);
         }
         bytes.extend_from_slice(text.get(from..).ok_or_else(|| CliError::Text { what: "a fix's range is outside its file" })?);
@@ -465,19 +465,19 @@ pub(crate) fn checker_findings<'f>(
 ) -> Result<(), CliError> {
     use blaze_typeck::suggest::{Pick, PickError, Rules, pick};
     let invalid = || CliError::Text { what: "checker suggestion lies outside its item" };
-    let item_text = text.get(bstd::int::idx(item)..bstd::int::idx(item_end)).ok_or_else(invalid)?;
+    let item_text = text.get(usize::try_from(item).unwrap_or(usize::MAX)..usize::try_from(item_end).unwrap_or(usize::MAX)).ok_or_else(invalid)?;
     /// The item's text as `pick` reads names from it.
     struct ItemText<'t>(&'t [u8]);
     impl blaze_typeck::suggest::NameText for ItemText<'_> {
         fn bytes(&self, r: blaze_typeck::Range) -> Option<&[u8]> {
-            self.0.get(bstd::int::idx(r.start)..bstd::int::idx(r.end))
+            self.0.get(usize::try_from(r.start).unwrap_or(usize::MAX)..usize::try_from(r.end).unwrap_or(usize::MAX))
         }
     }
     let names = ItemText(item_text);
     for hole in suggests.holes.iter() {
         let picked = pick(suggests, hole, &names, Rules::All, alloc)
             .map_err(|PickError::NotInText(_)| invalid())?;
-        let written = item_text.get(bstd::int::idx(hole.at.start)..bstd::int::idx(hole.at.end)).ok_or_else(invalid)?;
+        let written = item_text.get(usize::try_from(hole.at.start).unwrap_or(usize::MAX)..usize::try_from(hole.at.end).unwrap_or(usize::MAX)).ok_or_else(invalid)?;
         let start = item.checked_add(hole.at.start).ok_or_else(invalid)?;
         let end = item.checked_add(hole.at.end).ok_or_else(invalid)?;
         // `pick` trimmed the candidate to its name: `fix.from` is the bytes it inserts.
@@ -487,7 +487,7 @@ pub(crate) fn checker_findings<'f>(
             Pick::Nothing | Pick::Tied(..) => None,
         };
         let fix = if let Some((fix, (reason, ty))) = picked.fix(hole).zip(why) {
-            let bytes = item_text.get(bstd::int::idx(fix.from.start)..bstd::int::idx(fix.from.end)).ok_or_else(invalid)?;
+            let bytes = item_text.get(usize::try_from(fix.from.start).unwrap_or(usize::MAX)..usize::try_from(fix.from.end).unwrap_or(usize::MAX)).ok_or_else(invalid)?;
             let name = core::str::from_utf8(bytes).map_err(|_| CliError::Text { what: "checker suggestion splits a UTF-8 character" })?;
             let (args, given) = match ty {
                 Some(ty) => ([name, type_words(ty)], 2),

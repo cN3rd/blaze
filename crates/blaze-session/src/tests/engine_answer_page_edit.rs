@@ -155,8 +155,8 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
     };
     let old_pages = load_pages(&directory, &mut store);
     let next_pages = load_pages(&next, &mut store);
-    let edited_page = bstd::int::idx(page_of(plan.name, next.bits));
-    let file_page = bstd::int::idx(page_of(edited_file, next.bits));
+    let edited_page = usize::try_from(page_of(plan.name, next.bits)).unwrap_or(usize::MAX);
+    let file_page = usize::try_from(page_of(edited_file, next.bits)).unwrap_or(usize::MAX);
     assert_eq!(next.bits, directory.bits);
     assert_ne!(edited_page, file_page);
     assert_ne!(next_pages[edited_page], old_pages[edited_page]);
@@ -170,7 +170,7 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
     // The same answer read with every byte hashed and every entry walked (`--verify`): the
     // control the store's proof must equal, row for row.
     let verified = Stored::new(&next, &reopened, &pointer.headers, pages::Check::Hashed, alloc);
-    let other = (2..MEMBERS).map(task).find(|name| ![edited_page, file_page].contains(&bstd::int::idx(page_of(*name, next.bits)))).expect("unchanged member on another page");
+    let other = (2..MEMBERS).map(task).find(|name| ![edited_page, file_page].contains(&usize::try_from(page_of(*name, next.bits)).unwrap_or(usize::MAX))).expect("unchanged member on another page");
     let mut carried: std::vec::Vec<[u8; 32]> = std::vec::Vec::new();
     if !next.is_radix() {
         let reach = store.named("answer.reach").expect("read published reach root").expect("published reach root");
@@ -220,7 +220,7 @@ fn editing_one_of_fifty_thousand_rows_reads_only_its_file_and_row_pages() {
         assert_eq!((row.key, row.source, row.out, row.serial), (tools.key(name, &source), source, payload.0, entered));
         assert_eq!(answer.cause_on(page, name).expect("cause read"), Some((entered, cause)));
         assert_eq!(answer.record_on(page, name).expect("record read"), Some(payload));
-        let key = next_pages[bstd::int::idx(page_of(name, next.bits))];
+        let key = next_pages[usize::try_from(page_of(name, next.bits)).unwrap_or(usize::MAX)];
         let beside = blaze_cas::plain::beside_key(blaze_cas::Key(key.0));
         assert!(carried.iter().any(|bytes| bytes == &beside.0.0), "the new root keeps this page's reach index");
         let held = lent.get(&beside).expect("read reach index").expect("page reach index");

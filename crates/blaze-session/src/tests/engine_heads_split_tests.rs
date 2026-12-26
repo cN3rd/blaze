@@ -144,7 +144,7 @@ fn split_head_jobs_answer_as_one_job_and_fill_the_workers() {
 fn uneven_head_files_stay_whole_and_answer_as_one_job() {
     let jobs = core::num::NonZeroU32::new(4).expect("four");
     let tasks = UNEVEN.iter().sum::<usize>();
-    let workers = bstd::int::idx(jobs.get());
+    let workers = usize::try_from(jobs.get()).unwrap_or(usize::MAX);
     let target = tasks / workers + usize::from(tasks % workers != 0);
     let largest = *UNEVEN.iter().max().expect("six files");
     let runs: std::vec::Vec<_> = file_splits(&UNEVEN, tasks, workers).collect();

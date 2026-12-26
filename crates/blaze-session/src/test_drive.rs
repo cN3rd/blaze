@@ -1545,7 +1545,7 @@ impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
 impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
     fn start(&mut self, suite: SuiteId, width: u32) -> Result<Start, RunError> {
         self.suite = suite;
-        self.width = bstd::int::idx(width);
+        self.width = usize::try_from(width).unwrap_or(usize::MAX);
         {  self.pending.push(Item::Ready); }
         Ok(Start::Running)
     }
@@ -1750,7 +1750,7 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
 }
 
 fn test_row<'m>(tests: TestRows<'m>, row: u32) -> Result<blaze_scope::tests_record::TestRow<'m>, OneError> {
-    tests.row(bstd::int::idx(row)).map_err(OneError::Record)?.ok_or_else(|| OneError::NoRow { row })
+    tests.row(usize::try_from(row).unwrap_or(usize::MAX)).map_err(OneError::Record)?.ok_or_else(|| OneError::NoRow { row })
 }
 
 #[cfg(test)]
@@ -3273,7 +3273,7 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         };
         let codes = codes_guard.codes.as_mut().ok_or_else(|| OneError::PrefetchState { suite: self.suite, missing: "active code store" })?;
         // Its place in the relay, opened for this run and told its end however the run ends (D194).
-        let child = Child(self.child_base.checked_add(bstd::int::idx(row)).ok_or_else(|| OneError::NoRow { row })?);
+        let child = Child(self.child_base.checked_add(usize::try_from(row).unwrap_or(usize::MAX)).ok_or_else(|| OneError::NoRow { row })?);
         let _asking = match self.codes {
             Some(code) => Some(code.asker(child).map_err(multi_suite_one_error)?),
             None => None,
@@ -7204,9 +7204,9 @@ mod zero_spawn_tests {
             run: blaze_run::CheckoutKey([9; 32]),
             suites: 1,
         };
-        let mut owners = { let alloc = heap; Scratch::with_capacity(bstd::int::idx(TOTAL), alloc) };
+        let mut owners = { let alloc = heap; Scratch::with_capacity(usize::try_from(TOTAL).unwrap_or(usize::MAX), alloc) };
         let heads = [Head::EMPTY];
-        let mut asked = { let alloc = heap; Scratch::with_capacity(bstd::int::idx(TOTAL), alloc) };
+        let mut asked = { let alloc = heap; Scratch::with_capacity(usize::try_from(TOTAL).unwrap_or(usize::MAX), alloc) };
         for i in 0..TOTAL {
             { 
                 asked.push(Asked {

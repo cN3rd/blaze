@@ -358,12 +358,12 @@ impl<'r> Current<'_, 'r> {
     }
 
     fn path_of(&self, test: TestId) -> Result<&'r str, LoopError> {
-        self.asked.get(bstd::int::idx(self.row_of(test)?)).map(|row| row.path).ok_or(LoopError::UnknownTest { test })
+        self.asked.get(usize::try_from(self.row_of(test)?).unwrap_or(usize::MAX)).map(|row| row.path).ok_or(LoopError::UnknownTest { test })
     }
 
     fn owner(&self, test: TestId) -> Result<SuiteId, LoopError> {
         match self.owners {
-            Some(owners) => owners.get(bstd::int::idx(self.row_of(test)?)).copied().ok_or(LoopError::UnknownTest { test }),
+            Some(owners) => owners.get(usize::try_from(self.row_of(test)?).unwrap_or(usize::MAX)).copied().ok_or(LoopError::UnknownTest { test }),
             None => Ok(self.suite),
         }
     }
@@ -593,7 +593,7 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         for pair in by_id.windows(2) {
             if pair[0].0 == pair[1].0 {
                 let (test, row) = pair[0];
-                let suite = *owners.get(bstd::int::idx(row)).ok_or(LoopError::UnknownTest { test })?;
+                let suite = *owners.get(usize::try_from(row).unwrap_or(usize::MAX)).ok_or(LoopError::UnknownTest { test })?;
                 return Err(LoopError::TwoIds { suite, test });
             }
         }

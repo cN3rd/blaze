@@ -2462,7 +2462,7 @@ fn execute_member_job<'f, 'r, 'snap>(
                     out.status = MemberJobStatus::Stopped;
                     return out;
                 }
-                let Some(file_outline) = ctx.outlined.get(bstd::int::idx(outline_at)) else {
+                let Some(file_outline) = ctx.outlined.get(usize::try_from(outline_at).unwrap_or(usize::MAX)) else {
                     out.status = MemberJobStatus::MissingOutline;
                     return out;
                 };
@@ -3565,7 +3565,7 @@ fn queue_or_complete_stage1_member<'f, 'r, 'h, 'snap>(
     if slot.again.is_none() {
         let mut held_slots = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), g);
         for &(file, at) in files.iter() {
-            let one = ctx.handles.outlined.get(bstd::int::idx(at)).ok_or_else(|| CliError::Text { what: "held member outline missing" })?;
+            let one = ctx.handles.outlined.get(usize::try_from(at).unwrap_or(usize::MAX)).ok_or_else(|| CliError::Text { what: "held member outline missing" })?;
             held_slots.insert(one.name);
             {  held_kept.push(rec::Held { file, slot: one.name, path: one.path.as_slice(), entries: crate::engine_listing_record::entries_of(one) }); }
         }
@@ -3648,7 +3648,7 @@ fn queue_or_complete_stage1_member<'f, 'r, 'h, 'snap>(
         if !owed_files.is_empty() {
             let (why, reads) = refused.unwrap_or((RULE, empty));
             for &(_, outline_at) in owed_files.iter() {
-                let file_name = ctx.handles.outlined.get(bstd::int::idx(outline_at)).ok_or_else(|| CliError::Text { what: "owed member outline missing" })?.name;
+                let file_name = ctx.handles.outlined.get(usize::try_from(outline_at).unwrap_or(usize::MAX)).ok_or_else(|| CliError::Text { what: "owed member outline missing" })?.name;
                 state.member_files.push(FileClaim { file: file_name, unit: slot.unit, is: FileIs::Refused(why), reads });
             }
         }
@@ -3885,7 +3885,7 @@ fn groups_stage1_collect<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
                 let Some(&(member, unit)) = below.get(below_at) else { break };
                 below_at += 1;
                 let kept = ctx.stood_view.and_then(|view| view.member(u32::try_from(member).unwrap_or(u32::MAX)));
-                let row = state.units.get(bstd::int::idx(unit)).ok_or_else(|| CliError::Text { what: "deferred member has no unit" })?;
+                let row = state.units.get(usize::try_from(unit).unwrap_or(usize::MAX)).ok_or_else(|| CliError::Text { what: "deferred member has no unit" })?;
                 let rank = ctx.plan_reach.and_then(|reach| reach.rank_of(row.name));
                 let visit = ctx.deferral != Deferral::NeverVisited && kept.map_or(true, |kept| own_row_entered(kept, ctx.rows_index, rank));
                 if !visit {
@@ -4834,7 +4834,7 @@ impl core::fmt::Display for LabelLost {
 /// Every body of outline `file` by its name ([`work::body_name`]), each labelled as `groups`
 /// labels a checked one.
 fn file_labels<'f>(cx: &Cx, root: &Dir<ReadWrite>, outlined: &[crate::engine_tasks::Outlined<'_>], file: u32, frame: &'f Frame) -> Result<blaze_own::BTreeMap<Name, &'f str, &'f Frame>, LabelLost> {
-    let one = outlined.get(bstd::int::idx(file)).ok_or(LabelLost::NoOutline { file })?;
+    let one = outlined.get(usize::try_from(file).unwrap_or(usize::MAX)).ok_or(LabelLost::NoOutline { file })?;
     let path = core::str::from_utf8(&one.path).map_err(|_| LabelLost::NotText)?;
     blaze_mem::frame::task(blaze_mem::Tag::Parse, |scratch| {
         let mut bytes = bstd::mem::Bytes::new_in(scratch, "a source file whose refused bodies are named");
@@ -4960,7 +4960,7 @@ struct Part {
 impl One<'_> {
     fn path<'o>(&self, outlined: &'o [Outlined<'_>]) -> &'o [u8] {
         // Checked when the coordinator creates this run entry.
-        outlined.get(bstd::int::idx(self.file)).map_or(&[], |one| one.path.as_slice())
+        outlined.get(usize::try_from(self.file).unwrap_or(usize::MAX)).map_or(&[], |one| one.path.as_slice())
     }
 }
 
@@ -7752,14 +7752,14 @@ impl<'f> BodiesStage<'f> {
                     };
                     passed.clear();
                     met.clear();
-                    let decided = match (row.rank, by_rank.get(bstd::int::idx(row.rank)).copied().flatten()) {
+                    let decided = match (row.rank, by_rank.get(usize::try_from(row.rank).unwrap_or(usize::MAX)).copied().flatten()) {
                         (NO_UNIT, _) => Decision::Unreached,
                         (_, Some(unit)) => found.holders.decide(row.base, task.planned.file, unit, &mut passed, &mut met),
                         // A unit the reach ranks and the setup did not find: named, read nothing
                         // (owed: entered again), never another unit's row (rule 3).
                         (_, None) => Decision::Refused { why: NO_CLAIM, took: None },
                     };
-                    let label_of = |took: Option<u32>| took.and_then(|at| found.took.get(bstd::int::idx(at))).map_or("", |one| one.label);
+                    let label_of = |took: Option<u32>| took.and_then(|at| found.took.get(usize::try_from(at).unwrap_or(usize::MAX))).map_or("", |one| one.label);
                     let cells = unit_cells.as_deref().ok_or_else(|| EngineCheckError::Unplaced { body: name, what: "the body plan has no unit cells" })?;
                     let ordered = || crate::engine_body_plan::Holders::cells(cells, decided, &passed, &met, frame);
                     match decided {
@@ -7768,7 +7768,7 @@ impl<'f> BodiesStage<'f> {
                             // is that unit's: `decide` reads its claims alone), so its item keys
                             // carry that unit's prefix, as run and test ask (run_ids.rs
                             // `views_of`). Counted by its verdict in the plan's line.
-                            match found.took.get(bstd::int::idx(took)).map(|one| (one, one.item)) {
+                            match found.took.get(usize::try_from(took).unwrap_or(usize::MAX)).map(|one| (one, one.item)) {
                                 Some((one, Ok((group, items)))) => {
                                     let owner = usize::try_from(group).ok().and_then(|at| found.groups.get(at)).and_then(|entry| entry.crates.own())
                                         .ok_or_else(|| EngineCheckError::Unplaced { body: name, what: "its member group has no checking crate" })?;
@@ -8256,7 +8256,7 @@ impl<'f> BodiesStage<'f> {
             run.check_records(heap)?;
             // The exclusive end of every row's range must fit in u32. Name the first
             // unrepresentable finding's body before reserving or merging any of the runs.
-            let remaining = bstd::int::idx(u32::MAX).checked_sub(total).ok_or_else(|| CliError::Text { what: "body findings exceed u32" })?;
+            let remaining = usize::try_from(u32::MAX).unwrap_or(usize::MAX).checked_sub(total).ok_or_else(|| CliError::Text { what: "body findings exceed u32" })?;
             if let Some(&(row, ..)) = run.found.get(remaining) {
                 return Err(EngineCheckError::Unplaced {
                     body: ran.get(row).ok_or_else(|| CliError::Text { what: "body finding references a missing result" })?.name,
@@ -8570,7 +8570,7 @@ impl<'f> BodiesStage<'f> {
         let mut moved: Scratch<Name> = { let alloc = g; Scratch::new(alloc) };
         if S::STANDING {
             {  moved.extend(self.outlines_moved.iter().flat_map(|rows| rows.iter()).copied()); }
-            {  moved.extend(owed.iter().filter_map(|at| handles.outlined.get(bstd::int::idx(*at))).map(|one| one.name)); }
+            {  moved.extend(owed.iter().filter_map(|at| handles.outlined.get(usize::try_from(*at).unwrap_or(usize::MAX))).map(|one| one.name)); }
             moved.sort_unstable();
             moved.dedup();
         }
@@ -8796,8 +8796,8 @@ impl<'f> BodiesStage<'f> {
             let (chain, edition) = one.origin.ok_or_else(|| EngineCheckError::Unplaced {
                 body: name, what: "its findings have no checking member's outline",
             })?;
-            let start = bstd::int::idx(one.found.start);
-            let findings = self.findings.as_deref().and_then(|all| all.get(start..)?.get(..bstd::int::idx(one.found.len)))
+            let start = usize::try_from(one.found.start).unwrap_or(usize::MAX);
+            let findings = self.findings.as_deref().and_then(|all| all.get(start..)?.get(..usize::try_from(one.found.len).unwrap_or(usize::MAX)))
                 .ok_or_else(|| EngineCheckError::Unplaced { body: name, what: "its finding range is outside the Bodies stage's list" })?;
             for found in findings {
                 match found.at {
@@ -9648,7 +9648,7 @@ impl<'a> FrozenScope<'a> {
 
     #[inline]
     fn target(&self, slot: u32) -> Option<FrozenEntry> {
-        Some(FrozenEntry { slot, cell: self.targets.get(bstd::int::idx(slot))?.cell() })
+        Some(FrozenEntry { slot, cell: self.targets.get(usize::try_from(slot).unwrap_or(usize::MAX))?.cell() })
     }
 
     #[inline]
@@ -9704,7 +9704,7 @@ const OWN_IMPL_WIDEN_THRESHOLD: u32 = 32;
 
 #[derive(Clone, Copy)]
 enum ForeignImplState {
-    Fine { buckets: [[u8; 16]; bstd::int::idx(FOREIGN_IMPL_WIDEN_THRESHOLD)], len: u8 },
+    Fine { buckets: [[u8; 16]; FOREIGN_IMPL_WIDEN_THRESHOLD as usize], len: u8 },
     Widened,
 }
 
@@ -9805,7 +9805,7 @@ impl<'w> ImplBucketWidener<'w> {
             if self.own_buckets.as_slice().contains(&bucket) {
                 return Cell(bucket);
             }
-            let limit = bstd::int::idx(OWN_IMPL_WIDEN_THRESHOLD);
+            let limit = usize::try_from(OWN_IMPL_WIDEN_THRESHOLD).unwrap_or(usize::MAX);
             if self.own_buckets.len() < limit {
                 if self.own_buckets.capacity() == 0 {
                     self.own_buckets.reserve_exact(limit);
@@ -9844,7 +9844,7 @@ impl<'w> ImplBucketWidener<'w> {
                 WHOLE
             }
             None => {
-                let mut buckets = [[0u8; 16]; bstd::int::idx(FOREIGN_IMPL_WIDEN_THRESHOLD)];
+                let mut buckets = [[0u8; 16]; FOREIGN_IMPL_WIDEN_THRESHOLD as usize];
                 buckets[0] = bucket;
                 self.foreign.0.insert(of, ForeignImplState::Fine { buckets, len: 1 });
                 Cell(bucket)
@@ -10807,7 +10807,7 @@ fn widen_joined_impls(
                 start = end;
                 continue;
             }
-            if end - start > bstd::int::idx(limit) {
+            if end - start > usize::try_from(limit).unwrap_or(usize::MAX) {
                 let id = CellId { of, cell: WHOLE };
                 rows[write] = (id, digest(&id));
                 write += 1;
@@ -12861,7 +12861,7 @@ fn found_of<'s>(line: &Line, written: Option<Unplaced<'_>>, item: Option<(&str, 
     let at = match written {
         None => {
             let (text, edition) = item.ok_or(ITEM_TEXT_UNREAD)?;
-            let range = bstd::int::idx(line.start)..bstd::int::idx(line.end);
+            let range = usize::try_from(line.start).unwrap_or(usize::MAX)..usize::try_from(line.end).unwrap_or(usize::MAX);
             FoundAt::Tokens(blaze_zir::token_place(text, edition, range).map_err(|_| NOT_TOKENS)?)
         }
         Some(unplaced) => {
@@ -12896,7 +12896,7 @@ fn syntax_found<'s>(line: &Line, written: Option<Unplaced<'_>>, item: Option<(&s
     let erased = blaze_own::Erased::new(scratch);
     let outline = blaze_zir::file_items::outline_with(text, edition, blaze_zir::Bodies::Parsed, erased.handle());
     let error = outline.errors().iter().find(|error| error.range.start >= line.start).ok_or(SYNTAX_UNFOUND)?;
-    let range = bstd::int::idx(error.range.start)..bstd::int::idx(error.range.end);
+    let range = usize::try_from(error.range.start).unwrap_or(usize::MAX)..usize::try_from(error.range.end).unwrap_or(usize::MAX);
     let at = FoundAt::Tokens(blaze_zir::token_place(text, edition, range).map_err(|_| NOT_TOKENS)?);
     let message = scratch.alloc_slice_copy(outline.message(error).as_bytes());
     Ok(BodyFinding { rule: work::SYNTAX, at, message: &*message })
@@ -12936,7 +12936,7 @@ fn left_found<'s>(
     message.extend_from_slice(cut(package.unwrap_or("its member's package (not in its crate list)")).as_bytes());
     let placed = match item {
         Some((text, edition)) if !from.is_empty() && entry.start <= at && at < entry.end => {
-            let start = bstd::int::idx(at - entry.start);
+            let start = usize::try_from(at - entry.start).unwrap_or(usize::MAX);
             blaze_zir::token_place(text, edition, start..start + call.len()).ok()
         }
         Some(_) | None => None,
@@ -12968,7 +12968,7 @@ impl core::fmt::Display for Uncovered<'_> {
             f.write_str(if at == 0 { ": " } else { ", " })?;
             write!(f, "`{label}`")?;
         }
-        let rest = bstd::int::idx(self.count).saturating_sub(self.named.len());
+        let rest = usize::try_from(self.count).unwrap_or(usize::MAX).saturating_sub(self.named.len());
         if rest > 0 {
             write!(f, ", and {rest} more")?;
         }
@@ -15477,7 +15477,7 @@ use super::{
         assert!(finished.is_ok(), "recorder within bound");
         let Ok((kept, tally)) = finished else { return };
         assert_eq!(tally.offered, u64::try_from(CRATES).unwrap_or(0) * u64::from(BUCKETS_PER_CRATE));
-        let max_recorder_kept = (CRATES - 1) * (bstd::int::idx(FOREIGN_IMPL_WIDEN_THRESHOLD) + 1) + (bstd::int::idx(OWN_IMPL_WIDEN_THRESHOLD) + 1);
+        let max_recorder_kept = (CRATES - 1) * (usize::try_from(FOREIGN_IMPL_WIDEN_THRESHOLD).unwrap_or(usize::MAX) + 1) + (usize::try_from(OWN_IMPL_WIDEN_THRESHOLD).unwrap_or(usize::MAX) + 1);
         assert!(
             kept.len() <= max_recorder_kept,
             "recording-time widening must bound Recorder::reads to <= {max_recorder_kept}, got {}",

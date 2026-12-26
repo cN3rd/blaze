@@ -290,7 +290,7 @@ impl<'a> Lines<'a> {
             let mut size = Ok(0u32);
             blaze_report::finding::encode(subject, cause, &mut |piece| {
                 size = size.and_then(|len| {
-                    let next = bstd::int::idx(len) + piece.len();
+                    let next = usize::try_from(len).unwrap_or(usize::MAX) + piece.len();
                     let checked = wire_len(next, "a noted finding exceeds the lines record limit")?;
                     block.extend_from_slice(piece);
                     Ok(checked)
@@ -3129,7 +3129,7 @@ mod section_tests {
         // A refused entry invalidates the entire request, even if a later entry fits.
         let mut refused = Lines::builder_in(heap.shared());
         let name = Name::new(Kind::BodyCheck, ContentId([7; 32]));
-        let error = super::SizeError { what: "oversized finding path", len: bstd::int::idx(u32::MAX) };
+        let error = super::SizeError { what: "oversized finding path", len: usize::try_from(u32::MAX).unwrap_or(usize::MAX) };
         refused.append(name, |_| Err(error));
         refused.note(name, Class::Told, b"fits");
         assert_eq!(refused.written, Err(error));

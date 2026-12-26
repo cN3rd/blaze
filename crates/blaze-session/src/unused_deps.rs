@@ -541,7 +541,7 @@ pub(crate) fn extract_from_layout<'f>(
 ) -> Result<GuardedVec<'f, MemberDeps<'f>>, CliError> {
     let mut out = GuardedVec::with_capacity_in(units.members.len(), frame.arena().alloc());
     for member in units.members.iter() {
-        let id = bstd::int::idx(member.manifest.0);
+        let id = usize::try_from(member.manifest.0).unwrap_or(usize::MAX);
         let invalid = || CliError::Text { what: "invalid manifest index while checking unused dependencies" };
         let manifest_path = frame.alloc_str(paths.get(id).ok_or_else(invalid)?);
         let manifest_text = texts.get(id).ok_or_else(invalid)?;

@@ -214,7 +214,7 @@ fn placed_in<'f>(path: &'f str, text: &str, read: blaze_ids::ContentId, grammar:
     let start = place.saturating_add(range.0).min(len);
     let end = place.saturating_add(range.1).clamp(start, len);
     let (item, item_end, chain) = crate::fix::item_in(grammar, text, start);
-    let bytes = text.as_bytes().get(bstd::int::idx(item)..bstd::int::idx(item_end))
+    let bytes = text.as_bytes().get(usize::try_from(item).unwrap_or(usize::MAX)..usize::try_from(item_end).unwrap_or(usize::MAX))
         .ok_or_else(|| CliError::Text { what: "finding item lies outside its source" })?;
     let relative = start.checked_sub(item).ok_or_else(|| CliError::Text { what: "finding starts before its item" })?;
     let id = Id::of(path.as_bytes(), chain, bytes, code, (relative, end - item))?;

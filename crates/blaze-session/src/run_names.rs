@@ -612,7 +612,7 @@ impl<'b> Stood<'b> {
             return Err(FormError::Magic);
         }
         let short = || FormError::Short { len: bytes.len() };
-        let count = bstd::int::idx(u32_at(bytes, 80).ok_or_else(short)?);
+        let count = usize::try_from(u32_at(bytes, 80).ok_or_else(short)?).unwrap_or(usize::MAX);
         if count > MOST_ROWS {
             return Err(FormError::Rows { count });
         }

@@ -64,17 +64,17 @@ fn finding(c: &CrateNames<'_>, key: blaze_id::ItemKey, why: Option<&str>) -> Unr
     // function name's range inside that item.
     let place = text.and_then(|(it, written)| match written {
         At::File(file) => {
-            let file = *c.files.get(bstd::int::idx(*file))?;
-            let item = file.outline.items().get(bstd::int::idx(it.item.0))?;
+            let file = *c.files.get(usize::try_from(*file).unwrap_or(usize::MAX))?;
+            let item = file.outline.items().get(usize::try_from(it.item.0).unwrap_or(usize::MAX))?;
             let range = item.name.map_or((0, 0), |range| (range.start, range.end));
             Some((file, item, range))
         }
         At::Expansion(call) => {
             let loc = c.tables.calls.get(call)?.loc;
-            let file = *c.files.get(bstd::int::idx(loc.file))?;
+            let file = *c.files.get(usize::try_from(loc.file).unwrap_or(usize::MAX))?;
             let item = crate::work::item_holding(&file.outline, loc.offset)?;
             let from = loc.offset.saturating_sub(item.range.start);
-            let range = find_word(item.range.of(file.text), name, bstd::int::idx(from)).unwrap_or((from, from));
+            let range = find_word(item.range.of(file.text), name, usize::try_from(from).unwrap_or(usize::MAX)).unwrap_or((from, from));
             Some((file, item, range))
         }
     });

@@ -811,7 +811,7 @@ mod tests {
                 let mut at = self.ahead_len;
                 let mut frames_after_ahead = 0usize;
                 while let Some(&[a, b, c, d, ..]) = self.peer_got.get(at..) {
-                    let len = bstd::int::idx(u32::from_be_bytes([a, b, c, d]));
+                    let len = usize::try_from(u32::from_be_bytes([a, b, c, d])).unwrap_or(usize::MAX);
                     if len > self.peer_got.len() - at - 4 {
                         break;
                     }

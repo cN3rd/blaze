@@ -319,7 +319,7 @@ impl<'a> WorkspaceUnits<'a> {
         }
         let count = bytes.get(4..8).ok_or_else(|| Self::error(4, WireWhy::Short))?;
         let count = u32::from_le_bytes(count.try_into().map_err(|_| Self::error(4, WireWhy::Short))?);
-        let end = Self::directory_end(bstd::int::idx(count)).filter(|&end| end <= bytes.len())
+        let end = Self::directory_end(usize::try_from(count).unwrap_or(usize::MAX)).filter(|&end| end <= bytes.len())
             .ok_or_else(|| Self::error(4, WireWhy::Count(count)))?;
         let packed = Self { directory: &bytes[8..end], slab: &bytes[end..] };
         let mut prev_subject = None;
@@ -353,7 +353,7 @@ impl<'a> WorkspaceUnits<'a> {
 
     fn end(row: &[u8]) -> Result<usize, WireError> {
         let bytes = row.get(64..).and_then(|end| end.try_into().ok()).ok_or_else(|| Self::error(64, WireWhy::Short))?;
-        Ok(bstd::int::idx(u32::from_le_bytes(bytes)))
+        Ok(usize::try_from(u32::from_le_bytes(bytes)).unwrap_or(usize::MAX))
     }
 
     pub(crate) fn index(self, name: Name) -> Option<MemberIdx> {
@@ -552,7 +552,7 @@ pub fn lay_with_manifest<'f, 'l>(
     match laid {
         Ok(units) => {
             let invalid_manifest = || CliError::Text { what: "invalid manifest index in the workspace layout" };
-            let root_text = texts.get(bstd::int::idx(units.root.0)).ok_or_else(invalid_manifest)?;
+            let root_text = texts.get(usize::try_from(units.root.0).unwrap_or(usize::MAX)).ok_or_else(invalid_manifest)?;
             member_deps = crate::unused_deps::extract_from_layout(&units, &paths, &texts, root_text, frame)?;
             let workspace_policy = parse_root_workspace_policy(root_text, &mut root_made, frame);
             manifest_reach = reachable_for_selected_packages(&units, None, None, frame);
@@ -560,7 +560,7 @@ pub fn lay_with_manifest<'f, 'l>(
                 let mut picked = GuardedVec::new_in(frame.arena().alloc());
                 for (idx, member) in units.members.iter().enumerate() {
                     if reach.members.get(idx).copied().unwrap_or(false) {
-                        picked.push(Name::manifest(paths.get(bstd::int::idx(member.manifest.0)).ok_or_else(invalid_manifest)?.as_bytes()));
+                        picked.push(Name::manifest(paths.get(usize::try_from(member.manifest.0).unwrap_or(usize::MAX)).ok_or_else(invalid_manifest)?.as_bytes()));
                     }
                 }
                 picked.sort_unstable();
@@ -589,7 +589,7 @@ pub fn lay_with_manifest<'f, 'l>(
             for k in deps_first(&units.members, alloc)?.iter().copied() {
                 let invalid = || CliError::Text { what: "invalid member index in the layout's dependency order" };
                 let member = units.members.get(k).ok_or_else(invalid)?;
-                let id = bstd::int::idx(member.manifest.0);
+                let id = usize::try_from(member.manifest.0).unwrap_or(usize::MAX);
                 let gate = match std_look(&workspace_policy, member, *below.get(k).ok_or_else(invalid)?) {
                     StdLook::Decided(gate) => gate,
                     // A Rust-edition library off the list: its root's inner attributes decide.
@@ -643,10 +643,10 @@ pub fn lay_with_manifest<'f, 'l>(
                 | LayoutError::Toml { .. } | LayoutError::NoManifest { .. } | LayoutError::NotAPackage { .. }
                 | LayoutError::NotAMember { .. } => made.find(UNREAD, at, &[refusal(&error, frame).as_str()]),
             };
-            match manifest.filter(|id| *id != 0 && present.get(bstd::int::idx(*id)).copied() == Some(true)) {
+            match manifest.filter(|id| *id != 0 && present.get(usize::try_from(*id).unwrap_or(usize::MAX)).copied() == Some(true)) {
                 None => emit(&mut root_made),
                 Some(id) => {
-                    let path = paths.get(bstd::int::idx(id)).ok_or_else(|| CliError::Text { what: "invalid manifest index in a layout refusal" })?;
+                    let path = paths.get(usize::try_from(id).unwrap_or(usize::MAX)).ok_or_else(|| CliError::Text { what: "invalid manifest index in a layout refusal" })?;
                     let name = Name::manifest(path.as_bytes());
                     let mut made = Made::new_in(name, frame);
                     emit(&mut made);
@@ -662,7 +662,7 @@ pub fn lay_with_manifest<'f, 'l>(
     // `apps/Cargo.toml`), the lock lives beside that workspace root (`apps/Cargo.lock`).
     let lock_dir = laid_units
         .as_ref()
-        .and_then(|units| units.manifests.get(bstd::int::idx(units.root.0)))
+        .and_then(|units| units.manifests.get(usize::try_from(units.root.0).unwrap_or(usize::MAX)))
         .map(|manifest| manifest_parent(manifest.as_str()))
         .unwrap_or(start);
     let lock_path = lock_path_for(lock_dir, frame);
@@ -1528,7 +1528,7 @@ fn member_source(made: &Made<'_>) -> Result<ContentId, CliError> {
         h.update(&rule.to_le_bytes()).update(&start.to_le_bytes()).update(&end.to_le_bytes()).part(message);
     }
     for (name, at, to, module) in made.paths.iter() {
-        let path = made.path_bytes.get(bstd::int::idx(*at)..bstd::int::idx(*to)).ok_or_else(|| CliError::Text { what: "invalid member path span" })?;
+        let path = made.path_bytes.get(usize::try_from(*at).unwrap_or(usize::MAX)..usize::try_from(*to).unwrap_or(usize::MAX)).ok_or_else(|| CliError::Text { what: "invalid member path span" })?;
         h.update(&name.subject.0).part(path).update(&[u8::from(*module)]);
     }
     Ok(h.finish())
@@ -2056,8 +2056,8 @@ fn member_units<'f>(
 /// end): what deleting the dependency removes.
 fn whole_line(text: &str, span: Span) -> Result<(u32, u32), CliError> {
     let bytes = text.as_bytes();
-    let start = bstd::int::idx(span.start).min(bytes.len());
-    let end = bstd::int::idx(span.end).clamp(start, bytes.len());
+    let start = usize::try_from(span.start).unwrap_or(usize::MAX).min(bytes.len());
+    let end = usize::try_from(span.end).unwrap_or(usize::MAX).clamp(start, bytes.len());
     let first = bytes[..start].iter().rposition(|b| *b == b'\n').map_or(0, |at| at + 1);
     let last = bytes[end..].iter().position(|b| *b == b'\n').map_or(bytes.len(), |at| end + at + 1);
     let overflow = |_| CliError::Text { what: "manifest line exceeds the u32 finding span limit" };

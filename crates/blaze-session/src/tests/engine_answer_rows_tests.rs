@@ -264,7 +264,7 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
     let lines = crate::engine_lines::Lines::new_in(alloc).record();
     let reach_name = format!("cut.{REACH_ROOT}");
     let page_index = |root: &pages::Root<'_>, name: Name| {
-        let slot = bstd::int::idx(pages::content_page_of(name, root.bits));
+        let slot = usize::try_from(pages::content_page_of(name, root.bits)).unwrap_or(usize::MAX);
         root.pages.get(slot).map(|page| beside_key(blaze_cas::Key(page.0)))
             .ok_or_else(|| Broke::Oracle(format!("missing page for {name:?}")))
     };

@@ -484,9 +484,9 @@ impl<'p> OutlinedByPath<'p> {
             let Ok(at_u32) = u32::try_from(at) else { continue };
             match map.get_mut(one.path.as_slice()) {
                 Some((head, tail)) => {
-                    next[bstd::int::idx(*tail)] = at_u32;
+                    next[usize::try_from(*tail).unwrap_or(usize::MAX)] = at_u32;
                     *tail = at_u32;
-                    if let Some(first) = outlined.get(bstd::int::idx(*head)) {
+                    if let Some(first) = outlined.get(usize::try_from(*head).unwrap_or(usize::MAX)) {
                         aliases.push((one.name, first.name));
                     }
                 }
@@ -532,7 +532,7 @@ impl<'p> OutlinedByPath<'p> {
         }
         let mut cur = head;
         while cur != u32::MAX {
-            let idx = bstd::int::idx(cur);
+            let idx = usize::try_from(cur).unwrap_or(usize::MAX);
             if let Some(sibling) = outlined.get(idx) {
                 f(sibling.name);
             }
@@ -549,7 +549,7 @@ impl<'p> OutlinedByPath<'p> {
     fn any_in_chain(&self, head: u32, mut pred: impl FnMut(usize) -> bool) -> bool {
         let mut cur = head;
         while cur != u32::MAX {
-            let idx = bstd::int::idx(cur);
+            let idx = usize::try_from(cur).unwrap_or(usize::MAX);
             if pred(idx) {
                 return true;
             }
@@ -569,13 +569,13 @@ impl<'p> OutlinedByPath<'p> {
     }
 
     fn find_in_chain(&self, outlined: &[Outlined<'_>], (head, tail): (u32, u32), reach: &[Name], preferred: &[Name]) -> usize {
-        let first = bstd::int::idx(head);
+        let first = usize::try_from(head).unwrap_or(usize::MAX);
         if head == tail {
             return first;
         }
         let mut cur = head;
         while cur != u32::MAX {
-            let idx = bstd::int::idx(cur);
+            let idx = usize::try_from(cur).unwrap_or(usize::MAX);
             if let Some(one) = outlined.get(idx) {
                 if reach.binary_search(&one.name).is_ok() {
                     return idx;
@@ -586,7 +586,7 @@ impl<'p> OutlinedByPath<'p> {
         if !preferred.is_empty() {
             let mut cur = head;
             while cur != u32::MAX {
-                let idx = bstd::int::idx(cur);
+                let idx = usize::try_from(cur).unwrap_or(usize::MAX);
                 if let Some(one) = outlined.get(idx) {
                     if preferred.binary_search(&one.name).is_ok() {
                         return idx;
@@ -611,7 +611,7 @@ impl<'p> OutlinedByPath<'p> {
     ) -> usize {
         let (head, tail) = chain;
         if head == tail {
-            return bstd::int::idx(head);
+            return usize::try_from(head).unwrap_or(usize::MAX);
         }
         let reach = cached_reach
             .get_or_insert_with(|| crate::engine_body_plan::reached(outlined, member_root, g).unwrap_or_else(|_| { let alloc = g; crate::guarded::Scratch::new(alloc) }));
@@ -2882,10 +2882,10 @@ pub(crate) struct Listing {
 impl Listing {
     /// Where the head read `id` of this crate is read from (`scope`: the crate's names record).
     fn place(&self, id: &CellId, scope: Name) -> HeadAt {
-        match self.by_sig.binary_search_by(|at| self.heads[bstd::int::idx(*at)].sig.cmp(&id.of)) {
+        match self.by_sig.binary_search_by(|at| self.heads[usize::try_from(*at).unwrap_or(usize::MAX)].sig.cmp(&id.of)) {
             // The only part is the whole head (`WHOLE`, front2 head.rs `cell_id`).
             Ok(at) => {
-                let head = &self.heads[bstd::int::idx(self.by_sig[at])];
+                let head = &self.heads[usize::try_from(self.by_sig[at]).unwrap_or(usize::MAX)];
                 HeadAt::Cell { cell: CellId { of: head.entry, cell: head.cell }, file: head.file }
             }
             // A body's own item: its subject is the checker key's bytes (front2 head.rs
@@ -3979,7 +3979,7 @@ const IN_A_BODY_DOMAIN: &str = "blaze-cli head declared in a body 1";
 /// body. `None`: none (a file's outline holds no such container). Bounded by the outline's
 /// entries: each step goes to a parent.
 fn holding_entry(outline: &blaze_zir::file_items::Outline, at: ItemIndex) -> Option<ItemIndex> {
-    let mut parent = outline.items().get(bstd::int::idx(at.0))?.parent;
+    let mut parent = outline.items().get(usize::try_from(at.0).unwrap_or(usize::MAX))?.parent;
     for _ in 0..outline.items().len() {
         let up = parent?;
         if let Some(cover) = crate::signature::covering_entry(outline, up) {
@@ -5449,12 +5449,12 @@ impl HeadsStage {
                     continue;
                 }
             }
-            while let Some(split) = splits.get(cursor).filter(|split| bstd::int::idx(split.job) == at) {
+            while let Some(split) = splits.get(cursor).filter(|split| usize::try_from(split.job).unwrap_or(usize::MAX) == at) {
                 cursor += 1;
                 let (ran, ns) = worked.next().ok_or_else(|| CliError::Text {
                     what: "missing result for a planned head shard (engine_heads.rs)",
                 })?;
-                let tasks = job.tasks.get(bstd::int::idx(split.from)..bstd::int::idx(split.to))
+                let tasks = job.tasks.get(usize::try_from(split.from).unwrap_or(usize::MAX)..usize::try_from(split.to).unwrap_or(usize::MAX))
                     .ok_or_else(|| CliError::Text { what: "head shard exceeds its crate's tasks" })?;
                 let each = u64::try_from(tasks.len()).unwrap_or(1).max(1);
                 let made = match ran {
@@ -5779,7 +5779,7 @@ pub(crate) fn ready_order(
     let mut scheduler = dag.build_scheduler_with_mode(PriorityMode::CriticalPathLpt, mode)
         .map_err(EngineCheckError::Schedule)?;
     while let Some(node) = scheduler.poll_ready() {
-        order.push(bstd::int::idx(node.0));
+        order.push(usize::try_from(node.0).unwrap_or(usize::MAX));
         scheduler.complete(node).map_err(EngineCheckError::Schedule)?;
     }
     scheduler.check_progress().map_err(EngineCheckError::Schedule)?;
@@ -6995,7 +6995,7 @@ mod nested {
                 assert_eq!(plan.shards.as_slice(), serial.shards.as_slice());
                 let actual: std::vec::Vec<_> = plan.shards.iter().enumerate().flat_map(|(index, shard)| {
                     assert_eq!(bstd::int::idx(shard.merge_index), index);
-                    let range = bstd::int::idx(shard.from)..bstd::int::idx(shard.to);
+                    let range = usize::try_from(shard.from).unwrap_or(usize::MAX)..usize::try_from(shard.to).unwrap_or(usize::MAX);
                     assert!((1..=SHARD_TARGET_ITEMS).contains(&range.len()));
                     range.map(move |at| (shard.job, at))
                 }).collect();

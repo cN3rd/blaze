@@ -283,17 +283,17 @@ fn synthetic_items_pass_runnable_gate_and_body_check() {
 /// Helper: returns `(dir_row_offset, shard_start_offset, shard_len)` for the first shard with
 /// `body_count > 0` of a bundled `BZRM` v6 table (`flags == 1`).
 fn bundled_first_body_shard(bytes: &[u8]) -> (usize, usize, usize) {
-    let n_crates = bstd::int::idx(u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]));
-    let n_today = bstd::int::idx(u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]));
-    let n_shards = bstd::int::idx(u32::from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]));
-    let n_digests = bstd::int::idx(u32::from_le_bytes([bytes[28], bytes[29], bytes[30], bytes[31]]));
+    let n_crates = usize::try_from(u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]])).unwrap_or(usize::MAX);
+    let n_today = usize::try_from(u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]])).unwrap_or(usize::MAX);
+    let n_shards = usize::try_from(u32::from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]])).unwrap_or(usize::MAX);
+    let n_digests = usize::try_from(u32::from_le_bytes([bytes[28], bytes[29], bytes[30], bytes[31]])).unwrap_or(usize::MAX);
     assert!(n_shards > 0, "expected at least one shard");
     let dir_base = HEADER + n_crates * CRATE_ROW + n_digests * CRATE_DIGEST_ROW;
     let mut shard_offset = dir_base + n_shards * SHARD_DIR_ROW + n_today * READ;
     for i in 0..n_shards {
         let dir_row = dir_base + i * SHARD_DIR_ROW;
         let body_count = u32::from_le_bytes([bytes[dir_row + 4], bytes[dir_row + 5], bytes[dir_row + 6], bytes[dir_row + 7]]);
-        let shard_len = bstd::int::idx(u32::from_le_bytes([bytes[dir_row + 12], bytes[dir_row + 13], bytes[dir_row + 14], bytes[dir_row + 15]]));
+        let shard_len = usize::try_from(u32::from_le_bytes([bytes[dir_row + 12], bytes[dir_row + 13], bytes[dir_row + 14], bytes[dir_row + 15]])).unwrap_or(usize::MAX);
         if body_count > 0 {
             return (dir_row, shard_offset, shard_len);
         }
@@ -1323,7 +1323,7 @@ impl BodyReads for Counted {
             return Err(Unread::NoRow { check });
         }
         if self.each > most {
-            return Err(Unread::TooManyReads { check, count: bstd::int::idx(self.each), most });
+            return Err(Unread::TooManyReads { check, count: usize::try_from(self.each).unwrap_or(usize::MAX), most });
         }
         let mut fold = ProofFold::new(check);
         for k in 0..self.each {

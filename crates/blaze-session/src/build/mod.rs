@@ -1580,18 +1580,18 @@ fn export_program_core<'f>(
     let (bodies_checked, bodies_skipped_unreachable) = if standing.defer_target_bodies {
         if matches!(standing.demand, crate::engine_check::CheckDemand::AllWorkspaceBodies) {
             let drained = completeness.claimed_and_typed.saturating_add(completeness.reused);
-            let checked = (bstd::int::idx(standing.bodies_checked))
+            let checked = (usize::try_from(standing.bodies_checked).unwrap_or(usize::MAX))
                 .saturating_add(typed_misses.max(drained));
-            (checked, bstd::int::idx(standing.bodies_skipped_unreachable))
+            (checked, usize::try_from(standing.bodies_skipped_unreachable).unwrap_or(usize::MAX))
         } else {
             let target_skipped =
-                (bstd::int::idx(standing.eager_target_bodies_skipped)).saturating_sub(walked_target_bodies);
-            let checked = (bstd::int::idx(standing.bodies_checked))
+                (usize::try_from(standing.eager_target_bodies_skipped).unwrap_or(usize::MAX)).saturating_sub(walked_target_bodies);
+            let checked = (usize::try_from(standing.bodies_checked).unwrap_or(usize::MAX))
                 .saturating_add(typed_misses.max(walked_target_bodies));
-            (checked, (bstd::int::idx(standing.bodies_skipped_unreachable)).saturating_add(target_skipped))
+            (checked, (usize::try_from(standing.bodies_skipped_unreachable).unwrap_or(usize::MAX)).saturating_add(target_skipped))
         }
     } else {
-        (bstd::int::idx(standing.bodies_checked), bstd::int::idx(standing.bodies_skipped_unreachable))
+        (usize::try_from(standing.bodies_checked).unwrap_or(usize::MAX), usize::try_from(standing.bodies_skipped_unreachable).unwrap_or(usize::MAX))
     };
     Ok(ExportSummary {
         output: output_path,
@@ -1610,7 +1610,7 @@ fn export_program_core<'f>(
         phase_times,
         shared_front_stats,
         completeness,
-        eager_target_bodies_skipped: bstd::int::idx(standing.eager_target_bodies_skipped),
+        eager_target_bodies_skipped: usize::try_from(standing.eager_target_bodies_skipped).unwrap_or(usize::MAX),
         bodies_checked,
         bodies_skipped_unreachable,
         phase_telemetry,

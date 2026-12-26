@@ -308,7 +308,7 @@ fn for_each_toy_named(entry: &[u8], mut f: impl FnMut(Symbol)) {
             at += 20;
             continue;
         }
-        at += 20 + bstd::int::idx(len);
+        at += 20 + usize::try_from(len).unwrap_or(usize::MAX);
     }
 }
 
@@ -324,7 +324,7 @@ fn for_each_toy_vtable(entry: &[u8], mut f: impl FnMut(u128) -> Result<(), Paren
         }
         at += match len {
             u32::MAX | TLS_ROW | VT_ROW => 20,
-            len => 20 + bstd::int::idx(len),
+            len => 20 + usize::try_from(len).unwrap_or(usize::MAX),
         };
     }
     Ok(())
@@ -533,7 +533,7 @@ impl Form for ToyForm {
                 at += 20;
                 continue;
             }
-            let len = bstd::int::idx(len);
+            let len = usize::try_from(len).unwrap_or(usize::MAX);
             out.push(ItemKey(u128::from_le_bytes(wide)), &entry[at + 20..at + 20 + len]);
             at += 20 + len;
         }
@@ -2245,7 +2245,7 @@ fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
             let mut at = 0;
             while at + 20 <= entry.len() {
                 let item = u128::from_le_bytes(entry[at..at + 16].try_into().expect("item"));
-                let len = bstd::int::idx(u32::from_le_bytes(entry[at + 16..at + 20].try_into().expect("len")));
+                let len = usize::try_from(u32::from_le_bytes(entry[at + 16..at + 20].try_into().expect("len"))).unwrap_or(usize::MAX);
                 let name = &entry[at + 20..at + 20 + len];
                 out.push(ItemKey(item), name);
                 at += 20 + len;
@@ -2494,7 +2494,7 @@ fn speculative_completion_does_not_recursively_prefetch_unweighted_cold_callees(
                 let mut at = 0;
                 while at + 20 <= entry.len() {
                     let item = u128::from_le_bytes(entry[at..at + 16].try_into().expect("item"));
-                    let len = bstd::int::idx(u32::from_le_bytes(entry[at + 16..at + 20].try_into().expect("len")));
+                    let len = usize::try_from(u32::from_le_bytes(entry[at + 16..at + 20].try_into().expect("len"))).unwrap_or(usize::MAX);
                     out.push(ItemKey(item), &entry[at + 20..at + 20 + len]);
                     at += 20 + len;
                 }
@@ -2739,7 +2739,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
             let mut at = 0;
             while at + 20 <= entry.len() {
                 let item = u128::from_le_bytes(entry[at..at + 16].try_into().expect("item"));
-                let len = bstd::int::idx(u32::from_le_bytes(entry[at + 16..at + 20].try_into().expect("len")));
+                let len = usize::try_from(u32::from_le_bytes(entry[at + 16..at + 20].try_into().expect("len"))).unwrap_or(usize::MAX);
                 let name = &entry[at + 20..at + 20 + len];
                 out.push(ItemKey(item), name);
                 at += 20 + len;

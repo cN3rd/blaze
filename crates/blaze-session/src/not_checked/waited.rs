@@ -165,7 +165,7 @@ pub(crate) fn line<'f>(group: &Group<'_>, frame: &'f Frame) -> Result<bstd::mem:
     let plural = |n: usize, one: &'static str, many: &'static str| if n == 1 { one } else { many };
     let mut words = bstd::mem::String::new_in(frame);
     let n = group.crates.len();
-    for (count, one, many) in [(n, "crate", "crates"), (group.files.len(), "file", "files"), (bstd::int::idx(group.items), "item", "items")] {
+    for (count, one, many) in [(n, "crate", "crates"), (group.files.len(), "file", "files"), (usize::try_from(group.items).unwrap_or(usize::MAX), "item", "items")] {
         if count == 0 {
             continue;
         }
@@ -174,7 +174,7 @@ pub(crate) fn line<'f>(group: &Group<'_>, frame: &'f Frame) -> Result<bstd::mem:
         }
         core::fmt::write(&mut words, format_args!("{count} {}", plural(count, one, many))).map_err(text)?;
     }
-    let tasks = plural(bstd::int::idx(group.tasks), "task", "tasks");
+    let tasks = plural(usize::try_from(group.tasks).unwrap_or(usize::MAX), "task", "tasks");
     if words.is_empty() {
         // No crate or item among them: the tasks alone.
         core::fmt::write(&mut words, format_args!("{} {tasks} not checked because of it", group.tasks)).map_err(text)?;

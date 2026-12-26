@@ -35,7 +35,7 @@ fn body(at: u8) -> Name {
 
 /// One read a refusal stands on: its unit's whole names cell.
 fn refusal_cells(units: &[Unit], at: u32) -> &'static [CellId] {
-    std::boxed::Box::leak(std::boxed::Box::new([CellId { of: units[bstd::int::idx(at)].name, cell: crate::engine_tasks::WHOLE }]))
+    std::boxed::Box::leak(std::boxed::Box::new([CellId { of: units[usize::try_from(at).unwrap_or(usize::MAX)].name, cell: crate::engine_tasks::WHOLE }]))
 }
 
 /// Holders over `units` (crate-list order) from (file 0) claims and (body) claims.

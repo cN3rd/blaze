@@ -427,7 +427,7 @@ impl<'a> StageBProgram {
             if !body.statics.is_empty() || !body.tls.is_empty() || !body.vtables.is_empty()
                 || !view.data_relocs.is_empty()
                 || view.slots.len() > 64
-                || view.slots.iter().fold(0usize, |n, s| n.saturating_add(bstd::int::idx(s.size))) > MAX_FRAME_BYTES
+                || view.slots.iter().fold(0usize, |n, s| n.saturating_add(usize::try_from(s.size).unwrap_or(usize::MAX))) > MAX_FRAME_BYTES
                 || !blaze_lir::interp::supports_body(view)
             {
                 return Ok(None);
@@ -442,7 +442,7 @@ impl<'a> StageBProgram {
                 if RefKind::from_word(reference.kind) != Some(RefKind::Func) {
                     return Ok(None);
                 }
-                let Some(&BuiltCallee::Symbol(symbol)) = body.funcs.get(bstd::int::idx(reference.place)) else {
+                let Some(&BuiltCallee::Symbol(symbol)) = body.funcs.get(usize::try_from(reference.place).unwrap_or(usize::MAX)) else {
                     return Ok(None);
                 };
                 let index = match indices.get(&symbol.0).copied() {
@@ -506,7 +506,7 @@ impl CalleeProvider for StageBProgram {
         if RefKind::from_word(reference.kind) != Some(RefKind::Func) {
             return None;
         }
-        let view = self.functions.get(bstd::int::idx(reference.place))?.view();
+        let view = self.functions.get(usize::try_from(reference.place).unwrap_or(usize::MAX))?.view();
         Some(view)
     }
 }

@@ -829,7 +829,7 @@ fn scan_external_mods<'s, 'f, 'a>(
     let mut words = tokenize(source, FrontmatterAllowed::No, Cpu::BASELINE)
         .filter_map(|token| {
             let start = end;
-            end += bstd::int::idx(token.len);
+            end += usize::try_from(token.len).unwrap_or(usize::MAX);
             if matches!(token.kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {
                 return None;
             }
@@ -1322,16 +1322,16 @@ fn doctest_parents(
     let mut active: Scratch<&blaze_surface::Item> = { Scratch::new(alloc) };
     let mut crate_hash = None;
     move |at| {
-        while active.last().is_some_and(|item| bstd::int::idx(item.range.end) <= at) {
+        while active.last().is_some_and(|item| usize::try_from(item.range.end).unwrap_or(usize::MAX) <= at) {
             let _ = active.pop();
         }
-        while let Some(item) = items.next_if(|item| bstd::int::idx(item.range.start) <= at) {
-            if at < bstd::int::idx(item.range.end) {
+        while let Some(item) = items.next_if(|item| usize::try_from(item.range.start).unwrap_or(usize::MAX) <= at) {
+            if at < usize::try_from(item.range.end).unwrap_or(usize::MAX) {
                 active.push(item);
             }
         }
         if let Some(item) = active.last() {
-            return (item.hash, bstd::int::idx(item.range.start));
+            return (item.hash, usize::try_from(item.range.start).unwrap_or(usize::MAX));
         }
         let hash = crate_hash.get_or_insert_with(|| ContentId::of("blaze doctest crate doc source 1", source.as_bytes()));
         (*hash, 0)
@@ -1858,8 +1858,8 @@ mod tests {
         let fallback = blaze_ids::ContentId::of("blaze doctest crate doc source 1", source.as_bytes());
         for at in 0..=source.len() {
             let expected = outline.items().iter().rev()
-                .find(|item| bstd::int::idx(item.range.start) <= at && at < bstd::int::idx(item.range.end))
-                .map_or((fallback, 0), |item| (item.hash, bstd::int::idx(item.range.start)));
+                .find(|item| usize::try_from(item.range.start).unwrap_or(usize::MAX) <= at && at < usize::try_from(item.range.end).unwrap_or(usize::MAX))
+                .map_or((fallback, 0), |item| (item.hash, usize::try_from(item.range.start).unwrap_or(usize::MAX)));
             assert_eq!(parent_of(at), expected, "offset {at}");
         }
     }

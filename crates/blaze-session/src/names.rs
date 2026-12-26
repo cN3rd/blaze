@@ -232,7 +232,7 @@ pub(crate) fn scan_stage1_unsafe_tokens(text: &str) -> Option<(&'static str, &'s
     let mut attr_depth: u32 = 0;
 
     for token in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
-        let len = bstd::int::idx(token.len);
+        let len = usize::try_from(token.len).unwrap_or(usize::MAX);
         let slice = text.get(offset..offset + len).unwrap_or("");
         offset = offset.saturating_add(len);
 
@@ -1358,11 +1358,11 @@ impl<'a> NamesPool<'a> {
         let chunks = split_top_level_chunks(&items, target, limit, Global);
         let mut slots = std::vec::Vec::with_capacity(chunks.len());
         for chunk in chunks {
-            let first = bstd::int::idx(chunk.first_item_idx);
+            let first = usize::try_from(chunk.first_item_idx).unwrap_or(usize::MAX);
             let start = items.get(first).ok_or_else(|| invalid("invalid names chunk start"))?.item_id.widen_to::<usize>();
-            let next = first.checked_add(bstd::int::idx(chunk.item_count)).filter(|&n| n <= items.len())
+            let next = first.checked_add(usize::try_from(chunk.item_count).unwrap_or(usize::MAX)).filter(|&n| n <= items.len())
                 .ok_or_else(|| invalid("invalid names chunk length"))?;
-            let end = items.get(next).map_or(len, |item| bstd::int::idx(item.item_id));
+            let end = items.get(next).map_or(len, |item| usize::try_from(item.item_id).unwrap_or(usize::MAX));
             slots.push((start..end, None));
         }
         drop(items);
@@ -1762,9 +1762,9 @@ fn unresolved<'a>(c: &blaze_scope::resolve::CrateNames<'a>, member: bool, waits:
             let (loc, path, segment, why) = match error {
                 ScopeError::Import { site, path, segment, why } => {
                     let fragment = site.expansion.unwrap_or(r.scope.as_ref().module);
-                    (c.tables.use_locs.get(&fragment).and_then(|locs| locs.get(bstd::int::idx(site.index)).copied()), path, bstd::int::idx(*segment), *why)
+                    (c.tables.use_locs.get(&fragment).and_then(|locs| locs.get(usize::try_from(site.index).unwrap_or(usize::MAX)).copied()), path, usize::try_from(*segment).unwrap_or(usize::MAX), *why)
                 }
-                ScopeError::Macro { call, path, segment, why } => (c.tables.calls.get(call).map(|src| src.loc), path, bstd::int::idx(*segment), *why),
+                ScopeError::Macro { call, path, segment, why } => (c.tables.calls.get(call).map(|src| src.loc), path, usize::try_from(*segment).unwrap_or(usize::MAX), *why),
                 ScopeError::ExternCrate { .. } | ScopeError::RestrictedNotAncestor { .. }
                 | ScopeError::Duplicate { .. } | ScopeError::WiderReexport { .. }
                 | ScopeError::Ambiguous { .. } | ScopeError::Inconsistent { .. }
@@ -1777,7 +1777,7 @@ fn unresolved<'a>(c: &blaze_scope::resolve::CrateNames<'a>, member: bool, waits:
             }
             let mut message = std::vec::Vec::new_in(*own.allocator());
             let mut at = (0u32, 0u32);
-            let file = loc.and_then(|loc| c.files.get(bstd::int::idx(loc.file)).map(|file| (loc, *file)));
+            let file = loc.and_then(|loc| c.files.get(usize::try_from(loc.file).unwrap_or(usize::MAX)).map(|file| (loc, *file)));
             match file.and_then(|(loc, file)| Some((loc, file, crate::work::item_holding(&file.outline, loc.offset)?))) {
                 Some((_, file, item)) => {
                     let text = file.text;
@@ -1787,7 +1787,7 @@ fn unresolved<'a>(c: &blaze_scope::resolve::CrateNames<'a>, member: bool, waits:
                     let mut found = None;
                     for seg in path.segments.iter().take(segment + 1) {
                         found = find_word(entry, seg, from);
-                        from = found.map_or(from, |(_, end)| bstd::int::idx(end));
+                        from = found.map_or(from, |(_, end)| usize::try_from(end).unwrap_or(usize::MAX));
                     }
                     at = found.unwrap_or((0, 0));
                     message.extend_from_slice(file.path.trim_start_matches("/0/").as_bytes());

@@ -94,7 +94,7 @@ fn stored_facts(io: &Io) -> std::vec::Vec<(Name, std::vec::Vec<u8>)> {
 /// The Bodies stage's entered tasks and puts of a request.
 fn bodies_counts(checked: &engine_check::Checked) -> (usize, usize) {
     let stage = Stage::Bodies.index();
-    (bstd::int::idx(checked.stages[stage].entered), usize::try_from(checked.records.lines[stage].puts).expect("fixture index fits usize"))
+    (usize::try_from(checked.stages[stage].entered).unwrap_or(usize::MAX), usize::try_from(checked.records.lines[stage].puts).expect("fixture index fits usize"))
 }
 
 /// Expected: (b) after a fresh check, a record a body, `Clean` for `good` and `Errors { errors:

@@ -37,8 +37,8 @@ const B_RS: &str = "/// The one.\npub fn only() -> u8 {\n    'c'\n}\n";
 fn place_of(text: &str, needle: &str, frame: &Frame) -> (TokenPlace, u64) {
     let at = text.find(needle).expect("the needle is in the text");
     let (item, end, chain) = crate::fix::item_of(text, u32::try_from(at).expect("fixture size fits u32"), Some(EDITION), frame);
-    let item_text = &text[bstd::int::idx(item)..bstd::int::idx(end)];
-    let from = at - bstd::int::idx(item);
+    let item_text = &text[usize::try_from(item).unwrap_or(usize::MAX)..usize::try_from(end).unwrap_or(usize::MAX)];
+    let from = at - usize::try_from(item).unwrap_or(usize::MAX);
     let place = TokenPlace::from_bytes(item_text, PARSER_EDITION, from..from + needle.len()).expect("the needle is whole tokens");
     (place, chain)
 }
