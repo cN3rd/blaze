@@ -3,7 +3,7 @@
 //!
 //! Each record caches the pure-content facts of one regular file inode (its ELF64 header/dynamic
 //! section metadata and optionally its full-file SHA-256 + length), keyed strictly by BOTH the
-//! parser code identity (`parser_identity()` over `landlock.rs` + `inode_record.rs`) AND the live
+//! parser code identity (`parser_identity()` over `elf_runtime.rs` + `inode_record.rs`) AND the live
 //! `fstat(fd)` [`InodeStamp`], guarded by a 2-second racy-clean window so same-tick in-place
 //! writes never read or write stale records.
 //!
@@ -74,13 +74,13 @@ const MAX_INTERP_LEN: usize = 512;
 const MAX_RPATH_LEN: usize = 2048;
 const MAX_NEEDED_BLOB_LEN: usize = 128 * 320;
 
-/// Content digest of the ELF parser (`landlock.rs`) and inode-record codec (`inode_record.rs`)
+/// Content digest of the ELF parser (`elf_runtime.rs`) and inode-record codec (`inode_record.rs`)
 /// source bytes. Mixed into every record filename AND record seal so any change to ELF parsing or
 /// decoding automatically rolls every on-disk inode record key (Rule 21 & Rule 69).
 pub fn parser_identity() -> [u8; 32] {
     let mut h = crate::digest::Blake3::new();
     h.update(PARSER_ID_DOMAIN);
-    h.update(include_bytes!("landlock.rs"));
+    h.update(include_bytes!("elf_runtime.rs"));
     h.update(include_bytes!("inode_record.rs"));
     *h.finalize().as_bytes()
 }
@@ -818,7 +818,7 @@ mod tests {
         assert_ne!(
             parser_identity(),
             [0u8; 32],
-            "parser_identity must be a non-zero content digest of landlock.rs + inode_record.rs"
+            "parser_identity must be a non-zero content digest of elf_runtime.rs + inode_record.rs"
         );
         let encoded_a = encode_record_with_parser(&rec, &pid_a).expect("encode with parser A");
         assert_eq!(

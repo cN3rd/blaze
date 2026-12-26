@@ -72,11 +72,8 @@ pub(crate) struct LoopConfig<'r> {
 pub(crate) enum CannotRun {
     /// No code for test bodies: the builder does not build them yet (test.md piece 8).
     BodiesNotBuilt,
-    /// No zygote runs tests on this host yet (test.md piece 9).
+    /// The test launcher's inherited-FD protocol is unavailable on this host.
     NoRunner,
-    /// No test sandbox is built for this host, and no test runs unsandboxed (rule 9):
-    /// test_run.rs `Runner` answers every run so without starting anything.
-    NoSandbox,
     /// blaze refused the test's entry (blaze-ladder run/special/test_roots.rs): its words are
     /// printed on the line before the `NOT RUN` line (test_drive.rs `drive`).
     EntryRefused,
@@ -86,8 +83,7 @@ impl CannotRun {
     pub(crate) const fn words(self) -> &'static str {
         match self {
             CannotRun::BodiesNotBuilt => "the code builder cannot build test bodies yet (test.md, piece 8)",
-            CannotRun::NoRunner => "no zygote runs tests on this host yet (test.md, piece 9)",
-            CannotRun::NoSandbox => "no test sandbox is built for this host yet, and blaze runs no test unsandboxed (rule 9; test.md, piece 9)",
+            CannotRun::NoRunner => "the test launcher FD protocol is not available on this host",
             CannotRun::EntryRefused => "blaze refuses its entry: the line before this one says why",
         }
     }

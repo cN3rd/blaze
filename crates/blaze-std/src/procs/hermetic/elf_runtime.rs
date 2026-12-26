@@ -1,58 +1,23 @@
-//! [`Level::Inputs`](super::Level::Inputs) on Linux: Landlock, a seccomp filter and
-//! no_new_privs (a thin driver over blaze-sys's wrappers).
-//!
-//! Made in the parent ([`prepare`]): a Landlock ruleset with one rule per plan rule (an
-//! `O_PATH` descriptor of the path, the rights of its access: a file gets file rights only), a
-//! seccomp filter (blaze-confine `linux::confine::build`: no socket of any family, no ptrace or
-//! other process's memory, no mount table or namespace change, no bpf, perf, io_uring or
-//! keyring; no new process unless the spec names a helper), and the resource limits (CPU
-//! seconds and address space from the budget, no core file). Entered in the child before
-//! `execve` by blaze-confine `linux::confine::enter`.
-//!
-//! Landlock's ABI: 3 or later is required (it handles truncation; older kernels would let a
-//! confined child truncate a granted file it may only read); older is
-//! [`Fault::LandlockAbi`] (rule 9: no weaker confinement in its place). ABI 4 adds TCP bind and
-//! connect to the handled rights (none granted), ABI 6 scopes abstract unix sockets and signals
-//! to the sandbox.
-//!
-//! The start: blaze-core's one linked start (`process/spawn.rs`, `clone(CLONE_VM|CLONE_VFORK)`)
-//! carries the prepared confinement as data (`RunLink::confine`) and its child enters it last
-//! before `execve` ([`Spawner::start_confined`]); a refused step is a typed error naming it, and
-//! the program never runs. The budget is held, not metered: `RLIMIT_CPU` ends the child with
-//! `SIGXCPU` (a budget stop), `RLIMIT_AS` fails its allocations.
-//!
-//! What this does not hold: the host's clock, metadata timing, the CPU's model (`cpuid` needs no
-//! call; `/proc/cpuinfo` is outside the plan and refused, but `uname` and `sysinfo` are not
-//! filtered), the kernel's version (`uname`), the pid, and randomness (`getrandom`).
+//! Host ELF runtime-closure discovery for native compiler keys.
 
 use core::ffi::CStr;
 use sha2::Digest as _;
 
-use blaze_own::{Alloc, SharedAlloc, Vec as OwnVec, planted::NoPlant};
+use blaze_own::{Alloc, SharedAlloc, Vec as OwnVec};
 use blaze_sys::{
     Fd,
     linux::{
-        AccessFs, AccessNet, CWD, OpenFlags, OwnedFd, PathBeneath, RulesetAttr,
-        landlock_abi, landlock_add_rule_path, landlock_create_ruleset, openat, pread, readlinkat,
+        CWD, OpenFlags, OwnedFd, openat, pread, readlinkat,
     },
 };
-use blaze_confine::linux::{SockFilter, confine::{self, ChildConfine, Filter, MOST_FILTER, Resource, Rlimit}};
 
 use super::inode_record::{
     DirInodeRecordIo, InodeRecord, InodeRecordIo, InodeRecordPlant, InodeStamp,
     lookup_inode_record, publish_inode_record,
 };
 
-use super::{
-    Access, Budget, Fault, HermeticError, HermeticRun, HermeticSpec, Plan, Program, RootFiles, StartView, Usage, Why,
-    native::{Confiner, NativePort, run_spec},
-    retry_intr, run_through,
-};
-use crate::{
-    clock::Clock,
-    cx::Cx,
-    procs::{Run, Spawner, Started, Streams},
-};
+use super::{Fault, retry_intr};
+use crate::cx::Cx;
 
 fn open_input(path: &CStr, flags: OpenFlags) -> Result<OwnedFd, blaze_sys::Errno> {
     retry_intr(|| openat(CWD, blaze_sys::Path::new(path), flags, 0))
@@ -61,145 +26,6 @@ fn open_input(path: &CStr, flags: OpenFlags) -> Result<OwnedFd, blaze_sys::Errno
 fn link_target<'a>(path: &CStr, out: &'a mut [u8]) -> Result<&'a [u8], blaze_sys::Errno> {
     let len = retry_intr(|| readlinkat(CWD, blaze_sys::Path::new(path), out).map(|target| target.len()))?;
     out.get(..len).ok_or(blaze_sys::Errno::NameTooLong)
-}
-
-/// The loader and the system libraries: read whole (and the loader run: see `prepare`).
-/// `/lib64` holds x86-64's loader (`/lib64/ld-linux-x86-64.so.2`).
-/// Missing optional system paths are skipped in [`prepare`] (`Errno::NoEnt` on `Why::System`
-/// rules only); every user root and program path is still strictly required.
-#[cfg(target_arch = "x86_64")]
-pub const SYSTEM: [&str; 4] = ["/usr/lib", "/lib", "/lib64", "/etc/ld.so.cache"];
-#[cfg(not(target_arch = "x86_64"))]
-pub const SYSTEM: [&str; 3] = ["/usr/lib", "/lib", "/etc/ld.so.cache"];
-
-/// The oldest Landlock ABI that confines a child here.
-pub const LEAST_ABI: u32 = 3;
-
-/// `LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET | LANDLOCK_SCOPE_SIGNAL` (ABI 6).
-const SCOPES: u64 = 0b11;
-
-/// The rights every ruleset handles: everything of ABI 1, refer (2) and truncate (3).
-fn handled() -> AccessFs {
-    AccessFs::ALL_ABI1.with(AccessFs::REFER).with(AccessFs::TRUNCATE)
-}
-
-/// The rights a rule on a non-folder may carry (the kernel refuses folder rights on a file).
-fn file_rights() -> AccessFs {
-    AccessFs::EXECUTE.with(AccessFs::WRITE_FILE).with(AccessFs::READ_FILE).with(AccessFs::TRUNCATE)
-}
-
-fn rights(access: Access, subtree: bool) -> AccessFs {
-    let rights = match access {
-        Access::Read => AccessFs::READ_FILE.with(AccessFs::READ_DIR).bits(),
-        // A folder of programs is listed too (the file rights drop READ_DIR on one file).
-        Access::Exec => AccessFs::EXECUTE.with(AccessFs::READ_FILE).with(AccessFs::READ_DIR).bits(),
-        // Everything handled but running a file and making devices.
-        Access::Write => handled().bits() & !(AccessFs::EXECUTE.with(AccessFs::MAKE_CHAR).with(AccessFs::MAKE_BLOCK).bits()),
-    };
-    AccessFs::from_bits(if subtree { rights } else { rights & file_rights().bits() })
-}
-
-/// A child's confinement, made in the parent.
-pub(super) struct Prepared {
-    ruleset: OwnedFd,
-    filter: [SockFilter; MOST_FILTER],
-    filter_len: usize,
-    limits: [(Resource, Rlimit); confine::MOST_LIMITS],
-    exec_fd: Option<Fd>,
-}
-
-impl Prepared {
-    /// What the child enters (blaze-confine `linux::confine::enter`).
-    pub(super) fn confine(&self) -> ChildConfine<'_> {
-        ChildConfine {
-            ruleset: self.ruleset.fd().raw(),
-            filter: self.filter.get(..self.filter_len).unwrap_or(&[]),
-            limits: &self.limits,
-            exec_fd: self.exec_fd.map(Fd::raw),
-        }
-    }
-}
-
-/// The confinement of `plan`, with `budget`'s limits; `processes` lets the child start the
-/// spec's helpers. When `exec_fd` is `Some`, the primary program's Landlock rule and NixOS ELF
-/// closure use that exact opened descriptor and the child executes it via `execveat(...,
-/// AT_EMPTY_PATH)`.
-pub(super) fn prepare(plan: &Plan, budget: Budget, processes: bool) -> Result<Prepared, Fault> {
-    prepare_with_exec(plan, budget, processes, None, None)
-}
-
-pub(super) fn prepare_with_exec(
-    plan: &Plan,
-    budget: Budget,
-    processes: bool,
-    exec_fd: Option<Fd>,
-    alloc: Option<Alloc<'_>>,
-) -> Result<Prepared, Fault> {
-    let abi = landlock_abi().map_err(|errno| Fault::Host { call: "landlock_create_ruleset (version)", code: errno.raw() })?;
-    if abi < LEAST_ABI {
-        return Err(Fault::LandlockAbi { abi, least: LEAST_ABI });
-    }
-    let attr = RulesetAttr {
-        handled_access_fs: handled().bits(),
-        handled_access_net: if abi >= 4 { AccessNet::BIND_TCP.with(AccessNet::CONNECT_TCP).bits() } else { 0 },
-        scoped: if abi >= 6 { SCOPES } else { 0 },
-    };
-    let ruleset = landlock_create_ruleset(&attr).map_err(|errno| Fault::Host { call: "landlock_create_ruleset", code: errno.raw() })?;
-    let has_helper_folder = plan.rules().any(|rule| rule.why == Why::HelperFolder);
-    let mut name = [0u8; 4096];
-    for (at, rule) in plan.rules().enumerate() {
-        let at = u32::try_from(at).map_err(|_| Fault::PlanOver { most: super::plan::MOST_RULES })?;
-        let bytes = rule.path.as_bytes();
-        if bytes.len() >= name.len() {
-            return Err(Fault::PathRefused { at });
-        }
-        name[..bytes.len()].copy_from_slice(bytes);
-        name[bytes.len()] = 0;
-        let path = CStr::from_bytes_with_nul(&name[..=bytes.len()]).map_err(|_| Fault::PathRefused { at })?;
-        if let (Why::Program, Some(efd)) = (rule.why, exec_fd) {
-            // `efd` is a kernel-sealed anonymous `memfd` executed via `execveat(..., AT_EMPTY_PATH)`:
-            // it lives outside any mounted filesystem (so Landlock does not gate `AT_EMPTY_PATH`
-            // exec on it and rejects `memfd` in `PathBeneath` with EBADFD). We therefore omit
-            // granting `EXECUTE` on the on-disk program path and walk the Nix ELF closure directly
-            // from the sealed `efd`.
-            grant_nix_elf_closure(ruleset.fd(), path, Some(efd), plan, has_helper_folder, alloc)?;
-            continue;
-        }
-        // A folder rule is opened as a folder; a path that is a file (a whole-subtree rule on a
-        // file, as `/etc/ld.so.cache`) is then a file rule: the kernel takes only file rights
-        // on a file. The kind is asked of the kernel, never guessed from the spelling.
-        let flags = OpenFlags::PATH.with(OpenFlags::CLOSE_ON_EXEC);
-        let (fd, folder) = match open_input(path, flags.with(OpenFlags::DIRECTORY)) {
-            Ok(fd) => (fd, true),
-            Err(blaze_sys::Errno::NotDir) => match open_input(path, flags) {
-                Ok(fd) => (fd, false),
-                Err(blaze_sys::Errno::NoEnt) if rule.why == Why::System => continue,
-                Err(errno) => return Err(Fault::Host { call: "openat (a plan file, O_PATH)", code: errno.raw() }),
-            },
-            Err(blaze_sys::Errno::NoEnt) if rule.why == Why::System => continue,
-            Err(errno) => return Err(Fault::Host { call: "openat (a plan path, O_PATH)", code: errno.raw() }),
-        };
-        // The system set also gets EXECUTE: `execve` opens the ELF interpreter (the dynamic
-        // loader under `/lib` or `/lib64`) for execution, which Landlock checks as EXECUTE.
-        let mut granted = rights(rule.access, rule.subtree && folder).bits();
-        if rule.why == Why::System {
-            granted |= AccessFs::EXECUTE.bits();
-        }
-        let pb = PathBeneath { allowed_access: granted, parent_fd: fd.fd().raw() };
-        landlock_add_rule_path(ruleset.fd(), &pb).map_err(|errno| Fault::Host { call: "landlock_add_rule", code: errno.raw() })?;
-        if matches!(rule.why, Why::Program | Why::Helper) {
-            grant_nix_elf_closure(ruleset.fd(), path, None, plan, has_helper_folder, alloc)?;
-        }
-    }
-    let mut filter = [SockFilter { code: 0, jt: 0, jf: 0, k: 0 }; MOST_FILTER];
-    let filter_len = confine::build(Filter { processes }, &mut filter).len();
-    let seconds = budget.cpu.as_secs().saturating_add(u64::from(budget.cpu.subsec_nanos() > 0));
-    let limits = [
-        (Resource::Cpu, Rlimit { soft: seconds.max(1), hard: seconds.max(1).saturating_add(1) }),
-        (Resource::AddressSpace, Rlimit { soft: budget.memory, hard: budget.memory }),
-        (Resource::Core, Rlimit { soft: 0, hard: 0 }),
-    ];
-    Ok(Prepared { ruleset, filter, filter_len, limits, exec_fd })
 }
 
 /// On Linux hosts (NixOS and standard FHS), walks the exact transitive ELF64 runtime closure of
@@ -247,7 +73,7 @@ pub fn feed_nix_runtime_closure_with(
     let mut opt_feed = Some(feed);
     // `HermeticClangProbe` always launches the verified binary via anonymous sealed `memfd`
     // (`execveat(..., AT_EMPTY_PATH)`), so model the exact memfd `$ORIGIN` (`"/"`).
-    walk_nix_elf_closure(Some(reader), record_io, Some(cx), Some(alloc), None, cstr, &[], None, true, None, false, &mut opt_feed)
+    walk_nix_elf_closure(Some(reader), record_io, Some(cx), Some(alloc), cstr, &[], None, true, false, &mut opt_feed)
 }
 
 fn now_sec_for_cx(cx: Option<&Cx>) -> i64 {
@@ -317,7 +143,7 @@ impl RpathChain {
         }
         let at = usize::from(self.len);
         let Some(slot) = self.dirs.get_mut(at) else {
-            return Err(Fault::Host { call: "landlock (NixOS ELF inherited DT_RPATH chain exceeds cap)", code: 7 });
+            return Err(Fault::Host { call: "ELF runtime (NixOS ELF inherited DT_RPATH chain exceeds cap)", code: 7 });
         };
         *slot = idx;
         self.len += 1;
@@ -325,93 +151,9 @@ impl RpathChain {
     }
 }
 
-/// Target executable and dynamically loaded shared objects (`dlopen`) whose transitive ELF64
-/// runtime closure should be admitted into a Linux Landlock ruleset via
-/// [`grant_elf_closure_rules`].
-#[derive(Clone, Copy)]
-pub struct ElfClosureTarget<'a> {
-    /// Primary ELF executable path (provides `PT_INTERP` and process-level `DT_RPATH`).
-    pub program: &'a str,
-    /// Additional shared libraries (`ET_DYN`, lacking `PT_INTERP`) loaded at runtime via
-    /// `dlopen` inside `program`'s dynamic linker environment.
-    pub extra_dsos: &'a [&'a str],
-}
-
-/// Grants minimal Landlock single-file rules on `ruleset` for the transitive ELF64 runtime
-/// closure of `target.program` and `target.extra_dsos`:
-/// - On NixOS (both `nix-ld` symlink `PT_INTERP` and direct regular-file `/nix/store/...`
-///   `PT_INTERP`), grants `READ_FILE | EXECUTE` ONLY on the exact loader path(s) and
-///   `READ_FILE` ONLY on resolved transitive shared libraries — never on `/nix/store` as a
-///   directory and never granting `EXECUTE` to shared libraries.
-/// - On non-Nix FHS Linux, resolves `/etc/ld.so.cache` entries (including custom dirs and
-///   `glibc-hwcaps`) and grants single-file `READ_FILE` on resolved libraries.
-/// - Refuses any dependency resolving outside authorized roots (`/nix/store/`, `nix-ld` lib
-///   dir, standard FHS system dirs, or `/etc/ld.so.cache`).
-pub fn grant_elf_closure_rules(
-    ruleset: Fd,
-    target: ElfClosureTarget<'_>,
-    alloc: Alloc<'_>,
-) -> Result<(), Fault> {
-    let bytes = target.program.as_bytes();
-    if bytes.is_empty() || bytes.contains(&0) || bytes.len() >= 4096 {
-        return Err(Fault::Host { call: "landlock (invalid ELF closure program path)", code: 22 });
-    }
-    let mut name = [0u8; 4096];
-    if let Some(dst) = name.get_mut(..bytes.len()) {
-        dst.copy_from_slice(bytes);
-    }
-    let Ok(cstr) = CStr::from_bytes_until_nul(name.get(..=bytes.len()).unwrap_or(&[0])) else {
-        return Err(Fault::Host { call: "landlock (invalid ELF closure program path)", code: 22 });
-    };
-    let mut no_feed: Option<&mut dyn FnMut(&[u8])> = None;
-    let _ = walk_nix_elf_closure(
-        None,
-        None,
-        None,
-        Some(alloc),
-        Some(ruleset),
-        cstr,
-        target.extra_dsos,
-        None,
-        false,
-        None,
-        false,
-        &mut no_feed,
-    )?;
-    Ok(())
-}
-
-/// On NixOS hosts where an ELF program's `PT_INTERP` points into `/nix/store/...` (either via a
-/// `nix-ld` symlink such as `/lib/ld-linux-aarch64.so.1` or directly as a regular file
-/// `/nix/store/<hash>-glibc-.../lib/ld-linux-*.so.*`), walks the full transitive ELF64 dependency
-/// closure (`DT_NEEDED`, ordered inherited `DT_RPATH` vs non-transitive `DT_RUNPATH` with
-/// `$ORIGIN` expansion, `/run/current-system/sw/share/nix-ld/lib` for `nix-ld`, and `ld.so`'s
-/// resolved glibc `lib/` directory) and grants Landlock single-file `READ_FILE | EXECUTE` ONLY on
-/// the loader and `READ_FILE` ONLY on resolved shared library files — never on `/nix/store` as a
-/// directory and never granting `EXECUTE` to shared libraries. Does nothing on non-NixOS hosts or
-/// non-ELF scripts.
-fn grant_nix_elf_closure(
-    ruleset: Fd,
-    program: &CStr,
-    verified_exec_fd: Option<Fd>,
-    plan: &Plan,
-    has_helper_folder: bool,
-    alloc: Option<Alloc<'_>>,
-) -> Result<(), Fault> {
-    let mut no_feed: Option<&mut dyn FnMut(&[u8])> = None;
-    let memfd_origin = verified_exec_fd.is_some();
-    let _ = walk_nix_elf_closure(None, None, None, alloc, Some(ruleset), program, &[], verified_exec_fd, memfd_origin, Some(plan), has_helper_folder, &mut no_feed)?;
-    Ok(())
-}
-
-/// Maximum size of `/etc/ld.so.cache` buffered for SONAME resolution on non-Nix Linux (4 MiB).
+/// The maximum bounded loader-cache input.
 const MAX_LD_CACHE_BYTES: usize = 4 << 20;
 
-/// Expands and validates a single colon-separated `DT_RPATH` or `DT_RUNPATH` entry:
-/// - Rejects empty entries (e.g. `:/pinned/lib` or `/a::/b`), which glibc interprets as cwd `.`.
-/// - Expands `$ORIGIN`/`$LIB`/`$PLATFORM` (and braced forms) against `origin_dir`.
-/// - Rejects any expanded relative path (not starting with `/`) so cwd-dependent library search
-///   can never diverge from the hashed and Landlock-admitted closure.
 pub fn validate_rpath_entry(
     raw_entry: &[u8],
     origin_dir: &[u8],
@@ -420,14 +162,14 @@ pub fn validate_rpath_entry(
     out: &mut [u8; 320],
 ) -> Result<usize, Fault> {
     if raw_entry.is_empty() {
-        return Err(Fault::Host { call: "landlock (ELF RPATH/RUNPATH contains empty cwd component)", code: 22 });
+        return Err(Fault::Host { call: "ELF runtime (ELF RPATH/RUNPATH contains empty cwd component)", code: 22 });
     }
     let expanded_len = expand_rpath_tokens(raw_entry, origin_dir, lib_token, platform_token, out)?;
     if expanded_len == 0 {
-        return Err(Fault::Host { call: "landlock (ELF RPATH/RUNPATH entry exceeds path cap)", code: 36 });
+        return Err(Fault::Host { call: "ELF runtime (ELF RPATH/RUNPATH entry exceeds path cap)", code: 36 });
     }
     if out.first() != Some(&b'/') {
-        return Err(Fault::Host { call: "landlock (ELF RPATH/RUNPATH contains relative cwd component)", code: 22 });
+        return Err(Fault::Host { call: "ELF runtime (ELF RPATH/RUNPATH contains relative cwd component)", code: 22 });
     }
     Ok(expanded_len)
 }
@@ -496,18 +238,16 @@ fn classify_nix_interp(interp_path: &[u8], symlink_target: Option<&[u8]>) -> Nix
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "internal ELF closure walker shared between Landlock admission and strategy hashing")]
+#[expect(clippy::too_many_arguments, reason = "internal ELF closure walker shared between ELF closure hashing")]
 fn walk_nix_elf_closure(
     reader: Option<&super::RootReader>,
     record_io: Option<&dyn InodeRecordIo>,
     cx: Option<&Cx>,
     alloc: Option<Alloc<'_>>,
-    ruleset: Option<Fd>,
     program: &CStr,
     extra_dsos: &[&str],
     verified_exec_fd: Option<Fd>,
     memfd_origin: bool,
-    plan: Option<&Plan>,
     has_helper_folder: bool,
     feed: &mut Option<&mut dyn FnMut(&[u8])>,
 ) -> Result<bool, Fault> {
@@ -523,11 +263,10 @@ fn walk_nix_elf_closure(
         Some(_) => None,
         None => match open_input(program, OpenFlags::CLOSE_ON_EXEC) {
             Ok(fd) => Some(fd),
-            Err(blaze_sys::Errno::NoEnt) if ruleset.is_none() => return Ok(false),
-            Err(errno) if ruleset.is_none() => {
+            Err(blaze_sys::Errno::NoEnt) => return Ok(false),
+            Err(errno) => {
                 return Err(Fault::Host { call: "openat (nix runtime closure program)", code: errno.raw() });
             }
-            Err(_) => return Ok(false),
         },
     };
     let prog_fd = match (verified_exec_fd, &opened_prog) {
@@ -571,7 +310,7 @@ fn walk_nix_elf_closure(
     // granting `/nix/store` or letting generated helpers fail mid-run (rule 3).
     if is_nix && has_helper_folder {
         return Err(Fault::Host {
-            call: "landlock (NixOS minimal ELF closure does not support HelperFolder)",
+            call: "ELF runtime (NixOS minimal ELF closure does not support HelperFolder)",
             code: 38,
         });
     }
@@ -594,7 +333,7 @@ fn walk_nix_elf_closure(
                 }
                 if scanner.feed(preload_buf.get(..n).unwrap_or(&[])) {
                     return Err(Fault::Host {
-                        call: "landlock (/etc/ld.so.preload unsupported for hermetic probes)",
+                        call: "ELF runtime (/etc/ld.so.preload unsupported for hermetic probes)",
                         code: 38,
                     });
                 }
@@ -602,7 +341,7 @@ fn walk_nix_elf_closure(
                 off = off.saturating_add(step);
                 if off >= MAX_PRELOAD_SCAN {
                     return Err(Fault::Host {
-                        call: "landlock (/etc/ld.so.preload exceeds bounded scan limit)",
+                        call: "ELF runtime (/etc/ld.so.preload exceeds bounded scan limit)",
                         code: 38,
                     });
                 }
@@ -617,18 +356,6 @@ fn walk_nix_elf_closure(
         }
     }
 
-    // Grant single-file READ_FILE | EXECUTE ONLY on the resolved loader (`PT_INTERP`) and, when
-    // the loader is NixOS's `nix-ld` shim, its delegated glibc `ld.so` (and feed both — plus
-    // `/etc/ld.so.cache` on non-Nix FHS Linux — into any caller hashing the runtime closure).
-    // On non-Nix FHS Linux, BOTH confinement (`ruleset.is_some()`) and closure hashing
-    // (`feed.is_some()`) also load `/etc/ld.so.cache` so custom configured library directories
-    // (e.g. `/opt/vendor` or `glibc-hwcaps`) are both hashed AND granted `READ_FILE` in Landlock.
-    if let (true, Some(rs)) = (is_nix, ruleset) {
-        add_nix_loader_rule(rs, interp_cstr)?;
-        if is_nix_ld {
-            add_nix_loader_rule(rs, NIX_LD_SO)?;
-        }
-    }
     let mut ld_cache_raw: Option<OwnVec<u8, SharedAlloc<'static>>> = None;
     if let Some(f) = feed.as_deref_mut() {
         feed_nix_file_by_path(reader, record_io, cx, now_sec, interp_cstr, f)?;
@@ -744,7 +471,7 @@ fn walk_nix_elf_closure(
             None
         } else {
             let Ok(cur_cstr) = CStr::from_bytes_until_nul(cur_path.get(..=cur_len).unwrap_or(&[0])) else {
-                return Err(Fault::Host { call: "landlock (NixOS ELF invalid queued path)", code: 22 });
+                return Err(Fault::Host { call: "ELF runtime (NixOS ELF invalid queued path)", code: 22 });
             };
             let opened_cur = open_input(cur_cstr, OpenFlags::CLOSE_ON_EXEC)
                 .map_err(|errno| Fault::Host { call: "openat (nix ELF closure object)", code: errno.raw() })?;
@@ -762,7 +489,7 @@ fn walk_nix_elf_closure(
                 for &dso in extra_dsos {
                     let bytes = dso.as_bytes();
                     if bytes.is_empty() || bytes.contains(&0) || bytes.len() >= PATH_CAP {
-                        return Err(Fault::Host { call: "landlock (invalid ELF closure extra DSO path)", code: 22 });
+                        return Err(Fault::Host { call: "ELF runtime (invalid ELF closure extra DSO path)", code: 22 });
                     }
                     enqueue_nix_resolved_path(bytes, RpathChain::EMPTY, &mut queue, &mut q_len)?;
                 }
@@ -795,7 +522,7 @@ fn walk_nix_elf_closure(
             if !rp_raw.is_empty() {
                 for entry in rp_raw.split(|&b| b == b':') {
                     let Some(slot) = search_dirs.get_mut(search_count) else {
-                        return Err(Fault::Host { call: "landlock (NixOS ELF RUNPATH entries exceed cap)", code: 7 });
+                        return Err(Fault::Host { call: "ELF runtime (NixOS ELF RUNPATH entries exceed cap)", code: 7 });
                     };
                     let expanded_len = validate_rpath_entry(entry, origin_dir, lib_token, platform_token, &mut slot.0)?;
                     slot.1 = expanded_len;
@@ -839,7 +566,7 @@ fn walk_nix_elf_closure(
             for &dso in extra_dsos {
                 let bytes = dso.as_bytes();
                 if bytes.is_empty() || bytes.contains(&0) || bytes.len() >= PATH_CAP {
-                    return Err(Fault::Host { call: "landlock (invalid ELF closure extra DSO path)", code: 22 });
+                    return Err(Fault::Host { call: "ELF runtime (invalid ELF closure extra DSO path)", code: 22 });
                 }
                 enqueue_nix_resolved_path(bytes, child_chain, &mut queue, &mut q_len)?;
             }
@@ -857,29 +584,24 @@ fn walk_nix_elf_closure(
                 let exp_slice = expanded.get(..file_len).unwrap_or(&[]);
                 if exp_slice.first() != Some(&b'/') {
                     return Err(Fault::Host {
-                        call: "landlock (NixOS ELF relative path-bearing DT_NEEDED unsupported)",
+                        call: "ELF runtime (NixOS ELF relative path-bearing DT_NEEDED unsupported)",
                         code: 2,
                     });
                 }
-                if !try_grant_and_enqueue_lib(
+                if !find_and_enqueue_lib(
                     reader,
                     record_io,
                     cx,
                     now_sec,
-                    ruleset,
                     b"",
                     exp_slice,
                     child_chain,
-                    NIX_LD_DIR,
-                    is_nix,
-                    false,
-                    plan,
                     &mut queue,
                     &mut q_len,
                     feed,
                 )? {
                     return Err(Fault::Host {
-                        call: "landlock (NixOS ELF path-bearing DT_NEEDED not found)",
+                        call: "ELF runtime (NixOS ELF path-bearing DT_NEEDED not found)",
                         code: 2,
                     });
                 }
@@ -889,7 +611,6 @@ fn walk_nix_elf_closure(
                     record_io,
                     cx,
                     now_sec,
-                    ruleset,
                     soname,
                     search_dirs.get(..search_count).unwrap_or(&[]),
                     child_chain,
@@ -899,7 +620,6 @@ fn walk_nix_elf_closure(
                     is_nix_ld,
                     ld_cache_raw.as_ref().map(OwnVec::as_slice),
                     &host_ld_caps,
-                    plan,
                     &mut queue,
                     &mut q_len,
                     feed,
@@ -970,7 +690,7 @@ fn load_or_compute_elf_record(
     if meta.dyn_len > 0 {
         let mut dyn_buf = [0u8; 8192];
         let Some(dyn_slice) = dyn_buf.get_mut(..meta.dyn_len) else {
-            return Err(Fault::Host { call: "landlock (NixOS ELF PT_DYNAMIC exceeds cap)", code: 7 });
+            return Err(Fault::Host { call: "ELF runtime (NixOS ELF PT_DYNAMIC exceeds cap)", code: 7 });
         };
         let dyn_read = read_nix_at(reader, cx, fd, dyn_slice, meta.dyn_off, "pread (nix ELF PT_DYNAMIC)")?;
         let mut strtab_vaddr = None;
@@ -987,7 +707,7 @@ fn load_or_compute_elf_record(
                 0 => break,                // DT_NULL
                 1 => {                     // DT_NEEDED
                     let Some(slot) = needed_offs.get_mut(needed_count) else {
-                        return Err(Fault::Host { call: "landlock (NixOS ELF DT_NEEDED exceeds cap)", code: 7 });
+                        return Err(Fault::Host { call: "ELF runtime (NixOS ELF DT_NEEDED exceeds cap)", code: 7 });
                     };
                     *slot = val;
                     needed_count += 1;
@@ -1007,7 +727,7 @@ fn load_or_compute_elf_record(
                     let n = read_nix_at(reader, cx, fd, &mut rp_buf, at, "pread (nix ELF DT_RUNPATH)")?;
                     let raw = rp_buf.get(..n).unwrap_or(&[]);
                     let Some(end) = raw.iter().position(|&b| b == 0) else {
-                        return Err(Fault::Host { call: "landlock (NixOS ELF RUNPATH exceeds buffer cap)", code: 7 });
+                        return Err(Fault::Host { call: "ELF runtime (NixOS ELF RUNPATH exceeds buffer cap)", code: 7 });
                     };
                     if let Some(src) = raw.get(..end) {
                         rp_vec.extend_from_slice(src);
@@ -1019,7 +739,7 @@ fn load_or_compute_elf_record(
                 let n = read_nix_at(reader, cx, fd, &mut rp_buf, at, "pread (nix ELF DT_RPATH)")?;
                 let raw = rp_buf.get(..n).unwrap_or(&[]);
                 let Some(end) = raw.iter().position(|&b| b == 0) else {
-                    return Err(Fault::Host { call: "landlock (NixOS ELF RPATH exceeds buffer cap)", code: 7 });
+                    return Err(Fault::Host { call: "ELF runtime (NixOS ELF RPATH exceeds buffer cap)", code: 7 });
                 };
                 let mut rp_vec = OwnVec::new_in(shared);
                 if let Some(src) = raw.get(..end) {
@@ -1097,7 +817,7 @@ fn parse_elf64_meta(
         return Ok(None);
     }
     if e_phnum > 64 {
-        return Err(Fault::Host { call: "landlock (NixOS ELF program header count exceeds cap)", code: 7 });
+        return Err(Fault::Host { call: "ELF runtime (NixOS ELF program header count exceeds cap)", code: 7 });
     }
     let mut meta = Elf64Meta {
         e_machine,
@@ -1116,17 +836,17 @@ fn parse_elf64_meta(
         match p_type {
             1 => {
                 let Some(slot) = meta.loads.get_mut(meta.load_count) else {
-                    return Err(Fault::Host { call: "landlock (NixOS ELF PT_LOAD count exceeds cap)", code: 7 });
+                    return Err(Fault::Host { call: "ELF runtime (NixOS ELF PT_LOAD count exceeds cap)", code: 7 });
                 };
                 *slot = (p_vaddr, p_offset, p_filesz);
                 meta.load_count += 1;
             }
             2 => {
                 let Ok(len) = usize::try_from(p_filesz) else {
-                    return Err(Fault::Host { call: "landlock (NixOS ELF PT_DYNAMIC exceeds cap)", code: 7 });
+                    return Err(Fault::Host { call: "ELF runtime (NixOS ELF PT_DYNAMIC exceeds cap)", code: 7 });
                 };
                 if len > 8192 {
-                    return Err(Fault::Host { call: "landlock (NixOS ELF PT_DYNAMIC exceeds cap)", code: 7 });
+                    return Err(Fault::Host { call: "ELF runtime (NixOS ELF PT_DYNAMIC exceeds cap)", code: 7 });
                 }
                 meta.dyn_off = p_offset;
                 meta.dyn_len = len;
@@ -1258,7 +978,7 @@ pub fn expand_rpath_tokens(
             (platform_token, 9)
         } else if rest.first() == Some(&b'$') {
             return Err(Fault::Host {
-                call: "landlock (NixOS ELF unsupported dynamic-loader token in RUNPATH)",
+                call: "ELF runtime (NixOS ELF unsupported dynamic-loader token in RUNPATH)",
                 code: 38,
             });
         } else {
@@ -1327,70 +1047,23 @@ fn path_is_clean_abs(path: &[u8]) -> bool {
     path.first() == Some(&b'/') && !path.split(|&b| b == b'/').any(|seg| seg == b"..")
 }
 
-fn path_under_root(path: &[u8], root: &[u8]) -> bool {
-    if path == root {
-        return true;
-    }
-    path.starts_with(root) && (root.ends_with(b"/") || path.get(root.len()) == Some(&b'/'))
-}
-
-/// Whether resolved path `path` is within an explicitly authorized system/Nix root
-/// (`/nix/store/`, `nix_ld_dir`, or standard Linux FHS library directories) and contains no `..`
-/// traversal components. Used when admitting ELF closures into standalone Landlock rulesets
-/// without a full [`Plan`] (e.g. confined proc-macro workers).
-fn is_authorized_system_dep_path(path: &[u8], nix_ld_dir: &[u8]) -> bool {
-    if !path_is_clean_abs(path) {
-        return false;
-    }
-    if path.starts_with(b"/nix/store/") || path.starts_with(nix_ld_dir) {
-        return true;
-    }
-    for sys in SYSTEM {
-        if path_under_root(path, sys.as_bytes()) {
-            return true;
-        }
-    }
-    path_under_root(path, b"/usr/lib64")
-}
-
-/// Whether resolved path `path` is within an explicitly authorized root (`/nix/store/`,
-/// `nix_ld_dir`, or a declared `plan` rule) and contains no `..` traversal components.
-fn is_authorized_nix_dep_path(path: &[u8], nix_ld_dir: &[u8], plan: &Plan) -> bool {
-    if !path_is_clean_abs(path) {
-        return false;
-    }
-    if path.starts_with(b"/nix/store/") || path.starts_with(nix_ld_dir) {
-        return true;
-    }
-    for rule in plan.rules() {
-        let root = rule.path.as_bytes();
-        if path == root {
-            return true;
-        }
-        if rule.subtree && path_under_root(path, root) {
-            return true;
-        }
-    }
-    false
-}
-
 fn intern_rpath_dir(dir: &[u8], pool: &mut [([u8; 320], usize); 32], pool_len: &mut usize) -> Result<u8, Fault> {
     for idx in 0..*pool_len {
         if pool.get(idx).is_some_and(|(buf, len)| *len == dir.len() && buf.get(..*len) == Some(dir)) {
-            return u8::try_from(idx).map_err(|_| Fault::Host { call: "landlock (NixOS ELF RPATH pool index)", code: 7 });
+            return u8::try_from(idx).map_err(|_| Fault::Host { call: "ELF runtime (NixOS ELF RPATH pool index)", code: 7 });
         }
     }
     let idx = *pool_len;
     let Some(slot) = pool.get_mut(idx) else {
-        return Err(Fault::Host { call: "landlock (NixOS ELF inherited DT_RPATH pool exceeds cap)", code: 7 });
+        return Err(Fault::Host { call: "ELF runtime (NixOS ELF inherited DT_RPATH pool exceeds cap)", code: 7 });
     };
     let Some(dst) = slot.0.get_mut(..dir.len()) else {
-        return Err(Fault::Host { call: "landlock (NixOS ELF RPATH entry exceeds path cap)", code: 36 });
+        return Err(Fault::Host { call: "ELF runtime (NixOS ELF RPATH entry exceeds path cap)", code: 36 });
     };
     dst.copy_from_slice(dir);
     slot.1 = dir.len();
     *pool_len += 1;
-    u8::try_from(idx).map_err(|_| Fault::Host { call: "landlock (NixOS ELF RPATH pool index)", code: 7 })
+    u8::try_from(idx).map_err(|_| Fault::Host { call: "ELF runtime (NixOS ELF RPATH pool index)", code: 7 })
 }
 
 fn enqueue_nix_resolved_path<const N: usize>(
@@ -1429,10 +1102,10 @@ fn enqueue_nix_canonical_slice<const N: usize>(
         return Ok(());
     }
     let Some(slot) = queue.get_mut(*q_len) else {
-        return Err(Fault::Host { call: "landlock (NixOS ELF transitive closure exceeds cap)", code: 7 });
+        return Err(Fault::Host { call: "ELF runtime (NixOS ELF transitive closure exceeds cap)", code: 7 });
     };
     let Some(dst) = slot.0.get_mut(..slice.len()) else {
-        return Err(Fault::Host { call: "landlock (NixOS ELF library path exceeds cap)", code: 36 });
+        return Err(Fault::Host { call: "ELF runtime (NixOS ELF library path exceeds cap)", code: 36 });
     };
     dst.copy_from_slice(slice);
     slot.1 = slice.len();
@@ -1766,13 +1439,12 @@ pub fn parse_ld_so_cache_match(
     Ok(false)
 }
 
-#[expect(clippy::too_many_arguments, reason = "internal SONAME lookup shared between Landlock admission and strategy hashing")]
+#[expect(clippy::too_many_arguments, reason = "internal SONAME lookup shared between ELF closure hashing")]
 fn enqueue_nix_soname<const N: usize>(
     reader: Option<&super::RootReader>,
     record_io: Option<&dyn InodeRecordIo>,
     cx: Option<&Cx>,
     now_sec: i64,
-    ruleset: Option<Fd>,
     soname: &[u8],
     search_dirs: &[([u8; 320], usize)],
     child_chain: RpathChain,
@@ -1782,48 +1454,42 @@ fn enqueue_nix_soname<const N: usize>(
     is_nix_ld: bool,
     ld_cache: Option<&[u8]>,
     host_caps: &HostLdCaps,
-    plan: Option<&Plan>,
     queue: &mut [([u8; 320], usize, RpathChain); N],
     q_len: &mut usize,
     feed: &mut Option<&mut dyn FnMut(&[u8])>,
 ) -> Result<(), Fault> {
     for (dir_buf, dir_len) in search_dirs {
         let dir = dir_buf.get(..*dir_len).unwrap_or(&[]);
-        if try_grant_and_enqueue_lib(reader, record_io, cx, now_sec, ruleset, dir, soname, child_chain, nix_ld_dir, is_nix, false, plan, queue, q_len, feed)? {
+        if find_and_enqueue_lib(reader, record_io, cx, now_sec, dir, soname, child_chain, queue, q_len, feed)? {
             return Ok(());
         }
     }
     if is_nix {
         if is_nix_ld {
-                        if try_grant_and_enqueue_lib(reader, record_io, cx, now_sec, ruleset, nix_ld_dir, soname, child_chain, nix_ld_dir, is_nix, false, plan, queue, q_len, feed)? {
+                        if find_and_enqueue_lib(reader, record_io, cx, now_sec, nix_ld_dir, soname, child_chain, queue, q_len, feed)? {
                             return Ok(());
                         }
         }
         if let Some(dir) = glibc_dir {
-            if try_grant_and_enqueue_lib(reader, record_io, cx, now_sec, ruleset, dir, soname, child_chain, nix_ld_dir, is_nix, false, plan, queue, q_len, feed)? {
+            if find_and_enqueue_lib(reader, record_io, cx, now_sec, dir, soname, child_chain, queue, q_len, feed)? {
                 return Ok(());
             }
         }
     } else {
-        // On non-Nix FHS Linux (in BOTH Landlock confinement AND runtime closure hashing),
+        // On non-Nix FHS Linux (when hashing the runtime closure),
         // select ONLY the single active entry in `/etc/ld.so.cache` matching glibc `ld.so`'s
         // priority order and `host_caps` (`glibc-hwcaps` / `AT_HWCAP`), falling back to standard
         // FHS dirs only when no matching cache entry exists.
         if let Some(cache_bytes) = ld_cache.filter(|bytes| !bytes.is_empty()) {
             let found = parse_ld_so_cache_match(cache_bytes, soname, host_caps, |resolved_path| {
-                try_grant_and_enqueue_lib(
+                find_and_enqueue_lib(
                     reader,
                     record_io,
                     cx,
                     now_sec,
-                    ruleset,
                     b"",
                     resolved_path,
                     child_chain,
-                    nix_ld_dir,
-                    is_nix,
-                    true,
-                    plan,
                     queue,
                     q_len,
                     feed,
@@ -1868,13 +1534,13 @@ fn enqueue_nix_soname<const N: usize>(
                         tail.copy_from_slice(sub);
                     }
                     if let Some(prefix) = joined.get(..jlen) {
-                        if try_grant_and_enqueue_lib(reader, record_io, cx, now_sec, ruleset, prefix, soname, child_chain, nix_ld_dir, is_nix, false, plan, queue, q_len, feed)? {
+                        if find_and_enqueue_lib(reader, record_io, cx, now_sec, prefix, soname, child_chain, queue, q_len, feed)? {
                             return Ok(());
                         }
                     }
                 }
             }
-            if try_grant_and_enqueue_lib(reader, record_io, cx, now_sec, ruleset, fhs_dir, soname, child_chain, nix_ld_dir, is_nix, false, plan, queue, q_len, feed)? {
+            if find_and_enqueue_lib(reader, record_io, cx, now_sec, fhs_dir, soname, child_chain, queue, q_len, feed)? {
                 return Ok(());
             }
         }
@@ -1945,20 +1611,15 @@ fn fhs_hwcap_subdirs(host_caps: &HostLdCaps) -> &'static [&'static [u8]] {
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "internal library candidate admission shared between Landlock and strategy hashing")]
-fn try_grant_and_enqueue_lib<const N: usize>(
+#[expect(clippy::too_many_arguments, reason = "internal library candidate admission shared between ELF closure hashing")]
+fn find_and_enqueue_lib<const N: usize>(
     reader: Option<&super::RootReader>,
     record_io: Option<&dyn InodeRecordIo>,
     cx: Option<&Cx>,
     now_sec: i64,
-    ruleset: Option<Fd>,
     dir_prefix: &[u8],
     soname: &[u8],
     child_chain: RpathChain,
-    nix_ld_dir: &[u8],
-    is_nix: bool,
-    from_ld_cache: bool,
-    plan: Option<&Plan>,
     queue: &mut [([u8; 320], usize, RpathChain); N],
     q_len: &mut usize,
     feed: &mut Option<&mut dyn FnMut(&[u8])>,
@@ -2019,29 +1680,8 @@ fn try_grant_and_enqueue_lib<const N: usize>(
     let mut resolved = [0u8; 320];
     let res_len = readlink_fd_path(fd.fd(), &mut resolved)?;
     let res_slice = resolved.get(..res_len).unwrap_or(&[]);
-    if ruleset.is_some() || plan.is_some() {
-        let authorized = if !is_nix && from_ld_cache {
-            // System-configured `/etc/ld.so.cache` targets (e.g. `/opt/vendor` or `glibc-hwcaps`)
-            // are authorized for single-file `READ_FILE` (never `EXECUTE`) as long as the resolved
-            // path is absolute and traversal-free.
-            path_is_clean_abs(res_slice)
-        } else if let Some(p) = plan {
-            is_authorized_nix_dep_path(res_slice, nix_ld_dir, p)
-        } else {
-            is_authorized_system_dep_path(res_slice, nix_ld_dir)
-        };
-        if !authorized {
-            return Err(Fault::Host {
-                call: "landlock (NixOS ELF dependency resolved outside authorized roots)",
-                code: 13,
-            });
-        }
-    }
-    if let Some(rs) = ruleset {
-        // Shared libraries need ONLY `READ_FILE` (never `EXECUTE`, which authorizes `execve`).
-        let pb = PathBeneath { allowed_access: AccessFs::READ_FILE.bits(), parent_fd: fd.fd().raw() };
-        landlock_add_rule_path(rs, &pb)
-            .map_err(|errno| Fault::Host { call: "landlock_add_rule (nix runtime library)", code: errno.raw() })?;
+    if !path_is_clean_abs(res_slice) {
+        return Err(Fault::Host { call: "ELF dependency resolved to an invalid path", code: 22 });
     }
     let first_seen_path = !queue
         .get(..*q_len)
@@ -2224,19 +1864,6 @@ fn readlink_fd_path(fd: Fd, out: &mut [u8; 320]) -> Result<usize, Fault> {
     Ok(len)
 }
 
-fn add_nix_loader_rule(ruleset: Fd, path: &CStr) -> Result<(), Fault> {
-    let flags = OpenFlags::PATH.with(OpenFlags::CLOSE_ON_EXEC);
-    let fd = match open_input(path, flags) {
-        Ok(fd) => fd,
-        Err(blaze_sys::Errno::NoEnt) => return Ok(()),
-        Err(errno) => return Err(Fault::Host { call: "openat (nix runtime loader, O_PATH)", code: errno.raw() }),
-    };
-    let granted = AccessFs::READ_FILE.with(AccessFs::EXECUTE).bits();
-    let pb = PathBeneath { allowed_access: granted, parent_fd: fd.fd().raw() };
-    landlock_add_rule_path(ruleset, &pb).map_err(|errno| Fault::Host { call: "landlock_add_rule (nix runtime loader)", code: errno.raw() })?;
-    Ok(())
-}
-
 fn read_u16_le(buf: &[u8], at: usize) -> u16 {
     buf.get(at..at + 2).and_then(|s| s.try_into().ok()).map_or(0, u16::from_le_bytes)
 }
@@ -2249,50 +1876,13 @@ fn read_u64_le(buf: &[u8], at: usize) -> u64 {
     buf.get(at..at + 8).and_then(|s| s.try_into().ok()).map_or(0, u64::from_le_bytes)
 }
 
-/// `spec` run confined (module docs).
-pub(super) fn run<'a>(
-    spawner: &Spawner,
-    clock: &Clock,
-    cx: &Cx,
-    spec: &'a HermeticSpec<'a>,
-    files: &dyn RootFiles,
-    alloc: Alloc<'a>,
-) -> Result<HermeticRun<'a>, HermeticError<'a>> {
-    let mut port = NativePort::new(spawner, clock, cx, alloc, Landlock);
-    run_through(spec, &mut port, files, &SYSTEM, alloc, NoPlant)
-}
-
-/// The Linux confiner: the plan prepared here, entered by blaze-core's start in the child.
-struct Landlock;
-
-impl Confiner for Landlock {
-    fn start(&mut self, spawner: &Spawner, cx: &Cx, start: &StartView<'_>, streams: Streams, alloc: Alloc<'_>) -> Result<Started<Run>, Fault> {
-        let spec = start.spec;
-        let plan = start.plan()?;
-        let Program::Stored { path, .. } = spec.program() else {
-            return Err(Fault::RecordsNeedExecution);
-        };
-        let prepared = prepare_with_exec(plan, spec.budget(), spec.starts_programs(), spec.verified_exec_fd(), Some(alloc))?;
-        // `prepared` (the ruleset descriptor, the filter, the limits, and any verified exec fd)
-        // lives until the start returns, by which time the child has exec'd (CLONE_VFORK) and
-        // holds its own domain.
-        spawner.start_confined(cx, &run_spec(path, spec.args(), start, streams), &prepared.confine()).map_err(Fault::Run)
-    }
-
-    /// Nothing is read while it runs: the kernel holds CPU (`RLIMIT_CPU`: `SIGXCPU`, a budget
-    /// stop) and address space (`RLIMIT_AS`: the child's allocation fails).
-    fn meter(&mut self, _pid: i32) -> Result<Option<Usage>, Fault> {
-        Ok(None)
-    }
-}
-
 #[cfg(test)]
 mod nix_closure_tests {
     use alloc::vec::Vec;
 
     use super::{
         Fault, HostLdCaps, NixInterpKind, RpathChain, classify_nix_interp, enqueue_nix_resolved_path,
-        is_authorized_system_dep_path, parse_ld_so_cache_match,
+        path_is_clean_abs, parse_ld_so_cache_match,
     };
 
     #[test]
@@ -2353,24 +1943,10 @@ mod nix_closure_tests {
     }
 
     #[test]
-    fn authorized_system_dep_path_enforces_nix_and_fhs_roots_only() {
-        let nix_ld = b"/run/current-system/sw/share/nix-ld/lib/";
-        assert!(is_authorized_system_dep_path(
-            b"/nix/store/nhphqkv18x8fpf3flz0bsm1h554pawn7-glibc-2.44-57/lib/libc.so.6",
-            nix_ld,
-        ));
-        assert!(is_authorized_system_dep_path(
-            b"/run/current-system/sw/share/nix-ld/lib/libz.so.1",
-            nix_ld,
-        ));
-        assert!(is_authorized_system_dep_path(b"/usr/lib/aarch64-linux-gnu/libc.so.6", nix_ld));
-        assert!(is_authorized_system_dep_path(b"/usr/lib64/libc.so.6", nix_ld));
-        assert!(is_authorized_system_dep_path(b"/lib/libc.so.6", nix_ld));
-        assert!(!is_authorized_system_dep_path(b"/tmp/evil.so", nix_ld));
-        assert!(!is_authorized_system_dep_path(b"/etc/passwd", nix_ld));
-        assert!(!is_authorized_system_dep_path(b"/nix/store/../tmp/evil.so", nix_ld));
-        assert!(!is_authorized_system_dep_path(b"/usr/libexec/foo.so", nix_ld));
-        assert!(!is_authorized_system_dep_path(b"relative/libc.so.6", nix_ld));
+    fn resolved_elf_path_is_absolute_and_has_no_traversal() {
+        assert!(path_is_clean_abs(b"/opt/vendor/libz.so"));
+        assert!(!path_is_clean_abs(b"relative/libz.so"));
+        assert!(!path_is_clean_abs(b"/nix/store/../etc/evil.so"));
     }
 
     #[test]

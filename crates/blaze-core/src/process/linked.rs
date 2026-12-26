@@ -125,7 +125,6 @@ pub fn start_linked(command: &Command, link: &Link<'_>) -> Result<Piped, LinkErr
         streams: run::Streams::PIPED,
         arg0: None,
         parent_death: run::ParentDeath::DropOnly,
-        confine: None,
     };
     let Started { child, stdout, stderr } = run::start_run(command, &run)?;
     match (stdout, stderr) {

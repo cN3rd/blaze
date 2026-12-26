@@ -323,7 +323,6 @@ dependencies = [
  "blaze-cli-ui",
  "blaze-code",
  "blaze-comptime-sys",
- "blaze-confine",
  "blaze-core",
  "blaze-drive",
  "blaze-driver",
@@ -712,14 +711,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-confine"
-version = "0.0.0"
-dependencies = [
- "libc",
- "rustix",
-]
-
-[[package]]
 name = "blaze-consteval"
 version = "0.0.0"
 dependencies = [
@@ -750,7 +741,6 @@ dependencies = [
  "base64 0.22.1",
  "blaze-alloc-count",
  "blaze-check",
- "blaze-confine",
  "blaze-fnv",
  "blaze-ids",
  "blaze-int",
@@ -1173,7 +1163,6 @@ dependencies = [
  "blaze-check",
  "blaze-code",
  "blaze-comptime-sys",
- "blaze-confine",
  "blaze-core",
  "blaze-export",
  "blaze-ids",
@@ -1204,7 +1193,6 @@ dependencies = [
  "blaze-cas",
  "blaze-code",
  "blaze-comptime-sys",
- "blaze-confine",
  "blaze-core",
  "blaze-export",
  "blaze-ids",
@@ -1432,7 +1420,6 @@ dependencies = [
  "blaze-apple-sdk",
  "blaze-build-script",
  "blaze-comptime-sys",
- "blaze-confine",
  "blaze-core",
  "blaze-expand",
  "blaze-fact-shim",
@@ -1631,7 +1618,6 @@ dependencies = [
  "blaze-check",
  "blaze-columns",
  "blaze-comptime-sys",
- "blaze-confine",
  "blaze-core",
  "blaze-fnv",
  "blaze-format",
@@ -1699,7 +1685,6 @@ dependencies = [
 name = "blaze-sys"
 version = "0.0.0"
 dependencies = [
- "blaze-confine",
  "libc",
 ]
 

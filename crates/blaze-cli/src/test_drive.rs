@@ -10,9 +10,8 @@
 //!
 //! Per test, in order: its roots are checked first ([`EntryCheck`]: a test whose entry blaze
 //! refuses, one returning a value among them, is `NOT RUN` with its reason printed, never a pass
-//! and never retried, rule 3); then a temporary folder of its own, the Seatbelt profile (blaze-run
-//! child.rs `seatbelt`, the one test profile) applied by `/usr/bin/sandbox-exec` to the launcher,
-//! its own process group, standard output and error piped and kept ([`Output`]: the last
+//! and never retried, rule 3); then a temporary folder of its own, the launcher
+//! as a plain child with its own process group, standard output and error piped and kept ([`Output`]: the last
 //! `2 * OUTPUT_CAP` bytes, all of it hashed and counted; [`StderrCapture`] also keeps fd 2
 //! in full for a signal report), and a deadline (rule 18: the plan's
 //! allowance, `--deadline`; past it the group is killed and the run is `TimedOut`).
@@ -27,13 +26,10 @@
 //! is reused, and the records the loop files ([`Filed`]) are counted and named in one closing line
 //! on the error stream ([`Unkept`]), not written (NOT DONE: the store's test records and roots).
 //!
-//! On Linux each test child runs confined via `test_sandbox.rs` (`sandbox::LinuxSandboxPlan`)
-//! and `Spawner::start_served_test`, with `blaze-launcher` entering
-//! `blaze_confine::linux::confine::enter_test_sandbox` (user/net/ipc/mount namespaces, read-only `/`,
-//! Landlock ABI >= 6, seccomp, capability drop, `RLIMIT_CORE = 0`) while keeping fd-3 code
-//! serving, checked read tracking, and the launcher-owned fd-4 unwind channel intact. On
-//! unsupported hosts (`Host::Other`) the runner answers every run `CannotRun::NoSandbox`
-//! (test_run.rs `Host::has_sandbox`) before this file starts anything.
+//! Linux retains fd-3 code serving, checked read tracking, and the launcher-owned
+//! fd-4 unwind channel without applying filesystem or syscall confinement. On
+//! unsupported hosts (`Host::Other`) the runner answers every run `CannotRun::NoRunner`
+//! (test_run.rs `Host::has_runner`) before this file starts anything.
 //!
 //! Up to the plan's width of children run at once. Their parents take turns serving first
 //! calls on the command's thread. The floor of one test's run is a fork of a warm zygote plus its first
@@ -42,7 +38,6 @@
 
 use blaze_own::VecIntoGlobal;
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 use core::cell::{Cell, RefCell};
 use core::fmt::{self, Write as _};
 use core::future::{Future, poll_fn};
@@ -59,7 +54,6 @@ use blaze_ladder::run::special::test_roots::test_roots;
 #[cfg(any(not(target_os = "linux"), test))]
 use blaze_launch::wire::run::COMPLETION_FRAME_MAX;
 use blaze_launch::wire::run::{Symbol, TestCompletion};
-use blaze_ladder::Covariant;
 use blaze_own::{Alloc, SharedAlloc, String, Vec, cap};
 use blaze_run::guarded::GuardedVec;
 use blaze_run::head::{Head, ReadDigest};
@@ -99,16 +93,9 @@ use crate::store::CommandLent;
 use crate::test_loop::{CannotRun, Effect, Event, LoopConfig, LoopError, Status, SuiteId, TestLoop};
 use crate::test_run::{Answers, ChildEnd, Heard, Host as TestHost, RunError, Runner, Start, Zygotes};
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use crate::test_sandbox as sandbox;
 #[path = "test_suite_cache.rs"]
 pub(crate) mod suite_cache;
 
-/// The system's launcher of `sandbox_init` (blaze-proc-macro native_sandbox.rs uses the same):
-/// it applies the profile, then executes the launcher in its place, so the launcher's process is
-/// the test's and its end is the test's end.
-#[cfg(target_os = "macos")]
-const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 /// How often a running test's pipes are emptied while its channel is quiet: a writer blocks on
 /// a full pipe (64 KiB) for at most this long.
 const DRAIN_EVERY: Duration = Duration::from_millis(5);
@@ -261,8 +248,8 @@ pub(crate) enum OneError {
     NoLauncher { launcher: Box<str>, exe: Box<str> },
     /// Whether the launcher is at `launcher` could not be looked at: the refusal's words.
     LauncherNotLooked { launcher: Box<str>, why: Box<str> },
-    /// The Seatbelt profile could not say a path, or words did not fit: in words.
-    Profile { why: Box<str> },
+    /// A diagnostic's words did not fit in memory.
+    Format { why: Box<str> },
     Start(ProcError),
     Pipe(ProcError),
     MissingPipe { stream: &'static str },
@@ -309,13 +296,8 @@ impl fmt::Display for OneError {
                 crate::own_process::LAUNCHER
             ),
             OneError::LauncherNotLooked { launcher, why } => write!(f, "whether the launcher is at `{launcher}` could not be looked at: {why}"),
-            OneError::Profile { why } => write!(f, "a test's sandbox profile: {why}"),
-            #[cfg(target_os = "macos")]
-            OneError::Start(error) => write!(f, "a test's launcher did not start under {SANDBOX_EXEC}: {error}"),
-            #[cfg(target_os = "linux")]
-            OneError::Start(error) => write!(f, "a test's launcher did not start confined: {error}"),
-            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-            OneError::Start(error) => write!(f, "a test's launcher did not start in its sandbox: {error}"),
+            OneError::Format { why } => write!(f, "a test's diagnostic formatting: {why}"),
+            OneError::Start(error) => write!(f, "a test's launcher did not start: {error}"),
             OneError::Pipe(error) => write!(f, "a test's output: {error}"),
             OneError::MissingPipe { stream } => write!(f, "the test launcher was started with piped {stream} but supplied no read end"),
             OneError::Capture(error) => write!(f, "the test's stderr capture: {error}"),
@@ -1771,43 +1753,10 @@ fn test_row<'m>(tests: TestRows<'m>, row: u32) -> Result<blaze_scope::tests_reco
     tests.row(bstd::int::idx(row)).map_err(OneError::Record)?.ok_or_else(|| OneError::NoRow { row })
 }
 
-/// The last segment `blaze_sim::kind_test!` gives a process test's path (blaze-sim kind.rs
-/// `Kind::Process.leaf()`, the one home; `the_process_leaf_is_blaze_sims` pins this copy to it,
-/// since blaze-sim is a dev-dependency of this crate only).
-#[cfg(any(target_os = "macos", test))]
-const PROCESS_LEAF: &str = "kind_process";
-
-/// Whether row `row` is a process test (blaze-sim kind.rs `Kind::Process`: "a real child
-/// process, a real disk"), which starts and confines its own children. On macOS it runs
-/// outside the runner's seatbelt, since a process under a seatbelt cannot apply another
-/// (`sandbox-exec: sandbox_apply: Operation not permitted`, exit 71), and its pass is not kept
-/// (`NotKept::Unsandboxed`, test.md "Not kept, refused, own": "Not sandboxed"). Decided from
-/// the declared kind before the start, never after a refusal (rule 3). Linux: Landlock and
-/// namespaces nest, so a process test there stays under the runner's sandbox.
-#[cfg(target_os = "macos")]
-fn confines_itself(tests: &TestRows<'_>, row: u32) -> Result<bool, OneError> {
-    let found = tests.row(bstd::int::idx(row)).map_err(OneError::Record)?;
-    let found = found.ok_or_else(|| OneError::NoRow { row })?;
-    Ok(found.path.rsplit("::").next() == Some(PROCESS_LEAF))
-}
-
-#[cfg(test)]
-mod process_kind_tests {
-    use super::PROCESS_LEAF;
-
-    /// The copy is the kind's own leaf; a renamed kind fails here, not as tests that refuse
-    /// their own sandbox under the runner's.
-    #[test]
-    fn the_process_leaf_is_blaze_sims() {
-        assert_eq!(PROCESS_LEAF, blaze_sim::Kind::Process.leaf());
-        assert_eq!(blaze_sim::Kind::of_test("procs::plain_child::kind_process"), Some(blaze_sim::Kind::Process));
-    }
-}
-
 #[cfg(test)]
 mod pool_tests {
     use super::{
-        Address, Alloc, Answers, AtAddress, Cell, Covariant, Doing, Duration, Effect, Event, FnName, Head,
+        Address, Alloc, Answers, AtAddress, Cell, Doing, Duration, Effect, Event, FnName, Head,
         Heard, How, ItemKey, LoopConfig, MAX_CODE_WORKERS, Nanos, OneEach, OneError, Output, Postings,
         ReadDigest, ReadName, RunError, RunOne, RunOutcome, Runner, Said, Scratch, Signals, Status,
         SuiteEdges, SuiteId, SuiteWave, TestHost, TestId, TestLoop, Zygotes, cap, desired_code_workers,
@@ -2545,7 +2494,7 @@ impl Refuse for EntryCheck<'_, '_, '_> {
             Ok(exports) => exports,
             Err(why) => {
                 self.said.truncate(0);
-                write!(self.said, "its test program's native image: {why}").map_err(|_| OneError::Profile { why: Box::from("a refusal's words did not fit in memory") })?;
+                write!(self.said, "its test program's native image: {why}").map_err(|_| OneError::Format { why: Box::from("a refusal's words did not fit in memory") })?;
                 return Ok(Some(self.said.as_str()));
             }
         };
@@ -2560,7 +2509,7 @@ impl Refuse for EntryCheck<'_, '_, '_> {
             }
             Err(why) => {
                 self.said.truncate(0);
-                write!(self.said, "{why}").map_err(|_| OneError::Profile { why: Box::from("a refusal's words did not fit in memory") })?;
+                write!(self.said, "{why}").map_err(|_| OneError::Format { why: Box::from("a refusal's words did not fit in memory") })?;
                 Ok(Some(self.said.as_str()))
             }
         }
@@ -2594,8 +2543,8 @@ pub(crate) const CODES: Codes = Codes::Pooled;
 /// across 64-core runners. Test concurrency and code concurrency are independent.
 const MAX_CODE_WORKERS: usize = 64;
 
-pub(crate) fn desired_code_workers(has_sandbox: bool, cx_workers: u32, pending_runs: usize, bins: usize) -> usize {
-    if !has_sandbox || (pending_runs == 0 && bins == 0) {
+pub(crate) fn desired_code_workers(has_runner: bool, cx_workers: u32, pending_runs: usize, bins: usize) -> usize {
+    if !has_runner || (pending_runs == 0 && bins == 0) {
         return 0;
     }
     usize::try_from(cx_workers).unwrap_or(MAX_CODE_WORKERS).min(MAX_CODE_WORKERS)
@@ -3071,64 +3020,6 @@ fn format_test_provider<'a>(test: LibKey, alloc: Alloc<'a>) -> cap::String {
     out
 }
 
-/// Adapt the process launcher's managed profile at its API boundary.
-#[cfg(any(target_os = "macos", test))]
-fn base_profile<'a, 's>(temp: &'s str, control: Option<&'s str>, alloc: Alloc<'a>) -> Result<cap::String, blaze_run::child::ChildError<'s>> {
-    let profile = blaze_run::child::seatbelt(temp, control, alloc)?;
-    Ok(str::to_owned(profile.as_str()))
-}
-
-/// The test profile with the one grant a native image needs: `dlopen` maps `<store>/<64 hex>`
-/// executable, which `(deny default)` refuses (blaze-launch-rt native_lib.rs, step 2). That one
-/// file, by its literal path, nothing else: it is the parent's own record, named by its key.
-#[cfg(any(target_os = "macos", test))]
-fn with_native<'a>(mut profile: cap::String, store: &str, native: Option<crate::engine_native::NativeSend<'_>>) -> Result<cap::String, OneError> {
-    let Some(send) = native else { return Ok(profile) };
-    if store.contains(['"', '\\', '\n']) || !send.hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(OneError::Profile { why: Box::from("the native library's path holds a quote, a backslash or a line break, which a profile string cannot hold") });
-    }
-    { 
-        profile.push_str("(allow file-map-executable (literal \"");
-        profile.push_str(store);
-        profile.push_str("/");
-        profile.push_str(send.hex);
-        profile.push_str("\"))\n");
-    }
-    Ok(profile)
-}
-
-/// Grants explicit read-only Seatbelt access to a materialized `BZEX01` warm-boot image so
-/// spawned helper binaries (`CARGO_BIN_EXE_*`) can open and read-only `mmap` the warm slab.
-#[cfg(any(target_os = "macos", test))]
-fn with_boot_image<'a>(mut profile: cap::String, image_path: &str) -> Result<cap::String, OneError> {
-    if image_path.contains(['"', '\\', '\n']) {
-        return Err(OneError::Profile {
-            why: Box::from("the warm-boot image's path holds a quote, a backslash or a line break, which a profile string cannot hold"),
-        });
-    }
-    { 
-        profile.push_str("(allow file-read-data file-read-metadata (literal \"");
-        profile.push_str(image_path);
-        profile.push_str("\"))\n");
-    }
-    Ok(profile)
-}
-
-/// Allows the launcher to create the single per-row marker beside `stderr-<row>`.
-#[cfg(any(target_os = "macos", test))]
-fn with_unwound<'a>(mut profile: cap::String, unwound: Option<&str>) -> Result<cap::String, OneError> {
-    let Some(path) = unwound else { return Ok(profile) };
-    if path.contains(['"', '\\', '\n']) {
-        return Err(OneError::Profile { why: Box::from("the unwind marker's path holds a quote, a backslash or a line break, which a profile string cannot hold") });
-    }
-    { 
-        profile.push_str("(allow file-write* (literal \"");
-        profile.push_str(path);
-        profile.push_str("\"))\n");
-    }
-    Ok(profile)
-}
-
 impl RunOne for Launched<'_, '_, '_, '_, '_, '_, '_, '_> {
     async fn run(&self, row: u32, budget: Nanos, output: &mut Output, signals: &Signals) -> Result<RunOutcome, OneError> {
         let frame = Frame::new(bstd::mem::Tag::Other).map_err(OneError::Frame)?;
@@ -3398,23 +3289,10 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         let eager_native = self.native.map_or(false, |send| {
             send.load_mode == crate::engine_native::NativeLoadMode::Eager || !self.tests.harnessed()
         });
-        let (mut keep, mut keep_detail): (Result<(), NotKept>, Option<cap::String>) = if !self.tests.harnessed() {
-            (Err(NotKept::Untraced), Some({  str::to_owned("custom harness") }))
-        } else if eager_native {
-            (Err(NotKept::Foreign), Some({  str::to_owned("eager native image") }))
-        } else {
-            (Ok(()), None)
-        };
-        // A process test that confines its own child (macOS forbids a second seatbelt inside
-        // one: `sandbox_apply` is refused EPERM) runs outside the runner's, decided here from
-        // its declared kind before it starts; its pass is never kept ([`confines_itself`]).
-        #[cfg(target_os = "macos")]
-        let own_sandbox = confines_itself(&self.tests, row)?;
-        #[cfg(target_os = "macos")]
-        if own_sandbox {
-            keep = Err(NotKept::Unsandboxed);
-            keep_detail = None;
-        }
+        // A plain child may read ambient host state outside recorded roots.
+        // Do not reuse its result as an incremental certificate.
+        let (mut keep, mut keep_detail): (Result<(), NotKept>, Option<cap::String>) =
+            (Err(NotKept::Unsandboxed), Some(str::to_owned("plain child process")));
         let can_boot = cfg!(target_arch = "aarch64")
             && self.boot.visible
             && may_load_test_image(keep, head.line.form);
@@ -3506,17 +3384,6 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         // snapshot `CARGO_BIN_EXE_*` into `frame` (never across `.await`, rule 27).
         let mut bin_env_pairs = { Scratch::new(alloc) };
         let mut bin_map_text = None;
-        let mut bin_dir_text: Option<String<&Frame>> = None;
-        #[cfg(target_os = "linux")]
-        let mut bin_sock_dir_text: Option<String<&Frame>> = None;
-        #[cfg(target_os = "linux")]
-        let mut bin_extent_dir_text: Option<String<&Frame>> = None;
-        #[cfg(target_os = "macos")]
-        let mut bin_socket_text: Option<String<&Frame>> = None;
-        #[cfg(target_os = "macos")]
-        let mut bin_natives: Scratch<'_, crate::engine_native::NativeSend<'_>> = { Scratch::new(alloc) };
-        #[cfg(target_os = "macos")]
-        let mut bin_boot_images: Scratch<'_, &str> = { Scratch::new(alloc) };
         let mut _row_stubs = None;
         if let Some(bins_cell) = self.bins.filter(|_| self.expose_bins) {
             let bins_ref = bins_cell.borrow();
@@ -3526,18 +3393,6 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
             {
                 bin_env_pairs = prepared.env_pairs;
                 bin_map_text = prepared.bin_map;
-                bin_dir_text = Some(String::from_str_in(prepared.guard.dir_str(), frame));
-                #[cfg(target_os = "linux")]
-                {
-                    bin_sock_dir_text = Some(String::from_str_in(bins_ref.sock_dir(), frame));
-                    bin_extent_dir_text = Some(String::from_str_in(bins_ref.extent_dir(), frame));
-                }
-                #[cfg(target_os = "macos")]
-                {
-                    bin_socket_text = Some(String::from_str_in(bins_ref.socket_path(), frame));
-                    bin_natives.extend_from_slice(bins_ref.bin_natives());
-                    bin_boot_images.extend_from_slice(prepared.boot_images.as_slice());
-                }
                 _row_stubs = Some(prepared.guard);
             }
         }
@@ -3565,10 +3420,6 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         if let (Some(path), Some(digest)) = (&boot_path, &boot_digest) {
             vars.push((blaze_launch::WARM_BOOT_IMAGE_ENV, path.as_str()));
             vars.push((blaze_launch::WARM_BOOT_IMAGE_DIGEST_ENV, digest.as_str()));
-            #[cfg(target_os = "macos")]
-            {
-                bin_boot_images.push(path.as_str());
-            }
         }
         // D177: give every harnessed test a deterministic provider seed derived solely from its
         // item key (covered by `TestId`, rule 21) while leaving wall time on `:os` so `HashMap` /
@@ -3593,68 +3444,30 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         vars.push(("BLAZE_LAUNCH_WORKSPACE", self.place.checkout));
         #[cfg(target_os = "macos")]
         if let Some(target) = launch_target.as_ref() {
-            vars.push((sandbox::VAR_UNWOUND_FILE, target.as_str()));
+            vars.push(("BLAZE_LAUNCH_UNWOUND_FILE", target.as_str()));
         }
-        #[cfg(target_os = "linux")]
-        let linux_sandbox = {
-            let plan = sandbox::LinuxSandboxPlan::prepare(
-                sandbox::LinuxSandboxInputs {
-                    temp: temp.as_str(),
-                    store: self.store,
-                    launcher: self.launcher,
-                    cwd: self.place.dir,
-                    bins_dir: bin_dir_text.as_ref().map(|s| s.as_str()),
-                    bins_sock_dir: bin_sock_dir_text.as_ref().map(|s| s.as_str()),
-                    bins_extent_dir: bin_extent_dir_text.as_ref().map(|s| s.as_str()),
-                    native_hex: self.native.map(|send| send.hex),
-                    harnessed: self.tests.harnessed(),
-                },
-                frame,
-            ).map_err(|sandbox::SandboxError { why }| OneError::Profile { why })?;
-            vars.extend(plan.env());
-            plan
-        };
-        #[cfg(not(target_os = "linux"))]
-        let _ = &bin_dir_text;
-        // 4. Sandbox + spawn.
+        // 4. Start the launcher without an OS confinement profile.
         #[cfg(target_os = "macos")]
-        let Started { child: mut run, pipes: given } = if own_sandbox {
+        let Started { child: mut run, pipes: given } = {
             let spec = RunSpec { program: self.launcher, arg0: None, args: self.args, env: vars.as_slice(), dir: self.place.dir, streams: Streams::PIPED, own_group: true, parent_death: ParentDeath::STRONGEST };
-            signals.begin(Doing::Starting);
-            self.spawner.start_served(cx, &spec).map_err(OneError::Start)?
-        } else {
-            let profile = seatbelt_profile(
-                temp.as_str(),
-                self.store,
-                self.native,
-                unwound_full.as_ref().map(|s| s.as_str()),
-                bin_socket_text.as_ref().map(|s| s.as_str()),
-                bin_natives.as_slice(),
-                bin_boot_images.as_slice(),
-                frame,
-                alloc,
-            )?;
-            let args = {
-                let mut args = Scratch::with_capacity(self.args.len() + 3, alloc);
-                args.extend_from_slice(&["-p", profile.as_str(), self.launcher]);
-                args.extend_from_slice(self.args);
-                args
-            };
-            let spec = RunSpec { program: SANDBOX_EXEC, arg0: None, args: args.as_slice(), env: vars.as_slice(), dir: self.place.dir, streams: Streams::PIPED, own_group: true, parent_death: ParentDeath::STRONGEST };
             signals.begin(Doing::Starting);
             self.spawner.start_served(cx, &spec).map_err(OneError::Start)?
         };
         #[cfg(target_os = "linux")]
         let (Started { child: mut run, pipes: given }, mut unwound_channel) = {
+            if self.tests.harnessed() {
+                vars.push(("BLAZE_LAUNCH_UNWOUND_FILE", "fd:4"));
+            }
             let spec = RunSpec { program: self.launcher, arg0: None, args: self.args, env: vars.as_slice(), dir: self.place.dir, streams: Streams::PIPED, own_group: true, parent_death: ParentDeath::STRONGEST };
-            let sandbox = linux_sandbox.bstd_sandbox();
+            let channels = bstd::procs::TestChannels { unwound_channel: self.tests.harnessed() };
             signals.begin(Doing::Starting);
-            self.spawner.start_served_test(cx, &spec, &sandbox).map_err(OneError::Start)?
+            self.spawner.start_served_test(cx, &spec, &channels).map_err(OneError::Start)?
         };
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         let Started { child: mut run, pipes: given }: Started<bstd::procs::Served> = {
-            let _ = (vars, signals);
-            return Err(OneError::Profile { why: Box::from("no test sandbox is built for this host") });
+            let spec = RunSpec { program: self.launcher, arg0: None, args: self.args, env: vars.as_slice(), dir: self.place.dir, streams: Streams::PIPED, own_group: true, parent_death: ParentDeath::STRONGEST };
+            signals.begin(Doing::Starting);
+            self.spawner.start_served(cx, &spec).map_err(OneError::Start)?
         };
         let started_at = run.now();
         signals.started.set(true);
@@ -4411,33 +4224,6 @@ impl<'c> Launched<'c, '_, '_, '_, '_, '_, '_, '_> {
         err.flush(cx).map_err(diagnostic)?;
         Ok(())
     }
-}
-
-#[cfg(target_os = "macos")]
-#[expect(clippy::too_many_arguments, reason = "composes the macOS Seatbelt profile from all explicit test sandbox grants")]
-fn seatbelt_profile<'a>(
-    temp: &str,
-    store: &str,
-    native: Option<crate::engine_native::NativeSend<'_>>,
-    unwound: Option<&str>,
-    control: Option<&str>,
-    bin_natives: &[crate::engine_native::NativeSend<'_>],
-    bin_boot_images: &[&str],
-    frame: &Frame,
-    alloc: Alloc<'a>,
-) -> Result<cap::String, OneError> {
-    let profile = base_profile(temp, control, alloc).map_err(|why| {
-        let text = blaze_own::text::format(frame, core::format_args!("{why}"));
-        OneError::Profile { why: text.as_str().into() }
-    })?;
-    let mut profile = with_native(profile, store, native)?;
-    for &bin_native in bin_natives {
-        profile = with_native(profile, store, Some(bin_native))?;
-    }
-    for &image_path in bin_boot_images {
-        profile = with_boot_image(profile, image_path)?;
-    }
-    with_unwound(profile, unwound)
 }
 
 fn child_outcome(exit: Exit) -> How {
@@ -5402,7 +5188,7 @@ impl<'a, 'm> DirtySuites<'a, 'm, bstd::io::LentDriver> {
         // The command's one make watch (rule 75: its clock started here, at the edge), handed to
         // every maker, the serial turns' and each code worker's (rule 16: a large or slow make's line).
         let make_watch = crate::run_parent::command_make_watch();
-        let want_workers = desired_code_workers(TestHost::THIS.has_sandbox(), cx.workers(), self.pending_runs.len(), bins.len());
+        let want_workers = desired_code_workers(TestHost::THIS.has_runner(), cx.workers(), self.pending_runs.len(), bins.len());
         let total_fronts = suites.len().saturating_add(bins.len());
         let snapshot = crate::store::StoreSnapshot::from_lent(lent).map_err(DriveError::PolyCodeSnapshot)?;
         let backing_poly_code = crate::engine_seeds::StandingPolyCodeBacking::handle(snapshot, heap.shared());
@@ -5571,7 +5357,7 @@ fn load_suite_verified_once<D: blaze_core::Driver>(
     loaded: &mut [bool],
     suite_caches: &[Option<RefCell<suite_cache::SuiteCache<'_>>>],
 ) -> Result<(), DriveError> {
-    if !TestHost::THIS.has_sandbox() {
+    if !TestHost::THIS.has_runner() {
         return Ok(());
     }
     let loc = usize::try_from(flat).ok().and_then(|i| locations.get(i)).ok_or_else(|| DriveError::One(OneError::NoRow { row: flat }))?;
@@ -5831,10 +5617,6 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
         home: home_root,
         fs,
         path: extents.as_str(),
-        // Linux opens the image after masking temporary mounts. Preserve confinement.
-        #[cfg(target_os = "linux")]
-        visible: blaze_confine::test_sandbox::masked_prefix_len(extents.as_bytes()).is_none(),
-        #[cfg(not(target_os = "linux"))]
         visible: true,
         dir: core::cell::OnceCell::new(),
         roots: RefCell::new({ Scratch::new(alloc) }),
@@ -5842,7 +5624,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
     // 2. The launcher beside this binary, the spawner, the command's environment.
     let exe = host.exe().map_err(DriveError::Missing)?;
     let launcher = crate::own_process::launcher_beside(&exe, frame).map_err(|why| one(OneError::Launcher(why)))?;
-    if crate::test_run::Host::THIS.has_sandbox() && !launcher_there(cx, fs, launcher.as_str(), frame).map_err(one)? {
+    if crate::test_run::Host::THIS.has_runner() && !launcher_there(cx, fs, launcher.as_str(), frame).map_err(one)? {
         return Err(one(OneError::NoLauncher { launcher: Box::from(launcher.as_str()), exe: Box::from(&*exe) }));
     }
     let spawner = host.spawner().map_err(DriveError::Missing)?;
@@ -5857,7 +5639,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n, D: blaze_core::Driver>(
         child_base,
         shared_alloc,
     });
-    let bin_server = if !bins.is_empty() && TestHost::THIS.has_sandbox() {
+    let bin_server = if !bins.is_empty() && TestHost::THIS.has_runner() {
         Some(RefCell::new(
             crate::test_bins::BinServer::start(
                 cx,
@@ -6159,8 +5941,7 @@ mod package_run_tests {
 
 #[cfg(test)]
 mod native_tests {
-    use super::{Duration, NotKept, OneError, Signals, TEMPS, base_profile, current_until, may_load_test_image, with_native};
-    use crate::engine_native::NativeSend;
+    use super::{Duration, NotKept, Signals, current_until, may_load_test_image};
 
     #[test]
     fn only_unkept_tests_probe_for_an_image() {
@@ -6170,49 +5951,6 @@ mod native_tests {
         for reason in [NotKept::Foreign, NotKept::Untraced, NotKept::Unsandboxed] {
             assert!(may_load_test_image(Err(reason), EntryForm::Unit));
             assert!(!may_load_test_image(Err(reason), EntryForm::Comptime));
-        }
-    }
-
-    const HEX: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
-
-    fn send(hex: &'static str) -> NativeSend<'static> {
-        NativeSend {
-            library: blaze_launch::wire::RecordId([7; 32]),
-            hex,
-            words: &[],
-            items: &[],
-            load_mode: crate::engine_native::NativeLoadMode::Lazy,
-        }
-    }
-
-    /// A test program whose image holds C gets one grant more than the test profile: its
-    /// library, by literal path, mapped executable (what `dlopen` needs under `deny default`;
-    /// t1545's `blst_p2_uncompress` was a test started without it). Without an image the profile
-    /// is the test profile byte for byte; a path a profile string cannot hold is refused by name.
-    #[test]
-    fn the_native_library_is_the_one_file_mapped_executable() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let tmp = std::format!("/h/{TEMPS}/1/0/3");
-        let records = std::format!("/h/{}", blaze_paths::checkout::RECORDS);
-        let plain = || base_profile(&tmp, None, alloc).unwrap_or_else(|why| panic!("{why}"));
-        let bare = plain();
-        let kept = bstd::test::expect_ok(with_native(plain(), &records, None));
-        assert_eq!(kept.as_str(), bare.as_str(), "no image: the test profile unchanged");
-
-        let granted = bstd::test::expect_ok(with_native(plain(), &records, Some(send(HEX))));
-        let line = std::format!("(allow file-map-executable (literal \"{records}/{HEX}\"))\n");
-        assert_eq!(granted.as_str().strip_prefix(bare.as_str()), Some(line.as_str()), "the test profile, then the one grant");
-        assert_eq!(granted.as_str().matches("file-map-executable").count(), 1, "one file, nothing wider");
-
-        // PLANTED: a store path with a quote would end the profile's string early.
-        // Matched by variant with the rest bound: `matches!` left a must-handle `OneError` unread.
-        match with_native(plain(), "/h/\"/records", Some(send(HEX))) {
-            Err(OneError::Profile { .. }) => {}
-            other => panic!("a quote in the store path is refused by name: {:?}", other.map(|profile| profile.len())),
-        }
-        match with_native(plain(), "/h/records", Some(send("../x"))) {
-            Err(OneError::Profile { .. }) => {}
-            other => panic!("a library name that is not hex is refused by name: {:?}", other.map(|profile| profile.len())),
         }
     }
 
@@ -6272,11 +6010,11 @@ mod native_tests {
 #[cfg(test)]
 mod should_panic_tests {
     use super::{
-        Address, Alloc, Answers, AtAddress, COMPLETION_FRAME_MAX, Cell, CompletionProtocol, Covariant, Effect,
+        Address, Alloc, Answers, AtAddress, COMPLETION_FRAME_MAX, Cell, CompletionProtocol, Effect,
         Event, Exit, FnName, Frame, Head, How, LoopConfig, Nanos, NotKept, OneEach, OneError, Output,
         Postings, ReadDigest, ReadName, RunError, RunOne, RunOutcome, Runner, Said, Scratch, Signals, Status,
-        SuiteId, TestCompletion, TestHost, TestId, TestLoop, Zygotes, base_profile, cap, child_outcome,
-        extract_panic_message, resolve_child_completion, with_boot_image, with_unwound,
+        SuiteId, TestCompletion, TestHost, TestId, TestLoop, Zygotes, cap, child_outcome,
+        extract_panic_message, resolve_child_completion,
     };
     use blaze_launch::wire::run::{PANIC_PAYLOAD_MAX, PanicPayload};
     use blaze_run::plan::ShouldPanic;
@@ -6605,50 +6343,18 @@ mod should_panic_tests {
     }
 
     #[test]
-    fn with_boot_image_allows_exact_readonly_literal_and_rejects_unsafe_paths() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let base = bstd::test::expect_ok(base_profile("/h/.blaze/test/tmp/1/0/3", None, alloc));
-        let image = std::format!("/h/{}/0123456789abcdef", blaze_paths::home::EXTENTS);
-        let profile = match with_boot_image(base, &image) {
-            Ok(profile) => profile,
-            Err(why) => panic!("safe boot image path refused: {why:?}"),
-        };
-        assert!(profile.as_str().ends_with(&std::format!("(allow file-read-data file-read-metadata (literal \"{image}\"))\n")));
-        for bad in ["/h/\"bad", "/h/\\bad", "/h/bad\n"] {
-            let base = bstd::test::expect_ok(base_profile("/h/.blaze/test/tmp/1/0/3", None, alloc));
-            match with_boot_image(base, bad) {
-                Err(OneError::Profile { .. }) => {}
-                Err(other) => panic!("unsafe path `{bad}` refused otherwise: {other:?}"),
-                Ok(_) => panic!("unsafe path `{bad}` was granted"),
-            }
-        }
-    }
-
-    #[test]
-    fn with_unwound_allows_exact_marker_and_rejects_unsafe_paths() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let base = bstd::test::expect_ok(base_profile("/h/.blaze/test/tmp/1/0/3", None, alloc));
+    fn completion_marker_keeps_the_protocol_spelling() {
         let marker = "/h/.blaze/test/tmp/1/0/unwound-3";
         let frame = Frame::new(bstd::mem::Tag::Other).expect("test marker frame");
-        let target = CompletionProtocol::CompletionV1.launch_target(marker, &frame);
-        assert_eq!(target.as_str(), "completion-v1:/h/.blaze/test/tmp/1/0/unwound-3");
+        assert_eq!(CompletionProtocol::CompletionV1.launch_target(marker, &frame).as_str(), "completion-v1:/h/.blaze/test/tmp/1/0/unwound-3");
         assert_eq!(CompletionProtocol::LegacyUnwind.launch_target(marker, &frame).as_str(), marker);
-        let profile = bstd::test::expect_ok(with_unwound(base, Some(marker)));
-        assert!(!profile.as_str().contains("completion-v1:"));
-        assert!(profile.as_str().ends_with("(allow file-write* (literal \"/h/.blaze/test/tmp/1/0/unwound-3\"))\n"));
-        let base = bstd::test::expect_ok(base_profile("/h/.blaze/test/tmp/1/0/3", None, alloc));
-        match with_unwound(base, Some("/h/\"bad/unwound-3")) {
-            Err(OneError::Profile { .. }) => {}
-            Err(other) => panic!("a marker with a quote, refused otherwise: {other:?}"),
-            Ok(_) => panic!("a marker with a quote was granted"),
-        }
     }
 }
 
 #[cfg(test)]
 mod zero_spawn_tests {
     use super::{
-        Alloc, Builder, By, Cell, ContentId, Covariant, Cx, DriveError, Duration, Effect, Event, FnName, Head,
+        Alloc, Builder, By, Cell, ContentId, Cx, DriveError, Duration, Effect, Event, FnName, Head,
         Heard, How, ItemKey, LibKey, LoopConfig, Nanos, NotKept, OneEach, OneError, Output, Postings,
         PreparedSuites, ReadDigest, RefCell, Refuse, RootsCache, RunError, RunOne, RunOutcome, Runner, Said,
         Scratch, Signals, Start, Status, SuiteId, SuiteSpec, TestHost, TestId, TestLoop, TestRows, TestUnit,
@@ -7985,7 +7691,7 @@ mod process_per_test_tests {
     use blaze_sys::posix::proc as sys_proc;
 
     use super::{
-        Cell, ContentId, Covariant, Cx, Deadline, DriveError, Duration, Effect, Event, Head, How, LibKey, LoopConfig,
+        Cell, ContentId, Cx, Deadline, DriveError, Duration, Effect, Event, Head, How, LibKey, LoopConfig,
         Nanos, OneEach, OneError, Output, ParentDeath, Piped, Postings, RefCell, Refuse, RunIds, RunOne,
         RunOutcome, RunSpec, Runner, Said, Scratch, Signals, Started, Status, Streams, SuiteId, TestHost,
         SuiteSpec, TestId, TestLoop, TestRows, TestUnit, Waited, Zygotes, cap, child_outcome, drive_pending, failure_short_label, list, next_turn,

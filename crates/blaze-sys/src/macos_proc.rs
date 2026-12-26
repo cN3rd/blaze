@@ -921,6 +921,16 @@ pub fn proc_rusage_v4(pid: i32) -> Result<ProcRusage, Errno> {
     })
 }
 
+/// Full child instruction and CPU counters used by traced build-script runs.
+pub fn child_usage(pid: i32) -> Result<crate::macos::RusageInfoV4, Errno> {
+    let mut info = crate::macos::RusageInfoV4 { uuid: [0; 16], words: [0; 35] };
+    // SAFETY: libproc writes one `rusage_info_v4` into this live writable value.
+    if unsafe { crate::macos::cold::proc_pid_rusage(pid, RUSAGE_INFO_V4, core::ptr::addr_of_mut!(info).cast::<c_void>()) } != 0 {
+        return Err(last_errno_or(Errno::Inval));
+    }
+    Ok(info)
+}
+
 /// Resolves the executable path of `pid` into `buf` via `proc_pidpath`, returning the byte
 /// length written (excluding any trailing NUL).
 ///

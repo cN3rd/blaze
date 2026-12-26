@@ -15,7 +15,6 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 #[cfg(unix)]
 use std::{
-    ffi::OsString,
     os::{
         fd::{AsFd as _, AsRawFd as _, OwnedFd},
         unix::fs::MetadataExt as _,
@@ -64,7 +63,7 @@ use blaze_roots::{Checked, Digest, Mount, Mounts, MountsError, Root, RootId, Roo
 #[cfg(unix)]
 use crate::confined_worker::{drain_raw_pipe, push_tail};
 use crate::{
-    guarded::{Guarded, Scratch, format_scratch, guard},
+    guarded::{Scratch, format_scratch},
     patches::inproc_eval::{self, BailReason, InprocOutcome},
     script::ScriptRun,
     script_probes::{self, ProbeReply, ScriptProbes},
@@ -204,7 +203,6 @@ pub struct TracedScript<'a> {
 pub enum ComptimeScriptError {
     MissingVar { package: String, name: &'static str },
     Grants { package: String, why: String },
-    Confinement { package: String, why: String },
     Socket { package: String, op: &'static str, errno: i32 },
     SpawnChild { package: String, why: String },
     Io { package: String, op: &'static str, errno: i32 },
@@ -235,7 +233,6 @@ impl fmt::Display for ComptimeScriptError {
                 "the traced build script of {package} lacks `{name}` in its environment (comptime_script.rs)"
             ),
             Self::Grants { package, why } => write!(f, "the traced build script of {package}: invalid grants: {why}"),
-            Self::Confinement { package, why } => write!(f, "the traced build script of {package}: confinement failed: {why}"),
             Self::Socket { package, op, errno } => write!(
                 f,
                 "the traced build script of {package}: socketpair {op} failed (errno {errno})"
@@ -1236,7 +1233,7 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
         errno: i32::from(errno.raw()),
     })?;
 
-    let started_child = spawn_confined_child(script.package, script.program, script.deadline, &child_fd, alloc)?;
+    let started_child = spawn_child(script.package, script.program, script.deadline, &child_fd, alloc)?;
     // Close the child's end in the parent so EOF is delivered if the child exits abruptly.
     drop(child_fd);
 
@@ -1284,7 +1281,7 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
                     op: "child_usage(pid)",
                     errno: i32::from(blaze_sys::Errno::Overflow.raw()),
                 })?;
-                if let Ok(info) = blaze_sys::seatbelt::child_usage(pid) {
+                if let Ok(info) = blaze_sys::macos_proc::child_usage(pid) {
                     let &instructions = info.words.get(blaze_sys::macos::RusageInfoV4::INSTRUCTIONS)
                         .ok_or_else(|| ComptimeScriptError::Io {
                             package: script.package.to_owned(),
@@ -1433,13 +1430,12 @@ pub fn run_traced<'a>(script: &TracedScript<'_>, alloc: Alloc<'a>) -> Result<Scr
     driver.finish_done(done, script.key, shown_out, script.limits, alloc)
 }
 
-/// Refuses child-process traced build-script execution loudly on non-Unix OSes lacking Seatbelt or
-/// Landlock+seccomp confinement (Rule 3: never silently fall back to unconfined execution).
+/// The traced build-script IPC protocol requires Unix descriptors.
 #[cfg(not(unix))]
 pub fn run_traced<'a>(script: &TracedScript<'_>, _alloc: Alloc<'a>) -> Result<ScriptRun<'a>, ComptimeScriptError> {
-    Err(ComptimeScriptError::Confinement {
+    Err(ComptimeScriptError::SpawnChild {
         package: script.package.to_owned(),
-        why: "traced build-script confinement is supported on macOS and Linux only; refusing unconfined execution".to_owned(),
+        why: "traced build-script FD-4 protocol requires Unix".to_owned(),
     })
 }
 
@@ -2203,174 +2199,15 @@ fn write_all_nonblocking(
     Ok(())
 }
 
-/// Spawns `program` with **zero ambient filesystem roots** (defense in depth) and `child_fd`
-/// inherited as FD [`COMPTIME_FD`] (4).
-#[cfg(target_os = "macos")]
-fn spawn_confined_child(
+/// Spawns a plain traced build-script child, preserving the FD-4 protocol.
+#[cfg(unix)]
+fn spawn_child(
     package: &str,
     program: &str,
     _deadline: Duration,
     child_fd: &OwnedFd,
-    alloc: Alloc<'_>,
-) -> Result<blaze_core::linked::Started, ComptimeScriptError> {
-    use blaze_roots::seatbelt::{MACOS_SYSTEM, SbplAccess, SbplRule, render_sbpl};
-
-    let invalid = |why: String| ComptimeScriptError::Confinement { package: package.to_owned(), why };
-    let relative = program.strip_prefix('/').ok_or_else(|| invalid("expected an absolute script path".to_owned()))?;
-    crate::include_reads::validate(relative).map_err(|error| invalid(format!("script path {program:?}: {error}")))?;
-    let _image = crate::include_reads::open_artifact(Path::new(program))
-        .map_err(|error| invalid(format!("opening {program:?}: {error}")))?;
-    let [usr_lib, system, cryptex] = MACOS_SYSTEM;
-    let rules = [
-        SbplRule { path: program, subtree: false, access: SbplAccess::Exec },
-        SbplRule { path: usr_lib, subtree: true, access: SbplAccess::Read },
-        SbplRule { path: system, subtree: true, access: SbplAccess::Read },
-        SbplRule { path: cryptex, subtree: true, access: SbplAccess::Read },
-        SbplRule { path: "/dev/null", subtree: false, access: SbplAccess::Write },
-    ];
-    let profile = render_sbpl(rules.into_iter(), alloc).map_err(|e| ComptimeScriptError::Confinement {
-        package: package.to_owned(),
-        why: format!("Seatbelt SBPL profile failed: {e:?}"),
-    })?;
-    let profile_bytes = profile.strip_suffix(&[0]).ok_or_else(|| ComptimeScriptError::Confinement {
-        package: package.to_owned(),
-        why: "Seatbelt SBPL profile lacks a NUL terminator".to_owned(),
-    })?;
-    let profile_text = core::str::from_utf8(profile_bytes).map_err(|error| {
-        ComptimeScriptError::Confinement {
-            package: package.to_owned(),
-            why: format!("Seatbelt SBPL profile is not UTF-8: {error}"),
-        }
-    })?;
-
-    let command = blaze_core::Command {
-        program: PathBuf::from("/usr/bin/sandbox-exec"),
-        args: vec![OsString::from("-p"), OsString::from(profile_text), OsString::from(program)],
-        env: Vec::new(),
-        dir: PathBuf::from("/"),
-        stdin: Vec::new(),
-        sandbox: blaze_core::Sandbox::Off,
-        memory: None,
-    };
-    let inherit = [(child_fd.as_fd(), COMPTIME_FD)];
-    let link = RunLink {
-        inherit: &inherit,
-        own_group: true,
-        streams: Streams::PIPED,
-        arg0: None,
-        parent_death: ParentDeath::STRONGEST,
-        confine: None,
-    };
-    start_run(&command, &link).map_err(|e| ComptimeScriptError::SpawnChild {
-        package: package.to_owned(),
-        why: e.to_string(),
-    })
-}
-
-/// Spawns `program` on Linux under Landlock ABI >= 3 + seccomp (`processes: false`, no sockets) +
-/// `Rlimit`s with **zero ambient filesystem roots** and `child_fd` inherited as FD [`COMPTIME_FD`].
-#[cfg(target_os = "linux")]
-fn spawn_confined_child(
-    package: &str,
-    program: &str,
-    deadline: Duration,
-    child_fd: &OwnedFd,
     _alloc: Alloc<'_>,
 ) -> Result<blaze_core::linked::Started, ComptimeScriptError> {
-    use blaze_sys::linux::{
-        AccessFs, AccessNet, CWD, OpenFlags, PathBeneath, RulesetAttr,
-        landlock_abi, landlock_add_rule_path, landlock_create_ruleset, openat,
-    };
-    use blaze_confine::linux::{SockFilter, confine::{self, ChildConfine, Filter, MOST_FILTER, Resource, Rlimit}};
-
-    const LEAST_ABI: u32 = 3;
-    const SCOPES: u64 = 0b11;
-    #[cfg(target_arch = "x86_64")]
-    const LINUX_SYSTEM: &[&str] = &["/usr/lib", "/lib", "/lib64", "/etc/ld.so.cache"];
-    #[cfg(not(target_arch = "x86_64"))]
-    const LINUX_SYSTEM: &[&str] = &["/usr/lib", "/lib", "/etc/ld.so.cache"];
-
-    let confine_err = |why: String| ComptimeScriptError::Confinement { package: package.to_owned(), why };
-    let abi = landlock_abi().map_err(|e| confine_err(format!("landlock_abi failed (errno {})", e.raw())))?;
-    if abi < LEAST_ABI {
-        return Err(confine_err(format!("Landlock ABI {abi} is below required minimum {LEAST_ABI}")));
-    }
-    let handled = AccessFs::ALL_ABI1.with(AccessFs::REFER).with(AccessFs::TRUNCATE);
-    let attr = RulesetAttr {
-        handled_access_fs: handled.bits(),
-        handled_access_net: if abi >= 4 { AccessNet::BIND_TCP.with(AccessNet::CONNECT_TCP).bits() } else { 0 },
-        scoped: if abi >= 6 { SCOPES } else { 0 },
-    };
-    let ruleset = landlock_create_ruleset(&attr)
-        .map_err(|e| confine_err(format!("landlock_create_ruleset failed (errno {})", e.raw())))?;
-
-    let file_rights = AccessFs::EXECUTE
-        .with(AccessFs::WRITE_FILE)
-        .with(AccessFs::READ_FILE)
-        .with(AccessFs::TRUNCATE)
-        .bits();
-    let add_path = |path_str: &str, access: u64, optional: bool| -> Result<(), ComptimeScriptError> {
-        let c_path = std::ffi::CString::new(path_str)
-            .map_err(|error| confine_err(format!("path `{path_str}` contains interior NUL at {}", error.nul_position())))?;
-        let flags = OpenFlags::PATH.with(OpenFlags::CLOSE_ON_EXEC);
-        let (fd, is_dir) = match openat(CWD, blaze_sys::Path::new(&c_path), flags.with(OpenFlags::DIRECTORY), 0) {
-            Ok(fd) => (fd, true),
-            Err(blaze_sys::Errno::NotDir) => match openat(CWD, blaze_sys::Path::new(&c_path), flags, 0) {
-                Ok(fd) => (fd, false),
-                Err(blaze_sys::Errno::NoEnt) if optional => return Ok(()),
-                Err(e) => return Err(confine_err(format!("openat({path_str}) failed (errno {})", e.raw()))),
-            },
-            Err(blaze_sys::Errno::NoEnt) if optional => return Ok(()),
-            Err(e) => return Err(confine_err(format!("openat({path_str}) failed (errno {})", e.raw()))),
-        };
-        // Landlock refuses directory-only rights (`READ_DIR`, etc.) on regular file descriptors.
-        let allowed_access = if is_dir { access } else { access & file_rights };
-        let pb = PathBeneath { allowed_access, parent_fd: fd.fd().raw() };
-        landlock_add_rule_path(ruleset.fd(), &pb)
-            .map_err(|e| confine_err(format!("landlock_add_rule({path_str}) failed (errno {})", e.raw())))
-    };
-
-    // Grant and execute the same regular file. Keep the descriptor above the
-    // inherited IPC slot so the child's dup2 cannot replace it before execveat.
-    let relative = program.strip_prefix('/').ok_or_else(|| confine_err("expected an absolute script path".to_owned()))?;
-    let root = fs::File::open("/").map_err(|error| confine_err(format!("opening /: {error}")))?;
-    let image = crate::include_reads::open_relative(&root, relative)
-        .map_err(|error| confine_err(format!("opening {program:?}: {error}")))?
-        .ok_or_else(|| confine_err(format!("missing script {program:?}")))?;
-    let lowest = i32::try_from(COMPTIME_FD + 1).map_err(|error| confine_err(format!("IPC descriptor: {error}")))?;
-    let executable = blaze_sys::linux::fdctl::dup_at_least(blaze_sys::Fd::new(image.as_raw_fd()), lowest, true)
-        .map_err(|error| confine_err(format!("pinning {program:?} (errno {})", error.raw())))?;
-    let rule = PathBeneath {
-        allowed_access: AccessFs::EXECUTE.with(AccessFs::READ_FILE).bits(),
-        parent_fd: executable.fd().raw(),
-    };
-    landlock_add_rule_path(ruleset.fd(), &rule)
-        .map_err(|error| confine_err(format!("granting {program:?} (errno {})", error.raw())))?;
-    let sys_access = AccessFs::EXECUTE.with(AccessFs::READ_FILE).with(AccessFs::READ_DIR).bits();
-    for &sys in LINUX_SYSTEM {
-        add_path(sys, sys_access, true)?;
-    }
-    let null_access = AccessFs::READ_FILE.with(AccessFs::WRITE_FILE).with(AccessFs::TRUNCATE).bits();
-    add_path("/dev/null", null_access, false)?;
-
-    let mut filter = [SockFilter { code: 0, jt: 0, jf: 0, k: 0 }; MOST_FILTER];
-    let filter = confine::build(Filter { processes: false }, &mut filter);
-    if filter.is_empty() {
-        return Err(confine_err("empty seccomp filter".to_owned()));
-    }
-    let seconds = deadline.as_secs().saturating_add(u64::from(deadline.subsec_nanos() > 0)).max(1);
-    let limits = [
-        (Resource::Cpu, Rlimit { soft: seconds, hard: seconds.saturating_add(1) }),
-        (Resource::AddressSpace, Rlimit { soft: 4 << 30, hard: 4 << 30 }),
-        (Resource::Core, Rlimit { soft: 0, hard: 0 }),
-    ];
-    let confine = ChildConfine {
-        ruleset: ruleset.fd().raw(),
-        filter,
-        limits: &limits,
-        exec_fd: Some(executable.fd().raw()),
-    };
-
     let command = blaze_core::Command {
         program: PathBuf::from(program),
         args: Vec::new(),
@@ -2387,24 +2224,9 @@ fn spawn_confined_child(
         streams: Streams::PIPED,
         arg0: None,
         parent_death: ParentDeath::STRONGEST,
-        confine: Some(&confine),
     };
-    start_run(&command, &link).map_err(|e| ComptimeScriptError::SpawnChild {
+    start_run(&command, &link).map_err(|error| ComptimeScriptError::SpawnChild {
         package: package.to_owned(),
-        why: e.to_string(),
-    })
-}
-
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
-fn spawn_confined_child(
-    package: &str,
-    _program: &str,
-    _deadline: Duration,
-    _child_fd: &OwnedFd,
-    _alloc: Alloc<'_>,
-) -> Result<blaze_core::linked::Started, ComptimeScriptError> {
-    Err(ComptimeScriptError::Confinement {
-        package: package.to_owned(),
-        why: "traced build-script confinement is supported on macOS and Linux only".to_owned(),
+        why: error.to_string(),
     })
 }

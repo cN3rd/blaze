@@ -31,7 +31,7 @@ mod bin_shelf;
 mod body_types;
 mod boot_image;
 mod code_pool;
-pub(crate) use blaze_cli_core::{item_name, single_flight, jit_progress, test_sandbox};
+pub(crate) use blaze_cli_core::{item_name, single_flight, jit_progress};
 pub(crate) use blaze_cli_source::{launcher_stub, source_io, toolchain};
 pub(crate) use blaze_cli_ui::compile_stats;
 pub(crate) use blaze_tool_rt::checkout;

@@ -23,4 +23,3 @@ pub mod jit_progress;
 pub mod status;
 pub mod store_consts;
 pub mod telemetry;
-pub mod test_sandbox;

@@ -18,14 +18,11 @@
 //! 4. [`Step::TempFolder`]: the test's own temporary folder, made (mode 0700).
 //! 5. [`Step::Environment`]: the process's environment replaced by the run spec's, plus `TMPDIR`
 //!    naming the temporary folder (run.md, "What a program is given").
-//! 6. [`Step::Sandbox`]: the test's sandbox ([`seatbelt`] on macOS, applied with `sandbox_init`
-//!    while the child is one thread; Linux: not built, the driver stops by name). Last of the
-//!    system's steps: the ones above need what the sandbox denies (a folder made, `/dev/null`).
-//! 7. [`Step::Control`]: the launcher's control thread for this child, so a function the zygote
+//! 6. [`Step::Control`]: the launcher's control thread for this child, so a function the zygote
 //!    had not placed can be asked for (launcher.md; table.rs stops a child that reaches one
 //!    until the launcher serves a fork). The child's first thread: from here it is not one
 //!    thread, so nothing above may come after it.
-//! 8. [`Step::Call`]: the test's row.
+//! 7. [`Step::Call`]: the test's row.
 //!
 //! Between the fork and [`Step::Call`] the child calls only what is sound there: the zygote was
 //! one thread at the fork (`zygote::Gate`), so no lock is held by a thread that is gone, and
@@ -77,7 +74,6 @@ pub enum Step<'c> {
     Descriptors,
     TempFolder { path: &'c str },
     Environment { vars: &'c [(&'c str, &'c str)], temp: &'c str },
-    Sandbox { profile: &'c str },
     /// Start the launcher's control thread (only when the spec names a socket).
     Control { socket: &'c str },
     Call { row: u32 },
@@ -92,9 +88,8 @@ impl Step<'_> {
             Step::Descriptors => 2,
             Step::TempFolder { .. } => 3,
             Step::Environment { .. } => 4,
-            Step::Sandbox { .. } => 5,
-            Step::Control { .. } => 6,
-            Step::Call { .. } => 7,
+            Step::Control { .. } => 5,
+            Step::Call { .. } => 6,
         }
     }
 
@@ -105,7 +100,6 @@ impl Step<'_> {
             Step::Descriptors => "descriptors 1, 2 and 3",
             Step::TempFolder { .. } => "its temporary folder",
             Step::Environment { .. } => "its environment",
-            Step::Sandbox { .. } => "its sandbox",
             Step::Control { .. } => "its control thread",
             Step::Call { .. } => "the test's call",
         }
@@ -115,10 +109,8 @@ impl Step<'_> {
 /// A spec refused before anything runs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ChildError<'s> {
-    /// A path the profile must name is not absolute and canonical.
+    /// A temporary folder path must be absolute and canonical.
     NotCanonical { path: &'s str },
-    /// A path holds a quote, a backslash or a control character, which a profile cannot say.
-    Unsayable { path: &'s str },
     /// The environment is not sorted by name, each once, at this index.
     EnvOrder { at: usize },
     /// The environment names `TMPDIR`, which is the child's to set.
@@ -131,10 +123,7 @@ impl fmt::Display for ChildError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             ChildError::NotCanonical { path } => {
-                write!(f, "{path}: a test's sandbox takes only absolute paths without `.`, `..` or `//`")
-            }
-            ChildError::Unsayable { path } => {
-                write!(f, "{path}: a quote, backslash or control character cannot be put in a test's sandbox profile")
+                write!(f, "{path}: a test's temporary folder must be absolute without `.`, `..` or `//`")
             }
             ChildError::EnvOrder { at } => write!(f, "a test's environment is not sorted by name, each once, at {at}"),
             ChildError::EnvTemp => f.write_str("a test's environment names TMPDIR, which names the test's own folder"),
@@ -145,60 +134,13 @@ impl fmt::Display for ChildError<'_> {
 
 impl core::error::Error for ChildError<'_> {}
 
-/// `path` checked to be absolute, canonical and sayable in a profile.
+/// A temporary path checked to be absolute and canonical.
 pub fn checked(path: &str) -> Result<&str, ChildError<'_>> {
-    if path.chars().any(|c| c == '"' || c == '\\' || c.is_control()) {
-        return Err(ChildError::Unsayable { path });
-    }
     let Some(rest) = path.strip_prefix('/') else { return Err(ChildError::NotCanonical { path }) };
     if rest.is_empty() || rest.split('/').any(|part| part.is_empty() || part == "." || part == "..") {
         return Err(ChildError::NotCanonical { path });
     }
     Ok(path)
-}
-
-/// The test's Seatbelt profile (macOS): everything denied but what a test may do. Reads
-/// anywhere (each is an ask, recorded by the wrappers, not refused); writes only beneath its
-/// temporary folder, `/private/tmp` (for tests and libraries that bind IPC endpoints under
-/// `/tmp`), and to `/dev/null`; sockets only on loopback (a host's loopback service is not
-/// kept: oscall.rs), Unix domain sockets beneath its temporary folder or `/private/tmp`, and
-/// to the launcher's socket when one is named; no Mach service (no XPC: the supported test
-/// program has only libSystem loaded); signals only within the sandbox; programs may start
-/// and inherit the profile (a start is not kept). The deny-default form matches
-/// `bstd::procs::hermetic::seatbelt`'s; the policy differs (a build script reads only what
-/// its grant names). The exact filter forms (`local ip "localhost:*"`) are to verify by a
-/// test (fork_smoke's run applies this profile).
-pub fn seatbelt<'a, 's>(temp: &'s str, control: Option<&'s str>, alloc: Alloc<'a>) -> Result<GuardedString, ChildError<'s>> {
-    let mut out = { GuardedString::new(alloc) };
-    write_profile(temp, control, |text| out.push_str(text))?;
-    Ok(out)
-}
-
-fn write_profile<'s>(temp: &'s str, control: Option<&'s str>, mut push: impl FnMut(&str)) -> Result<(), ChildError<'s>> {
-    let temp = checked(temp)?;
-    push("(version 1)\n(deny default)\n");
-    push("(allow process-fork)\n(allow process-exec)\n(allow process-info* (target self))\n");
-    push("(allow signal (target same-sandbox))\n(allow sysctl-read)\n");
-    push("(allow file-read*)\n");
-    push("(allow file-write* (subpath \"");
-    push(temp);
-    push("\") (subpath \"/private/tmp\") (literal \"/dev/null\"))\n");
-    push("(allow file-ioctl (literal \"/dev/null\"))\n");
-    push("(allow network-bind (local ip \"localhost:*\") (subpath \"");
-    push(temp);
-    push("\") (subpath \"/private/tmp\"))\n");
-    push("(allow network-inbound (local ip \"localhost:*\") (subpath \"");
-    push(temp);
-    push("\") (subpath \"/private/tmp\"))\n");
-    push("(allow network-outbound (remote ip \"localhost:*\") (subpath \"");
-    push(temp);
-    push("\") (subpath \"/private/tmp\"))\n");
-    if let Some(socket) = control {
-        push("(allow network-outbound (literal \"");
-        push(checked(socket)?);
-        push("\"))\n");
-    }
-    Ok(())
 }
 
 /// The name of an outside read: BLAKE3 in its own domain over the kind's tag and the text, so a
@@ -236,7 +178,6 @@ enum At {
 /// One forked child's machine.
 pub struct Child<'s, 'a> {
     spec: Spec<'s>,
-    profile: GuardedString,
     at: At,
     reads: Set<ReadName, FixedState, Alloc<'a>>,
     keep: Result<(), NotKept>,
@@ -245,12 +186,11 @@ pub struct Child<'s, 'a> {
 }
 
 impl<'s, 'a> Child<'s, 'a> {
-    /// The child of `spec`, its profile made and its environment checked: called in the zygote
+    /// The child of `spec`, its temporary path and environment checked: called in the zygote
     /// BEFORE the fork, so a refused spec fails before any process is made, and the child
     /// allocates nothing before its test runs.
     pub fn new(spec: Spec<'s>, alloc: Alloc<'a>) -> Result<Child<'s, 'a>, ChildError<'s>> {
-        let mut profile = GuardedString::new_in(alloc);
-        write_profile(spec.temp, spec.control, |text| profile.push_str(text))?;
+        checked(spec.temp)?;
         for (at, (a, b)) in spec.env.iter().zip(spec.env.iter().skip(1)).enumerate() {
             if a.0 >= b.0 {
                 return Err(ChildError::EnvOrder { at: at + 1 });
@@ -261,7 +201,6 @@ impl<'s, 'a> Child<'s, 'a> {
         }
         Ok(Child {
             spec,
-            profile,
             at: At::Step(0),
             reads: Set::with_hasher_in(FixedState::default(), alloc),
             keep: Ok(()),
@@ -275,7 +214,7 @@ impl<'s, 'a> Child<'s, 'a> {
         loop {
             let At::Step(n) = self.at else { return None };
             self.at = match n {
-                7 => At::Running,
+                6 => At::Running,
                 _ => At::Step(n + 1),
             };
             let step = match n {
@@ -284,8 +223,7 @@ impl<'s, 'a> Child<'s, 'a> {
                 2 => Step::Descriptors,
                 3 => Step::TempFolder { path: self.spec.temp },
                 4 => Step::Environment { vars: self.spec.env, temp: self.spec.temp },
-                5 => Step::Sandbox { profile: self.profile.as_str() },
-                6 => match self.spec.control {
+                5 => match self.spec.control {
                     Some(socket) => Step::Control { socket },
                     // No socket: the step is not taken (the loop goes on to the call).
                     None => continue,

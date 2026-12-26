@@ -23,7 +23,6 @@ hashbrown.workspace = true
 minicbor.workspace = true
 parking_lot.workspace = true
 blaze-core.workspace = true
-blaze-confine.workspace = true
 blaze-machine.workspace = true
 blaze-mem.workspace = true
 # D169's meter: every effect counted by kind where it is stamped, its time where `Io::call`

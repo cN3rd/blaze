@@ -53,7 +53,6 @@ blaze-comptime-sys = { workspace = true, features = ["child"] }
 # page size and the process's end; main.rs: standard error, the descriptor checks, the wall
 # clock, the pid, the viewer wait's sleep, `fflush`, `execv`/`execve_raw`, `exit`, and `_exit`.
 blaze-sys.workspace = true
-blaze-confine.workspace = true
 rustix.workspace = true
 libc.workspace = true
 

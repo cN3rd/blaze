@@ -1,30 +1,19 @@
-//! One way to run a program hermetically (D177): a [`HermeticSpec`] says everything the child
-//! is given, a [`Hermetic`] (made from the [`Spawner`] `main` was granted, never ambient) runs
-//! it, and a [`HermeticRun`] says everything that came back: its [`Exit`], the output folder's
-//! listing with digests, its streams, and what it read as a read list checked against its roots
-//! ([`Reads`]). Every refusal is a [`HermeticError`] naming the program and the rule.
+//! Native build-script and C-tool child runs: a [`HermeticSpec`] supplies
+//! program, arguments, environment, cwd and output limits; [`Hermetic::run`]
+//! starts an ordinary `std::process` child. [`HermeticRun`] preserves its exit,
+//! bounded streams, output directory listing and declared read record.
 //!
 //! The levels ([`Level`]):
-//! - [`Level::Inputs`]: the OS confines the child to its roots (macOS Seatbelt, Linux Landlock
-//!   with a seccomp filter and no_new_privs: `seatbelt.rs`, `landlock.rs`), and its reads are
-//!   reported. What a confined child can still observe is not an input it is keyed by: the
-//!   host's clock (unless the program honours `SOURCE_DATE_EPOCH`), metadata timing (mtimes it
-//!   stats, how long a call took), the CPU's model and features (`sysctl`, `cpuid`,
-//!   `/proc/cpuinfo` where readable), `uname`, its pid, the number of cores, and randomness.
-//!   A program whose output depends on one of these is not determined at this level.
+//! - [`Level::Inputs`]: the child is unconfined. Build scripts use Cargo
+//!   `rerun-if-*` declarations (or the package tree when absent); C tools use
+//!   their declared sources and dependency report. Ambient host state outside
+//!   those declarations is not inferred from syscall observation.
 //! - [`Level::Execution`]: the run itself is determined (time, randomness, scheduling and every
 //!   host answer come from the spec). No backend gives it today (`execution.rs`): asking for it
 //!   is [`Fault::LevelUnavailable`] naming the level, the backend and why (rule 9).
 //!
-//! How the pieces sit:
-//! - `plan.rs`: the one statement of what the child may touch, built from the spec (sans-IO).
-//!   Both OS backends render it (an SBPL profile, a Landlock ruleset), and the simulation's OS
-//!   enforces it, so the proof and the shipped confinement read one list.
-//! - `machine.rs`: the run as a sans-IO machine (prepared, started, running, collecting, ended)
-//!   over the events a [`Port`] reports; the deadline, the budget, the stream caps, the read
-//!   report and the output listing are decided there and nowhere else.
-//! - [`drive`]: the thin loop that hands the machine's effects to a [`Port`] (the native one
-//!   in a backend, the simulated one in `sim.rs`) and to the caller's [`RootFiles`].
+//! The sans-IO plan/machine/drive modules remain for their simulation tests;
+//! production `Level::Inputs` uses the plain child path above.
 //! - `report.rs`: the read report: a program's own ([`ReportParser`]; the C driver's depfile
 //!   parser implements it) or, without one, every file of every package root ([`Reads`]).
 //!
@@ -54,15 +43,11 @@ mod report;
 mod sim;
 
 #[cfg(target_os = "linux")]
-mod landlock;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-mod native;
-#[cfg(target_os = "macos")]
-mod seatbelt;
+mod elf_runtime;
 
 /// Source bytes of the hermetic runner, process-launch, and async file-read modules in
 /// `blaze-std` (AGENTS.md rule 69).
-pub const CONFINEMENT_SOURCE: &[&[u8]] = &[
+pub const NATIVE_RUNNER_SOURCE: &[&[u8]] = &[
     include_bytes!("../cx.rs"),
     include_bytes!("../fs.rs"),
     include_bytes!("../io.rs"),
@@ -77,20 +62,15 @@ pub const CONFINEMENT_SOURCE: &[&[u8]] = &[
     include_bytes!("hermetic/execution.rs"),
     include_bytes!("hermetic/inode_record.rs"),
     include_bytes!("hermetic/machine.rs"),
-    include_bytes!("hermetic/native.rs"),
     include_bytes!("hermetic/plan.rs"),
     include_bytes!("hermetic/report.rs"),
-    include_bytes!("hermetic/landlock.rs"),
-    include_bytes!("hermetic/seatbelt.rs"),
+    include_bytes!("hermetic/elf_runtime.rs"),
 ];
 
-/// Complete transitive runner/launcher/confinement implementation source bytes across `blaze-std`,
-/// `blaze-core`, and `blaze-sys` so content-addressed runner keys roll on any change to argument,
-/// environment, stream, spawn, or confinement code (AGENTS.md rule 69).
-pub const TRANSITIVE_CONFINEMENT_SOURCE: &[&[&[u8]]] = &[
-    CONFINEMENT_SOURCE,
+/// Transitive native-runner and process-launch sources used by script cache keys.
+pub const TRANSITIVE_NATIVE_RUNNER_SOURCE: &[&[&[u8]]] = &[
+    NATIVE_RUNNER_SOURCE,
     blaze_core::SPAWN_SOURCE,
-    blaze_sys::CONFINEMENT_SOURCE,
 ];
 
 /// File metadata stamp of a verified executable inode (device, inode, size, mtime, ctime).
@@ -900,10 +880,10 @@ pub use inode_record::{
     lookup_inode_record, parser_identity, publish_inode_record, publish_inode_record_capped,
 };
 #[cfg(target_os = "linux")]
-pub use landlock::{
-    ElfClosureTarget, HostLdCaps, LEAST_ABI as LANDLOCK_LEAST_ABI, PreloadScanner,
-    SYSTEM as LANDLOCK_SYSTEM, dl_dst_lib_token, dl_dst_platform_token, expand_rpath_tokens,
-    feed_nix_runtime_closure, feed_nix_runtime_closure_with, grant_elf_closure_rules,
+pub use elf_runtime::{
+    HostLdCaps, PreloadScanner,
+    dl_dst_lib_token, dl_dst_platform_token, expand_rpath_tokens,
+    feed_nix_runtime_closure, feed_nix_runtime_closure_with,
     parse_ld_so_cache_match, validate_rpath_entry, x86_64_fhs_hwcap_subdirs,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -1943,308 +1923,4 @@ pub fn run_through<'a, Pt: Port, P: blaze_own::planted::Planted<HermeticPlant>>(
         return Err(HermeticError::new(name, fault));
     }
     machine.finish().map_err(|fault| HermeticError::new(name, fault))
-}
-
-/// What this host's backend confines `spec`'s child by, as text, rebuilt from the spec the way
-/// the run builds it (one plan, one rendering): on macOS the SBPL profile `sandbox-exec -p` is
-/// given; on Linux one line a Landlock rule, then the limits and whether processes may start. A
-/// failed run's error carries its [`confinement_digest`], and a test or a driver prints this
-/// text with it (rule 19: what confined a child that said nothing is part of what happened).
-pub fn confinement<'a, 's>(spec: &'s HermeticSpec<'s>, files: &'s dyn RootFiles, alloc: Alloc<'a>) -> Result<Vec<u8>, Fault> {
-    #[cfg(target_os = "macos")]
-    {
-        let plan = Plan::new(PlanOpts { spec, system: &seatbelt::SYSTEM, files, alloc }, blaze_own::planted::NoPlant)?;
-        let plan = plan;
-        let text = seatbelt::profile(&plan, alloc)?;
-        // The NUL that ends the C string (always the last byte); the text is what is before it.
-        ({ blaze_own::cap::try_to_vec(&text[..text.len() - 1]) }).map_err(|_| Fault::OutOfMemory)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let plan = Plan::new(PlanOpts { spec, system: &landlock::SYSTEM, files, alloc }, blaze_own::planted::NoPlant)?;
-        let plan = plan;
-        let mut text = Vec::new();
-        let mut put = |bytes: &[u8]| {
-            ({ text.try_extend_from_slice(bytes) }).map_err(|_| Fault::OutOfMemory)
-        };
-        for rule in plan.rules() {
-            let access: &[u8] = match rule.access {
-                Access::Exec => b"exec ",
-                Access::Read => b"read ",
-                Access::Write => b"write",
-            };
-            put(access)?;
-            let extent: &[u8] = if rule.subtree { b" beneath " } else { b" file    " };
-            put(extent)?;
-            put(rule.path.as_bytes())?;
-            put(b"\n")?;
-        }
-        let budget = spec.budget();
-        let mut digits = [0u8; 20];
-        put(b"RLIMIT_CPU ")?;
-        // As landlock.rs's `prepare` sets it: whole seconds, rounded up, at least one.
-        let seconds = budget.cpu.as_secs().saturating_add(u64::from(budget.cpu.subsec_nanos() > 0));
-        put(machine::decimal(seconds.max(1), &mut digits).as_bytes())?;
-        put(b" s each process; RLIMIT_AS ")?;
-        put(machine::decimal(budget.memory, &mut digits).as_bytes())?;
-        put(b" bytes each process; RLIMIT_CORE 0\n")?;
-        let processes: &[u8] = if spec.starts_programs() { b"processes: may start the helpers\n" } else { b"processes: none (fork and clone refused)\n" };
-        put(processes)?;
-        Ok(text)
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        let _ = (spec, files, alloc);
-        Err(Fault::NoBackend { os: "neither Linux nor macOS" })
-    }
-}
-
-/// The identity of a [`confinement`] text: BLAKE3 of its bytes.
-pub fn confinement_digest(text: &[u8]) -> Digest {
-    let mut hasher = crate::digest::Blake3::new();
-    hasher.update(text);
-    Digest(*hasher.finalize().as_bytes())
-}
-
-/// Maps hermetic child capabilities (`allow_net`, `allow_procs`) into a minimal
-/// [`blaze_confine::effects::DomainMask`] covering baseline filesystem/clock/rng/vm/stat/sync
-/// authority while omitting `NET` and `PROC` unless explicitly requested.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-// #[blaze::noalloc]
-// #[blaze::nopanic]
-pub const fn domain_mask_for_hermetic(
-    allow_net: bool,
-    allow_procs: bool,
-) -> blaze_confine::effects::DomainMask {
-    use blaze_confine::effects::DomainMask;
-    let mut mask = DomainMask::CLOCK
-        .union(DomainMask::RNG)
-        .union(DomainMask::VM)
-        .union(DomainMask::STAT)
-        .union(DomainMask::FS)
-        .union(DomainMask::SYNC);
-    if allow_net {
-        mask = mask.union(DomainMask::NET);
-    }
-    if allow_procs {
-        mask = mask.union(DomainMask::PROC);
-    }
-    mask
-}
-
-/// Renders a default-deny macOS Seatbelt SBPL profile for `mask` directly into `out` via
-/// [`blaze_confine::effects::synthesize_seatbelt_sbpl`] with zero heap allocation.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub fn render_effect_seatbelt_sbpl(
-    mask: blaze_confine::effects::DomainMask,
-    out: &mut impl core::fmt::Write,
-) -> core::fmt::Result {
-    blaze_confine::effects::synthesize_seatbelt_sbpl(mask, out)
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-impl<'a> HermeticSpec<'a> {
-    /// Returns the minimal [`blaze_confine::effects::DomainMask`] required by this hermetic spec:
-    /// never grants `NET`, and grants `PROC` only when [`Self::starts_programs`] is true.
-    // #[blaze::noalloc]
-    // #[blaze::nopanic]
-    pub const fn domain_mask(&self) -> blaze_confine::effects::DomainMask {
-        domain_mask_for_hermetic(false, !self.helpers.is_empty() || !self.helper_folders.is_empty())
-    }
-
-    /// Renders a default-deny macOS Seatbelt SBPL profile for this spec's [`Self::domain_mask`]
-    /// directly into `out` via [`blaze_confine::effects::synthesize_seatbelt_sbpl`] with zero heap
-    /// allocation.
-    pub fn seatbelt_sbpl(&self, out: &mut impl core::fmt::Write) -> core::fmt::Result {
-        render_effect_seatbelt_sbpl(self.domain_mask(), out)
-    }
-
-    /// Compiles a Linux Classic-BPF seccomp filter enforcing this spec's [`Self::domain_mask`] on
-    /// `arch` via [`blaze_confine::effects::compile_seccomp_bpf`] with zero heap allocation.
-    // #[blaze::noalloc]
-    // #[blaze::nopanic]
-    pub const fn seccomp_bpf(
-        &self,
-        arch: blaze_confine::effects::SeccompArch,
-    ) -> blaze_confine::effects::BpfProgram {
-        blaze_confine::effects::compile_seccomp_bpf(self.domain_mask(), arch)
-    }
-}
-
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-mod effect_policy_tests {
-    use core::time::Duration;
-
-    use blaze_core::wait::Deadline;
-    use blaze_own::FixedString;
-    use blaze_roots::{Digest, Mount, Root, RootId, RootKind, Roots};
-    use blaze_confine::effects::{
-        BpfVerdict, DomainMask, SeccompArch, audit_arch, eval_seccomp_bpf, linux_syscall_nr,
-    };
-
-    use super::{
-        Budget, Capture, ClockSpec, HermeticOpts, HermeticSpec, HermeticStreams, Level, Program,
-        ReportSpec, domain_mask_for_hermetic, render_effect_seatbelt_sbpl,
-    };
-
-    #[test]
-    fn hermetic_domain_mask_default_omits_net_and_proc_and_renders_default_deny_sbpl() {
-        let mask = domain_mask_for_hermetic(false, false);
-        assert!(!mask.contains(DomainMask::NET), "default hermetic mask must omit NET");
-        assert!(!mask.contains(DomainMask::PROC), "default hermetic mask must omit PROC");
-        assert!(mask.contains(DomainMask::FS));
-        assert!(mask.contains(DomainMask::CLOCK));
-        assert!(mask.contains(DomainMask::RNG));
-        assert!(mask.contains(DomainMask::VM));
-        assert!(mask.contains(DomainMask::STAT));
-        assert!(mask.contains(DomainMask::SYNC));
-
-        let mut sbpl = FixedString::<2048>::new();
-        assert_eq!(render_effect_seatbelt_sbpl(mask, &mut sbpl), Ok(()));
-        let text = sbpl.text().expect("SBPL profile fits in 2048 bytes");
-        assert!(
-            text.starts_with("(version 1)\n(deny default)\n"),
-            "missing default-deny header:\n{text}"
-        );
-        assert!(
-            !text.contains("network*"),
-            "default hermetic SBPL must not permit network*:\n{text}"
-        );
-        assert!(
-            !text.contains("process-fork"),
-            "default hermetic SBPL must not permit process-fork:\n{text}"
-        );
-        assert!(
-            !text.contains("process-exec"),
-            "default hermetic SBPL must not permit process-exec:\n{text}"
-        );
-
-        let net_mask = domain_mask_for_hermetic(true, false);
-        assert!(net_mask.contains(DomainMask::NET));
-        assert!(!net_mask.contains(DomainMask::PROC));
-        let mut net_sbpl = FixedString::<2048>::new();
-        assert_eq!(render_effect_seatbelt_sbpl(net_mask, &mut net_sbpl), Ok(()));
-        let net_text = net_sbpl.text().expect("net SBPL fits");
-        assert!(net_text.contains("(allow network*)"), "missing network*:\n{net_text}");
-        assert!(!net_text.contains("process-fork"), "unexpected process-fork:\n{net_text}");
-
-        let proc_mask = domain_mask_for_hermetic(false, true);
-        assert!(!proc_mask.contains(DomainMask::NET));
-        assert!(proc_mask.contains(DomainMask::PROC));
-        let mut proc_sbpl = FixedString::<2048>::new();
-        assert_eq!(render_effect_seatbelt_sbpl(proc_mask, &mut proc_sbpl), Ok(()));
-        let proc_text = proc_sbpl.text().expect("proc SBPL fits");
-        assert!(!proc_text.contains("network*"), "unexpected network*:\n{proc_text}");
-        assert!(
-            proc_text.contains("(allow process-fork process-exec)"),
-            "missing process-fork/exec:\n{proc_text}"
-        );
-    }
-
-    #[test]
-    fn hermetic_domain_mask_compiles_seccomp_bpf_for_both_arches() {
-        let root_list = [Root { name: "out", kind: RootKind::Output }];
-        let roots = Roots::new(&root_list).expect("valid output root");
-        let mounts = [Mount { spelling: b"/o", root: RootId(0) }];
-
-        let make_spec = |helpers: &'static [&'static str]| {
-            HermeticSpec::new(HermeticOpts {
-                program: Program::Stored {
-                    name: "cc",
-                    digest: Digest([1; 32]),
-                    path: "/t/bin/cc",
-                },
-                args: &[],
-                env: &[],
-                roots,
-                mounts: &mounts,
-                cwd: "/o",
-                helpers,
-                helper_folders: &[],
-                channels: &[],
-                clock: ClockSpec::NeverAsks,
-                seed: 1,
-                budget: Budget {
-                    cpu: Duration::from_secs(1),
-                    memory: 1 << 28,
-                    steps: None,
-                },
-                deadline: Deadline::at(Duration::from_secs(5)),
-                streams: HermeticStreams { stdout: Capture::Null, stderr: Capture::Null },
-                level: Level::Inputs,
-                report: ReportSpec::WholeRoots,
-            })
-            .expect("valid hermetic spec")
-        };
-
-        let no_proc_spec = make_spec(&[]);
-        assert!(!no_proc_spec.domain_mask().contains(DomainMask::NET));
-        assert!(!no_proc_spec.domain_mask().contains(DomainMask::PROC));
-        assert!(no_proc_spec.domain_mask().contains(DomainMask::CLOCK));
-
-        let mut sbpl = FixedString::<2048>::new();
-        assert_eq!(no_proc_spec.seatbelt_sbpl(&mut sbpl), Ok(()));
-        let sbpl_text = sbpl.text().expect("SBPL fits");
-        assert!(!sbpl_text.contains("network*"));
-        assert!(!sbpl_text.contains("process-exec"));
-
-        let with_proc_spec = make_spec(&["/t/bin/helper"]);
-        assert!(!with_proc_spec.domain_mask().contains(DomainMask::NET));
-        assert!(with_proc_spec.domain_mask().contains(DomainMask::PROC));
-        assert!(with_proc_spec.domain_mask().contains(DomainMask::CLOCK));
-
-        for arch in [SeccompArch::Aarch64, SeccompArch::X86_64] {
-            let arch_word = audit_arch(arch);
-            let wrong_arch = match arch {
-                SeccompArch::Aarch64 => audit_arch(SeccompArch::X86_64),
-                SeccompArch::X86_64 => audit_arch(SeccompArch::Aarch64),
-            };
-            let sys_socket = linux_syscall_nr("socket", arch).expect("socket syscall nr");
-            let sys_clock_gettime =
-                linux_syscall_nr("clock_gettime", arch).expect("clock_gettime syscall nr");
-            let sys_execve = linux_syscall_nr("execve", arch).expect("execve syscall nr");
-
-            // 1. Default hermetic spec denies NET (socket) and PROC (execve), allows CLOCK.
-            let prog = no_proc_spec.seccomp_bpf(arch);
-            assert!(!prog.is_empty());
-            assert_eq!(
-                eval_seccomp_bpf(&prog, wrong_arch, sys_clock_gettime),
-                BpfVerdict::KillProcess,
-                "wrong arch must kill process on {arch:?}"
-            );
-            assert_eq!(
-                eval_seccomp_bpf(&prog, arch_word, sys_socket),
-                BpfVerdict::DenyErrno(1),
-                "SYS_SOCKET must be rejected with EPERM when NET is denied on {arch:?}"
-            );
-            assert_eq!(
-                eval_seccomp_bpf(&prog, arch_word, sys_execve),
-                BpfVerdict::DenyErrno(1),
-                "SYS_EXECVE must be rejected with EPERM when PROC is denied on {arch:?}"
-            );
-            assert_eq!(
-                eval_seccomp_bpf(&prog, arch_word, sys_clock_gettime),
-                BpfVerdict::Allow,
-                "SYS_CLOCK_GETTIME must be allowed when CLOCK is permitted on {arch:?}"
-            );
-
-            // 2. Spec with helpers permits PROC (execve) and CLOCK, still denies NET (socket).
-            let proc_prog = with_proc_spec.seccomp_bpf(arch);
-            assert_eq!(
-                eval_seccomp_bpf(&proc_prog, arch_word, sys_socket),
-                BpfVerdict::DenyErrno(1),
-                "SYS_SOCKET must remain denied even when helpers are allowed on {arch:?}"
-            );
-            assert_eq!(
-                eval_seccomp_bpf(&proc_prog, arch_word, sys_execve),
-                BpfVerdict::Allow,
-                "SYS_EXECVE must be allowed when helpers enable PROC on {arch:?}"
-            );
-            assert_eq!(
-                eval_seccomp_bpf(&proc_prog, arch_word, sys_clock_gettime),
-                BpfVerdict::Allow,
-                "SYS_CLOCK_GETTIME must remain allowed on {arch:?}"
-            );
-        }
-    }
 }

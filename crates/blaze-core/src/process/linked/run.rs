@@ -21,24 +21,6 @@ use crate::{Command, Sandbox, wait::Monotonic};
 
 pub use crate::linked_types::{Input, Output, ParentDeath, Streams};
 
-/// A child's confinement, entered in the child before its program runs (D177): DATA the parent
-/// made, never a closure. On Linux [`blaze_confine::linux::confine::ChildConfine`]
-/// holds a Landlock ruleset, seccomp filter and resource limits built by blaze-confine.
-/// The child of `spawn.rs` enters it before executing its program.
-#[cfg(target_os = "linux")]
-pub use blaze_confine::linux::confine::ChildConfine;
-
-/// Elsewhere none can be made: the type has no value, so a `Some` does not compile. macOS's
-/// confinement is Seatbelt, which `posix_spawn` cannot apply: no public spawn attribute takes a
-/// sandbox profile (the private `posix_spawnattr_setmacpolicyinfo_np` takes a policy's opaque
-/// data, whose form for the Sandbox policy is undocumented), so bstd's backend runs the
-/// program under `/usr/bin/sandbox-exec` instead.
-#[cfg(not(target_os = "linux"))]
-pub struct ChildConfine<'a> {
-    never: core::convert::Infallible,
-    _of: core::marker::PhantomData<&'a ()>,
-}
-
 /// How a linked child is started: descriptors it is given (`(descriptor, target)`, targets 3
 /// and up, each once), whether it leads a process group of its own, its streams, its
 /// `argv[0]`, what ends it at its parent's death, and the confinement it enters before its
@@ -49,7 +31,6 @@ pub struct RunLink<'a> {
     pub streams: Streams,
     pub arg0: Option<&'a OsStr>,
     pub parent_death: ParentDeath,
-    pub confine: Option<&'a ChildConfine<'a>>,
 }
 
 fn refuse_command(command: &Command, op: LinkOp, os: i32) -> LinkError {
@@ -82,11 +63,6 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
     }
     let mut extra: [(RawFd, RawFd); MOST_INHERITED] = [(-1, -1); MOST_INHERITED];
     let extra = extra.get_mut(..link.inherit.len()).ok_or_else(|| refuse(LinkOp::TooManyDescriptors, 0))?;
-    // No confinement can be made here (the type has no value).
-    #[cfg(not(target_os = "linux"))]
-    if let Some(confine) = link.confine {
-        match confine.never {}
-    }
     // Every target past 2 and named once; the copies go past the highest, so no `dup2` in the
     // child lands on a source a later one still reads (`spawn_with`).
     let mut highest: RawFd = 2;
@@ -120,13 +96,8 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
         group: link.own_group,
         session: false,
         parent_death: link.parent_death == ParentDeath::Kernel,
-        confine: link.confine,
     };
-    let spawned = super::super::spawn::streams::spawn_streams(&program, &start).map_err(|error| match error {
-        super::super::spawn::StartError::Io(error) => refuse(LinkOp::Spawn, os_of(&error)),
-        #[cfg(target_os = "linux")]
-        super::super::spawn::StartError::Confine { step, errno } => refuse(LinkOp::Confine(step), errno.raw_os_error()),
-    })?;
+    let spawned = super::super::spawn::streams::spawn_streams(&program, &start).map_err(|error| refuse(LinkOp::Spawn, os_of(&error)))?;
     drop(copies);
     let run = super::super::RUNS.fetch_add(1, Ordering::Relaxed);
     let listed = super::super::Listed::new(spawned.pid, run, &command.program);
@@ -191,13 +162,8 @@ pub fn start_detached(command: &Command) -> Result<u32, LinkError> {
         group: false,
         session: true,
         parent_death: false,
-        confine: None,
     };
-    let spawned = super::super::spawn::streams::spawn_streams(&program, &start).map_err(|error| match error {
-        super::super::spawn::StartError::Io(error) => refuse(LinkOp::Spawn, os_of(&error)),
-        #[cfg(target_os = "linux")]
-        super::super::spawn::StartError::Confine { step, errno } => refuse(LinkOp::Confine(step), errno.raw_os_error()),
-    })?;
+    let spawned = super::super::spawn::streams::spawn_streams(&program, &start).map_err(|error| refuse(LinkOp::Spawn, os_of(&error)))?;
     Ok(u32::try_from(spawned.pid).unwrap_or(0))
 }
 
@@ -273,7 +239,7 @@ mod tests {
     }
 
     fn link<'a>(inherit: &'a [(BorrowedFd<'a>, u32)], streams: Streams) -> RunLink<'a> {
-        RunLink { inherit, own_group: false, streams, arg0: None, parent_death: ParentDeath::DropOnly, confine: None }
+        RunLink { inherit, own_group: false, streams, arg0: None, parent_death: ParentDeath::DropOnly }
     }
 
     /// Prints "linked run: exit 7, signal 9, deadline then killed, a message on 3, stdout piped".
@@ -361,8 +327,7 @@ mod tests {
                 streams: Streams::PIPED,
                 arg0: None,
                 parent_death: ParentDeath::DropOnly,
-                confine: None,
-            };
+                    };
             let started = crate::ok(start_run(&sh("exit 0"), &run_link));
             drop(end);
             assert_eq!(ended(started.child, bound), Exit::Exited(0));
@@ -386,8 +351,3 @@ mod tests {
         assert_eq!(err.os, i32::from(blaze_sys::Errno::NoEnt.raw()), "expected ENOENT, got {err}");
     }
 }
-
-// The child's confine step (D177), on the host's kernel: Landlock and seccomp entered between
-// `clone` and `execve`.
-#[cfg(all(test, target_os = "linux"))]
-mod confine_tests;

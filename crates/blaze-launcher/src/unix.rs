@@ -1,5 +1,5 @@
 //! blaze's launcher: the standalone bundle runner (`MmapBundleSlice` + `run_mode::run_bundle`),
-//! `mode=jit-exec` entry stub, `blaze test` subprocess/sandbox launcher (`BLAZE_LAUNCH_FD=3` /
+//! `mode=jit-exec` entry stub, `blaze test` subprocess launcher (`BLAZE_LAUNCH_FD=3` /
 //! `mode=run`), and `--viewer` telemetry UI host.
 //!
 //! Default `blaze run` / `blaze jit-exec` executes directly in 1 process via
@@ -1012,57 +1012,6 @@ fn run_mode(
             mode
         }
     };
-    #[cfg(not(target_os = "linux"))]
-    for key in [
-        "BLAZE_LAUNCH_SANDBOX_TEMP",
-        "BLAZE_LAUNCH_BINS_DIR",
-        "BLAZE_LAUNCH_BINS_SOCK_DIR",
-        "BLAZE_LAUNCH_BINS_EXTENT_DIR",
-    ] {
-        if take(key).is_some() {
-            stop(CANNOT_RUN, &format!("{key} requires a Linux test sandbox"));
-        }
-    }
-    #[cfg(target_os = "linux")]
-    let sandbox_temp = match (take("BLAZE_LAUNCH_SANDBOX_TEMP"), start.form) {
-        (None, EntryForm::Unit | EntryForm::CMain | EntryForm::Hosted | EntryForm::Comptime) => None,
-        (Some(_), EntryForm::Comptime | EntryForm::Hosted) => stop(
-            CANNOT_RUN,
-            "BLAZE_LAUNCH_SANDBOX_TEMP is set for a non-test entry",
-        ),
-        (Some(raw), EntryForm::Unit | EntryForm::CMain) => Some(raw),
-    };
-    #[cfg(target_os = "linux")]
-    let bins_dir = match (take("BLAZE_LAUNCH_BINS_DIR"), start.form) {
-        (None, EntryForm::Unit | EntryForm::CMain | EntryForm::Hosted | EntryForm::Comptime) => None,
-        (Some(_), EntryForm::Comptime | EntryForm::Hosted) => stop(
-            CANNOT_RUN,
-            "BLAZE_LAUNCH_BINS_DIR is set for a non-test entry",
-        ),
-        (Some(raw), EntryForm::Unit | EntryForm::CMain) => Some(raw),
-    };
-    #[cfg(target_os = "linux")]
-    let bins_sock_dir = match (take("BLAZE_LAUNCH_BINS_SOCK_DIR"), start.form) {
-        (None, EntryForm::Unit | EntryForm::CMain | EntryForm::Hosted | EntryForm::Comptime) => None,
-        (Some(_), EntryForm::Comptime | EntryForm::Hosted) => stop(
-            CANNOT_RUN,
-            "BLAZE_LAUNCH_BINS_SOCK_DIR is set for a non-test entry",
-        ),
-        (Some(raw), EntryForm::Unit | EntryForm::CMain) => Some(raw),
-    };
-    #[cfg(target_os = "linux")]
-    let bins_extent_dir = match (take("BLAZE_LAUNCH_BINS_EXTENT_DIR"), start.form) {
-        (None, EntryForm::Unit | EntryForm::CMain | EntryForm::Hosted | EntryForm::Comptime) => None,
-        (Some(_), EntryForm::Comptime | EntryForm::Hosted) => stop(
-            CANNOT_RUN,
-            "BLAZE_LAUNCH_BINS_EXTENT_DIR is set for a non-test entry",
-        ),
-        (Some(raw), EntryForm::Unit | EntryForm::CMain) => Some(raw),
-    };
-    #[cfg(target_os = "linux")]
-    if sandbox_temp.is_none() && (bins_dir.is_some() || bins_sock_dir.is_some() || bins_extent_dir.is_some()) {
-        stop(CANNOT_RUN, "Linux test helper directories require BLAZE_LAUNCH_SANDBOX_TEMP");
-    }
     let bin_map = match (take("BLAZE_LAUNCH_BIN_MAP"), start.form) {
         (None, EntryForm::Unit | EntryForm::CMain | EntryForm::Hosted | EntryForm::Comptime) => None,
         (Some(_), EntryForm::Comptime | EntryForm::Hosted) => stop(
@@ -1103,61 +1052,6 @@ fn run_mode(
     };
     // The path wrappers serve both maps: a bound wrapper rewrites a `/workspace` path and a stub path.
     let remap_bins = remap_bins || remap_workspace;
-    #[cfg(target_os = "linux")]
-    if let Some(raw_temp) = sandbox_temp {
-        let Ok(temp_c) = CString::new(raw_temp.into_vec()) else {
-            stop(CANNOT_RUN, "BLAZE_LAUNCH_SANDBOX_TEMP holds a NUL byte");
-        };
-        let Ok(store_c) = CString::new(store.as_encoded_bytes()) else {
-            stop(CANNOT_RUN, "BLAZE_LAUNCH_STORE holds a NUL byte");
-        };
-        let cwd_c = match std::env::current_dir() {
-            Ok(p) => match CString::new(p.into_os_string().into_vec()) {
-                Ok(c) => c,
-                Err(_) => stop(CANNOT_RUN, "current working directory holds a NUL byte"),
-            },
-            Err(why) => stop(CANNOT_RUN, &format!("current working directory could not be read: {why}")),
-        };
-        let bins_c = match bins_dir {
-            None => None,
-            Some(raw) => match CString::new(raw.into_vec()) {
-                Ok(c) => Some(c),
-                Err(_) => stop(CANNOT_RUN, "BLAZE_LAUNCH_BINS_DIR holds a NUL byte"),
-            },
-        };
-        let sock_c = match bins_sock_dir {
-            None => None,
-            Some(raw) => match CString::new(raw.into_vec()) {
-                Ok(c) => Some(c),
-                Err(_) => stop(CANNOT_RUN, "BLAZE_LAUNCH_BINS_SOCK_DIR holds a NUL byte"),
-            },
-        };
-        let extent_c = bins_extent_dir.map(|raw| {
-            CString::new(raw.into_vec()).unwrap_or_else(|_| stop(CANNOT_RUN, "BLAZE_LAUNCH_BINS_EXTENT_DIR holds a NUL byte"))
-        });
-        // Helpers can publish new images after confinement. Preserve their directory read-only.
-        let keep_ro: &[&core::ffi::CStr] = match (bins_c.as_deref(), sock_c.as_deref(), extent_c.as_deref()) {
-            (None, None, None) => &[store_c.as_c_str(), cwd_c.as_c_str()],
-            (Some(bins), Some(sock), Some(extents)) => &[store_c.as_c_str(), cwd_c.as_c_str(), bins, sock, extents],
-            (Some(_), None, None | Some(_)) | (Some(_), Some(_), None)
-            | (None, Some(_), None | Some(_)) | (None, None, Some(_)) => {
-                stop(CANNOT_RUN, "Linux test helpers require stub, socket and extent directories together")
-            }
-        };
-        let temp_mount = match blaze_confine::linux::confine::enter_test_sandbox(
-            temp_c.as_c_str(),
-            keep_ro,
-            Some(cwd_c.as_c_str()),
-            bins_c.as_deref(),
-        ) {
-            Ok(mount) => mount,
-            Err(why) => stop(CANNOT_RUN, &format!("Linux test sandbox refused: {why:?}")),
-        };
-        // SAFETY: still single-threaded before any launcher/guest thread starts.
-        unsafe {
-            std::env::set_var("TMPDIR", OsStr::from_bytes(temp_mount.to_bytes()));
-        }
-    }
     let telemetry_on = match telemetry_path {
         Some(path) => {
             let path_buf = PathBuf::from(&path);
@@ -1576,7 +1470,7 @@ fn ensure_viewer_and_open_explore() -> ! {
 /// resolves IEEE-754 math intrinsics (`log2`, `sin`, `cos`, `pow`, `exp`, `fmod`, etc.) just as
 /// `libSystem.B.dylib` does on macOS. Referencing a real `libm` symbol (`log2`) through
 /// `black_box` from `main` prevents `--as-needed`, `--gc-sections`, and LTO from dropping
-/// `libm.so.6`, and ensures `ld.so` maps it at process startup before any test sandbox restricts
+/// `libm.so.6`, and ensures `ld.so` maps it at process startup before test code starts
 /// filesystem access.
 #[cfg(target_os = "linux")]
 #[inline(never)]

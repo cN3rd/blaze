@@ -17,14 +17,6 @@
 //! A nested or foreign-thread callback fails the child without touching either.
 //!
 //! Platform facts this rests on, each to verify by a test (fork_smoke runs them on the host):
-//! Seatbelt with flags 0 compiles a profile's text and applies it to this process, after
-//! a fork and while it is one thread (`blaze_sys::seatbelt`).
-//! `proc_pidinfo(PROC_PIDTASKINFO)`'s `pti_threadnum` counts this
-//! process's threads; `PROC_PIDLISTFDS` lists its descriptors; a frame-pointer walk from a
-//! signal handler crosses `_sigtramp`'s frame into the interrupted code; a Rust program built
-//! with std loads no system framework. Linux confines each test with namespaces, Landlock
-//! and seccomp. A denied kernel stack read ends the walk with the frames collected so far.
-
 use blaze_own::cap::VecCompat;
 use core::ffi::{c_char, c_int};
 use core::fmt::{self, Write as _};
@@ -346,7 +338,10 @@ fn kill_group(pid: pid_t) -> Result<(), Errno> {
     #[cfg(target_os = "linux")]
     let killed = blaze_sys::linux::kill_group(pid, 9);
     #[cfg(target_os = "macos")]
-    let killed = blaze_sys::seatbelt::kill_group(pid, 9);
+    let killed = rustix::process::Pid::from_raw(pid)
+        .ok_or(Errno::Inval)
+        .and_then(|group| rustix::process::kill_process_group(group, rustix::process::Signal::KILL)
+            .map_err(|err| Errno::from_raw(u16::try_from(err.raw_os_error()).unwrap_or(u16::MAX))));
     match killed {
         Ok(()) | Err(Errno::Srch) => Ok(()),
         Err(err) => Err(err),
@@ -827,7 +822,7 @@ fn with_running<R>(f: impl FnOnce(&mut Running<'_, '_, '_>) -> R) -> Option<R> {
 
 fn unavailable() -> ! {
     write_all(2, b"blaze: test callback outside the test call, on another thread, or reentered\n");
-    signal::exit_now(SETUP + 7)
+    signal::exit_now(SETUP + 6)
 }
 
 #[cfg(test)]
@@ -929,7 +924,7 @@ fn child_main<'a>(suite: &dyn Suite, row: u32, child: &mut Child<'_, 'a>, report
     struct ExitOnUnwind;
     impl Drop for ExitOnUnwind {
         fn drop(&mut self) {
-            signal::exit_now(SETUP + 7)
+            signal::exit_now(SETUP + 6)
         }
     }
     ROW.store(row, Ordering::Relaxed);
@@ -937,7 +932,6 @@ fn child_main<'a>(suite: &dyn Suite, row: u32, child: &mut Child<'_, 'a>, report
     // without leaking.
     let mut env_keep: Option<Environment> = None;
     let _exit_on_unwind = ExitOnUnwind;
-    let mut temp_path = cap::Vec::new();
     loop {
         let Some(step) = child.next() else { break };
         let failed = match step {
@@ -948,11 +942,9 @@ fn child_main<'a>(suite: &dyn Suite, row: u32, child: &mut Child<'_, 'a>, report
                 let Some(text) = c_text(path) else {
                     setup_failed(row, &step, i32::from(Errno::Overflow.raw()));
                 };
-                temp_path = text;
-                folder(temp_path.as_slice())
+                folder(text.as_slice())
             }
             Step::Environment { vars, temp } => environment(vars, temp, alloc, &mut env_keep),
-            Step::Sandbox { profile } => sandbox(profile, temp_path.as_slice(), alloc),
             Step::Control { socket } => suite.control(socket).err(),
             // The spec's row, the one forked for.
             Step::Call { .. } => break,
@@ -1010,7 +1002,7 @@ fn write_report(running: &mut Running<'_, '_, '_>, ending: Ending<'_>) -> i32 {
         }
         Err(error) => {
             Line::say(format_args!("blaze: test row {}: no report: {error}\n", ROW.load(Ordering::Relaxed)));
-            SETUP + 7
+            SETUP + 6
         }
     }
 }
@@ -1231,47 +1223,5 @@ fn environment<'a>(
         unsafe { environ = table };
     }
     None
-    }
-}
-
-fn sandbox(profile: &str, temp: &[u8], alloc: Alloc<'_>) -> Option<i32> {
-    #[cfg(target_os = "macos")]
-    {
-        {
-        let _ = temp;
-        let Some(text) = c_text(profile, alloc) else {
-            return Some(i32::from(Errno::Overflow.raw()));
-        };
-        let text = guard(text, alloc);
-        let Ok(c_profile) = core::ffi::CStr::from_bytes_with_nul(text.as_slice()) else {
-            return Some(i32::from(Errno::Inval.raw()));
-        };
-        let mut why = [0; 4096];
-        // SAFETY: this single-threaded fork child requests confinement
-        // for its entire remaining lifetime, before starting control.
-        if let Err(refused) = unsafe { blaze_sys::seatbelt::apply_to_self(c_profile, &mut why) } {
-            // Seatbelt supplies a diagnostic, not a POSIX errno.
-            Line::say(format_args!("blaze: test row {}: Seatbelt refused the sandbox profile", ROW.load(Ordering::Relaxed)));
-            if !refused.said.is_empty() {
-                write_all(2, b": ");
-                write_all(2, refused.said);
-            }
-            write_all(2, b"\n");
-            signal::exit_now(SETUP + Step::Sandbox { profile }.index())
-        }
-        return None;
-        }
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let _ = (profile, alloc);
-        let Ok(temp_c) = core::ffi::CStr::from_bytes_with_nul(temp) else {
-            return Some(i32::from(Errno::Inval.raw()));
-        };
-        match blaze_confine::linux::confine::enter_test_sandbox(temp_c, &[], None, None) {
-            Ok(_) => None,
-            Err(blaze_confine::linux::confine::TestConfineError::AbiTooOld { .. }) => Some(i32::from(Errno::NoSys.raw())),
-            Err(err) => Some(i32::from(err.raw_errno())),
-        }
     }
 }

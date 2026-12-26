@@ -1396,8 +1396,7 @@ mod tests {
                     streams: Streams { stdin: Input::Null, stdout: Output::Null, stderr: Output::Null },
                     arg0: None,
                     parent_death: ParentDeath::DropOnly,
-                    confine: None,
-                },
+                            },
             ));
 
             let clock = Monotonic::new();
@@ -1554,8 +1553,7 @@ mod tests {
                     streams: Streams { stdin: Input::Null, stdout: Output::Pipe, stderr: Output::Null },
                     arg0: None,
                     parent_death: ParentDeath::DropOnly,
-                    confine: None,
-                },
+                            },
             ));
             let grandchild = started.child;
             let grandchild_ready = some(started.stdout);

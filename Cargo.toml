@@ -384,7 +384,6 @@ blaze-solve = { path = "crates/blaze-solve" }
 blaze-std = { path = "crates/blaze-std" }
 blaze-surface = { path = "crates/blaze-surface" }
 blaze-sys = { path = "crates/blaze-sys" }
-blaze-confine = { path = "crates/blaze-confine" }
 blaze-tbd = { path = "crates/blaze-tbd" }
 blaze-text = { path = "crates/blaze-text" }
 blaze-tier = { path = "crates/blaze-tier" }

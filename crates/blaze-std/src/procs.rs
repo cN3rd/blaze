@@ -264,7 +264,7 @@ impl core::error::Error for RunError {}
 // Windows linked/served process support lands (issue #1389).
 mod linked;
 #[cfg(target_os = "linux")]
-pub use self::linked::run::{TestSandbox, UNWOUND_FD, UnwoundChannel};
+pub use self::linked::run::{TestChannels, UNWOUND_FD, UnwoundChannel};
 pub use self::linked::run::{
     CHILD_FD, ChannelReady, DetachedSpec, Input, Message, OutPipe, Output, PREFIX, ParentDeath, Pipes, PollReady,
     Read, Reaped, Run, RunChild, RunSpec, RunWaited, Served, ServedEnd, Started, Streams, WakePipe, Write,

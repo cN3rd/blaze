@@ -45,10 +45,9 @@
 //! stepped in row order (a timed-out one after the others, by its plan deadline), so a batch
 //! never prints in an order the pipe's timing chose.
 //!
-//! **Refused by name, never guessed.** On a host with no test sandbox (`Host::Other`; macOS
-//! uses Seatbelt and Linux uses `blaze_confine::linux::confine::enter_test_sandbox` via
-//! `test_sandbox.rs` and `start_served_test`), every run is answered [`CannotRun::NoSandbox`]
-//! without starting anything (rule 9). A suite whose program the code builder cannot build is
+//! **Refused by name, never guessed.** On a host without the test launcher FD
+//! protocol (`Host::Other`), every run is answered [`CannotRun::NoRunner`]
+//! without starting anything. A suite whose program the code builder cannot build is
 //! answered per test by what [`Zygotes::start`] says ([`Unbuilt`], this build's only zygote
 //! source: [`CannotRun::BodiesNotBuilt`], today's `NOT RUN <path>: cannot be run yet: ...`
 //! line). `--nocapture` with more than one thread is refused before this (test_args.rs
@@ -109,9 +108,8 @@ impl Host {
         Host::Other
     };
 
-    /// A test sandbox exists here (macOS `sandbox_init` / Seatbelt; Linux Landlock + seccomp:
-    /// test.md piece 9).
-    pub(crate) const fn has_sandbox(self) -> bool {
+    /// The process runner serves test code over inherited Unix descriptors.
+    pub(crate) const fn has_runner(self) -> bool {
         match self {
             Host::Macos | Host::Linux => true,
             Host::Other => false,
@@ -678,8 +676,8 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
     fn begin_suite(&mut self, suite: SuiteId) -> Result<(), RunError> {
         self.reset();
         self.suite = Some(suite);
-        if !self.host.has_sandbox() {
-            self.phase = Phase::Cannot(CannotRun::NoSandbox);
+        if !self.host.has_runner() {
+            self.phase = Phase::Cannot(CannotRun::NoRunner);
             return Ok(());
         }
         self.phase = match self.zygotes.start(suite, self.width)? {
@@ -1099,14 +1097,13 @@ mod host_sandbox_tests {
         }
     }
 
-    /// Both macOS (Seatbelt) and Linux (`enter_test_sandbox` via `test_sandbox.rs`) have a test
-    /// sandbox and proceed to `Zygotes::start`; unsupported hosts (`Host::Other`) refuse every
-    /// run with `CannotRun::NoSandbox` without starting anything.
+    /// macOS and Linux can serve the launcher's inherited-FD protocol; other hosts refuse every
+    /// run with `CannotRun::NoRunner` without starting anything.
     #[test]
-    fn linux_and_macos_start_behind_test_sandbox_while_other_hosts_refuse() {
-        assert!(Host::Macos.has_sandbox());
-        assert!(Host::Linux.has_sandbox());
-        assert!(!Host::Other.has_sandbox());
+    fn linux_and_macos_have_runner_while_other_hosts_refuse() {
+        assert!(Host::Macos.has_runner());
+        assert!(Host::Linux.has_runner());
+        assert!(!Host::Other.has_runner());
 
         let plan = Config {
             width: 2,
@@ -1134,7 +1131,7 @@ mod host_sandbox_tests {
 
         let mut other_runner = Runner::new(CountingZygotes { starts: 0 }, &plan, Host::Other, alloc);
         if let Err(err) = other_runner.effect(&effect) {
-            panic!("Other host queues CannotRun::NoSandbox: {err}");
+            panic!("Other host queues CannotRun::NoRunner: {err}");
         }
         assert_eq!(other_runner.zygotes().starts, 0, "unsupported host must never start without sandbox");
     }

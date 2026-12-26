@@ -967,8 +967,8 @@ program can make any system call: blaze cannot say what it needs, or hold it to 
 It runs only when that is said by name: `--ambient` on the command line or `ambient = true` in
 the manifest (working name; `rust` and `suggest` projects in the adoption steps carry the manifest
 line). Without it, `blaze run` refuses and names the items that made the program ambient. Build
-scripts, proc macros and sandboxed tests keep the operating system's sandbox (rule 9); whether an
-ambient `blaze run` also gets one is open.
+scripts, proc macros and test children now run without operating-system confinement;
+`blaze run` uses the same plain-process boundary.
 
 **How the spec reaches the program: a pipe on file descriptor 3** (built 2026-11-15 in bstd:
 `grant`, `spec`, `rt/launch.rs`). The parent writes `bstd spec\n` and the spec's JSON into a pipe,

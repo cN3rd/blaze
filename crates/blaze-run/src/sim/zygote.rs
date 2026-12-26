@@ -22,7 +22,7 @@ use blaze_sim::{Broke, Config, Tape, check, control};
 
 use super::{harness, key, oracle};
 use crate::Plant;
-use crate::child::{Child, ChildError, Ending, Spec, Step, read_name, seatbelt};
+use crate::child::{Child, ChildError, Ending, Spec, Step, read_name};
 use crate::guarded::GuardedVec;
 use crate::oscall::{Access, Allowed, Asked, Class, Clock, Kind, Observe, Op, Peer, RULES, Site, Where, classify, key as op_key, rule};
 use crate::plan::{Exit, Failure, NotKept};
@@ -599,15 +599,8 @@ fn a_child_takes_its_steps_in_order_and_reports_once() {
     let mut names = GuardedVec::default();
     while let Some(step) = child.next() {
         names.push(step.index());
-        if let Step::Sandbox { profile } = step {
-            assert!(profile.contains("(deny default)") && profile.contains("(subpath \"/tmp/blaze-test/t4\")"));
-            assert!(profile.contains("(allow file-write* (subpath \"/tmp/blaze-test/t4\") (subpath \"/private/tmp\") (literal \"/dev/null\"))"));
-            assert!(profile.contains("(allow network-bind (local ip \"localhost:*\") (subpath \"/tmp/blaze-test/t4\") (subpath \"/private/tmp\"))"));
-            assert!(profile.contains("(allow network-inbound (local ip \"localhost:*\") (subpath \"/tmp/blaze-test/t4\") (subpath \"/private/tmp\"))"));
-            assert!(profile.contains("(allow network-outbound (remote ip \"localhost:*\") (subpath \"/tmp/blaze-test/t4\") (subpath \"/private/tmp\"))"));
-        }
     }
-    assert_eq!(names.as_slice(), &[0, 1, 2, 3, 4, 5, 7]);
+    assert_eq!(names.as_slice(), &[0, 1, 2, 3, 4, 6]);
     assert!(child.running());
     assert_eq!(child.saw(Op::Open { at: Where::Root("Cargo.toml"), access: Access::Read }), Allowed::Go);
     assert_eq!(child.saw(Op::Clock(Clock::Wall)), Allowed::Go);
@@ -630,7 +623,7 @@ fn a_refusal_decides_the_outcome_and_a_bad_spec_is_refused_before_the_fork() {
     while let Some(step) = child.next() {
         steps.push(step.index());
     }
-    assert_eq!(steps.as_slice(), &[0, 1, 2, 3, 4, 5, 6, 7]);
+    assert_eq!(steps.as_slice(), &[0, 1, 2, 3, 4, 5, 6]);
     assert_eq!(child.saw(Op::Open { at: Where::Outside("/etc/hosts"), access: Access::Write }), Allowed::Stop);
     let bytes = must_ok(child.report(Ending::Panicked { message: "io error", at: None }, &mut [], blaze_own::testing::heap().alloc()), "reports");
     let Ok(Message::Ended(back)) = wire::open(bytes.as_slice()) else { panic!("does not open") };
@@ -642,7 +635,7 @@ fn a_refusal_decides_the_outcome_and_a_bad_spec_is_refused_before_the_fork() {
     assert_eq!(bad(Spec { row: 0, temp: "/tmp/t", env: &[("TMPDIR", "/x")], control: None }), Some(ChildError::EnvTemp));
     assert_eq!(bad(Spec { row: 0, temp: "tmp/t", env: &[], control: None }), Some(ChildError::NotCanonical { path: "tmp/t" }));
     assert_eq!(bad(Spec { row: 0, temp: "/tmp/../t", env: &[], control: None }), Some(ChildError::NotCanonical { path: "/tmp/../t" }));
-    assert!(matches!(seatbelt("/tmp/a\"b", None, blaze_own::testing::heap().alloc()), Err(ChildError::Unsayable { .. })));
+    assert!(Child::new(Spec { row: 0, temp: "/tmp/a\"b", env: &[], control: None }, blaze_own::testing::heap().alloc()).is_ok());
 }
 
 // The classifier.

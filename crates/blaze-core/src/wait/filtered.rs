@@ -21,9 +21,7 @@
 //!    test is the same case not marked: it waits on the ring, which the filter refuses, and
 //!    has to fail naming `io_uring_setup`.
 //!
-//! macOS's sandbox is another mechanism (`sandbox_init_with_parameters`, a profile of paths and
-//! Mach services, `blaze-cargo/src/sandbox/macos.rs`): it filters no system call by number and
-//! macOS has one wait driver, so there is nothing of this to run there.
+//! macOS has one wait driver and no equivalent syscall-filter test here.
 
 use blaze_sys::{Errno, linux, posix::{net, types::pid_t}};
 use std::{

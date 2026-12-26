@@ -17,7 +17,7 @@ use std::{
     os::fd::{OwnedFd, RawFd},
 };
 
-use super::{ExecSource, Plan, Program, StartError, open, pipe};
+use super::{ExecSource, Plan, Program, open, pipe};
 #[cfg(target_os = "linux")]
 use crate::busy::while_busy;
 use crate::process::linked::run::{Input, Output, Streams};
@@ -33,9 +33,6 @@ pub(in crate::process) struct Start<'a> {
     pub(in crate::process) session: bool,
     /// Linux only: `PR_SET_PDEATHSIG(SIGKILL)` in the child; refused elsewhere.
     pub(in crate::process) parent_death: bool,
-    /// The confinement the child enters last before `execve` (D177; `None` elsewhere than
-    /// Linux, where none can be made).
-    pub(in crate::process) confine: Option<&'a super::super::linked::run::ChildConfine<'a>>,
 }
 
 pub(in crate::process) struct Started {
@@ -47,8 +44,8 @@ pub(in crate::process) struct Started {
     pub(in crate::process) stderr: Option<OwnedFd>,
 }
 
-/// `program` started as `start` says. A refused confinement is its own error, naming the step.
-pub(in crate::process) fn spawn_streams(program: &Program<'_>, start: &Start<'_>) -> Result<Started, StartError> {
+/// `program` started as `start` says.
+pub(in crate::process) fn spawn_streams(program: &Program<'_>, start: &Start<'_>) -> io::Result<Started> {
     let plan = Plan::named(program, start.arg0)?;
     let stdin_child = match start.streams.stdin {
         Input::Null => open(c"/dev/null", blaze_sys::posix::io::OpenFlags::READ)?,
@@ -64,21 +61,15 @@ pub(in crate::process) fn spawn_streams(program: &Program<'_>, start: &Start<'_>
         // The pid the child checks `getppid` against after arming; 0: not armed.
         // No arguments; always succeeds (getpid(2)).
         let parent = if start.parent_death { rustix::process::getpid().as_raw_pid() } else { 0 };
-        let child = super::ChildAsk { procs: -1, extra: start.extra, group: start.group, session: start.session, parent, confine: start.confine };
-        match while_busy(|| super::clone(&plan, fds, &child))? {
-            super::Cloned::Started { pid, pidfd } => Ok(Started { pid, pidfd, stdout, stderr }),
-            super::Cloned::ConfineRefused { step, errno } => Err(StartError::Confine { step, errno }),
-        }
+        let child = super::ChildAsk { procs: -1, extra: start.extra, group: start.group, session: start.session, parent };
+        let super::Cloned { pid, pidfd } = while_busy(|| super::clone(&plan, fds, &child))?;
+        Ok(Started { pid, pidfd, stdout, stderr })
     }
     #[cfg(target_os = "macos")]
     {
         if start.parent_death {
             // `start_run` refuses it by name first; this is its second guard, never reached.
             return Err(io::Error::new(io::ErrorKind::Unsupported, "macOS has no kill at a parent's death").into());
-        }
-        if start.confine.is_some() {
-            // No value of the type exists here (`linked::run::ChildConfine`); a second guard.
-            return Err(io::Error::new(io::ErrorKind::Unsupported, "macOS: no confinement is entered by posix_spawn").into());
         }
         let pid = super::posix_spawn(&plan, fds, start.extra, start.group, start.session)?;
         Ok(Started { pid, stdout, stderr })

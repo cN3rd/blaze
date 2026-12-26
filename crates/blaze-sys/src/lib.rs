@@ -77,42 +77,6 @@ mod test_support {
     }
 }
 
-/// Implementation source bytes of OS process-launch and confinement syscalls, hashed into
-/// content-addressed runner keys (AGENTS.md rule 69).
-pub const CONFINEMENT_SOURCE: &[&[u8]] = &[
-    include_bytes!("lib.rs"),
-    include_bytes!("../../blaze-confine/src/lib.rs"),
-    include_bytes!("../../blaze-confine/src/effects.rs"),
-    include_bytes!("../../blaze-confine/src/test_sandbox.rs"),
-    include_bytes!("../../blaze-confine/src/linux/mod.rs"),
-    include_bytes!("../../blaze-confine/src/linux/os.rs"),
-    include_bytes!("../../blaze-confine/src/linux/confine.rs"),
-    include_bytes!("errno.rs"),
-    include_bytes!("flags.rs"),
-    include_bytes!("types.rs"),
-    include_bytes!("posix.rs"),
-    include_bytes!("linux/mod.rs"),
-    include_bytes!("linux/nr.rs"),
-    include_bytes!("linux/raw.rs"),
-    include_bytes!("linux/fdctl.rs"),
-    include_bytes!("linux/landlock.rs"),
-    include_bytes!("linux/mem.rs"),
-    include_bytes!("linux/process.rs"),
-    include_bytes!("linux/task.rs"),
-    include_bytes!("linux/fs.rs"),
-    include_bytes!("linux/uring.rs"),
-    include_bytes!("linux/xdp.rs"),
-    include_bytes!("linux/rdma.rs"),
-    include_bytes!("linux/vfork.rs"),
-    include_bytes!("linux_net_abi.rs"),
-    include_bytes!("seatbelt.rs"),
-    include_bytes!("macos.rs"),
-    include_bytes!("macos_proc.rs"),
-    include_bytes!("windows.rs"),
-    include_bytes!("windows/confine.rs"),
-    include_bytes!("win_pure.rs"),
-];
-
 // Validate literals at compile time on Stage-0. An interior NUL rejects the
 // build and cannot introduce a runtime panic or a truncated OS argument.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -159,9 +123,6 @@ pub mod posix;
 #[cfg(unix)]
 pub mod facts;
 
-/// D177: Seatbelt and a process group's kill, for a hermetic run.
-#[cfg(target_os = "macos")]
-pub mod seatbelt;
 
 /// bstd's sampler's memory and frame-pointer walk (D178): every `unsafe` of the sampler.
 pub mod sample;

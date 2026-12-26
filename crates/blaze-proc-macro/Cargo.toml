@@ -80,7 +80,6 @@ blaze-fact-shim = { workspace = true, optional = true }
 # `host.rs`, `jobserver.rs`, `fact_pins.rs`, `native_script.rs`, `sandbox.rs`,
 # `comptime_script.rs`: OS syscalls, dynamic loader, signals, sockets, fifos and poll.
 blaze-sys.workspace = true
-blaze-confine.workspace = true
 # Canonical `.blaze/` home and checkout paths (`blaze_paths`).
 blaze-paths.workspace = true
 # `clang_shelf.rs`: on-demand HTTPS fetch of the pinned C toolchain archive, streamed (D69).

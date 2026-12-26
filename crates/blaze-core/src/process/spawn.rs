@@ -37,27 +37,12 @@ pub(super) mod streams;
 #[cfg(test)]
 mod tests;
 
-/// What to start, borrowed: a command's own program, arguments, environment and directory, or
-/// those its sandbox made, so a spawn copies none of them.
+/// What to start, borrowed: a command's program, arguments, environment and directory.
 pub(super) struct Program<'a> {
     pub(super) program: &'a Path,
     pub(super) args: &'a [OsString],
     pub(super) env: &'a [(OsString, OsString)],
     pub(super) dir: &'a Path,
-}
-
-/// How a linked start failed: a system call of the parent's or the child's
-/// ([`io::Error`], naming the step), or the child's confinement refused at a step (Linux, D177).
-pub(in crate::process) enum StartError {
-    Io(io::Error),
-    #[cfg(target_os = "linux")]
-    Confine { step: blaze_confine::linux::confine::Step, errno: rustix::io::Errno },
-}
-
-impl From<io::Error> for StartError {
-    fn from(error: io::Error) -> StartError {
-        StartError::Io(error)
-    }
 }
 
 /// What the child of a `clone` is asked besides its program and streams.
@@ -72,16 +57,11 @@ pub(super) struct ChildAsk<'a> {
     pub(super) session: bool,
     /// This process's pid where the child arms `PR_SET_PDEATHSIG(SIGKILL)`; 0: not armed.
     pub(super) parent: libc::pid_t,
-    pub(super) confine: Option<&'a blaze_confine::linux::confine::ChildConfine<'a>>,
 }
 
-/// A `clone` that made a child: started, or refused by its confinement before its program ran
-/// (the child has exited and is reaped).
+/// A child started by the Linux clone/vfork path.
 #[cfg(target_os = "linux")]
-pub(super) enum Cloned {
-    Started { pid: libc::pid_t, pidfd: OwnedFd },
-    ConfineRefused { step: blaze_confine::linux::confine::Step, errno: rustix::io::Errno },
-}
+pub(super) struct Cloned { pub(super) pid: libc::pid_t, pub(super) pidfd: OwnedFd }
 
 pub(super) struct Spawned {
     pub(super) pid: libc::pid_t,
@@ -136,14 +116,9 @@ pub(super) fn spawn_with(
     {
         let procs = procs.map(|path| open(path, blaze_sys::posix::io::OpenFlags::WRITE)).transpose()?;
         let joins = procs.as_ref().map_or(-1, |it| it.raw());
-        let child = ChildAsk { procs: joins, extra, group, session: false, parent: 0, confine: None };
-        match while_busy(|| clone(&plan, fds, &child))? {
-            Cloned::Started { pid, pidfd } => Ok(Spawned { pid, pidfd, stdin, stdout, stderr }),
-            // No confinement was asked of this start (`confine: None` above), so none refused.
-            Cloned::ConfineRefused { .. } => {
-                Err(io::Error::other("spawn_with: a confinement refused, and none was asked (a bug of spawn.rs)"))
-            }
-        }
+        let child = ChildAsk { procs: joins, extra, group, session: false, parent: 0 };
+        let Cloned { pid, pidfd } = while_busy(|| clone(&plan, fds, &child))?;
+        Ok(Spawned { pid, pidfd, stdin, stdout, stderr })
     }
     #[cfg(target_os = "macos")]
     {
@@ -387,22 +362,12 @@ struct Child<'a> {
     session: bool,
     /// This process's pid where the child arms `PR_SET_PDEATHSIG(SIGKILL)`; 0: not armed.
     parent: libc::pid_t,
-    /// The confinement it enters last before `execve` (D177): data the parent made, which the
-    /// child only reads.
-    confine: Option<&'a blaze_confine::linux::confine::ChildConfine<'a>>,
-    /// Typed `argv`/`envp` for `blaze_sys::linux::execveat` when `confine.exec_fd` is `Some`.
-    exec_args: Option<(blaze_sys::linux::Args<'a>, blaze_sys::linux::Args<'a>)>,
     /// The error slot, the one memory of the parent's the child writes, read by the parent only
     /// after the child has exec'd or exited: the step that failed (0: none) and its errno, and
-    /// for a refused confinement ([`CONFINE_STEP`]) which of its steps.
+    /// before an error is returned to the parent.
     step: u8,
     failed: core::ffi::c_int,
-    refused: Option<(blaze_confine::linux::confine::Step, rustix::io::Errno)>,
 }
-
-/// The child's step "entering its confinement" (D177), in [`Child::step`].
-#[cfg(target_os = "linux")]
-const CONFINE_STEP: u8 = 9;
 
 #[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug)]
@@ -459,35 +424,7 @@ fn clone_on(
     use blaze_own::{Alloc, DropWith, LinearGuard, cap};
     use blaze_sys::linux::{Arg, Args};
 
-    // These handles are consumed after dup2. In particular, execveat must
-    // never see an inherited stream in place of the selected executable.
-    if let Some(confine) = ask.confine {
-        let overwritten = |raw: i32| {
-            (0..=2).contains(&raw) || ask.extra.iter().any(|&(_, target)| target == raw)
-        };
-        if overwritten(confine.ruleset) || confine.exec_fd.is_some_and(overwritten) {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "child stream overlaps confinement descriptor"));
-        }
-    }
     let form = start_form()?;
-    // Both argument lists live until vfork returns, so they can share one allocation.
-    let alloc = Alloc::global();
-    let mut args = cap::Vec::<Arg<'_>>::new();
-    let exec_args = if ask.confine.and_then(|c| c.exec_fd).is_some() {
-        let strings = plan.argv.iter().chain(&plan.envp).map(|&p| {
-            if p.is_null() {
-                Arg::END
-            } else {
-                // SAFETY: Plan owns each NUL-terminated string through the vfork call.
-                Arg::new(unsafe { CStr::from_ptr(p) })
-            }
-        });
-        args.extend(strings);
-        let (argv, envp) = args.as_slice().split_at(plan.argv.len());
-        Some((Args::new(argv).map_err(os_error)?, Args::new(envp).map_err(os_error)?))
-    } else {
-        None
-    };
     let mut child = Child {
         plan,
         fds: fds.map(ExecSource::raw),
@@ -496,11 +433,8 @@ fn clone_on(
         group: ask.group,
         session: ask.session,
         parent: ask.parent,
-        confine: ask.confine,
-        exec_args,
         step: 0,
         failed: 0,
-        refused: None,
     };
     // SAFETY: `run` keeps `start_on_stack`'s vfork contract: raw `blaze-sys` syscalls only,
     // plain loads/stores to `child` and its own stack frames (far under `STACK`), no allocation,
@@ -538,14 +472,10 @@ fn clone_on(
     // SAFETY: as above.
     let failed = unsafe { ptr::read_volatile(&raw const child.failed) };
     // SAFETY: as above.
-    let refused = unsafe { ptr::read_volatile(&raw const child.refused) };
     if step == 0 {
-        return Ok(Cloned::Started { pid, pidfd });
+        return Ok(Cloned { pid, pidfd });
     }
     _ = super::reap(pid);
-    if let (CONFINE_STEP, Some((step, errno))) = (step, refused) {
-        return Ok(Cloned::ConfineRefused { step, errno });
-    }
     if step == 4 && failed != 0 {
         // Preserve `raw_os_error()` (e.g. ENOENT, ETXTBSY) for `while_busy` and `LinkError.os`,
         // matching macOS `posix_spawn`.
@@ -559,7 +489,6 @@ fn clone_on(
         6 => "giving it its inherited descriptors",
         7 => "arming its kill at its parent's death (PR_SET_PDEATHSIG)",
         8 => "finding its parent alive after arming its kill at the parent's death",
-        CONFINE_STEP => "entering its confinement (D177)",
         10 => "making it the leader of a session of its own (setsid)",
         _ => "running its program",
     };
@@ -649,27 +578,9 @@ fn run(child: &mut Child<'_>) -> i32 {
     if let Err(errno) = task::chdir(SysPath::new(dir)) {
         fail(child, 3, errno);
     }
-    // The confinement, last before `execve`, so every step above ran unconfined and the
-    // seccomp filter (its last step) sees only `execve`/`execveat` and, on a refusal,
-    // `exit_group` (both allowed by every filter blaze-sys builds).
-    if let Some(confine) = child.confine {
-        if let Err((step, errno)) = blaze_confine::linux::confine::enter(confine) {
-            child.refused = Some((step, errno));
-            child.step = CONFINE_STEP;
-            child.failed = errno.raw_os_error();
-            linux::exit_group(crate::exit::Exit::ExecFailed.code());
-        }
-    }
-    let errno = if let (Some(exec_fd), Some((argv, envp))) =
-        (child.confine.and_then(|c| c.exec_fd), child.exec_args)
-    {
-        linux::execveat(blaze_sys::Fd::new(exec_fd), SysPath::EMPTY, argv, envp, linux::AtFlags::EMPTY_PATH)
-    } else {
-        // SAFETY: `plan.program` is a live NUL-terminated path and `plan.argv`/`plan.envp` are
-        // NULL-terminated arrays of live NUL-terminated strings kept by the parent until `execve`
-        // replaces the child's address space.
-        unsafe { task::execve_raw(child.plan.program, child.plan.argv.as_ptr(), child.plan.envp.as_ptr()) }
-    };
+    // SAFETY: `plan.program` is a live NUL-terminated path and `plan.argv`/`plan.envp`
+    // are NULL-terminated arrays kept alive by the parent until exec replaces the child.
+    let errno = unsafe { task::execve_raw(child.plan.program, child.plan.argv.as_ptr(), child.plan.envp.as_ptr()) };
     fail(child, 4, errno)
 }
 

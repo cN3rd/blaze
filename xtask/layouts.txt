@@ -363,9 +363,9 @@ crates/blaze-std/src/pat_ty.rs	LEGACY_VERSIONS	not persisted: unit-test SemVer a
 crates/blaze-std/src/pat_ty.rs	VERSIONS	not persisted: unit-test SemVer array in #[cfg(test)]
 crates/blaze-std/src/procs/hermetic/inode_record.rs	MAGIC	none
 crates/blaze-std/src/procs/hermetic/inode_record.rs	VERSION	none
-crates/blaze-std/src/procs/hermetic/landlock.rs	EXT_MAGIC	not persisted: external Linux glibc ld.so.cache extension magic
-crates/blaze-std/src/procs/hermetic/landlock.rs	NEW_MAGIC	not persisted: external Linux glibc ld.so.cache new-format header magic
-crates/blaze-std/src/procs/hermetic/landlock.rs	OLD_MAGIC	not persisted: external Linux glibc ld.so.cache old-format header magic
+crates/blaze-std/src/procs/hermetic/elf_runtime.rs	EXT_MAGIC	not persisted: external Linux glibc ld.so.cache extension magic
+crates/blaze-std/src/procs/hermetic/elf_runtime.rs	NEW_MAGIC	not persisted: external Linux glibc ld.so.cache new-format header magic
+crates/blaze-std/src/procs/hermetic/elf_runtime.rs	OLD_MAGIC	not persisted: external Linux glibc ld.so.cache old-format header magic
 crates/blaze-std/src/replay_trace.rs	TRACE_MAGIC	none
 crates/blaze-std/src/rt/image.rs	ELF_MAGIC	none
 crates/blaze-std/src/rt/image.rs	MH_MAGIC_64	none

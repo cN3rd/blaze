@@ -79,12 +79,9 @@ pub struct RunSpec<'a> {
 #[cfg(target_os = "linux")]
 pub const UNWOUND_FD: u32 = 4;
 
-/// The Linux test sandbox configuration ([`Spawner::start_served_test`]; test.md, piece 9):
-/// the test's own `$TMPDIR` (the sole writable subtree beside `/dev/null`) and whether to attach
-/// a launcher-owned unwind channel on [`UNWOUND_FD`] (for harnessed tests).
+/// Additional FD-4 channel for a harnessed Linux test process.
 #[cfg(target_os = "linux")]
-pub struct TestSandbox<'a> {
-    pub temp: &'a str,
+pub struct TestChannels {
     pub unwound_channel: bool,
 }
 
@@ -392,21 +389,7 @@ impl Spawner {
     /// Refused before it starts when the task's deadline has passed; what blaze-core refuses by
     /// name ([`blaze_core::linked::LinkOp`]) is [`RunFault::Host`].
     pub fn start(&self, cx: &Cx, spec: &RunSpec<'_>) -> Result<Started<Run>, RunError> {
-        self.start_with(cx, spec, &[], None)
-    }
-
-    /// `spec` started confined: the child enters `confine` last before its program runs (D177;
-    /// blaze-core's linked start runs it as data in the child). Only the hermetic run
-    /// ([`super::super::hermetic`]) calls it: a confinement is made from its plan, never by
-    /// hand. A refused step is [`RunFault::Host`] naming it; the program never ran.
-    #[cfg(target_os = "linux")]
-    pub(crate) fn start_confined(
-        &self,
-        cx: &Cx,
-        spec: &RunSpec<'_>,
-        confine: &blaze_core::linked::run::ChildConfine<'_>,
-    ) -> Result<Started<Run>, RunError> {
-        self.start_with(cx, spec, &[], Some(confine))
+        self.start_with(cx, spec, &[])
     }
 
     /// `spec` started with its channel as [`CHILD_FD`]: as [`Spawner::start`] otherwise.
@@ -414,32 +397,25 @@ impl Spawner {
         let refuse = |fault| RunError { step: RunStep::Start, proc: None, fault };
         let (parent, child_end) = channel::pair().map_err(|error| refuse(RunFault::Channel(error)))?;
         let given = [(child_end.fd(), CHILD_FD)];
-        let Started { child: run, pipes } = self.start_with(cx, spec, &given, None)?;
+        let Started { child: run, pipes } = self.start_with(cx, spec, &given)?;
         // The child's end is dropped here: from now on the child holds the only copy, so its
         // exit closes the channel for this end's reads.
         drop(child_end);
         Ok(Started { child: Served { run, channel: parent }, pipes })
     }
 
-    /// `spec` started with its channel as [`CHILD_FD`] for a Linux sandboxed test.
-    ///
-    /// When `sandbox.unwound_channel` is true, also inherits a launcher-owned unwind channel on
-    /// [`UNWOUND_FD`] and returns its parent end. The launcher itself enters the Linux test
-    /// sandbox (`blaze_confine::linux::confine::enter_test_sandbox`: user/net/ipc/mount namespaces,
-    /// read-only root with writable `$TMPDIR`, capability drop, `RLIMIT_CORE=0`, Landlock ABI >= 6,
-    /// and seccomp) while single-threaded before starting its control thread or loading guest code
-    /// (`test.md`, piece 9). Refused steps fail closed; the test never runs unsandboxed (rule 9).
+    /// `spec` started with FD 3 for code serving and optionally FD 4 for a
+    /// launcher-owned panic-unwind channel. It is an ordinary child process.
     #[cfg(target_os = "linux")]
     pub fn start_served_test(
         &self,
         cx: &Cx,
         spec: &RunSpec<'_>,
-        sandbox: &TestSandbox<'_>,
+        channels: &TestChannels,
     ) -> Result<(Started<Served>, Option<UnwoundChannel>), RunError> {
-        let _ = sandbox.temp;
         let refuse = |fault| RunError { step: RunStep::Start, proc: None, fault };
         let (parent, child_end) = channel::pair().map_err(|error| refuse(RunFault::Channel(error)))?;
-        let unwound_pair = if sandbox.unwound_channel {
+        let unwound_pair = if channels.unwound_channel {
             Some(channel::pair().map_err(|error| refuse(RunFault::Channel(error)))?)
         } else {
             None
@@ -447,11 +423,11 @@ impl Spawner {
         let Started { child: run, pipes } = match &unwound_pair {
             Some((_, unwound_child)) => {
                 let given = [(child_end.fd(), CHILD_FD), (unwound_child.fd(), UNWOUND_FD)];
-                self.start_with(cx, spec, &given, None)?
+                self.start_with(cx, spec, &given)?
             }
             None => {
                 let given = [(child_end.fd(), CHILD_FD)];
-                self.start_with(cx, spec, &given, None)?
+                self.start_with(cx, spec, &given)?
             }
         };
         drop(child_end);
@@ -467,7 +443,6 @@ impl Spawner {
         cx: &Cx,
         spec: &RunSpec<'_>,
         inherit: &[(super::BorrowedFd<'_>, u32)],
-        confine: Option<&blaze_core::linked::run::ChildConfine<'_>>,
     ) -> Result<Started<Run>, RunError> {
         let refuse = |fault| RunError { step: RunStep::Start, proc: None, fault };
         let task = cx.deadline();
@@ -481,7 +456,6 @@ impl Spawner {
             streams: spec.streams,
             arg0: spec.arg0.map(|it| it.as_ref()),
             parent_death: spec.parent_death,
-            confine,
         };
         let started = start_run(&command, &link).map_err(|error: LinkError| refuse(RunFault::Host { what: error.op.what(), os: error.os }))?;
         let proc = ProcId(started.child.pid());

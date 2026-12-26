@@ -507,7 +507,7 @@ impl HermeticClangProbe {
             .part(include_bytes!("spawn_route.rs"))
             .part(include_bytes!("record.rs"))
             .id(&c_tasks_probe::implementation_id());
-        for group in bstd::procs::hermetic::TRANSITIVE_CONFINEMENT_SOURCE {
+        for group in bstd::procs::hermetic::TRANSITIVE_NATIVE_RUNNER_SOURCE {
             for part in *group {
                 h.part(part);
             }

@@ -70,10 +70,6 @@ pub enum LinkOp {
     NoParentDeathSignal,
     /// A stream asked as a pipe came back without one (`start_linked` asks both).
     NoPipe,
-    /// Linux: the child's confinement (`run::RunLink::confine`, D177) was refused by the
-    /// kernel at this step, in the child before its program ran; the program never ran.
-    #[cfg(target_os = "linux")]
-    Confine(blaze_confine::linux::confine::Step),
 }
 
 impl LinkOp {
@@ -101,16 +97,6 @@ impl LinkOp {
                 "the kernel's kill at the parent's death is asked, and this system has none (Linux's PR_SET_PDEATHSIG)"
             }
             LinkOp::NoPipe => "a stream asked as a pipe came back from the start without one",
-            #[cfg(target_os = "linux")]
-            LinkOp::Confine(step) => {
-                use blaze_confine::linux::confine::Step;
-                match step {
-                    Step::NoNewPrivs => "confining it before its program ran: prctl(PR_SET_NO_NEW_PRIVS) (D177)",
-                    Step::Limit(_) => "confining it before its program ran: prlimit64 of a resource limit (D177)",
-                    Step::Landlock => "confining it before its program ran: landlock_restrict_self (D177)",
-                    Step::Seccomp => "confining it before its program ran: seccomp(SET_MODE_FILTER) (D177)",
-                }
-            }
         }
     }
 }

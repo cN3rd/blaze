@@ -5,6 +5,10 @@ date: 2026-11-16
 ---
 # Tests
 
+Historical sandbox sections below predate the plain-child runner: current test
+children fork without Seatbelt, namespaces, Landlock or seccomp, retain FD-3/FD-4
+protocols, and do not cache results as if ambient reads were confined.
+
 The milestone is "a real project's leaf crate passes its own tests, built by blaze", and the
 libraries' own suites are the oracle for everything below. rustc's `--test` output and libtest's
 tables are references, not the spec (rule 5): nothing here calls `test::test_main_static`.

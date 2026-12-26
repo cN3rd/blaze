@@ -764,7 +764,7 @@ mod tests {
             IsolationRoute::IsolatedProcess(IsolatedReason::ExplicitIsolatedAttr)
         );
 
-        let kind_proc = TestIsolationInput::pure_default("procs::seatbelt::kind_process");
+        let kind_proc = TestIsolationInput::pure_default("procs::isolation::kind_process");
         assert_eq!(
             classify_test_isolation(&kind_proc, unexpected_probe),
             IsolationRoute::IsolatedProcess(IsolatedReason::ProcessKindTest)
