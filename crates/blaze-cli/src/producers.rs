@@ -331,7 +331,7 @@ fn compiled_subsystem_code_ids_with(inputs: &ProducerInputs) -> Result<Subsystem
             Row::CodeBuilder => roots(row, &const { [
                 code_id_of(make_one::make_instance::<make_one::RecordsProgram<'static>, make_one::SecondCheck>),
                 code_id_of(blaze_emit::emit_record),
-                code_id_of(blaze_emit::opt::emit_opt_record_routed_with_bpg2),
+                code_id_of(blaze_emit::opt::emit_opt_record_routed),
             ] }),
             Row::FileItems => const { code_id_of(blaze_zir::file_items::outline_with_extensions) },
             Row::Heads => roots(row, &const { [

@@ -24,7 +24,6 @@ use crate::scalar::{
     align_u32, align_u64, at_bool, at_i32, at_opt, at_u8, at_u32, at_usize, has_flag, set_at, set_flag, to_idx,
     trunc_u32, u8_or_max as u8_of, u32_or_max as u32_of,
 };
-use blaze_bpg2::{Bpg2BodyKey, Bpg2View};
 use blaze_code::record::{Held, OWN_RELRO, Space, Symbol, TrapKind, TrapRow};
 use blaze_code::unwind::Frame;
 use blaze_lir::{
@@ -2797,7 +2796,7 @@ pub(crate) fn emit_opt_x64_with_stats<'a>(
     fast_mode: bool,
     alloc: Alloc<'a>,
 ) -> Result<(Emitted<'a>, X64EmitStats), TierError> {
-    emit_opt_x64_inner(view, names, call_mode, features, fast_mode, None, None, StackProtectorMode::None, &[], alloc)
+    emit_opt_x64_inner(view, names, call_mode, features, fast_mode, None, StackProtectorMode::None, &[], alloc)
 }
 
 pub(super) fn emit_opt_x64_with_stack_protector<'a>(
@@ -2805,7 +2804,7 @@ pub(super) fn emit_opt_x64_with_stack_protector<'a>(
     mode: StackProtectorMode, ordinals: &[u32], alloc: Alloc<'a>,
 ) -> Result<Emitted<'a>, TierError> {
     // Only record emission resolves source placeholders. Raw emitters must never expose them.
-    emit_opt_x64_inner(*view, names, CallMode::GotSlot, features, fast_mode, None, None, mode, ordinals, alloc)
+    emit_opt_x64_inner(*view, names, CallMode::GotSlot, features, fast_mode, None, mode, ordinals, alloc)
         .map(|(emitted, _)| emitted)
 }
 
@@ -2821,25 +2820,10 @@ pub(crate) fn emit_opt_x64_with_pgo<'a>(
     branch_weights: Option<&dyn Fn(usize, usize) -> Option<(u64, u64)>>,
     alloc: Alloc<'a>,
 ) -> Result<Emitted<'a>, TierError> {
-    emit_opt_x64_inner(view, names, call_mode, features, false, branch_weights, None, StackProtectorMode::None, &[], alloc).map(|(em, _)| em)
+    emit_opt_x64_inner(view, names, call_mode, features, false, branch_weights, StackProtectorMode::None, &[], alloc).map(|(em, _)| em)
 }
 
-/// Emits native x86-64 machine code using an optional persisted `BPG2` profile (`Bpg2View`,
-/// `Bpg2BodyKey`) to drive `Ext-TSP` basic-block layout, remapping `br_inst` indices through
-/// `reorder_blocks_rpo` when the input CFG was not already dominator-ordered.
-#[cfg_attr(not(test), expect(dead_code, reason = "ready for Wave 2 BPG2 wiring in opt/mod.rs"))]
-pub(crate) fn emit_opt_x64_with_bpg2<'a>(
-    view: View<'_>,
-    names: &dyn Names,
-    call_mode: CallMode,
-    features: u64,
-    bpg2: Option<(Bpg2View<'_>, Bpg2BodyKey)>,
-    alloc: Alloc<'a>,
-) -> Result<Emitted<'a>, TierError> {
-    emit_opt_x64_inner(view, names, call_mode, features, false, None, bpg2, StackProtectorMode::None, &[], alloc).map(|(em, _)| em)
-}
-
-#[expect(clippy::too_many_arguments, reason = "internal x86-64 emitter taking explicit fast_mode, PGO, BPG2, and allocator")]
+#[expect(clippy::too_many_arguments, reason = "internal x86-64 emitter taking explicit fast_mode, branch weights, and allocator")]
 fn emit_opt_x64_inner<'a>(
     view: View<'_>,
     names: &dyn Names,
@@ -2847,7 +2831,6 @@ fn emit_opt_x64_inner<'a>(
     features: u64,
     fast_mode: bool,
     branch_weights: Option<&dyn Fn(usize, usize) -> Option<(u64, u64)>>,
-    bpg2: Option<(Bpg2View<'_>, Bpg2BodyKey)>,
     stack_protector: StackProtectorMode,
     ordinals: &[u32],
     alloc: Alloc<'a>,
@@ -2956,22 +2939,6 @@ fn emit_opt_x64_inner<'a>(
         compute_fast_block_layout(&view, alloc)
     } else if let Some(cb) = branch_weights {
         compute_block_layout_with_pgo(&view, Some(cb), alloc)
-    } else if let Some((profile, body)) = bpg2 {
-        let cb = |src_block: usize, _then_target: usize| -> Option<(u64, u64)> {
-            if src_block >= view.blocks() {
-                return None;
-            }
-            let term = view.terminator(Block(u32_of(src_block)));
-            if view.op(term) != Op::Br {
-                return None;
-            }
-            let orig_inst = match old_inst_of_new {
-                Some(map) => *map.get(term)?,
-                None => term,
-            };
-            profile.branch_counts(body, u32_of(orig_inst))
-        };
-        compute_block_layout_with_pgo(&view, Some(&cb), alloc)
     } else {
         compute_block_layout(&view, alloc)
     };
@@ -11806,144 +11773,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn emits_x64_bpg2_branch_weights_flip_emitted_block_order() {
-        use super::{emit_opt_x64_with_bpg2, emit_opt_x64_with_pgo};
-        use blaze_bpg2::{Bpg2BodyKey, Bpg2Profile, BranchEntropyEntry};
-        use blaze_own::DropWith;
-
-        // Symmetric side-effecting diamond with distinct 32-bit immediates
-        // (`0x1357_2469` in `arm_a` storing to `[ptr + 0]` vs `0x2469_1357` in `arm_b` storing to
-        // `[ptr + 8]`): flipping `BPG2` branch weights on `entry`'s `Op::Br` must flip which arm
-        // is emitted first in the x86-64 machine code (Rule 23: test the cause directly).
-        let alloc: Alloc<'static> = test_alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
-        let sig = b.sig(
-            Conv::SysV64,
-            Variadic::No,
-            &[Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::PTR)],
-            &[Param::of(Ty::I64)],
-        );
-        b.set_signature(sig);
-        let entry = b.create_block(BlockKind::Normal);
-        let arm_a = b.create_block(BlockKind::Normal);
-        let arm_b = b.create_block(BlockKind::Normal);
-        let merge = b.create_block(BlockKind::Normal);
-
-        b.begin(entry);
-        let cond_x = b.param(Ty::I64);
-        let y = b.param(Ty::I64);
-        let ptr = b.param(Ty::PTR);
-        let c0 = b.iconst(Ty::I64, 0);
-        let is_zero = b.icmp(blaze_lir::IntCond::Eq, cond_x, c0);
-        b.br(Flags::NONE, is_zero, (arm_a, &[]), (arm_b, &[]));
-
-        b.begin(arm_a);
-        let k_a = b.iconst(Ty::I64, 0x1357_2469);
-        let a1 = b.binary(Op::Add, Flags::NONE, y, k_a);
-        b.store(Flags::NONE, a1, ptr, 0, MemAttrs::aligned(3));
-        let a2 = b.binary(Op::Xor, Flags::NONE, a1, k_a);
-        b.jump((merge, &[a2]));
-
-        b.begin(arm_b);
-        let k_b = b.iconst(Ty::I64, 0x2469_1357);
-        let b1 = b.binary(Op::Add, Flags::NONE, y, k_b);
-        b.store(Flags::NONE, b1, ptr, 8, MemAttrs::aligned(3));
-        let b2 = b.binary(Op::Xor, Flags::NONE, b1, k_b);
-        b.jump((merge, &[b2]));
-
-        b.begin(merge);
-        let out = b.param(Ty::I64);
-        b.ret(&[out]);
-
-        let func = must_ok_msg(b.finish_checked(), "bpg2 x64 diamond LIR builds");
-        let view = func.view();
-        let entry_br = must_ok_msg(u32::try_from(view.terminator(entry)), "entry br fits u32");
-        let sym = Symbol::of_name("x86_64::bpg2_diamond");
-
-        let prof_favor_a: Bpg2Profile = Bpg2Profile::new_in(
-            &[BranchEntropyEntry {
-                body: sym.0,
-                br_inst: entry_br,
-                taken: 9_950,
-                not_taken: 50,
-                mispredicts: 10,
-            }],
-            &[],
-            alloc,
-        );
-        let prof_favor_b: Bpg2Profile = Bpg2Profile::new_in(
-            &[BranchEntropyEntry {
-                body: sym.0,
-                br_inst: entry_br,
-                taken: 50,
-                not_taken: 9_950,
-                mispredicts: 10,
-            }],
-            &[],
-            alloc,
-        );
-
-        let em_a = must_ok_msg(emit_opt_x64_with_bpg2(
-            view,
-            &NoNames,
-            CallMode::DirectBl,
-            0,
-            Some((prof_favor_a.as_view(), Bpg2BodyKey::from(sym))),
-            alloc,
-        ), "x64 emit favoring arm_a succeeds");
-        let em_b = must_ok_msg(emit_opt_x64_with_bpg2(
-            view,
-            &NoNames,
-            CallMode::DirectBl,
-            0,
-            Some((prof_favor_b.as_view(), Bpg2BodyKey::from(sym))),
-            alloc,
-        ), "x64 emit favoring arm_b succeeds");
-        drop(prof_favor_b);
-        drop(prof_favor_a);
-
-        let tag_a = 0x1357_2469u32.to_le_bytes();
-        let tag_b = 0x2469_1357u32.to_le_bytes();
-        let find_tag = |code: &[u8], tag: [u8; 4]| -> usize {
-            code.windows(4)
-                .position(|w| w == tag)
-                .unwrap_or_else(|| panic!("missing x86-64 immediate tag {tag:02x?} in emitted code"))
-        };
-
-        let a_pos_a = find_tag(&em_a.code, tag_a);
-        let a_pos_b = find_tag(&em_a.code, tag_b);
-        assert!(
-            a_pos_a < a_pos_b,
-            "BPG2 favoring then-arm must emit arm_a (byte {a_pos_a}) before arm_b (byte {a_pos_b})"
-        );
-
-        let b_pos_a = find_tag(&em_b.code, tag_a);
-        let b_pos_b = find_tag(&em_b.code, tag_b);
-        assert!(
-            b_pos_b < b_pos_a,
-            "BPG2 favoring else-arm must emit arm_b (byte {b_pos_b}) before arm_a (byte {b_pos_a})"
-        );
-        assert_ne!(em_a.code.as_slice(), em_b.code.as_slice());
-
-        // Callback entry point produces identical bytes to BPG2 entry point.
-        let cb_favor_b = |src: usize, then_tgt: usize| -> Option<(u64, u64)> {
-            if src == 0 && then_tgt == 1 { Some((50, 9_950)) } else { None }
-        };
-        let em_cb = must_ok_msg(emit_opt_x64_with_pgo(
-            view,
-            &NoNames,
-            CallMode::DirectBl,
-            0,
-            Some(&cb_favor_b),
-            alloc,
-        ), "x64 emit_with_pgo succeeds");
-        assert_eq!(em_cb.code.as_slice(), em_b.code.as_slice());
-    }
-
-    /// Rule 23 causal proof: x86-64 `fast_mode: true` (`EmitProfile::Fast`) MUST take `O(V + E)`
-    /// RPO block layout (`compute_fast_block_layout`), skip multi-instruction ISLE pattern fusion,
-    /// and emit valid sealed SysV64 & Win64 machine code across all 3 `EmitProfile`s.
     #[test]
     fn x64_fast_mode_uses_rpo_layout_and_emits_valid_code() {
         let alloc = test_alloc();

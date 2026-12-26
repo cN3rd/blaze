@@ -80,7 +80,6 @@ mod tests;
 mod x64_run_tests;
 
 use core::sync::atomic::{AtomicUsize, Ordering};
-use blaze_bpg2::{Bpg2BodyKey, Bpg2View};
 use blaze_code::record::TrapSource;
 use blaze_lir::{
     Block, Op, Verified,
@@ -92,7 +91,7 @@ use blaze_lir::{
     escape::{AllocRole, promote_heap_to_stack},
     func::{FnAttrs, RefId, RefKind},
     gemm::{GemmOpts, optimize_gemm_loops},
-    ifconv::{BranchProfile, IfConvOpts, IfConvTarget, if_convert, if_convert_with_opts},
+    ifconv::if_convert,
     loopnest::{fuse_adjacent_loops, interchange_and_tile_loops},
     lto::HeapSymbol,
     mach_egraph::{MachEGraphOpts, optimize_mach_egraph_hot},
@@ -1009,7 +1008,7 @@ fn run_post_fixpoint_thread_cleanup<'a>(
 /// `AegraphStats::natural_loops > 0`). When `!has_loops`, short-circuits
 /// all 15 loop-only passes, the redundant post-loop BCE pass, and both 1024-enode e-graph /
 /// superopt passes while keeping all straight-line passes intact.
-#[expect(clippy::too_many_arguments, reason = "internal mid-end stage helper threading explicit loop and BPG2 state")]
+#[expect(clippy::too_many_arguments, reason = "internal mid-end stage helper threading explicit loop state")]
 fn run_opt_loop_and_late_passes_with_loops<'a>(
     st: &mut Staged<'_, 'a>,
     machine: Machine,
@@ -1017,7 +1016,6 @@ fn run_opt_loop_and_late_passes_with_loops<'a>(
     auto_vectorize: bool,
     superopt: Option<SuperoptOpts>,
     has_loops: bool,
-    bpg2: Option<(Bpg2View<'_>, Bpg2BodyKey)>,
     alloc: Alloc<'a>,
 ) -> Result<(), MidendError> {
     let default_super_arch = match machine.arch {
@@ -1048,10 +1046,7 @@ fn run_opt_loop_and_late_passes_with_loops<'a>(
     // semantic proofs (`apply_semantic_proofs_auto`) so `Option`-tagged iterator loops and pure
     // filter diamonds collapse into canonical `HeaderBody`/`SingleBlock` loops BEFORE BCE
     // hoisting, loop fusion, and auto-vectorization inspect the CFG.
-    // When `BPG2` carries branch-entropy measurements for this body, defer pure-diamond
-    // flattening to entropy-gated `if_convert_with_opts` below so predictable branches stay intact.
-    let has_bpg2_branches = bpg2.is_some_and(|(prof, key)| !prof.body_branches(key).is_empty());
-    if (!has_bpg2_branches && (has_loops || st.view().blocks() >= 3)) || st.plants(MidendPass::StreamFusion) {
+    if (has_loops || st.view().blocks() >= 3) || st.plants(MidendPass::StreamFusion) {
         let sf = st.ran(MidendPass::StreamFusion, fuse_streams(st.view(), alloc))?;
         if sf.stats.tag_checks_folded > 0
             || sf.stats.branches_canonicalized > 0
@@ -1139,41 +1134,7 @@ fn run_opt_loop_and_late_passes_with_loops<'a>(
     };
     let ifc_changed = if st.view().blocks() >= 3 || st.plants(MidendPass::IfConvert) {
         let cur_view = st.view();
-        let o = if let Some((prof, body_key)) = bpg2.filter(|(prof, key)| !prof.body_branches(*key).is_empty()) {
-            let mut taken_permille = {
-                crate::scratch_vec(cap::Vec::with_capacity(cur_view.blocks()), alloc)
-            };
-            for b in 0..cur_view.blocks() {
-                let permille = if let Some(entry) = prof.block_branch_policy(&cur_view, body_key, b)
-                    .filter(|entry| entry.total() > 0)
-                {
-                    if prof.should_if_convert_block(
-                        &cur_view,
-                        body_key,
-                        b,
-                        blaze_bpg2::DEFAULT_IF_CONVERT_PERMILLE,
-                    ) {
-                        let tp = u16::try_from(entry.taken_permille()).unwrap_or(500);
-                        if (101..=899).contains(&tp) { tp } else { 500 }
-                    } else if entry.taken >= entry.not_taken {
-                        u16::try_from(entry.taken_permille().max(950)).unwrap_or(1000)
-                    } else {
-                        u16::try_from(entry.taken_permille().min(50)).unwrap_or(0)
-                    }
-                } else {
-                    u16::MAX
-                };
-                taken_permille.0.push(permille);
-            }
-            let opts = IfConvOpts {
-                max_rounds: 32,
-                target: IfConvTarget::APPLE_M5,
-                profile: BranchProfile { taken_permille_by_block: taken_permille.as_slice() },
-            };
-            st.ran(MidendPass::IfConvert, if_convert_with_opts(cur_view, opts, alloc))?
-        } else {
-            st.ran(MidendPass::IfConvert, if_convert(cur_view, 32, alloc))?
-        };
+        let o = st.ran(MidendPass::IfConvert, if_convert(cur_view, 32, alloc))?;
         let changed = o.stats.branches_converted > 0;
         if changed || st.plants(MidendPass::IfConvert) {
             st.take(MidendPass::IfConvert, o.func)?;
@@ -1692,35 +1653,6 @@ pub(crate) fn optimize_opt_midend<'i, 'a>(
         superopt,
         plant,
         cfg!(debug_assertions),
-        None,
-        alloc,
-    )
-}
-
-/// [`optimize_opt_midend`] with optional `BPG2` branch-entropy profile driving entropy-gated
-/// `if_convert_with_opts` (`Bpg2View::should_if_convert_block`).
-#[expect(clippy::too_many_arguments, reason = "canonical BPG2-guided mid-end entry point")]
-pub(crate) fn optimize_opt_midend_with_bpg2<'i, 'a>(
-    input: Verified<'i>,
-    names: Option<&dyn Names>,
-    machine: Machine,
-    max_rounds: u32,
-    auto_vectorize: bool,
-    superopt: Option<SuperoptOpts>,
-    plant: Plant,
-    bpg2: Option<(Bpg2View<'_>, Bpg2BodyKey)>,
-    alloc: Alloc<'a>,
-) -> Result<Staged<'i, 'a>, MidendError> {
-    optimize_opt_midend_inner(
-        input,
-        names,
-        machine,
-        max_rounds,
-        auto_vectorize,
-        superopt,
-        plant,
-        cfg!(debug_assertions),
-        bpg2,
         alloc,
     )
 }
@@ -1750,12 +1682,11 @@ pub(crate) fn optimize_opt_midend_with_verify<'i, 'a>(
         superopt,
         plant,
         verify_each_pass,
-        None,
         alloc,
     )
 }
 
-#[expect(clippy::too_many_arguments, reason = "shared mid-end pipeline implementation threading verification and BPG2")]
+#[expect(clippy::too_many_arguments, reason = "shared mid-end pipeline implementation threading verification")]
 fn optimize_opt_midend_inner<'i, 'a>(
     input: Verified<'i>,
     names: Option<&dyn Names>,
@@ -1765,7 +1696,6 @@ fn optimize_opt_midend_inner<'i, 'a>(
     superopt: Option<SuperoptOpts>,
     plant: Plant,
     verify_each_pass: bool,
-    bpg2: Option<(Bpg2View<'_>, Bpg2BodyKey)>,
     alloc: Alloc<'a>,
 ) -> Result<Staged<'i, 'a>, MidendError> {
     let reg_budget = match machine.arch {
@@ -1861,8 +1791,7 @@ fn optimize_opt_midend_inner<'i, 'a>(
         return Ok(st);
     }
 
-    let has_bpg2_branches = bpg2.is_some_and(|(prof, key)| !prof.body_branches(key).is_empty());
-    if (!has_bpg2_branches && st.view().blocks() >= 3) || st.plants(MidendPass::StreamFusion) {
+    if st.view().blocks() >= 3 || st.plants(MidendPass::StreamFusion) {
         let sf = st.ran(MidendPass::StreamFusion, fuse_streams(st.view(), alloc))?;
         if sf.stats.tag_checks_folded > 0
             || sf.stats.branches_canonicalized > 0
@@ -1954,7 +1883,6 @@ fn optimize_opt_midend_inner<'i, 'a>(
         auto_vectorize,
         superopt,
         has_loops,
-        bpg2,
         alloc,
     )?;
     st.finalize()?;
@@ -2895,7 +2823,6 @@ fn try_emit_opt_a64_core<'a>(
     profile: EmitProfile,
     sources: (&[TrapSource], &[TrapOrigin]),
     plant: Plant,
-    bpg2: Option<(Bpg2View<'_>, Bpg2BodyKey)>,
     alloc: Alloc<'a>,
 ) -> Result<CoreOut<'a>, RecordEmitError> {
     let (traps, origins) = sources;
@@ -2904,14 +2831,14 @@ fn try_emit_opt_a64_core<'a>(
     let midend_profile = if is_mega_fn(func.view()) { EmitProfile::Fast } else { profile };
 
     // Mid-end: off in `EmitProfile::Fast`, lean (`aegraph` + LICM + BCE) in `EmitProfile::MidOpt`,
-    // and full 25-pass stack (`optimize_opt_midend_with_bpg2`) in `EmitProfile::Opt`. Vectorized code
+    // and full 25-pass stack (`optimize_opt_midend`) in `EmitProfile::Opt`. Vectorized code
     // `misel` cannot select under `InternalFast` is that selector's refusal below, never a second
     // mid-end run without vectorization.
     let mut st = match midend_profile {
         EmitProfile::Fast => Staged::new(func, plant),
         EmitProfile::MidOpt => optimize_midopt_midend(func, machine, plant, alloc)
             .map_err(MidendError::into_record)?,
-        EmitProfile::Opt => optimize_opt_midend_with_bpg2(
+        EmitProfile::Opt => optimize_opt_midend(
             func,
             Some(names),
             machine,
@@ -2919,8 +2846,7 @@ fn try_emit_opt_a64_core<'a>(
             true,
             Some(SuperoptOpts::apple_silicon()),
             plant,
-            bpg2,
-            alloc,
+                alloc,
         )
         .map_err(MidendError::into_record)?,
     };
@@ -2979,7 +2905,7 @@ fn try_emit_opt_a64_core<'a>(
     }
     let (mut emitted, mut clobbers) = match choice {
         SelectorChoice::Misel => {
-            misel::emit_mfunc_ssa_a64_with_bpg2(emit_v, names, misel_opts, bpg2, alloc)
+            misel::emit_mfunc_ssa_a64(emit_v, names, misel_opts, alloc)
                 .map(|(emitted, clobbers, _stats)| (emitted, clobbers))
                 .map_err(|error| selector_refused(Selector::Misel, Some(full_view), error))?
         }
@@ -3025,46 +2951,6 @@ pub fn emit_opt_record_for_machine_with_abi<'a>(
 ) -> Result<(Emitted<'a>, u32, Called, CallClobbers), RecordEmitError> {
     let made = emit_opt_record_routed(func, names, routines, opts, traps, alloc)?;
     Ok((made.record, made.insts, made.called, made.clobbers))
-}
-
-/// [`emit_opt_record_for_machine_with_abi`] with an optional `BPG2` branch-entropy profile
-/// threaded straight into both mid-end `if_convert_with_opts` (`should_if_convert_block`) and
-/// `misel::emit_mfunc_ssa_a64_with_bpg2` (Ext-TSP hot-block layout).
-pub fn emit_opt_record_for_machine_with_abi_and_bpg2<'a>(
-    func: Verified<'_>,
-    names: &dyn Names,
-    routines: &RoutinePlaces,
-    opts: OptRecordAbiOpts<'_>,
-    traps: &[TrapSource],
-    bpg2: Option<(Bpg2View<'_>, Bpg2BodyKey)>,
-    alloc: Alloc<'a>,
-) -> Result<(Emitted<'a>, u32, Called, CallClobbers), RecordEmitError> {
-    let made = emit_opt_record_routed_with_bpg2(func, names, routines, opts, traps, bpg2, alloc)?;
-    Ok((made.record, made.insts, made.called, made.clobbers))
-}
-
-/// [`emit_opt_record_routed`] with an optional `BPG2` branch-entropy profile.
-pub fn emit_opt_record_routed_with_bpg2<'a>(
-    func: Verified<'_>,
-    names: &dyn Names,
-    routines: &RoutinePlaces,
-    opts: OptRecordAbiOpts<'_>,
-    traps: &[TrapSource],
-    bpg2: Option<(Bpg2View<'_>, Bpg2BodyKey)>,
-    alloc: Alloc<'a>,
-) -> Result<OptRecordMade<'a>, RecordEmitError> {
-    emit_opt_record_planted_with_bpg2(
-        func,
-        names,
-        routines,
-        opts,
-        opts.emit_profile(),
-        traps,
-        Plant::None,
-        bpg2,
-        stack_protect::StackProtectorMode::None,
-        alloc,
-    )
 }
 
 /// Explicit-`Machine` + explicit-[`EmitProfile`] + Zero-ABI / IPRA `bzcode10` record emitter.
@@ -3119,7 +3005,7 @@ pub fn emit_opt_record_with_stack_protector<'a>(
             },
         ));
     }
-    emit_opt_record_planted_with_bpg2(func, names, routines, opts, opts.emit_profile(), traps, Plant::None, None, mode, alloc)
+    emit_opt_record_planted_inner(func, names, routines, opts, opts.emit_profile(), traps, Plant::None, mode, alloc)
 }
 
 /// [`emit_opt_record_routed`] with a test's `plant` ([`Plant`]).
@@ -3134,7 +3020,7 @@ pub(crate) fn emit_opt_record_planted<'a>(
     plant: Plant,
     alloc: Alloc<'a>,
 ) -> Result<OptRecordMade<'a>, RecordEmitError> {
-    emit_opt_record_planted_with_bpg2(func, names, routines, opts, profile, traps, plant, None, stack_protect::StackProtectorMode::None, alloc)
+    emit_opt_record_planted_inner(func, names, routines, opts, profile, traps, plant, stack_protect::StackProtectorMode::None, alloc)
 }
 
 /// Validate and attach source traps for selectors that number unreachable
@@ -3156,8 +3042,8 @@ pub fn finish_stream<'a>(
         .ok_or(RecordEmitError::Emit(EmitError::TooLarge { what: "code" }))
 }
 
-#[expect(clippy::too_many_arguments, reason = "internal record emitter threading profile, plant, and optional BPG2 view")]
-fn emit_opt_record_planted_with_bpg2<'a>(
+#[expect(clippy::too_many_arguments, reason = "internal record emitter threading profile and plant")]
+fn emit_opt_record_planted_inner<'a>(
     func: Verified<'_>,
     names: &dyn Names,
     routines: &RoutinePlaces,
@@ -3165,7 +3051,6 @@ fn emit_opt_record_planted_with_bpg2<'a>(
     profile: EmitProfile,
     traps: &[TrapSource],
     plant: Plant,
-    bpg2: Option<(Bpg2View<'_>, Bpg2BodyKey)>,
     stack_protector: stack_protect::StackProtectorMode,
     alloc: Alloc<'a>,
 ) -> Result<OptRecordMade<'a>, RecordEmitError> {
@@ -3182,7 +3067,7 @@ fn emit_opt_record_planted_with_bpg2<'a>(
     let mut bound = TrapColumns::new(alloc);
     let mut origins = crate::guard_scratch(cap::Vec::new(), alloc);
     if machine.arch == Arch::X86_64 {
-        if profile == EmitProfile::Fast && plant == Plant::None && bpg2.is_none()
+        if profile == EmitProfile::Fast && plant == Plant::None
             && stack_protector == stack_protect::StackProtectorMode::None
         {
             if let Some(mut record) = try_tpde_stream_x64(func, names, opts, CallMode::GotSlot, alloc)
@@ -3214,7 +3099,7 @@ fn emit_opt_record_planted_with_bpg2<'a>(
             EmitProfile::Fast => Staged::new(input, plant),
             EmitProfile::MidOpt => optimize_midopt_midend(input, machine, plant, alloc)
                 .map_err(MidendError::into_record)?,
-            EmitProfile::Opt => optimize_opt_midend_with_bpg2(input, Some(names), machine, 3, true, None, plant, bpg2, alloc)
+            EmitProfile::Opt => optimize_opt_midend(input, Some(names), machine, 3, true, None, plant, alloc)
                 .map_err(MidendError::into_record)?,
         };
         if (0..st.view().len()).any(|i| st.view().op(i) == Op::Assume) {
@@ -3267,7 +3152,7 @@ fn emit_opt_record_planted_with_bpg2<'a>(
     if let Some(route) = choose_a64_route(func.view(), has_fast_abi_req) {
         return reference(route);
     }
-    if profile == EmitProfile::Fast && plant == Plant::None && bpg2.is_none() {
+    if profile == EmitProfile::Fast && plant == Plant::None {
         if let Some(mut record) = try_tpde_stream_a64(func, names, opts, CallMode::GotSlot, alloc)
             .map_err(|error| selector_refused(Selector::Misel, Some(func.view()), error))?
         {
@@ -3315,7 +3200,7 @@ fn emit_opt_record_planted_with_bpg2<'a>(
         Some(vf) => vf.verified(),
         None => pruned.verified().map_err(MidendError::into_record)?,
     };
-    match try_emit_opt_a64_core(work_v, names, opts, profile, (traps, origins.as_slice()), plant, bpg2, alloc)? {
+    match try_emit_opt_a64_core(work_v, names, opts, profile, (traps, origins.as_slice()), plant, alloc)? {
         CoreOut::Made { record, insts, clobbers, choice } => {
             Ok(OptRecordMade { record, insts, called, clobbers, tier: RecordTier::Opt(choice) })
         }

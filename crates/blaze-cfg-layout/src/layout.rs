@@ -42,7 +42,6 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Reverse;
 
-use blaze_bpg2::{Bpg2BodyKey, Bpg2View};
 use blaze_lir::{Block, BlockKind, Flags, Op, View, cfg::CfgAnalysis};
 use blaze_own::{
     Alloc, Brand, BrandedAlloc, DropWith, LinearGuard,
@@ -301,34 +300,6 @@ pub fn block_size_bytes(view: &View<'_>, block: usize) -> u32 {
 /// Wu–Larus + loop-nest branch probabilities (zero PGO callback overhead).
 pub fn compute_block_layout<'a>(view: &View<'_>, alloc: Alloc<'a>) -> BlockLayout<'a> {
     compute_block_layout_with_pgo(view, None, alloc)
-}
-
-/// Maps a `BPG2` [`Bpg2View`] [`blaze_bpg2::BranchEntropyEntry`] for `src_block` in `body` to
-/// `(taken, not_taken)` branch counts for [`compute_block_layout_with_pgo`].
-#[inline]
-pub fn bpg2_branch_weights(
-    view: &View<'_>,
-    profile: Bpg2View<'_>,
-    body: impl Into<Bpg2BodyKey>,
-    src_block: usize,
-) -> Option<(u64, u64)> {
-    profile.block_branch_counts(view, body, src_block)
-}
-
-/// Computes the unified `BlockFreq` + Newell–Pupyrev `Ext-TSP` basic-block layout driven by
-/// persisted `BPG2` branch counts (`BranchEntropyEntry::{taken, not_taken}`) for `body`,
-/// falling back to static Wu–Larus + loop-nest heuristics for branches absent from `profile`.
-pub fn compute_block_layout_with_bpg2<'a>(
-    view: &View<'_>,
-    profile: Bpg2View<'_>,
-    body: impl Into<Bpg2BodyKey>,
-    alloc: Alloc<'a>,
-) -> BlockLayout<'a> {
-    let key = body.into();
-    let cb = |src_block: usize, _then_tgt: usize| -> Option<(u64, u64)> {
-        bpg2_branch_weights(view, profile, key, src_block)
-    };
-    compute_block_layout_with_pgo(view, Some(&cb), alloc)
 }
 
 /// Fast `O(V + E)` RPO-only basic-block layout for `EmitProfile::Fast` cold compilation:
@@ -4069,102 +4040,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn ext_tsp_honors_bpg2_profile_branch_weights_and_caps() {
-        use blaze_code::record::Symbol;
-        use blaze_lir::body::BodyId;
-        use blaze_own::{DropWith, LinearGuard};
-
-        use super::compute_block_layout_with_bpg2;
-        use blaze_bpg2::{Bpg2Profile, BranchEntropyEntry};
-
-        let alloc = test_alloc();
-        let mut b = Builder::<Alloc<'static>, Full>::new_in(64, alloc);
-        let sig = b.sig(
-            Conv::C,
-            Variadic::No,
-            &[Param::of(Ty::I64), Param::of(Ty::I64)],
-            &[Param::of(Ty::I64)],
-        );
-        b.set_signature(sig);
-        let entry = b.create_block(BlockKind::Normal);
-        let arm_a = b.create_block(BlockKind::Normal);
-        let arm_b = b.create_block(BlockKind::Normal);
-        let merge = b.create_block(BlockKind::Normal);
-
-        b.begin(entry);
-        let x = b.param(Ty::I64);
-        let y = b.param(Ty::I64);
-        let c0 = b.iconst(Ty::I64, 0);
-        let c3 = b.iconst(Ty::I64, 3);
-        let c7 = b.iconst(Ty::I64, 7);
-        let cond = b.icmp(IntCond::Eq, x, c0);
-        b.br(Flags::NONE, cond, (arm_a, &[]), (arm_b, &[]));
-
-        b.begin(arm_a);
-        let va = b.binary(Op::Add, Flags::NONE, y, c3);
-        b.jump((merge, &[va]));
-
-        b.begin(arm_b);
-        let vb = b.binary(Op::Xor, Flags::NONE, y, c7);
-        b.jump((merge, &[vb]));
-
-        b.begin(merge);
-        let res = b.param(Ty::I64);
-        b.ret(&[res]);
-
-        let func = must_ok(b.finish_checked());
-        let view = func.view();
-        let br_inst = must_ok(u32::try_from(view.terminator(entry)));
-        let sym = Symbol::of_name("layout::bpg2_diamond");
-        let bid = BodyId(sym.0);
-
-        let prof_favor_b: Bpg2Profile = Bpg2Profile::new_in(
-            &[BranchEntropyEntry {
-                body: sym.0,
-                br_inst,
-                taken: 50,
-                not_taken: 9_950,
-                mispredicts: 10,
-            }],
-            &[],
-            alloc,
-        );
-        let layout_b = compute_block_layout_with_bpg2(&view, prof_favor_b.as_view(), sym, alloc);
-        assert_valid_permutation(&layout_b.order, view.blocks());
-        assert_eq!(
-            pos_of(&layout_b.order, arm_b),
-            pos_of(&layout_b.order, entry) + 1,
-            "BPG2 favoring else arm must place arm_b immediately after entry, order={:?}",
-            layout_b.order
-        );
-        assert!(
-            layout_b.edge_weight_between(idx_of(entry), idx_of(arm_b))
-                > layout_b.edge_weight_between(idx_of(entry), idx_of(arm_a))
-        );
-
-        let prof_favor_a: Bpg2Profile = Bpg2Profile::new_in(
-            &[BranchEntropyEntry {
-                body: sym.0,
-                br_inst,
-                taken: 9_950,
-                not_taken: 50,
-                mispredicts: 10,
-            }],
-            &[],
-            alloc,
-        );
-        let layout_a = compute_block_layout_with_bpg2(&view, prof_favor_a.as_view(), bid, alloc);
-        assert_valid_permutation(&layout_a.order, view.blocks());
-        assert_eq!(
-            pos_of(&layout_a.order, arm_a),
-            pos_of(&layout_a.order, entry) + 1,
-            "BPG2 favoring then arm must place arm_a immediately after entry, order={:?}",
-            layout_a.order
-        );
-        assert!(
-            layout_a.edge_weight_between(idx_of(entry), idx_of(arm_a))
-                > layout_a.edge_weight_between(idx_of(entry), idx_of(arm_b))
-        );
-    }
 }

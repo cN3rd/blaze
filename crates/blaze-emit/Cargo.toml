@@ -15,7 +15,6 @@ doctest = false
 
 [dependencies]
 blaze-abi.workspace = true
-blaze-bpg2.workspace = true
 blaze-cfg-layout.workspace = true
 # The record form's output (`emit_record`): `CodeRecord`, its sites, words and targets.
 blaze-code.workspace = true

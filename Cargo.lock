@@ -280,7 +280,6 @@ dependencies = [
 name = "blaze-cfg-layout"
 version = "0.0.0"
 dependencies = [
- "blaze-bpg2",
  "blaze-code",
  "blaze-lir",
  "blaze-own",
@@ -839,7 +838,6 @@ name = "blaze-emit"
 version = "0.0.0"
 dependencies = [
  "blaze-abi",
- "blaze-bpg2",
  "blaze-cfg-layout",
  "blaze-code",
  "blaze-emit",

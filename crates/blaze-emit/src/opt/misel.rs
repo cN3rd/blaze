@@ -51,11 +51,10 @@ use crate::tpde_a64::{
 use super::CallMode;
 use super::plans::{AbiLoc, AbiWalk, ArgumentPlan, FRAME_LIMIT};
 pub(super) use super::plans::{align_up_u32, int_bits, is_scalar_fp, is_scalar_int_or_ptr, is_vec128};
-use blaze_bpg2::{Bpg2BodyKey, Bpg2View};
 use super::edge_csel::{EdgeCselStats, optimize_edge_csel_post_ra};
 use super::frame::FrameLayout;
 use super::layout::{
-    BlockLayout, compute_block_layout, compute_block_layout_with_bpg2,
+    BlockLayout, compute_block_layout,
     compute_block_layout_with_pgo, compute_fast_block_layout,
 };
 use super::lir_helpers::{for_each_use, result_branch};
@@ -265,7 +264,6 @@ pub struct MIseStats {
 enum MiselBranchPgo<'p> {
     None,
     Callback(&'p dyn Fn(usize, usize) -> Option<(u64, u64)>),
-    Bpg2(Bpg2View<'p>, Bpg2BodyKey),
 }
 
 /// Default OSR back-edge poll policy: enabled automatically in JIT fast-tier mode
@@ -341,30 +339,6 @@ pub fn emit_mfunc_ssa_a64_with_pgo<'a>(
     )
 }
 
-/// Compiles verified LIR through the full V3 pure-SSA `MFunc` pipeline using an optional persisted
-/// `BPG2` profile (`Bpg2View`, `Bpg2BodyKey`) to drive `Ext-TSP` basic-block layout
-/// (`compute_block_layout_with_bpg2`).
-pub fn emit_mfunc_ssa_a64_with_bpg2<'a>(
-    verified: Verified<'_>,
-    names: &dyn Names,
-    opts: MIseOpts<'_>,
-    bpg2: Option<(Bpg2View<'_>, Bpg2BodyKey)>,
-    alloc: Alloc<'a>,
-) -> Result<(Emitted<'a>, CallClobbers, MIseStats), TierError> {
-    let pgo = match bpg2 {
-        Some((profile, body)) => MiselBranchPgo::Bpg2(profile, body),
-        None => MiselBranchPgo::None,
-    };
-    emit_mfunc_ssa_a64_inner(
-        verified,
-        names,
-        opts,
-        pgo,
-        cfg!(debug_assertions),
-        default_emit_osr_polls(opts),
-        alloc,
-    )
-}
 
 /// Inner V3 pipeline driver with explicit `verify_intermediate` control so release builds skip
 /// redundant intermediate `mverify` passes (keeping the mandatory final post-RA `mverify` right
@@ -1468,17 +1442,13 @@ fn emit_mfunc_ssa_a64_inner<'a>(
     let fast_or_sfi = opts.fast_mode || opts.sfi.is_some();
     let mut mverify_runs: u32 = 0;
 
-    // 2. Block layout: O(V + E) RPO in fast/SFI mode; Ext-TSP + BlockFreq (+ optional PGO/BPG2
-    //    branch weights) in full opt mode.
+    // 2. Block layout: RPO in fast/SFI mode; static BlockFreq in full opt mode.
     let layout = if fast_or_sfi {
         compute_fast_block_layout(&view, alloc)
     } else {
         match pgo {
             MiselBranchPgo::None => compute_block_layout(&view, alloc),
             MiselBranchPgo::Callback(cb) => compute_block_layout_with_pgo(&view, Some(cb), alloc),
-            MiselBranchPgo::Bpg2(profile, body) => {
-                compute_block_layout_with_bpg2(&view, profile, body, alloc)
-            }
         }
     };
 
@@ -20709,153 +20679,160 @@ mod tests {
     }
 
     #[test]
-    fn misel_bpg2_branch_weights_flip_emitted_a64_block_order() {
-        use blaze_own::{DropWith, LinearGuard};
+    #[cfg(feature = "sfi")]
+    fn sfi_uxtw_4gib_and_and_mask_pht_pass_verifier_and_shrink_code_size() {
+        use blaze_sfi_verify::{SfiVerifyPolicy, verify_aarch64_blob};
 
-        use super::{emit_mfunc_ssa_a64_with_bpg2, emit_mfunc_ssa_a64_with_pgo};
-        use blaze_bpg2::{Bpg2BodyKey, Bpg2Profile, BranchEntropyEntry};
-
-        // Symmetric side-effecting diamond with distinct non-foldable 16-bit immediates
-        // (`0x1357` in `arm_a` storing to `[ptr + 0]` vs `0x2469` in `arm_b` storing to `[ptr + 8]`):
-        // flipping `BPG2` branch weights on `entry`'s `Op::Br` must flip which arm is laid out
-        // first in the emitted AArch64 machine code (Rule 23: test the cause directly).
         let alloc = test_alloc();
-        let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
-        let sig = b.sig(
-            Conv::C,
-            Variadic::No,
-            &[Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::PTR)],
-            &[Param::of(Ty::I64)],
-        );
-        b.set_signature(sig);
-        let entry = b.create_block(BlockKind::Normal);
-        let arm_a = b.create_block(BlockKind::Normal);
-        let arm_b = b.create_block(BlockKind::Normal);
-        let merge = b.create_block(BlockKind::Normal);
-
-        b.begin(entry);
-        let cond_x = b.param(Ty::I64);
-        let y = b.param(Ty::I64);
-        let ptr = b.param(Ty::PTR);
-        let c0 = b.iconst(Ty::I64, 0);
-        let is_zero = b.icmp(IntCond::Eq, cond_x, c0);
-        b.br(Flags::NONE, is_zero, (arm_a, &[]), (arm_b, &[]));
-
-        b.begin(arm_a);
-        let k_a = b.iconst(Ty::I64, 0x1357);
-        let a1 = b.binary(Op::Add, Flags::NONE, y, k_a);
-        b.store(Flags::NONE, a1, ptr, 0, MemAttrs::aligned(3));
-        let a2 = b.binary(Op::Xor, Flags::NONE, a1, k_a);
-        b.jump((merge, &[a2]));
-
-        b.begin(arm_b);
-        let k_b = b.iconst(Ty::I64, 0x2469);
-        let b1 = b.binary(Op::Add, Flags::NONE, y, k_b);
-        b.store(Flags::NONE, b1, ptr, 8, MemAttrs::aligned(3));
-        let b2 = b.binary(Op::Xor, Flags::NONE, b1, k_b);
-        b.jump((merge, &[b2]));
-
-        b.begin(merge);
-        let out = b.param(Ty::I64);
-        b.ret(&[out]);
-
-        let func = must_ok_msg(b.finish_checked(), "bpg2 a64 diamond LIR builds");
-        let verified = must_ok_msg(verify(func.view()), "bpg2 a64 diamond LIR verifies");
-        let view = verified.view();
-        let entry_br = must_ok_msg(u32::try_from(view.terminator(entry)), "entry br fits u32");
-        let sym = Symbol::of_name("misel::bpg2_diamond");
-
-        let prof_favor_a: Bpg2Profile = Bpg2Profile::new_in(
-            &[BranchEntropyEntry {
-                body: sym.0,
-                br_inst: entry_br,
-                taken: 9_950,
-                not_taken: 50,
-                mispredicts: 10,
-            }],
-            &[],
-            alloc,
-        );
-        let prof_favor_b: Bpg2Profile = Bpg2Profile::new_in(
-            &[BranchEntropyEntry {
-                body: sym.0,
-                br_inst: entry_br,
-                taken: 50,
-                not_taken: 9_950,
-                mispredicts: 10,
-            }],
-            &[],
-            alloc,
-        );
-
-        let (em_a, _, _) = must_ok_msg(emit_mfunc_ssa_a64_with_bpg2(
-            verified,
-            &NoNames,
-            default_opts(),
-            Some((prof_favor_a.as_view(), Bpg2BodyKey::from(sym))),
-            alloc,
-        ), "misel emit favoring arm_a succeeds");
-        let (em_b, _, _) = must_ok_msg(emit_mfunc_ssa_a64_with_bpg2(
-            verified,
-            &NoNames,
-            default_opts(),
-            Some((prof_favor_b.as_view(), Bpg2BodyKey::from(sym))),
-            alloc,
-        ), "misel emit favoring arm_b succeeds");
-
-        let find_movz_imm = |code: &[u8], imm16: u32| -> usize {
-            code.chunks_exact(4)
-                .position(|ch| {
-                    let w = u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]);
-                    (w & 0x7fe0_0000) == 0x5280_0000 && ((w >> 5) & 0xffff) == imm16
-                })
-                .unwrap_or_else(|| panic!("missing AArch64 MOVZ #{imm16:#x} in emitted code"))
+        let build_mem_fn = || {
+            let mut b: Builder<_, Full> = Builder::new_in(64, alloc);
+            let sig = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::I64)],
+                &[Param::of(Ty::I64)],
+            );
+            b.set_signature(sig);
+            let entry = b.create_block(BlockKind::Normal);
+            b.begin(entry);
+            let src_ptr = b.param(Ty::PTR);
+            let dst_ptr = b.param(Ty::PTR);
+            let addend = b.param(Ty::I64);
+            let v64 = b.load(Ty::I64, Flags::NONE, src_ptr, 0, MemAttrs::aligned(3));
+            let sum = b.binary(Op::Add, Flags::NONE, v64, addend);
+            b.store(Flags::NONE, sum, dst_ptr, 0, MemAttrs::aligned(3));
+            b.ret(&[sum]);
+            must_ok_msg(b.finish_checked(), "sfi mem fn builds")
         };
 
-        let a_pos_a = find_movz_imm(&em_a.code, 0x1357);
-        let a_pos_b = find_movz_imm(&em_a.code, 0x2469);
-        assert!(
-            a_pos_a < a_pos_b,
-            "BPG2 favoring then-arm must emit arm_a (word {a_pos_a}) before arm_b (word {a_pos_b})"
-        );
+        let func = build_mem_fn();
+        let verified = must_ok_msg(verify(func.view()), "sfi mem fn verifies");
 
-        let b_pos_a = find_movz_imm(&em_b.code, 0x1357);
-        let b_pos_b = find_movz_imm(&em_b.code, 0x2469);
-        assert!(
-            b_pos_b < b_pos_a,
-            "BPG2 favoring else-arm must emit arm_b (word {b_pos_b}) before arm_a (word {b_pos_a})"
-        );
-        assert_ne!(em_a.code.as_slice(), em_b.code.as_slice());
-
-        // Callback entry point produces identical bytes to BPG2 entry point.
-        let cb_favor_b = |src: usize, then_tgt: usize| -> Option<(u64, u64)> {
-            if src == 0 && then_tgt == 1 { Some((50, 9_950)) } else { None }
-        };
-        let (em_cb, _, _) = must_ok_msg(emit_mfunc_ssa_a64_with_pgo(
-            verified,
-            &NoNames,
-            default_opts(),
-            Some(&cb_favor_b),
-            alloc,
-        ), "misel emit_with_pgo succeeds");
-        assert_eq!(em_cb.code.as_slice(), em_b.code.as_slice());
-
-        #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-        {
-            let exec_a = must_ok_msg(blaze_launch_rt::exec::Executable::new(&em_a.code, 0), "exec_a map");
-            let exec_b = must_ok_msg(blaze_launch_rt::exec::Executable::new(&em_b.code, 0), "exec_b map");
-            // SAFETY: Valid AAPCS64 function matching `(u64, u64, *mut u64) -> u64`.
-            let fa: extern "C" fn(u64, u64, *mut u64) -> u64 = unsafe { exec_a.as_fn() };
-            // SAFETY: Valid AAPCS64 function matching `(u64, u64, *mut u64) -> u64`.
-            let fb: extern "C" fn(u64, u64, *mut u64) -> u64 = unsafe { exec_b.as_fn() };
-            for &(cx, yv) in &[(0u64, 42u64), (1, 42), (0, 0x1234), (9, 0xabcd)] {
-                let mut buf_a = [0u64; 2];
-                let mut buf_b = [0u64; 2];
-                let ra = fa(cx, yv, buf_a.as_mut_ptr());
-                let rb = fb(cx, yv, buf_b.as_mut_ptr());
-                assert_eq!(ra, rb, "flipped layout must preserve exact return value for ({cx}, {yv})");
-                assert_eq!(buf_a, buf_b, "flipped layout must preserve exact memory writes");
+        let collect_words = |code: &[u8]| -> Vec<u32, Alloc<'static>> {
+            assert_eq!(code.len() % 4, 0, "AArch64 code must be 4-byte aligned");
+            let mut words = Vec::with_capacity_in(code.len() / 4, alloc);
+            for ch in code.chunks_exact(4) {
+                words.push(u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]));
             }
+            words
+        };
+
+        let (em_uxtw, clob_uxtw, _) =
+            must_ok_msg(crate::emit_sota_sfi_a64(verified, &NoNames, MAC_ARM64, crate::SfiEmitConfig::uxtw_4gib(), alloc), "Uxtw4GiB SFI emit must succeed");
+        let (em_mask, clob_mask, _) = must_ok_msg(crate::emit_sota_sfi_a64(
+            verified,
+            &NoNames,
+            MAC_ARM64,
+            crate::SfiEmitConfig::and_mask_pht(),
+            alloc,
+        ), "AndMaskPht SFI emit must succeed");
+        let (em_slh, _, _) =
+            must_ok_msg(crate::emit_sota_sfi_a64(verified, &NoNames, MAC_ARM64, crate::SfiEmitConfig::slh(), alloc), "SLH SFI emit must succeed");
+
+        let pinned_mask = (1u64 << 23) | (1u64 << 24) | (1u64 << 25) | (1u64 << 26);
+        assert_eq!(clob_uxtw.clobbered.0 & pinned_mask, 0);
+        assert_eq!(clob_mask.clobbered.0 & pinned_mask, 0);
+
+        let uxtw_words = collect_words(&em_uxtw.code);
+        let mask_words = collect_words(&em_mask.code);
+        let slh_words = collect_words(&em_slh.code);
+
+        let proof_uxtw =
+            verify_aarch64_blob(uxtw_words.as_slice(), SfiVerifyPolicy::Uxtw4GiB).unwrap_or_else(|e| {
+                panic!(
+                    "Uxtw4GiB blob failed verifier at word {} (0x{:08x}): {}",
+                    e.word_index(),
+                    e.word(),
+                    e.reason()
+                )
+            });
+        let proof_mask = verify_aarch64_blob(mask_words.as_slice(), SfiVerifyPolicy::AndMaskPht)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "AndMaskPht blob failed verifier at word {} (0x{:08x}): {}",
+                    e.word_index(),
+                    e.word(),
+                    e.reason()
+                )
+            });
+        let proof_slh = verify_aarch64_blob(slh_words.as_slice(), SfiVerifyPolicy::Slh).unwrap_or_else(|e| {
+            panic!(
+                "SLH blob failed verifier at word {} (0x{:08x}): {}",
+                e.word_index(),
+                e.word(),
+                e.reason()
+            )
+        });
+
+        assert_eq!(proof_uxtw.tenant_mem_count(), 2, "Uxtw4GiB must verify load + store");
+        assert_eq!(proof_mask.tenant_mem_count(), 2, "AndMaskPht must verify load + store");
+        assert_eq!(proof_slh.tenant_mem_count(), 2, "SLH must verify load + store");
+
+        // Zero-mask Uxtw4GiB must emit zero `and _, _, x25` instructions and strictly fewer words
+        // than Monocle `AndMaskPht`, which in turn emits zero `CSDB` and strictly fewer words than `Slh`.
+        let is_and_x25 = |w: u32| -> bool {
+            (w & 0xffe0_fc00) == 0x8a00_0000 && ((w >> 16) & 31) == 25
+        };
+        assert!(
+            !uxtw_words.iter().any(|&w| is_and_x25(w)),
+            "Uxtw4GiB must emit ZERO `and _, _, x25` mask instructions"
+        );
+        assert!(
+            mask_words.iter().filter(|&&w| is_and_x25(w)).count() >= 2,
+            "AndMaskPht must guard both tenant accesses with `and _, _, x25`"
+        );
+        assert!(
+            !uxtw_words.iter().any(|&w| w == crate::aarch64_spectre::CSDB),
+            "Uxtw4GiB must not emit CSDB barriers"
+        );
+        assert!(
+            !mask_words.iter().any(|&w| w == crate::aarch64_spectre::CSDB),
+            "AndMaskPht must not emit 4-word SLH CSDB barriers"
+        );
+        assert!(
+            uxtw_words.len() < mask_words.len(),
+            "Uxtw4GiB ({} words) must be strictly smaller than AndMaskPht ({} words)",
+            uxtw_words.len(),
+            mask_words.len(),
+        );
+        assert!(
+            mask_words.len() < slh_words.len(),
+            "AndMaskPht ({} words) must be strictly smaller than SLH ({} words)",
+            mask_words.len(),
+            slh_words.len(),
+        );
+
+        // Also verify narrow `u8`/`u16`/`u32` tenant loads & stores pass both `Uxtw4GiB` and `AndMaskPht`.
+        let mut bn: Builder<_, Full> = Builder::new_in(64, alloc);
+        let nsig = bn.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I32)]);
+        bn.set_signature(nsig);
+        let nentry = bn.create_block(BlockKind::Normal);
+        bn.begin(nentry);
+        let p0 = bn.param(Ty::PTR);
+        let p1 = bn.param(Ty::PTR);
+        let b8 = bn.load(Ty::I8, Flags::NONE, p0, 0, MemAttrs::aligned(0));
+        bn.store(Flags::NONE, b8, p1, 0, MemAttrs::aligned(0));
+        let w32 = bn.load(Ty::I32, Flags::NONE, p0, 0, MemAttrs::aligned(2));
+        bn.store(Flags::NONE, w32, p1, 0, MemAttrs::aligned(2));
+        bn.ret(&[w32]);
+        let nfunc = must_ok_msg(bn.finish_checked(), "narrow sfi fn builds");
+        let nver = must_ok_msg(verify(nfunc.view()), "narrow sfi fn verifies");
+
+        for (label, cfg, pol) in [
+            ("uxtw_4gib", crate::SfiEmitConfig::uxtw_4gib(), SfiVerifyPolicy::Uxtw4GiB),
+            ("and_mask_pht", crate::SfiEmitConfig::and_mask_pht(), SfiVerifyPolicy::AndMaskPht),
+        ] {
+            let (em, _, _) = must_ok_msg(crate::emit_sota_sfi_a64(nver, &NoNames, MAC_ARM64, cfg, alloc), "narrow SFI emit succeeds");
+            let ws = collect_words(&em.code);
+            let proof = verify_aarch64_blob(ws.as_slice(), pol).unwrap_or_else(|e| {
+                panic!(
+                    "narrow SFI ({label}) failed verifier at word {} (0x{:08x}): {}",
+                    e.word_index(),
+                    e.word(),
+                    e.reason()
+                )
+            });
+            assert!(proof.tenant_mem_count() >= 4, "narrow SFI ({label}) must verify all 4 accesses");
         }
     }
 
