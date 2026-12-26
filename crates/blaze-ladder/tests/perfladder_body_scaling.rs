@@ -9,7 +9,6 @@ use assertions::{must_ok, must_some};
 
 use core::cell::Cell;
 use core::sync::atomic::{AtomicUsize, Ordering};
-use core::time::Duration;
 use std::collections::BTreeMap;
 use std::sync::{Barrier, OnceLock};
 
@@ -17,7 +16,7 @@ use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::front2::body::CrateBodyScopes;
 use blaze_ladder::front2::buckets::{ImplShelf, ImplShelfOpts, TableSet, impl_tables_out, write_impl_tables};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, Records};
-use blaze_mem::{Frame, SharedBump, Tag};
+use blaze_mem::{Frame, SharedBump, Tag, meter::{Count, Meter}};
 use blaze_own::{Arena, Box as ArenaBox, DropWith, Erased};
 use blaze_scope::GuardedVec;
 use blaze_scope::body_scope::{body_scope_key, body_scope_key_from_parts};
@@ -31,8 +30,6 @@ use blaze_scope::surface::BlockScopes;
 use blaze_scope::task::{Par, Serial};
 use blaze_surface::Edition;
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
-use bstd::io::Io;
-use bstd::telemetry::{Brief, Field};
 
 struct Modules<'a>(&'a BTreeMap<String, String>);
 
@@ -140,11 +137,7 @@ fn hashed_bytes(n: usize) -> u64 {
     let mut reads = vec![0usize; krate.files.len()];
     let snapshot = OnceLock::new();
     let keys = [input.key];
-    let cx = must_ok(Io::sim(1).cx(Duration::MAX, 1 << 20), "meter");
-    // Freeze the worker contribution so only the calling thread's byte count advances.
-    let tally = cx.on_worker(|worker| *worker.meter());
-    let meter = || Brief::now(&tally).get(Field::Hashed);
-    let start = meter();
+    let start = Meter::now();
     for (stretch, body) in held.iter().enumerate() {
         let files = must_ok(scopes.files(&arena, reads.len(), input.edition, input.shown_from, |index| {
             let i = must_ok(usize::try_from(index), "file index");
@@ -166,21 +159,21 @@ fn hashed_bytes(n: usize) -> u64 {
         let records = Records::new(&keys, &load, log, &reader, g);
         let records = ArenaBox::into_bump_ref(ArenaBox::new_in(records, &reader));
         records.share_solver_snapshot(view, &snapshot);
-        let before = meter();
+        let before = Meter::now();
         let id = must_some(records.solver_snapshot(Some(view)), "solver snapshot");
         assert_eq!(snapshot.get(), Some(&Some(id)));
-        let work = meter() - before;
+        let work = must_ok(Meter::now().since(&before), "hash meter").count(Count::Hashed);
         if stretch == 0 {
             assert!(work > 0, "the first solver snapshot must register hashed bytes");
         } else {
             assert_eq!(work, 0, "rehashing shared records");
         }
-        let before_table = meter();
+        let before_table = Meter::now();
         let table = must_ok(view.content_id(input.key), "impl table identity");
         assert_eq!(table, table_id, "the shelf must retain the writer's identity");
-        assert_eq!(meter() - before_table, 0, "solver missed the shared table identity");
+        assert_eq!(must_ok(Meter::now().since(&before_table), "hash meter").count(Count::Hashed), 0, "solver missed the shared table identity");
     }
-    let hashed = meter() - start;
+    let hashed = must_ok(Meter::now().since(&start), "hash meter").count(Count::Hashed);
     assert_eq!(reads, vec![1; n + 1], "outline each file once across stretches");
     assert_eq!(load.reads.get(), 1, "one scope identity per group");
     hashed
