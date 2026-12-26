@@ -203,7 +203,7 @@ type Answered = std::vec::Vec<(usize, blaze_drive::Name, ContentId, std::vec::Ve
 
 /// Every unit of `text` asked, as the Lints stage asks them (each part's name and place), and
 /// linted under `S`.
-fn lint_every_unit<S: Split>(cx: &bstd::cx::Cx, text: &str, rules: &RuleSet) -> (LintCounts, Answered) {
+fn lint_every_unit<S: Split>(text: &str, rules: &RuleSet) -> (LintCounts, Answered) {
     let alloc = blaze_own::testing::heap().alloc();
     let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024, alloc);
     let file = ContentId::of("lint holes tests", PATH.as_bytes());
@@ -217,7 +217,7 @@ fn lint_every_unit<S: Split>(cx: &bstd::cx::Cx, text: &str, rules: &RuleSet) -> 
     let mut did = blaze_own::Vec::new_in(Global);
     let items = outline.items();
     let chain_of = |at: usize| crate::work::item_chain(&outline, &items[at], text);
-    crate::lints::lint_units_in::<S>(cx, items, &chain_of, text, PATH, file, &asked, rules, marks, alloc, &mut counts, &mut did).expect("the file's units linted");
+    crate::lints::lint_units_in::<S>(items, &chain_of, text, PATH, file, &asked, rules, marks, alloc, &mut counts, &mut did).expect("the file's units linted");
     assert_eq!(did.len(), asked.len(), "an answer for each asked unit");
     let answered = did
         .iter()
@@ -244,12 +244,10 @@ fn lint_every_unit<S: Split>(cx: &bstd::cx::Cx, text: &str, rules: &RuleSet) -> 
 /// Prints `lint holes batches: N units, N findings, N batches`.
 #[test]
 fn batches_answer_what_one_task_answers() {
-    let io = Io::simulated(SimWorld::new(92, Limits::USUAL));
-    let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
     let text = file_of(300, "7", false);
     let rules = Step::Suggest.rules().with(Rule::Allocs);
-    let (serial_counts, serial) = lint_every_unit::<Serial>(&cx, &text, &rules);
-    let (batched_counts, batched) = lint_every_unit::<Batched>(&cx, &text, &rules);
+    let (serial_counts, serial) = lint_every_unit::<Serial>(&text, &rules);
+    let (batched_counts, batched) = lint_every_unit::<Batched>(&text, &rules);
     assert_eq!(serial.len(), 303, "every unit asked: the file's, the struct's, the impl's and 300 methods'");
     assert!(serial == batched, "the batches answer the file's own task's records, in the order asked");
     let findings: usize = serial.iter().map(|one| one.3.len()).sum();

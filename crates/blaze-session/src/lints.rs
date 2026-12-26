@@ -110,7 +110,6 @@ impl lints::RecordSink<Global> for Record<Global> {
 #[cfg(test)]
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named; a struct would be built at its one caller")]
 pub(crate) fn lint_units_in<S: Split>(
-    cx: &bstd::cx::Cx,
     items: &[blaze_surface::Item],
     chain_of: &dyn Fn(usize) -> u64,
     text: &str,
@@ -123,7 +122,7 @@ pub(crate) fn lint_units_in<S: Split>(
     counts: &mut LintCounts,
     did: &mut Vec<Result<(usize, Record<Global>), Why>, Global>,
 ) -> Result<(), &'static str> {
-    lints::lint_units_in::<S, _, _>(cx, items, chain_of, text, path, file, asked, rules, marks, alloc, Global, counts, did)
+    lints::lint_units_in::<S, _, _>(items, chain_of, text, path, file, asked, rules, marks, alloc, Global, counts, did)
 }
 
 /// Mechanical single-edit fix for a lint finding at file-relative `start..end`, copied into

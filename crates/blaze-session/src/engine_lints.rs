@@ -1242,7 +1242,7 @@ fn lint_text_in(
         let mut did = {
             blaze_own::cap::Vec::with_capacity(asked.len())
         };
-        crate::lints::lint_units_sparse::<crate::lints::Splitting, _>(cx, entries.as_slice(), &chain_of, text, path, subject, asked.as_slice(), rules, marks, alloc, Global, counts, &mut did)
+        crate::lints::lint_units_sparse::<crate::lints::Splitting, _>(entries.as_slice(), &chain_of, text, path, subject, asked.as_slice(), rules, marks, alloc, Global, counts, &mut did)
             .map_err(|err| refused(err.as_str()))?;
         // 3. Each linted unit's findings, its item named for the profile and the tests.
         for one in did {

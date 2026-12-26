@@ -1352,7 +1352,6 @@ pub trait RecordSink<A: Allocator>: Send {
 /// which an asked unit is checked by its name.
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named; a struct would be built at its one caller")]
 pub fn lint_units_in<S: Split, A: Allocator + Copy + Send + Sync, R: RecordSink<A>>(
-    cx: &bstd::cx::Cx,
     items: &[blaze_surface::Item],
     chain_of: &dyn Fn(usize) -> u64,
     text: &str,
@@ -1377,26 +1376,24 @@ pub fn lint_units_in<S: Split, A: Allocator + Copy + Send + Sync, R: RecordSink<
     match S::BATCH {
         Some(0) => return Err("zero lint batch size"),
         Some(batch) if prepared.lone.len() > batch => {
-            let scope = cx.scope();
             let chunks = prepared.lone.chunks(batch);
-            let mut running = Vec::with_capacity_in(chunks.len(), out_alloc);
-            for chunk in chunks {
-                running.push(scope.may_overlap("lint units, a batch of a file's", BATCH_FRAME, move |cx: &bstd::cx::Cx| {
-                    let erased = blaze_own::Erased::new(cx.frame());
-                    Ok::<_, core::convert::Infallible>(lint_batch::<A, R>(shared, chunk, erased.handle(), out_alloc))
-                }));
-            }
-            counts.batches += u64::try_from(running.len()).unwrap_or(u64::MAX);
-            let mut ran = Vec::with_capacity_in(running.len(), out_alloc);
-            for handle in running.into_iter() {
-                ran.push(handle.join(cx).map_err(|_| UNPOOLED));
-            }
-            scope.join(cx).map_err(|_| UNPOOLED)?;
-            for one in ran.into_iter() {
-                let (records, bytes) = one??;
-                made.extend(records);
-                counts.bytes_lexed += bytes;
-            }
+            std::thread::scope(|scope| -> Result<(), &'static str> {
+                let mut running = Vec::with_capacity_in(chunks.len(), out_alloc);
+                for chunk in chunks {
+                    running.push(scope.spawn(move || {
+                        let frame = bstd::mem::Frame::with_reserve(BATCH_FRAME, bstd::mem::Tag::Other).map_err(|_| UNPOOLED)?;
+                        let erased = blaze_own::Erased::new(&frame);
+                        lint_batch::<A, R>(shared, chunk, erased.handle(), out_alloc)
+                    }));
+                }
+                counts.batches += u64::try_from(running.len()).unwrap_or(u64::MAX);
+                for handle in running {
+                    let (records, bytes) = handle.join().map_err(|_| UNPOOLED)??;
+                    made.extend(records);
+                    counts.bytes_lexed += bytes;
+                }
+                Ok(())
+            })?;
         }
         Some(_) | None => {
             let (records, bytes) = lint_batch::<A, R>(shared, &prepared.lone, alloc, out_alloc)?;
@@ -1488,7 +1485,6 @@ pub struct SparseUnit<A: Allocator> {
 /// `did` with zero intermediate copies.
 #[expect(clippy::too_many_arguments, reason = "one file's facts, each named; matches lint_units_in")]
 pub fn lint_units_sparse<S: Split, A: Allocator + Copy + Send + Sync>(
-    cx: &bstd::cx::Cx,
     items: &[blaze_surface::Item],
     chain_of: &dyn Fn(usize) -> u64,
     text: &str,
@@ -1528,26 +1524,25 @@ pub fn lint_units_sparse<S: Split, A: Allocator + Copy + Send + Sync>(
     match S::BATCH {
         Some(0) => return Err(SparseLintError::Unpooled),
         Some(batch) if prepared.lone.len() > batch => {
-            let scope = cx.scope();
             let chunks = prepared.lone.chunks(batch);
-            let mut running = Vec::with_capacity_in(chunks.len(), out_alloc);
-            for chunk in chunks {
-                running.push(scope.may_overlap("lint units, a batch of a file's", BATCH_FRAME, move |cx: &bstd::cx::Cx| {
-                    let erased = blaze_own::Erased::new(cx.frame());
-                    Ok::<_, core::convert::Infallible>(lint_batch_sparse(shared, chunk, erased.handle(), out_alloc))
-                }));
-            }
-            counts.batches += u64::try_from(running.len()).unwrap_or(u64::MAX);
-            let mut ran = Vec::with_capacity_in(running.len(), out_alloc);
-            for handle in running.into_iter() {
-                ran.push(handle.join(cx).map_err(|_| SparseLintError::Unpooled));
-            }
-            scope.join(cx).map_err(|_| SparseLintError::Unpooled)?;
-            for one in ran.into_iter() {
-                let (units_out, bytes) = one??;
-                accept(units_out)?;
-                counts.bytes_lexed += bytes;
-            }
+            std::thread::scope(|scope| -> Result<(), SparseLintError> {
+                let mut running = Vec::with_capacity_in(chunks.len(), out_alloc);
+                for chunk in chunks {
+                    running.push(scope.spawn(move || {
+                        let frame = bstd::mem::Frame::with_reserve(BATCH_FRAME, bstd::mem::Tag::Other)
+                            .map_err(|_| SparseLintError::Unpooled)?;
+                        let erased = blaze_own::Erased::new(&frame);
+                        lint_batch_sparse(shared, chunk, erased.handle(), out_alloc)
+                    }));
+                }
+                counts.batches += u64::try_from(running.len()).unwrap_or(u64::MAX);
+                for handle in running {
+                    let (units_out, bytes) = handle.join().map_err(|_| SparseLintError::Unpooled)??;
+                    accept(units_out)?;
+                    counts.bytes_lexed += bytes;
+                }
+                Ok(())
+            })?;
         }
         Some(_) | None => {
             let (units_out, bytes) = lint_batch_sparse(shared, &prepared.lone, alloc, out_alloc)?;
@@ -1929,7 +1924,6 @@ mod tests {
     /// whole-file `UnusedImport` on non-`use` units.
     #[test]
     fn sparse_single_unit_lint_matches_full_file_on_large_multi_enum_file() {
-        use bstd::io::{Io, Limits, SimWorld};
 
         type SparseSnap = (
             usize,
@@ -1976,8 +1970,6 @@ mod tests {
         }
         text.push_str("}\n");
 
-        let io = Io::simulated(SimWorld::new(101, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).unwrap_or_else(|error| panic!("root context: {error:?}"));
         let alloc = blaze_own::testing::heap().alloc();
         let path = "app/src/big.rs";
         let file = ContentId::of("lints sparse multi enum test", path.as_bytes());
@@ -1994,7 +1986,7 @@ mod tests {
 
         let mut full_counts = LintCounts::default();
         let mut full_did = { Scratch::with_capacity(all_asked.len(), alloc) };
-        lint_units_sparse::<Serial, Global>(&cx, items, &chain_of, &text, path, file, &all_asked, &rules, marks, alloc, Global, &mut full_counts, &mut full_did)
+        lint_units_sparse::<Serial, Global>(items, &chain_of, &text, path, file, &all_asked, &rules, marks, alloc, Global, &mut full_counts, &mut full_did)
             .unwrap_or_else(|error| panic!("full lint: {error:?}"));
         let full_snaps: std::vec::Vec<SparseSnap> = full_did.into_iter().map(snap).collect();
         assert_eq!(full_counts.variants_gathered, 1, "full-file lint gathers variants once");
@@ -2014,7 +2006,7 @@ mod tests {
         let (asked_plain, full_plain) = find_asked("pub fn refuse_user");
         let mut counts = LintCounts::default();
         let mut did = { Scratch::with_capacity(1, alloc) };
-        lint_units_sparse::<Serial, Global>(&cx, items, &chain_of, &text, path, file, &[asked_plain], &rules, marks, alloc, Global, &mut counts, &mut did)
+        lint_units_sparse::<Serial, Global>(items, &chain_of, &text, path, file, &[asked_plain], &rules, marks, alloc, Global, &mut counts, &mut did)
             .unwrap_or_else(|error| panic!("sparse plain lint: {error:?}"));
         let got_plain = snap(did.pop().unwrap_or_else(|| panic!("one answer")));
         assert_eq!(&got_plain, full_plain, "sparse plain unit must match full-file lint byte-for-byte");
@@ -2025,7 +2017,7 @@ mod tests {
         let (asked_array, full_array) = find_asked("pub fn site_array");
         let mut counts = LintCounts::default();
         let mut did = { Scratch::with_capacity(1, alloc) };
-        lint_units_sparse::<Serial, Global>(&cx, items, &chain_of, &text, path, file, &[asked_array], &rules, marks, alloc, Global, &mut counts, &mut did)
+        lint_units_sparse::<Serial, Global>(items, &chain_of, &text, path, file, &[asked_array], &rules, marks, alloc, Global, &mut counts, &mut did)
             .unwrap_or_else(|error| panic!("sparse array site lint: {error:?}"));
         let got_array = snap(did.pop().unwrap_or_else(|| panic!("one answer")));
         assert_eq!(&got_array, full_array, "sparse array-site unit must match full-file lint byte-for-byte");
@@ -2039,7 +2031,7 @@ mod tests {
         let (asked_range, full_range) = find_asked("pub fn site_range");
         let mut counts = LintCounts::default();
         let mut did = { Scratch::with_capacity(1, alloc) };
-        lint_units_sparse::<Serial, Global>(&cx, items, &chain_of, &text, path, file, &[asked_range], &rules, marks, alloc, Global, &mut counts, &mut did)
+        lint_units_sparse::<Serial, Global>(items, &chain_of, &text, path, file, &[asked_range], &rules, marks, alloc, Global, &mut counts, &mut did)
             .unwrap_or_else(|error| panic!("sparse range site lint: {error:?}"));
         let got_range = snap(did.pop().unwrap_or_else(|| panic!("one answer")));
         assert_eq!(&got_range, full_range, "sparse range-site unit must match full-file lint byte-for-byte");
@@ -2053,7 +2045,7 @@ mod tests {
         let (asked_const, full_const) = find_asked("pub const SITE_CONST");
         let mut counts = LintCounts::default();
         let mut did = { Scratch::with_capacity(1, alloc) };
-        lint_units_sparse::<Serial, Global>(&cx, items, &chain_of, &text, path, file, &[asked_const], &rules, marks, alloc, Global, &mut counts, &mut did)
+        lint_units_sparse::<Serial, Global>(items, &chain_of, &text, path, file, &[asked_const], &rules, marks, alloc, Global, &mut counts, &mut did)
             .unwrap_or_else(|error| panic!("sparse const site lint: {error:?}"));
         let got_const = snap(did.pop().unwrap_or_else(|| panic!("one answer")));
         assert_eq!(&got_const, full_const, "sparse const-site unit must match full-file lint byte-for-byte");
@@ -2067,7 +2059,7 @@ mod tests {
         let (asked_use, full_use) = find_asked("use core::fmt::Debug;");
         let mut counts = LintCounts::default();
         let mut did = { Scratch::with_capacity(1, alloc) };
-        lint_units_sparse::<Serial, Global>(&cx, items, &chain_of, &text, path, file, &[asked_use], &rules, marks, alloc, Global, &mut counts, &mut did)
+        lint_units_sparse::<Serial, Global>(items, &chain_of, &text, path, file, &[asked_use], &rules, marks, alloc, Global, &mut counts, &mut did)
             .unwrap_or_else(|error| panic!("sparse use lint: {error:?}"));
         let got_use = snap(did.pop().unwrap_or_else(|| panic!("one answer")));
         assert_eq!(&got_use, full_use, "sparse top-level use unit must match full-file lint byte-for-byte");
@@ -2210,10 +2202,6 @@ mod tests {
     /// changes (rule 21).
     #[test]
     fn item_grain_prefer_bstd_battery_respects_file_imports_and_keys() {
-        use bstd::io::{Io, Limits, SimWorld};
-
-        let io = Io::simulated(SimWorld::new(107, Limits::USUAL));
-        let cx = io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).unwrap_or_else(|error| panic!("root context: {error:?}"));
         let alloc = blaze_own::testing::heap().alloc();
         let path = "app/src/fetch.rs";
         let file = ContentId::of("lints battery bound test", path.as_bytes());
@@ -2238,7 +2226,6 @@ mod tests {
             let mut counts = LintCounts::default();
             let mut did = { Scratch::with_capacity(1, alloc) };
             lint_units_sparse::<Serial, Global>(
-                &cx,
                 items,
                 &chain_of,
                 src,
