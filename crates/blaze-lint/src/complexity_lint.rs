@@ -25,7 +25,6 @@ use blaze_own::cap::VecCompat;
 use hashbrown::HashMap as Map;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use blaze_own::{Alloc, cap::{BTreeMap, BTreeSet, Vec}, replace_linear, swap_linear};
-use bstd::int::Int as _;
 
 use crate::engine::{Cand, K, NO_MATCH_POS, Plan, Tok as EngineTok};
 use crate::loop_tokens::{
@@ -673,7 +672,7 @@ fn analyze_unit(
     }
 
     // The engine validated every hole's order and UTF-8 boundaries.
-    let own_bytes = holes.iter().fold(text.len(), |n, hole| n - hole.len().widen_to::<usize>());
+    let own_bytes = holes.iter().fold(text.len(), |n, hole| n - usize::try_from(hole.len()).expect("hole length fits usize"));
     let mut toks = Vec::<Tok>::with_capacity((own_bytes / 4 + holes.len()).max(32));
     let mut proof_lines = Vec::<u32>::with_capacity(16);
     let mut line = 1u32;
@@ -769,7 +768,7 @@ fn analyze_unit(
                 let _ = delim_stack.pop();
                 pending = toks.get(crate::index(open)).map_or(NO_MATCH_POS, |t| t.angle);
                 if let Ok(close) = u32::try_from(ti) {
-                    match_pos[open.widen_to::<usize>()] = close;
+                    match_pos[usize::try_from(open).expect("token position fits usize")] = close;
                     match_pos[ti] = open;
                 }
             }
@@ -1205,9 +1204,9 @@ fn analyze_function(
     out: &mut Vec<ComplexityFinding>,
     alloc: Alloc<'_>,
 ) {
-    let sig_start = item.sig_start.widen_to::<usize>();
-    let body_open = item.body_open.widen_to::<usize>();
-    let body_close = item.body_close.widen_to::<usize>();
+    let sig_start = usize::try_from(item.sig_start).expect("signature offset fits usize");
+    let body_open = usize::try_from(item.body_open).expect("body offset fits usize");
+    let body_close = usize::try_from(item.body_close).expect("body offset fits usize");
 
     let mut locals = Locals { text, stack: Vec::with_capacity(32), active: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) };
     let mut using_stack = Vec::<UsingAllocFrame>::with_capacity(4);
@@ -2395,7 +2394,7 @@ fn handle_method_call(
         return;
     }
     let mut open = method_idx + 1;
-    let body_close = item.body_close.widen_to::<usize>();
+    let body_close = usize::try_from(item.body_close).expect("body offset fits usize");
     if open + 2 < body_close && is_double_colon(toks, open) && toks[open + 2].kind == TokenKind::Lt {
         open = skip_angle_group(toks, open + 2, body_close);
     }
@@ -2943,7 +2942,7 @@ fn check_callee_complexity(
     }
     // Verify this identifier is actually called (`ident(...)` or `ident::<...>(...)`).
     let mut paren_idx = ident_idx + 1;
-    let body_close = item.body_close.widen_to::<usize>();
+    let body_close = usize::try_from(item.body_close).expect("body offset fits usize");
     if paren_idx + 2 < body_close
         && is_double_colon(toks, paren_idx)
         && toks[paren_idx + 2].kind == TokenKind::Lt
@@ -3021,7 +3020,6 @@ fn check_callee_complexity(
 #[cfg(test)]
 mod tests {
     use blaze_own::cap::VecCompat;
-use bstd::int::Int as _;
 
     use super::{
         ComplexityClass, ComplexityConfig, ComplexityFinding, ComplexityLintKind,
@@ -3413,7 +3411,7 @@ use bstd::int::Int as _;
         let found = run(src);
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].kind, ComplexityLintKind::InterleavedBumpVecPush);
-        let after = found[0].range.end.widen_to::<usize>();
+        let after = usize::try_from(found[0].range.end).expect("range offset fits usize");
         assert!(src[after..].starts_with(" { a.push(x); b.push(x); }"));
     }
 
@@ -3835,7 +3833,7 @@ use bstd::int::Int as _;
         let found = run(src);
         assert_eq!(found.len(), 2, "{found:?}");
         let Some(outer) = src.rfind("loop") else { panic!("missing outer loop") };
-        assert!(found.iter().all(|finding| finding.range.start.widen_to::<usize>() >= outer));
+        assert!(found.iter().all(|finding| usize::try_from(finding.range.start).expect("range offset fits usize") >= outer));
     }
 
     #[test]

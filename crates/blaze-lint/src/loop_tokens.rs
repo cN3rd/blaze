@@ -1,6 +1,5 @@
 //! Shared operations on engine tokens and the complexity pass's proof-annotated tokens.
 
-use bstd::int::Int as _;
 
 use crate::Span;
 use crate::engine::{K, NO_MATCH_POS, Tok};
@@ -85,7 +84,7 @@ pub(crate) fn is_double_colon(toks: &[impl Token], at: usize) -> bool {
 #[inline]
 pub(crate) fn match_delim(match_pos: &[u32], idx: usize) -> Option<usize> {
     let m = *match_pos.get(idx)?;
-    (m != NO_MATCH_POS).then_some(m.widen_to::<usize>())
+    (m != NO_MATCH_POS).then(|| usize::try_from(m).expect("token position fits usize"))
 }
 
 pub(crate) fn is_linear_seq_type_name(name: &str) -> bool {

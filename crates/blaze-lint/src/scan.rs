@@ -7,7 +7,6 @@
 use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
 use blaze_own::{Alloc, DropWith, cap::Vec};
-use bstd::int::Int as _;
 
 /// The hit offsets and their referenced bytes share one lifetime and allocator.
 pub struct ScanColumns<T> {
@@ -31,7 +30,7 @@ fn source_tokens(text: &str) -> Vec<SourceToken> {
     let mut offset = 0usize;
     for raw in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
         let start = offset;
-        offset += raw.len.widen_to::<usize>();
+        offset += usize::try_from(raw.len).expect("token length fits usize");
         if matches!(raw.kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {
             continue;
         }
@@ -94,7 +93,6 @@ pub mod core_fmt {
     use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
     use blaze_own::{Alloc, cap::Vec};
-    use bstd::int::Int as _;
 
     use crate::LintOutput;
 
@@ -166,7 +164,7 @@ use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
         let mut offset = 0usize;
         for raw in tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE) {
             let start = offset;
-            let end = offset + raw.len.widen_to::<usize>();
+            let end = offset + usize::try_from(raw.len).expect("token length fits usize");
             offset = end;
             let kind = match raw.kind {
                 TokenKind::Whitespace
@@ -728,7 +726,6 @@ pub mod vocab {
     use blaze_own::cap::VecCompat;
 use blaze_lex::{LiteralKind, TokenKind};
     use blaze_own::{Alloc, cap::Vec};
-    use bstd::int::Int as _;
 
     use super::{ScanColumns, source_tokens};
     use crate::LintOutput;
@@ -833,7 +830,7 @@ use blaze_lex::{LiteralKind, TokenKind};
     }
 
     fn unquote_vocab_literal(raw: &str, kind: StrLitKind, suffix_start: u32) -> Option<&str> {
-        let end = suffix_start.widen_to::<usize>().min(raw.len());
+        let end = usize::try_from(suffix_start).expect("suffix offset fits usize").min(raw.len());
         if !raw.is_char_boundary(end) {
             return None;
         }

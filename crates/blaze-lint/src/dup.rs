@@ -17,7 +17,6 @@
 use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
 use blaze_own::{Alloc, cap::{BTreeMap, Vec}};
-use bstd::int::Int as _;
 use crate::{LintOutput, Span};
 
 /// One extracted function item with its alpha-normalized BLAKE3 fingerprint and 5-gram shingles.
@@ -136,7 +135,7 @@ impl Tok {
 // Keep source offsets valid in the original file even if the span limit
 // falls inside a code point. Each token consumes at least one byte.
 fn source_prefix(text: &str, limit: u32) -> &str {
-    let mut end = limit.widen_to::<usize>().min(text.len());
+    let mut end = usize::try_from(limit).expect("limit fits usize").min(text.len());
     while !text.is_char_boundary(end) {
         end -= 1;
     }
