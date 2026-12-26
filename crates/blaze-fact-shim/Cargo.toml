@@ -20,7 +20,6 @@ doctest = false
 
 [dependencies]
 blaze-build-script.workspace = true
-blaze-core.workspace = true
 const-hex.workspace = true
 blaze-ids.workspace = true
 blaze-own = { workspace = true, features = ["std"] }

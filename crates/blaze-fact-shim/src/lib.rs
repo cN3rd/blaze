@@ -6,7 +6,7 @@
 //! and its arguments; it never runs the host machine's tools.
 //!
 //! Lives in its own minimal crate so building `blaze-fact-shim` depends only on
-//! `blaze-build-script`, `blaze-core`, `const-hex`, `blaze-ids`, `blaze-own`, and `rustix`
+//! `blaze-build-script`, `const-hex`, `blaze-ids`, `blaze-own`, and `rustix`
 //! (zero `blaze-cli`, `blaze-proc-macro`, `blaze-http`, `rustls`, or `ring`).
 
 // #![blaze::host_glue]
@@ -44,7 +44,7 @@ use blaze_build_script::{
     probe_check,
 };
 #[cfg(unix)]
-use blaze_core::wait::{Clock as _, Deadline, Monotonic};
+use std::time::Instant;
 use blaze_ids::ContentId;
 use blaze_own::blaze_int::Cast;
 use blaze_own::cap::Vec as CapVec;
@@ -272,7 +272,7 @@ fn collect_probe_env<'s>(
 }
 
 /// Sends one `rustc` probe request from a `blaze-fact-shim` child to the parent
-/// `ProbeRpcServer` over `<folder>/rpc/` with bounded `blaze_core::wait::readable` waits.
+/// `ProbeRpcServer` over `<folder>/rpc/` with bounded FIFO waits.
 #[cfg(unix)]
 pub fn rpc_ask_rustc_probe<'a>(
     folder: &Path,
@@ -395,8 +395,7 @@ pub fn rpc_ask_rustc_probe<'a>(
     }
 
     let timeout = Duration::from_millis(ready.timeout_ms).min(RPC_DEFAULT_TIMEOUT);
-    let clock = Monotonic::new();
-    let deadline = Deadline::after(clock.now(), timeout);
+    let deadline = Instant::now() + timeout;
     let res_path = rpc_dir.join(format!("a-{id}.res"));
     let mut wake_byte = [0u8; 1];
     loop {
@@ -410,7 +409,7 @@ pub fn rpc_ask_rustc_probe<'a>(
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return fail_pending(&format!("reading reply FIFO: {e}")),
         }
-        let left = deadline.left(clock.now());
+        let left = deadline.saturating_duration_since(Instant::now());
         let poll_timeout = rustix::time::Timespec::try_from(left)
             .map_err(|error| io::Error::other(format!("probe RPC timeout is not representable: {error}")));
         let poll_timeout = match poll_timeout {
@@ -426,7 +425,7 @@ pub fn rpc_ask_rustc_probe<'a>(
                 }
                 continue;
             }
-            Ok(_) if deadline.passed(clock.now()) => {
+            Ok(_) if Instant::now() >= deadline => {
                 return fail_pending(&format!("timed out after {} ms waiting for parent ProbeChecker", timeout.as_millis()));
             }
             Ok(_) | Err(rustix::io::Errno::INTR | rustix::io::Errno::AGAIN) => continue,
