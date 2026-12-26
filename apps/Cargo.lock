@@ -352,6 +352,7 @@ dependencies = [
  "parking_lot",
  "rand_xoshiro",
  "regex",
+ "rustix",
  "semver",
  "serde",
  "serde_json",
