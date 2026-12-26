@@ -151,7 +151,6 @@ fn usage_message<T: fmt::Debug>(result: Result<T, CliError>) -> &'static str {
         | CliError::RunPackage(_)
         | CliError::HostGrant(_)
         | CliError::GrantSpec(_)
-        | CliError::CapSandbox(_)
         | CliError::PgoProfile(_)
         | CliError::Store(_)
         | CliError::RecordEncode(_)

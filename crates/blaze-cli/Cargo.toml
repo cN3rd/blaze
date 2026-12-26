@@ -96,7 +96,6 @@ blaze-cli-journal.workspace = true
 blaze-cli-lint.workspace = true
 blaze-cli-pgo.workspace = true
 blaze-cli-records.workspace = true
-blaze-cli-sandbox.workspace = true
 blaze-cli-source.workspace = true
 # Declarative CLI schema, argv parser, and help/usage renderer (single source of truth, rule 30).
 blaze-cli-spec.workspace = true

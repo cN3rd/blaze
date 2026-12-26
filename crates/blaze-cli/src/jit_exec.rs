@@ -94,7 +94,6 @@ pub(crate) fn command(
         grants: &[],
         grants_specs: &[],
         raw_grants: &[],
-        cap_flags: crate::cap_sandbox::CapCliFlags::EMPTY,
         pgo_profile: None,
         args: parsed.passthrough(),
     };

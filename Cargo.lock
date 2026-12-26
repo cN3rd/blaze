@@ -340,7 +340,6 @@ dependencies = [
  "blaze-cli-lint",
  "blaze-cli-pgo",
  "blaze-cli-records",
- "blaze-cli-sandbox",
  "blaze-cli-source",
  "blaze-cli-spec",
  "blaze-cli-store-ops",
@@ -418,7 +417,6 @@ version = "0.0.0"
 dependencies = [
  "blaze-api",
  "blaze-cli-core",
- "blaze-cli-sandbox",
  "blaze-cli-spec",
  "blaze-core",
  "blaze-json-check",
@@ -582,23 +580,6 @@ dependencies = [
  "blaze-tool-rt",
  "blaze-typeck",
  "blaze-zir",
-]
-
-[[package]]
-name = "blaze-cli-sandbox"
-version = "0.0.0"
-dependencies = [
- "blake3",
- "blaze-cap",
- "blaze-own",
- "blaze-paths",
- "blaze-run",
- "blaze-std",
- "blaze-text",
- "blaze-tool-rt",
- "const-hex",
- "foldhash",
- "indexmap",
 ]
 
 [[package]]
@@ -1713,6 +1694,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "rand_xoshiro",
  "regex",
+ "rustix",
  "semver",
  "serde",
  "serde_json",

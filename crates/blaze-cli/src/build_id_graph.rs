@@ -596,7 +596,6 @@ fn embedded_member_file(name: &str) -> Option<&'static str> {
 fn embedded_directory(name: &str) -> Option<&'static str> {
     match name {
         "blaze-proc-macro" => Some("toolchain/bridge"),
-        "blaze-cli-sandbox" => Some("toolchain/library-overlay/std/src/sys/provider"),
         "blaze-cli-source" => Some("toolchain"),
         _ => None,
     }

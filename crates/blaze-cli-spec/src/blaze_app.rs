@@ -557,11 +557,6 @@ const RUN_FLAGS: &[FlagSpec<'static>] = &[
     },
     FlagSpec { long: "allow-unsafe", help: "Allow `unsafe` code in the run program", .. },
     FlagSpec {
-        long: "allow-all",
-        help: "Disable capability sandbox restrictions (allow FS, net, env, and subprocesses)",
-        ..
-    },
-    FlagSpec {
         long: "live",
         help: "Watch workspace sources and atomically hot-patch edited functions in the running process",
         ..
@@ -632,43 +627,6 @@ const RUN_OPTS: &[OptSpec<'static>] = &[
         value_name: "PATH",
         help: "Portable join-semilattice `.blzpgo` profile to merge into JIT PGO weights",
         value_hint: ValueHint::FilePath,
-        ..
-    },
-    OptSpec {
-        long: "allow-read",
-        value_name: "PATHS",
-        multiple: true,
-        help: "Allow read access to comma-separated filesystem paths in the capability sandbox",
-        value_hint: ValueHint::FilePath,
-        ..
-    },
-    OptSpec {
-        long: "allow-write",
-        value_name: "PATHS",
-        multiple: true,
-        help: "Allow write access to comma-separated filesystem paths in the capability sandbox",
-        value_hint: ValueHint::FilePath,
-        ..
-    },
-    OptSpec {
-        long: "allow-net",
-        value_name: "HOSTS",
-        multiple: true,
-        help: "Allow network access to comma-separated hosts, `*.domain`, `loopback`, or CIDRs",
-        ..
-    },
-    OptSpec {
-        long: "allow-env",
-        value_name: "VARS",
-        multiple: true,
-        help: "Allow reading comma-separated environment variable names",
-        ..
-    },
-    OptSpec {
-        long: "allow-run",
-        value_name: "EXES",
-        multiple: true,
-        help: "Allow spawning comma-separated executable names",
         ..
     },
     OptSpec { long: "workers", value_name: "N", help: "Maximum concurrent workers", .. },

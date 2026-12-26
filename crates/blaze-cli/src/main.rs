@@ -68,7 +68,6 @@ mod not_checked;
 mod par_split;
 mod pgo_store;
 mod phases;
-mod cap_sandbox;
 mod print;
 mod producers;
 mod program;
@@ -297,9 +296,6 @@ pub enum CliError {
     /// Capability grant specification (`--grants` / `--grant`) failed to classify, load, parse,
     /// validate, or encode (grant_spec.rs).
     GrantSpec(grant_spec::GrantSpecError),
-    /// Compiler-enforced capability sandbox (`--allow-read`/`--allow-write`/`--allow-net`/
-    /// `--allow-env`/`--allow-run`, `.blzcap` manifest; `cap_sandbox.rs`) refused configuration.
-    CapSandbox(blaze_own::fixed::FixedString<256>),
     /// Portable `.blzpgo` profile (`--pgo-profile`) failed to load, verify, or merge (`pgo_store.rs`).
     PgoProfile(blaze_own::fixed::FixedString<256>),
     /// The one store under the home refused (store.rs `StoreFailure`: no `HOME`, the open, a
@@ -433,7 +429,6 @@ impl fmt::Display for CliError {
             CliError::RunPackage(why) => write!(f, "{why}"),
             CliError::HostGrant(error) => write!(f, "{error}"),
             CliError::GrantSpec(error) => write!(f, "{error}"),
-            CliError::CapSandbox(msg) => f.write_str(msg.as_str()),
             CliError::PgoProfile(msg) => f.write_str(msg.as_str()),
             CliError::Store(failure) => write!(f, "{failure}"),
             CliError::RecordEncode(error) => fmt::Display::fmt(error, f),
@@ -631,18 +626,6 @@ pub(crate) struct Flags<'a> {
     pub(crate) allow_unsafe: bool,
     /// `--pgo-profile <path.blzpgo>`: external portable `.blzpgo` profile to lattice-merge (`pgo_store.rs`).
     pub(crate) pgo_profile: Option<&'a str>,
-    /// `--allow-read=<paths>`: capability sandbox read-path allowlist (`cap_sandbox.rs`).
-    pub(crate) cap_allow_read: std::vec::Vec<&'a str>,
-    /// `--allow-write=<paths>`: capability sandbox write-path allowlist (`cap_sandbox.rs`).
-    pub(crate) cap_allow_write: std::vec::Vec<&'a str>,
-    /// `--allow-net=<hosts>`: capability sandbox network allowlist (`cap_sandbox.rs`).
-    pub(crate) cap_allow_net: std::vec::Vec<&'a str>,
-    /// `--allow-env=<vars>`: capability sandbox environment allowlist (`cap_sandbox.rs`).
-    pub(crate) cap_allow_env: std::vec::Vec<&'a str>,
-    /// `--allow-run=<exes>`: capability sandbox subprocess allowlist (`cap_sandbox.rs`).
-    pub(crate) cap_allow_run: std::vec::Vec<&'a str>,
-    /// `--allow-all`: disable capability sandbox restrictions (`cap_sandbox.rs`).
-    pub(crate) cap_allow_all: bool,
     /// `--names-oracle`: `check` decides every crate's names twice and compares them (D158 step
     /// 1, engine_names.rs `NamesOracle`).
     names_oracle: engine_names::NamesOracle,
@@ -723,12 +706,6 @@ impl<'a> Flags<'a> {
             lto_mode: None,
             allow_unsafe: false,
             pgo_profile: None,
-            cap_allow_read: std::vec::Vec::new(),
-            cap_allow_write: std::vec::Vec::new(),
-            cap_allow_net: std::vec::Vec::new(),
-            cap_allow_env: std::vec::Vec::new(),
-            cap_allow_run: std::vec::Vec::new(),
-            cap_allow_all: false,
             names_oracle: engine_names::NamesOracle::Off,
             driver: None,
             block_scopes: blaze_scope::surface::BlockScopes::Modules,
@@ -1167,24 +1144,6 @@ fn parse_command_words<'a>(
     }
     if let Some(path) = parsed.opt("pgo-profile") {
         flags.pgo_profile = Some(path);
-    }
-    for paths in parsed.opt_all("allow-read") {
-        flags.cap_allow_read.push(paths);
-    }
-    for paths in parsed.opt_all("allow-write") {
-        flags.cap_allow_write.push(paths);
-    }
-    for hosts in parsed.opt_all("allow-net") {
-        flags.cap_allow_net.push(hosts);
-    }
-    for vars in parsed.opt_all("allow-env") {
-        flags.cap_allow_env.push(vars);
-    }
-    for exes in parsed.opt_all("allow-run") {
-        flags.cap_allow_run.push(exes);
-    }
-    if parsed.flag("allow-all") {
-        flags.cap_allow_all = true;
     }
     if parsed.flag("names-oracle") {
         flags.names_oracle = engine_names::NamesOracle::On;

@@ -259,8 +259,6 @@ pub enum OwnError {
     EnvName(bstd::env::VarNameError),
     /// The command's env may not read a variable the run reads: refused, never taken as unset.
     EnvNotAllowed(bstd::env::NotAllowed),
-    /// Compiler-enforced capability sandbox setup or manifest emission failed (`cap_sandbox.rs`).
-    CapSandbox(blaze_own::fixed::FixedString<256>),
 }
 
 /// The command's variable `name` (`None`: unset); one the env may not read is an error.
@@ -303,7 +301,6 @@ impl fmt::Display for OwnError {
             OwnError::Out(error) => write!(f, "`blaze run`: the error stream: {error}"),
             OwnError::EnvName(error) => write!(f, "{rule}: {error}"),
             OwnError::EnvNotAllowed(error) => write!(f, "{rule}: {error}"),
-            OwnError::CapSandbox(msg) => f.write_str(msg.as_str()),
         }
     }
 }
@@ -1980,32 +1977,6 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
     let mut vars = GuardedVec::new_in(Alloc::of(frame));
     start_env(env.each(), store.as_str(), entry.as_str(), line.form, launch.grants, &mut granted, frame, &mut vars)?;
     apply_blaze_grants(&mut vars, grants_wire);
-    // Compiler-enforced capability sandbox (`blaze-cap`): encode canonical `BLZCAP01` `.blzcap`
-    // manifest (monotonically attenuated against any inherited `BLAZE_CAP_MANIFEST`), plus Tier-2
-    // OS Seatbelt/Landlock confinement when native C FFI is linked (`native.is_some()`).
-    let inherited_cap_manifest = own_var(env, crate::cap_sandbox::BLAZE_CAP_MANIFEST_VAR)?;
-    let cap_run_kind = if let Some(ws_root) = overrides.workspace_root {
-        crate::cap_sandbox::CapRunKind::LocalWorkspace { workspace_root: ws_root }
-    } else {
-        crate::cap_sandbox::CapRunKind::RemoteRun
-    };
-    let cap_paths = crate::cap_sandbox::materialize_cap_launch_paths(
-        cx,
-        fs,
-        &folder,
-        store.as_str(),
-        inherited_cap_manifest,
-        cap_run_kind,
-        launch.cap_flags,
-        native.is_some(),
-        frame,
-    )
-    .map_err(|err| {
-        let mut msg = blaze_own::fixed::FixedString::<256>::new();
-        let _ = blaze_text::Writes::show(&mut msg, &err);
-        OwnError::CapSandbox(msg)
-    })?;
-    crate::cap_sandbox::apply_cap_env(&mut vars, cap_paths);
     // `launch_env` left out any `BLAZE_LAUNCH_NATIVE` / `BLAZE_LAUNCH_IMAGE` of the command's own.
     if let Some(send) = native {
         vars.push(("BLAZE_LAUNCH_NATIVE", send.hex));

@@ -490,14 +490,6 @@ pub(crate) fn command(
     let mut check_errors: u32 = 0;
     let mut check_blocked = false;
     let lined = crate::run_line::watched_run(cx, err, clock, line, status_opts, |watch, bg, status_out| {
-        let cap_flags = crate::cap_sandbox::CapCliFlags {
-            allow_read: flags.cap_allow_read.as_slice(),
-            allow_write: flags.cap_allow_write.as_slice(),
-            allow_net: flags.cap_allow_net.as_slice(),
-            allow_env: flags.cap_allow_env.as_slice(),
-            allow_run: flags.cap_allow_run.as_slice(),
-            allow_all: flags.cap_allow_all,
-        };
         let launch = program::Launch {
             fs,
             env,
@@ -511,7 +503,6 @@ pub(crate) fn command(
             grants: &flags.grants,
             grants_specs: &flags.grants_specs,
             raw_grants: &flags.raw_grants,
-            cap_flags,
             pgo_profile: flags.pgo_profile,
             args: &flags.program,
         };
@@ -2710,7 +2701,6 @@ fn run_program_with(
     let ran = (|| -> Result<u8, CliError> {
         use crate::run_parent::{Front, Gate};
         use blaze_ladder::front2::source::NamesSource;
-        let caps = launch.cap_flags;
         let mut policy = crate::fast_run::FastRunPolicy::with_mode(fast_mode);
         let mut fast_facts = crate::fast_run::FastRunProgramFacts {
             has_native_ffi: native.send.is_some(),
@@ -2718,9 +2708,7 @@ fn run_program_with(
             live_hot_reload: launch.live,
             has_unhandled_host_io: !launch.args.is_empty()
                 || !launch.grants.is_empty() || !launch.grants_specs.is_empty()
-                || !launch.raw_grants.is_empty() || caps.allow_all || !caps.allow_read.is_empty()
-                || !caps.allow_write.is_empty() || !caps.allow_env.is_empty()
-                || !caps.allow_net.is_empty() || !caps.allow_run.is_empty(),
+                || !launch.raw_grants.is_empty(),
             ..Default::default()
         };
         // Probe only when the sole missing proof is the AIR closure. A warm mapped
@@ -4279,7 +4267,6 @@ mod tests {
             grants: &[],
             grants_specs: &[],
             raw_grants: &[],
-            cap_flags: crate::cap_sandbox::CapCliFlags::EMPTY,
             pgo_profile: None,
             args: &[],
         };

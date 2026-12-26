@@ -21,7 +21,6 @@ indicatif.workspace = true
 crossterm.workspace = true
 blaze-api.workspace = true
 blaze-cli-core.workspace = true
-blaze-cli-sandbox.workspace = true
 blaze-cli-spec.workspace = true
 blaze-core.workspace = true
 blaze-own.workspace = true

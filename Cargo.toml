@@ -298,7 +298,6 @@ blaze-cli-journal = { path = "crates/blaze-cli-journal" }
 blaze-cli-lint = { path = "crates/blaze-cli-lint" }
 blaze-cli-pgo = { path = "crates/blaze-cli-pgo" }
 blaze-cli-records = { path = "crates/blaze-cli-records" }
-blaze-cli-sandbox = { path = "crates/blaze-cli-sandbox" }
 blaze-cli-source = { path = "crates/blaze-cli-source", default-features = false }
 blaze-cli-spec = { path = "crates/blaze-cli-spec" }
 clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions", "derive", "string"] }
