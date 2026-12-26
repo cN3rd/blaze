@@ -2323,7 +2323,7 @@ fn load_home_blzpgo_digest(
     let Some(raw) = crate::pgo_store::load_home_blzpgo(cx, fs, root, pgo_shape, frame)? else {
         return Ok(None);
     };
-    let profile = blaze_lir::portable_pgo::decode_blzpgo(raw.as_slice())
+    let profile = blaze_lir::static_profile::decode_blzpgo(raw.as_slice())
         .map_err(|why| crate::pgo_store::PgoStoreError::Portable(crate::pgo_store::portable_pgo_error_label(why)))?;
     Ok(Some(profile.digest()))
 }
@@ -4105,7 +4105,7 @@ mod tests {
 
         let shape = blaze_ids::ContentId::of("test prefetch pgo shape", b"s1");
         let ext_blzpgo = blaze_own::BrandedAlloc::scope(heap.alloc(), |ba| {
-            use blaze_lir::portable_pgo::{
+            use blaze_lir::static_profile::{
                 BodyObservation, PgoSourceBucket, PortablePgo, encode_blzpgo,
             };
             let obs = [BodyObservation {

@@ -29,7 +29,7 @@ use blaze_lir::pgo::{
     BodyIdentity, BodyWeight, MAX_PGO_BODIES, MAX_PGO_IDENTITIES, PgoRecordError, PgoSiteTable,
     StaleMatchPolicy, StaleMatchStats,
 };
-use blaze_lir::portable_pgo::{
+use blaze_lir::static_profile::{
     BodyObservation, PgoSourceBucket, PortableBodyKey, PortablePgo, PortablePgoError,
     ProjectedPortableWeights, SourceBucketWeights, StaleBodyQuery, decode_blzpgo, encode_blzpgo,
     project_verified_weights, project_weights,

@@ -10,7 +10,7 @@ use blaze_ids::ContentId;
 use blaze_keyed::kind::ReservedTag;
 use blaze_lir::body::BodyId;
 use blaze_lir::pgo::{BodyIdentity, BodyWeight, PgoRecordError, PgoSiteTable, StaleMatchPolicy};
-use blaze_lir::portable_pgo::{
+use blaze_lir::static_profile::{
     BodyObservation, PgoSourceBucket, PortablePgo, SourceBucketWeights, StaleBodyQuery, encode_blzpgo,
 };
 use blaze_own::{BrandedAlloc, LinearGuard, Vec};

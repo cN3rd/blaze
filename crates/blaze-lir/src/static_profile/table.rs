@@ -7,7 +7,7 @@ use core::fmt;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, SharedAlloc, Vec as OwnVec};
 
-use crate::{PortableBodyKey, ProjectedPortableWeights, StaleBodyQuery};
+use super::{PortableBodyKey, ProjectedPortableWeights, StaleBodyQuery};
 
 /// Opaque identity of a function in the current build.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -591,7 +591,7 @@ fn unique_remaps<K: Copy + Ord>(
     rows: &mut Vec<(K, MatchConfidence, Option<BodyId>, u64)>,
 ) {
     rows.sort_unstable();
-    crate::coalesce_sorted(rows, |a, b| a.0 == b.0, |best, next| {
+    super::coalesce_sorted(rows, |a, b| a.0 == b.0, |best, next| {
         if best.1 == next.1 && best.2 != next.2 {
             best.2 = None;
         }
@@ -699,7 +699,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
         let Self { sites, bodies, indirect_sites, identities, .. } = &mut self;
         sites.sort_unstable_by(|a, b| a.caller.cmp(&b.caller).then_with(|| a.site_inst.cmp(&b.site_inst)));
         // Coalesce duplicate `(caller, site_inst)` keys in-place.
-        crate::coalesce_sorted(
+        super::coalesce_sorted(
             sites,
             |a, b| (a.caller, a.site_inst) == (b.caller, b.site_inst),
             |kept, entry| kept.weight = kept.weight.saturating_add(entry.weight),
@@ -711,7 +711,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
         }
 
         bodies.sort_unstable_by(|a, b| a.body.cmp(&b.body));
-        crate::coalesce_sorted(bodies, |a, b| a.body == b.body, |kept, entry| {
+        super::coalesce_sorted(bodies, |a, b| a.body == b.body, |kept, entry| {
             kept.weight = kept.weight.saturating_add(entry.weight);
         });
 
@@ -745,7 +745,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
                 }
             }
         }
-        crate::coalesce_sorted(
+        super::coalesce_sorted(
             indirect_sites,
             |a, b| (a.caller, a.site_inst) == (b.caller, b.site_inst),
             |_, _| {},
@@ -758,7 +758,7 @@ impl<A: Allocator + Copy> PgoSiteTable<A> {
                 .then_with(|| a.item_path_hash.cmp(&b.item_path_hash))
                 .then_with(|| a.cfg_shape_digest.cmp(&b.cfg_shape_digest))
         });
-        crate::coalesce_sorted(identities, |a, b| a.body == b.body, |kept, entry| {
+        super::coalesce_sorted(identities, |a, b| a.body == b.body, |kept, entry| {
             if kept.item_path_hash == [0u8; 32] {
                 kept.item_path_hash = entry.item_path_hash;
             }

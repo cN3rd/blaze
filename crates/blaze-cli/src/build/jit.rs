@@ -1623,7 +1623,7 @@ pub(super) fn build_jit_program<'f>(
                     crate::pgo_store::merge_bpg1_with_blzpgo(
                         pgo_bytes_cas,
                         ext_bytes.as_slice(),
-                        blaze_lir::portable_pgo::SourceBucketWeights::DEFAULT,
+                        blaze_lir::static_profile::SourceBucketWeights::DEFAULT,
                         alloc,
                     )
                     .map_err(|why| box_err(ExportCliError::Pgo(why), heap))?,

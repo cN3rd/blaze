@@ -1405,10 +1405,10 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         };
         let home_bytes = existing_home_blzpgo.as_ref().map(|bytes| bytes.as_slice());
         let home_blzpgo_digest = if let Some(bytes) = home_bytes {
-            let profile = blaze_lir::portable_pgo::decode_blzpgo(bytes).map_err(portable_error)?;
+            let profile = blaze_lir::static_profile::decode_blzpgo(bytes).map_err(portable_error)?;
             // Verified rows are sorted by (body digest, CFG, source). Sum
             // adjacent buckets directly without ranking or projecting edges.
-            let weights = blaze_lir::portable_pgo::SourceBucketWeights::DEFAULT;
+            let weights = blaze_lir::static_profile::SourceBucketWeights::DEFAULT;
             let mut rows = profile.bodies().peekable();
             while let Some(first) = rows.next() {
                 let sym = first.key.item_body_digest;
@@ -1426,7 +1426,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         };
         if let Some(bytes) = overrides.external_blzpgo {
             let entries = crate::pgo_store::project_blzpgo_body_weights(
-                bytes, blaze_lir::portable_pgo::SourceBucketWeights::DEFAULT, alloc,
+                bytes, blaze_lir::static_profile::SourceBucketWeights::DEFAULT, alloc,
             ).map_err(portable_error)?;
             for &(sym, weight) in entries.iter() {
                 if weight > tier_table.pgo_weight(&sym) {
@@ -2814,7 +2814,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 ).map_err(portable_error)?;
                 let merged: &[u8] = &merged;
                 if !merged.is_empty() {
-                    let digest = blaze_lir::portable_pgo::decode_blzpgo(merged).map_err(portable_error)?.digest();
+                    let digest = blaze_lir::static_profile::decode_blzpgo(merged).map_err(portable_error)?.digest();
                     if home_blzpgo_digest != Some(digest) {
                         crate::pgo_store::export_home_blzpgo(cx, fs, home_root, shape, merged, frame)
                             .map_err(OwnError::Pgo)?;

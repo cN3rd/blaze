@@ -1305,7 +1305,6 @@ dependencies = [
  "blaze-format",
  "blaze-ids",
  "blaze-own",
- "blaze-portable-pgo",
  "blaze-sim",
  "const-hex",
  "foldhash",
@@ -1421,6 +1420,7 @@ name = "blaze-portable-pgo"
 version = "0.0.0"
 dependencies = [
  "blaze-ids",
+ "blaze-lir",
  "blaze-own",
  "blaze-sim",
 ]

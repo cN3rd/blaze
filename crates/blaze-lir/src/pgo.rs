@@ -7,8 +7,8 @@ use core::alloc::Allocator;
 
 use blaze_own::{Alloc, Erased, LinearGuard, SharedAlloc, cap::Vec};
 use crate::guard_vec;
-use blaze_portable_pgo::table::{ParallelStaticProfile, StaticProfile};
-pub use blaze_portable_pgo::table::{
+use crate::static_profile::table::{ParallelStaticProfile, StaticProfile};
+pub use crate::static_profile::table::{
     BodyIdentity, BodyWeight, IndirectSiteEntry, IndirectTargetCount, MAX_INDIRECT_TARGETS,
     MAX_PGO_BODIES, MAX_PGO_IDENTITIES, MAX_PGO_INDIRECT_SITES, MAX_PGO_SITES, MatchConfidence,
     PGO_MAGIC, PGO_VERSION, PgoBodyMatch, PgoRecordError, PgoSiteTable, PgoTier, SiteEntry,

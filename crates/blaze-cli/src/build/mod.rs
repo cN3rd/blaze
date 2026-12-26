@@ -627,7 +627,7 @@ fn load_export_pgo<'m, D: blaze_core::Driver>(
         let merged = crate::pgo_store::merge_bpg1_with_blzpgo(
             existing,
             ext_bytes,
-            blaze_lir::portable_pgo::SourceBucketWeights::DEFAULT,
+            blaze_lir::static_profile::SourceBucketWeights::DEFAULT,
             heap.alloc(),
         )
         .map_err(|why| box_err(ExportCliError::Pgo(why), heap))?;
