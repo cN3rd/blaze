@@ -1800,7 +1800,7 @@ mod process_kind_tests {
     #[test]
     fn the_process_leaf_is_blaze_sims() {
         assert_eq!(PROCESS_LEAF, blaze_sim::Kind::Process.leaf());
-        assert_eq!(blaze_sim::Kind::of_test("procs::hermetic::process_tests::seatbelt_x::kind_process"), Some(blaze_sim::Kind::Process));
+        assert_eq!(blaze_sim::Kind::of_test("procs::plain_child::kind_process"), Some(blaze_sim::Kind::Process));
     }
 }
 

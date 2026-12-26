@@ -139,18 +139,12 @@ pub enum NativeScriptError {
     /// The world the run is started from offers no `capability` (a host, its spawner, a clock).
     NoHost { program: std::string::String, capability: &'static str },
     /// The script ran to an end that was not exit 0. `exit` is how it ended (a status, or the
-    /// signal that killed it); `stderr` and `stdout` the ends of its streams (on macOS
-    /// `sandbox-exec`'s own refusals are on that standard error: an empty one means it said
-    /// nothing); `confinement` the BLAKE3 of what confined it ([`bstd::procs::hermetic::confinement`],
-    /// the SBPL profile on macOS) and `profile` that text, printed when the script gave no
-    /// reason of its own (killed by a signal, or nothing on either stream).
+    /// signal that killed it); `stderr` and `stdout` the ends of its streams.
     Failed {
         program: std::string::String,
         exit: Exit,
         stderr: std::string::String,
         stdout: std::string::String,
-        confinement: Digest,
-        profile: Option<std::string::String>,
     },
     Output { program: std::string::String, why: std::string::String },
     Files { folder: std::string::String, why: std::string::String },
@@ -180,14 +174,13 @@ impl core::fmt::Display for NativeScriptError {
             NativeScriptError::NoHost { program, capability } => {
                 write!(f, "{program}: the world a native build script is started from offers no `{capability}` (rule 9: nothing runs then)")
             }
-            NativeScriptError::Failed { program, exit, stderr, stdout, confinement, profile } => {
+            NativeScriptError::Failed { program, exit, stderr, stdout } => {
                 write!(f, "{program}: the native build script ")?;
                 match *exit {
                     Exit::Exited(code) => write!(f, "exited with status {code}")?,
                     Exit::Signaled(signal) => write!(f, "was killed by signal {signal} ({})", signal_name(signal))?,
                 }
-                write!(f, " (not retried as wasm, rule 3); it ran confined by ")?;
-                write!(f, "{}", const_hex::display(confinement.0.get(..8).ok_or(core::fmt::Error)?))?;
+                write!(f, " (not retried as wasm, rule 3)")?;
                 if stderr.is_empty() {
                     write!(f, "; its standard error is empty")?;
                 } else {
@@ -195,9 +188,6 @@ impl core::fmt::Display for NativeScriptError {
                 }
                 if !stdout.is_empty() {
                     write!(f, "\nits standard output ends:\n{stdout}")?;
-                }
-                if let Some(profile) = profile {
-                    write!(f, "\nit gave no reason of its own; what confined it:\n{profile}")?;
                 }
                 Ok(())
             }
@@ -2393,18 +2383,11 @@ fn run_script_in<'a>(script: &NativeScript<'_>, alloc: Alloc<'a>) -> Result<Nati
         let mut out_tail = GuardedVec::with_capacity(10, alloc);
         out_tail.extend_from_iter(out.lines().rev().take(10));
         out_tail.reverse();
-        // What confined it, rendered again from the same spec (one plan, one rendering).
-        let confinement = bstd::procs::hermetic::confinement(&spec, &files, alloc)
-            .map_err(|fault| NativeScriptError::Refused { program: program(), fault })?;
-        let confinement = confinement;
-        let gave_no_reason = matches!(ran.exit, Exit::Signaled(_)) || (ran.stdout.is_empty() && ran.stderr.is_empty());
         return Err(NativeScriptError::Failed {
             program: program(),
             exit: ran.exit,
             stderr: tail.join("\n"),
             stdout: out_tail.join("\n"),
-            confinement: bstd::procs::hermetic::confinement_digest(&confinement),
-            profile: gave_no_reason.then(|| std::string::String::from_utf8_lossy(&confinement).into_owned()),
         });
     }
 

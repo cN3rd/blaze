@@ -93,6 +93,7 @@ unicode-width.workspace = true
 # The runtime's own system calls and pure kernel ABI layouts (`blaze-sys`: zero deps, core-only).
 blaze-sys.workspace = true
 libc.workspace = true
+rustix.workspace = true
 
 [target.'cfg(blaze_check)'.dependencies]
 blaze-check.workspace = true
