@@ -261,16 +261,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-cap"
-version = "0.0.0"
-dependencies = [
- "blake3",
- "blaze-own",
- "blaze-sim",
- "blaze-text",
-]
-
-[[package]]
 name = "blaze-cas"
 version = "0.0.0"
 dependencies = [
@@ -850,8 +840,6 @@ name = "blaze-effects"
 version = "0.0.0"
 dependencies = [
  "blaze-air",
- "blaze-cap",
- "blaze-effects",
  "blaze-ids",
  "blaze-int",
  "blaze-own",

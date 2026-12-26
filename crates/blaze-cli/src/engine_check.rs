@@ -1453,10 +1453,8 @@ fn edge_at<'l, R>(
                 .map_err(CliError::GrantSpec)?;
         }
     }
-    // Allow `unsafe` globally by default (including remote `github:` and `crate:` runs): the
-    // isolation boundary is the fail-closed OS/capability sandbox (`blaze-cap` / Seatbelt /
-    // Landlock / seccomp) + SFI, not forbidding `unsafe` in source code. `--allow-unsafe` remains
-    // accepted cleanly for compatibility.
+    // `unsafe` uses standard Rust semantics. The legacy `--allow-unsafe` flag
+    // does not change the compiler's policy.
     let _ = flags.allow_unsafe;
     let unsafe_policy = crate::names::UnsafePolicy::Allow;
     phases.mark_cx(cx, "open checkout: the workspace's root (run_package.rs `locate`: one manifest at a `[workspace]` root, else the layout whole)", frame);

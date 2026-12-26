@@ -39,9 +39,6 @@ crates/blaze-build/src/synthetic_item.rs	WITNESS_LAYOUT_PRINCIPAL	not persisted:
 crates/blaze-c/src/canon.rs	SCHEMA	none
 crates/blaze-c/src/key.rs	SCHEMA	none
 crates/blaze-c/src/model.rs	SCHEMA	none
-crates/blaze-cap/src/manifest.rs	BLZCAP_MAGIC	none
-crates/blaze-cap/src/manifest.rs	BLZCAP_VERSION	none
-crates/blaze-cap/src/os_profile.rs	LANDLOCK_ABI_VERSION	not persisted: Linux Landlock kernel ABI version constant
 crates/blaze-cas/src/elias_fano.rs	MAGIC	none
 crates/blaze-cas/src/iblt.rs	MAGIC	not persisted: ephemeral reconciliation sketch on the remote wire
 crates/blaze-cas/src/iblt.rs	VERSION	not persisted: ephemeral reconciliation sketch on the remote wire

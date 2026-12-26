@@ -216,7 +216,7 @@ impl ConstCallDecision {
 mod tests {
     use super::{ConstCallDecision, FnAuthority, FrontFunction};
     use blaze_air::const_eval_seam::{ConstPurityVerdict, ConstUsingCaps};
-    use blaze_effects::{CapSet, Declared, EffectSet, ItemRow, MarkError, check_ctfe_eligibility};
+    use blaze_effects::{Declared, EffectSet, ItemRow, MarkError};
     use blaze_ty::effect_ty::{EffectRow, EffectVar};
     use blaze_typeck::{Mutbl, Name, UsingParam};
 

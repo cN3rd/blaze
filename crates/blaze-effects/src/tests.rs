@@ -1990,44 +1990,6 @@ fn pure_signature_rejects_open_or_intersected_effects_in_either_order() {
     }
 }
 
-#[cfg(feature = "cap")]
-#[test]
-fn pure_and_nested_policy_limits_never_widen() {
-    use blaze_cap::{CapabilityPolicy, ResourceLimits};
-    use crate::EffectCapBridge;
-
-    let heap = blaze_own::testing::heap();
-    blaze_own::BrandedAlloc::scope(heap.alloc(), |alloc| {
-        let pure = ResourceLimits::pure_dependency();
-        for limits in [
-            ResourceLimits { max_memory_bytes: 0, max_fuel: 0, max_open_fds: 0 },
-            ResourceLimits { max_memory_bytes: 1, max_fuel: u64::MAX, max_open_fds: 1 },
-            ResourceLimits { max_memory_bytes: u64::MAX, max_fuel: 1, max_open_fds: 0 },
-            pure,
-            ResourceLimits::unlimited(),
-        ] {
-            let mut parent = CapabilityPolicy::remote_run_default();
-            parent.limits = limits;
-            let Ok(child) = EffectCapBridge::attenuate_policy(EffectSet::PURE, &parent, alloc) else {
-                panic!("attenuating pure policy");
-            };
-            assert_eq!(child.limits.max_memory_bytes, limits.max_memory_bytes.min(pure.max_memory_bytes));
-            assert_eq!(child.limits.max_fuel, limits.max_fuel.min(pure.max_fuel));
-            assert_eq!(child.limits.max_open_fds, 0);
-            for row in [EffectSet::PURE, EffectSet::HOST_ALL] {
-                let Ok(nested) = EffectCapBridge::attenuate_policy(row, &child, alloc) else {
-                    panic!("attenuating nested policy");
-                };
-                assert!(nested.limits == child.limits);
-                assert!(!nested.allow_stdio && !nested.allow_monotonic_clock);
-                nested.free(alloc);
-            }
-            child.free(alloc);
-            parent.free(alloc);
-        }
-    });
-}
-
 #[test]
 fn recorded_summary_keeps_the_first_strongest_witness_per_parameter() {
     use blaze_own::cap::Vec;
@@ -2520,85 +2482,6 @@ fn device_diagnostics_keep_host_sites_before_capability_projection() {
             }
         }
     }
-}
-
-#[cfg(feature = "cap")]
-#[test]
-fn ctfe_accepts_pure_functions_with_or_without_an_arena() {
-    use crate::{CapSet, check_ctfe_eligibility};
-
-    assert_eq!(check_ctfe_eligibility(EffectSet::PURE, CapSet::NONE), Ok(()));
-    assert_eq!(check_ctfe_eligibility(EffectSet::PURE, CapSet::ALLOC), Ok(()));
-    assert_eq!(check_ctfe_eligibility(EffectSet::ALLOC, CapSet::NONE), Ok(()));
-}
-
-#[cfg(feature = "cap")]
-#[test]
-fn ctfe_combines_packed_and_explicit_capabilities() {
-    use crate::{CapSet, CtfeEligibilityError, check_ctfe_eligibility};
-
-    for (effects, caps, blocking_caps) in [
-        (EffectSet::FS, CapSet::NONE, CapSet::FS),
-        (EffectSet::NET, CapSet::NONE, CapSet::NET),
-        (EffectSet::NET.union(EffectSet::ALLOC), CapSet::FS, CapSet::FS.union(CapSet::NET)),
-    ] {
-        assert_eq!(
-            check_ctfe_eligibility(effects, caps),
-            Err(CtfeEligibilityError { blocking_effects: EffectSet::PURE, blocking_caps }),
-        );
-    }
-}
-
-#[cfg(feature = "cap")]
-#[test]
-fn ctfe_witness_names_only_blocking_effects_and_capabilities() {
-    use core::fmt::Write;
-    use crate::{CapSet, CtfeEligibilityError, check_ctfe_eligibility};
-
-    let check_text = |error: CtfeEligibilityError, expected: &str| {
-        let mut witness = blaze_own::FixedString::<128>::new();
-        let mut display = blaze_own::FixedString::<128>::new();
-        assert_eq!(error.format_one_shot_witness(&mut witness), Ok(()));
-        assert_eq!(write!(&mut display, "{error}"), Ok(()));
-        assert_eq!(witness.as_str(), expected);
-        assert_eq!(display.as_str(), witness.as_str());
-    };
-    let state = "cannot evaluate at compile time: function has / {state}";
-    for (effects, caps, expected) in [
-        (EffectSet::STATE, CapSet::NONE, state),
-        (EffectSet::STATE, CapSet::ALLOC, state),
-        (
-            EffectSet::PURE,
-            CapSet::FS,
-            "cannot evaluate at compile time: function has using (fs)",
-        ),
-        (
-            EffectSet::PURE,
-            CapSet::ALLOC.union(CapSet::FS).union(CapSet::NET),
-            "cannot evaluate at compile time: function has using (fs, net)",
-        ),
-        (
-            EffectSet::STATE,
-            CapSet::FS,
-            "cannot evaluate at compile time: function has / {state} and using (fs)",
-        ),
-        (
-            EffectSet::PANIC.union(EffectSet::STATE),
-            CapSet::ALLOC.union(CapSet::FS).union(CapSet::CLOCK),
-            "cannot evaluate at compile time: function has / {panic, state} and using (fs, clock)",
-        ),
-    ] {
-        let Err(error) = check_ctfe_eligibility(effects, caps) else {
-            panic!("expected CTFE refusal for {expected}");
-        };
-        assert_eq!(error.blocking_effects(), effects);
-        assert!(error.blocking_caps() == caps.difference(CapSet::ALLOC));
-        check_text(error, expected);
-    }
-    check_text(
-        CtfeEligibilityError { blocking_effects: EffectSet::PURE, blocking_caps: CapSet::NONE },
-        "cannot evaluate at compile time",
-    );
 }
 
 #[test]

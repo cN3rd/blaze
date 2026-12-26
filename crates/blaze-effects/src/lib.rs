@@ -48,8 +48,6 @@ pub mod solve;
 #[cfg(test)]
 mod tests;
 
-#[cfg(feature = "cap")]
-pub use blaze_cap::CapSet;
 pub use blaze_ty::effect_ty::{EFFECT_BITS, EffectError, EffectSet};
 pub use check::{
     ArgViolation, BoundArgError, Declared, EditionCheckError, Judged, RowFixAction, Step, StructuredStep, Violation,
@@ -57,15 +55,11 @@ pub use check::{
     check_bound_args, check_declared, check_item_for_edition, diagnose_edition_error,
     diagnose_violation, diagnose_violation_for_declared, judge, try_chain, try_check_bound_args,
 };
-#[cfg(feature = "cap")]
-pub use check::{CtfeEligibilityError, check_ctfe_eligibility};
 pub use facts::{
     Answer, DropStyle, EffectFacts, Mode, RowFrom, Shape, StaticKind, Target, Unseen,
     core_arch_intrinsic_effect_row, foreign_effect_row, intrinsic_effect_row,
 };
 pub use marks::{Args, EffectEdition, ItemRow, MarkError, MarksReader};
-#[cfg(feature = "cap")]
-pub use marks::{EffectCapBridge, EffectCapSummary};
 pub use scan::{
     BoundArg, Call, Cause, Op, RecursionMeasure, Region, Root, Scan, ScanError, Sub, Via, Witness, scan,
 };
