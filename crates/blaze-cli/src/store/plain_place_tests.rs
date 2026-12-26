@@ -147,7 +147,7 @@ fn active_form_reopens_a_delta_chain_and_is_excluded_from_cleanup() {
     let active = Path::new(STORE_DIR).expect("active store path");
     let entries = reader.entries_confined(&cx, &active).expect("list store").expect("active store");
     let index = entries.find("head").expect("head file");
-    let head = crate::store_usage::inspect_store_head(&cx, &reader, &entries, index).expect("inspect delta chain");
+    let head = blaze_cli_store_ops::head_inspect::inspect_store_head(&cx, &reader, &entries, index).expect("inspect delta chain");
     assert!(!head.recovered);
     let summary = head.committed.expect("committed manifest");
     assert_eq!(summary.generation, 3);
@@ -170,7 +170,7 @@ fn active_form_reopens_a_delta_chain_and_is_excluded_from_cleanup() {
     home.dir().publish(&cx, &path, Content::bytes(cut), Durable::No).expect("cut newest slot");
     let entries = reader.entries_confined(&cx, &active).expect("list store").expect("active store");
     let index = entries.find("head").expect("cut head file");
-    let head = crate::store_usage::inspect_store_head(&cx, &reader, &entries, index).expect("recover delta chain");
+    let head = blaze_cli_store_ops::head_inspect::inspect_store_head(&cx, &reader, &entries, index).expect("recover delta chain");
     assert!(head.recovered);
     assert_eq!(head.committed.expect("surviving manifest").generation, 2);
 

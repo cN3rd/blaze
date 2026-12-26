@@ -102,7 +102,7 @@ fn build(spec: &'static CommandSpec<'static>, path: &str) -> Command {
     for (index, pos) in spec.positionals.iter().enumerate() {
         command = command.arg(positional(pos, index + 1));
     }
-    if matches!(spec.name, "run" | "test" | "patch" | "jit-exec") {
+    if matches!(spec.name, "run" | "test" | "jit-exec") {
         command = command.arg(Arg::new("_guest")
             .index(spec.positionals.len() + 1)
             .num_args(0..)
@@ -333,7 +333,7 @@ mod tests {
             &["blaze", "check", "-p", "foo", "--stats"][..],
             &["blaze", "build", "--package=foo", "--package", "bar", "--target", "x86_64-unknown-linux-gnu"][..],
             &["blaze", "run", "-p", "foo", "--", "--user-flag"][..],
-            &["blaze", "test", "--all", "--", "--nocapture"][..],
+            &["blaze", "test", "--", "--nocapture"][..],
         ] {
             let parsed = command().try_get_matches_from(words).unwrap_or_else(|error| panic!("{words:?}: {error}"));
             assert!(parsed.subcommand().is_some());
@@ -381,6 +381,19 @@ mod tests {
             let words = ["check", "-vv", "--stats", "--stats"];
             let parsed = parse(&words).unwrap();
             assert!(parsed.flag("verbose") && parsed.flag("stats"));
+    }
+
+    #[test]
+    fn retired_product_commands_are_not_parsed() {
+        for name in [
+            "env", "home", "os", "self", "update", "ci", "rpc", "patch", "store",
+            "completions", "man", "why",
+        ] {
+            assert!(parse(&[name]).is_err(), "{name} must not be a registered product command");
+        }
+        for name in ["check", "build", "run", "test", "clean", "gc", "doctor", "toolchain", "warm-toolchain", "explain"] {
+            assert!(parse(&[name]).is_ok(), "{name} remains a product command");
+        }
     }
 
     #[test]

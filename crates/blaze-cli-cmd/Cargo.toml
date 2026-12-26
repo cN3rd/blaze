@@ -24,7 +24,6 @@ blaze-cli-core.workspace = true
 blaze-cli-sandbox.workspace = true
 blaze-cli-spec.workspace = true
 blaze-core.workspace = true
-blaze-env.workspace = true
 blaze-own.workspace = true
 blaze-report.workspace = true
 blaze-run.workspace = true

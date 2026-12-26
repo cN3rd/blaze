@@ -1,21 +1,18 @@
-//! Transparent `git`-style sibling tool dispatcher for lean core `blaze`.
+//! Optional external `git`-style command dispatcher.
 //!
 //! Resolve beside the current executable, then in the Blaze home bin directory, then on PATH.
-//! Known workspace commands retain their command word (for aliases) and get a build hint on a
-//! miss. External commands see only their own arguments and preserve parser diagnostics on a miss.
+//! External commands see only their own arguments and preserve parser diagnostics on a miss.
 
 // #![blaze::host_glue]
 
-use std::process::{Command, Stdio};
+use std::process::Command;
+#[cfg(not(unix))]
+use std::process::Stdio;
 
 use blaze_cli_core::env::{EnvError, blaze_home, env_var, format_usage_text, user_home};
 use blaze_own::fixed::FixedString;
-use blaze_own::{Alloc, Heap};
-use blaze_report::frame::Caps;
-pub use blaze_tool_rt::sibling::{
-    Forwarding, MissingTool, SiblingTool, forwarded_args, render_missing_tool_fix_box,
-    resolve_external_with, resolve_tool_with, valid_subcommand,
-};
+use blaze_own::Heap;
+pub use blaze_tool_rt::sibling::{resolve_external_with, valid_subcommand};
 use bstd::Cx;
 use bstd::args::Args;
 use bstd::entry::Status;
@@ -59,19 +56,6 @@ impl<'a> ToolSearch<'a> {
 
     fn exe_path(&self) -> Result<&str, ToolDispatchError> {
         self.exe.to_str().ok_or_else(|| ToolDispatchError::Text { what: "blaze executable path is not UTF-8 during sibling lookup" })
-    }
-
-    fn known(&self, tool: SiblingTool, alloc: Alloc<'_>) -> Result<Result<Command, MissingTool>, ToolDispatchError> {
-        Ok(resolve_tool_with(
-            tool,
-            Some(self.exe_path()?),
-            self.blaze_home,
-            self.user_home,
-            self.path_env,
-            EXE_SUFFIX,
-            executable,
-            alloc,
-        ).map(|path| Command::new(path.as_str())))
     }
 }
 
@@ -131,50 +115,8 @@ pub fn dispatch_external(
         }
     };
     let mut cmd = Command::new(path.as_str());
-    cmd.args(forwarded_args(args.each(), Forwarding::External));
+    cmd.args(args.each().skip(2));
     exec_or_spawn_inherited(cx, cmd, err).map(Some)
-}
-
-/// Prints a typed missing-tool refusal and crisp copy-paste `FixBox` to `err`.
-pub fn emit_missing_tool(
-    cx: &Cx,
-    err: &Out,
-    missing: &MissingTool,
-    alloc: Alloc<'_>,
-) -> Result<(), ToolDispatchError> {
-    err.line(cx, format_args!("error: {missing}"))?;
-    let caps = if err.is_terminal() { Caps::RICH } else { Caps::LINES };
-    let rendered = render_missing_tool_fix_box(missing, caps, alloc);
-    if !rendered.is_empty() {
-        err.write_all(cx, rendered.as_bytes())?;
-    }
-    Ok(())
-}
-
-/// Transparently dispatches `blaze <subcmd> [args...]` to its sibling binary `blaze-<tool>`.
-///
-/// On Unix, replaces the current process via `exec` so PID, TTY, signals, stdio, and exit code
-/// are preserved identically. Fails loudly with a `FixBox` build command if `blaze-<tool>` is
-/// not installed (Rule 3: zero silent fallbacks).
-pub fn dispatch_sibling_tool(
-    cx: &Cx,
-    tool: SiblingTool,
-    args: &Args,
-    env: Option<&Env>,
-    err: &Out,
-    heap: &'static Heap,
-) -> Result<Status, ToolDispatchError> {
-    let alloc = heap.alloc();
-    let mut cmd = match ToolSearch::read(env)?.known(tool, alloc)? {
-        Ok(cmd) => cmd,
-        Err(missing) => {
-            emit_missing_tool(cx, err, &missing, alloc)?;
-            return Ok(Status::FAILED);
-        }
-    };
-
-    cmd.args(forwarded_args(args.each(), Forwarding::Workspace));
-    exec_or_spawn_inherited(cx, cmd, err)
 }
 
 fn exec_or_spawn_inherited(
@@ -222,63 +164,8 @@ fn exec_or_spawn_inherited(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Args, Caps, Forwarding, MissingTool, SiblingTool, forwarded_args,
-        render_missing_tool_fix_box, resolve_external_with, resolve_tool_with,
-    };
+    use super::{Args, resolve_external_with};
     use crate::parse_util::{external_candidate, transport_args};
-    use blaze_tool_rt::guarded;
-
-    #[test]
-    fn resolves_sibling_binary_path_and_prefers_current_exe_dir() -> Result<(), MissingTool> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let resolved = resolve_tool_with(
-            SiblingTool::Env,
-            Some("/opt/blaze/bin/blaze"),
-            Some("/var/blaze-home"),
-            Some("/Users/dev"),
-            Some("/opt/blaze/bin:/other"),
-            "",
-            |p| p == "/opt/blaze/bin/blaze-env" || p == "/var/blaze-home/bin/blaze-env",
-            alloc,
-        )?;
-        assert_eq!(resolved.as_str(), "/opt/blaze/bin/blaze-env");
-
-        let from_home = resolve_tool_with(
-            SiblingTool::Env,
-            Some("/opt/blaze/bin/blaze"),
-            Some("/var/blaze-home"),
-            Some("/Users/dev"),
-            Some("/opt/blaze/bin:/other"),
-            "",
-            |p| p == "/var/blaze-home/bin/blaze-env" || p == "/other/blaze-env",
-            alloc,
-        )?;
-        assert_eq!(from_home.as_str(), "/var/blaze-home/bin/blaze-env");
-
-        let from_path = resolve_tool_with(
-            SiblingTool::Env, Some("/out/blaze"), None, Some("/home"), Some("/other:/last"), "",
-            |p| p == "/other/blaze-env" || p == "/last/blaze-env", alloc,
-        )?;
-        assert_eq!(from_path.as_str(), "/other/blaze-env");
-        Ok(())
-    }
-
-    #[test]
-    fn preserves_all_forwarded_args_verbatim() {
-        let raw = [
-            "blaze",
-            "env",
-            "--help",
-            "PATH",
-            "--view=json",
-            "crates/foo/src/lib.rs",
-            "--",
-            "extra",
-        ];
-        assert!(forwarded_args(raw.into_iter(), Forwarding::Workspace).eq(raw[1..].iter().copied()));
-        assert!(forwarded_args(raw.into_iter(), Forwarding::External).eq(raw[2..].iter().copied()));
-    }
 
     #[test]
     fn only_valid_unregistered_names_can_reach_external_dispatch() {
@@ -301,7 +188,7 @@ mod tests {
         let args = Args::from_list(bstd::args::ArgList::from_slices_in(&raw, alloc));
         let (args, local) = transport_args(args, alloc);
         assert!(local);
-        assert!(forwarded_args(args.each(), Forwarding::External).eq(raw[2..].iter().copied()));
+        assert!(args.each().skip(2).eq(raw[2..].iter().copied()));
     }
 
     #[test]
@@ -323,63 +210,4 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn returns_typed_missing_tool_with_exact_build_command_when_absent() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
-        for &tool in SiblingTool::ALL {
-            let spec = blaze_cli_spec::blaze_app::find_subcommand(tool.subcommand())
-                .ok_or("workspace tool must have a registered CLI spec")?;
-            assert_eq!(SiblingTool::from_subcommand(spec.name), Some(tool));
-            let package = match spec.name {
-                "env" | "home" | "os" | "update" => "env",
-                "login" | "logout" | "query" => "query",
-                "man" | "completions" => "shell",
-                name => name,
-            };
-            let expected_bin = guarded::format_scratch(alloc, format_args!("blaze-{}", spec.name));
-            let expected_pkg = guarded::format_scratch(alloc, format_args!("blaze-tool-{package}"));
-            let expected_cmd = if matches!(package, "env" | "shell" | "query") {
-                guarded::format_scratch(alloc, format_args!("blaze build -p blaze-tool-{package} --bin {}", expected_bin.as_str()))
-            } else {
-                guarded::format_scratch(alloc, format_args!("blaze build -p blaze-tool-{package}"))
-            };
-            let Err(missing) = resolve_tool_with(
-                tool,
-                Some("/tmp/nonexistent/blaze"),
-                None,
-                Some("/Users/dev"),
-                Some("/opt/blaze/bin:/other"),
-                "",
-                |_| false,
-                alloc,
-            ) else {
-                return Err("absent tool must return MissingTool");
-            };
-
-            assert_eq!(missing.tool, tool);
-            assert_eq!(missing.binary_name(), expected_bin.as_str());
-            assert_eq!(missing.package_name(), expected_pkg.as_str());
-            assert_eq!(missing.build_command(), expected_cmd.as_str());
-            assert_eq!(missing.searched.len(), 4);
-
-            let expected_bin = expected_bin.as_str();
-            let expected_cmd = expected_cmd.as_str();
-            let rendered = render_missing_tool_fix_box(&missing, Caps::LINES, alloc);
-            assert!(
-                rendered.as_str().contains(expected_cmd),
-                "FixBox for {expected_bin} missing build command `{expected_cmd}`:\n{}",
-                rendered.as_str()
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn maps_every_split_subcommand_and_leaves_core_commands_in_process() {
-        assert_eq!(SiblingTool::from_subcommand("prove"), None);
-
-        for core_cmd in ["check", "build", "run", "test", "gc", "self", "store", "why", "explain", "profile", "jit-exec", "rpc"] {
-            assert_eq!(SiblingTool::from_subcommand(core_cmd), None, "`{core_cmd}` must remain in core blaze");
-        }
-    }
 }

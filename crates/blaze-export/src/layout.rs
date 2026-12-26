@@ -4214,8 +4214,7 @@ pub struct SlotEntry {
     pub shared_slot: bool,
     /// Deterministic BLAKE3 digest of the relocated machine code in `[at .. at + code_len)`.
     pub code_digest: [u8; 32],
-    /// Deterministic 32-byte ABI signature digest verified before in-place patching or startup
-    /// `BZOV01` GOT-overlay swapping.
+    /// Deterministic 32-byte ABI signature digest verified before in-place patching.
     pub abi_hash: [u8; 32],
 }
 

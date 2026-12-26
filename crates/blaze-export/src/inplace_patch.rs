@@ -396,7 +396,6 @@ pub fn plan_inplace_patch_par<'a, R: ExportRunner>(
 enum PlacementPolicy {
     FixedSlots,
     AllowOverflow,
-    ActivateGot,
 }
 
 // Keep the legacy refusal (including ABI digests and data targets) intact while
@@ -521,19 +520,6 @@ pub fn plan_records_par_incremental_patch_checked<'a, R: ExportRunner>(
     runner: &R,
 ) -> Result<IncrementalPatchResult<'a>, ExportError> {
     legacy_plan(prev_binary, prev_slots, changed, PlacementPolicy::AllowOverflow, alloc, runner)
-}
-
-/// Plans a minimal patch that promotes any in-slot (`at == home_at`) edited functions onto
-/// overflow-relocated GOT trampolines so subsequent `BZOV01` startup overlays redirect every
-/// caller purely in memory without touching the executable on disk again.
-pub fn plan_records_par_activate_got_stubs<'a, R: ExportRunner>(
-    prev_binary: &[u8],
-    prev_slots: &SlotTable<'_>,
-    changed: &[PatchEdit<'_>],
-    alloc: Alloc<'a>,
-    runner: &R,
-) -> Result<IncrementalPatchResult<'a>, ExportError> {
-    legacy_plan(prev_binary, prev_slots, changed, PlacementPolicy::ActivateGot, alloc, runner)
 }
 
 fn legacy_plan<'a, R: ExportRunner>(
@@ -764,9 +750,7 @@ fn plan<'a, R: ExportRunner>(
     if let Some(table) = updated.as_mut() {
         for edit in edits.iter() {
             if let Some(old) = previous.slot_of(edit.symbol) {
-                if usize_to_u64(edit.record.code().len()) > old.slot_cap
-                    || (policy == PlacementPolicy::ActivateGot && old.at == old.home_at)
-                {
+                if usize_to_u64(edit.record.code().len()) > old.slot_cap {
                     move_count += 1;
                     if old.at != old.home_at {
                         holes.push((old.at, FreeHole { at: old.at, cap: 0 }));
@@ -887,7 +871,7 @@ fn plan<'a, R: ExportRunner>(
         if image_range(image, old.at, old.code_len).map(hash_fn_code) != Some(old.code_digest) {
             return Err(Refusal::ImageMismatch.into());
         }
-        let needs_move = len > old.slot_cap || (policy == PlacementPolicy::ActivateGot && old.at == old.home_at);
+        let needs_move = len > old.slot_cap;
         let (at, cap) = if !needs_move {
             (old.at, old.slot_cap)
         } else {

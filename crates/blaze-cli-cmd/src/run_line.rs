@@ -689,7 +689,6 @@ pub fn watched_run<R>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rpc_plan::CapturePair;
     use blaze_cli_core::status::{ActiveGroupRef, ActiveItemRef, Activity, Stage, WorkKind};
 
     fn hidden_indicators() -> Indicators {
@@ -702,10 +701,11 @@ mod tests {
 
     #[test]
     fn explicit_color_never_adds_escapes_to_piped_status() {
-        let streams = CapturePair::new(blaze_own::testing::heap());
+        let io = bstd::io::Io::sim(17);
+        let err = io.need_err().expect("simulated stderr");
         let opts = LineOpts::new(
             &|_| None::<String>,
-            &streams.err,
+            &err,
             Choice::Always,
             Command::Run,
             View::Person,

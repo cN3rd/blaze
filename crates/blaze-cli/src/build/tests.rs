@@ -175,7 +175,6 @@ fn usage_message<T: fmt::Debug>(result: Result<T, CliError>) -> &'static str {
         | CliError::TestArgs
         | CliError::TestPool(_)
         | CliError::RunLine(_)
-        | CliError::SelfShelf(_)
         | CliError::StdImage(_)
         | CliError::Start(_)
         | CliError::Export(_)

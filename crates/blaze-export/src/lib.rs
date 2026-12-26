@@ -71,7 +71,6 @@ pub mod native_dylib;
 pub mod native_so;
 #[cfg(feature = "native")]
 pub mod native_merge;
-pub mod overlay;
 pub mod par;
 mod inplace_patch;
 pub mod pe;
@@ -111,11 +110,6 @@ pub use layout::{
     SLOT_TABLE_MAGIC, SlotEntry, SlotMeta, SlotPadding, SlotTable, SlotTableCodecError, apply_patch_batch_to_slice,
     compute_record_abi_hash, parse_link_section,
 };
-pub use overlay::{
-    GotSwap, OVERLAY_MAGIC, OVERLAY_VERSION, OverlayApplyError, OverlayCodecError, OverlayEntryIn,
-    OverlayEntryRef, OverlayManifest, OverlayPlan, OverlaySlabMeasure, encode_overlay,
-    executable_matches_slots_identity, measure_overlay_slab, plan_overlay_application,
-};
 pub use par::{
     BulkIoBackend, BulkSliceWriter, ExportLinkTimes, ExportRunner, ImageSink, MemSliceSink,
     MemSliceWriter, SequentialExportRunner, SliceOutOfBounds, SliceOutputSink, VecImageSink,
@@ -124,7 +118,7 @@ pub use par::{
 pub use inplace_patch::{
     CodeSignatureLayout, InPlacePatchOps, RelinkRequired, RelocSpan, SlotDirectory, SlotRecord,
     SlotUpdate, plan_inplace_patch, plan_inplace_patch_par,
-    PatchEdit, plan_records_par_activate_got_stubs, plan_records_par_incremental_patch,
+    PatchEdit, plan_records_par_incremental_patch,
     plan_records_par_incremental_patch_checked,
 };
 pub use input::{

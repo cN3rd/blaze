@@ -107,7 +107,6 @@ pub(crate) mod libc_interpose;
 pub mod native_lib;
 pub mod observe;
 #[cfg(unix)]
-pub mod overlay;
 pub mod poll;
 #[cfg(unix)]
 pub mod records;

@@ -393,7 +393,7 @@ fn store_facts(cx: &Cx, home: &Dir<ReadOnly>, now_ns: u64, verify: bool) -> Resu
     facts.format = Looked::Present;
     let mut counts = Verification::default();
     if let Some(index) = entries.find("head") {
-        if let Some(head) = crate::store_usage::inspect_store_head(cx, home, &entries, index) {
+        if let Some(head) = blaze_cli_store_ops::head_inspect::inspect_store_head(cx, home, &entries, index) {
             facts.head = Looked::Present;
             facts.recovered_head = head.recovered;
             facts.committed = head.committed.map(|summary| {

@@ -9,7 +9,7 @@ pub mod code_store;
 pub mod env_secret;
 pub mod record_codec;
 pub mod singleflight;
-pub mod store_usage;
+pub mod head_inspect;
 
 /// Only a CLI built for publication may write public records.
 pub const TRUSTED_BUILDER: bool = cfg!(feature = "publish");
