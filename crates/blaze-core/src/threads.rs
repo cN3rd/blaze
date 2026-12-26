@@ -2059,6 +2059,7 @@ fn run_process(
 /// A listen's errand: accepts until its pipe is written or closed. What ends it; `None` once
 /// the driver is gone.
 #[cfg(unix)]
+#[expect(unsafe_code, reason = "the listener remains open throughout this poll")]
 fn accept_until_stopped(
     shared: &Shared,
     listener: &crate::net::Listener,
@@ -2066,22 +2067,25 @@ fn accept_until_stopped(
     listen: Id<Listening>,
     tag: Tag,
 ) -> Option<Done> {
-    use blaze_sys::{Fd, posix::io::{PollEvents, PollFd}};
-    use std::os::fd::AsRawFd as _;
+    use rustix::event::{PollFd, PollFlags};
+    use std::os::fd::{AsFd as _, BorrowedFd};
     // alloc: an error path.
     let failed = |error: io::Error| Some(Done::Failed(IoError(error.to_string())));
     loop {
+        // SAFETY: listener owns this descriptor until the errand ends.
+        let listening = unsafe { BorrowedFd::borrow_raw(listener.fd()) };
+        let stopping = stop.as_fd();
         let mut fds = [
-            PollFd::new(Fd::new(listener.fd()), PollEvents::IN),
-            PollFd::new(Fd::new(stop.as_raw_fd()), PollEvents::IN),
+            PollFd::new(&listening, PollFlags::IN),
+            PollFd::new(&stopping, PollFlags::IN),
         ];
-        match crate::raw::poll(&mut fds, -1) {
+        match rustix::event::poll(&mut fds, None) {
             Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return failed(error),
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(error) => return failed(error.into()),
         }
         let [_, stopping] = &fds;
-        if stopping.found() != PollEvents::NONE {
+        if !stopping.revents().is_empty() {
             return Some(Done::Unlistened);
         }
         match listener.accept() {
@@ -2196,11 +2200,12 @@ struct Starting {
 }
 
 #[cfg(target_os = "linux")]
+#[expect(unsafe_code, reason = "the watch owns its descriptor throughout each poll")]
 mod linux {
-    use blaze_sys::{Errno, Fd, linux::{PollEvents, PollFd}};
+    use rustix::event::{PollFd, PollFlags};
     use std::{
         io,
-        os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd},
+        os::fd::{AsFd as _, BorrowedFd, OwnedFd},
         sync::Arc,
     };
 
@@ -2355,21 +2360,22 @@ mod linux {
         tell: &impl Fn(Done) -> bool,
         heard: &impl Fn(Done) -> Done,
     ) -> Option<Done> {
-        let (stop, wake) = (control.stop.as_raw_fd(), control.wake.as_raw_fd());
         loop {
+            // SAFETY: tree owns this descriptor until the errand ends.
+            let watched = unsafe { BorrowedFd::borrow_raw(tree.raw()) };
             let mut fds = [
-                PollFd::new(Fd::new(tree.raw()), PollEvents::IN),
-                PollFd::new(Fd::new(stop), PollEvents::IN),
-                PollFd::new(Fd::new(wake), PollEvents::IN),
+                PollFd::new(&watched, PollFlags::IN),
+                PollFd::new(&control.stop, PollFlags::IN),
+                PollFd::new(&control.wake, PollFlags::IN),
             ];
-            match crate::raw::poll(&mut fds, -1) {
+            match rustix::event::poll(&mut fds, None) {
                 Ok(_) => {}
-                Err(error) if error.raw_os_error() == Some(i32::from(Errno::Intr.raw())) => continue,
+                Err(rustix::io::Errno::INTR) => continue,
                 // alloc: an error path.
                 Err(error) => return Some(Done::Failed(IoError(error.to_string()))),
             }
             let [events, stopping, waking] = &fds;
-            if waking.found() != PollEvents::NONE {
+            if !waking.revents().is_empty() {
                 reset(control.wake.as_fd());
                 // Drained, not taken: both lists keep their room, so a flush allocates nothing.
                 room.taken.extend(lock(&control.state).flushes.drain(..));
@@ -2399,10 +2405,10 @@ mod linux {
                 }
                 continue;
             }
-            if stopping.found() != PollEvents::NONE {
+            if !stopping.revents().is_empty() {
                 return Some(Done::Unwatched);
             }
-            if events.found() != PollEvents::NONE {
+            if !events.revents().is_empty() {
                 let buffer = &mut room.buffer;
                 // A failed read is looked at again by the next poll, as one that read nothing.
                 if let Ok(n @ 1..) = tree.read(buffer) {
