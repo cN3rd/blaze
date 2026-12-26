@@ -3773,6 +3773,37 @@ fn published(source: &LocalDir, builder: &Builder, root: &Frame) -> (Vec<u8>, Co
     (bytes, seg.digest)
 }
 
+#[test]
+fn a_faulted_local_source_preserves_the_verified_fetch_boundary() {
+    use crate::storage::{FaultStorage, Storage};
+    use std::sync::Arc;
+
+    let root = test_root();
+    let disk = Arc::new(FaultStorage::seeded(17));
+    let at = scratch("fault-source");
+    let mut source = LocalDir::with_storage(&at, disk.clone());
+    let builder = Builder { secret: "the trusted builder's secret" };
+    let (_, digest) = published(&source, &builder, &root);
+    let seg = source.path(&digest, "seg");
+    let statement = source.path(&digest, "statement");
+    disk.sync(&seg).unwrap();
+    disk.sync(&statement).unwrap();
+    disk.sync_dir(&at).unwrap();
+    disk.write(&at.join("unpublished.seg"), b"incomplete").unwrap();
+    disk.crash_cut();
+    assert_eq!(disk.list(&at).unwrap().len(), 2);
+
+    disk.short_next_reads(1);
+    let mut me = driven(1, &reads(), &root);
+    assert_eq!(must_ok(me.fetch_missing(&mut source, &builder, Namespace::PUBLIC, &refs(0..8)), "short read is retried").len(), 1);
+    assert_eq!(read(&mut me, &key(0)), Some((value(0), Namespace::PUBLIC)));
+
+    disk.rot(&seg);
+    let mut other = driven(2, &reads(), &root);
+    assert!(other.fetch_missing(&mut source, &builder, Namespace::PUBLIC, &refs(0..8)).is_err());
+    assert_eq!(read(&mut other, &key(0)), None);
+}
+
 /// A pulled segment is the bytes a builder wrote, mapped as a local one, under its namespace
 /// alone; a forged one (bytes changed under a real statement, or a statement nobody trusted
 /// signed, or one whose namespace was changed) is refused before it is written; and a key is

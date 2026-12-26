@@ -63,6 +63,7 @@ pub mod ptrhash;
 pub mod re_pgm;
 pub mod rans;
 pub mod ribbon;
+pub mod storage;
 
 pub use re_pgm::{RePgm, RePgmView};
 

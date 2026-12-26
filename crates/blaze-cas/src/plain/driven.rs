@@ -11,6 +11,7 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     process,
+    sync::Arc,
 };
 
 use blaze_core::{Completion, Driver, Done, Effect, FileName, LockMode, Native, Tag as EffectTag, wait::Deadline};
@@ -31,6 +32,7 @@ use super::{
     settings::Settings,
 };
 use crate::{Corrupt, Key};
+use crate::storage::{StdStorage, Storage};
 
 mod extent_write;
 
@@ -60,6 +62,7 @@ fn os(call: &'static str, what: &'static str, error: &std::io::Error) -> StoreEr
 /// index by ranged reads, as a bucket's index shard is probed.
 pub struct LocalDir {
     dir: PathBuf,
+    storage: Arc<dyn Storage>,
 }
 
 #[cfg(unix)]
@@ -91,10 +94,15 @@ fn file_read_exact_at(file: &std::fs::File, mut out: &mut [u8], mut at: u64) -> 
 
 impl LocalDir {
     pub fn new(dir: impl Into<PathBuf>) -> LocalDir {
-        LocalDir { dir: dir.into() }
+        LocalDir::with_storage(dir, Arc::new(StdStorage))
     }
 
-    fn path(&self, digest: &ContentId, ext: &str) -> PathBuf {
+    /// Use the same source protocol against a fault-injected disk.
+    pub fn with_storage(dir: impl Into<PathBuf>, storage: Arc<dyn Storage>) -> LocalDir {
+        LocalDir { dir: dir.into(), storage }
+    }
+
+    pub(super) fn path(&self, digest: &ContentId, ext: &str) -> PathBuf {
         // `{:x}`: ContentId's LowerHex, all 64 digits (blaze-ids, the id's own home).
         self.dir.join(format!("{digest:x}.{ext}"))
     }
@@ -109,13 +117,13 @@ impl LocalDir {
             error: format!("{}: {e}", self.dir.display()),
         })?;
         let seg_path = self.path(&described.digest, "seg");
-        std::fs::write(&seg_path, bytes).map_err(|e| StoreError::Io {
+        self.storage.write(&seg_path, bytes).map_err(|e| StoreError::Io {
             doing: "writing a local source's segment",
             file: StoreFile::Segment { id: seg_id },
             error: format!("{} ({} bytes): {e}", seg_path.display(), bytes.len()),
         })?;
         let stmt_path = self.path(&described.digest, "statement");
-        std::fs::write(&stmt_path, statement.encode()).map_err(|e| StoreError::Io {
+        self.storage.write(&stmt_path, &statement.encode()).map_err(|e| StoreError::Io {
             doing: "writing a local source's statement",
             file: StoreFile::Segment { id: seg_id },
             error: format!("{}: {e}", stmt_path.display()),
@@ -127,12 +135,7 @@ impl LocalDir {
     fn read_at(&self, digest: &ContentId, at: u64, out: &mut [u8]) -> Result<(), StoreError> {
         let seg_id = format::segment_id(digest);
         let seg_path = self.path(digest, "seg");
-        let file = std::fs::File::open(&seg_path).map_err(|e| StoreError::Io {
-            doing: "opening a local source's segment",
-            file: StoreFile::Segment { id: seg_id },
-            error: format!("{}: {e}", seg_path.display()),
-        })?;
-        file_read_exact_at(&file, out, at).map_err(|e| StoreError::Io {
+        self.storage.read_exact_at(&seg_path, at, out).map_err(|e| StoreError::Io {
             doing: "reading a local source's segment",
             file: StoreFile::Segment { id: seg_id },
             error: format!("{} at byte {at} ({} bytes): {e}", seg_path.display(), out.len()),
@@ -147,7 +150,7 @@ impl Source for LocalDir {
             return Err(StoreError::Other { what: "a find's answer is one slot for each key asked" });
         }
         found.fill(None);
-        let entries = match std::fs::read_dir(&self.dir) {
+        let entries = match self.storage.list(&self.dir) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(e) => {
                 return Err(StoreError::Io {
@@ -160,13 +163,8 @@ impl Source for LocalDir {
         };
         { 
             let mut digests = cap::Vec::new();
-            for entry in entries {
-                let entry = entry.map_err(|e| StoreError::Io {
-                    doing: "reading an entry of a local source's directory",
-                    file: StoreFile::Directory,
-                    error: format!("{}: {e}", self.dir.display()),
-                })?;
-                let name = entry.file_name();
+            for path in entries {
+                let name = path.file_name().unwrap_or_default();
                 if let Some(stem) = name.to_str().and_then(|it| it.strip_suffix(".seg")) {
                     let digest = match if stem.len() == 64 {
                         const_hex::decode_to_array::<_, 32>(stem.as_bytes())
@@ -180,14 +178,13 @@ impl Source for LocalDir {
                             | const_hex::FromHexError::OddLength,
                         ) => continue,
                     };
-                    let len = entry
-                        .metadata()
+                    let len = self.storage
+                        .len(&path)
                         .map_err(|e| StoreError::Io {
                             doing: "stating a local source's segment",
                             file: StoreFile::Segment { id: format::segment_id(&digest) },
-                            error: format!("{}: {e}", entry.path().display()),
-                        })?
-                        .len();
+                            error: format!("{}: {e}", path.display()),
+                        })?;
                     digests.push((digest, len));
                 }
             }
@@ -198,15 +195,8 @@ impl Source for LocalDir {
                 SegmentLen::new(len).map_err(|why| StoreError::Wire { what: "a local source's segment length", why })?;
                 let seg_id = format::segment_id(&digest);
                 let seg_path = self.path(&digest, "seg");
-                // Open the segment descriptor once per segment instead of re-opening on header, footer,
-                // and every `find_ranged` bisection `pread`.
-                let file = std::fs::File::open(&seg_path).map_err(|e| StoreError::Io {
-                    doing: "opening a local source's segment",
-                    file: StoreFile::Segment { id: seg_id },
-                    error: format!("{}: {e}", seg_path.display()),
-                })?;
                 let read_file = |at: u64, out: &mut [u8]| -> Result<(), StoreError> {
-                    file_read_exact_at(&file, out, at).map_err(|e| StoreError::Io {
+                    self.storage.read_exact_at(&seg_path, at, out).map_err(|e| StoreError::Io {
                         doing: "reading a local source's segment",
                         file: StoreFile::Segment { id: seg_id },
                         error: format!("{} at byte {at} ({} bytes): {e}", seg_path.display(), out.len()),
@@ -254,17 +244,16 @@ impl Source for LocalDir {
     }
 
     fn statement(&mut self, segment: &SegmentRef) -> Result<Statement, StoreError> {
-        use std::io::Read as _;
         let stmt_path = self.path(&segment.digest().0, "statement");
         // Only one extra byte is needed to reject a trailing suffix.
-        let mut bytes = Vec::with_capacity_in(Statement::LEN + 1, Global);
-        std::fs::File::open(&stmt_path)
-            .and_then(|file| file.take((Statement::LEN + 1).widen_to::<u64>()).read_to_end(&mut bytes))
+        let mut bytes = vec![0u8; Statement::LEN + 1];
+        let got = self.storage.read_at(&stmt_path, 0, &mut bytes)
             .map_err(|e| StoreError::Io {
                 doing: "reading a local source's statement",
                 file: StoreFile::Segment { id: format::segment_id(&segment.digest().0) },
                 error: format!("{}: {e}", stmt_path.display()),
             })?;
+        bytes.truncate(got);
         Statement::decode(&bytes).map_err(|why| StoreError::Wire { what: "a local source's statement", why })
     }
 }

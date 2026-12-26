@@ -270,6 +270,7 @@ dependencies = [
  "libc",
  "papaya",
  "parking_lot 0.13.0",
+ "rand_xoshiro",
  "rustix",
  "serde",
  "serde_json",
