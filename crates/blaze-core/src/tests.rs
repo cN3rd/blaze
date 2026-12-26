@@ -197,7 +197,7 @@ fn every_driver_ends_the_script_the_same() {
     {
         let root = dir("uring");
         let root = root.path();
-        let ring = script(&mut ok(crate::uring::Uring::new(&root)));
+        let ring = script(&mut crate::threads::Threads::new(&root, 2));
         assert_eq!(simulated, ring);
     }
 }
@@ -269,7 +269,7 @@ fn every_driver_writes_and_renames_without_a_sync_the_same() {
     {
         let root = dir("unsynced-uring");
         let root = root.path();
-        let ring = unsynced_script(&mut ok(crate::uring::Uring::new(&root)));
+        let ring = unsynced_script(&mut crate::threads::Threads::new(&root, 2));
         assert_eq!(simulated, ring);
     }
     assert_eq!(simulated[&3], format!("{:?}", Done::Read(vec![7; 70_000])));
@@ -912,7 +912,7 @@ fn every_driver_sets_a_files_times_as_asked() {
     assert_eq!(times(&mut Threads::new(&root, 2)), simulated, "threads");
     #[cfg(target_os = "linux")]
     assert_eq!(
-        times(&mut ok(crate::uring::Uring::new(dir("times-uring").path()))),
+        times(&mut Threads::new(dir("times-uring").path(), 2)),
         simulated,
         "io_uring"
     );
@@ -994,7 +994,7 @@ fn a_warm_times_set_allocates_nothing() {
     {
         let root = dir("budget-times-uring");
         let root = root.path();
-        let mut ring = ok(crate::uring::Uring::new(&root));
+        let mut ring = crate::threads::Threads::new(&root, 2);
         write(&mut ring);
         times_rounds(&mut ring, WARM);
         assert_eq!(
@@ -1060,7 +1060,7 @@ fn every_driver_fires_timers_in_their_order() {
     #[cfg(windows)]
     assert_eq!(run(&mut ok(crate::iocp::Iocp::new(dir("timers-iocp").path(), 1))), want);
     #[cfg(target_os = "linux")]
-    assert_eq!(run(&mut ok(crate::uring::Uring::new(dir("timers-uring").path()))), want);
+    assert_eq!(run(&mut Threads::new(dir("timers-uring").path(), 2)), want);
 }
 
 /// Polls until a flush of `watch` asked now is answered, handing every other completion to
@@ -1209,7 +1209,7 @@ fn watches_hear_a_file_written_under_them() {
     assert!(heard.contains(&name("src/keep")), "{heard:?}");
     let root = dir("watch-uring");
     let root = root.path();
-    let heard = run(&mut ok(crate::uring::Uring::new(root)), Some(root));
+    let heard = run(&mut crate::threads::Threads::new(root, 2), Some(root));
     assert!(heard.contains(&name("src/keep")), "{heard:?}");
 }
 
@@ -1281,7 +1281,7 @@ fn every_watching_driver_tells_a_flush_after_the_changes_before_it() {
         let root = dir("flush-uring");
         let root = root.path();
         flushes_follow_the_changes_before_them(
-            &mut ok(crate::uring::Uring::new(&root)),
+            &mut crate::threads::Threads::new(&root, 2),
             &root,
         );
     }
@@ -1400,7 +1400,7 @@ fn every_driver_runs_processes_and_sockets_the_same() {
     {
         let root = socket_dir("uring-processes");
         let root = root.path();
-        let ring = processes_and_sockets(&mut ok(crate::uring::Uring::new(&root)));
+        let ring = processes_and_sockets(&mut crate::threads::Threads::new(&root, 2));
         assert_eq!(simulated, ring);
     }
     #[cfg(target_os = "macos")]
@@ -1491,8 +1491,8 @@ fn a_sandbox_is_made_by_the_confine_or_refused() {
         let root = root.path();
         check(
             &root,
-            run(&mut ok(crate::uring::Uring::new(&root))),
-            run(&mut ok(crate::uring::Uring::new(&root)).confined(Arc::new(Shell))),
+            run(&mut crate::threads::Threads::new(&root, 2)),
+            run(&mut crate::threads::Threads::new(&root, 2).confined(Arc::new(Shell))),
         );
     }
     #[cfg(target_os = "macos")]
@@ -2341,7 +2341,7 @@ fn every_driver_runs_the_host_s_effects_or_refuses_them_naming_why() {
     );
     #[cfg(target_os = "linux")]
     assert_eq!(
-        host(&mut ok(crate::uring::Uring::new(dir("host-uring").path())), true),
+        host(&mut Threads::new(dir("host-uring").path(), 2), true),
         host_wanted(true),
         "io_uring"
     );
@@ -2501,7 +2501,7 @@ fn storage_primitives_work_on_sim_and_native_drivers() {
     #[cfg(target_os = "linux")]
     {
         let root = dir("storage-uring");
-        let mut ring = ok(crate::uring::Uring::new(root.path()));
+        let mut ring = crate::threads::Threads::new(root.path(), 2);
         run_storage_primitives(&mut ring);
     }
 }

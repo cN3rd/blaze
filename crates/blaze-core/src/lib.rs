@@ -4,8 +4,7 @@
 //! reads no clock and starts no thread. It asks for IO by pushing [`Effect`]s, each with a
 //! [`Tag`], and is told how each went by a [`Completion`] with the same tag. A [`Driver`] runs
 //! the effects: [`sim::Sim`] in one thread under a seeded scheduler that reorders, fails and
-//! crashes (deterministic simulation tests), [`threads::Threads`] on the real file system, and
-//! on Linux [`uring::Uring`], on one io_uring.
+//! crashes (deterministic simulation tests), and [`threads::Threads`] on the real file system.
 //!
 //! Files are named relative to the driver's root, so the same state machine runs in a
 //! simulation, a temporary directory or the daemon's state directory unchanged.
@@ -63,10 +62,6 @@ pub const SPAWN_SOURCE: &[&[u8]] = &[
     include_bytes!("process/spawn.rs"),
     include_bytes!("process/spawn/streams.rs"),
     include_bytes!("region_alloc.rs"),
-    include_bytes!("uring.rs"),
-    include_bytes!("uring/files.rs"),
-    include_bytes!("uring/flight.rs"),
-    include_bytes!("uring/ops.rs"),
     include_bytes!("threads.rs"),
     include_bytes!("threads/inline.rs"),
     include_bytes!("threads/opening.rs"),
@@ -196,9 +191,6 @@ mod tags;
 pub mod temp;
 pub mod threads;
 pub mod trust;
-#[cfg(target_os = "linux")]
-#[expect(unsafe_code, reason = "the io_uring driver: its mapped rings, buffers and system calls")]
-pub mod uring;
 pub mod utf8;
 #[cfg(target_os = "linux")]
 #[expect(unsafe_code, reason = "the inotify driver: its system calls and the events it reads")]

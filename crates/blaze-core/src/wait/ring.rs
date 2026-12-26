@@ -42,7 +42,10 @@ use std::{
     time::Duration,
 };
 
-use crate::uring::kernel_addr;
+/// Addresses occupy a full 64-bit field in the Linux ABI, even on 32-bit targets.
+fn kernel_addr<T>(ptr: *const T) -> u64 {
+    crate::wide_len(ptr.expose_provenance())
+}
 use super::{
     CallError, Clock, Deadline, Monotonic, Once, WaitError, Waited,
     direct::monotonic,

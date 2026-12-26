@@ -159,12 +159,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 drivers.push((format!("threads {n}"), Some(n)));
             }
-            "uring" => drivers.push(("uring".to_owned(), None)),
             other => return Err(format!("no driver {other}").into()),
         }
     }
     if drivers.is_empty() {
-        drivers = vec![("threads 4".to_owned(), Some(4)), ("uring".to_owned(), None)];
+        drivers = vec![("threads 4".to_owned(), Some(4))];
     }
     std::fs::create_dir_all(&root)?;
     for (name, threads) in drivers {
@@ -173,10 +172,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::fs::create_dir(&dir)?;
         match threads {
             Some(n) => measure(&name, &dir, &mut Threads::new(&dir, n))?,
-            #[cfg(target_os = "linux")]
-            None => measure(&name, &dir, &mut blaze_core::uring::Uring::new(&dir)?)?,
-            #[cfg(not(target_os = "linux"))]
-            None => eprintln!("uring: Linux only"),
+            None => unreachable!("only threads has a driver"),
         }
         std::fs::remove_dir_all(&dir)?;
     }
