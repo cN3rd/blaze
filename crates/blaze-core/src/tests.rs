@@ -161,7 +161,7 @@ fn every_driver_ends_the_script_the_same() {
     {
         let root = dir("kqueue");
         let root = root.path();
-        let kqueue = script(&mut ok(crate::kqueue::Kqueue::new(&root, 2)));
+        let kqueue = script(&mut crate::threads::Threads::new(&root, 2));
         assert_eq!(simulated, kqueue);
     }
     #[cfg(windows)]
@@ -255,7 +255,7 @@ fn every_driver_writes_and_renames_without_a_sync_the_same() {
     {
         let root = dir("unsynced-kqueue");
         let root = root.path();
-        let kqueue = unsynced_script(&mut ok(crate::kqueue::Kqueue::new(&root, 2)));
+        let kqueue = unsynced_script(&mut crate::threads::Threads::new(&root, 2));
         assert_eq!(simulated, kqueue);
     }
     #[cfg(windows)]
@@ -347,7 +347,7 @@ fn every_driver_reads_above_its_root_the_same() {
         ]
     );
     #[cfg(target_os = "macos")]
-    assert_eq!(above_script(&mut ok(crate::kqueue::Kqueue::new(&start, 2)), 2), simulated);
+    assert_eq!(above_script(&mut Threads::new(&start, 2), 2), simulated);
     // Granted one folder: the answer is cut there, and two up is past the top.
     let one = above_script(&mut sim, 1);
     assert_eq!(one, ["depth 1"]);
@@ -438,7 +438,7 @@ fn every_driver_lists_one_level_the_same() {
     #[cfg(target_os = "macos")]
     {
         let root = dir("entries-kqueue");
-        assert_eq!(entries_script(&mut ok(crate::kqueue::Kqueue::new(root.path(), 2))), simulated);
+        assert_eq!(entries_script(&mut Threads::new(root.path(), 2)), simulated);
     }
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     {
@@ -918,7 +918,7 @@ fn every_driver_sets_a_files_times_as_asked() {
     );
     #[cfg(target_os = "macos")]
     assert_eq!(
-        times(&mut ok(crate::kqueue::Kqueue::new(dir("times-kqueue").path(), 2))),
+        times(&mut Threads::new(dir("times-kqueue").path(), 2)),
         simulated,
         "kqueue"
     );
@@ -1056,7 +1056,7 @@ fn every_driver_fires_timers_in_their_order() {
     assert_eq!(run(&mut Sim::new(3, Faults::default())), want);
     assert_eq!(run(&mut Threads::new(dir("timers-threads").path(), 1)), want);
     #[cfg(target_os = "macos")]
-    assert_eq!(run(&mut ok(crate::kqueue::Kqueue::new(dir("timers-kqueue").path(), 1))), want);
+    assert_eq!(run(&mut Threads::new(dir("timers-kqueue").path(), 1)), want);
     #[cfg(windows)]
     assert_eq!(run(&mut ok(crate::iocp::Iocp::new(dir("timers-iocp").path(), 1))), want);
     #[cfg(target_os = "linux")]
@@ -1407,7 +1407,7 @@ fn every_driver_runs_processes_and_sockets_the_same() {
     {
         let root = socket_dir("kqueue-processes");
         let root = root.path();
-        let kqueue = processes_and_sockets(&mut ok(crate::kqueue::Kqueue::new(&root, 2)));
+        let kqueue = processes_and_sockets(&mut crate::threads::Threads::new(&root, 2));
         assert_eq!(simulated, kqueue);
     }
 }
@@ -1501,8 +1501,8 @@ fn a_sandbox_is_made_by_the_confine_or_refused() {
         let root = root.path();
         check(
             &root,
-            run(&mut ok(crate::kqueue::Kqueue::new(&root, 1))),
-            run(&mut ok(crate::kqueue::Kqueue::new(&root, 1)).confined(Arc::new(Shell))),
+            run(&mut crate::threads::Threads::new(&root, 1)),
+            run(&mut crate::threads::Threads::new(&root, 1).confined(Arc::new(Shell))),
         );
     }
 }
@@ -1647,7 +1647,7 @@ fn a_thousand_reads_open_a_file_once() {
     #[cfg(target_os = "macos")]
     {
         let often_kqueue = dir("often-kqueue");
-        let mut kqueue = ok(crate::kqueue::Kqueue::new(often_kqueue.path(), 1));
+        let mut kqueue = crate::threads::Threads::new(often_kqueue.path(), 1);
         ok(run_until_idle(&mut kqueue, &mut write(), |_, _| {}));
         read_often(&mut kqueue, &memory, &pack, 1000, 16);
         assert_eq!(kqueue.opens(), crate::Opens { opened: 1, closed: 0 });
@@ -2335,7 +2335,7 @@ fn every_driver_runs_the_host_s_effects_or_refuses_them_naming_why() {
     );
     #[cfg(target_os = "macos")]
     assert_eq!(
-        host(&mut ok(crate::kqueue::Kqueue::new(dir("host-kqueue").path(), 2)), true),
+        host(&mut Threads::new(dir("host-kqueue").path(), 2), true),
         host_wanted(true),
         "kqueue"
     );
@@ -2490,7 +2490,7 @@ fn storage_primitives_work_on_sim_and_native_drivers() {
     #[cfg(target_os = "macos")]
     {
         let root = dir("storage-kqueue");
-        let mut kq = ok(crate::kqueue::Kqueue::new(root.path(), 2));
+        let mut kq = crate::threads::Threads::new(root.path(), 2);
         run_storage_primitives(&mut kq);
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]

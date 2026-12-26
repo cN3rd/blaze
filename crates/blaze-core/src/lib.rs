@@ -9,9 +9,7 @@
 //! Files are named relative to the driver's root, so the same state machine runs in a
 //! simulation, a temporary directory or the daemon's state directory unchanged.
 //!
-//! On macOS [`kqueue::Kqueue`] keeps sockets, processes and FSEvents' watches on one kqueue,
-//! the file calls on threads, and timers in a [`wheel::Wheel`] its wait ends at, as every
-//! driver does. A process of [`Effect::Spawn`] in a sandbox is made
+//! A process of [`Effect::Spawn`] in a sandbox is made
 //! by the [`Confine`] a driver is given; a driver given none refuses it.
 //!
 //! On Windows [`iocp::Iocp`]. Each target's is its [`Native`] driver.
@@ -106,8 +104,6 @@ pub mod request;
 #[expect(unsafe_code, reason = "the IOCP driver: Win32 calls and the OVERLAPPEDs the kernel writes")]
 pub mod iocp;
 mod journal;
-#[cfg(target_os = "macos")]
-pub mod kqueue;
 mod locks;
 #[cfg(unix)]
 #[expect(unsafe_code, reason = "sockets: descriptors owned from raw and the calls std lacks")]
