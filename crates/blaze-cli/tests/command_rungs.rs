@@ -61,7 +61,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use blaze_sys::posix::signal::{SIGKILL, kill};
 use support::fresh_home;
 
 /// How long one rung's `blaze` child may take before its process group is killed and it is
@@ -264,7 +263,10 @@ fn run_blaze(blaze: &Path, word: Word, dir: &Path, home: &Path, path: &OsStr, lo
             break status;
         }
         if started.elapsed() >= deadline {
-            kill(-pid, SIGKILL).unwrap_or_else(|error| panic!("killing blaze group {pid}: {error:?}"));
+            // SAFETY: negative pid addresses the child's process group, not this process.
+            if unsafe { libc::kill(-pid, libc::SIGKILL) } == -1 {
+                panic!("killing blaze group {pid}: {}", std::io::Error::last_os_error());
+            }
             let killed = Instant::now();
             // Waiting for the killed child to be reaped.
             while child.try_wait().unwrap_or_else(|error| panic!("reaping blaze: {error}")).is_none() {

@@ -84,7 +84,7 @@ pub(crate) fn fresh_home_guard(test: &str, with_shelf: bool) -> TempDir {
                 }
                 if let Err(error) = std::fs::hard_link(&path, &at) {
                     #[cfg(unix)]
-                    if error.raw_os_error() != Some(i32::from(blaze_sys::Errno::XDev.raw())) {
+                    if error.raw_os_error() != Some(libc::EXDEV) {
                         panic!("hard-linking the shelf's {} at {}: {error}", path.display(), at.display());
                     }
                     std::fs::copy(&path, &at).unwrap_or_else(|copy_err| {
