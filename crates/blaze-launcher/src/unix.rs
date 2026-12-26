@@ -821,10 +821,11 @@ mod completion_tests {
         use std::fs;
         use std::os::unix::fs::symlink;
 
-        let dir = std::env::temp_dir().join(format!("blaze-marker-{}", std::process::id()));
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(".work")
+            .join(format!("blaze-marker-{}", std::process::id()));
+        fs::create_dir_all(dir.parent().unwrap()).unwrap();
         fs::create_dir(&dir).unwrap();
-        let mut cleanup = Ok(());
-        let dir = bstd::safety::ScopeGuard::new(dir, |path| cleanup = fs::remove_dir_all(path));
         let path = dir.join("marker");
         let original = dir.join("original");
         drop(MarkerSink::open_file(&path).unwrap());
@@ -840,8 +841,7 @@ mod completion_tests {
         assert_eq!(fs::read(&path).unwrap(), b"untouched");
         let bytes = fs::read(&original).unwrap();
         assert_eq!(TestCompletion::decode_marker(&bytes), Ok(TestCompletion::NormalReturn));
-        drop(dir);
-        cleanup.expect("remove marker test directory");
+        fs::remove_dir_all(dir).expect("remove marker test directory");
     }
 
     #[test]
@@ -1352,7 +1352,18 @@ fn wait_for_viewer_poll(
 
 #[cfg(test)]
 mod viewer_tests {
-    use super::{Duration, Errno, wait_for_viewer_poll};
+    use super::{Duration, Errno, retry_intr, wait_for_viewer_poll};
+
+    #[test]
+    fn interrupted_operation_stops_at_retry_limit() {
+        let mut attempts = 0;
+        let result = retry_intr::<()>(|| {
+            attempts += 1;
+            Err(Errno::INTR)
+        });
+        assert_eq!(result, Err(Errno::INTR));
+        assert_eq!(attempts, 1024);
+    }
 
     #[test]
     fn interrupted_viewer_poll_sleeps_only_the_remaining_interval() {
@@ -1490,8 +1501,14 @@ static BUNDLE_CAPABILITY: [u8; 32] = blaze_export::bundle::BUNDLE_LAUNCHER_MARKE
 const BUNDLE_CAPABILITY_MARKER_INDEX: usize = 31;
 const _: () = assert!(BUNDLE_CAPABILITY_MARKER_INDEX < BUNDLE_CAPABILITY.len());
 
-pub(crate) fn retry_intr<T>(operation: impl FnMut() -> Result<T, Errno>) -> Result<T, Errno> {
-    bstd::safety::eintr_retry(1024, operation, |why| *why == Errno::INTR)
+pub(crate) fn retry_intr<T>(mut operation: impl FnMut() -> Result<T, Errno>) -> Result<T, Errno> {
+    for _ in 1..1024 {
+        match operation() {
+            Err(Errno::INTR) => continue,
+            result => return result,
+        }
+    }
+    operation()
 }
 
 enum BundleReadError {
