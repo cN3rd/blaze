@@ -103,7 +103,7 @@ pub fn in_split_order<'a, T>(arrived: Vec<(u32, T), SharedAlloc<'a>>, splits: us
     slots.extend((0..splits).map(|_| None));
     let mut order: Vec<u32, SharedAlloc<'a>> = Vec::with_capacity_in(arrived.len(), alloc);
     for (split, one) in arrived.into_iter() {
-        let Some(slot) = slots.get_mut(bstd::int::idx(split)) else {
+        let Some(slot) = slots.get_mut(usize::try_from(split).unwrap_or(usize::MAX)) else {
             return Err(MergeError::Past { split, splits: count });
         };
         if slot.is_some() {
@@ -118,7 +118,7 @@ pub fn in_split_order<'a, T>(arrived: Vec<(u32, T), SharedAlloc<'a>>, splits: us
     if plant == MergePlant::Arrival {
         let mut out: Vec<T, SharedAlloc<'a>> = Vec::with_capacity_in(splits, alloc);
         for split in order.iter() {
-            if let Some(one) = slots.get_mut(bstd::int::idx(*split)).and_then(Option::take) {
+            if let Some(one) = slots.get_mut(usize::try_from(*split).unwrap_or(usize::MAX)).and_then(Option::take) {
                 out.push(one);
             }
         }

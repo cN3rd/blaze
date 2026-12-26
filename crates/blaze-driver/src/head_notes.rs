@@ -5,7 +5,6 @@
 use blaze_own::BoxCompat;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::{Alloc, String, Vec};
-use bstd::int::{Int, idx};
 use bstd::mem::Frame;
 
 const SEP: char = '\u{1F}';
@@ -123,7 +122,7 @@ impl Group<'_, '_> {
     /// Cache exactly the fields printed in the group line.
     pub fn digest(&self) -> ContentId {
         let mut h = Hasher::new("blaze-cli rendered head group 1");
-        h.update(&self.rows.len().widen_to::<u64>().to_le_bytes()).part(self.why.as_bytes());
+        h.update(&u64::try_from(self.rows.len()).unwrap_or(u64::MAX).to_le_bytes()).part(self.why.as_bytes());
         for (_, head) in self.rows.iter().take(NAMED) {
             h.part(head.as_bytes());
         }
@@ -167,7 +166,7 @@ pub fn groups<'a, 'b, 'f>(
 /// Only show an unresolved path when the range cuts path text with the
 /// failed segment in the item's own signature.
 pub fn written_path(signature: &str, start: u32, end: u32, at: usize) -> Option<&str> {
-    let text = signature.get(idx(start)..idx(end))?;
+    let text = signature.get(usize::try_from(start).unwrap_or(usize::MAX)..usize::try_from(end).unwrap_or(usize::MAX))?;
     let spelled = !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | ':' | '<' | '>' | ',' | ' ' | '$' | '\'' | '&' | '(' | ')' | '[' | ']' | ';' | '=' | '\n'));
     (spelled && text.split("::").count() > at).then_some(text)
 }

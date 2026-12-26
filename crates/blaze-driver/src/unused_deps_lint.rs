@@ -72,7 +72,7 @@ pub fn parse_crate_root_lint_level(text: &str) -> Option<UnusedDepLevel> {
             loop {
                 let token = self.tokens.next()?;
                 let start = self.pos;
-                self.pos = start.saturating_add(bstd::int::Cast::<u32, usize>::widen(token.len));
+                self.pos = start.saturating_add(usize::try_from(token.len).unwrap_or(usize::MAX));
                 if matches!(
                     token.kind,
                     TokenKind::Whitespace

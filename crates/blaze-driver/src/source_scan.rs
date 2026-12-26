@@ -385,7 +385,7 @@ pub(crate) fn significant_tokens(text: &str) -> impl Iterator<Item = (blaze_lex:
     let mut offset = 0usize;
     tokenize(text, FrontmatterAllowed::No, Cpu::BASELINE).filter_map(move |token| {
         let start = offset;
-        offset += bstd::int::idx(token.len);
+        offset += usize::try_from(token.len).unwrap_or(usize::MAX);
         if matches!(token.kind, TokenKind::Whitespace | TokenKind::LineComment { .. }
             | TokenKind::BlockComment { .. } | TokenKind::Frontmatter { .. }) {
             return None;
@@ -456,7 +456,7 @@ pub fn scan_stage2_unsafe_tokens(text: &str) -> Option<(usize, usize, &'static s
                 TokenKind::Literal {
                     kind: LiteralKind::Str { terminated: true } | LiteralKind::RawStr { n_hashes: Some(_) },
                     suffix_start,
-                } if bstd::int::idx(suffix_start) == hi - lo
+                } if usize::try_from(suffix_start).unwrap_or(usize::MAX) == hi - lo
             ));
         }
         let &(next, _, end, spelling) = tokens.peek()?;

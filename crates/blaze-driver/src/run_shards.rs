@@ -2,7 +2,6 @@
 
 use blaze_ids::{ContentId, Hasher};
 use blaze_typeck::ItemKey;
-use bstd::int::Int;
 
 const BODY_ROW_ACC_DOMAIN: &str = "blaze-cli run ids body row multiset 1";
 const CRATE_BODIES_DIGEST_DOMAIN: &str = "blaze-cli run ids crate bodies digest 1";
@@ -19,8 +18,8 @@ pub fn prefix_of(item: ItemKey) -> [u8; 8] {
 /// - 500 tiny crates pack into the same bounded 256 shards with zero tiny-file explosion.
 #[inline]
 pub fn body_bucket(item: ItemKey) -> u8 {
-    let hi = (item.0 >> 64).truncate_to::<u64>();
-    let lo = item.0.truncate_to::<u64>();
+    let hi = (item.0 >> 64) as u64;
+    let lo = item.0 as u64;
     bucket(lo ^ hi.rotate_left(17))
 }
 
@@ -37,7 +36,7 @@ fn bucket(mut x: u64) -> u8 {
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     x ^= x >> 31;
-    (x >> 56).truncate_to::<u8>()
+    (x >> 56) as u8
 }
 
 #[inline]

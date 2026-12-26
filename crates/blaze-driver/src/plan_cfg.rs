@@ -136,7 +136,7 @@ pub fn hash_cfg_tokens(h: &mut Hasher, written: &str) {
     let mut count = 0u32;
     for token in blaze_lex::tokenize(written, blaze_lex::FrontmatterAllowed::No, blaze_lex::Cpu::BASELINE) {
         let start = end;
-        end += bstd::int::Cast::<u32, usize>::widen(token.len);
+        end += usize::try_from(token.len).unwrap_or(usize::MAX);
         if matches!(
             token.kind,
             blaze_lex::TokenKind::Whitespace | blaze_lex::TokenKind::LineComment { .. } | blaze_lex::TokenKind::BlockComment { .. }

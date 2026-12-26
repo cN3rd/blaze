@@ -8,7 +8,6 @@ use blaze_ids::ContentId;
 use blaze_own::{Alloc, Heap4, Vec};
 use blaze_surface::Edition;
 use blaze_zir::Extensions;
-use bstd::int::idx;
 
 /// Content-addressed domain for Wave-0 pre-parsed outline cache keys (Rule 21).
 const OUTLINE_KEY_DOMAIN: &str = "blaze-cli engine-names preparsed outline 1";
@@ -254,7 +253,7 @@ impl<'a> KahnScheduler<'a> {
             // A deduplicated row contains at most node_count distinct dependencies.
             in_deg.push(u32::try_from(row.len()).map_err(|_| KahnError::TooManyNodes { count })?);
             for &dep_u32 in row.iter() {
-                if let Some(slot) = rev_deg.get_mut(idx(dep_u32)) {
+                if let Some(slot) = rev_deg.get_mut(usize::try_from(dep_u32).unwrap_or(usize::MAX)) {
                     *slot = slot.saturating_add(1);
                 }
             }
@@ -266,7 +265,7 @@ impl<'a> KahnScheduler<'a> {
         let mut acc = 0usize;
         dependents_offsets.push(0);
         for &deg in rev_deg.iter() {
-            acc = acc.saturating_add(idx(deg));
+            acc = acc.saturating_add(usize::try_from(deg).unwrap_or(usize::MAX));
             dependents_offsets.push(acc);
         }
         let mut cursor = Vec::with_capacity_in(count, alloc);
@@ -275,11 +274,11 @@ impl<'a> KahnScheduler<'a> {
         }
         let mut dependents_items = Vec::from_elem_in(0u32, deps_items.len(), alloc);
         for u_u32 in 0..node_count {
-            let u = idx(u_u32);
+            let u = usize::try_from(u_u32).unwrap_or(usize::MAX);
             let from = deps_offsets.get(u).copied().unwrap_or(0);
             let to = deps_offsets.get(u.saturating_add(1)).copied().unwrap_or(from);
             for &dep_u32 in deps_items.get(from..to).unwrap_or(&[]) {
-                if let Some(pos) = cursor.get_mut(idx(dep_u32)) {
+                if let Some(pos) = cursor.get_mut(usize::try_from(dep_u32).unwrap_or(usize::MAX)) {
                     if let Some(dst) = dependents_items.get_mut(*pos) {
                         *dst = u_u32;
                         *pos = pos.saturating_add(1);
@@ -293,18 +292,18 @@ impl<'a> KahnScheduler<'a> {
         rem.extend_from_slice(&in_deg);
         let mut topo = Vec::with_capacity_in(count, alloc);
         for u_u32 in 0..node_count {
-            if rem.get(idx(u_u32)) == Some(&0) {
+            if rem.get(usize::try_from(u_u32).unwrap_or(usize::MAX)) == Some(&0) {
                 topo.push(u_u32);
             }
         }
         let mut head = 0usize;
         while let Some(&u_u32) = topo.get(head) {
             head = head.saturating_add(1);
-            let u = idx(u_u32);
+            let u = usize::try_from(u_u32).unwrap_or(usize::MAX);
             let from = dependents_offsets.get(u).copied().unwrap_or(0);
             let to = dependents_offsets.get(u.saturating_add(1)).copied().unwrap_or(from);
             for &v_u32 in dependents_items.get(from..to).unwrap_or(&[]) {
-                if let Some(left) = rem.get_mut(idx(v_u32)) {
+                if let Some(left) = rem.get_mut(usize::try_from(v_u32).unwrap_or(usize::MAX)) {
                     *left = left.saturating_sub(1);
                     if *left == 0 {
                         topo.push(v_u32);
@@ -324,7 +323,7 @@ impl<'a> KahnScheduler<'a> {
             alloc,
         );
         for &u_u32 in topo.iter().rev() {
-            let u = idx(u_u32);
+            let u = usize::try_from(u_u32).unwrap_or(usize::MAX);
             let from = dependents_offsets.get(u).copied().unwrap_or(0);
             let to = dependents_offsets.get(u.saturating_add(1)).copied().unwrap_or(from);
             let children = dependents_items.get(from..to).unwrap_or(&[]);
@@ -332,7 +331,7 @@ impl<'a> KahnScheduler<'a> {
             let mut max_child_height = 0u64;
             let mut max_child_chain = 0u32;
             for &v_u32 in children {
-                if let Some(pv) = priorities.get(idx(v_u32)) {
+                if let Some(pv) = priorities.get(usize::try_from(v_u32).unwrap_or(usize::MAX)) {
                     max_child_height = max_child_height.max(pv.critical_height);
                     max_child_chain = max_child_chain.max(pv.chain_height);
                 }
@@ -395,7 +394,7 @@ impl<'a> KahnScheduler<'a> {
 
     /// Dispatches the highest-priority ready node.
     pub fn pop_ready(&mut self) -> Option<usize> {
-        let node = idx(self.ready.pop()?.id);
+        let node = usize::try_from(self.ready.pop()?.id).unwrap_or(usize::MAX);
         *self.states.get_mut(node)? = NodeState::Dispatched;
         Some(node)
     }
@@ -415,7 +414,7 @@ impl<'a> KahnScheduler<'a> {
         let to = self.dependents_offsets.get(node.saturating_add(1)).copied().unwrap_or(from);
         let children = self.dependents_items.get(from..to).unwrap_or(&[]);
         for &child_u32 in children {
-            let child = idx(child_u32);
+            let child = usize::try_from(child_u32).unwrap_or(usize::MAX);
             if let Some(counter) = self.remaining_deps.get(child) {
                 // Each deduplicated edge contributes one count and is visited exactly once.
                 if counter.fetch_sub(1, Ordering::AcqRel) == 1 {
@@ -465,7 +464,7 @@ pub fn reweight_critical_heights<'a, 'mem>(
 ) -> Vec<u64, Alloc<'mem>> {
     let mut heights = Vec::from_elem_in(0u64, count, alloc);
     for &u_u32 in topo.iter().rev() {
-        let u = idx(u_u32);
+        let u = usize::try_from(u_u32).unwrap_or(usize::MAX);
         let dependents = dependents_of(u);
         let fanout = u64::try_from(dependents.len()).unwrap_or(u64::MAX);
         let source_kib = crate_source_bytes.get(u).copied().unwrap_or(0) / 1024;
@@ -475,7 +474,7 @@ pub fn reweight_critical_heights<'a, 'mem>(
         let own_work = 1u64.saturating_add(source_kib).saturating_add(fanout.saturating_mul(4));
         let mut max_child = 0u64;
         for &v_u32 in dependents {
-            max_child = max_child.max(heights.get(idx(v_u32)).copied().unwrap_or(0));
+            max_child = max_child.max(heights.get(usize::try_from(v_u32).unwrap_or(usize::MAX)).copied().unwrap_or(0));
         }
         if let Some(slot) = heights.get_mut(u) {
             *slot = own_work.saturating_add(max_child);
@@ -541,7 +540,7 @@ use blaze_own::{String, Vec, testing::heap};
                 Some(KahnError::InvalidDependency { node: 0, dependency }),
             );
         }
-        if let Some(count) = bstd::int::idx(u32::MAX).checked_add(1) {
+        if let Some(count) = usize::try_from(u32::MAX).unwrap_or(usize::MAX).checked_add(1) {
             assert_eq!(
                 KahnScheduler::new(count, |_| core::iter::empty(), |_| 1, heap().alloc()).err(),
                 Some(KahnError::TooManyNodes { count }),

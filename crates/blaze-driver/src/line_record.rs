@@ -310,7 +310,7 @@ mod tests {
 
     #[test]
     fn only_paths_reserve_the_largest_length() {
-        let max = bstd::int::idx(NO_PATH);
+        let max = usize::try_from(NO_PATH).unwrap_or(usize::MAX);
         assert_eq!(path_len(max - 1), Ok(NO_PATH - 1));
         assert!(path_len(max).is_err());
         assert_eq!(wire_len(max, "words"), Ok(u32::MAX));
