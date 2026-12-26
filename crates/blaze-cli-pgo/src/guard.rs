@@ -4,7 +4,6 @@
 
 use crate::key::CallContextKey;
 use crate::sketch::{ContextSketch, FnCallsiteSketch, SketchKey};
-use bstd::int::Cast;
 
 pub const RATIO_SCALE: u64 = 1000;
 pub const DEFAULT_GUARD_LAMBDA_MILLI: u64 = 500;
@@ -14,7 +13,7 @@ const fn harmonic_nano(k: usize) -> u64 {
     let mut sum = 0;
     let mut i = 1;
     while i <= k && i <= 1_000_000_000 {
-        sum += 1 + 999_999_999u64 / Cast::<usize, u64>::widen(i);
+        sum += 1 + 999_999_999u64 / i as u64;
         i += 1;
     }
     sum
@@ -33,11 +32,11 @@ const fn harmonic_milli(k: usize) -> u64 {
 /// request sequence independent of its random draws. That theorem applies to
 /// the Marking shadow. Switching on decayed windows is a heuristic.
 pub const fn guard_competitive_ratio_bound_milli(k: usize, lambda_milli: u64) -> u64 {
-    let scale = Cast::<u64, u128>::widen(RATIO_SCALE);
-    let numerator = 2 * Cast::<u64, u128>::widen(harmonic_nano(k)) * (scale + Cast::<u64, u128>::widen(lambda_milli));
+    let scale = RATIO_SCALE as u128;
+    let numerator = 2 * (harmonic_nano(k) as u128) * (scale + lambda_milli as u128);
     let denominator = 1_000_000 * scale;
     let scaled = numerator / denominator + if numerator % denominator != 0 { 1 } else { 0 };
-    Cast::<u128, u64>::saturate(scaled)
+    if scaled > u64::MAX as u128 { u64::MAX } else { scaled as u64 }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,14 +76,14 @@ struct Slots<K, const CAP: usize, const BUCKETS: usize> {
 impl<K: SketchKey, const CAP: usize, const BUCKETS: usize> Slots<K, CAP, BUCKETS> {
     fn new() -> Self {
         const {
-            assert!(CAP > 0 && CAP < Cast::<u16, usize>::widen(u16::MAX));
+            assert!(CAP > 0 && CAP < u16::MAX as usize);
             assert!(BUCKETS.is_power_of_two() && BUCKETS >= CAP * 2);
         }
         Self { keys: [K::EMPTY; CAP], buckets: [EMPTY_SLOT; BUCKETS], len: 0 }
     }
 
     fn bucket(key: &K) -> usize {
-        bstd::int::idx(key.fingerprint()) & (BUCKETS - 1)
+        usize::try_from(key.fingerprint()).expect("fingerprint fits usize") & (BUCKETS - 1)
     }
 
     /// Locates a resident key or its first empty probe bucket.
@@ -125,7 +124,7 @@ impl<K: SketchKey, const CAP: usize, const BUCKETS: usize> Slots<K, CAP, BUCKETS
         }
         let bucket = self.probe(&key);
         self.keys[slot] = key;
-        self.buckets[bucket] = Cast::<usize, u16>::truncate(slot);
+        self.buckets[bucket] = u16::try_from(slot).expect("slot fits u16");
     }
 }
 
@@ -170,10 +169,10 @@ impl<const CAP: usize> Marks<CAP> {
     fn victim(&mut self) -> usize {
         if self.unmarked_len == 0 {
             for i in 0..CAP {
-                self.unmarked_slots[i] = Cast::<usize, u16>::truncate(i);
-                self.unmarked_pos[i] = Cast::<usize, u16>::truncate(i);
+                self.unmarked_slots[i] = u16::try_from(i).expect("slot fits u16");
+                self.unmarked_pos[i] = u16::try_from(i).expect("slot fits u16");
             }
-            self.unmarked_len = Cast::<usize, u16>::truncate(CAP);
+            self.unmarked_len = u16::try_from(CAP).expect("capacity fits u16");
         }
         let len = u64::from(self.unmarked_len);
         // Reject the incomplete remainder so every unmarked slot has equal weight.
@@ -181,7 +180,7 @@ impl<const CAP: usize> Marks<CAP> {
         loop {
             let bits = self.next_u64();
             if bits >= cutoff {
-                return usize::from(self.unmarked_slots[Cast::<u64, usize>::truncate(bits % len)]);
+                return usize::from(self.unmarked_slots[usize::try_from(bits % len).expect("victim fits usize")]);
             }
         }
     }
@@ -232,16 +231,16 @@ impl<const CAP: usize> HeatOrder<CAP> {
 
     fn swap(&mut self, a: usize, b: usize) {
         self.heap.swap(a, b);
-        self.positions[usize::from(self.heap[a])] = Cast::<usize, u16>::truncate(a);
-        self.positions[usize::from(self.heap[b])] = Cast::<usize, u16>::truncate(b);
+        self.positions[usize::from(self.heap[a])] = u16::try_from(a).expect("position fits u16");
+        self.positions[usize::from(self.heap[b])] = u16::try_from(b).expect("position fits u16");
     }
 
     fn update(&mut self, slot: usize, heat: u64, old_len: usize, len: usize) {
         let mut pos = usize::from(self.positions[slot]);
         if slot == old_len {
             pos = slot;
-            self.heap[pos] = Cast::<usize, u16>::truncate(slot);
-            self.positions[slot] = Cast::<usize, u16>::truncate(pos);
+            self.heap[pos] = u16::try_from(slot).expect("slot fits u16");
+            self.positions[slot] = u16::try_from(pos).expect("position fits u16");
         } else if self.heats[slot] == heat {
             return;
         }
@@ -335,7 +334,7 @@ impl<K: SketchKey, const CAP: usize, const BUCKETS: usize> GuardCache<K, CAP, BU
         self.robust_misses += u64::from(robust);
         self.advice_misses += u64::from(advice);
         self.cooldown_accesses = self.cooldown_accesses.saturating_sub(1);
-        let grace = (Cast::<usize, u64>::widen(CAP) / 2).max(2);
+        let grace = (u64::try_from(CAP).expect("capacity fits u64") / 2).max(2);
         let robust = u128::from(self.robust_misses);
         let limit = robust + robust * u128::from(self.lambda_milli) / u128::from(RATIO_SCALE);
         match self.mode {
@@ -482,7 +481,6 @@ mod tests {
     use crate::key::CallContextKey;
     use crate::sketch::{ContextSketch, FnCallsiteKey, FnCallsiteSketch, SketchKey};
     use blaze_sim::{Broken, Config, Tape};
-    use bstd::int::Cast;
     use core::fmt;
 
     const CAP: usize = 8;
@@ -572,17 +570,17 @@ mod tests {
         requests[i + 1..]
             .iter()
             .position(|&future| future == requests[i])
-            .map_or(0, |distance| u64::MAX - Cast::<usize, u64>::widen(i + 1 + distance))
+            .map_or(0, |distance| u64::MAX - u64::try_from(i + 1 + distance).expect("distance fits u64"))
     }
 
     fn accurate_stream(tape: &Tape) -> [u16; 256] {
         core::array::from_fn(|i| {
             if i % 16 == 15 {
-                16 + Cast::<usize, u16>::truncate(i / 16)
+                16 + u16::try_from(i / 16).expect("rank fits u16")
             } else {
                 let a = tape.index(CAP - 1, "hot choice");
                 let b = tape.index(CAP - 1, "hot skew");
-                Cast::<usize, u16>::truncate(a.min(b))
+                u16::try_from(a.min(b)).expect("rank fits u16")
             }
         })
     }
@@ -592,9 +590,9 @@ mod tests {
         core::array::from_fn(|i| {
             let within = i % ROUND;
             if within == 0 {
-                COLD + Cast::<usize, u16>::truncate(i / ROUND)
+                COLD + u16::try_from(i / ROUND).expect("rank fits u16")
             } else {
-                32 + Cast::<usize, u16>::truncate((within - 1 + rotation) % (CAP - 1))
+                32 + u16::try_from((within - 1 + rotation) % (CAP - 1)).expect("rank fits u16")
             }
         })
     }
@@ -634,7 +632,7 @@ mod tests {
         let stats = guard.stats();
         assert!(blind_misses > 12 * opt);
         if actual_misses * RATIO_SCALE
-            > stats.guard_competitive_ratio_bound * opt + 2 * Cast::<usize, u64>::widen(CAP) * RATIO_SCALE
+            > stats.guard_competitive_ratio_bound * opt + 2 * u64::try_from(CAP).expect("capacity fits u64") * RATIO_SCALE
         {
             return Err(Broken::Oracle(GuardBroken::CompetitiveRatioExceeded {
                 actual: actual_misses,
@@ -673,14 +671,14 @@ mod tests {
         // that rate on favorable draws, so recovery here is a seeded regression.
         let repaired: [u16; PROBES + 1024] = core::array::from_fn(|i| {
             if i < PROBES {
-                COLD + Cast::<usize, u16>::truncate(i)
+                COLD + u16::try_from(i).expect("rank fits u16")
             } else {
-                128 + Cast::<usize, u16>::truncate((i - PROBES) % (CAP + 1))
+                128 + u16::try_from((i - PROBES) % (CAP + 1)).expect("rank fits u16")
             }
         });
         accurate(&mut guard, &repaired);
         assert_eq!(guard.mode(), GuardMode::Advice);
-        let stable: [u16; 64] = core::array::from_fn(|i| 128 + Cast::<usize, u16>::truncate(i % CAP));
+        let stable: [u16; 64] = core::array::from_fn(|i| 128 + u16::try_from(i % CAP).expect("rank fits u16"));
         assert!(accurate(&mut guard, &stable) <= belady_opt_misses(&stable));
         assert_eq!(guard.mode(), GuardMode::Advice);
         Ok(())

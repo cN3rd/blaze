@@ -114,7 +114,7 @@ fn entry_is_better<K: Ord>(
 
 impl<K: SketchKey, const CAP: usize> SpaceSavingSketch<K, CAP> {
     pub const fn new() -> Self {
-        const { assert!(CAP > 0 && CAP <= bstd::int::Cast::<u16, usize>::widen(u16::MAX)) };
+        const { assert!(CAP > 0 && CAP <= u16::MAX as usize) };
         Self {
             keys: [K::EMPTY; CAP],
             counts: [0; CAP],
@@ -367,7 +367,7 @@ pub(crate) mod tests {
     ) -> Result<(), Broken<SketchBroken>> {
         let total: u64 = truth.iter().sum();
         assert_eq!(sketch.total_observations(), total);
-        let budget = total / bstd::int::Cast::<usize, u64>::widen(CAP);
+        let budget = total / u64::try_from(CAP).expect("capacity fits u64");
         assert!(sketch.min_count() <= budget);
         for (rank, &actual) in truth.iter().enumerate() {
             let index = u8::try_from(rank).map_err(|_| Broken::Harness("key rank exceeds u8".into()))?;
@@ -404,7 +404,7 @@ pub(crate) mod tests {
             let mut cdf = [0; KEYS];
             let mut mass = 0;
             for (i, end) in cdf.iter_mut().enumerate() {
-                let rank = bstd::int::Cast::<usize, u64>::widen(i) + 1;
+                let rank = u64::try_from(i).expect("rank fits u64") + 1;
                 mass += (100 - square_share) * 1024 / rank + square_share * 1024 / (rank * rank);
                 *end = mass;
             }
