@@ -27,10 +27,10 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::string::String as OwnedStr;
 use std::sync::OnceLock;
+use std::time::Instant;
 
 use blaze_build_script::shelf_pins;
 use blaze_build_script::toolchain::{self, ClangPin, Sysroot};
-use blaze_core::wait::{Clock as _, Deadline, Monotonic, sleep_until};
 use blaze_own::{Alloc, Heap};
 use blaze_pins::{CLANG_JSON, CLANG_PATH};
 
@@ -432,21 +432,18 @@ fn wait_tar(
     what: &'static str,
     timeout: Duration,
 ) -> Result<std::process::ExitStatus, OwnedStr> {
-    let clock = Monotonic::new();
-    let deadline = Deadline::after(clock.now(), timeout);
+    let deadline = Instant::now() + timeout;
     let mut failure = loop {
         match child.try_wait() {
             Ok(Some(status)) => return Ok(status),
             Ok(None) => {
-                let now = clock.now();
-                if deadline.passed(now) {
+                let now = Instant::now();
+                if now >= deadline {
                     break std::format!("{what} exceeded its {}s deadline", timeout.as_secs());
                 }
-                let next_step = Deadline::after(now, UNPACK_POLL_STEP).min(deadline);
-                if let Err(err) = sleep_until(what, next_step, &clock) {
-                    break std::format!("sleeping during {what} failed: {err}");
-                }
+                std::thread::sleep(UNPACK_POLL_STEP.min(deadline.duration_since(now)));
             }
+
             Err(err) => break std::format!("waiting on {what} failed: {err}"),
         }
     };
@@ -457,6 +454,14 @@ fn wait_tar(
         failure.push_str(&std::format!("; reaping child failed: {err}"));
     }
     Err(failure)
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn timed_out_unpack_is_killed_and_reaped() {
+    let mut child = std::process::Command::new("sleep").arg("5").spawn().unwrap();
+    assert!(wait_tar(&mut child, "test", Duration::ZERO).unwrap_err().contains("deadline"));
+    assert!(child.try_wait().unwrap().is_some());
 }
 
 fn detect_tar_flavor(tar_bin: &str) -> Result<TarFlavor, OwnedStr> {
