@@ -18,7 +18,7 @@
 use core::{fmt, ops::BitOr};
 
 /// Proofs supplied separately from instruction flags. The byte layout matches
-/// `blaze_verify::VerifiedLawSet` so lowering needs no translation table.
+/// Algebraic-law flags used by LIR rewrite passes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Default)]
 #[repr(transparent)]
 pub struct AlgebraicLaws(u8);
@@ -36,7 +36,7 @@ impl AlgebraicLaws {
     pub const IDENTITY: Self = Self::LEFT_IDENTITY.union(Self::RIGHT_IDENTITY);
 
     /// Decode the verifier's bits. Applying them to a call also requires
-    /// a witness via [`crate::CallAlgebraicSpec::verified`].
+    /// metadata for law-aware rewrites.
     pub const fn from_verified_bits(bits: u8) -> Self {
         Self(bits)
     }

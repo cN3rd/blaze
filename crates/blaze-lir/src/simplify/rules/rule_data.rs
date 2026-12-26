@@ -1,9 +1,8 @@
-//! Declarative, zero-TCB verified E-Graph rewrite rules as data (`rules.blzrules`).
+//! Declarative E-Graph rewrite rules as data (`rules.blzrules`).
 //!
 //! All shipped rules in [`SHIPPED_RULES`] are parsed and validated **at compile time** from
 //! `crates/blaze-lir/src/simplify/rules/rules.blzrules` via a zero-dependency, zero-allocation `const fn` parser.
-//! Any syntax error, unbound RHS variable, trapping op, or rule lacking zero-TCB
-//! certification (`LeanVerified` or `ExhaustiveWidth(1..=8)`) fails compilation immediately.
+//! Any syntax error, unbound RHS variable, or trapping rewrite fails compilation immediately.
 // #![blaze::sans_io]
 
 use core::fmt;
@@ -18,8 +17,6 @@ const MAX_SIDE_CONDS: usize = 4;
 const MAX_VARS: usize = 8;
 const MAX_CONSTS: usize = 8;
 const MAX_NAME_LEN: usize = 48;
-const MAX_THEOREM_LEN: usize = 80;
-const MAX_EXHAUSTIVE_WIDTH: u8 = 8;
 
 // From<u8> is not const on the bootstrap compiler.
 pub(super) const fn byte_to_usize(value: u8) -> usize {
@@ -581,52 +578,6 @@ enum SideCond {
     NonNegative(u8),
 }
 
-/// Verification provenance carried by every [`DataRule`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ProofTag {
-    /// Exhaustively checked at every allowed bit width up to `w <= 8`.
-    ExhaustiveWidth(u8),
-    /// Fast search-time `QF_BV` SMT filter result (awaiting Lean 4 zero-TCB certification).
-    SmtVerified { solver_hash: u64 },
-    /// Zero-TCB Lean 4 kernel theorem (`BlazeLir.BlazeAirRules.<name>`).
-    LeanVerified { theorem: SmallStr<MAX_THEOREM_LEN> },
-    /// Differential fuzzing only — NEVER admitted into production rule tables!
-    DifferentialFuzz { cases: u32 },
-}
-
-/// Admission policy controlling which [`ProofTag`] variants are accepted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AdmissionPolicy {
-    /// Production default: zero SMT TCB — ONLY `LeanVerified` or `ExhaustiveWidth(1..=8)`.
-    ZeroTcbLeanDefault,
-    /// Search-time preview: also permits `SmtVerified` (still unconditionally refuses `DifferentialFuzz`).
-    #[cfg(test)]
-    AllowSmtPreview,
-}
-
-impl ProofTag {
-    fn certifies_width(&self, width: u32) -> bool {
-        match *self {
-            Self::LeanVerified { theorem } => !theorem.is_empty(),
-            Self::ExhaustiveWidth(w) => width > 0 && width <= u32::from(w) && w <= MAX_EXHAUSTIVE_WIDTH,
-            Self::SmtVerified { .. } | Self::DifferentialFuzz { .. } => false,
-        }
-    }
-
-    const fn is_admitted(&self, policy: AdmissionPolicy) -> bool {
-        match *self {
-            Self::LeanVerified { theorem } => !theorem.is_empty(),
-            Self::ExhaustiveWidth(w) => w >= 1 && w <= MAX_EXHAUSTIVE_WIDTH,
-            Self::SmtVerified { .. } => match policy {
-                AdmissionPolicy::ZeroTcbLeanDefault => false,
-                #[cfg(test)]
-                AdmissionPolicy::AllowSmtPreview => true,
-            },
-            Self::DifferentialFuzz { .. } => false,
-        }
-    }
-}
-
 /// One declarative E-Graph algebraic or target-specific rewrite rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct DataRule {
@@ -637,7 +588,6 @@ struct DataRule {
     cond_len: u8,
     cost_delta_milli: i32,
     corpus_hits: u32,
-    proof: ProofTag,
 }
 
 impl DataRule {
@@ -650,7 +600,6 @@ impl DataRule {
             cond_len: 0,
             cost_delta_milli: 0,
             corpus_hits: 0,
-            proof: ProofTag::DifferentialFuzz { cases: 0 },
         }
     }
 
@@ -695,11 +644,9 @@ enum RuleParseError {
     TooManyConds { line: usize },
     BadDelta { line: usize },
     BadHits { line: usize },
-    BadProof { line: usize },
-    UnverifiedRuleRejected { line: usize },
     UnboundRhsVar { line: usize },
     UnboundRhsConst { line: usize },
-    UnverifiedTrapBehavior { line: usize },
+    TrappingRewrite { line: usize },
     TooManyRules { line: usize },
 }
 
@@ -709,16 +656,12 @@ impl fmt::Display for RuleParseError {
     }
 }
 
-/// Compile-time parsed and zero-TCB verified shipped rule table (`rules.blzrules`).
+/// Compile-time parsed shipped rule table (`rules.blzrules`).
 pub(super) const SHIPPED_RULES: RuleTable = {
     let mut table = RuleTable::empty();
-    let result = parse_rules_into(include_str!("rules.blzrules"), AdmissionPolicy::ZeroTcbLeanDefault, &mut table);
+    let result = parse_rules_into(include_str!("rules.blzrules"), &mut table);
     assert!(
-        !matches!(result, Err(RuleParseError::UnverifiedRuleRejected { .. })),
-        "rules.blzrules contains a rule without zero-TCB proof certification"
-    );
-    assert!(
-        !matches!(result, Err(RuleParseError::UnverifiedTrapBehavior { .. })),
+        !matches!(result, Err(RuleParseError::TrappingRewrite { .. })),
         "rules.blzrules contains a rule with unverified trap behavior"
     );
     assert!(
@@ -734,16 +677,15 @@ pub(super) const SHIPPED_RULES: RuleTable = {
 };
 
 #[cfg(test)]
-fn parse_rules(src: &str, policy: AdmissionPolicy) -> Result<RuleTable, RuleParseError> {
+fn parse_rules(src: &str) -> Result<RuleTable, RuleParseError> {
     let mut table = RuleTable::empty();
-    parse_rules_into(src, policy, &mut table)?;
+    parse_rules_into(src, &mut table)?;
     Ok(table)
 }
 
-/// Parses and validates a `.blzrules` document under `policy`.
+/// Parses and validates a `.blzrules` document.
 const fn parse_rules_into(
     src: &str,
-    policy: AdmissionPolicy,
     table: &mut RuleTable,
 ) -> Result<(), RuleParseError> {
     let bytes = src.as_bytes();
@@ -778,7 +720,7 @@ const fn parse_rules_into(
         let Some(dest) = parser_slot(&mut table.rules, table.len) else {
             return Err(RuleParseError::TooManyRules { line: line_no });
         };
-        let rule = match parse_rule_line(line, line_no, policy) {
+        let rule = match parse_rule_line(line, line_no) {
             Ok(r) => r,
             Err(e) => return Err(e),
         };
@@ -795,9 +737,8 @@ const fn parse_rules_into(
 const fn parse_rule_line(
     line: &[u8],
     line_no: usize,
-    policy: AdmissionPolicy,
 ) -> Result<DataRule, RuleParseError> {
-    let mut parts: [&[u8]; 6] = [b""; 6];
+    let mut parts: [&[u8]; 5] = [b""; 5];
     let mut part_idx = 0usize;
     let mut start = 0usize;
     let mut i = 0usize;
@@ -812,11 +753,11 @@ const fn parse_rule_line(
         }
         i += 1;
     }
-    if part_idx != 6 {
+    if part_idx != 5 {
         return Err(RuleParseError::BadFieldCount { line: line_no });
     }
 
-    let [header, rewrite, conditions, delta, hits, proof_field] = parts;
+    let [header, rewrite, conditions, delta, hits] = parts;
     // Field 0: `rule <name>`
     let Some(name_raw) = strip_prefix(header, b"rule ") else {
         return Err(RuleParseError::BadRulePrefix { line: line_no });
@@ -850,7 +791,7 @@ const fn parse_rule_line(
     }
 
     // Structural soundness checks: all RHS vars/consts must be bound by LHS;
-    // these value-only proofs cannot justify adding, removing or changing a trap.
+    // no rule may introduce, remove, or change a trap.
     let (lhs_vars, lhs_consts) = collect_bindings(&lhs);
     let (rhs_vars, rhs_consts) = collect_bindings(&rhs);
     if (rhs_vars & !lhs_vars) != 0 {
@@ -860,7 +801,7 @@ const fn parse_rule_line(
         return Err(RuleParseError::UnboundRhsConst { line: line_no });
     }
     if rhs.has_trapping_op() || lhs.has_trapping_op() {
-        return Err(RuleParseError::UnverifiedTrapBehavior { line: line_no });
+        return Err(RuleParseError::TrappingRewrite { line: line_no });
     }
 
     // Field 2: `cond=<none|c1,c2,...>`
@@ -888,19 +829,7 @@ const fn parse_rule_line(
         return Err(RuleParseError::BadHits { line: line_no });
     };
 
-    // Field 5: `proof=<tag>`
-    let Some(proof_val) = strip_prefix(proof_field, b"proof=") else {
-        return Err(RuleParseError::BadProof { line: line_no });
-    };
-    let proof = match parse_proof(trim_bytes(proof_val), line_no) {
-        Ok(p) => p,
-        Err(e) => return Err(e),
-    };
-    if !proof.is_admitted(policy) {
-        return Err(RuleParseError::UnverifiedRuleRejected { line: line_no });
-    }
-
-    Ok(DataRule { name, lhs, rhs, conds, cond_len, cost_delta_milli, corpus_hits, proof })
+    Ok(DataRule { name, lhs, rhs, conds, cond_len, cost_delta_milli, corpus_hits })
 }
 
 const fn collect_bindings(expr: &PatExpr) -> (u16, u16) {
@@ -1169,37 +1098,6 @@ const fn parse_conds(
     Ok((out, len))
 }
 
-const fn parse_proof(raw: &[u8], line_no: usize) -> Result<ProofTag, RuleParseError> {
-    if let Some(thm) = strip_prefix(raw, b"lean:") {
-        if thm.is_empty() {
-            return Err(RuleParseError::BadProof { line: line_no });
-        }
-        match SmallStr::<MAX_THEOREM_LEN>::from_bytes(thm) {
-            Some(theorem) => Ok(ProofTag::LeanVerified { theorem }),
-            None => Err(RuleParseError::BadProof { line: line_no }),
-        }
-    } else if let Some(w) = strip_prefix(raw, b"exhaustive:") {
-        match parse_u8(w) {
-            Some(bits) if bits >= 1 && bits <= MAX_EXHAUSTIVE_WIDTH => {
-                Ok(ProofTag::ExhaustiveWidth(bits))
-            }
-            Some(_) | None => Err(RuleParseError::UnverifiedRuleRejected { line: line_no }),
-        }
-    } else if let Some(h) = strip_prefix(raw, b"smt:") {
-        match parse_hex_u64(h) {
-            Some(solver_hash) => Ok(ProofTag::SmtVerified { solver_hash }),
-            None => Err(RuleParseError::BadProof { line: line_no }),
-        }
-    } else if let Some(c) = strip_prefix(raw, b"fuzz:") {
-        match parse_u32(c) {
-            Some(cases) => Ok(ProofTag::DifferentialFuzz { cases }),
-            None => Err(RuleParseError::BadProof { line: line_no }),
-        }
-    } else {
-        Err(RuleParseError::BadProof { line: line_no })
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Deterministic Formatter (Round-Trip with `parse_rules`)
 // ---------------------------------------------------------------------------
@@ -1286,13 +1184,7 @@ fn format_rule(rule: &DataRule, out: &mut impl fmt::Write) -> fmt::Result {
             }
         }
     }
-    write!(out, " | delta={} | hits={} | proof=", rule.cost_delta_milli, rule.corpus_hits)?;
-    match rule.proof {
-        ProofTag::LeanVerified { theorem } => write!(out, "lean:{theorem}"),
-        ProofTag::ExhaustiveWidth(w) => write!(out, "exhaustive:{w}"),
-        ProofTag::SmtVerified { solver_hash } => write!(out, "smt:{solver_hash:016x}"),
-        ProofTag::DifferentialFuzz { cases } => write!(out, "fuzz:{cases}"),
-    }
+    write!(out, " | delta={} | hits={}", rule.cost_delta_milli, rule.corpus_hits)
 }
 
 #[cfg(test)]
@@ -1397,9 +1289,6 @@ pub(super) fn match_first_rule<E: RuleMatchEnv>(
     let root_flags = view.flags(inst);
 
     for rule in table.as_slice() {
-        if !rule.proof.certifies_width(width) {
-            continue;
-        }
         // Fast root-op prefilter before touching operands or bindings.
         if let PatNode::Op { op, .. } = rule.lhs.root_node()? {
             if op != root_op {
@@ -2096,31 +1985,8 @@ const fn parse_i32(bytes: &[u8]) -> Option<i32> {
     }
 }
 
-const fn parse_hex_u64(bytes: &[u8]) -> Option<u64> {
-    if bytes.is_empty() || bytes.len() > 16 {
-        return None;
-    }
-    let mut acc = 0u64;
-    let mut rest = bytes;
-    while let [digit, tail @ ..] = rest {
-        let byte = *digit;
-        let d = if byte >= b'0' && byte <= b'9' {
-            byte - b'0'
-        } else if byte >= b'a' && byte <= b'f' {
-            byte - b'a' + 10
-        } else if byte >= b'A' && byte <= b'F' {
-            byte - b'A' + 10
-        } else {
-            return None;
-        };
-        acc = (acc << 4) | digit_value(d);
-        rest = tail;
-    }
-    Some(acc)
-}
-
 // ---------------------------------------------------------------------------
-// Unit & DST Verification Tests (Zero `std`, Pure `blaze-own` + `blaze-sim`)
+// Unit and differential tests
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
@@ -2128,7 +1994,7 @@ mod tests {
     use core::fmt;
 
     use super::{
-        AdmissionPolicy, ConstFoldOp, IsaMask, ProofTag, RuleMatchEnv, RuleParseError,
+        ConstFoldOp, IsaMask, RuleMatchEnv, RuleParseError,
         SHIPPED_RULES, format_table, match_first_rule, parse_rules,
     };
     use crate::simplify::sound_tests::{must_ok, must_ok_msg};
@@ -2151,80 +2017,29 @@ mod tests {
     }
 
     #[test]
-    fn shipped_rules_are_zero_tcb_certified_and_round_trip() {
-        let alloc = heap().alloc();
+    fn shipped_rules_keep_structural_preconditions_and_round_trip() {
         assert_eq!(SHIPPED_RULES.len(), 24);
-        for rule in SHIPPED_RULES.as_slice() {
-            assert!(
-                rule.proof.is_admitted(AdmissionPolicy::ZeroTcbLeanDefault),
-                "shipped rule `{}` must carry zero-TCB proof certification",
-                rule.name
-            );
-        }
-        let mut writer = crate::simplify::cap_str_writer(alloc, 0);
+        let mut writer = std::string::String::new();
         must_ok_msg(format_table(&SHIPPED_RULES, &mut writer), "format_table");
-        let reparsed = must_ok_msg(
-            parse_rules(writer.as_str(), AdmissionPolicy::ZeroTcbLeanDefault),
-            "round-trip parse_rules",
-        );
-        assert_eq!(reparsed.len(), SHIPPED_RULES.len());
-        for (a, b) in SHIPPED_RULES.as_slice().iter().zip(reparsed.as_slice()) {
-            assert_eq!(a, b);
-        }
+        let reparsed = must_ok_msg(parse_rules(&writer), "round-trip parse_rules");
+        assert_eq!(reparsed.as_slice(), SHIPPED_RULES.as_slice());
     }
 
     #[test]
-    fn admission_gate_rejects_unverified_and_ub_introducing_rules() {
-        let cyclic = "version 1\nrule cycle | ?0 => (not ?0) | cond=none | delta=1 | hits=1 | proof=exhaustive:8\n";
-        assert_eq!(
-            parse_rules(cyclic, AdmissionPolicy::ZeroTcbLeanDefault).err(),
-            Some(RuleParseError::InvalidPattern { line: 2 })
-        );
+    fn parser_rejects_cyclic_trapping_and_unbound_rewrites() {
+        let cyclic = "version 1\nrule cycle | ?0 => (not ?0) | cond=none | delta=1 | hits=1\n";
+        assert_eq!(parse_rules(cyclic).err(), Some(RuleParseError::InvalidPattern { line: 2 }));
         assert_eq!(ConstFoldOp::Ctz.eval(0, 0, 8), 8);
-        let bounded = ProofTag::ExhaustiveWidth(8);
-        assert!(bounded.certifies_width(8));
-        assert!(!bounded.certifies_width(16));
-        assert!(!ProofTag::ExhaustiveWidth(16).certifies_width(8));
         assert!(!IsaMask::AARCH64.matches(IsaMask::ANY));
         assert!(IsaMask::ANY.matches(IsaMask::AARCH64));
-        let fuzz_doc = "version 1\nrule bad_fuzz | (add ?0 ?1) => (or ?0 ?1) | cond=none | delta=1000 | hits=10 | proof=fuzz:99999\n";
-        assert_eq!(
-            parse_rules(fuzz_doc, AdmissionPolicy::ZeroTcbLeanDefault).err(),
-            Some(RuleParseError::UnverifiedRuleRejected { line: 2 })
-        );
-        assert_eq!(
-            parse_rules(fuzz_doc, AdmissionPolicy::AllowSmtPreview).err(),
-            Some(RuleParseError::UnverifiedRuleRejected { line: 2 })
-        );
-
-        let smt_doc = "version 1\nrule smt_only | (not (not ?0)) => ?0 | cond=none | delta=1000 | hits=10 | proof=smt:0123456789abcdef\n";
-        assert_eq!(
-            parse_rules(smt_doc, AdmissionPolicy::ZeroTcbLeanDefault).err(),
-            Some(RuleParseError::UnverifiedRuleRejected { line: 2 })
-        );
-        assert!(parse_rules(smt_doc, AdmissionPolicy::AllowSmtPreview).is_ok());
-
-        let trap_rhs = "version 1\nrule intro_div | (add ?0 ?1) => (udiv ?0 ?1) | cond=none | delta=100 | hits=1 | proof=exhaustive:8\n";
-        let drop_trap = "version 1\nrule div_self | (udiv ?0 ?0) => 1 | cond=none | delta=100 | hits=1 | proof=exhaustive:8\n";
-        let change_trap = "version 1\nrule swap_div | (udiv ?0 ?1) => (udiv ?1 ?0) | cond=none | delta=100 | hits=1 | proof=exhaustive:8\n";
-        for rule in [trap_rhs, drop_trap, change_trap] {
-            assert_eq!(
-                parse_rules(rule, AdmissionPolicy::ZeroTcbLeanDefault).err(),
-                Some(RuleParseError::UnverifiedTrapBehavior { line: 2 })
-            );
+        for rule in [
+            "version 1\nrule intro_div | (add ?0 ?1) => (udiv ?0 ?1) | cond=none | delta=100 | hits=1\n",
+            "version 1\nrule div_self | (udiv ?0 ?0) => 1 | cond=none | delta=100 | hits=1\n",
+        ] {
+            assert_eq!(parse_rules(rule).err(), Some(RuleParseError::TrappingRewrite { line: 2 }));
         }
-
-        let unbound_rhs = "version 1\nrule unbound | (not ?0) => ?1 | cond=none | delta=100 | hits=1 | proof=exhaustive:8\n";
-        assert_eq!(
-            parse_rules(unbound_rhs, AdmissionPolicy::ZeroTcbLeanDefault).err(),
-            Some(RuleParseError::UnboundRhsVar { line: 2 })
-        );
-
-        let wide_exhaustive = "version 1\nrule too_wide | (not (not ?0)) => ?0 | cond=none | delta=100 | hits=1 | proof=exhaustive:16\n";
-        assert_eq!(
-            parse_rules(wide_exhaustive, AdmissionPolicy::ZeroTcbLeanDefault).err(),
-            Some(RuleParseError::UnverifiedRuleRejected { line: 2 })
-        );
+        let unbound = "version 1\nrule unbound | (not ?0) => ?1 | cond=none | delta=100 | hits=1\n";
+        assert_eq!(parse_rules(unbound).err(), Some(RuleParseError::UnboundRhsVar { line: 2 }));
     }
 
     #[test]
@@ -2254,8 +2069,7 @@ mod tests {
         let alloc = heap().alloc();
         let nsw_table = must_ok_msg(
             parse_rules(
-                "version 1\nrule nsw_guard | (add ?0 ?1) => (or ?0 ?1) | cond=nsw | delta=1000 | hits=1 | proof=lean:BlazeLir.BlazeAirRules.add_and_xor_to_or\n",
-                AdmissionPolicy::ZeroTcbLeanDefault,
+                "version 1\nrule nsw_guard | (add ?0 ?1) => (or ?0 ?1) | cond=nsw | delta=1000 | hits=1\n",
             ),
             "parse nsw rule",
         );

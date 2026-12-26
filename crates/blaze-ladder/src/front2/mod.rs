@@ -58,7 +58,6 @@ pub mod const_qpath;
 pub mod const_select;
 mod const_drop;
 pub mod consts;
-pub mod contracts_verify;
 pub(crate) mod coroutine_needs;
 pub mod coroutine_recipes;
 pub(crate) mod coroutines;

@@ -25,7 +25,6 @@ blaze-cad-mesh	84
 blaze-cad-out	19
 blaze-cad-picture	103
 blaze-cas	366
-blaze-cert	14
 blaze-check	105
 blaze-cli	815
 blaze-cli-spec	9
@@ -93,7 +92,6 @@ blaze-rng	3
 blaze-run	133
 blaze-scope	758
 blaze-screen	69
-blaze-script	11
 blaze-search	13
 blaze-sh	145
 blaze-shell	488
@@ -123,7 +121,6 @@ blaze-typeck	741
 blaze-unit-graph	56
 blaze-units	2
 blaze-url	4
-blaze-verify	127
 blaze-vim	23
 blaze-vt	153
 blaze-world	161

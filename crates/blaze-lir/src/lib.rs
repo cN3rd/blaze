@@ -253,13 +253,8 @@ pub use op::{
 };
 pub use parse::{ParseError, parse, parse_in};
 pub use print::print;
-#[cfg(any(test, feature = "cert"))]
 pub use simplify::{
-    BvTranslationCert, BvTranslationVerdict, CertifiedParamProof, RewriteRuleReport,
-    cert_validate, certified_opt, validate_pass_bv_lrat, verify_optimizer_rewrite_suite,
-};
-pub use simplify::{
-    ALGEBRAIC_LAW_CERT_DOMAIN, AlgebraicLawTable, CallAlgebraicSpec, algebraic_law_cert_digest,
+    AlgebraicLawTable, CallAlgebraicSpec,
     ParamProof, SemProofOutput, SemProofStats,
     VtableMethodOffset, VtableSlotOffset,
     aegraph, amac, apply_semantic_proofs, apply_semantic_proofs_auto, bce, bce_hoist,

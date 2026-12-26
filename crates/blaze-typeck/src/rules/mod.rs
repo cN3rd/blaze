@@ -46,8 +46,6 @@ pub(crate) mod const_check;
 pub mod const_requires;
 pub mod const_try;
 pub mod context;
-#[cfg(feature = "contracts")]
-pub mod contracts;
 pub(crate) mod control;
 pub(crate) mod coroutine;
 pub(crate) mod cost;

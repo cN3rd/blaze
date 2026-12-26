@@ -197,7 +197,7 @@ Two zero-copy backend paths consume Stage B directly:
 | Path | Target Workload | Mechanism | Key Invariant |
 |---|---|---|---|
 | **Cold / Tier-0 Path** | Unprofiled, loop-free, or live-edited functions (`blaze run` / `blaze test` / REPL) | Stage-A→B lowering streams Stage-B ops directly into `DirectFastIselSink<'a>` (`crates/blaze-emit/src/opt/direct_isel.rs` implementing `blaze_lir::LirSink`) → frame-arena `MFunc` → `allocate_mfunc_tpde_forward` → `insert_prologue_epilogue` → `mverify(PostRa)` → `mencode_preverified` → `bzcode10` (`crates/blaze-tier/src/record/form.rs`) | **`lir_op_allocs == 0`** (deforested; zero Stage-B op-column allocation) |
-| **Hot / Tier-1 & `--release` Path** | Hot JIT tier-ups, `--compile-all`, `--aot-experimental` | `VerifiedAir<'a, StageB>` feeds `aegraph` (`crates/blaze-lir/src/simplify/aegraph.rs`: single-pass dominator-tree e-graph, `ScopedGvn`, `DiseqTable`, `ScopedCtxEq`, `Op::Assume`, `Flags::PURE` call GVN, bottom-up cost extraction, integrated DCE) → V3 `MFunc` backend (`misel` → `mopt` → `msched` → `mra` → `mencode`) → `bzcode10` + optional `crates/blaze-formal/src/tv.rs` translation validation | Single-pass mid-end; zero fixpoint loops; optional zero-TCB TV proof |
+| **Hot / Tier-1 & `--release` Path** | Hot JIT tier-ups, `--compile-all`, `--aot-experimental` | `VerifiedAir<'a, StageB>` feeds `aegraph` (`crates/blaze-lir/src/simplify/aegraph.rs`: single-pass dominator-tree e-graph, `ScopedGvn`, `DiseqTable`, `ScopedCtxEq`, `Op::Assume`, `Flags::PURE` call GVN, bottom-up cost extraction, integrated DCE) → V3 `MFunc` backend (`misel` → `mopt` → `msched` → `mra` → `mencode`) → `bzcode10` | Single-pass mid-end; zero fixpoint loops |
 
 ### 3.4 Polymorphic Check-Once, Swift Witness Tables, and Hot-PGO Specialization
 
@@ -260,7 +260,7 @@ Each phase follows Rule 24 (**whole-ports**: once parity reaches 100%, delete th
 - **Invariant checks:**
   - `VerifiedAir<'a, StageB>` SIMD invariant (`all op < 0x80`) enforced at every backend entry point.
   - `DirectFastIselSink` `lir_op_allocs == 0` scaling assertion on cold/loop-free functions.
-  - Witness-table vs monomorphic differential equivalence + `crates/blaze-formal/src/tv.rs` translation validation.
+  - Witness-table vs monomorphic differential equivalence.
   - Full `blaze build --aot-experimental` + `blaze-fact-shim` smoke pass.
 - **Deletion targets:** Delete `blaze-body` (-12.0k LOC), `blaze-body-lower` (-9.9k LOC), `blaze-body-drops` (-2.8k LOC), `blaze-body-build` (-9.4k LOC), `crates/blaze-typeck` legacy sparse `Checked` tables & `bzchkd13` codecs (~-18k LOC), `crates/blaze-build` duplicate AST→LIR lowering (~-35k LOC), and duplicate `blaze-hlir` lowering glue (~-8k LOC).
 - **Phase 2 net LOC delta:** **`~-80k to -95k LOC`**.

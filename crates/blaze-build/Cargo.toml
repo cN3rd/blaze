@@ -15,7 +15,7 @@ doctest = false
 
 [dependencies]
 # The input: the body form (`BodyView`), the check's record (`Checked`), portable types.
-# `default-features = false` sheds `blaze-formal`, `blaze-machine`, and `blaze-lint-defs`.
+# `default-features = false` sheds `blaze-machine` and `blaze-lint-defs`.
 blaze-typeck = { path = "../blaze-typeck", default-features = false }
 blaze-flow.workspace = true
 # Target lowering uses SpanRef. Cold selection needs the direct selector and tier types.

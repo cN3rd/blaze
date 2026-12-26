@@ -1,40 +1,14 @@
-// @generated table synchronized 1-to-1 with lean/BlazeSemantics/RewriteVerify.lean
-// (zero-TCB Lean 4 verified; master theorem: `BlazeSemantics.RewriteVerify.verifiedRules_all_sound`).
-//! Unified Lean-4-verified AIR/LIR rewrite table and zero-allocation rewrite driver.
-//!
-//! Single canonical home (Rule 30) for all 30 machine-checked rewrite rules in
-//! `lean/BlazeSemantics/RewriteVerify.lean` (`verifiedRules`):
-//! - Master soundness theorem: [`MASTER_SOUNDNESS_THEOREM`]
-//! - Termination theorem: [`TERMINATION_THEOREM`]
-//! - Strong normalization theorem: [`STRONG_NORMALIZATION_THEOREM`]
-//! - Compositionality theorem: [`COMPOSITIONALITY_THEOREM`]
-//!
-//! Wired directly into [`crate::simplify::rules`] via [`apply_verified_rules`], replacing
-//! hand-coded duplicate peephole patterns with one Lean-certified table.
-// #![blaze::sans_io]
+//! Declarative LIR rewrite table and zero-allocation matcher.
+//! Structural preconditions remain enforced at each rewrite.
 
 use crate::{Flags, IntCond, Op, Value, View};
 
 use super::width_mask;
 
-/// Master Lean 4 soundness theorem covering every rule in [`VERIFIED_AIR_REWRITE_RULES`].
-const MASTER_SOUNDNESS_THEOREM: &str = "BlazeSemantics.RewriteVerify.verifiedRules_all_sound";
-
-/// Decidable strict polynomial termination theorem (`rhs.weight < lhs.weight`).
-const TERMINATION_THEOREM: &str =
-    "BlazeSemantics.RewriteVerify.verifiedRules_strictly_terminating";
-
-/// Instantiated strong normalization theorem (zero rewrite cycles for all substitutions).
-const STRONG_NORMALIZATION_THEOREM: &str =
-    "BlazeSemantics.RewriteVerify.verifiedRules_instantiate_weight_lt";
-
-/// Contextual congruence and arbitrary-length chaining soundness theorem.
-const COMPOSITIONALITY_THEOREM: &str = "BlazeSemantics.RewriteVerify.compose_sound";
-
-/// Exact declarative `.blzrules` rendering of `BlazeSemantics.RewriteVerify.verifiedRules`.
+/// Declarative rewrite names and preconditions.
 const VERIFIED_RULES_BLZRULES: &str = include_str!("verified_rules.blzrules");
 
-/// One entry in the Lean-generated declarative rewrite table (`renderBlazeComptimeTable`).
+/// One declarative rewrite and its preconditions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct VerifiedRewriteSpec {
     name: &'static str,
@@ -43,11 +17,9 @@ struct VerifiedRewriteSpec {
     rhs: &'static str,
     precond: &'static str,
     cost_delta: u32,
-    lean_proof: &'static str,
 }
 
-/// Authoritative 30-rule declarative table matching `BlazeSemantics.RewriteVerify.verifiedRules`
-/// 1-to-1 (`verifiedRules_count : verifiedRules.length = 30`).
+/// Authoritative rewrite table.
 const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
     VerifiedRewriteSpec {
         name: "add_zero",
@@ -56,7 +28,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "?0",
         precond: "none",
         cost_delta: 1000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_add_zero_sound",
     },
     VerifiedRewriteSpec {
         name: "sub_zero",
@@ -65,7 +36,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "?0",
         precond: "none",
         cost_delta: 1000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_sub_zero_sound",
     },
     VerifiedRewriteSpec {
         name: "sub_self",
@@ -74,7 +44,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "0",
         precond: "none",
         cost_delta: 1500,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_sub_self_sound",
     },
     VerifiedRewriteSpec {
         name: "mul_zero",
@@ -83,7 +52,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "0",
         precond: "none",
         cost_delta: 2000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_mul_zero_sound",
     },
     VerifiedRewriteSpec {
         name: "mul_one",
@@ -92,7 +60,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "?0",
         precond: "none",
         cost_delta: 2000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_mul_one_sound",
     },
     VerifiedRewriteSpec {
         name: "add_const_reassoc",
@@ -101,7 +68,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "(add ?0 (add ?c0 ?c1))",
         precond: "none",
         cost_delta: 1500,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_add_const_reassoc_sound",
     },
     VerifiedRewriteSpec {
         name: "sub_const_reassoc",
@@ -110,7 +76,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "(sub ?0 (add ?c0 ?c1))",
         precond: "none",
         cost_delta: 1500,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_sub_const_reassoc_sound",
     },
     VerifiedRewriteSpec {
         name: "add_sub_cancel",
@@ -119,7 +84,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "?0",
         precond: "none",
         cost_delta: 2000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_add_sub_cancel_sound",
     },
     VerifiedRewriteSpec {
         name: "sub_add_cancel",
@@ -128,7 +92,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "?0",
         precond: "none",
         cost_delta: 2000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_sub_add_cancel_sound",
     },
     VerifiedRewriteSpec {
         name: "xor_self",
@@ -137,7 +100,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "0",
         precond: "none",
         cost_delta: 1500,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_xor_self_sound",
     },
     VerifiedRewriteSpec {
         name: "xor_zero",
@@ -146,7 +108,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "?0",
         precond: "none",
         cost_delta: 1000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_xor_zero_sound",
     },
     VerifiedRewriteSpec {
         name: "and_self",
@@ -155,7 +116,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "?0",
         precond: "none",
         cost_delta: 1000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_and_self_sound",
     },
     VerifiedRewriteSpec {
         name: "or_self",
@@ -164,7 +124,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "?0",
         precond: "none",
         cost_delta: 1000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_or_self_sound",
     },
     VerifiedRewriteSpec {
         name: "and_zero",
@@ -173,7 +132,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "0",
         precond: "none",
         cost_delta: 1000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_and_zero_sound",
     },
     VerifiedRewriteSpec {
         name: "or_allones",
@@ -182,7 +140,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "(not 0)",
         precond: "none",
         cost_delta: 1000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_or_allones_sound",
     },
     VerifiedRewriteSpec {
         name: "and_or_not_select",
@@ -191,7 +148,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "?0",
         precond: "none",
         cost_delta: 2500,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_and_or_not_select_sound",
     },
     VerifiedRewriteSpec {
         name: "demorgan_and",
@@ -200,7 +156,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "(or ?0 ?1)",
         precond: "none",
         cost_delta: 3000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_demorgan_and_sound",
     },
     VerifiedRewriteSpec {
         name: "demorgan_or",
@@ -209,7 +164,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "(and ?0 ?1)",
         precond: "none",
         cost_delta: 3000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_demorgan_or_sound",
     },
     VerifiedRewriteSpec {
         name: "mul_pow2_to_shl",
@@ -218,7 +172,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "(shl ?0 ?c0)",
         precond: "lt64(?c0)",
         cost_delta: 2500,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_mul_pow2_to_shl_sound",
     },
     VerifiedRewriteSpec {
         name: "udiv_pow2_to_lshr",
@@ -227,7 +180,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "(lshr ?0 ?c0)",
         precond: "lt64(?c0)",
         cost_delta: 4000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_udiv_pow2_to_lshr_sound",
     },
     VerifiedRewriteSpec {
         name: "urem_pow2_to_and",
@@ -236,7 +188,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "(and ?0 (sub (shl 1 ?c0) 1))",
         precond: "lt64(?c0)",
         cost_delta: 4000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_urem_pow2_to_and_sound",
     },
     VerifiedRewriteSpec {
         name: "shl_shl_fold",
@@ -245,7 +196,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "(shl ?0 (add ?c0 ?c1))",
         precond: "lt64(?c0+?c1)",
         cost_delta: 2000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_shl_shl_fold_sound",
     },
     VerifiedRewriteSpec {
         name: "lshr_lshr_fold",
@@ -254,7 +204,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "(lshr ?0 (add ?c0 ?c1))",
         precond: "lt64(?c0+?c1)",
         cost_delta: 2000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_lshr_lshr_fold_sound",
     },
     VerifiedRewriteSpec {
         name: "shl_mask_redundant",
@@ -263,7 +212,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "(shl ?0 ?c0)",
         precond: "lt64(?c0)",
         cost_delta: 2000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_shl_mask_redundant_sound",
     },
     VerifiedRewriteSpec {
         name: "select_same_arms",
@@ -272,7 +220,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "?1",
         precond: "none",
         cost_delta: 2000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_select_same_arms_sound",
     },
     VerifiedRewriteSpec {
         name: "select_const_true",
@@ -281,7 +228,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "?0",
         precond: "none",
         cost_delta: 2000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_select_const_true_sound",
     },
     VerifiedRewriteSpec {
         name: "select_const_false",
@@ -290,7 +236,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "?1",
         precond: "none",
         cost_delta: 2000,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_select_const_false_sound",
     },
     VerifiedRewriteSpec {
         name: "assume_bce_elim",
@@ -299,7 +244,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "(assume (cmp_ult ?0 ?1) 1)",
         precond: "none",
         cost_delta: 3500,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_assume_bce_elim_sound",
     },
     VerifiedRewriteSpec {
         name: "add_nuw_drop_flag",
@@ -308,7 +252,6 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "(add ?0 ?1)",
         precond: "none",
         cost_delta: 500,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_add_nuw_drop_flag_sound",
     },
     VerifiedRewriteSpec {
         name: "add_nuw_zero",
@@ -317,11 +260,10 @@ const VERIFIED_AIR_REWRITE_RULES: &[VerifiedRewriteSpec] = &[
         rhs: "?0",
         precond: "none",
         cost_delta: 1500,
-        lean_proof: "BlazeSemantics.RewriteVerify.rule_add_nuw_zero_sound",
     },
 ];
 
-/// Dense typed handle for each of the 30 Lean-verified rules in [`VERIFIED_AIR_REWRITE_RULES`].
+/// Dense typed handle for each of the 30 declarative rewrite rules in [`VERIFIED_AIR_REWRITE_RULES`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 enum VerifiedRuleId {
@@ -358,12 +300,12 @@ enum VerifiedRuleId {
 }
 
 impl VerifiedRuleId {
-    /// Total number of Lean-verified rules (`verifiedRules_count`).
+    /// Total number of declarative rewrite rules (`verifiedRules_count`).
     const COUNT: usize = 30;
 }
 
-/// Compile-time invariant check enforcing 1-to-1 parity between `VERIFIED_AIR_REWRITE_RULES`,
-/// `verified_rules.blzrules`, and `BlazeSemantics.RewriteVerify.verifiedRules`.
+/// Compile-time invariant check enforcing 1-to-1 name parity between the runtime table
+/// and its declarative source.
 const _: () = {
     const fn starts_with(haystack: &[u8], prefix: &[u8]) -> bool {
         if haystack.len() < prefix.len() {
@@ -382,16 +324,7 @@ const _: () = {
         true
     }
 
-    const fn ends_with(haystack: &[u8], suffix: &[u8]) -> bool {
-        haystack.len() >= suffix.len()
-            && starts_with(haystack.split_at(haystack.len() - suffix.len()).1, suffix)
-    }
-
     assert!(VERIFIED_AIR_REWRITE_RULES.len() == VerifiedRuleId::COUNT);
-    assert!(starts_with(MASTER_SOUNDNESS_THEOREM.as_bytes(), b"BlazeSemantics.RewriteVerify."));
-    assert!(starts_with(TERMINATION_THEOREM.as_bytes(), b"BlazeSemantics.RewriteVerify."));
-    assert!(starts_with(STRONG_NORMALIZATION_THEOREM.as_bytes(), b"BlazeSemantics.RewriteVerify."));
-    assert!(starts_with(COMPOSITIONALITY_THEOREM.as_bytes(), b"BlazeSemantics.RewriteVerify."));
 
     // A collision-free hash for this generated table. Fail closed on new collisions.
     let mut seen = [false; 1024];
@@ -401,8 +334,6 @@ const _: () = {
         assert!(!r.name.is_empty());
         assert!(!r.category.is_empty() && !r.lhs.is_empty() && !r.rhs.is_empty());
         assert!(!r.precond.is_empty() && r.cost_delta > 0);
-        assert!(starts_with(r.lean_proof.as_bytes(), b"BlazeSemantics.RewriteVerify.rule_"));
-        assert!(ends_with(r.lean_proof.as_bytes(), b"_sound"));
         let mut slot = 0usize;
         let mut name = r.name.as_bytes();
         while let [byte, rest @ ..] = name {
@@ -410,13 +341,13 @@ const _: () = {
             name = rest;
         }
         let (_, bucket) = seen.split_at_mut(slot);
-        assert!(matches!(bucket, [false, ..]), "duplicate verified rule name or name hash collision");
+        assert!(matches!(bucket, [false, ..]), "duplicate rewrite rule name or name hash collision");
         if let [entry, ..] = bucket {
             *entry = true;
         }
     }
 
-    // Verify `verified_rules.blzrules` has exactly 30 `rule ` lines in 1-to-1 name order.
+    // The declarative rules and runtime matcher must agree on each rule name.
     let mut bytes = VERIFIED_RULES_BLZRULES.as_bytes();
     let mut rules = VERIFIED_AIR_REWRITE_RULES;
     while !bytes.is_empty() {
@@ -440,7 +371,6 @@ const _: () = {
                 let after_prefix = line.split_at(5).1;
                 assert!(starts_with(after_prefix, name));
                 assert!(matches!(after_prefix.split_at(name.len()).1, [b' ', ..]));
-                assert!(ends_with(line, rule.lean_proof.as_bytes()));
                 rules = next;
             }
         }
@@ -470,7 +400,7 @@ pub(super) enum VerifiedRewriteAction {
     Binary { op: Op, lhs: u32, rhs: u32 },
 }
 
-/// Successful match of one Lean-verified rule at an instruction.
+/// Successful match of one declarative rewrite rule at an instruction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct VerifiedRewriteHit {
     rule: VerifiedRuleId,
@@ -480,9 +410,7 @@ pub(super) struct VerifiedRewriteHit {
 
 /// Live, zero-allocation verified rewrite driver backed by [`VERIFIED_AIR_REWRITE_RULES`].
 ///
-/// Matches the instruction at `inst` against the 30 Lean-proved rules from
-/// `BlazeSemantics.RewriteVerify.verifiedRules` (soundness: `verifiedRules_all_sound`,
-/// strong normalization: `verifiedRules_instantiate_weight_lt`).
+/// Matches the instruction at `inst` against 30 rules under their local preconditions.
 #[inline]
 pub(super) fn apply_verified_rules<E: VerifiedRuleEnv>(
     view: View<'_>,
@@ -529,7 +457,7 @@ fn match_verified_rule<E: VerifiedRuleEnv>(
     }
 
     let width = ty.bits(view.head.ptr_bits);
-    let max_verified_shift = width.min(64);
+    let max_legal_shift = width.min(64);
     let wmask = width_mask(width);
     let mut o = view.operands(inst);
 
@@ -695,7 +623,7 @@ fn match_verified_rule<E: VerifiedRuleEnv>(
                 // Rule 19: `x * (1 << k) => x << k` for `k < min(width, 64)` (`lt64`).
                 Some(c) if c > 1 && c.is_power_of_two() => {
                     let k = c.trailing_zeros();
-                    if k < max_verified_shift {
+                    if k < max_legal_shift {
                         Some(VerifiedRewriteHit {
                             rule: VerifiedRuleId::MulPow2ToShl,
                             action: VerifiedRewriteAction::BinaryWithConst {
@@ -721,7 +649,7 @@ fn match_verified_rule<E: VerifiedRuleEnv>(
                 // Rule 20: `x /u (1 << k) => x >>u k` for `k < min(width, 64)` (`lt64`).
                 if c > 1 && c.is_power_of_two() {
                     let k = c.trailing_zeros();
-                    if k < max_verified_shift {
+                    if k < max_legal_shift {
                         return Some(VerifiedRewriteHit {
                             rule: VerifiedRuleId::UdivPow2ToLshr,
                             action: VerifiedRewriteAction::BinaryWithConst {
@@ -743,7 +671,7 @@ fn match_verified_rule<E: VerifiedRuleEnv>(
             if let Some((raw_c, _)) = cb_opt {
                 let c = raw_c & wmask;
                 // Rule 21: `x %u (1 << k) => x & ((1 << k) - 1)` for `k < min(width, 64)` (`lt64`).
-                if c > 1 && c.is_power_of_two() && c.trailing_zeros() < max_verified_shift {
+                if c > 1 && c.is_power_of_two() && c.trailing_zeros() < max_legal_shift {
                     return Some(VerifiedRewriteHit {
                         rule: VerifiedRuleId::UremPow2ToAnd,
                         action: VerifiedRewriteAction::BinaryWithConst {
@@ -822,7 +750,7 @@ fn match_verified_rule<E: VerifiedRuleEnv>(
             // Rule 24: `(x << k) & (~0 << k) => x << k` for `k < min(width, 64)` (`lt64`).
             if let Some(mask_val) = rconst {
                 if let Some((_x, k)) = env.match_binary_const(lhs, Op::Shl) {
-                    if k < u128::from(max_verified_shift) {
+                    if k < u128::from(max_legal_shift) {
                         let expected_mask = (wmask << k) & wmask;
                         if mask_val == expected_mask {
                             return Some(VerifiedRewriteHit {
@@ -884,7 +812,7 @@ fn match_verified_rule<E: VerifiedRuleEnv>(
                 let c1 = raw_c1 & wmask;
                 // Rule 22: `(x << c0) << c1 => x << (c0 + c1)` for `c0 + c1 < min(width, 64)`.
                 if let Some((x, c0)) = env.match_binary_const(a, Op::Shl) {
-                    let lim = u128::from(max_verified_shift);
+                    let lim = u128::from(max_legal_shift);
                     if c0 < lim && c1 < lim && c0 + c1 < lim {
                         return Some(VerifiedRewriteHit {
                             rule: VerifiedRuleId::ShlShlFold,
@@ -908,7 +836,7 @@ fn match_verified_rule<E: VerifiedRuleEnv>(
                 let c1 = raw_c1 & wmask;
                 // Rule 23: `(x >>u c0) >>u c1 => x >>u (c0 + c1)` for `c0 + c1 < min(width, 64)`.
                 if let Some((x, c0)) = env.match_binary_const(a, Op::Lshr) {
-                    let lim = u128::from(max_verified_shift);
+                    let lim = u128::from(max_legal_shift);
                     if c0 < lim && c1 < lim && c0 + c1 < lim {
                         return Some(VerifiedRewriteHit {
                             rule: VerifiedRuleId::LshrLshrFold,
@@ -1115,8 +1043,7 @@ fn match_and_or_not_select<E: VerifiedRuleEnv>(
 
 #[cfg(test)]
 mod tests {
-    use super::{MASTER_SOUNDNESS_THEOREM, VERIFIED_AIR_REWRITE_RULES};
-    use crate::simplify::sound_tests::must_ok_msg;
+        use crate::simplify::sound_tests::must_ok_msg;
     use crate::builder::{Builder, Param, Variadic};
     use crate::eval::{Outcome as LirOutcome, Val as LirVal, run_in as lir_run_in};
     use crate::func::{BlockKind, Conv};
@@ -1124,20 +1051,6 @@ mod tests {
     use blaze_own::testing::heap;
 
     use super::super::{RuleFuel, apply_rules_owned as apply_rules};
-
-    #[test]
-    fn verified_table_has_30_rules_with_lean_provenance() {
-        assert_eq!(VERIFIED_AIR_REWRITE_RULES.len(), 30);
-        assert_eq!(MASTER_SOUNDNESS_THEOREM, "BlazeSemantics.RewriteVerify.verifiedRules_all_sound");
-        for (idx, spec) in VERIFIED_AIR_REWRITE_RULES.iter().enumerate() {
-            assert!(!spec.name.is_empty(), "rule {idx} has empty name");
-            assert!(
-                spec.lean_proof.starts_with("BlazeSemantics.RewriteVerify.rule_"),
-                "rule `{}` missing RewriteVerify proof provenance",
-                spec.name
-            );
-        }
-    }
 
     #[test]
     fn egraph_fires_verified_rules_end_to_end_with_exact_semantics() {
@@ -1176,7 +1089,7 @@ mod tests {
         assert!(out.changed, "verified rules must fire");
         assert!(
             out.stats.verified_rules_applied >= 4,
-            "expected >= 4 Lean-verified rules applied, got {}",
+            "expected >= 4 declarative rewrite rules applied, got {}",
             out.stats.verified_rules_applied
         );
 

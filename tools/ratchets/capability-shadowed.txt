@@ -36,7 +36,6 @@ blaze-sql	55
 blaze-state	1
 blaze-std	11
 blaze-typeck	22
-blaze-verify	2
 blaze-world	1
 harness-chat	2
 harness-native-render	1

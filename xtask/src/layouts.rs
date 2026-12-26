@@ -40,17 +40,14 @@ The row is `<path><TAB><CONST><TAB><verdict>`, the verdict `test <fn>`, `none` o
 and whitespace folded outside literals.
 "#;
 
+use crate::util::fail;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Component, Path, PathBuf},
 };
 
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
-use blaze_script::{
-    fail,
-    input::{self, Fields, Input, InputError},
-    read_text,
-};
+use crate::util::read_text;
 
 use crate::util::checkout;
 use self::checkout::git;
@@ -67,19 +64,17 @@ const WHAT: [&str; 9] = ["layout", "layouts", "format", "formats", "version", "v
 /// What every message about a changed layout ends with.
 const RULE: &str = "rule persisted-state-round-trips: anything persisted has a test that a file of its previous layout is handled";
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Args {
+    command: String,
+    #[serde(default = "default_root")]
     root: String,
+    #[serde(default)]
     base: Option<String>,
 }
 
-impl Input for Args {
-    const FIELDS: &'static [&'static str] = &["command", "root", "base"];
-
-    fn parse(f: &Fields<'_>) -> Result<Args, InputError> {
-        f.one_of("command", &["check"], None)?;
-        Ok(Args { root: f.str("root", Some("."))?, base: f.str_or_null("base")? })
-    }
-}
+fn default_root() -> String { ".".to_owned() }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Verdict {
@@ -1028,6 +1023,7 @@ fn read_base(root: &Path, base: &str, paths: &BTreeSet<&String>) -> Base {
 }
 
 fn main_with(it: &Args) {
+    if it.command != "check" { fail(SCRIPT, "command must be check"); }
     let (root, base) = checkout::resolve(SCRIPT, &it.root, it.base.as_deref());
     let dir = root.display();
     let head = read_head(&root);
@@ -1056,7 +1052,7 @@ fn main_with(it: &Args) {
 }
 
 fn expect(holds: bool, what: &str) {
-    blaze_script::expect(SCRIPT, holds, what);
+    crate::util::expect(SCRIPT, holds, what);
 }
 
 fn selftest() {
@@ -1625,7 +1621,7 @@ fn selftest() {
 pub(crate) fn run_cli(args: &[String]) {
     match args {
         [one] if one == "selftest" => selftest(),
-        [one] => main_with(&input::parse::<Args>(one, SCRIPT)),
+        [one] => main_with(&crate::util::json_input::<Args>(one, SCRIPT)),
         _ => {
             eprintln!("usage: {SCRIPT} '<json>' | selftest\n\n{DOC}");
             std::process::exit(1);

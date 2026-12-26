@@ -5,7 +5,7 @@ use std::{
     path::Path,
 };
 
-use blaze_script::{Put, json};
+use crate::util::json::{self, Put};
 use serde_json::Value;
 
 use super::{

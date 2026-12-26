@@ -83,6 +83,7 @@ A `print` of `args` that would name no package prints nothing and exits 0: there
 check. A base that is no ref, or a checkout that is no workspace, stops naming it.
 "#;
 
+use crate::util::fail;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Read,
@@ -90,16 +91,14 @@ use std::{
 };
 
 use blaze_own::Int;
-use blaze_script::{
-    TempDir, fail,
-    input::{self, Fields, Input, InputError},
-    json,
-    os_error,
-    pyfmt::{repr_str, repr_strs},
-    pyjson::dumps_indent,
-    pypath::{fnmatch, glob, join, normpath, relpath},
-    run as run_process,
-};
+use crate::util::json;
+use crate::util::json::dumps_indent;
+use crate::util::path::{fnmatch, glob, join, normpath, relpath};
+use blaze_core::temp::TempDir;
+use crate::util::os_error;
+use crate::util::pyrepr::{repr_str, repr_strs};
+use crate::util::input::{self, Fields, Input, InputError};
+use crate::util::process::run as run_process;
 use toml::{Table, Value as Toml};
 
 use crate::util::{atomic, checkout};
@@ -860,7 +859,7 @@ fn shown(found: &Found) -> String {
 // The self-test: a workspace written to a temporary directory; no git, no blaze.
 
 fn expect(holds: bool, what: &str) {
-    blaze_script::expect(SCRIPT, holds, what);
+    crate::util::expect(SCRIPT, holds, what);
 }
 
 fn affected_or_fail(packages: &[Package], files: &[&str], dependents: bool) -> Found {
@@ -1217,7 +1216,7 @@ pub(crate) fn run_cli(args: &[String]) {
     let report = converge::execute(&options).unwrap_or_else(|e| fail(SCRIPT, &e));
     write_stdout(&format!("{}\n", report.render(&options.format)));
     if report.halted() {
-        blaze_script::exit(1);
+        std::process::exit(1);
     }
 }
 
@@ -1228,12 +1227,13 @@ pub(crate) fn run(args: &[String]) -> std::process::ExitCode {
 
 /// Both binaries use the same ownership rules for the queue and the task DAG.
 pub(crate) mod converge {
+    use crate::util::input::{self, Fields, Input, InputError};
     use super::{Package, atomic, normpath, read_workspace};
     use serde_json::Value;
-    use blaze_script::{
-        TempDir, json, run, Put as _,
-        input::{self, Fields, Input, InputError},
-    };
+    use crate::util::json;
+    use crate::util::json::Put as _;
+    use blaze_core::temp::TempDir;
+    use crate::util::process::run;
     use std::{
         collections::{BTreeMap, BTreeSet},
         fs, path::{Component, Path, PathBuf},
@@ -2155,7 +2155,7 @@ pub(crate) mod converge {
     pub(crate) fn execute(options: &Options) -> Result<Report, String> {
         execute_with(options, |root, pending| {
             let mut results = Vec::new();
-            blaze_script::fan_out(options.max_parallel, pending, |member| {
+            crate::util::fan_out(options.max_parallel, pending, |member| {
                 let name = &member.package.name;
                 let ran = run(&[options.blaze_bin.as_str(), "check", "-p", name], root)
                     .map_err(|e| format!("checking {name}: {e}"))?;

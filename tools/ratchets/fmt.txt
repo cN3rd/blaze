@@ -29,9 +29,7 @@ blaze-cad-mesh	0	0	121	5	0
 blaze-cad-out	0	0	89	3	0
 blaze-cad-picture	0	0	25	4	0
 blaze-cas	15	3	111	77	62
-blaze-causal	3	5	7	8	27
 blaze-cbor	2	0	8	2	8
-blaze-cert	8	4	120	42	49
 blaze-check	6	15	29	56	85
 blaze-cli	276	6	797	3206	1236
 blaze-cli-spec	1	0	17	14	9
@@ -56,7 +54,6 @@ blaze-ed25519	2	0	10	6	7
 blaze-effects	2	0	31	0	15
 blaze-emit	12	1	222	124	96
 blaze-engine	10	1	97	153	41
-blaze-env	0	0	47	0	0
 blaze-expand	27	5	176	171	141
 blaze-export	8	1	70	108	34
 blaze-fact-shim	0	0	1	19	0
@@ -64,7 +61,6 @@ blaze-fetch	14	4	115	116	78
 blaze-fixed	1	2	3	1	13
 blaze-flow	10	0	63	63	53
 blaze-fmt	49	10	307	492	248
-blaze-formal	0	0	54	0	0
 blaze-format	1	1	4	6	7
 blaze-format-core	5	6	31	48	43
 blaze-git	3	6	127	31	52
@@ -125,7 +121,6 @@ blaze-roots	0	1	25	0	3
 blaze-run	35	0	254	276	166
 blaze-scope	44	1	339	445	172
 blaze-screen	4	0	81	186	260
-blaze-script	6	2	41	243	26
 blaze-search	1	0	16	5	5
 blaze-sh	1	0	66	102	29
 blaze-shell	6	0	102	612	22
@@ -147,7 +142,6 @@ blaze-surface	15	6	163	45	82
 blaze-swiss	1	3	7	6	16
 blaze-sys	20	1	292	55	70
 blaze-sysmon	0	0	13	0	0
-blaze-tab	5	3	9	15	30
 blaze-tar	5	1	17	22	21
 blaze-term-api	2	0	9	9	7
 blaze-text	0	0	14	25	9
@@ -164,7 +158,6 @@ blaze-ui	0	0	50	30	22
 blaze-unit-graph	5	0	41	26	21
 blaze-units	0	0	9	0	1
 blaze-url	6	3	5	10	29
-blaze-verify	0	7	29	15	25
 blaze-vim	0	0	23	1	2
 blaze-vt	1	2	277	5	12
 blaze-world	21	0	46	266	82

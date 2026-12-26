@@ -10,7 +10,6 @@ blaze-cli	48
 blaze-cli-spec	76
 blaze-core	2
 blaze-ctx	3
-blaze-env	3
 blaze-fmt	9
 blaze-ladder	5
 blaze-launcher	11
@@ -24,7 +23,6 @@ blaze-remote	1
 blaze-run	1
 blaze-scope	18
 blaze-screen	1
-blaze-script	18
 blaze-sh	6
 blaze-shell	34
 blaze-sim	4

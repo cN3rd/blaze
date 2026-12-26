@@ -81,21 +81,17 @@ fn register_harness(path: &Path, keys: &[&str], name: &str) -> Result<(), String
     let mut text =
         fs::read_to_string(path).map_err(|err| format!("read {}: {err}", path.display()))?;
     // Insert inside the parsed array, preserving comments and any trailing comma.
-    let (offset, separator) = blaze_script::toml::with_read(&text, |doc| {
-        let mut array = doc.root().get("workspace")?;
-        for &key in keys {
-            array = array.get(key)?;
-        }
-        if !array.is_array() {
-            return None;
-        }
+    let parsed = toml_edit::Document::parse(&text)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let (offset, separator) = (|| {
+        let mut item = parsed.as_item().get("workspace")?;
+        for &key in keys { item = item.get(key)?; }
+        let array = item.as_array()?;
         match array.len().checked_sub(1) {
-            Some(last) => Some((array.at(last)?.span().end, ",")),
-            None => Some((array.span().start + 1, "")),
+            Some(last) => Some((array.get(last)?.span()?.end, ",")),
+            None => Some((array.span()?.start + 1, "")),
         }
-    })
-    .map_err(|err| format!("{}: {}", path.display(), err.display(&text)))?
-    .ok_or_else(|| format!("expected workspace.{} array in {}", keys.join("."), path.display()))?;
+    })().ok_or_else(|| format!("expected workspace.{} array in {}", keys.join("."), path.display()))?;
     text.insert_str(offset, &format!("{separator}\n    \"{name}\""));
     atomic::write(path, text.as_bytes())
         .map_err(|err| format!("register {name} in {}: {err}", path.display()))
@@ -648,7 +644,7 @@ mod tests {
     use super::{
         BuildMode, CrateRung, PinnedCheckout, Probe, Scratch, git, git_command, prepare_probe,
     };
-    use blaze_script::TempDir;
+    use blaze_core::temp::TempDir;
     use std::{fs, path::Path};
 
     #[test]

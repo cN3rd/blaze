@@ -13,8 +13,6 @@ blaze-build	24
 blaze-build-script	11
 blaze-c	2
 blaze-cas	110
-blaze-causal	14
-blaze-cert	3
 blaze-check	7
 blaze-cli	142
 blaze-codemod	1
@@ -58,7 +56,6 @@ blaze-remote	46
 blaze-repl	13
 blaze-report	10
 blaze-scope	32
-blaze-script	39
 blaze-search	123
 blaze-sh	22
 blaze-shell	316

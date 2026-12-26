@@ -14,8 +14,12 @@ repository.workspace = true
 blaze-fnv.workspace = true
 clap.workspace = true
 blake3.workspace = true
-blaze-script.workspace = true
+blaze-core.workspace = true
 serde_json.workspace = true
+serde.workspace = true
+regex.workspace = true
+glob.workspace = true
+blaze-json-check.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
 # `lint_ratchet` & `dups`: unified per-crate ratchets and duplicate/vocab scanning over `blaze-lint`.

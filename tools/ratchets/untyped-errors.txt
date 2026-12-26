@@ -26,7 +26,6 @@ blaze-manifest	1	2	0	0	0
 blaze-proc-macro	22	5	0	0	1
 blaze-remote	0	1	0	0	0
 blaze-scope	0	1	0	0	0
-blaze-script	23	0	0	0	0
 blaze-shell	17	0	0	0	0
 blaze-std	28	1	0	0	0
 blaze-tokens	0	1	0	0	0

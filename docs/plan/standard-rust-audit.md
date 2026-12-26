@@ -34,7 +34,6 @@ paths; confirm each before gating it:
 | `blaze-ecs` | 23k | `blaze-cli → blaze-std → blaze-ecs` | make bstd's ECS battery an optional feature |
 | `blaze-algebra`, `blaze-math`, `blaze-units` | 9k, 4k, 1k | `blaze-cli → blaze-std → …` | optional bstd features |
 | `blaze-pqc` | 18k | `blaze-cli → blaze-remote → blaze-pqc` | replace with `ml-kem`/`ml-dsa` (Phase 3), or a remote-cache feature |
-| `parquet`, `blaze-columns` | upstream, 8k | `blaze-cli → blaze-causal → …` | feature-gate the causal profiler's export |
 
 ## Not reached by the product binaries
 
@@ -49,10 +48,8 @@ paths; confirm each before gating it:
 | `blaze-tool-repl` | 4,288 | `blaze-tool-mcp` |
 | `blaze-tool-mcp` | 599 | — |
 | `blaze-tool-replay` | 330 | — |
-| `blaze-tool-shell` | 2,298 | — |
 | `blaze-tool-query` | 1,973 | — |
 | `blaze-tool-size` | 1,957 | — |
-| `blaze-tool-env` | 1,438 | — |
 | `blaze-tool-top` | 1,009 | — |
 | `blaze-tool-prof` | 954 | — |
 | `blaze-tool-inspect` | 829 | — |
@@ -60,27 +57,24 @@ paths; confirm each before gating it:
 | `blaze-tool-deploy` | 4,174 | — |
 | `blaze-codemod` | 4,554 | `blaze-tool-codemod` |
 
-50,406 lines.
+Historical inventory; totals predate this cleanup.
 
 ### Repository tooling (keep; not product)
 
 | Package | Rust lines | Used by |
 |---|---|---|
 | `scripts` | 98,542 | — |
-| `scripts-release` | 4,366 | — |
-| `blaze-script` | 8,516 | `scripts`, `scripts-release` |
 | `blaze-bench` | 3,950 | — |
 | `blaze-audit` | 5,227 | — |
 | `test-utils` | 1,638 | `parser`, `rustc_lexer` |
 | `blaze-text-size` | 568 | `test-utils` |
 
-122,807 lines.
+Historical repository-tooling inventory; totals predate this cleanup.
 
 ### Verification stack (keep if `blaze prove` stays in the product; else split out)
 
 | Package | Rust lines | Used by |
 |---|---|---|
-| `blaze-verify` | 20,908 | `blaze-tool-prove` |
 | `blaze-tool-prove` | 14,173 | — |
 | `blaze-kernel` | 8,267 | — |
 | `blaze-qtt` | 7,331 | `blaze-kernel` |
@@ -89,7 +83,7 @@ paths; confirm each before gating it:
 | `blaze-security` | 7,681 | — |
 | `blaze-state` | 14,178 | — |
 
-80,712 lines.
+Historical verification inventory; totals predate this cleanup.
 
 ### Stage-1 bootstrap compiler (confirm, then delete)
 

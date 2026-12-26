@@ -63,7 +63,6 @@ blaze-reclaim	1	1	0	8
 blaze-remote	47	0	0	6
 blaze-report	3	1	0	95
 blaze-scope	64	0	0	137
-blaze-script	153	1	0	403
 blaze-sh	0	0	0	4
 blaze-shell	300	1	0	1349
 blaze-sim	14	1	0	88

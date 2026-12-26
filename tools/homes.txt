@@ -38,7 +38,6 @@ portable PGO profiles	crates/blaze-portable-pgo	blaze_portable_pgo
 query answer (have / absent / need)	crates/blaze-query	blaze_query::Answer
 ragged rows (CSR)	crates/blaze-own	blaze_own::cap::Lists
 simd byte scanning	crates/blaze-lex	blaze_lex::simd
-tab lossless values	crates/blaze-tab	blaze_tab::Value
 text formatting (Show, Writes, debug)	crates/blaze-text	blaze_text
 typed bodies and AIR records	crates/blaze-air	blaze_air
 url	crates/blaze-core	blaze_core::url::Url

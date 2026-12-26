@@ -15,7 +15,7 @@ use std::f64::consts::{FRAC_1_SQRT_2, PI};
 
 use super::MAX_QUADRATIC_SAMPLES;
 use blaze_own::Int;
-use blaze_script::json;
+use crate::util::json;
 use serde_json::Value;
 
 const Z_975: f64 = 1.959_963_984_540_054;

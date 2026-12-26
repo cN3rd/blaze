@@ -778,7 +778,7 @@ mod tests {
 
     #[test]
     fn closure_unifies_workspace_targets_and_shared_build_dependencies() -> Result<(), String> {
-        let temp = blaze_script::TempDir::new("perfladder-graph-").map_err(|e| e.to_string())?;
+        let temp = blaze_core::temp::TempDir::new("perfladder-graph-").map_err(|e| e.to_string())?;
         for (name, dependencies) in [
             ("blaze-ty", "[dependencies]\nshared.workspace = true\nexternal = '1'"),
             ("blaze-effects", "[dependencies]\nshared = { path = '../shared' }"),
@@ -853,7 +853,7 @@ mod tests {
     fn lex_original_edited_and_padded_fixtures_offline() -> Result<(), String> {
         use crate::perfladder::stressors::{apply_one_line_edit, materialize_workspace};
 
-        let temp = blaze_script::TempDir::new("perfladder-edit-").map_err(|e| e.to_string())?;
+        let temp = blaze_core::temp::TempDir::new("perfladder-edit-").map_err(|e| e.to_string())?;
         for rung in FnRung::ALL {
             assert!(super::valid_fixture(rung), "{rung:?}");
             for padding in [0, 50] {

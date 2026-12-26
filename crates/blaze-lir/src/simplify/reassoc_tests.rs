@@ -5,7 +5,7 @@ use blaze_own::testing::TestHeap;
 
 use super::{
     AegraphOpts, AlgebraicLawTable, CallAlgebraicSpec, aegraph_optimize_with_laws,
-    algebraic_law_cert_digest, defined_param, reassociate_with_laws, simplify_with_laws,
+    defined_param, reassociate_with_laws, simplify_with_laws,
     reassoc::reassociate,
     sound_tests::must_ok,
     validate::{ValidationOpts, validate_equivalence},
@@ -332,40 +332,11 @@ pub(super) fn bound<'a>(view: View<'a>, rows: &'a [CallAlgebraicSpec]) -> Algebr
 }
 
 fn spec_for(callee: ContentId, laws: AlgebraicLaws) -> CallAlgebraicSpec {
-    let witness = [5; 32];
-    let cert = algebraic_law_cert_digest(callee, laws, Some(17), witness);
-    must_ok(CallAlgebraicSpec::verified(callee, laws, Some(17), witness, cert)
-        .ok_or("valid proof rejected"))
+    CallAlgebraicSpec::new(callee, laws, Some(17))
 }
 
 pub(super) fn call_spec(laws: AlgebraicLaws) -> CallAlgebraicSpec {
     spec_for(CALLEE, laws)
-}
-
-#[test]
-fn nonempty_call_laws_require_a_witness() {
-    for laws in [AlgebraicLaws::ASSOCIATIVE, AlgebraicLaws::NONE] {
-        let cert = algebraic_law_cert_digest(CALLEE, laws, None, [0; 32]);
-        let spec = CallAlgebraicSpec::verified(CALLEE, laws, None, [0; 32], cert);
-        assert_eq!(spec.is_some(), laws.is_empty());
-    }
-}
-
-#[test]
-fn law_certificate_rejects_replay_with_any_changed_input() {
-    let laws = AlgebraicLaws::ASSOCIATIVE | AlgebraicLaws::LEFT_IDENTITY;
-    let witness = [5; 32];
-    let cert = algebraic_law_cert_digest(CALLEE, laws, Some(0), witness);
-    assert!(CallAlgebraicSpec::verified(CALLEE, laws, Some(0), witness, cert).is_some());
-    for (callee, claimed, identity, proof) in [
-        (OTHER, laws, Some(0), witness),
-        (CALLEE, laws | AlgebraicLaws::COMMUTATIVE, Some(0), witness),
-        (CALLEE, laws, Some(1), witness),
-        (CALLEE, laws, None, witness),
-        (CALLEE, laws, Some(0), [6; 32]),
-    ] {
-        assert!(CallAlgebraicSpec::verified(callee, claimed, identity, proof, cert).is_none());
-    }
 }
 
 #[test]

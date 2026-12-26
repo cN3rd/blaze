@@ -152,8 +152,6 @@ pub use rules::using_regions::{UsingMissingWitness, format_add_using_witness};
 pub use world::{extract_param_names_from_zir, extract_param_positional_opt_out_from_zir};
 pub use rules::region_escape::RegionEscapeError;
 pub use error::AllocationCause;
-#[cfg(feature = "contracts")]
-pub use rules::contracts;
 pub use rules::drop_with;
 pub use rules::pure_inline;
 #[cfg(feature = "machine-check")]

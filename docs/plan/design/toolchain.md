@@ -29,12 +29,7 @@ workspace or registry dependency on `blaze-std`; bstd is not in the shelf.
   them (`ToolchainView::cfg`; a reader needs no rustc answers of its own). Its footer is the BLAKE3 of its bytes: the **toolchain
   id**. Two cuts of one tree write equal bytes (rule 25). Earlier `BLZTCH03` manifests are refused
   by version rather than interpreted with a missing bstd unit.
-- **Made by a tool** with one typed JSON input (scripts.md, tier 0's input form):
-  `toolchain_cut {"tree": .., "targets": [..], "registry": .., "shelf": .., "write_pin": true}`
-  (scripts-release/src/bin/toolchain_cut.rs)
-  cuts the packs, writes the manifest, places them on the shelf, and writes the id as 64 hex
-  digits to `crates/blaze-toolchain/PINNED` (data, not Rust). `"check"` instead recomputes the
-  id and fails when `PINNED` differs: the gate's row.
+- **Made by the in-process cutter** in `crates/blaze-cli-source/src/toolchain/cut.rs`; it resolves and publishes the pinned toolchain when missing.
 - **The binary knows its toolchain by that id**: `blaze_toolchain::PINNED` is `PINNED`'s bytes
   read at compile time, to know which manifest to open. The id is in exactly one key: that of
   the record saying which crates and packs make the sysroot of a unit graph (the units record),

@@ -2,8 +2,6 @@
 members = [
     "crates/*",
     "xtask",
-    # Release-only scripts (`toolchain_cut`, `library_archive`), kept out of gate builds.
-    "scripts-release",
 ]
 exclude = [
     # Workspace 2 (`apps/Cargo.toml`): harness, shell, UI, CAD, SQL, site, astlog, and standalone apps.
@@ -75,17 +73,13 @@ std-allow-rust = [
     "blaze-reclaim",
     "blaze-report",
     "blaze-run",
-    "blaze-script",
     "blaze-sim",
     "blaze-solve",
     "blaze-std",
     "blaze-surface",
-    "blaze-tool-env",
-    "blaze-tool-shell",
     "blaze-typeck",
     "blaze-world",
     "parser",
-    "scripts-release",
     "test-utils",
 ]
 # Members whose source is upstream's, copied verbatim, not blaze's debt (blaze-cli units.rs
@@ -117,8 +111,6 @@ miniz_oxide.opt-level = 3
 blake3.opt-level = 3
 # Keep maintenance commands responsive in dev builds.
 xtask.opt-level = 3
-scripts-release.opt-level = 3
-blaze-script.opt-level = 3
 memchr.opt-level = 3
 # The names pipeline (lex, outline, expand, resolve) runs inside every front-end test before its own work: a
 # test of the new front end resolves core, alloc, std and bstd first. Unoptimized that was about two minutes a
@@ -296,8 +288,6 @@ blaze-bytes = { path = "crates/blaze-bytes" }
 blaze-c = { path = "crates/blaze-c" }
 blaze-cap = { path = "crates/blaze-cap" }
 blaze-cas = { path = "crates/blaze-cas" }
-blaze-causal = { path = "crates/blaze-causal" }
-blaze-cert = { path = "crates/blaze-cert" }
 blaze-cfg-layout = { path = "crates/blaze-cfg-layout" }
 blaze-check = { path = "crates/blaze-check" }
 blaze-cli = { path = "crates/blaze-cli" }
@@ -319,7 +309,6 @@ clap_complete_nushell = "4.6.3"
 clap_mangen = "0.3.4"
 crossterm = { version = "0.29", default-features = false }
 blaze-cli-store-ops = { path = "crates/blaze-cli-store-ops", default-features = false }
-blaze-cli-test-cone = { path = "crates/blaze-cli-test-cone" }
 blaze-cli-ui = { path = "crates/blaze-cli-ui" }
 blaze-code = { path = "crates/blaze-code" }
 blaze-codesign = { path = "crates/blaze-codesign" }
@@ -340,7 +329,6 @@ blaze-emit = { path = "crates/blaze-emit", features = ["sfi"] }
 blaze-enc-a64 = { path = "crates/blaze-enc-a64" }
 blaze-enc-x64 = { path = "crates/blaze-enc-x64" }
 blaze-engine = { path = "crates/blaze-engine" }
-blaze-env = { path = "crates/blaze-env", default-features = false }
 blaze-expand = { path = "crates/blaze-expand", features = ["mem", "pins"] }
 blaze-export = { path = "crates/blaze-export", features = ["native"] }
 blaze-exttsp = { path = "crates/blaze-exttsp" }
@@ -348,7 +336,6 @@ blaze-fact-shim = { path = "crates/blaze-fact-shim" }
 blaze-fetch = { path = "crates/blaze-fetch" }
 blaze-fixed = { path = "crates/blaze-fixed" }
 blaze-flow = { path = "crates/blaze-flow" }
-blaze-formal = { path = "crates/blaze-formal" }
 blaze-format = { path = "crates/blaze-format" }
 blaze-format-core = { path = "crates/blaze-format-core" }
 glob = "0.3.4"
@@ -398,7 +385,6 @@ rand = { version = "0.10.5", default-features = false }
 blaze-roots = { path = "crates/blaze-roots" }
 blaze-run = { path = "crates/blaze-run" }
 blaze-scope = { path = "crates/blaze-scope", features = ["records", "build-script", "parallel"] }
-blaze-script = { path = "crates/blaze-script" }
 blaze-sfi-verify = { path = "crates/blaze-sfi-verify" }
 blaze-sim = { path = "crates/blaze-sim" }
 blaze-solve = { path = "crates/blaze-solve" }
@@ -406,7 +392,6 @@ blaze-std = { path = "crates/blaze-std" }
 blaze-surface = { path = "crates/blaze-surface" }
 blaze-sys = { path = "crates/blaze-sys" }
 blaze-confine = { path = "crates/blaze-confine" }
-blaze-tab = { path = "crates/blaze-tab" }
 blaze-tbd = { path = "crates/blaze-tbd" }
 blaze-text = { path = "crates/blaze-text" }
 blaze-tier = { path = "crates/blaze-tier" }
@@ -415,7 +400,7 @@ blaze-tool-rt = { path = "crates/blaze-tool-rt" }
 blaze-toolchain = { path = "crates/blaze-toolchain" }
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 blaze-ty = { path = "crates/blaze-ty" }
-blaze-typeck = { path = "crates/blaze-typeck", features = ["contracts", "machine-check", "typed-lints", "regex"] }
+blaze-typeck = { path = "crates/blaze-typeck", features = ["machine-check", "typed-lints", "regex"] }
 unicode-ident = "1.0.27"
 unicode-properties = { version = "0.1.5", default-features = false, features = ["emoji"] }
 unicode-general-category = "1.1.0"
@@ -424,7 +409,6 @@ unicode-segmentation = "1.14.0"
 unicode-normalization = "0.1.26"
 blaze-unit-graph = { path = "crates/blaze-unit-graph" }
 blaze-unwind = { path = "crates/blaze-unwind" }
-blaze-verify = { path = "crates/blaze-verify" }
 blaze-world = { path = "crates/blaze-world" }
 blaze-zir = { path = "crates/blaze-zir" }
 base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
@@ -452,7 +436,6 @@ regex = "1.12.3"
 regex-automata = { version = "0.4.19", default-features = false, features = ["alloc", "syntax", "dfa-build"] }
 regex-syntax = "0.8.12"
 rustc_lexer = { path = "crates/rustc_lexer" }
-scripts-release = { path = "scripts-release" }
 semver = "1.0.27"
 serde = { version = "1.0.229", default-features = false, features = ["alloc", "derive"] }
 serde_path_to_error = { version = "0.1", default-features = false }

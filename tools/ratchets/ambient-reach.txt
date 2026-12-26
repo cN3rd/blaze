@@ -45,7 +45,6 @@ blaze-proc-macro	19	20	0	4	6	0
 blaze-remote	1	1	0	3	0	0
 blaze-report	0	2	0	0	0	0
 blaze-scope	6	5	0	11	0	0
-blaze-script	13	7	0	1	0	0
 blaze-shell	87	53	0	4	0	0
 blaze-silicon	1	0	0	0	0	0
 blaze-sim	0	2	0	0	0	0

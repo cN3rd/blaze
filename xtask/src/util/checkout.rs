@@ -1,18 +1,26 @@
 //! Resolve a checkout and pin its optional comparison commit before reading any tables.
 use std::path::{Path, PathBuf};
 
-use blaze_script::{fail, run};
+use super::fail;
+use std::process::Command;
 
 /// Keep Git paths and blobs exact. Lossy decoding can turn distinct file names
 /// into the same path or silently change a ratchet row.
 pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String, String> {
-    let mut argv = vec!["git"];
-    argv.extend_from_slice(args);
-    let ran = run(&argv, root)?;
-    if ran.status != 0 {
-        return Err(format!("`git {}` in {} exited {}: {}", args.join(" "), root.display(), ran.status, ran.err().trim()));
+    let ran = Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .map_err(|error| format!("git did not start in {}: {error}", root.display()))?;
+    if !ran.status.success() {
+        return Err(format!(
+            "`git {}` in {} exited {}: {}",
+            args.join(" "), root.display(), ran.status,
+            String::from_utf8_lossy(&ran.stderr).trim(),
+        ));
     }
-    String::from_utf8(ran.stdout).map_err(|e| format!("`git {}` in {} returned non-UTF-8 output: {e}", args.join(" "), root.display()))
+    String::from_utf8(ran.stdout)
+        .map_err(|error| format!("`git {}` in {} returned non-UTF-8 output: {error}", args.join(" "), root.display()))
 }
 
 pub(crate) fn resolve(script: &str, root: &str, base: Option<&str>) -> (PathBuf, Option<String>) {

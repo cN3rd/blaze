@@ -2208,9 +2208,6 @@ pub(super) fn diag_about_held<'n, S: NamesSource<'n>>(
         None if d.code == tc::DiagCode::MachineVerificationFailed => {
             "state `machine` failed compile-time graph/terminal-state/Büchi liveness verification".into()
         }
-        None if d.code == tc::DiagCode::ContractViolated => {
-            "refinement contract (`requires`/`ensures`) or wire-offset bound violated (Octagon DBM)".into()
-        }
         None if d.code == tc::DiagCode::InferredVariantNeedsType => match spell_name(d.name) {
             Some(v) => concat(&[
                 "cannot infer enum type for `.",

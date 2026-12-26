@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use blaze_script::fail;
+use super::fail;
 
 /// Regular Rust sources under crates, sorted by path components. Never follow
 /// links, even at the initial directory or the final file.

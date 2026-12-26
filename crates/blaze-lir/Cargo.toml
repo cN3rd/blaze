@@ -18,10 +18,7 @@ blaze-fnv.workspace = true
 indexmap.workspace = true
 foldhash.workspace = true
 hashbrown.workspace = true
-# BLAKE3 digests for symbolic proof-carrying translation validation certificates.
 blake3.workspace = true
-# Optional certificates for translation validation; also used by this crate's tests.
-blaze-cert = { workspace = true, optional = true }
 # The record a kept LIR is (`persist`), and `SpanRef`, the position-free span its locations name.
 blaze-format.workspace = true
 # The interning tables of the builder, in the builder's allocator.
@@ -42,12 +39,8 @@ eval = []
 # `blaze_lir::random`, the one generator of random LIR functions, for a backend's tests (its
 # dev-dependency turns it on); this crate's own tests have it always. Never on in a build.
 random = ["eval", "dep:blaze-sim"]
-# Symbolic proof-carrying LIR translation validation and kernel-certified parameter proofs
-# (`cert_validate`, `certified_opt`, `CertifiedParamProof`).
-cert = ["dep:blaze-cert"]
 
 [dev-dependencies]
-blaze-cert.workspace = true
 blaze-sim.workspace = true
 # `blaze_own::testing`: `TestHeap` and `heap()`, every test's allocator (never `Global`).
 blaze-own = { workspace = true, features = ["std", "testing"] }

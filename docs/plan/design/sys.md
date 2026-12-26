@@ -131,7 +131,7 @@ What a Windows build would lack, by reading the tree on 2026-11-20 (none of it r
   stops a Windows build at its first build script.
 - The journal's watcher. The change journal's `Cursor::Usn` exists and the IOCP side reads USN
   records, but no `blaze-watch` path follows a Windows volume.
-- The build-script runner. blaze-script (`child.rs`, `lib.rs`) uses Unix-only std
+- The maintenance runner in `xtask/src/util/child.rs` uses Unix-only std
   (`std::os::unix`, `Command::process_group`, `OsStr::as_bytes`) with no cfg, so it does not
   compile for Windows (4 errors, `cargo check --target x86_64-pc-windows-msvc`, 2026-11-20).
 - Third-party build scripts. blake3, psm, stacker and zstd-sys want a C compiler for msvc, so a

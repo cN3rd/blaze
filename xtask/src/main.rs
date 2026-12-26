@@ -11,6 +11,7 @@ mod smoke;
 mod sys_imports;
 mod toolchain_pins;
 mod util;
+mod ratchet;
 
 use clap::{Arg, Command};
 use std::process::ExitCode;

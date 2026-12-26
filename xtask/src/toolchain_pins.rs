@@ -21,6 +21,8 @@ The input is one JSON object:
     root    repository root (default: ".")
 "#;
 
+use crate::util::expect;
+use crate::util::fail;
 use std::{
     collections::BTreeSet,
     fs,
@@ -29,11 +31,7 @@ use std::{
     time::Duration,
 };
 
-use blaze_script::{
-    expect, fail,
-    input::{self, Fields, Input, InputError},
-    run_within,
-};
+use std::process::Command;
 
 use crate::util::atomic;
 
@@ -54,24 +52,19 @@ const COMPONENTS: [(&str, Option<&str>); 4] = [
     ("rust-std", Some("wasm32-wasip1")),
 ];
 
-const HTTP_GET_TIMEOUT: Duration = Duration::from_secs(75);
-const HTTP_HEAD_TIMEOUT: Duration = Duration::from_secs(45);
+const HTTP_GET_TIMEOUT: Duration = Duration::from_secs(60);
+const HTTP_HEAD_TIMEOUT: Duration = Duration::from_secs(30);
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Args {
+    #[serde(default)]
     write: bool,
+    #[serde(default = "default_root")]
     root: String,
 }
 
-impl Input for Args {
-    const FIELDS: &'static [&'static str] = &["write", "root"];
-
-    fn parse(f: &Fields<'_>) -> Result<Args, InputError> {
-        Ok(Args {
-            write: f.bool("write", Some(false))?,
-            root: f.str("root", Some("."))?,
-        })
-    }
-}
+fn default_root() -> String { ".".to_owned() }
 
 fn write_stdout_line(line: &str) {
     let mut out = std::io::stdout().lock();
@@ -141,22 +134,32 @@ fn parse_content_length(headers: &str) -> Result<u64, String> {
     found.ok_or_else(|| "final HEAD response had no Content-Length header".to_owned())
 }
 
-fn http_get_bytes(url: &str, cwd: &Path) -> Result<Vec<u8>, String> {
-    let ran = run_within(&["curl", "-q", "--globoff", "-fsSL", "--max-time", "60", "--", url], cwd, HTTP_GET_TIMEOUT)?
-        .ok_or_else(|| format!("curl GET {url}: timed out after {}s", HTTP_GET_TIMEOUT.as_secs()))?;
-    if ran.status != 0 {
-        return Err(format!("curl GET {url} exited {}: {}", ran.status, ran.err().trim()));
+fn curl(url: &str, cwd: &Path, head: bool) -> Result<std::process::Output, String> {
+    let (label, max_time, limit) = if head {
+        ("HEAD", "30", HTTP_HEAD_TIMEOUT)
+    } else {
+        ("GET", "60", HTTP_GET_TIMEOUT)
+    };
+    let mut command = Command::new("curl");
+    command.args(["-q", "--globoff", if head { "-fsSIL" } else { "-fsSL" }, "--max-time", max_time, "--", url]);
+    let output = command.current_dir(cwd).output()
+        .map_err(|error| format!("curl {label} {url} did not start in {}: {error}", cwd.display()))?;
+    if output.status.code() == Some(28) {
+        return Err(format!("curl {label} {url}: timed out after {}s", limit.as_secs()));
     }
-    Ok(ran.stdout)
+    if !output.status.success() {
+        return Err(format!("curl {label} {url} exited {}: {}", output.status, String::from_utf8_lossy(&output.stderr).trim()));
+    }
+    Ok(output)
+}
+
+fn http_get_bytes(url: &str, cwd: &Path) -> Result<Vec<u8>, String> {
+    Ok(curl(url, cwd, false)?.stdout)
 }
 
 fn http_head_content_length(url: &str, cwd: &Path) -> Result<u64, String> {
-    let ran = run_within(&["curl", "-q", "--globoff", "-fsSIL", "--max-time", "30", "--", url], cwd, HTTP_HEAD_TIMEOUT)?
-        .ok_or_else(|| format!("curl HEAD {url}: timed out after {}s", HTTP_HEAD_TIMEOUT.as_secs()))?;
-    if ran.status != 0 {
-        return Err(format!("curl HEAD {url} exited {}: {}", ran.status, ran.err().trim()));
-    }
-    parse_content_length(&ran.out()).map_err(|e| format!("{url}: {e}"))
+    let output = curl(url, cwd, true)?;
+    parse_content_length(&String::from_utf8_lossy(&output.stdout)).map_err(|error| format!("{url}: {error}"))
 }
 
 fn render_rust_txt(
@@ -442,7 +445,7 @@ pub(crate) fn run(args: &[String]) -> std::process::ExitCode {
         Some(_) | None => {}
     }
     let raw = args.first().map_or("{}", String::as_str);
-    let parsed: Args = input::parse(raw, SCRIPT);
+    let parsed: Args = crate::util::json_input(raw, SCRIPT);
     if let Err(err) = run_main(&parsed) {
         fail(SCRIPT, &err);
     }

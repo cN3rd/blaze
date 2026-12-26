@@ -1441,7 +1441,7 @@ fn replace_repro_tree(
 #[cfg(test)]
 #[test]
 fn failed_repro_publication_preserves_previous_tree() -> std::io::Result<()> {
-    let tmp = blaze_script::TempDir::new("repro-publication-")?;
+    let tmp = blaze_core::temp::TempDir::new("repro-publication-")?;
     let dir = tmp.path().join("fixture");
     let staging = tmp.path().join(".fixture.publish");
     std::fs::create_dir(&dir)?;

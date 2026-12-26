@@ -301,9 +301,6 @@ pub enum DiagCode {
     /// leaving an absorbing `terminal state`, dead non-terminal state, unmarked cycle, or Büchi
     /// liveness violation.
     MachineVerificationFailed,
-    /// F2 refinement contract (`requires` / `ensures`) or wire-offset bounds violation proved by
-    /// `blaze-formal`'s Octagon DBM solver (`rules/contracts.rs`).
-    ContractViolated,
     /// Rule-74 `#[blaze::verified_by(verifier_fn)]` proof-token violation (`rules/verified_by.rs`):
     /// constructing a verified proof struct outside its sole authorized `verifier_fn`.
     VerifiedByViolation,
@@ -461,7 +458,6 @@ impl DiagCode {
             DiagCode::RowLacksViolated => "E0308",
             DiagCode::RowMissingLacksBound => "E0277",
             DiagCode::MachineVerificationFailed
-            | DiagCode::ContractViolated
             | DiagCode::VerifiedByViolation => "E0000",
             DiagCode::InferredVariantNeedsType => "E0282",
             DiagCode::InferredVariantNotEnum => "E0308",

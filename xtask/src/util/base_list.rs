@@ -2,7 +2,8 @@
 //! listing means the list is absent. Failure to read a listed blob is fatal.
 use std::path::Path;
 
-use blaze_script::{ratchet::BaseError, universal_newlines};
+use crate::ratchet::BaseError;
+use crate::util::universal_newlines;
 use super::checkout::git;
 
 pub(crate) fn read(root: &Path, base: &str, list: &str) -> Result<Option<String>, BaseError> {

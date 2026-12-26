@@ -3,7 +3,7 @@
 //!
 //! Absorbs the former standalone `discarded.rs`, `spelling.rs`, `casts.rs`, `clones.rs`,
 //! `stops.rs`, `recursion.rs`, `fmts.rs`, `magic.rs`, and `rustcsites.rs` scripts into one
-//! data-driven runner over `blaze_lint` and `blaze_script::ratchet`:
+//! data-driven runner over `blaze_lint` and the local ratchet core:
 //! - `suite = "discarded"`: `blaze-lint`'s `discarded-error` (`tools/ratchets/discarded-errors.txt`).
 //! - `suite = "spelling"`: `blaze-lint`'s four identity rules (`path-by-spelling`,
 //!   `host-target-fact`, `capability-shadowed`, `core-assert-eq`).
@@ -33,12 +33,13 @@ const DOC: &str = r#"lint_ratchet: unified per-crate ratchet runner over `crates
 
     command   check     verify the selected ratchets and checks
               write     refresh ratchet lists from the tree and enforce checks such as zero rustcsites
-              findings  print every site as a `blaze_script::finding` document
+              findings  print every site as a the local finding document
     suite     all | discarded | spelling | casts | clones | stops | recursion | fmt | magic | rustcsites | lint-defs ("all")
     root      the checkout (".")
     base      the commit the change is against, or null
 "#;
 
+use crate::util::fail;
 use crate::util::{atomic, walk, checkout, base_list};
 
 use std::{
@@ -57,16 +58,12 @@ use blaze_lint::{
     },
 };
 use blaze_own::Alloc;
-use blaze_script::{
-    TempDir, fail,
-    finding::{self, Finding},
-    input::{self, Fields, Input, InputError},
-    pystr::{is_space, is_word, lstrip},
-    ratchet::{self, Counts, CrateScope, Hit, MovedCount, Moves, Policy, Tests, Workspaces},
-    read_text,
-    regex::Regex,
-    universal_newlines,
-};
+use crate::util::{universal_newlines, read_text};
+use blaze_core::temp::TempDir;
+use crate::util::finding::{self, Finding};
+use crate::util::{is_space, is_word, lstrip};
+use regex::Regex;
+use crate::ratchet::{self, Counts, CrateScope, Hit, MovedCount, Moves, Policy, Tests, Workspaces};
 
 const SCRIPT: &str = "lint_ratchet";
 
@@ -344,42 +341,32 @@ const SPECS: [LintSpec; 9] = [
     },
 ];
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Args {
     command: String,
+    #[serde(default = "default_suite")]
     suite: String,
+    #[serde(default = "default_root")]
     root: String,
     base: Option<String>,
 }
 
-impl Input for Args {
-    const FIELDS: &'static [&'static str] = &["command", "suite", "root", "base"];
+fn default_suite() -> String { "all".to_owned() }
+fn default_root() -> String { ".".to_owned() }
 
-    fn parse(f: &Fields<'_>) -> Result<Args, InputError> {
-        Ok(Args {
-            command: f.one_of("command", &["check", "write", "findings"], None)?,
-            suite: f.one_of(
-                "suite",
-                &[
-                    "all",
-                    "discarded",
-                    "spelling",
-                    "casts",
-                    "clones",
-                    "stops",
-                    "recursion",
-                    "fmt",
-                    "magic",
-                    "rustcsites",
-                    "lint-defs",
-                    "host-target-fact",
-                    "path-by-spelling",
-                    "capability-shadowed",
-                ],
-                Some("all"),
-            )?,
-            root: f.str("root", Some("."))?,
-            base: f.str_or_null("base")?,
-        })
+impl Args {
+    fn validate(&self) {
+        if !["check", "write", "findings"].contains(&self.command.as_str()) {
+            fail(SCRIPT, "command must be check, write, or findings");
+        }
+        if ![
+            "all", "discarded", "spelling", "casts", "clones", "stops", "recursion", "fmt",
+            "magic", "rustcsites", "lint-defs", "host-target-fact", "path-by-spelling",
+            "capability-shadowed",
+        ].contains(&self.suite.as_str()) {
+            fail(SCRIPT, &format!("unknown lint suite {:?}", self.suite));
+        }
     }
 }
 
@@ -1780,7 +1767,7 @@ fn scan_tree(root: &Path, tests: &Tests, plan: ScanPlan, compilers: &[&str]) -> 
                     let full = parts.iter().fold(root.to_path_buf(), |p, part| p.join(part));
                     let bytes = match std::fs::read(&full) {
                         Ok(b) => b,
-                        Err(e) => fail(SCRIPT, &blaze_script::os_error(&e, &full.to_string_lossy())),
+                        Err(e) => fail(SCRIPT, &crate::util::os_error(&e, &full.to_string_lossy())),
                     };
                     let raw = match String::from_utf8(bytes) {
                         Ok(s) => s,
@@ -2276,7 +2263,7 @@ fn main_with(tests: &Tests, it: &Args, alloc: Alloc<'_>) {
 // ---- selftest ------------------------------------------------------------------------------
 
 fn expect(holds: bool, what: &str) {
-    blaze_script::expect(SCRIPT, holds, what);
+    crate::util::expect(SCRIPT, holds, what);
 }
 
 const DISCARDED_FIXTURE: &str = r#"fn a() { let m = fs.stat(p).ok(); }
@@ -2588,7 +2575,11 @@ pub(crate) fn run_cli(args: &[String]) {
     let heap = blaze_own::Heap::process();
     match args {
         [one] if one == "selftest" => selftest(&tests, heap.alloc()),
-        [one] => main_with(&tests, &input::parse::<Args>(one, SCRIPT), heap.alloc()),
+        [one] => {
+            let parsed: Args = crate::util::json_input(one, SCRIPT);
+            parsed.validate();
+            main_with(&tests, &parsed, heap.alloc());
+        },
         _ => {
             eprintln!("usage: {SCRIPT} '<json>' | selftest\n\n{DOC}");
             std::process::exit(1);

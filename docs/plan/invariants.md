@@ -226,15 +226,6 @@ By level: 238 tested, 96 simulated, 1 model-checked, 16 proved.
 - **`a_fetch_stores_only_verified_records_and_ends_whatever_the_origin_does`** *tested* (`crates/blaze-fetch/src/tests/sim.rs`): a fetch stores only checksum- and path-verified records within allocation bounds, never trusts an unverified commit or wire size, and terminates under any origin fault or crash.
   Controls: `a_pack_stored_before_its_checksum`, `an_entry_outside_its_folder`, `a_commit_taken_from_the_server`, `a_size_from_the_wire_allocated_unchecked`, `a_dropped_submodule`.
 
-### blaze-formal
-
-- **`dst_256_octagon_galois_soundness_and_widening`** *tested* (`crates/blaze-formal/src/tests.rs`): for every random state and octagonal transfer sequence, concrete execution stays inside `gamma(oct)`, every closed octagon satisfies tight strengthening, and every emitted `BoundsCheckElidedProof` holds concretely.
-  Controls: `all_four_planted_formal_bugs`.
-- **`dst_256_sct_termination_soundness`** *tested* (`crates/blaze-formal/src/tests.rs`): every call graph accepted by `verify_termination` terminates on adversarial concrete non-negative integer executions.
-  Controls: `all_four_planted_formal_bugs`.
-- **`the_oracle_catches_all_four_planted_formal_bugs`** *tested* (`crates/blaze-formal/src/tests.rs`): every planted bug (skipped Octagon strengthening, skipped SCT idempotent check, skipped TV UB check, skipped Rely-Guarantee inclusion) is caught by the verification oracle while the clean `NoPlant` build passes all 256 seeds.
-  Controls: `all_four_planted_formal_bugs`.
-
 ### blaze-git
 
 - **`run_slab_roundtrip_and_corruption`** *tested* (`crates/blaze-git/src/engine_tests.rs`): every object written into a `BGOB` slab (Raw or AutoZstd) and indexed by `BGIX` round-trips byte-for-byte with CRC-32 protection, and any single-byte corruption is refused.
@@ -682,13 +673,6 @@ By level: 238 tested, 96 simulated, 1 model-checked, 16 proved.
 - **`an_answer_not_read_changes_nothing`** *tested* (`crates/blaze-typeck/src/tests.rs`): type checking is deterministic and changing any world answer not recorded in the read list changes nothing in the resulting record.
   Controls: `an_unrecorded_read`.
 
-### blaze-verify
-
-- **`check_boxed_soundness_and_completeness_oracle`** *tested* (`crates/blaze-verify/src/tests.rs`): for EVERY 3-variable difference-logic + disequality formula over boxed integer sorts `[-3, 3]`, `prove_pred` is BOTH sound (never proves a falsifiable formula) AND complete (proves every valid formula), and every counterexample genuinely falsifies the formula.
-  Controls: `planted_skip_negative_cycle_check`, `planted_ignore_disequality`, `planted_drop_loop_inductive_step_and_skip_congruence`.
-- **`sim_unbounded_soundness_oracle_256_cases`** *tested* (`crates/blaze-verify/src/tests.rs`): for 256 randomized UNBOUNDED (`IntSort::Int`) difference-logic + disequality formulas, whenever `prove_pred` returns `Verdict::Proved`, NO random assignment in `[-100, 100]` ever falsifies the formula.
-  Controls: `planted_skip_negative_cycle_check`, `planted_ignore_disequality`, `planted_drop_loop_inductive_step_and_skip_congruence`.
-
 ### blaze-vt
 
 - **`snapshot_round_trip_preserves_terminal_state`** *tested* (`crates/blaze-vt/src/snapshot_tests.rs`): for any drawn VT stream, `snapshot_vt` -> `restore_vt_snapshot` produces a terminal whose screens, scrollback, styles, graphemes, hyperlinks, soft-wraps, cursor, modes, margins, colors, title, cwd, and subsequent resize reflow match the original.
@@ -999,7 +983,6 @@ A checked attribute and an obligation are counted, not listed.
 | blaze-check | 0 | 0 | 9 | 0 | 0 | 0 | 0 | 0 |
 | blaze-comptime-sys | 0 | 0 | 2 | 0 | 0 | 0 | 0 | 0 |
 | blaze-core | 0 | 0 | 41 | 0 | 0 | 0 | 0 | 16 |
-| blaze-env | 0 | 0 | 0 | 11 | 0 | 0 | 0 | 0 |
 | blaze-expand | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |
 | blaze-fixed | 0 | 8 | 1 | 8 | 0 | 0 | 0 | 0 |
 | blaze-format-core | 0 | 0 | 7 | 0 | 0 | 0 | 0 | 0 |

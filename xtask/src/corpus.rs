@@ -78,6 +78,9 @@ Typed JSON fields (rule 42, unknown fields refused) / equivalent CLI flags:
     ref_rustc       optional reference compiler for self-contained crates (--ref-rustc)
 "#;
 
+use std::process::exit;
+use crate::util::expect;
+use crate::util::fail;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsString,
@@ -93,13 +96,14 @@ use std::{
 };
 
 use serde_json::Value;
-use blaze_script::{
-    Put, TempDir,
-    child::{self, Ended},
-    exit, expect, fail,
-    input::{self, Fields, Input, InputError},
-    json, read_text_lossy, run_within, utc_now,
-};
+use crate::util::{read_text_lossy};
+use crate::util::json;
+use crate::util::json::Put;
+use blaze_core::temp::TempDir;
+use crate::util::input::{self, Fields, Input, InputError};
+use crate::util::child::{self, Ended};
+use crate::util::process::run_within;
+use crate::util::utc_now;
 
 use crate::util::{atomic, sources, slicer};
 mod ledger;
@@ -6729,7 +6733,7 @@ fn run_suite_selftest_cases() {
             && original != profile(FlagshipRepo { env: Vec::new(), ..repo.clone() }),
         "flagship passes depend on the pin, command arguments and environment",
     );
-    let on_disk = blaze_script::repo_root().join(DEFAULT_FLAGSHIP_MANIFEST);
+    let on_disk = crate::util::repo_root().join(DEFAULT_FLAGSHIP_MANIFEST);
     check(
         load_flagship_manifest(&on_disk).is_ok_and(|repos| {
             repos.iter().map(|repo| repo.name.as_str()).eq(names)

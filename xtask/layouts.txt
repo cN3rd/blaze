@@ -61,16 +61,6 @@ crates/blaze-cas/src/plain/image.rs	MAGIC	none
 crates/blaze-cas/src/plain/sidecar.rs	MAGIC	none
 crates/blaze-cas/src/plain/sidecar.rs	VERSION	none
 crates/blaze-cas/src/re_pgm.rs	MAGIC	none
-crates/blaze-causal/src/model.rs	CAUSAL_SCHEMA	none
-crates/blaze-causal/src/parquet.rs	META_SCHEMA	none
-crates/blaze-cert/src/derivation.rs	MAGIC	none
-crates/blaze-cert/src/derivation.rs	VERSION	none
-crates/blaze-cert/src/pcc.rs	KIND_MAGIC	none
-crates/blaze-cert/src/pcc.rs	K_INDUCTION_FORMAT_VERSION	none
-crates/blaze-cert/src/pcc.rs	PCC_FORMAT_VERSION	none
-crates/blaze-cert/src/pcc.rs	WIRE_MAGIC	none
-crates/blaze-cert/src/type_borrow_cert.rs	TYPE_BORROW_CERT_MAGIC	none
-crates/blaze-cert/src/type_borrow_cert.rs	TYPE_BORROW_CERT_VERSION	none
 crates/blaze-check/src/explore/search.rs	SCHEDULE_VERSION	none
 crates/blaze-cli-core/src/native_cc_cache.rs	MAGIC	none
 crates/blaze-cli-core/src/seal.rs	SEAL_MAGIC	none
@@ -97,8 +87,6 @@ crates/blaze-cli-spec/src/blaze_app.rs	VERSION_CMD	not persisted: CLI subcommand
 crates/blaze-cli-store-ops/src/bootstrap_tags.rs	BOOTSTRAP_TAGS_SCHEMA	none
 crates/blaze-cli-store-ops/src/record_codec.rs	MAGIC	test previous_bzr1_layout_is_refused_by_name
 crates/blaze-cli-store-ops/src/record_codec.rs	VERSION	test previous_bzr1_layout_is_refused_by_name
-crates/blaze-cli-test-cone/src/lib.rs	CONE_MAGIC	none
-crates/blaze-cli-test-cone/src/lib.rs	CONE_VERSION	none
 crates/blaze-cli/src/engine_answer.rs	BASES_MAGIC	none
 crates/blaze-cli/src/engine_answer.rs	LAYOUT_DOMAIN	none
 crates/blaze-cli/src/engine_answer.rs	POINTER_MAGIC	test stale_older_format_answer_in_worktree_falls_back_to_current_base_and_control_is_caught
@@ -156,9 +144,6 @@ crates/blaze-engine/src/pages.rs	ROOT_MAGIC	test previous_root_magic_ber6_is_rej
 crates/blaze-engine/src/pages.rs	SUMMARY_MAGIC	none
 crates/blaze-engine/src/pages/headers.rs	MAGIC	none
 crates/blaze-engine/src/task_table.rs	TASK_CHUNK_MAGIC	test previous_task_chunk_magic_bext_is_rejected
-crates/blaze-env/src/generation.rs	GENERATION_MAGIC	none
-crates/blaze-env/src/lock.rs	LOCK_MAGIC	none
-crates/blaze-env/src/lock.rs	LOCK_VERSION	none
 crates/blaze-expand/src/kept_set.rs	MAGIC	test previous_kept_set_magic_v4_is_refused
 crates/blaze-expand/src/kept_set.rs	MAGIC_V1	none
 crates/blaze-expand/src/kept_set.rs	MAGIC_V2	none
@@ -339,8 +324,6 @@ crates/blaze-scope/src/tree_record.rs	MAGIC	none
 crates/blaze-scope/src/tree_record.rs	VERSION	test previous_version_4_is_rejected
 crates/blaze-screen/src/live_slot.rs	LIVE_SLOT_MAGIC	none
 crates/blaze-screen/src/live_slot.rs	LIVE_SLOT_VERSION	none
-crates/blaze-script/src/engine.rs	STATUS_FORMAT	not persisted: a status line's form
-crates/blaze-script/src/finding.rs	SCHEMA	none
 crates/blaze-sim/src/board.rs	MAGIC	none
 crates/blaze-sim/src/board.rs	VERSION	none
 crates/blaze-spawn/src/answer.rs	LAYOUT	none
@@ -457,7 +440,6 @@ crates/blaze-typeck/src/zir.rs	MULTI_SPREAD_RECORD_SCHEMA	not persisted: type ch
 crates/blaze-unit-graph/src/record.rs	MAGIC	test previous_magic_bug4_is_refused
 crates/blaze-unit-graph/src/sources.rs	LAYOUT_PASSES	none
 crates/blaze-unwind/src/lib.rs	UNWIND_SECTION_VERSION	none
-crates/blaze-verify/src/proof_db.rs	PROOF_DB_MAGIC	none
 crates/blaze-world/examples/names.rs	KEPT_MAGIC	none
 crates/blaze-world/src/crate_list.rs	MAGIC	none
 crates/blaze-world/src/crate_list.rs	VERSION	none

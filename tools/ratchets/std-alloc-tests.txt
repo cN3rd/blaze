@@ -29,7 +29,6 @@ blaze-cad-poly	1	0	0	0	0	0	0	0	0	0
 blaze-cad-print	3	0	0	0	0	0	0	0	0	0
 blaze-cas	127	0	10	567	23	1	2	0	0	0
 blaze-cbor	3	0	0	0	0	0	1	0	0	0
-blaze-cert	7	0	0	2	0	0	0	0	0	2
 blaze-check	2	0	0	31	0	0	48	0	0	0
 blaze-cli	1653	29	0	957	363	102	10	7	0	0
 blaze-cli-spec	1	0	0	0	0	0	0	0	0	0
@@ -108,7 +107,6 @@ blaze-roots	6	0	0	9	0	0	0	0	0	0
 blaze-run	47	0	0	261	0	0	0	0	0	0
 blaze-scope	128	1	0	80	3	0	1	1	0	0
 blaze-screen	0	0	5	12	0	0	0	0	0	0
-blaze-script	22	0	0	42	17	7	0	0	0	0
 blaze-sh	14	0	0	6	0	0	0	0	0	0
 blaze-shell	42	0	0	28	12	23	2	3	0	0
 blaze-sim	21	0	0	152	0	0	0	0	0	0

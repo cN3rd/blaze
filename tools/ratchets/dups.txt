@@ -26,9 +26,7 @@ blaze-cad-poly	15
 blaze-cad-print	10
 blaze-cap	7
 blaze-cas	28
-blaze-causal	9
 blaze-cbor	4
-blaze-cert	75
 blaze-check	37
 blaze-cli	334
 blaze-cli-spec	9
@@ -50,14 +48,12 @@ blaze-ed25519	2
 blaze-effects	8
 blaze-emit	372
 blaze-engine	43
-blaze-env	26
 blaze-expand	41
 blaze-export	44
 blaze-fetch	74
 blaze-fixed	1
 blaze-flow	29
 blaze-fmt	56
-blaze-formal	3
 blaze-format	18
 blaze-format-core	42
 blaze-git	61
@@ -115,7 +111,6 @@ blaze-roots	3
 blaze-run	53
 blaze-scope	115
 blaze-screen	64
-blaze-script	8
 blaze-search	16
 blaze-sfi-verify	1
 blaze-sh	27
@@ -137,7 +132,6 @@ blaze-surface	48
 blaze-swiss	3
 blaze-sys	117
 blaze-sysmon	2
-blaze-tab	5
 blaze-tar	1
 blaze-term-api	8
 blaze-text	18
@@ -154,7 +148,6 @@ blaze-unicode	1
 blaze-unit-graph	5
 blaze-units	3
 blaze-url	4
-blaze-verify	42
 blaze-vim	10
 blaze-vt	30
 blaze-world	18

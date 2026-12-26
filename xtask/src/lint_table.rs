@@ -29,6 +29,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::util::fail;
 use crate::util::atomic;
 
 use std::{
@@ -37,26 +38,17 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use blaze_script::{
-    fail,
-    input::{self, Fields, Input, InputError},
-};
 
 const SCRIPT: &str = "lint_table";
 const OUT: &str = "crates/blaze-lint-defs/src/rustc.rs";
 const UPSTREAM: &str = "toolchain/UPSTREAM";
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Args {
     command: String,
+    #[serde(default)]
     rust: Option<String>,
-}
-
-impl Input for Args {
-    const FIELDS: &'static [&'static str] = &["command", "rust"];
-
-    fn parse(f: &Fields<'_>) -> Result<Args, InputError> {
-        Ok(Args { command: f.one_of("command", &["write", "check"], None)?, rust: f.str_or_null("rust")? })
-    }
 }
 
 fn root() -> PathBuf {
@@ -865,7 +857,7 @@ fn main_with(args: &Args) {
                 for line in &said {
                     eprintln!("{SCRIPT}: {line}");
                 }
-                blaze_script::exit(1);
+                std::process::exit(1);
             }
             println!("{OUT}: rustc {}'s lints", pinned(&root));
         }
@@ -969,10 +961,16 @@ fn selftest() {
 pub(crate) fn run_cli(args: &[String]) {
     match args {
         [one] if one == "selftest" => selftest(),
-        [one] => main_with(&input::parse::<Args>(one, SCRIPT)),
+        [one] => {
+            let parsed: Args = crate::util::json_input(one, SCRIPT);
+            if !matches!(parsed.command.as_str(), "write" | "check") {
+                fail(SCRIPT, "command must be write or check");
+            }
+            main_with(&parsed);
+        },
         _ => {
             eprintln!("usage: {SCRIPT} '<json>' | selftest");
-            blaze_script::exit(1);
+            std::process::exit(1);
         }
     }
 }

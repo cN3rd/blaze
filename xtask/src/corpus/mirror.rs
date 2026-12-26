@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use blaze_script::run_within;
+use crate::util::process::run_within;
 
 use super::{
     CURL_TIMEOUT, CrateSpec, USER_AGENT, load_list_file, load_top_crates, valid_crate_name,

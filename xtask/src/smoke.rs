@@ -71,6 +71,8 @@ The quote:
     verdict ok                     (or: verdict FAILED hello cold: stalled after 180.0s)
 "#;
 
+use std::process::exit;
+use crate::util::fail;
 use std::{
     ffi::{OsStr, OsString},
     fmt,
@@ -81,12 +83,9 @@ use std::{
 };
 
 use blaze_own::FixedVec;
-use blaze_script::{
-    exit, fail,
-    input::{self, Fields, Input, InputError},
-    json,
-    read_text_lossy, run_within,
-};
+use crate::util::{read_text_lossy};
+use crate::util::json;
+use crate::util::process::run_within;
 use sha2::{Digest as _, Sha256};
 use blaze_toolchain::{Shelf, ToolchainId, ToolchainView, shelf};
 
@@ -445,42 +444,48 @@ enum Asked {
 /// The fields of a run, which a verify is given none of.
 const RUN_FIELDS: [&str; 5] = ["blaze", "work", "projects", "tree", "jit_regress"];
 
-impl Input for Verify {
-    const FIELDS: &'static [&'static str] = &["quote", "tree"];
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawVerify { quote: String, tree: String }
 
-    fn parse(f: &Fields<'_>) -> Result<Verify, InputError> {
-        let quote = f.str("quote", None)?;
-        let tree = f.str("tree", None)?;
-        if !is_hex(&tree, &TREE_LENS) {
-            return Err(InputError(format!("{} is a git tree hash (`git rev-parse <commit>^{{tree}}`), not {tree:?}", f.at("tree"))));
-        }
-        Ok(Verify { quote, tree })
-    }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawAsked {
+    blaze: Option<String>,
+    work: Option<String>,
+    projects: Option<Vec<String>>,
+    tree: Option<String>,
+    jit_regress: Option<bool>,
+    verify: Option<RawVerify>,
 }
 
-impl Input for Asked {
-    const FIELDS: &'static [&'static str] = &["blaze", "work", "projects", "tree", "jit_regress", "verify"];
-
-    fn parse(f: &Fields<'_>) -> Result<Asked, InputError> {
-        if let Some(verify) = f.object::<Verify>("verify", false)? {
-            if let Some(given) = RUN_FIELDS.into_iter().find(|name| f.get(name).is_some()) {
-                return Err(InputError(format!("{} is a run's field, and {} reads only its quote", f.at(given), f.at("verify"))));
-            }
-            return Ok(Asked::Verify(verify));
+fn parse_asked(raw: RawAsked) -> Result<Asked, String> {
+    if let Some(verify) = raw.verify {
+        if let Some(given) = RUN_FIELDS.into_iter().find(|name| match *name {
+            "blaze" => raw.blaze.is_some(), "work" => raw.work.is_some(),
+            "projects" => raw.projects.is_some(), "tree" => raw.tree.is_some(),
+            "jit_regress" => raw.jit_regress.is_some(), _ => false,
+        }) {
+            return Err(format!("{given} is a run's field, and verify reads only its quote"));
         }
-        let projects = f.ones_of("projects", &PROJECTS, &["hello"])?;
-        let distinct = projects.iter().enumerate().all(|(at, name)| !projects.iter().take(at).any(|seen| seen == name));
-        if projects.is_empty() || !distinct {
-            return Err(InputError(format!("{} names each project at most once, and one at least", f.at("projects"))));
+        if !is_hex(&verify.tree, &TREE_LENS) {
+            return Err(format!("tree is a git tree hash, not {:?}", verify.tree));
         }
-        Ok(Asked::Run(Run {
-            blaze: f.str("blaze", None)?,
-            work: f.str("work", None)?,
-            projects,
-            tree: f.str("tree", Some("."))?,
-            jit_regress: f.bool("jit_regress", Some(true))?,
-        }))
+        return Ok(Asked::Verify(Verify { quote: verify.quote, tree: verify.tree }));
     }
+    let projects = raw.projects.unwrap_or_else(|| vec!["hello".to_owned()]);
+    if projects.is_empty() || projects.iter().enumerate().any(|(index, name)| {
+        !PROJECTS.contains(&name.as_str()) || projects[..index].contains(name)
+    }) {
+        return Err("projects names each project at most once, and one at least".to_owned());
+    }
+    Ok(Asked::Run(Run {
+        blaze: raw.blaze.ok_or("field blaze is required")?,
+        work: raw.work.ok_or("field work is required")?,
+        projects,
+        tree: raw.tree.unwrap_or_else(|| ".".to_owned()),
+        jit_regress: raw.jit_regress.unwrap_or(true),
+    }))
 }
 
 /// How one step ended.
@@ -826,7 +831,7 @@ mod watch {
     }
 
     fn sample(pid: u32, workers: Workers<'_>, limit: Duration) -> Result<Sample, String> {
-        let output = blaze_script::run_within(
+        let output = crate::util::process::run_within(
             &["/bin/ps", "-A", "-o", "pid=,ppid=,pgid=,state=,time=,lstart="],
             Path::new("."),
             limit,
@@ -1774,7 +1779,8 @@ pub(crate) fn run(args: &[String]) -> std::process::ExitCode {
     }).to_string();
     let mut args = if args.is_empty() { vec![default].into_iter() } else { args.to_vec().into_iter() };
     match (args.next(), args.next()) {
-        (Some(one), None) => match input::parse::<Asked>(&one, SCRIPT) {
+        (Some(one), None) => match parse_asked(crate::util::json_input::<RawAsked>(&one, SCRIPT))
+            .unwrap_or_else(|error| fail(SCRIPT, &error)) {
             Asked::Run(run) => smoke(&run),
             Asked::Verify(asked) => match verify(&asked.quote, &asked.tree) {
                 Ok(()) => {
@@ -1803,7 +1809,6 @@ mod tests {
         source, tenths, tenths_text, verify,
     };
     use blaze_own::LinearGuard;
-    use blaze_script::input::{self, InputError};
     use blaze_toolchain::ToolchainView;
     use std::time::Duration;
 
@@ -1818,8 +1823,10 @@ mod tests {
     const TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
     const BINARY: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
-    fn asked(text: &str) -> Result<Asked, InputError> {
-        input::read(text).and_then(|value| input::of::<Asked>(&value, ""))
+    fn asked(text: &str) -> Result<Asked, String> {
+        let value = crate::util::json::parse(text).map_err(|error| error.to_string())?;
+        let raw = serde_json::from_value(value).map_err(|error| error.to_string())?;
+        super::parse_asked(raw)
     }
 
     fn quote(words: [Word; 6], verdict: Verdict) -> Quote {
@@ -1881,7 +1888,7 @@ mod tests {
         use std::os::unix::process::ExitStatusExt as _;
         use std::process::ExitStatus;
 
-        let work = must_ok(blaze_script::TempDir::new("smoke-standalone-"), "temp dir");
+        let work = must_ok(blaze_core::temp::TempDir::new("smoke-standalone-"), "temp dir");
         let (dir, source) = Probe::Standalone.prepare(work.path(), work.path())?;
         assert_eq!(dir, work.path().join("standalone"));
         assert_eq!(source, Some(dir.join("hello.rs")));
@@ -1900,7 +1907,7 @@ mod tests {
     #[test]
     fn jit_fixture_uses_the_checkout_and_exercises_all_four_regressions() {
         let manifest = must_ok(jit_manifest(std::path::Path::new("/a\"b\\c\n")), "manifest");
-        assert!(blaze_script::toml::with_read(&manifest, |_| ()).is_ok());
+        assert!(manifest.parse::<toml_edit::DocumentMut>().is_ok());
         assert!(manifest.contains("edition = \"2024\""));
         assert!(manifest.contains("[workspace]"));
         assert!(manifest.contains(r#"bstd = { package = "blaze-std", path = "/a\"b\\c\n/crates/blaze-std""#));
@@ -2021,7 +2028,7 @@ mod tests {
 
     #[test]
     fn step_traces_are_archived_before_later_steps_overwrite_them() {
-        let tmp = must_ok(blaze_script::TempDir::new("smoke-traces-"), "temp dir");
+        let tmp = must_ok(blaze_core::temp::TempDir::new("smoke-traces-"), "temp dir");
         let project = tmp.path().join("hello");
         let logs = tmp.path().join("logs");
         let blaze_dir = project.join(blaze_paths::checkout::STATE);
@@ -2083,7 +2090,7 @@ mod tests {
 
     #[test]
     fn seed_pinned_toolchain_shelf_copies_only_manifest_and_referenced_packs() {
-        let tmp = must_ok(blaze_script::TempDir::new("smoke-seed-tc-"), "temp dir");
+        let tmp = must_ok(blaze_core::temp::TempDir::new("smoke-seed-tc-"), "temp dir");
         let root = tmp.path().join("repo");
         let src_tc = tmp.path().join("ambient-tc");
         let dst_tc = tmp.path().join("fresh-home/toolchain");

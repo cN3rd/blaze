@@ -16,7 +16,7 @@ use std::{
 };
 
 use blaze_paths::checkout::{PROFILE, START};
-use blaze_script::child::Measured;
+use crate::util::child::Measured;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ProgressSample {

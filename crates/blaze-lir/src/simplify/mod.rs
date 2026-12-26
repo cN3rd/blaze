@@ -22,64 +22,23 @@ use crate::{guard_filled as scratch_filled, scratch_vec};
 #[cfg(test)]
 use crate::tests::must_ok;
 
-/// Domain for the versioned encoding of an algebraic law certificate.
-pub const ALGEBRAIC_LAW_CERT_DOMAIN: &str = "blaze v1 algebraic-law-cert";
-
-/// Bind a verifier's witness to the exact call subject, law bits and optional identity.
-pub fn algebraic_law_cert_digest(
-    callee: ContentId,
-    laws: AlgebraicLaws,
-    identity_const: Option<u64>,
-    witness_digest: [u8; 32],
-) -> [u8; 32] {
-    let mut hasher = blake3::Hasher::new_derive_key(ALGEBRAIC_LAW_CERT_DOMAIN);
-    hasher.update(&callee.0);
-    hasher.update(&[laws.bits()]);
-    if let Some(value) = identity_const {
-        hasher.update(&[1]);
-        hasher.update(&value.to_le_bytes());
-    } else {
-        hasher.update(&[0]);
-    }
-    hasher.update(&witness_digest);
-    *hasher.finalize().as_bytes()
-}
-
-/// Evidence for one verified function and the exact identity bit pattern.
+/// Algebraic properties supplied for a specific callee and identity value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CallAlgebraicSpec {
     callee: ContentId,
     laws: AlgebraicLaws,
     identity_const: Option<u64>,
-    proof_digest: [u8; 32],
 }
 
 impl CallAlgebraicSpec {
-    /// Validate the structural binding of the witness to the callee, laws and identity.
-    ///
-    /// `blaze-lir` has no Cargo dependency on `blaze-verify`. The trusted verifier
-    /// `blaze-verify::VerifiedLawSet::algebraic_law_cert` mints the
-    /// `(witness_digest, cert_digest)` pair using the shared [`ALGEBRAIC_LAW_CERT_DOMAIN`].
-    /// The verifier remains responsible for proving the laws.
-    pub fn verified(
-        callee: ContentId,
-        laws: AlgebraicLaws,
-        identity_const: Option<u64>,
-        witness_digest: [u8; 32],
-        cert_digest: [u8; 32],
-    ) -> Option<Self> {
-        if (!laws.is_empty() && witness_digest == [0; 32])
-            || cert_digest != algebraic_law_cert_digest(callee, laws, identity_const, witness_digest)
-        {
-            return None;
-        }
-        Some(Self { callee, laws, identity_const, proof_digest: witness_digest })
+    #[cfg(test)]
+    pub const fn new(callee: ContentId, laws: AlgebraicLaws, identity_const: Option<u64>) -> Self {
+        Self { callee, laws, identity_const }
     }
 
     pub const fn callee(self) -> ContentId { self.callee }
     pub const fn laws(self) -> AlgebraicLaws { self.laws }
 
-    /// Derive usable identity sides without changing the certified bits.
     fn rewrite_laws(self) -> AlgebraicLaws {
         let laws = self.laws;
         if self.identity_const.is_none() {
@@ -94,7 +53,6 @@ impl CallAlgebraicSpec {
     }
 
     pub const fn identity_const(self) -> Option<u64> { self.identity_const }
-    pub const fn proof_digest(self) -> [u8; 32] { self.proof_digest }
 }
 
 #[derive(Clone, Copy)]
@@ -201,50 +159,11 @@ impl<T> AsMut<[T]> for crate::GuardedVec<'_, T> {
     }
 }
 
-#[cfg(any(test, feature = "cert"))]
-use blaze_own::{Alloc, cap};
-
-/// Bridge the explicit allocator to the capability-free `fmt::Write` trait.
-#[cfg(any(test, feature = "cert"))]
-struct CapStrWriter<'a>(cap::String, Alloc<'a>);
-
-#[cfg(any(test, feature = "cert"))]
-impl CapStrWriter<'_> {
-    fn as_str(&self) -> &str {
-        self.0.as_str()
-    }
-}
-
-#[cfg(any(test, feature = "cert"))]
-impl fmt::Write for CapStrWriter<'_> {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        {  self.0.push_str(s) };
-        Ok(())
-    }
-}
-
-#[cfg(any(test, feature = "cert"))]
-fn cap_str_writer<'a>(alloc: Alloc<'a>, capacity: usize) -> CapStrWriter<'a> {
-    let buf = { cap::String::with_capacity(capacity) };
-    CapStrWriter(buf, alloc)
-}
-
-#[cfg(any(test, feature = "cert"))]
-fn cert_text(_alloc: Alloc<'_>, args: fmt::Arguments<'_>) -> cap::String {
-    let mut text = cap::String::new();
-    blaze_own::text::format_into(&mut text, args);
-    text
-}
-
 pub mod aegraph;
 pub mod alias;
 pub mod amac;
 pub mod bce;
 pub mod bce_hoist;
-#[cfg(any(test, feature = "cert"))]
-pub mod cert_validate;
-#[cfg(any(test, feature = "cert"))]
-pub mod certified_opt;
 pub mod coldsplit;
 pub mod coro_opt;
 mod counted;
@@ -344,13 +263,6 @@ pub use alias::{
 pub use amac::{AmacOpts, AmacOutput, AmacStats, interleave_amac_loops};
 pub use bce::{BceOutput, BceStats, eliminate_redundant_checks};
 pub use bce_hoist::{BceHoistOpts, BceHoistOutput, BceHoistStats, hoist_loop_bounds_checks};
-#[cfg(any(test, feature = "cert"))]
-pub use cert_validate::{
-    BvTranslationCert, BvTranslationVerdict, CertLowerError, CertValidateOpts, LirCertOutcome,
-    LirProofCert, certify_lir_equivalence, lower_lir_to_cic, validate_pass_bv_lrat,
-};
-#[cfg(any(test, feature = "cert"))]
-pub use certified_opt::{RewriteRuleReport, verify_optimizer_rewrite_suite};
 pub use coldsplit::{ColdSplitOutput, ColdSplitStats, RpoOrderOutput, partition_cold_blocks, reorder_blocks_rpo};
 pub use coro_opt::{
     CoroFramePlan, CoroFrameSlot, CoroFrameStats, pack_coroutine_frame_colored,
@@ -395,8 +307,6 @@ pub use reg_budget::{
 };
 pub use rvsdg::{PortCostModel, RegionCost, RvsdgOutput, RvsdgStats, co_optimize_regions};
 pub use sched::{SchedOutput, SchedStats, schedule_dag};
-#[cfg(any(test, feature = "cert"))]
-pub use semproof::CertifiedParamProof;
 pub use semproof::{
     ParamProof, SemProofOutput, SemProofStats, apply_semantic_proofs,
     apply_semantic_proofs_auto, extract_param_proofs_from_view,

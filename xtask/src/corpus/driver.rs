@@ -14,10 +14,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use blaze_script::{
-    input::{Fields, InputError},
-    json, run_within,
-};
+use crate::util::json;
+use crate::util::input::{Fields, InputError};
+use crate::util::process::run_within;
 
 use super::{
     Args, CrateResult, CrateSpec, Mode, SCRIPT, SparseIndexCache, Status, Suite, TempDir,

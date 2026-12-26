@@ -50,19 +50,16 @@
 
 #![forbid(unsafe_code)]
 
+use crate::util::fail;
 use std::{
     collections::BTreeMap,
     path::Path,
 };
 
-use blaze_script::{
-    fail,
-    input::{self, Fields, Input, InputError},
-    pyfmt::repr_str,
-    pystr::{is_word, lstrip, strip},
-    regex::Regex,
-    universal_newlines,
-};
+use crate::util::{universal_newlines};
+use crate::util::{is_word, lstrip, strip};
+use crate::util::pyrepr::{repr_str};
+use regex::Regex;
 
 const SCRIPT: &str = "domains";
 const TEST_DIRS: [&str; 2] = ["tests", "benches"];
@@ -72,17 +69,9 @@ const TEST_FILES: [&str; 2] = ["tests.rs", "test.rs"];
 /// writes it and why it may equal a domain written elsewhere.
 const ALLOWED: [(&str, &str, &str); 0] = [];
 
-struct Args {
-    root: String,
-}
-
-impl Input for Args {
-    const FIELDS: &'static [&'static str] = &["root"];
-
-    fn parse(f: &Fields<'_>) -> Result<Args, InputError> {
-        Ok(Args { root: f.str("root", None)? })
-    }
-}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Args { root: String }
 
 #[derive(Debug, Clone)]
 struct Site {
@@ -491,7 +480,7 @@ fn problems(p: &Patterns, root: &Path) -> (Vec<String>, usize) {
 
 pub(crate) fn run_cli(args: &[String]) {
     let [first] = args else { fail(SCRIPT, "expected one JSON argument") };
-    let args = input::parse::<Args>(first, SCRIPT);
+    let args = crate::util::json_input::<Args>(first, SCRIPT);
     let p = Patterns::new();
     // `Path(root).resolve()`.
     let root = std::fs::canonicalize(&args.root).unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", args.root)));

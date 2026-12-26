@@ -13,7 +13,6 @@ blaze-c-front	2
 blaze-cad	1
 blaze-cad-field	1
 blaze-cas	1
-blaze-cert	58
 blaze-check	1
 blaze-cli	14
 blaze-cli-spec	1
@@ -23,9 +22,7 @@ blaze-core	3
 blaze-deflate	1
 blaze-effects	1
 blaze-emit	9
-blaze-env	3
 blaze-fmt	37
-blaze-formal	4
 blaze-git	16
 blaze-glob	1
 blaze-hash	2
@@ -39,13 +36,11 @@ blaze-lir	4
 blaze-mcp	1
 blaze-proc-macro	2
 blaze-report	1
-blaze-script	7
 blaze-sh	19
 blaze-shell	8
 blaze-sql	4
 blaze-state	2
 blaze-std	6
-blaze-verify	17
 gpu	31
 harness/harness	4
 harness/harness-chat-library	2

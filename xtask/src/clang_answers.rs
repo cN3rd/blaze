@@ -28,14 +28,15 @@ stderr become the row's `answer`, each placeholder's path spelled as the placeho
 The JSON is inline, a file's path, or `-` for stdin.
 "#;
 
+use crate::util::expect;
+use crate::util::fail;
 use std::{path::Path, time::Duration};
 
 use serde_json::{Map, Value};
-use blaze_script::{
-    Put, expect, fail,
-    input::{self, Fields, Input, InputError},
-    json, os_error, run_within,
-};
+use crate::util::json;
+use crate::util::json::Put;
+use crate::util::os_error;
+use crate::util::process::run_within;
 
 use crate::util::{atomic, lock};
 
@@ -45,8 +46,7 @@ const FORM: u64 = 1;
 /// The shelf's compiler (pins/clang.json, blaze-build-script `toolchain::SHELF_MEMBERS`).
 const CLANG: &str = "bin/clang-23";
 
-/// The input (`blaze_script::input`: an unknown field is refused naming it), every field
-/// required but `sdk`.
+/// Required typed JSON input; `sdk` is optional.
 #[derive(Debug, PartialEq)]
 struct Given {
     shelf: String,
@@ -56,37 +56,44 @@ struct Given {
     deadline: Duration,
 }
 
-impl Input for Given {
-    const FIELDS: &'static [&'static str] = &["shelf", "sdk", "table", "work", "deadline_secs"];
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawGiven {
+    shelf: String,
+    #[serde(default)]
+    sdk: Option<String>,
+    table: String,
+    work: String,
+    deadline_secs: u64,
+}
 
-    fn parse(f: &Fields<'_>) -> Result<Given, InputError> {
-        let text_of = |name: &str| -> Result<String, InputError> {
-            let it = f.str(name, None)?;
-            if it.is_empty() {
-                return Err(InputError(format!("{} is a non-empty string", f.at(name))));
-            }
-            Ok(it)
-        };
-        let secs = f.int("deadline_secs", None)?;
-        if !(1..=3600).contains(&secs) {
-            return Err(InputError(format!("{} is a whole number of seconds from 1 to 3600, not {secs}", f.at("deadline_secs"))));
-        }
-        let shelf = text_of("shelf")?;
-        // env treats every operand containing '=' before the command as an assignment.
-        if shelf.contains('=') {
-            return Err(InputError(format!("{} cannot contain '=' when launching through env", f.at("shelf"))));
-        }
-        if !Path::new(&shelf).is_absolute() {
-            return Err(InputError(format!("{} is an absolute path, not {shelf}", f.at("shelf"))));
-        }
-        let sdk = f.str_or_null("sdk")?.filter(|it| !it.is_empty());
-        if let Some(sdk) = &sdk {
-            if !Path::new(sdk).is_absolute() {
-                return Err(InputError(format!("{} is an absolute path, not {sdk}", f.at("sdk"))));
+impl Given {
+    fn from_raw(raw: RawGiven) -> Result<Self, String> {
+        let RawGiven { shelf, sdk, table, work, deadline_secs } = raw;
+        for (name, value) in [("shelf", &shelf), ("table", &table), ("work", &work)] {
+            if value.is_empty() {
+                return Err(format!("{name} is a non-empty string"));
             }
         }
-        Ok(Given { shelf, sdk, table: text_of("table")?, work: text_of("work")?, deadline: Duration::from_secs(secs.unsigned_abs()) })
+        if !(1..=3600).contains(&deadline_secs) {
+            return Err(format!("deadline_secs is a whole number of seconds from 1 to 3600, not {deadline_secs}"));
+        }
+        if shelf.contains('=') || !Path::new(&shelf).is_absolute() {
+            return Err(format!("shelf is an absolute path without '=', not {shelf}"));
+        }
+        let sdk = sdk.filter(|value| !value.is_empty());
+        if let Some(value) = &sdk {
+            if !Path::new(value).is_absolute() {
+                return Err(format!("sdk is an absolute path, not {value}"));
+            }
+        }
+        Ok(Self { shelf, sdk, table, work, deadline: Duration::from_secs(deadline_secs) })
     }
+}
+
+fn parse_given_value(value: Value) -> Result<Given, String> {
+    let raw = serde_json::from_value(value).map_err(|error| error.to_string())?;
+    Given::from_raw(raw)
 }
 
 /// `hex` of `bytes`, lowercase.
@@ -262,11 +269,11 @@ fn written(table: &Value) -> String {
 fn selftest() {
     let script = "clang_answers selftest";
     let good = r#"{"shelf": "/s/aa", "table": "t.json", "work": "/w", "deadline_secs": 60}"#;
-    let given = input::of::<Given>(&json::parse(good).unwrap_or_else(|e| fail(script, &e.to_string())), "");
+    let given = parse_given_value(json::parse(good).unwrap_or_else(|e| fail(script, &e.to_string())));
     expect(SCRIPT, given.as_ref().is_ok_and(|it| it.sdk.is_none() && it.deadline == Duration::from_secs(60)), &format!("a good input: {given:?}"));
     let extra = r#"{"shelf": "/s/aa", "table": "t.json", "work": "/w", "deadline_secs": 60, "sdkk": "/x"}"#;
-    let said = input::of::<Given>(&json::parse(extra).unwrap_or_else(|e| fail(script, &e.to_string())), "");
-    expect(SCRIPT, said.as_ref().is_err_and(|e| e.0.starts_with("no field sdkk ")), &format!("an unknown field is refused naming it: {said:?}"));
+    let said = parse_given_value(json::parse(extra).unwrap_or_else(|e| fail(script, &e.to_string())));
+    expect(SCRIPT, said.as_ref().is_err_and(|e| e.contains("sdkk")), &format!("an unknown field is refused naming it: {said:?}"));
     let table = r#"{"form": 1, "sources": {}, "rows": [{"clang": "c", "args": ["-E", "$IN0.c"], "answer": {"code": 0, "stdout": "a\tb\u0001é", "stderr": ""}}], "empty": []}"#;
     let parsed = json::parse(table).unwrap_or_else(|e| fail(script, &e.to_string()));
     let want = "{\n  \"form\": 1,\n  \"sources\": {},\n  \"rows\": [\n    {\n      \"clang\": \"c\",\n      \"args\": [\n        \"-E\",\n        \"$IN0.c\"\n      ],\n      \"answer\": {\n        \"code\": 0,\n        \"stdout\": \"a\\tb\\u0001é\",\n        \"stderr\": \"\"\n      }\n    }\n  ],\n  \"empty\": []\n}\n";
@@ -286,7 +293,8 @@ pub(crate) fn run(args: &[String]) -> std::process::ExitCode {
             std::process::exit(2)
         }
     };
-    let given = input::parse::<Given>(one, SCRIPT);
+    let raw: RawGiven = crate::util::json_input(one, SCRIPT);
+    let given = Given::from_raw(raw).unwrap_or_else(|error| fail(SCRIPT, &error));
     let clang = Path::new(&given.shelf).file_name().and_then(|it| it.to_str())
         .unwrap_or_else(|| fail(SCRIPT, &format!("invalid shelf path {:?}", given.shelf)));
     if clang.len() != 64 || !clang.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {

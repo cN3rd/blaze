@@ -72,6 +72,7 @@ in the crate that uses it, so a C call in one shows in that crate's objects, not
 source rule (no `extern "C"` block compiled for Linux) covers those.
 "#;
 
+use crate::util::fail;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
@@ -79,11 +80,7 @@ use std::{
     time::Duration,
 };
 
-use blaze_script::{
-    fail,
-    input::{self, Fields, Input, InputError},
-    run_within,
-};
+use crate::util::process::run_within;
 
 use crate::util::{atomic, lock};
 
@@ -111,7 +108,8 @@ const HEADER: &str = "# The libSystem symbols blaze-sys imports on macOS (aarch6
                       # target macos) against a built rlib; `write` rewrites it, keeping each reason.\n";
 
 /// The target blaze-sys was built for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 enum Target {
     Linux,
     Macos,
@@ -127,56 +125,40 @@ impl Target {
 }
 
 /// What the script does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 enum Command {
     Check,
     Write,
 }
 
 /// The one input.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Args {
+    #[serde(default)]
+    ratchet: Option<String>,
     command: Command,
     target: Target,
     objects: Vec<String>,
     builtins: String,
     nm: String,
-    ratchet: Option<String>,
 }
 
-impl Input for Args {
-    const FIELDS: &'static [&'static str] = &["command", "target", "objects", "builtins", "nm", "ratchet"];
-
-    fn parse(f: &Fields<'_>) -> Result<Args, InputError> {
-        let command = match f.one_of("command", &["check", "write"], None)?.as_str() {
-            "write" => Command::Write,
-            _ => Command::Check,
-        };
-        let target = match f.one_of("target", &["linux", "macos"], None)?.as_str() {
-            "macos" => Target::Macos,
-            _ => Target::Linux,
-        };
-        let objects = f.strs_required("objects")?;
-        if objects.is_empty() {
-            return Err(InputError(format!("{} names no file: give the built blaze-sys rlib", f.at("objects"))));
+impl Args {
+    fn validate(&self) -> Result<(), String> {
+        if self.objects.is_empty() {
+            return Err("objects names no file: give the built blaze-sys rlib".to_owned());
         }
-        let ratchet = f.str_or_null("ratchet")?;
-        match (target, &ratchet, command) {
-            (Target::Linux, Some(_), Command::Check | Command::Write) => {
-                return Err(InputError(format!(
-                    "{} is given for linux, which has no list: its remainder must be empty",
-                    f.at("ratchet")
-                )));
-            }
-            (Target::Linux, None, Command::Write) => {
-                return Err(InputError("`write` is for macos: linux has no list to write".to_owned()));
-            }
-            (Target::Macos, None, Command::Check | Command::Write) => {
-                return Err(InputError(format!("field {} is required for macos", f.at("ratchet"))));
-            }
-            (Target::Linux, None, Command::Check) | (Target::Macos, Some(_), Command::Check | Command::Write) => {}
+        match (self.target, &self.ratchet, self.command) {
+            (Target::Linux, Some(_), Command::Check | Command::Write) =>
+                Err("ratchet is given for linux, which has no list".to_owned()),
+            (Target::Linux, None, Command::Write) =>
+                Err("`write` is for macos: linux has no list to write".to_owned()),
+            (Target::Macos, None, Command::Check | Command::Write) =>
+                Err("field ratchet is required for macos".to_owned()),
+            (Target::Linux, None, Command::Check) | (Target::Macos, Some(_), Command::Check | Command::Write) => Ok(()),
         }
-        Ok(Args { command, target, objects, builtins: f.str("builtins", None)?, nm: f.str("nm", None)?, ratchet })
     }
 }
 
@@ -477,7 +459,7 @@ fn check_imports(it: &Args) -> Result<(Vec<String>, String), ImportsError> {
         None
     };
     let text = match std::fs::read_to_string(ratchet) {
-        Ok(text) => blaze_script::universal_newlines(text),
+        Ok(text) => crate::util::universal_newlines(text),
         Err(e) if it.command == Command::Write && e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(ImportsError::RatchetUnread { path: ratchet.clone(), why: e.to_string() }),
     };
@@ -507,7 +489,7 @@ fn main_with(it: &Args) {
 }
 
 fn expect(holds: bool, what: &str) {
-    blaze_script::expect(SCRIPT, holds, what);
+    crate::util::expect(SCRIPT, holds, what);
 }
 
 /// A Linux rlib's undefined symbols: Rust's, the builtins', the unwinder's, the vDSO's, one the
@@ -650,7 +632,11 @@ fn selftest() {
 pub(crate) fn run_cli(args: &[String]) {
     match args {
         [one] if one == "selftest" => selftest(),
-        [one] => main_with(&input::parse::<Args>(one, SCRIPT)),
+        [one] => {
+            let parsed: Args = crate::util::json_input(one, SCRIPT);
+            parsed.validate().unwrap_or_else(|error| fail(SCRIPT, &error));
+            main_with(&parsed);
+        },
         _ => {
             eprintln!("usage: {SCRIPT} '<json>' | selftest\n\n{DOC}");
             std::process::exit(1);
