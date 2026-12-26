@@ -101,7 +101,7 @@ fn the_callers_are_named_innermost_first() {
     let mut full = Callers::none(WalkEnd::Cap);
     full.len = u8::try_from(MOST_CALLERS).unwrap_or_else(|e| panic!("fixture index: {e:?}"));
     for (i, ret) in full.ret.iter_mut().enumerate() {
-        *ret = 0x7000_0000 + 4 * bstd::int::Cast::<usize, u64>::widen(i);
+        *ret = 0x7000_0000 + 4 * u64::try_from(i).expect("fixture index fits u64");
     }
     for spot_at in full.at.iter_mut() {
         *spot_at = Some(spot(ARRAY_INNER, 0x10));

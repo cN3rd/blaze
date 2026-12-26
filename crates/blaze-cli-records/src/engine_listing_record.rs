@@ -164,10 +164,10 @@ fn signature_index<'a>(heads: &[Head<'_>], alloc: Alloc<'a>) -> Scratch<u32> {
         indices
     };
     by_sig.sort_unstable_by_key(|at| {
-        let one = &heads[bstd::int::idx(*at)];
+        let one = &heads[usize::try_from(*at).expect("head index fits usize")];
         (one.sig, one.entry, one.file, one.cell)
     });
-    dedup_sorted_by_key(&mut by_sig, |at| heads[bstd::int::idx(*at)].sig);
+    dedup_sorted_by_key(&mut by_sig, |at| heads[usize::try_from(*at).expect("head index fits usize")].sig);
     by_sig
 }
 
@@ -729,10 +729,10 @@ pub fn open_join<'r, 'a>(bytes: &'r [u8], check: Check, alloc: Alloc<'a>) -> Res
     if let Some(row) = (1..heads.len()).find(|at| (heads[at - 1].entry, heads[at - 1].cell, heads[at - 1].sig) >= (heads[*at].entry, heads[*at].cell, heads[*at].sig)) {
         return Err(ListingRefused::Order { what: "heads", row });
     }
-    if let Some(index) = by_sig.iter().copied().find(|at| bstd::int::idx(*at) >= heads.len()) {
+    if let Some(index) = by_sig.iter().copied().find(|at| usize::try_from(*at).map_or(true, |i| i >= heads.len())) {
         return Err(ListingRefused::Index { index, heads: heads.len() });
     }
-    if let Some(row) = (1..by_sig.len()).find(|at| heads[bstd::int::idx(by_sig[at - 1])].sig >= heads[bstd::int::idx(by_sig[*at])].sig) {
+    if let Some(row) = (1..by_sig.len()).find(|at| heads[usize::try_from(by_sig[at - 1]).expect("validated index")].sig >= heads[usize::try_from(by_sig[*at]).expect("validated index")].sig) {
         return Err(ListingRefused::Order { what: "head-name index", row });
     }
     if let Some(row) = (1..rows.unlisted.len()).find(|at| rows.unlisted[at - 1].0 >= rows.unlisted[*at].0) {

@@ -242,7 +242,7 @@ fn subject_said<S: AsRef<str>>(f: &mut fmt::Formatter<'_>, subject: &Subject, na
         }
         write!(f, "{d:#x}")?;
     }
-    match bstd::int::idx(subject.count) > subject.shown().len() {
+    match usize::try_from(subject.count).map_or(true, |n| n > subject.shown().len()) {
         true => write!(f, ", .. ({})", subject.count),
         false => Ok(()),
     }

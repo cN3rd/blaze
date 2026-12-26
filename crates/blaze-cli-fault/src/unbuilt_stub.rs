@@ -159,7 +159,8 @@ pub fn reason(bytes: &[u8]) -> &str {
 /// newline, onto `relro`.
 fn push_message(record: &mut Emitted<'_>, message: &str) -> Result<(), StubError> {
     let relro = &mut record.relro;
-    let head = bstd::safety::truncate_utf8(message, MOST_MESSAGE);
+    let boundary = message.floor_char_boundary(MOST_MESSAGE.min(message.len()));
+    let head = &message[..boundary];
     let kept = head.len();
     relro.extend_from_slice(head.as_bytes());
     if kept < message.len() {
