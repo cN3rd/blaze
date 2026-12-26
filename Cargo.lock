@@ -1765,13 +1765,11 @@ name = "blaze-world"
 version = "0.0.0"
 dependencies = [
  "blaze-build-script",
- "blaze-core",
  "blaze-expand",
  "blaze-fetch",
  "blaze-id",
  "blaze-ids",
  "blaze-lex",
- "blaze-machine",
  "blaze-manifest",
  "blaze-own",
  "blaze-paths",

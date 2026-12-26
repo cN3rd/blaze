@@ -73,7 +73,9 @@ mod tests {
     #[test]
     fn exported_records_read_their_stored_files_from_the_folder() {
         let alloc = blaze_own::testing::heap().alloc();
-        let dir = std::env::temp_dir().join(std::format!("blaze-world-stored-{}", std::process::id()));
+        let dir = std::env::current_dir().expect("test working directory")
+            .join(".work")
+            .join(std::format!("blaze-world-stored-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         if let Err(err) = std::fs::create_dir_all(dir.join("files")) {
             panic!("a test folder: {err:?}");
