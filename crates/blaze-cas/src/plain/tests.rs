@@ -3780,7 +3780,7 @@ fn a_faulted_local_source_preserves_the_verified_fetch_boundary() {
 
     let root = test_root();
     let disk = Arc::new(FaultStorage::seeded(17));
-    let at = scratch("fault-source");
+    let at = std::path::PathBuf::from("blaze-fault-source");
     let mut source = LocalDir::with_storage(&at, disk.clone());
     let builder = Builder { secret: "the trusted builder's secret" };
     let (_, digest) = published(&source, &builder, &root);
@@ -3802,6 +3802,88 @@ fn a_faulted_local_source_preserves_the_verified_fetch_boundary() {
     let mut other = driven(2, &reads(), &root);
     assert!(other.fetch_missing(&mut source, &builder, Namespace::PUBLIC, &refs(0..8)).is_err());
     assert_eq!(read(&mut other, &key(0)), None);
+}
+
+#[test]
+fn storage_driver_reopens_a_durable_commit_after_a_cut() {
+    use crate::storage::{FaultStorage, StorageDriver};
+
+    let root = test_root();
+    let disk = FaultStorage::seeded(101);
+    let open = |n| {
+        Driven::with(
+            StorageDriver::new("/sim", disk.clone()),
+            Path::new("/sim"),
+            cfg(n, n + 1, true, &root),
+            &root,
+        )
+    };
+    let mut writer = must_ok(open(1), "open on fault disk");
+    must_ok(writer.put(key(7), Namespace::LOCAL, TAG, &value(7)), "put");
+    must_ok(writer.commit_with(&[]), "durable commit through storage seam");
+    drop(writer);
+    disk.crash_cut();
+    let mut reader = must_ok(open(2), "reopen after cut");
+    let got = must_some(must_ok(reader.get(&key(7)), "get"), "committed record survived");
+    assert_eq!(reader.got(got).bytes, value(7));
+}
+
+#[test]
+fn storage_driver_crash_cuts_never_expose_uncommitted_records() {
+    use crate::storage::{FaultStorage, StorageDriver};
+
+    for seed in 0..64 {
+        let root = test_root();
+        let disk = FaultStorage::seeded(seed);
+        let open = |n, durable| {
+            Driven::with(
+                StorageDriver::new("/sim", disk.clone()),
+                Path::new("/sim"),
+                cfg(n, n + 1, durable, &root),
+                &root,
+            )
+        };
+        let mut writer = must_ok(open(1, true), "open first writer");
+        must_ok(writer.put(key(7), Namespace::LOCAL, TAG, &value(7)), "put old");
+        must_ok(writer.commit_with(&[]), "commit old");
+        drop(writer);
+        let mut writer = must_ok(open(2, false), "open unsynced writer");
+        must_ok(writer.put(key(8), Namespace::LOCAL, TAG, &value(8)), "put new");
+        must_ok(writer.commit_with(&[]), "commit new");
+        drop(writer);
+        disk.crash_cut();
+        let mut reader = must_ok(open(3, true), "recover at crash cut");
+        let old = must_some(must_ok(reader.get(&key(7)), "read old"), "durable record lost");
+        assert_eq!(reader.got(old).bytes, value(7), "seed {seed}");
+        if let Some(new) = must_ok(reader.get(&key(8)), "read possibly committed record") {
+            assert_eq!(reader.got(new).bytes, value(8), "seed {seed}");
+        }
+    }
+}
+
+#[test]
+fn standard_storage_reopens_a_committed_record() {
+    use crate::storage::{StdStorage, StorageDriver};
+    let path = std::path::PathBuf::from(format!(".work/cas-standard-storage-{}", std::process::id()));
+    std::fs::create_dir_all(&path).unwrap();
+    let result = std::panic::catch_unwind(|| {
+        let open = || {
+            Driven::<StorageDriver<StdStorage>, Global>::open_on_storage(
+                &path, &super::Settings::default(), Global, &super::Serial,
+            )
+        };
+        let mut writer = must_ok(open(), "open standard storage");
+        must_ok(writer.put(key(7), Namespace::LOCAL, TAG, &value(7)), "put");
+        must_ok(writer.commit_with(&[]), "commit");
+        drop(writer);
+        let mut reader = must_ok(open(), "reopen standard storage");
+        let found = must_some(must_ok(reader.get(&key(7)), "read committed"), "record missing");
+        assert_eq!(reader.got(found).bytes, value(7));
+    });
+    std::fs::remove_dir_all(&path).unwrap();
+    if let Err(error) = result {
+        std::panic::resume_unwind(error);
+    }
 }
 
 /// A pulled segment is the bytes a builder wrote, mapped as a local one, under its namespace

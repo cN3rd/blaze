@@ -32,7 +32,7 @@ use super::{
     settings::Settings,
 };
 use crate::{Corrupt, Key};
-use crate::storage::{StdStorage, Storage};
+use crate::storage::{StdStorage, Storage, StorageDriver};
 
 mod extent_write;
 
@@ -247,7 +247,7 @@ impl Source for LocalDir {
         let stmt_path = self.path(&segment.digest().0, "statement");
         // Only one extra byte is needed to reject a trailing suffix.
         let mut bytes = vec![0u8; Statement::LEN + 1];
-        let got = self.storage.read_at(&stmt_path, 0, &mut bytes)
+        let got = self.storage.read_up_to_at(&stmt_path, 0, &mut bytes)
             .map_err(|e| StoreError::Io {
                 doing: "reading a local source's statement",
                 file: StoreFile::Segment { id: format::segment_id(&segment.digest().0) },
@@ -338,35 +338,14 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<Native, A> {
     pub fn open_with_par<P: Par>(root: &Path, settings: &Settings, alloc: A, par: &P) -> Result<Driven<Native, A>, StoreError> {
         let dir = FileName::new("plain").ok_or(StoreError::Other { what: "invalid plain store directory name" })?;
         let at = root.join(dir.as_str());
-        std::fs::create_dir_all(&at).map_err(|e| StoreError::Io {
+        StdStorage.create_dir_all(&at).map_err(|e| StoreError::Io {
             doing: "creating the plain store's directory",
             file: StoreFile::Directory,
             error: format!("{}: {e}", at.display()),
         })?;
         exclude_from_backup(&at)?;
         let driver = blaze_core::native(root, 2).map_err(|e| os("making the native driver", "the store's root", &e))?;
-        let nonce = nonce();
-        let spelled = root.as_os_str().as_encoded_bytes();
-        let mut machine = PlainConfig::empty_machine(alloc.clone());
-        machine.insert(spelled);
-        let cfg = PlainConfig {
-            dir,
-            tags: STORE_TAGS,
-            cap_bytes: settings.cap_bytes(),
-            // No boot id on this OS: every open checks every segment, never none. A boot id
-            // that could not be read is the open's error (`boot`).
-            boot: boot()?.unwrap_or(nonce),
-            nonce,
-            durable: settings.durable,
-            // The store's own root, in the spelling it was opened by; the caller adds the
-            // checkout's and the home's ([`Driven::machine`]).
-            machine,
-            writes: settings.writes(alloc.clone()),
-            reads: settings.reads(alloc.clone()),
-            // The keyed handle's callers root nothing of their own.
-            liveness: Liveness::Everything,
-            lock_step: crate::plain::LockStep::Backoff,
-        };
+        let cfg = native_config(root, settings, alloc.clone())?;
         let mut it = Driven::with_par(driver, root, cfg, alloc, par)?;
         it.set_pid(process::id());
         it.set_staged_owner_check(&OsPidCheck);
@@ -430,6 +409,51 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<Native, A> {
         self.open_files()?;
         Ok(committed)
     }
+}
+
+impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<StorageDriver<StdStorage>, A> {
+    /// Open the store through the standard-library implementation of its storage boundary.
+    pub fn open_on_storage<P: Par>(root: &Path, settings: &Settings, alloc: A, par: &P) -> Result<Self, StoreError> {
+        let at = root.join("plain");
+        StdStorage.create_dir_all(&at).map_err(|e| StoreError::Io {
+            doing: "creating the plain store's directory",
+            file: StoreFile::Directory,
+            error: format!("{}: {e}", at.display()),
+        })?;
+        exclude_from_backup(&at)?;
+        let cfg = native_config(root, settings, alloc.clone())?;
+        let mut it = Self::with_par(StorageDriver::new(root, StdStorage), root, cfg, alloc, par)?;
+        it.set_pid(process::id());
+        it.set_staged_owner_check(&OsPidCheck);
+        Ok(it)
+    }
+}
+
+fn native_config<A: Allocator + Clone + core::alloc::AllocatorClone>(root: &Path, settings: &Settings, alloc: A) -> Result<PlainConfig<A>, StoreError> {
+        let dir = FileName::new("plain").ok_or(StoreError::Other { what: "invalid plain store directory name" })?;
+        let nonce = nonce();
+        let spelled = root.as_os_str().as_encoded_bytes();
+        let mut machine = PlainConfig::empty_machine(alloc.clone());
+        machine.insert(spelled);
+        let cfg = PlainConfig {
+            dir,
+            tags: STORE_TAGS,
+            cap_bytes: settings.cap_bytes(),
+            // No boot id on this OS: every open checks every segment, never none. A boot id
+            // that could not be read is the open's error (`boot`).
+            boot: boot()?.unwrap_or(nonce),
+            nonce,
+            durable: settings.durable,
+            // The store's own root, in the spelling it was opened by; the caller adds the
+            // checkout's and the home's ([`Driven::machine`]).
+            machine,
+            writes: settings.writes(alloc.clone()),
+            reads: settings.reads(alloc.clone()),
+            // The keyed handle's callers root nothing of their own.
+            liveness: Liveness::Everything,
+            lock_step: crate::plain::LockStep::Backoff,
+        };
+        Ok(cfg)
 }
 
 fn fetch_segments(found: &[Option<Located>]) -> Result<BTreeMap<SegmentId, SegmentRef>, StoreError> {

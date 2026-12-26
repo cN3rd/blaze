@@ -8,39 +8,70 @@ use std::{
     io::{self, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use blaze_int::splitmix::SplitMixExt;
 use rand_xoshiro::SplitMix64;
+
+mod driver;
+pub use driver::StorageDriver;
+
+/// The metadata needed by store listing and head identity checks.
+#[derive(Clone, Copy, Default)]
+pub struct FileFacts {
+    pub len: u64,
+    pub dir: bool,
+    pub modified_ns: u64,
+    pub changed_ns: u64,
+    pub ino: u64,
+    pub dev: u64,
+}
 
 /// The file operations used to publish and recover persistent store records.
 pub trait Storage: Send + Sync {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
     fn len(&self, path: &Path) -> io::Result<u64>;
     fn read_at(&self, path: &Path, at: u64, out: &mut [u8]) -> io::Result<usize>;
-    fn read_exact_at(&self, path: &Path, mut at: u64, mut out: &mut [u8]) -> io::Result<()> {
+    fn read_up_to_at(&self, path: &Path, mut at: u64, mut out: &mut [u8]) -> io::Result<usize> {
+        let mut total = 0;
         while !out.is_empty() {
             let read = self.read_at(path, at, out)?;
             if read == 0 {
-                return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+                break;
             }
             at = at
                 .checked_add(read as u64)
                 .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+            total += read;
             out = &mut out[read..];
         }
-        Ok(())
+        Ok(total)
+    }
+    fn read_exact_at(&self, path: &Path, at: u64, out: &mut [u8]) -> io::Result<()> {
+        if self.read_up_to_at(path, at, out)? == out.len() {
+            Ok(())
+        } else {
+            Err(io::Error::from(io::ErrorKind::UnexpectedEof))
+        }
     }
     fn write(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
+    fn create_dir_all(&self, path: &Path) -> io::Result<()>;
     fn write_at(&self, path: &Path, at: u64, bytes: &[u8]) -> io::Result<()>;
+    fn truncate(&self, path: &Path, len: u64) -> io::Result<()>;
     fn append(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
     fn sync(&self, path: &Path) -> io::Result<()>;
     fn sync_dir(&self, dir: &Path) -> io::Result<()>;
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
     fn remove(&self, path: &Path) -> io::Result<()>;
     fn list(&self, dir: &Path) -> io::Result<Vec<PathBuf>>;
-    /// An exclusive lock held until the returned guard is dropped.
-    fn lock(&self, path: &Path) -> io::Result<Box<dyn Send>>;
+    fn facts(&self, path: &Path) -> io::Result<Option<FileFacts>>;
+    fn now_ns(&self) -> u64;
+    fn supports_direct_mmap(&self) -> bool {
+        false
+    }
+    /// An exclusive lock held until the returned guard is dropped, or contention.
+    fn try_lock(&self, path: &Path) -> io::Result<Option<Box<dyn Send>>>;
 }
 
 #[derive(Clone, Copy, Default)]
@@ -73,10 +104,30 @@ impl Storage for StdStorage {
         fs::write(path, bytes)
     }
 
+    fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        let mut missing = Vec::new();
+        let mut parent = path;
+        while !parent.exists() {
+            missing.push(parent.to_owned());
+            parent = parent.parent().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+        }
+        fs::create_dir_all(path)?;
+        for made in missing.iter().rev() {
+            if let Some(parent) = made.parent() {
+                self.sync_dir(parent)?;
+            }
+        }
+        Ok(())
+    }
+
     fn write_at(&self, path: &Path, at: u64, bytes: &[u8]) -> io::Result<()> {
         let mut file = OpenOptions::new().write(true).open(path)?;
         file.seek(SeekFrom::Start(at))?;
         file.write_all(bytes)
+    }
+
+    fn truncate(&self, path: &Path, len: u64) -> io::Result<()> {
+        OpenOptions::new().write(true).create(true).open(path)?.set_len(len)
     }
 
     fn append(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -103,13 +154,66 @@ impl Storage for StdStorage {
         fs::read_dir(dir)?.map(|entry| entry.map(|entry| entry.path())).collect()
     }
 
-    fn lock(&self, path: &Path) -> io::Result<Box<dyn Send>> {
+    fn facts(&self, path: &Path) -> io::Result<Option<FileFacts>> {
+        let meta = match fs::metadata(path) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let modified_ns = meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|time| time.as_nanos() as u64)
+            .unwrap_or(0);
+        #[cfg(unix)]
+        let (changed_ns, ino, dev) = {
+            use std::os::unix::fs::MetadataExt;
+            (
+                meta.ctime_nsec() as u64 + (meta.ctime() as u64).saturating_mul(1_000_000_000),
+                meta.ino(),
+                meta.dev(),
+            )
+        };
+        #[cfg(not(unix))]
+        let (changed_ns, ino, dev) = (0, 0, 0);
+        Ok(Some(FileFacts {
+            len: meta.len(),
+            dir: meta.is_dir(),
+            modified_ns,
+            changed_ns,
+            ino,
+            dev,
+        }))
+    }
+
+    fn now_ns(&self) -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos() as u64)
+            .unwrap_or(0)
+    }
+
+    fn supports_direct_mmap(&self) -> bool {
+        true
+    }
+
+    fn try_lock(&self, path: &Path) -> io::Result<Option<Box<dyn Send>>> {
         let file = OpenOptions::new().create(true).write(true).open(path)?;
         #[cfg(unix)]
-        rustix::fs::flock(&file, rustix::fs::FlockOperation::LockExclusive)?;
+        match rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => {}
+            Err(rustix::io::Errno::WOULDBLOCK) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        }
         #[cfg(windows)]
-        file.lock()?;
-        Ok(Box::new(file))
+        if let Err(error) = file.try_lock() {
+            if error.kind() == io::ErrorKind::WouldBlock {
+                return Ok(None);
+            }
+            return Err(error);
+        }
+        Ok(Some(Box::new(file)))
     }
 }
 
@@ -127,6 +231,7 @@ struct FaultState {
     short_reads: usize,
     rot: BTreeSet<PathBuf>,
     rng: SplitMix64,
+    now_ns: u64,
 }
 
 /// A deterministic in-memory disk. Unsynced names disappear at a cut; each
@@ -147,6 +252,7 @@ impl FaultStorage {
                 short_reads: 0,
                 rot: BTreeSet::new(),
                 rng: SplitMix64::new(seed),
+                now_ns: 1_000_000_000,
             })),
         }
     }
@@ -161,6 +267,11 @@ impl FaultStorage {
 
     pub fn rot(&self, path: &Path) {
         self.state.lock().unwrap().rot.insert(path.to_owned());
+    }
+
+    pub fn advance_time_ns(&self, delta: u64) {
+        let mut state = self.state.lock().unwrap();
+        state.now_ns = state.now_ns.saturating_add(delta);
     }
 
     /// Reboot: keep each unsynced sector according to the seeded disk draw.
@@ -261,6 +372,10 @@ impl Storage for FaultStorage {
         Ok(())
     }
 
+    fn create_dir_all(&self, _path: &Path) -> io::Result<()> {
+        Ok(())
+    }
+
     fn write_at(&self, path: &Path, at: u64, bytes: &[u8]) -> io::Result<()> {
         let at = usize::try_from(at)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "offset overflow"))?;
@@ -271,6 +386,13 @@ impl Storage for FaultStorage {
         let image = state.files.get_mut(path).ok_or_else(|| missing(path))?;
         image.live.resize(image.live.len().max(end), 0);
         image.live[at..end].copy_from_slice(bytes);
+        Ok(())
+    }
+
+    fn truncate(&self, path: &Path, len: u64) -> io::Result<()> {
+        let len = usize::try_from(len).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+        let mut state = self.state.lock().unwrap();
+        state.files.entry(path.to_owned()).or_default().live.resize(len, 0);
         Ok(())
     }
 
@@ -334,12 +456,32 @@ impl Storage for FaultStorage {
             .collect())
     }
 
-    fn lock(&self, path: &Path) -> io::Result<Box<dyn Send>> {
+    fn facts(&self, path: &Path) -> io::Result<Option<FileFacts>> {
+        let state = self.state.lock().unwrap();
+        if let Some(image) = state.files.get(path) {
+            return Ok(Some(FileFacts {
+                len: image.live.len() as u64,
+                modified_ns: state.now_ns,
+                ino: 1,
+                ..FileFacts::default()
+            }));
+        }
+        if state.files.keys().any(|name| name.starts_with(path)) {
+            return Ok(Some(FileFacts { dir: true, ..FileFacts::default() }));
+        }
+        Ok(None)
+    }
+
+    fn now_ns(&self) -> u64 {
+        self.state.lock().unwrap().now_ns
+    }
+
+    fn try_lock(&self, path: &Path) -> io::Result<Option<Box<dyn Send>>> {
         let mut state = self.state.lock().unwrap();
         if !state.locks.insert(path.to_owned()) {
-            return Err(io::Error::new(io::ErrorKind::WouldBlock, "lock already held"));
+            return Ok(None);
         }
-        Ok(Box::new(FaultLock { state: self.state.clone(), path: path.to_owned() }))
+        Ok(Some(Box::new(FaultLock { state: self.state.clone(), path: path.to_owned() })))
     }
 }
 
@@ -376,5 +518,20 @@ mod tests {
         assert_eq!(disk.read(path).unwrap_err().kind(), io::ErrorKind::InvalidData);
         disk.fail_next_reads(1);
         assert_eq!(disk.read(path).unwrap_err().kind(), io::ErrorKind::Other);
+    }
+
+    #[test]
+    fn a_short_positioned_read_is_completed_before_decoding() {
+        let disk = FaultStorage::seeded(9);
+        let path = Path::new("store/statement");
+        disk.write(path, b"complete").unwrap();
+        disk.short_next_reads(1);
+        let mut bytes = [0u8; 9];
+        assert_eq!(disk.read_up_to_at(path, 0, &mut bytes).unwrap(), 8);
+        assert_eq!(&bytes[..8], b"complete");
+        assert_eq!(
+            disk.read_exact_at(path, 0, &mut bytes).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
     }
 }
