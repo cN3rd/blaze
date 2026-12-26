@@ -344,7 +344,7 @@ fn with_dependency_rows<R>(io: &Io, inspect: impl FnOnce(&blaze_engine::pages::K
     let fs = io.need_fs().expect("files");
     let host = io.need_host().expect("host");
     let mut rng = io.need_rng().expect("rng");
-    crate::engine_why::with_kept(&cx, &fs, &host, &mut rng, &root, &opts(io, 2, false), &mut phases, &err, inspect).expect("open answer").expect("persisted answer")
+    crate::engine_kept_tests::with_kept(&cx, &fs, &host, &mut rng, &root, &opts(io, 2, false), &mut phases, &err, inspect).expect("open answer").expect("persisted answer")
 }
 
 /// Check the fetch, the graph it fed, and the proof the caller actually persisted: every cell of

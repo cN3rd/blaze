@@ -9,7 +9,7 @@ use blaze_tool_rt::guarded::{Guarded, Scratch, guard};
 
 use crate::Text;
 use crate::embed::EmbedError;
-use crate::format::{ToValue as _, render_tab, search_result_to_value};
+use crate::format::{ToValue as _, render_json, search_result_to_value};
 use crate::graph::{EdgeKind, expand_1hop};
 use crate::math::{ln_f64, round3};
 use crate::tree::{AgentNoteNode, CrateNode, CrateStatus, CtxIndex, DocNode, DocStatus, NoteKind, format_slice_ptr};
@@ -20,7 +20,7 @@ pub const DEFAULT_BUDGET_TOKENS: usize = 2000;
 pub const DEFAULT_MAX_HITS: usize = 24;
 /// Maximum fresh KB entries attached to an `area` report.
 pub const AREA_KB_MAX_ENTRIES: usize = 5;
-/// Maximum rendered `blaze-tab` tokens budgeted for the `area` KB section.
+/// Maximum rendered JSON tokens budgeted for the `area` KB section.
 pub const AREA_KB_BUDGET_TOKENS: usize = 350;
 /// Maximum KB entries surfaced in a `query` result.
 pub const QUERY_KB_MAX_ENTRIES: usize = 5;
@@ -85,16 +85,16 @@ pub struct AreaOpts {
 
 /// Typed search errors (Rule 3: no silent fallback on dense query mismatch).
 #[derive(PartialEq, Eq, Debug)]
-pub enum SearchError<'a> {
+pub enum SearchError {
     EmptyQuery,
     NoEmbeddingsLoaded,
     Embed(EmbedError),
-    BudgetRender(blaze_tab::WriteError<Alloc<'a>>),
+    BudgetRender(std::string::String),
     BudgetSize,
     DigitCount(core::num::TryFromIntError),
 }
 
-impl fmt::Display for SearchError<'_> {
+impl fmt::Display for SearchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SearchError::EmptyQuery => f.write_str("search query contains no indexable tokens"),
@@ -109,7 +109,7 @@ impl fmt::Display for SearchError<'_> {
     }
 }
 
-impl core::error::Error for SearchError<'_> {}
+impl core::error::Error for SearchError {}
 
 /// Concept kind of a ranked search hit.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -164,7 +164,7 @@ pub struct SectionHit<'a> {
     pub score: f64,
 }
 
-/// Token-budgeted search output ready for `blaze-tab` or JSON rendering.
+/// Token-budgeted search output ready for JSON rendering.
 pub struct SearchResult<'a> {
     pub query: Text<'a>,
     pub budget_tokens: usize,
@@ -612,7 +612,7 @@ pub fn search<'a>(
     index: &CtxIndex<'_>,
     opts: &QueryOpts<'_>,
     alloc: Alloc<'a>,
-) -> Result<SearchResult<'a>, SearchError<'a>> {
+) -> Result<SearchResult<'a>, SearchError> {
         let raw_tokens = tokenize(opts.query, alloc);
         let mut query_tokens: Scratch<Text<'a>> = Scratch::new(Alloc::global());
         let all_stopwords = raw_tokens.iter().all(|t| is_stopword(t.as_str()));
@@ -1134,7 +1134,7 @@ fn note_matches_doc_path(n: &AgentNoteNode<'_>, doc_path: &str) -> bool {
 }
 
 /// Greedily packs primary hits, reserved KB hits (up to 20% of `budget_tokens`, max 5 entries),
-/// and sections so the rendered `blaze-tab` output fits inside `budget_tokens`.
+/// and sections so the rendered JSON output fits inside `budget_tokens`.
 fn pack_to_budget<'a>(
     query: &str,
     budget_tokens: usize,
@@ -1143,7 +1143,7 @@ fn pack_to_budget<'a>(
     primary_hits: Scratch<SearchHit<'a>>,
     kb_hits: Scratch<SearchHit<'a>>,
     all_sections: Scratch<SectionHit<'a>>,
-) -> Result<SearchResult<'a>, SearchError<'a>> {
+) -> Result<SearchResult<'a>, SearchError> {
     let alloc = Alloc::global();
     let kb_budget = (budget_tokens / 100) * QUERY_KB_BUDGET_PCT
         + (budget_tokens % 100) * QUERY_KB_BUDGET_PCT / 100;
@@ -1155,7 +1155,7 @@ fn pack_to_budget<'a>(
     while !kept_kb.is_empty() && !(kept_primary.is_empty() && kept_kb.len() == 1) {
         let ranked_kb = merge_ranked_hits(&[], kept_kb.as_slice());
         let kb_val = ranked_kb.as_slice().to_value(alloc);
-        let rendered_kb = render_tab(&kb_val, alloc).map_err(SearchError::BudgetRender)?;
+        let rendered_kb = render_json(&kb_val).map_err(|error| SearchError::BudgetRender(error.to_string()))?;
         let raw_tokens = estimate_tokens(rendered_kb.as_str());
         let marginal_tokens = if kept_primary.is_empty() {
             raw_tokens
@@ -1188,7 +1188,7 @@ fn pack_to_budget<'a>(
             sections: kept_sections,
         };
         let val = search_result_to_value(&probe, alloc);
-        let rendered = render_tab(&val, alloc).map_err(SearchError::BudgetRender)?;
+        let rendered = render_json(&val).map_err(|error| SearchError::BudgetRender(error.to_string()))?;
         probe.used_tokens = estimate_tokens(rendered.as_str());
         // The probe rendered a single '0'. Account for the extra decimal digits
         // until writing the count no longer changes its own token estimate.
@@ -1351,7 +1351,7 @@ pub fn area_report<'a>(
     target: &str,
     opts: AreaOpts,
     alloc: Alloc<'a>,
-) -> Result<AreaReport<'a>, SearchError<'a>> {
+) -> Result<AreaReport<'a>, SearchError> {
         let clean = target.trim().trim_start_matches("crates/").trim_end_matches('/');
 
         let crate_match = index
@@ -1539,10 +1539,10 @@ pub fn area_report<'a>(
 }
 
 /// Orders KB candidates by `(match_tier, !fresh, kb_priority, note_id)` and packs up to
-/// [`AREA_KB_MAX_ENTRIES`] entries within [`AREA_KB_BUDGET_TOKENS`] rendered `blaze-tab` tokens.
+/// [`AREA_KB_MAX_ENTRIES`] entries within [`AREA_KB_BUDGET_TOKENS`] rendered JSON tokens.
 fn pack_area_kb<'a>(
     mut cands: Scratch<(u8, usize, &AgentNoteNode<'_>)>,
-) -> Result<Scratch<AreaNote<'a>>, SearchError<'a>> {
+) -> Result<Scratch<AreaNote<'a>>, SearchError> {
     let alloc = Alloc::global();
     cands.sort_unstable_by(|&(ta, ia, na), &(tb, ib, nb)| {
         ta.cmp(&tb)
@@ -1566,7 +1566,7 @@ fn pack_area_kb<'a>(
         });
         let val = kb.as_slice().to_value(alloc);
         // Admit a candidate only if its complete rendered prefix fits the budget.
-        let rendered = render_tab(&val, alloc).map_err(SearchError::BudgetRender)?;
+        let rendered = render_json(&val).map_err(|error| SearchError::BudgetRender(error.to_string()))?;
         if estimate_tokens(rendered.as_str()) > AREA_KB_BUDGET_TOKENS {
             kb.pop();
             break;

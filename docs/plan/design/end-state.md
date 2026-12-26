@@ -770,7 +770,6 @@ our crates, and each brings a closure:
 | ring | blaze-remote | 45 | the remote is built, off unless chosen; `ring` stays under its `sign` feature and leaves the `blaze` binary |
 | stacker | stdx | 37 | stdx is deleted (D172); deep recursion is a frame with a stated bound |
 | url, imbl, rustc-stable-hash | none (2026-11-27) | 36, 10, 1 | done: the cargo layer, blaze-resolve and blaze-source are parked (D172, 2544cddab3); manifests are read by blaze-toml and typed paths |
-| serde_json | blaze-script | 15 | one JSON reader and writer of the tree's own |
 | windows-sys | blaze-core, blaze-mem, blaze-check | 10 | blaze-sys declares the Windows imports itself (`windows/`, `raw-dylib`, no import library), the seam that keeps Windows's place while it is out of scope (sys.md "Windows") |
 | serde | none (2026-11-27) | 7 | done: records are blaze-format and CBOR; the derives went with it |
 | libc | nine crates | 1 | blaze-sys is the one home of kernel calls (D170) |
@@ -845,7 +844,7 @@ grows as work is found (2/4, then 23/24, then 31/37), and a debug-printed key wi
   `file:line`, the terminal's own progress indicator, colour only by tone, and width respected.
 - `run`: the live region is gone before the program's first byte; the program's output is never
   mixed with blaze's; compiles on first call after that are silent unless asked for.
-- AFTER THE FACT: the events are the run's record, so `blaze why` and a timeline view read the
+- AFTER THE FACT: the events are the run's record, so diagnostic timelines can read the
   same stream; nothing is reconstructed from logs.
 - Deletes: `engine_status.rs`'s line, blaze-screen, the debug names in status output.
 

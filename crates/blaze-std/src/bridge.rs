@@ -62,7 +62,7 @@ impl StdHeap {
     }
 
     /// One-word erased [`Alloc`] handle for `bstd::*` functions that take `Alloc<'_>`
-    /// (such as `bstd::tab::read` and `bstd::tab::write_pretty`).
+    /// (such as checked JSON serialization).
     #[inline]
     #[must_use]
     pub fn alloc(self) -> Alloc<'static> {
@@ -247,8 +247,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
     };
     use crate::{
         cap::{String as CapString, Vec as CapVec},
-        tab::{Map, Value},
-        digest, glob, iter, mem, tab,
+        digest, glob, iter, mem,
         vec::Vec as OwnVec,
     };
 
@@ -401,25 +400,6 @@ use core::sync::atomic::{AtomicUsize, Ordering};
         let mut mac = digest::HmacSha256::new(b"secret-key");
         mac.update(payload);
         assert!(mac.verify(&tag));
-
-        // 6. `bstd::tab`: erased `Alloc<'_>` battery via `STD_HEAP.alloc()`
-        let alloc = STD_HEAP.alloc();
-        let mut row = Map::new_in(alloc);
-        row.insert(
-            blaze_own::String::from_str_in("crate", alloc),
-            Value::Text(blaze_own::String::from_str_in("blaze-std", alloc)),
-        );
-        row.insert(
-            blaze_own::String::from_str_in("count", alloc),
-            Value::Int(7u64.into()),
-        );
-        let mut rows = OwnVec::new_in(alloc);
-        rows.push(Value::Map(row));
-        let doc = Value::List(rows);
-        let rendered = into_std_string(tab::write_pretty(&doc, alloc).expect("bstd::tab::write"));
-        let reparsed =
-            tab::read(rendered.as_bytes(), tab::Limits::SHIPPED, alloc).expect("bstd::tab::read");
-        assert_eq!(reparsed, doc);
 
         // 7. `bstd::iter::zip_exact`: single upfront length check, zero silent truncation
         let left = std::vec![1u32, 2, 3];

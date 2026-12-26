@@ -2001,7 +2001,8 @@ fn check_coverage(names_held: bool, types_whole: bool, borrows_whole: bool, fram
 #[cfg(test)]
 mod tests {
     use blaze_own::cap::VecInCompat;
-use std::fmt::Write as _;
+    use blaze_own::Vec;
+    use std::fmt::Write as _;
 
     use bstd::fs::{Content, Durable};
     use bstd::io::{Io, Limits, SimWorld};

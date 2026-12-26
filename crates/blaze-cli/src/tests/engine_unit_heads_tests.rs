@@ -403,7 +403,7 @@ fn multi_mounted_path_deduped_finding_count_matches_displayed() {
     let host = io.need_host().expect("host");
     let mut rng = io.need_rng().expect("rng");
     let mut phases = super::engine_check_tests::boxed(|| Phases::new(io.need_clock().expect("clock")));
-    let body_findings = crate::engine_why::with_kept(&cx, &fs, &host, &mut rng, &root, &opts(&io, 1, false), &mut phases, &err, |kept| {
+    let body_findings = crate::engine_kept_tests::with_kept(&cx, &fs, &host, &mut rng, &root, &opts(&io, 1, false), &mut phases, &err, |kept| {
         kept.answer
             .rows
             .iter()

@@ -1,6 +1,6 @@
 //! Thin CLI driver for `blaze-ctx`, a bstd program: `main` names every capability it uses.
 //!
-//! All indexing, parsing, graph construction, hybrid retrieval, budget packing, and `blaze-tab`
+//! All indexing, parsing, graph construction, hybrid retrieval, budget packing, and JSON
 //! rendering live in the `#![no_std]` sans-IO `blaze_ctx` library core. This program performs
 //! only argument parsing, the walk of the repository, `.blaze/ctx-index.cbor` file IO, and
 //! output.
@@ -102,8 +102,8 @@ enum CtxError<'r> {
     InvalidIndex(CacheError<'static>),
     NoIndex { path: &'static str },
     OutlineNotFound { path: &'r str },
-    Search(SearchError<'static>),
-    Format(FormatError<'static>),
+    Search(SearchError),
+    Format(FormatError),
     Out(OutError),
     Memory(Stopped),
     /// The monotonic clock read earlier than the index's start.
@@ -219,7 +219,7 @@ impl Run<'_> {
         self.out
             .line(
                 self.cx,
-                "blaze-ctx — hierarchical repo context & hybrid search (blaze-tab)\n\n\
+                "blaze-ctx — hierarchical repo context & hybrid search (JSON)\n\n\
                  USAGE:\n\
                  \x20 blaze-ctx [--grant root=<dir>] index [--format tab|json]\n\
                  \x20 blaze-ctx [--grant root=<dir>] query <text> [--budget <tokens>] [--format tab|json] [--no-expand] [--include-stale]\n\
@@ -236,7 +236,7 @@ impl Run<'_> {
     {
         let mut flags = Flags {
             positional: Scratch::new(Alloc::global()),
-            format: OutputFormat::Tab,
+            format: OutputFormat::Json,
             budget: DEFAULT_BUDGET_TOKENS,
             expand_hops: true,
             include_stale: false,
@@ -256,7 +256,7 @@ impl Run<'_> {
                 "--format" => {
                     let val = args
                         .get(i + 1)
-                        .ok_or(CtxError::FlagWantsValue { flag: "--format", wants: "'tab' or 'json'" })?;
+                        .ok_or(CtxError::FlagWantsValue { flag: "--format", wants: "'json'" })?;
                     flags.format = OutputFormat::from_label(val).ok_or(CtxError::UnknownFormat(val))?;
                     i += 2;
                 }

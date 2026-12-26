@@ -55,14 +55,13 @@ const FUEL_PER_MS: i64 = 10_000;
 /// Hard ceiling on fuel handed to a single synchronous in-process SFI test (rule 18).
 const MAX_SFI_FUEL: i64 = 250_000;
 
-/// Explicit test execution & affected-cone counters reported via `blaze test --stats` and
+/// Explicit test execution counters reported via `blaze test --stats` and
 /// `.blaze/start.txt`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct TestExecutionStats {
     pub tests_zero_fork_jit: u64,
     pub tests_isolated_fallback: u64,
     pub tests_executed: u64,
-    pub tests_skipped_unaffected: u64,
     pub tests_passed: u64,
     pub tests_failed: u64,
 }
@@ -71,11 +70,10 @@ impl TestExecutionStats {
     pub(crate) fn format_stats_line(&self, f: &mut dyn fmt::Write) -> fmt::Result {
         write!(
             f,
-            "test execution: tests_zero_fork_jit={} tests_isolated_fallback={} tests_executed={} tests_skipped_unaffected={} tests_passed={} tests_failed={}",
+            "test execution: tests_zero_fork_jit={} tests_isolated_fallback={} tests_executed={} tests_passed={} tests_failed={}",
             self.tests_zero_fork_jit,
             self.tests_isolated_fallback,
             self.tests_executed,
-            self.tests_skipped_unaffected,
             self.tests_passed,
             self.tests_failed,
         )
@@ -502,11 +500,6 @@ impl<'a, 's> JitPoolCore<'a, 's> {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn add_skipped_unaffected(&mut self, count: u64) {
-        self.stats.tests_skipped_unaffected = self.stats.tests_skipped_unaffected.saturating_add(count);
-    }
-
     pub(crate) const fn stats(&self) -> TestExecutionStats {
         self.stats
     }
@@ -787,14 +780,7 @@ impl<Z: Zygotes, P: RowSfiProbe> Zygotes for HybridJitZygotes<'_, '_, Z, P> {
 mod tests {
     use blaze_ids::Hasher;
     use blaze_sfi_verify::constants_gen::{AARCH64_RET, AARCH64_SVC_BITS};
-    use blaze_sim::{Broke, Config, Tape, check as sim_check, control as sim_control};
-    use blaze_typeck::ItemKey;
 
-    use crate::affected_tests::{
-        AffectedPlant, ConfigDigest, ItemDigest, TestConeBuilder, TestConeEntry, TestPassState,
-        compute_affected_tests, compute_test_pass_digest,
-    };
-    use crate::test_args::TestSelectionMode;
 
     use super::{
         Covariant, How, IsolatedReason, IsolationRoute, JitPoolCore, JitTaskSpec, LocalEnded, Nanos,
@@ -958,201 +944,4 @@ mod tests {
         assert_eq!(clean, Ok(()));
     }
 
-    /// Tight-loop combined `blaze-sim` DST: 200-test 2-hop call graph + affected cone + zero-fork
-    /// `JitPoolCore` with panicking, `#[should_panic]`, timed-out, SFI-trapped, and isolated-process
-    /// sibling tests.
-    fn run_combined_200_test_jit_dst(tape: &Tape, plant: AffectedPlant) -> Result<(), Broke> {
-        const NUM_TESTS: usize = 200;
-        const MID_BASE: u128 = 300;
-        const LEAF_BASE: u128 = 500;
-        let alloc = blaze_own::testing::heap().alloc();
-        let cfg = ConfigDigest([0x33; 32]);
-
-        let mut builder = TestConeBuilder::new(alloc);
-        for i in 0..NUM_TESTS {
-            let item = ItemKey(bstd::int::Cast::<usize, u128>::widen(i) + 1);
-            let pair = bstd::int::Cast::<usize, u128>::widen(i / 2);
-            let mid = ItemKey(MID_BASE + pair);
-            let leaf = ItemKey(LEAF_BASE + pair);
-            let cone = [item, mid, leaf].map(|key| {
-                let digest = Hasher::new("jit dst item").part(&key.0.to_le_bytes()).finish();
-                (key, ItemDigest(digest.0))
-            });
-            for &(key, digest) in &cone {
-                builder.add_item(key, digest);
-            }
-            builder.add_edge(item, mid);
-            builder.add_edge(mid, leaf);
-            let pass = compute_test_pass_digest(item, cfg, &cone);
-            builder.add_test(TestConeEntry {
-                test_item: item,
-                test_id: test_id(u32::try_from(i).unwrap_or(0)),
-                suite_idx: 0,
-                row_idx: u32::try_from(i).unwrap_or(0),
-                last_state: TestPassState::Passed { pass_digest: pass },
-            });
-        }
-        let map = builder.build(cfg, alloc);
-
-        // Edit 1 leaf (reaches exactly 2 tests out of 200 via 2 hops) plus draw a fault batch on sibling tests.
-        let edited_leaf = tape.below(100, "edited_leaf_idx");
-        let changed = [ItemKey(LEAF_BASE + u128::from(edited_leaf))];
-        let plan = compute_affected_tests(
-            &map,
-            cfg,
-            &changed,
-            &[],
-            TestSelectionMode::SmartAffected,
-            plant,
-            alloc,
-        );
-
-        let width = tape.int_in(2usize..=8, "pool_width");
-        let mut pool = JitPoolCore::new(width, alloc);
-        pool.add_skipped_unaffected(plan.tests_skipped_unaffected);
-
-        let now = Nanos(1_000_000);
-        let budget = Nanos(50_000_000);
-        for decision in plan.decisions.iter().filter(|d| d.run) {
-            let spec = JitTaskSpec {
-                row: decision.row_idx,
-                test: decision.test_id,
-                route: IsolationRoute::InProcessJitSfi,
-                should_panic: ShouldPanic::No,
-                budget,
-            };
-            if !pool.submit(spec, now) {
-                return Err(Broke::Oracle(std::string::String::from("pool refused affected test")));
-            }
-            pool.complete(decision.row_idx, Nanos(now.0 + 10_000), TestExecOutcome::Returned);
-        }
-
-        // Also exercise strict fault isolation across 6 concurrent sibling tests in the same pool:
-        // 1) unexpected panic (fails), 2) #[should_panic] (passes), 3) #[should_panic(expected)]
-        // matching (passes), 4) timed-out test (fails via watchdog), 5) SFI SVC trap (fails),
-        // 6) isolated-process test (routes to IsolatedProcess and passes), plus a clean sibling.
-        let fault_specs = [
-            (1000u32, IsolationRoute::InProcessJitSfi, ShouldPanic::No),
-            (1001, IsolationRoute::InProcessJitSfi, ShouldPanic::Yes),
-            (1002, IsolationRoute::InProcessJitSfi, ShouldPanic::WithMessage("boom")),
-            (1003, IsolationRoute::InProcessJitSfi, ShouldPanic::No),
-            (1004, IsolationRoute::InProcessJitSfi, ShouldPanic::No),
-            (1005, IsolationRoute::IsolatedProcess(IsolatedReason::MutatesProcessState), ShouldPanic::No),
-            (1006, IsolationRoute::InProcessJitSfi, ShouldPanic::No),
-        ];
-        // Submit and resolve in bounded chunks respecting `width`.
-        let mut expected_passed = 2u64; // 2 affected leaf tests passed
-        let mut expected_failed = 0u64;
-        for (idx, &(row, route, should_panic)) in fault_specs.iter().enumerate() {
-            while !pool.has_capacity() {
-                pool.poll_watchdogs(Nanos(now.0 + budget.0 + 1));
-            }
-            let start = Nanos(now.0 + (bstd::int::Cast::<usize, u64>::widen(idx)) * 1_000);
-            let spec = JitTaskSpec { row, test: test_id(row), route, should_panic, budget };
-            if !pool.submit(spec, start) {
-                return Err(Broke::Oracle(std::string::String::from("pool submit failed with free capacity")));
-            }
-            match row {
-                1000 => {
-                    let out = run_in_process_caught(|| panic!("unexpected failure"), alloc);
-                    pool.complete(row, Nanos(start.0 + 500), out);
-                    expected_failed += 1;
-                }
-                1001 => {
-                    let out = run_in_process_caught(|| panic!("expected panic"), alloc);
-                    pool.complete(row, Nanos(start.0 + 500), out);
-                    expected_passed += 1;
-                }
-                1002 => {
-                    let out = run_in_process_caught(|| panic!("boom happened"), alloc);
-                    pool.complete(row, Nanos(start.0 + 500), out);
-                    expected_passed += 1;
-                }
-                1003 => {
-                    // Leave 1003 uncompleted until its bounded watchdog fires!
-                    let expired = pool.poll_watchdogs(Nanos(start.0 + budget.0));
-                    if expired != 1 {
-                        return Err(Broke::Oracle(std::format!(
-                            "watchdog expired {expired} slots, expected 1 for timed-out row 1003"
-                        )));
-                    }
-                    expected_failed += 1;
-                }
-                1004 => {
-                    let err = verify_sfi_aarch64_words(&[AARCH64_SVC_BITS, AARCH64_RET])
-                        .err()
-                        .ok_or_else(|| Broke::Oracle(std::string::String::from("verifier missed SVC")))?;
-                    pool.complete(
-                        row,
-                        Nanos(start.0 + 500),
-                        TestExecOutcome::SfiTrap {
-                            kind: err.0,
-                            detail: { str::to_owned(err.1) },
-                        },
-                    );
-                    expected_failed += 1;
-                }
-                1005 => {
-                    pool.complete(row, Nanos(start.0 + 500), TestExecOutcome::Returned);
-                    expected_passed += 1;
-                }
-                1006 => {
-                    // Sibling pure test after panic + timeout + SFI trap MUST still pass!
-                    pool.complete(row, Nanos(start.0 + 500), TestExecOutcome::Returned);
-                    expected_passed += 1;
-                }
-                _ => {}
-            }
-        }
-
-        let stats = pool.stats();
-        if stats.tests_skipped_unaffected != 198 || stats.tests_skipped_unaffected <= 190 {
-            return Err(Broke::Oracle(std::format!(
-                "expected 198 skipped unaffected tests (> 190), got {}",
-                stats.tests_skipped_unaffected
-            )));
-        }
-        if stats.tests_zero_fork_jit != 8 {
-            return Err(Broke::Oracle(std::format!(
-                "expected 8 zero-fork JIT tests (2 affected + 6 in-process), got {}",
-                stats.tests_zero_fork_jit
-            )));
-        }
-        if stats.tests_isolated_fallback != 1 {
-            return Err(Broke::Oracle(std::format!(
-                "expected 1 isolated fallback test, got {}",
-                stats.tests_isolated_fallback
-            )));
-        }
-        if stats.tests_passed != expected_passed || stats.tests_failed != expected_failed {
-            return Err(Broke::Oracle(std::format!(
-                "stats mismatch: got passed={} failed={}, want passed={expected_passed} failed={expected_failed}",
-                stats.tests_passed, stats.tests_failed
-            )));
-        }
-        let completed = pool.drain_completed();
-        if completed.len() != 9 {
-            return Err(Broke::Oracle(std::format!("expected 9 completed records, got {}", completed.len())));
-        }
-        Ok(())
-    }
-
-    /// The invariant: zero-fork JIT execution + affected cone skips > 190 unaffected tests on a
-    /// 200-test leaf edit while strictly isolating panics, `#[should_panic]`, watchdog timeouts,
-    /// SFI traps, and isolated-process siblings.
-    #[test]
-    fn dst_zero_fork_jit_and_affected_cone_end_to_end() {
-        sim_check(Config::cases(128), |tape| run_combined_200_test_jit_dst(tape, AffectedPlant::None));
-    }
-
-    #[test]
-    fn the_oracle_catches_dropped_two_hop_affected_cone() {
-        sim_control(
-            Config::cases(8),
-            AffectedPlant::None,
-            AffectedPlant::DropTwoHopReverseEdges,
-            "dropping 2-hop reverse edges skips affected tests",
-            run_combined_200_test_jit_dst,
-        );
-    }
 }

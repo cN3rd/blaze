@@ -681,37 +681,6 @@ pub mod sort {
 mod cbor_wire;
 
 
-/// LLM-first tabular structured data format (`blaze-tab`).
-pub mod tab {
-    pub use blaze_tab::*;
-
-    #[cfg(test)]
-    mod tests {
-        use crate::tab::{Limits, read, write_pretty};
-        use crate::test::expect_ok;
-
-        #[test]
-        fn sparse_table_round_trip_via_bstd_tab() {
-            let alloc = blaze_own::testing::heap().alloc();
-
-            let doc = expect_ok(read(
-                br#"[[kind file line fix]; [error src/main.rs 12 _] [warning Cargo.toml 8 "remove dep"]]"#,
-                Limits::SHIPPED,
-                alloc,
-            ));
-
-            let rendered = expect_ok(write_pretty(&doc, alloc));
-            let text = rendered.as_str();
-            assert!(text.starts_with("[["), "expected tabular header:\n{text}");
-            assert!(text.contains("src/main.rs"), "expected bare path:\n{text}");
-            assert!(text.contains('_'), "expected sparse absent sentinel `_`:\n{text}");
-
-            let parsed = expect_ok(read(text.as_bytes(), Limits::SHIPPED, alloc));
-            assert_eq!(parsed, doc);
-        }
-    }
-}
-
 /// SemVer 2.0.0 versions and Cargo version requirement matching (`semver`).
 pub mod semver {
     pub use semver::*;

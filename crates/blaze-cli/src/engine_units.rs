@@ -1304,7 +1304,7 @@ pub(crate) fn stored_graph_at<'m>(cx: &Cx, store: &mut dyn crate::store::Store<'
 
 /// Each workspace member crate's root folder in the checkout (`a/src/`, checkout-relative, with
 /// its `/`; empty for a crate whose root is at the checkout's top) and its package's edition,
-/// from the stored unit graph: what `blaze why` outlines a member's file under (engine_why.rs),
+/// from the stored unit graph: the member crate enclosing each outlined file,
 /// never an edition chosen for it.
 pub(crate) struct Editions<'f> {
     roots: GuardedVec<(&'f str, blaze_surface::Edition)>,

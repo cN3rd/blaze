@@ -7,7 +7,7 @@
 //! - **Level 2** ([`SlicePtr`]): exact `file#Lstart-Lend` pointers on headings, exports, and notes.
 //! - **Hybrid Retrieval** ([`search`]): identifier-aware BM25 + character 3-gram overlap + optional
 //!   dense [`EmbeddingStore`] cosine similarity + 1-hop typed concept graph expansion, packed into
-//!   a strict token budget and rendered in compact LLM-first `blaze-tab` (or serde JSON).
+//!   a strict token budget and rendered as JSON.
 //! - **Incremental Cache**: per-file BLAKE3 content hashes persisted in deterministic RFC 8949 CBOR.
 
 #![forbid(unsafe_code)]

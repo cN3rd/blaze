@@ -355,11 +355,6 @@ pub(crate) fn command(
     let mut packages = GuardedVec::new_in(cx.frame().arena().alloc());
     // `-p` picks from the engine's unit graph for `run` and `test` alike (R3).
     let mut flags = crate::parse_flags_in(args, cx.frame(), |name| packages.push(name))?;
-    let test_selection = if command == Command::Test {
-        crate::test_args::parse_pre_dash_selection(args, cx.frame())?
-    } else {
-        None
-    };
     if flags.fix.is_some() {
         return Err(CliError::Usage("--fix is `blaze check`'s"));
     }
@@ -559,7 +554,7 @@ pub(crate) fn command(
                             if doc_only {
                                 Ok(if standing.errors == 0 { Status::OK } else { Status::FAILED })
                             } else {
-                                run_tests(cx, standing, &pkgs, select.bin, &launch, clock, rng, phases, watch, flags.verbose, test_failure_policy, test_selection)
+                                run_tests(cx, standing, &pkgs, select.bin, &launch, clock, rng, phases, watch, flags.verbose, test_failure_policy)
                             }
                         }
                         Err(e) => Err(e),
@@ -586,7 +581,7 @@ pub(crate) fn command(
     if include_doctests && check_errors == 0 && !check_blocked {
         let pkg_refs: std::vec::Vec<&str> = doctest_pkgs.iter().map(std::string::String::as_str).collect();
         let doc_summary = crate::doctest::run_doctests_for_checkout(
-            cx, fs, env, net, host, clock, rng, out, err, phases, heap, &flags, pkg_refs.as_slice(), doc_only, test_selection,
+            cx, fs, env, net, host, clock, rng, out, err, phases, heap, &flags, pkg_refs.as_slice(), doc_only,
         )?;
         if !doc_summary.ok() {
             return Ok(Status::FAILED);
@@ -3086,9 +3081,8 @@ pub(crate) fn run_tests(
     watch: &dyn blaze_cli_core::status::Watch,
     verbose: bool,
     failure_policy: crate::code_pool::FailurePolicy,
-    test_selection: Option<crate::test_args::TestSelectionMode>,
 ) -> Result<Status, CliError> {
-    let status = run_tests_status(cx, standing, packages, bin, launch, clock, rng, phases, watch, verbose, failure_policy, test_selection)?;
+    let status = run_tests_status(cx, standing, packages, bin, launch, clock, rng, phases, watch, verbose, failure_policy)?;
     Ok(if status.passed() { Status::OK } else { Status::FAILED })
 }
 
@@ -3135,7 +3129,6 @@ pub(crate) fn run_tests_status(
     watch: &dyn blaze_cli_core::status::Watch,
     verbose: bool,
     failure_policy: crate::code_pool::FailurePolicy,
-    test_selection: Option<crate::test_args::TestSelectionMode>,
 ) -> Result<crate::test_loop::Status, CliError> {
     let (frame, heap) = (standing.frame, standing.heap);
     let erased = blaze_own::Erased::new(frame);
@@ -3250,7 +3243,6 @@ pub(crate) fn run_tests_status(
             return Err(CliError::TestArgs);
         }
     };
-    args.apply_selection(test_selection)?;
     let processes_env = crate::env_var(launch.env, "BLAZE_TEST_PROCESSES")?;
     let timeout_env = crate::env_var(launch.env, "BLAZE_TEST_TIMEOUT")?;
     let _process_mode = match crate::test_args::apply_env(&mut args, processes_env, timeout_env, Some(failure_policy.to_test_fail_fast())) {

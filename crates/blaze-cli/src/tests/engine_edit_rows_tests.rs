@@ -75,7 +75,7 @@ pub(super) fn why(io: &Io, target: &str) -> std::string::String {
     let fs = io.need_fs().expect("files");
     let host = io.need_host().expect("host");
     let mut rng = io.need_rng().expect("rng");
-    if let Err(error) = crate::engine_why::explain(&cx, &fs, &host, &mut rng, &root, &lang_opts(io, false), target, &mut phases, &out, &err) {
+    if let Err(error) = crate::engine_kept_tests::explain(&cx, &fs, &host, &mut rng, &root, &lang_opts(io, false), target, &mut phases, &out, &err) {
         panic!("why {target} answers: {error:?}");
     }
     stdout(io).split_off(before)

@@ -461,10 +461,6 @@ fn batteries_are_exposed_and_work_in_a_frame() {
     let accept = crate::ws::accept_key("dGhlIHNhbXBsZSBub25jZQ==");
     assert_eq!(&accept, b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
 
-    let tab_heap = blaze_own::testing::heap();
-    let tab_doc = crate::tab::read(b"[[a b]; [1 2]]", crate::tab::Limits::SHIPPED, tab_heap.alloc()).expect("tab");
-    assert!(tab_doc.as_list().is_some());
-
     // Batch 3 batteries: unicode, int, sort, jwt, cookie, cron, zip, query, template, cli, html
     assert_eq!(unicode_width::UnicodeWidthChar::width('日'), Some(2));
     assert_eq!(crate::ansi::char_width('日'), 2);

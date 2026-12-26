@@ -1,18 +1,6 @@
 pub(crate) use blaze_cli_cmd::test_args::{
-    OutputMode, TestArgs, TestSelectionMode, TestTargetFilter, apply_env, parse, parse_pre_dash_selection,
+    OutputMode, TestArgs, TestTargetFilter, apply_env, parse,
 };
-use blaze_cli_cmd::test_args::TestArgsError;
-
-impl From<TestArgsError> for crate::CliError {
-    fn from(error: TestArgsError) -> Self {
-        match error {
-            TestArgsError::Usage(message) => Self::Usage(message),
-            TestArgsError::UsageText(message) => Self::UsageText(message),
-            TestArgsError::Text { what } => Self::Text { what },
-        }
-    }
-}
-
 #[test]
 fn test_target_filter_parses_cli_flags_and_matches_targets() {
     use bstd::io::{Io, Limits, SimWorld};

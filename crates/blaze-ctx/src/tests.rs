@@ -5,7 +5,7 @@
 //! - Native KB JSONL ingestion (`facts.jsonl`, `dead_ends.jsonl`, `baselines.jsonl`), SHA-256 anchor
 //!   freshness, planted-stale exclusion + `--include-stale`, and budgeted KB surfacing
 //! - Dense `EmbeddingStore` cosine similarity, hybrid fusion, and strict error refusal
-//! - Token-budget truncation & lossless `blaze-tab` round-trip/formatting
+//! - Token-budget truncation & JSON round-trip/formatting
 //! - Incremental BLAKE3 cache reuse & deterministic CBOR round-trip + schema version refusal
 
 use blaze_own::Alloc;
@@ -50,7 +50,7 @@ name = "blaze-ty"
 description = "Type system, refinement predicates, and terminal persistence types for blaze."
 
 [dependencies]
-blaze-tab = { workspace = true }
+blaze-data = { workspace = true }
 blaze-own = { workspace = true }
 "#,
             entry_path: Some("crates/blaze-ty/src/lib.rs"),
@@ -63,18 +63,18 @@ pub fn check_refinement_predicate() {}
             ),
         },
         CrateSnapshot {
-            dir: "crates/blaze-tab",
+            dir: "crates/blaze-data",
             cargo_toml: br#"
 [package]
-name = "blaze-tab"
-description = "Lossless TAB values and typed serde codecs."
+name = "blaze-data"
+description = "JSON data values and typed serde codecs."
 
 [dependencies]
 blaze-own = { workspace = true }
 "#,
-            entry_path: Some("crates/blaze-tab/src/lib.rs"),
+            entry_path: Some("crates/blaze-data/src/lib.rs"),
             entry_bytes: Some(
-                br#"//! A lossless TAB value for tabular formatting.
+                br#"//! A JSON value for structured formatting.
 pub enum Value { Null }
 "#,
             ),
@@ -165,7 +165,7 @@ Superseded refinement serialization notes.
         bytes: br#"{"id":"ty-serial-gotcha","kind":"gotcha","summary":"Forgetting deterministic key ordering in blaze-ty broke CBOR round-trip.","detail":"Verify canonical minicbor bytes when persisting RefinedType.","crates":["blaze-ty"],"symbols":["RefinedType"],"paths":["crates/blaze-ty/src/lib.rs"],"path_hashes":{"crates/blaze-ty/src/lib.rs":"abababababababababababababababababababababababababababababababab"},"verified_date":"2026-11-24"}
 {"id":"ty-test-howto","kind":"howto","summary":"Run targeted blaze-ty refinement tests fast with blaze test -p blaze-ty.","detail":"Avoids cold rebuilds when checking PredicateKind.","crates":["blaze-ty"],"symbols":["PredicateKind"],"paths":["crates/blaze-ty/src/lib.rs"],"path_hashes":{"crates/blaze-ty/src/lib.rs":"abababababababababababababababababababababababababababababababab"},"verified_date":"2026-11-25"}
 {"id":"ty-stale-gotcha","kind":"gotcha","summary":"Planted stale quantum-flux warning for blaze-ty that must stay hidden by default.","detail":"Stale anchor hash mismatch should suppress quantum-flux note unless --include-stale.","crates":["blaze-ty"],"symbols":["QuantumFluxStale"],"paths":["crates/blaze-ty/src/lib.rs"],"path_hashes":{"crates/blaze-ty/src/lib.rs":"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"},"verified_date":"2026-11-10"}
-{"id":"host-arm64-invariant","kind":"invariant","scope":"host","summary":"Apple Silicon host invariant: run all agent builds and tests on the Mac.","detail":"Host-scoped facts stay fresh without file path_hashes.","crates":["blaze-tab"],"symbols":[],"paths":[],"path_hashes":{},"verified_date":"2026-11-26"}
+{"id":"host-arm64-invariant","kind":"invariant","scope":"host","summary":"Apple Silicon host invariant: run all agent builds and tests on the Mac.","detail":"Host-scoped facts stay fresh without file path_hashes.","crates":["blaze-data"],"symbols":[],"paths":[],"path_hashes":{},"verified_date":"2026-11-26"}
 "#,
     };
 
@@ -340,7 +340,7 @@ fn dense_embedding_store_cosine_fusion_and_strict_errors() {
     ok(store.insert("doc:docs/plan/design/refined-values.md", &[0.0, 0.0, 1.0]));
     // Dimension mismatch on insert is refused.
     assert_eq!(
-        store.insert("crate:blaze-tab", &[1.0, 2.0]),
+        store.insert("crate:blaze-data", &[1.0, 2.0]),
         Err(EmbedError::DimensionMismatch { expected: 3, found: 2 })
     );
     // Exact cosine check.
@@ -370,7 +370,7 @@ fn dense_embedding_store_cosine_fusion_and_strict_errors() {
 }
 
 #[test]
-fn token_budget_truncation_and_blaze_tab_round_trip() {
+fn token_budget_truncation_and_json_round_trip() {
     let a = heap();
     let index = fixture_index(a);
 
@@ -380,49 +380,33 @@ fn token_budget_truncation_and_blaze_tab_round_trip() {
     assert!(res.used_tokens <= res.budget_tokens, "used {} > budget {}", res.used_tokens, res.budget_tokens);
     assert!(res.omitted > 0 || res.hits.len() <= res.total_candidates);
 
-    // Render search, map, outline, and area to `blaze-tab` and verify lossless parse-back via `blaze_tab::read`!
     let search_val = search_result_to_value(&res, a);
-    let search_tab = ok(render_value(&search_val, OutputFormat::Tab, a));
-    assert!(search_tab.as_str().contains("[[rank kind status score"));
-    let parsed_search = ok(blaze_tab::read(search_tab.as_bytes(), blaze_tab::Limits::SHIPPED, a));
+    let search_json = ok(render_value(&search_val, OutputFormat::Json, a));
+    let parsed_search: serde_json::Value = ok(serde_json::from_str(search_json.as_str()));
     assert_eq!(parsed_search, search_val);
-    assert!(estimate_tokens(search_tab.as_str()) <= tight.budget_tokens);
+    assert!(estimate_tokens(search_json.as_str()) <= tight.budget_tokens);
 
     let map_val = domain_map_to_value(
-        index.domains.as_slice(),
-        index.crates.len(),
-        index.docs.len(),
-        index.notes.len(),
-        index.edges.len(),
-        index.kb_summary(),
-        a,
+        index.domains.as_slice(), index.crates.len(), index.docs.len(), index.notes.len(),
+        index.edges.len(), index.kb_summary(), a,
     );
-    let map_tab = ok(render_value(&map_val, OutputFormat::Tab, a));
     let map_json = ok(render_value(&map_val, OutputFormat::Json, a));
-    assert!(map_tab.as_str().contains("agents/LIVE_REALITY.md"));
-    assert!(map_tab.as_str().contains("kb_fresh"));
-    // `blaze-tab` must be strictly more compact than JSON!
-    assert!(
-        map_tab.len() < map_json.len(),
-        "expected blaze-tab ({} B) < json ({} B)",
-        map_tab.len(),
-        map_json.len()
-    );
-    let parsed_map = ok(blaze_tab::read(map_tab.as_bytes(), blaze_tab::Limits::SHIPPED, a));
+    assert!(map_json.as_str().contains("agents/LIVE_REALITY.md"));
+    let parsed_map: serde_json::Value = ok(serde_json::from_str(map_json.as_str()));
     assert_eq!(parsed_map, map_val);
 
     let outline = some(doc_outline(&index, "docs/plan/design/refined-values.md", a));
     let outline_val = outline_to_value(&outline, a);
-    let outline_tab = ok(render_value(&outline_val, OutputFormat::Tab, a));
-    assert_eq!(ok(blaze_tab::read(outline_tab.as_bytes(), blaze_tab::Limits::SHIPPED, a)), outline_val);
+    let outline_json = ok(render_value(&outline_val, OutputFormat::Json, a));
+    assert_eq!(ok(serde_json::from_str::<serde_json::Value>(outline_json.as_str())), outline_val);
 
     let area = ok(area_report(&index, "blaze-ty", AreaOpts::default(), a));
     assert!(area.found_crate);
     assert!(!area.design_docs.is_empty());
     assert!(!area.kb.is_empty());
     let area_val = area_to_value(&area, a);
-    let area_tab = ok(render_value(&area_val, OutputFormat::Tab, a));
-    assert_eq!(ok(blaze_tab::read(area_tab.as_bytes(), blaze_tab::Limits::SHIPPED, a)), area_val);
+    let area_json = ok(render_value(&area_val, OutputFormat::Json, a));
+    assert_eq!(ok(serde_json::from_str::<serde_json::Value>(area_json.as_str())), area_val);
 }
 
 #[test]
@@ -541,8 +525,8 @@ fn kb_fresh_auto_surfacing_priority_and_budget_in_area_and_query() {
     // The rendered KB section must be present and fit the area budget.
     let area_val = area_to_value(&area, a);
     let Some(kb_val) = area_val.get("kb") else { panic!("area must render its KB section") };
-    let kb_tab = ok(render_value(kb_val, OutputFormat::Tab, a));
-    assert!(estimate_tokens(kb_tab.as_str()) <= AREA_KB_BUDGET_TOKENS, "area kb section exceeded 350 tokens");
+    let kb_json = ok(render_value(kb_val, OutputFormat::Json, a));
+    assert!(estimate_tokens(kb_json.as_str()) <= AREA_KB_BUDGET_TOKENS, "area kb section exceeded 350 tokens");
 
     // `query` auto-surfaces fresh KB entries matching directly or via 1-hop `applies_to` within budget.
     let res = ok(search(&index, &QueryOpts::new("blaze-ty CBOR refinement", 2000), a));
@@ -554,8 +538,8 @@ fn kb_fresh_auto_surfacing_priority_and_budget_in_area_and_query() {
     assert!(kb_hits().all(|h| h.status.as_str() == "fresh"));
     assert!(kb_hits().all(|h| h.ptr.as_str().contains(".jsonl#L")));
 
-    // Host-scoped invariant with empty `path_hashes` is fresh and surfaced in `area blaze-tab`.
-    let data_area = ok(area_report(&index, "blaze-tab", AreaOpts::default(), a));
+    // Host-scoped invariant with empty `path_hashes` is fresh and surfaced in `area blaze-data`.
+    let data_area = ok(area_report(&index, "blaze-data", AreaOpts::default(), a));
     assert!(data_area.kb.as_slice().iter().any(|n| {
         n.note_id.as_str() == "host-arm64-invariant" && n.kind.as_str() == "invariant" && n.state.as_str() == "fresh"
     }));
@@ -738,7 +722,7 @@ fn domain_classifier_and_pure_core_math_accuracy() {
     }
     assert_eq!(crate::classify_domain("blaze-c"), "backend");
     assert_eq!(crate::classify_domain("blaze-core"), "runtime-and-exec");
-    assert_eq!(crate::classify_domain("blaze-tab"), "data-and-formats");
+    assert_eq!(crate::classify_domain("blaze-data"), "data-and-formats");
     assert_eq!(crate::classify_domain("blaze-ctx"), "data-and-formats");
     assert_eq!(crate::classify_domain("blaze-columns"), "std-and-memory");
     assert_eq!(crate::classify_domain("blaze-build-script"), "storage-and-cache");

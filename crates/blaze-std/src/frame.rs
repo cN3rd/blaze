@@ -612,38 +612,6 @@ impl DataFrame {
         Self { columns, row_count: indices.len() }
     }
 
-    /// Compact `blaze-tab` representation of this DataFrame.
-    pub fn render_tab_in(&self) -> String {
-        let mut out = String::from("[[");
-        for (i, c) in self.columns.iter().enumerate() {
-            if i > 0 {
-                out.push(' ');
-            }
-            push_tab_ident(&mut out, c.name.as_str());
-        }
-        out.push_str("];");
-        for row in 0..self.row_count {
-            out.push_str("\n  [");
-            for col in 0..self.columns.len() {
-                if col > 0 {
-                    out.push(' ');
-                }
-                match self.get(col, row).unwrap_or(ScalarRef::Null) {
-                    ScalarRef::Null => out.push_str("null"),
-                    ScalarRef::Bool(true) => out.push_str("true"),
-                    ScalarRef::Bool(false) => out.push_str("false"),
-                    ScalarRef::Int64(v) => push_i64(&mut out, v),
-                    ScalarRef::Float64(v) => push_f64(&mut out, v),
-                    ScalarRef::Str(s) => push_tab_str(&mut out, s),
-                }
-            }
-            out.push(']');
-        }
-        out.push(']');
-        out
-    }
-
-    
     pub fn free(self, alloc: Alloc<'_>) {
         drop(self.columns);
     }
@@ -3133,32 +3101,6 @@ fn push_f64(out: &mut String, val: f64) {
     out.push_str(sb.as_str());
 }
 
-fn push_tab_ident(out: &mut String, s: &str) {
-    let bare = !s.is_empty()
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-    if bare {
-        out.push_str(s);
-    } else {
-        push_tab_str(out, s);
-    }
-}
-
-fn push_tab_str(out: &mut String, s: &str) {
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            other => out.push(other),
-        }
-    }
-    out.push('"');
-}
-
 // ---------------------------------------------------------------------------
 // Unit Tests (Rule 23 Causal Proofs + Zero-Leak Counting Allocator)
 // ---------------------------------------------------------------------------
@@ -3417,9 +3359,9 @@ use blaze_own::Erased;
         counting.assert_empty();
     }
 
-    /// GroupAgg (`Count`, `Sum`, `Min`, `Max`, `Mean`), `Sort`, `Limit`, and `blaze-tab` rendering.
+    /// GroupAgg (`Count`, `Sum`, `Min`, `Max`, `Mean`), `Sort`, `Limit`, and deterministic relational execution.
     #[test]
-    fn group_agg_sort_limit_and_tab_render() {
+    fn group_agg_sort_limit() {
         let counting = Counting::new(TestHeap);
         let erased = Erased::new(&counting);
         { let alloc = erased.handle();
@@ -3468,11 +3410,6 @@ use blaze_own::Erased;
             assert_eq!(res.frame.get(3, 1), Some(ScalarRef::Float64(10.0)));
             assert_eq!(res.frame.get(4, 1), Some(ScalarRef::Float64(30.0)));
             assert_eq!(res.frame.get(5, 1), Some(ScalarRef::Float64(20.0)));
-
-            let tab = res.frame.render_tab_in();
-            assert!(tab.as_str().contains("[[phase n sum_ms min_ms max_ms mean_ms];"));
-            assert!(tab.as_str().contains("lto"));
-            drop(tab);
 
             res.free(alloc);
             opt_plan.free(alloc);

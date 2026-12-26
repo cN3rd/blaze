@@ -208,7 +208,7 @@ fn runnable_doctest_reuses_pass_until_source_or_parent_changes() {
 
 #[test]
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn cached_test_output_replays_and_capture_modes_get_distinct_passes() {
+fn test_output_capture_modes_are_independent() {
     const SOURCE: &str = r#"
 #[test]
 fn prints() {
@@ -229,11 +229,11 @@ fn prints() {
             }
         };
         run_mode(&[], 1, 0);
-        run_mode(&[], 0, 1);
+        run_mode(&[], 1, 0);
         run_mode(&["--show-output"], 1, 0);
-        run_mode(&["--show-output"], 0, 1);
+        run_mode(&["--show-output"], 1, 0);
         run_mode(&["--nocapture"], 1, 0);
-        run_mode(&["--no-capture"], 0, 1);
+        run_mode(&["--no-capture"], 1, 0);
     });
 }
 
@@ -789,70 +789,22 @@ fn every_test_passes_is_caught() {
 
 #[test]
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-fn incremental_reruns_only_changed_test_and_reuses_unchanged() {
-    let make_lib = |a_expr: &str, b_expr: &str| {
-        format!(
-            "fn helper_a() -> u32 {{ {a_expr} }}\n\
-             fn helper_b() -> u32 {{ {b_expr} }}\n\
-             #[test]\nfn test_a() {{ assert_eq!(helper_a(), 42); }}\n\
-             #[test]\nfn test_b() {{ assert_eq!(helper_b(), 100); }}\n"
-        )
-    };
-    let initial = make_lib("40 + 2", "100");
-    fixture("test_command_incremental_selective", &[("Cargo.toml", MANIFEST), ("src/lib.rs", &initial)], |dir, home| {
-        let lib_path = dir.join("src/lib.rs");
-
-        // 1. Cold run: both tests run and both results are kept.
-        let cold = run(dir, home, &["--", "--deadline", "20s"]);
-        let expect_cold = "test result: ok. ran 2: 2 passed, 0 failed; 0 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 0 filtered out; 0 flaky\n";
-        assert_eq!(cold.code, Some(0), "{}", evidence("cold run passes", &cold));
-        assert_eq!(cold.stdout, expect_cold, "{}", evidence(expect_cold, &cold));
-
-        // 2. No-op rerun: both tests reused from kept results (ran 0).
-        let warm = run(dir, home, &["--", "--deadline", "20s"]);
-        let expect_warm = "test result: ok. ran 0: 0 passed, 0 failed; 2 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 0 filtered out; 0 flaky\n";
-        assert_eq!(warm.code, Some(0), "{}", evidence("warm rerun passes", &warm));
-        assert_eq!(warm.stdout, expect_warm, "{}", evidence(expect_warm, &warm));
-
-        // 3. Check the edited tree first, then test against the previous test suite's snapshot.
-        let edit_1 = make_lib("21 * 2", "100");
-        write_source(&lib_path, &edit_1, "edit helper_a");
-        let checked = run_cmd(dir, home, "check", &[]);
-        assert_eq!(checked.code, Some(0), "{}", evidence("intervening check passes", &checked));
-        let edited = run(dir, home, &["--", "--deadline", "20s"]);
-        let expect_edited = "test result: ok. ran 1: 1 passed, 0 failed; 1 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 0 filtered out; 0 flaky\n";
-        assert_eq!(edited.code, Some(0), "{}", evidence("only test_a reruns after helper_a edit", &edited));
-        assert_eq!(edited.stdout, expect_edited, "{}", evidence(expect_edited, &edited));
-
-        // 4. Edit helper_a to a second value, then revert back to edit_1: Effect::Look finds the
-        //    previously kept pass at edit_1's address without re-running test_a (ran 0).
-        write_source(&lib_path, &make_lib("41 + 1", "100"), "edit helper_a again");
-        let edited2 = run(dir, home, &["--", "--deadline", "20s"]);
-        assert_eq!(edited2.code, Some(0), "{}", evidence("second helper_a edit reruns only test_a", &edited2));
-        assert_eq!(edited2.stdout, expect_edited, "{}", evidence(expect_edited, &edited2));
-
-        write_source(&lib_path, &edit_1, "revert helper_a to edit_1");
-        let reverted = run(dir, home, &["--", "--deadline", "20s"]);
-        assert_eq!(reverted.code, Some(0), "{}", evidence("reverted edit reuses kept result", &reverted));
-        assert_eq!(reverted.stdout, expect_warm, "{}", evidence(expect_warm, &reverted));
-
-        // 5. --run-all bypasses kept results and runs both tests.
-        let forced = run(dir, home, &["--", "--run-all", "--deadline", "20s"]);
-        assert_eq!(forced.code, Some(0), "{}", evidence("--run-all passes", &forced));
-        assert_eq!(forced.stdout, expect_cold, "{}", evidence(expect_cold, &forced));
-
-        // 6. Soundness control: break helper_a -> only test_a runs and FAILS, test_b stays reused.
-        write_source(&lib_path, &make_lib("99", "100"), "break helper_a");
+fn every_selected_test_runs_on_each_invocation() {
+    let source = |expr: &str| format!(
+        "fn helper() -> u32 {{ {expr} }}\n#[test] fn a() {{ assert_eq!(helper(), 42); }}\n#[test] fn b() {{ assert_eq!(100, 100); }}\n"
+    );
+    let original = source("40 + 2");
+    fixture("test_command_all_selected", &[("Cargo.toml", MANIFEST), ("src/lib.rs", &original)], |dir, home| {
+        let expected = "test result: ok. ran 2: 2 passed, 0 failed; 0 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 0 filtered out; 0 flaky\n";
+        for phase in ["cold", "warm"] {
+            let said = run(dir, home, &["--", "--deadline", "20s"]);
+            assert_eq!(said.code, Some(0), "{}", evidence(phase, &said));
+            assert_eq!(said.stdout, expected, "{}", evidence(phase, &said));
+        }
+        write_source(&dir.join("src/lib.rs"), &source("99"), "break helper");
         let broken = run(dir, home, &["--", "--deadline", "20s"]);
-        let expect_broken_summary = "test result: FAILED. ran 1: 0 passed, 1 failed; 1 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 0 filtered out; 0 flaky";
-        assert_eq!(broken.code, Some(1), "{}", evidence("broken helper_a must fail", &broken));
-        assert!(
-            broken.stdout.contains("FAILED test_a")
-                && !broken.stdout.contains("test_b")
-                && broken.stdout.lines().last() == Some(expect_broken_summary),
-            "{}",
-            evidence(expect_broken_summary, &broken),
-        );
+        assert_eq!(broken.code, Some(1), "{}", evidence("edited test failure", &broken));
+        assert!(broken.stdout.contains("test result: FAILED. ran 2: 1 passed, 1 failed; 0 reused from kept results"), "{}", evidence("rerun all", &broken));
     });
 }
 
@@ -943,10 +895,10 @@ fn exit_code_42() -> ExitCode {
         let expect_summary = "test result: FAILED. ran 6: 4 passed, 2 failed; 0 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 0 filtered out; 0 flaky";
         assert_eq!(cold.stdout.lines().last(), Some(expect_summary), "{}", evidence(expect_summary, &cold));
 
-        // 2. Warm rerun of only the 4 passing tests: all 4 reused from kept results (`ran 0`, `4 reused`).
+        // 2. Warm rerun of only the 4 passing tests: all four execute again.
         let warm = run(dir, home, &["--", "--skip", "err", "--skip", "42", "--deadline", "20s"]);
-        let expect_warm = "test result: ok. ran 0: 0 passed, 0 failed; 4 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 2 filtered out; 0 flaky\n";
-        assert_eq!(warm.code, Some(0), "{}", evidence("warm passing termination tests reused", &warm));
+        let expect_warm = "test result: ok. ran 4: 4 passed, 0 failed; 0 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 2 filtered out; 0 flaky\n";
+        assert_eq!(warm.code, Some(0), "{}", evidence("warm passing termination tests rerun", &warm));
         assert_eq!(warm.stdout, expect_warm, "{}", evidence(expect_warm, &warm));
     });
 }
@@ -980,10 +932,9 @@ fn scoped_test_checks_only_selected_member_and_its_deps() {
         assert_eq!(by_dir.stdout, expect_cold, "{}", evidence(expect_cold, &by_dir));
         assert!(!by_dir.stderr.contains("b/src/lib.rs"), "{}", evidence("b must not be checked by `blaze test a`", &by_dir));
 
-        // 2. `-p a` selects the same package scope: hits the scoped check certificate and reuses
-        //    `a`'s kept test result without checking `b`.
+        // 2. `-p a` selects the same package scope and reruns the test without checking `b`.
         let by_pkg = run(dir, home, &["-p", "a", "--", "--deadline", "20s"]);
-        let expect_warm = "test result: ok. ran 0: 0 passed, 0 failed; 1 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 0 filtered out; 0 flaky\n";
+        let expect_warm = expect_cold;
         assert_eq!(by_pkg.code, Some(0), "{}", evidence("blaze test -p a passes without checking b", &by_pkg));
         assert_eq!(by_pkg.stdout, expect_warm, "{}", evidence(expect_warm, &by_pkg));
         assert!(!by_pkg.stderr.contains("b/src/lib.rs"), "{}", evidence("b must not be checked by `blaze test -p a`", &by_pkg));
@@ -1131,7 +1082,7 @@ fn impure_clock() {
 "#;
     fixture("test_command_pooled_vs_serial", &[("Cargo.toml", MANIFEST), ("src/lib.rs", lib)], |dir, home| {
         let expect_cold = "test result: ok. ran 5: 5 passed, 0 failed; 0 reused from kept results; 1 not kept (1 read the real clock); 0 ignored; 0 benches not run; 0 filtered out; 0 flaky";
-        let expect_warm = "test result: ok. ran 1: 1 passed, 0 failed; 4 reused from kept results; 1 not kept (1 read the real clock); 0 ignored; 0 benches not run; 0 filtered out; 0 flaky";
+        let expect_warm = expect_cold;
 
         let check_clock = |said: &Said, expected: &str| {
             let mut lines = said.stdout.lines().rev();

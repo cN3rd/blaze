@@ -85,7 +85,6 @@ blaze-int.workspace = true
 blaze-lex.workspace = true
 memchr.workspace = true
 semver.workspace = true
-blaze-tab.workspace = true
 # `error::ignored` records each ignored error (why, file, line) on the profile ring.
 tracing.workspace = true
 unicode-normalization.workspace = true

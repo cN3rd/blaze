@@ -10,10 +10,10 @@
 //!   capabilities).
 //! - **Self-describing schemas (zero MCP/OpenAPI boilerplate):** [`ProgramSchema`] carries name,
 //!   docs, typed [`FieldSpec`] inputs/outputs, and [`CapabilitySpec`] requirements, rendering
-//!   deterministically to `blaze-tab`, compact RFC 8259 JSON, or plain human tables.
+//!   deterministically to compact RFC 8259 JSON or plain human tables.
 //! - **Dual-mode edge adapter:** [`run_edge`] decodes edge bytes (from `bash`/`zsh` pipes) via
 //!   [`EdgeDecode`], executes [`TypedProgram::run`], and encodes the typed result via [`EdgeEncode`]
-//!   into [`EdgeFormat::BlazeTab`], [`EdgeFormat::Json`], or [`EdgeFormat::Plain`]. Calling
+//!   into [`EdgeFormat::Json`] or [`EdgeFormat::Plain`]. Calling
 //!   [`TypedProgram::run`] directly from `blaze-shell`, `blaze-repl`, or `ix` bypasses encoding
 //!   completely.
 //!
@@ -34,7 +34,6 @@ use core::iter::{Fuse, FusedIterator};
 
 
 use crate::pattern_domain::{IntIntervalDomain, IntIntervalPat, PatternDomain};
-use crate::tab::{is_bare_key, is_bare_value};
 
 // ============================================================================
 // Self-Describing Program Metadata (`ProgramSchema`, `FieldSpec`, `CapabilitySpec`)
@@ -316,7 +315,7 @@ impl ProgramSchema {
                     if json {
                         write_json_str(out, evidence.as_str());
                     } else {
-                        write_tab_value_str(out, evidence.as_str());
+                        write_json_str(out, evidence.as_str());
                     }
                 }
                 OptFactValue::Bounds(None) => out.push_str("null"),
@@ -346,7 +345,7 @@ enum OptFactValue<'a> {
 
 /// Self-describing metadata for any [`TypedProgram`].
 ///
-/// Renders deterministically to `blaze-tab`, compact RFC 8259 JSON, or plain human text,
+/// Renders deterministically to compact RFC 8259 JSON or plain human text,
 /// eliminating manual MCP/OpenAPI schema wrappers.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ProgramSchema {
@@ -484,26 +483,6 @@ impl ProgramSchema {
         }
     }
 
-    /// Renders this schema deterministically as canonical `blaze-tab` text.
-    #[must_use]
-    pub fn render_blaze_tab(&self) -> String {
-        let mut out = String::new();
-        out.push_str("{name: ");
-        write_tab_value_str(&mut out, self.name.as_ref());
-        out.push_str(" doc: ");
-        write_tab_value_str(&mut out, self.doc.as_ref());
-        out.push_str(" inputs: ");
-        write_fields_tab(&mut out, self.inputs.as_ref());
-        out.push_str(" outputs: ");
-        write_fields_tab(&mut out, self.outputs.as_ref());
-        out.push_str(" capabilities: ");
-        write_caps_tab(&mut out, self.capabilities.as_ref());
-        out.push_str(" opt_facts: ");
-        self.write_facts(&mut out, false);
-        out.push('}');
-        out
-    }
-
     /// Renders this schema deterministically as compact RFC 8259 JSON (sorted object keys).
     #[must_use]
     pub fn render_json(&self) -> String {
@@ -602,47 +581,10 @@ impl ProgramSchema {
     #[must_use]
     pub fn render(&self, format: EdgeFormat) -> String {
         match format {
-            EdgeFormat::BlazeTab => self.render_blaze_tab(),
             EdgeFormat::Json => self.render_json(),
             EdgeFormat::Plain => self.render_plain(),
         }
     }
-}
-
-fn write_fields_tab(out: &mut String, fields: &[FieldSpec]) {
-    if fields.is_empty() {
-        out.push_str("[]");
-        return;
-    }
-    out.push_str("[[name type required doc];");
-    for field in fields {
-        out.push_str(" [");
-        write_tab_value_str(out, field.name.as_ref());
-        out.push(' ');
-        write_tab_value_str(out, field.type_name.as_ref());
-        out.push(' ');
-        out.push_str(if field.required { "true" } else { "false" });
-        out.push(' ');
-        write_tab_value_str(out, field.doc.as_ref());
-        out.push(']');
-    }
-    out.push(']');
-}
-
-fn write_caps_tab(out: &mut String, caps: &[CapabilitySpec]) {
-    if caps.is_empty() {
-        out.push_str("[]");
-        return;
-    }
-    out.push_str("[[kind scope];");
-    for cap in caps {
-        out.push_str(" [");
-        write_tab_value_str(out, cap.kind.as_str());
-        out.push(' ');
-        write_tab_value_str(out, cap.scope.as_ref());
-        out.push(']');
-    }
-    out.push(']');
 }
 
 fn write_fields_json(out: &mut String, fields: &[FieldSpec]) {
@@ -820,8 +762,6 @@ where
 /// Wire/text format spoken at the process edge (for `bash`/`zsh` interoperability).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum EdgeFormat {
-    /// LLM-first tabular `blaze-tab` format (compact, lossless, schema-factored).
-    BlazeTab,
     /// Compact RFC 8259 JSON.
     Json,
     /// Human-readable plain text or aligned ASCII table.
@@ -829,22 +769,20 @@ pub enum EdgeFormat {
 }
 
 impl EdgeFormat {
-    /// Canonical format flag name (`"blaze-tab"`, `"json"`, `"plain"`).
+    /// Canonical format flag name (`"json"`, `"plain"`).
     #[inline]
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            EdgeFormat::BlazeTab => "blaze-tab",
             EdgeFormat::Json => "json",
             EdgeFormat::Plain => "plain",
         }
     }
 
-    /// Parses a CLI format flag name (`"blaze-tab"` / `"tab"`, `"json"`, `"plain"`).
+    /// Parses a CLI format flag name (`"json"`, `"plain"`).
     #[must_use]
     pub fn parse_name(raw: &str) -> Option<Self> {
         match raw {
-            "blaze-tab" | "tab" => Some(EdgeFormat::BlazeTab),
             "json" => Some(EdgeFormat::Json),
             "plain" => Some(EdgeFormat::Plain),
             _ => None,
@@ -949,7 +887,7 @@ pub trait EdgeEncode {
 }
 
 /// Runs any [`TypedProgram`] at a text/CLI process boundary (`stdin` bytes -> typed `Input` ->
-/// `program.run` -> encoded `blaze-tab` / JSON / plain output).
+/// `program.run` -> encoded JSON or plain output).
 ///
 /// Direct callers inside `blaze-shell`, `blaze-repl`, or `ix` call [`TypedProgram::run`] directly
 /// and pay zero encoding or decoding cost.
@@ -1004,7 +942,7 @@ impl EdgeDecode for () {
 impl EdgeEncode for () {
     fn encode_edge(&self, format: EdgeFormat) -> Result<String, EdgeEncodeError> {
         match format {
-            EdgeFormat::BlazeTab | EdgeFormat::Json => Ok(String::from("null")),
+            EdgeFormat::Json => Ok(String::from("null")),
             EdgeFormat::Plain => Ok(String::new()),
         }
     }
@@ -1027,18 +965,6 @@ impl EdgeDecode for String {
                 }
                 Ok(val)
             }
-            EdgeFormat::BlazeTab => {
-                let mut cur = Cursor::new(text);
-                cur.skip_tab_ws();
-                let val = cur.parse_tab_scalar()?;
-                cur.skip_tab_ws();
-                if !cur.is_eof() {
-                    return Err(EdgeDecodeError::Syntax(String::from(
-                        "trailing characters after blaze-tab string",
-                    )));
-                }
-                Ok(val)
-            }
         }
     }
 }
@@ -1047,7 +973,6 @@ impl EdgeEncode for String {
     fn encode_edge(&self, format: EdgeFormat) -> Result<String, EdgeEncodeError> {
         let mut out = String::new();
         match format {
-            EdgeFormat::BlazeTab => write_tab_value_str(&mut out, self.as_str()),
             EdgeFormat::Json => write_json_str(&mut out, self.as_str()),
             EdgeFormat::Plain => out.push_str(self.as_str()),
         }
@@ -1141,51 +1066,6 @@ pub fn write_json_str(out: &mut String, s: &str) {
     out.push('"');
 }
 
-/// Appends `s` as a canonical `blaze-tab` text value (bare when unambiguous, quoted otherwise).
-pub fn write_tab_value_str(out: &mut String, s: &str) {
-    if is_bare_value(s) {
-        out.push_str(s);
-        return;
-    }
-    write_tab_quoted(out, s);
-}
-
-/// Appends `s` as a canonical `blaze-tab` map key / column name (bare when unambiguous, quoted
-/// otherwise).
-pub fn write_tab_key_str(out: &mut String, s: &str) {
-    if is_bare_key(s) {
-        out.push_str(s);
-        return;
-    }
-    write_tab_quoted(out, s);
-}
-
-fn write_tab_quoted(out: &mut String, s: &str) {
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\0' => out.push_str("\\0"),
-            c if u32::from(c) < 0x20 => {
-                if let Ok(byte) = u8::try_from(u32::from(c)) {
-                    out.push_str("\\u{");
-                    if byte >= 0x10 {
-                        out.push(hex_nibble(byte >> 4));
-                    }
-                    out.push(hex_nibble(byte & 0x0F));
-                    out.push('}');
-                }
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
 /// Renders an aligned, human-readable plain ASCII table with header and separator rows.
 #[must_use]
 pub fn render_plain_table(headers: &[&str], rows: &[Vec<String>]) -> String {
@@ -1249,7 +1129,6 @@ pub fn render_plain_table(headers: &[&str], rows: &[Vec<String>]) -> String {
 }
 
 /// Parses a flat key-value record from `bytes` in any [`EdgeFormat`]:
-/// - [`EdgeFormat::BlazeTab`]: `{key: val key2: "quoted"}` (optional commas, `#` comments)
 /// - [`EdgeFormat::Json`]: `{"key": "val", "key2": 123}`
 /// - [`EdgeFormat::Plain`]: line-oriented `key=val` (blank lines and `#` comments ignored)
 pub fn parse_flat_record(
@@ -1260,7 +1139,6 @@ pub fn parse_flat_record(
     match format {
         EdgeFormat::Plain => parse_plain_kv(text),
         EdgeFormat::Json => parse_json_flat_object(text),
-        EdgeFormat::BlazeTab => parse_tab_flat_map(text),
     }
 }
 
@@ -1338,48 +1216,6 @@ fn parse_json_flat_object(text: &str) -> Result<BTreeMap<String, String>, EdgeDe
     Ok(map)
 }
 
-fn parse_tab_flat_map(text: &str) -> Result<BTreeMap<String, String>, EdgeDecodeError> {
-    let mut cur = Cursor::new(text);
-    cur.skip_tab_ws();
-    cur.expect_char('{', "expected `{` to start blaze-tab map")?;
-    cur.skip_tab_ws();
-
-    let mut map = BTreeMap::new();
-    while !cur.consume_char('}') {
-        if cur.is_eof() {
-            return Err(EdgeDecodeError::Syntax(String::from(
-                "unterminated blaze-tab map (missing `}`)",
-            )));
-        }
-        let key = cur.parse_tab_key()?;
-        cur.skip_tab_ws();
-        cur.expect_char(':', "expected `:` after blaze-tab map key")?;
-        cur.skip_tab_ws();
-        let val = cur.parse_tab_scalar()?;
-        if map.contains_key(&key) {
-            return Err(EdgeDecodeError::Syntax(format!("duplicate blaze-tab key `{key}`")));
-        }
-        map.insert(key, val);
-        let sep_start = cur.pos;
-        cur.skip_tab_ws();
-        let had_comma = cur.consume_char(',');
-        cur.skip_tab_ws();
-        if !had_comma && cur.pos == sep_start && cur.peek() != Some('}') {
-            return Err(EdgeDecodeError::Syntax(String::from(
-                "expected whitespace, `,`, or `}` after blaze-tab value",
-            )));
-        }
-    }
-
-    cur.skip_tab_ws();
-    if !cur.is_eof() {
-        return Err(EdgeDecodeError::Syntax(String::from(
-            "trailing characters after blaze-tab map",
-        )));
-    }
-    Ok(map)
-}
-
 struct Cursor<'a> {
     src: &'a str,
     pos: usize,
@@ -1435,21 +1271,6 @@ impl<'a> Cursor<'a> {
         while let Some(ch) = self.peek() {
             if matches!(ch, ' ' | '\t' | '\n' | '\r') {
                 self.pos += ch.len_utf8();
-            } else {
-                break;
-            }
-        }
-    }
-
-    fn skip_tab_ws(&mut self) {
-        loop {
-            self.skip_ws();
-            if self.peek() == Some('#') {
-                while let Some(ch) = self.next_char() {
-                    if ch == '\n' {
-                        break;
-                    }
-                }
             } else {
                 break;
             }
@@ -1566,113 +1387,6 @@ impl<'a> Cursor<'a> {
         }
     }
 
-    fn parse_tab_quoted_string(&mut self) -> Result<String, EdgeDecodeError> {
-        self.expect_char('"', "expected `\"` to start blaze-tab string")?;
-        let mut out = String::new();
-        while let Some(ch) = self.next_char() {
-            match ch {
-                '"' => return Ok(out),
-                '\\' => {
-                    let esc = self.next_char().ok_or_else(|| {
-                        EdgeDecodeError::Syntax(String::from("unterminated blaze-tab escape"))
-                    })?;
-                    match esc {
-                        '"' => out.push('"'),
-                        '\\' => out.push('\\'),
-                        'n' => out.push('\n'),
-                        'r' => out.push('\r'),
-                        't' => out.push('\t'),
-                        '0' => out.push('\0'),
-                        'u' => {
-                            self.expect_char('{', "expected `{` after `\\u` in blaze-tab string")?;
-                            let hex_start = self.pos;
-                            while let Some(c) = self.peek() {
-                                if c == '}' {
-                                    break;
-                                }
-                                self.pos += c.len_utf8();
-                            }
-                            let hex = self.src.get(hex_start..self.pos).unwrap_or("");
-                            self.expect_char('}', "expected `}` to close `\\u{...}` escape")?;
-                            if hex.is_empty()
-                                || hex.len() > 6
-                                || !hex.bytes().all(|b| b.is_ascii_hexdigit())
-                            {
-                                return Err(EdgeDecodeError::Syntax(format!(
-                                    "invalid blaze-tab \\u escape `{hex}`"
-                                )));
-                            }
-                            let code = u32::from_str_radix(hex, 16).map_err(|_| {
-                                EdgeDecodeError::Syntax(format!(
-                                    "invalid blaze-tab hex escape `{hex}`"
-                                ))
-                            })?;
-                            let decoded = char::from_u32(code).ok_or_else(|| {
-                                EdgeDecodeError::Syntax(format!(
-                                    "invalid unicode scalar `\\u{{{hex}}}`"
-                                ))
-                            })?;
-                            out.push(decoded);
-                        }
-                        other => {
-                            return Err(EdgeDecodeError::Syntax(format!(
-                                "unknown blaze-tab escape `\\{other}`"
-                            )));
-                        }
-                    }
-                }
-                c if u32::from(c) < 0x20 => {
-                    return Err(EdgeDecodeError::Syntax(String::from(
-                        "unescaped control character in blaze-tab string",
-                    )));
-                }
-                c => out.push(c),
-            }
-        }
-        Err(EdgeDecodeError::Syntax(String::from("unterminated blaze-tab string")))
-    }
-
-    fn parse_tab_key(&mut self) -> Result<String, EdgeDecodeError> {
-        if self.peek() == Some('"') {
-            return self.parse_tab_quoted_string();
-        }
-        let start = self.pos;
-        while let Some(ch) = self.peek() {
-            if matches!(ch, ':' | ' ' | '\t' | '\n' | '\r' | ',' | '}' | '#') {
-                break;
-            }
-            self.pos += ch.len_utf8();
-        }
-        let raw = self.src.get(start..self.pos).unwrap_or("");
-        if raw.is_empty() {
-            return Err(EdgeDecodeError::Syntax(String::from("expected blaze-tab map key")));
-        }
-        Ok(String::from(raw))
-    }
-
-    fn parse_tab_scalar(&mut self) -> Result<String, EdgeDecodeError> {
-        if self.peek() == Some('"') {
-            return self.parse_tab_quoted_string();
-        }
-        let start = self.pos;
-        while let Some(ch) = self.peek() {
-            if matches!(ch, ' ' | '\t' | '\n' | '\r' | ',' | '}' | '#' | ']') {
-                break;
-            }
-            if matches!(ch, '"' | '{' | '[') {
-                return Err(EdgeDecodeError::Syntax(format!(
-                    "unexpected delimiter `{ch}` inside bare blaze-tab value"
-                )));
-            }
-            self.pos += ch.len_utf8();
-        }
-        let raw = self.src.get(start..self.pos).unwrap_or("");
-        if raw.is_empty() {
-            return Err(EdgeDecodeError::Syntax(String::from("expected blaze-tab value")));
-        }
-        Ok(String::from(raw))
-    }
-
     fn take_exact_chars(&mut self, count: usize) -> Result<&'a str, EdgeDecodeError> {
         let start = self.pos;
         for _ in 0..count {
@@ -1751,7 +1465,6 @@ mod tests {
         CapabilityKind, CapabilitySpec, EdgeDecode, EdgeDecodeError, EdgeEncode, EdgeEncodeError,
         EdgeFormat, FieldSpec, OptEvidence, Pipeline, PipelineError, ProgramOptFacts, ProgramSchema,
         TypedProgram, parse_flat_record, render_plain_table, run_edge, run_edge_same, write_json_str,
-        write_tab_value_str,
     };
     use crate::storage::SimBlockVol;
     use crate::vfs::{FileKind, FileSystem, FsError, ReadOnlyFileSystem, VfsPath, VfsPathBuf};
@@ -1988,12 +1701,7 @@ mod tests {
         let mut schema = left;
         schema.opt_facts.input_value_bounds = Some(disjoint);
         schema.opt_facts.output_value_bounds = Some(IntIntervalPat::EMPTY);
-        let alloc = blaze_own::testing::heap().alloc();
         let schema_json: serde_json::Value = serde_json::from_str(&schema.render_json()).expect("valid schema JSON");
-        let schema_tab = crate::tab::read(
-            schema.render_blaze_tab().as_bytes(), crate::tab::Limits::SHIPPED, alloc,
-        ).expect("facts TAB");
-        assert_eq!(serde_json::to_value(&schema_tab).expect("TAB schema is JSON-shaped"), schema_json);
         assert!(schema.render_plain().contains("opt_facts:"));
         let json = schema.render_json();
         assert!(json.contains("\"can_elide_net\":true"));
@@ -2118,14 +1826,6 @@ mod tests {
         fn encode_edge(&self, format: EdgeFormat) -> Result<String, EdgeEncodeError> {
             let largest = self.largest_path.as_deref().unwrap_or("");
             let out = match format {
-                EdgeFormat::BlazeTab => {
-                    let mut path_tab = String::new();
-                    write_tab_value_str(&mut path_tab, largest);
-                    format!(
-                        "{{file_count: {} total_bytes: {} largest_path: {path_tab} largest_bytes: {}}}",
-                        self.file_count, self.total_bytes, self.largest_bytes
-                    )
-                }
                 EdgeFormat::Json => {
                     let mut path_json = String::new();
                     write_json_str(&mut path_json, largest);
@@ -2288,21 +1988,16 @@ mod tests {
         ns.mount_rw(p("work"), &mut block_fs).expect("mount work");
         ns.mount_ro(p("proc"), &proc_fs).expect("mount proc");
 
-        // 1. Verify merged `Pipeline` schema & deterministic `blaze-tab` + JSON round-trips.
+        // 1. Verify merged `Pipeline` schema & deterministic JSON round-trips.
         let schema = Pipeline::<FilterLargeFiles<'_, MountTable<'_>>, SummarizeSizes>::schema();
         assert_eq!(schema.name.as_ref(), "filter_large_files | summarize_sizes");
         assert_eq!(schema.inputs.as_ref(), FILTER_INPUTS);
         assert_eq!(schema.outputs.as_ref(), SUM_OUTPUTS);
         assert_eq!(schema.capability_kinds(), vec![CapabilityKind::FsRead]);
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let tab_schema = schema.render_blaze_tab();
-        let parsed_tab_schema =
-            crate::tab::read(tab_schema.as_bytes(), crate::tab::Limits::SHIPPED, alloc)
-                .expect("schema renders valid blaze-tab");
         let json_schema = schema.render_json();
         let parsed_json_schema: serde_json::Value = serde_json::from_str(&json_schema).expect("schema JSON");
-        assert_eq!(serde_json::to_value(&parsed_tab_schema).expect("TAB schema is JSON-shaped"), parsed_json_schema);
+        assert!(parsed_json_schema.is_object());
 
         // 2. Direct zero-copy typed composition (`TypedProgram::run`, zero serialization).
         let mut pipeline = FilterLargeFiles::new(&ns).pipe(SummarizeSizes);
@@ -2319,20 +2014,7 @@ mod tests {
             }
         );
 
-        // 3. Dual-mode CLI edge execution (`run_edge`) across `BlazeTab`, `Json`, and `Plain`!
-        let tab_out = run_edge_same(
-            &mut pipeline,
-            b"{root: \"\" min_bytes: 100}",
-            EdgeFormat::BlazeTab,
-        )
-        .expect("run_edge BlazeTab");
-        let parsed_tab_out =
-            crate::tab::read(tab_out.as_bytes(), crate::tab::Limits::SHIPPED, alloc)
-                .expect("valid blaze-tab output");
-        assert!(tab_out.contains("work/nested/huge.bin"));
-        assert!(tab_out.contains("total_bytes: 1400"));
-        assert!(parsed_tab_out.as_map().is_some());
-
+        // JSON and plain-text edge execution.
         let json_out = run_edge_same(
             &mut pipeline,
             br#"{"root":"","min_bytes":100}"#,

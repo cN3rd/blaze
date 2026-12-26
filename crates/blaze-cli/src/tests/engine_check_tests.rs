@@ -87,7 +87,7 @@ pub(super) fn why(io: &Io, target: &str) -> std::string::String {
     let fs = io.need_fs().expect("files");
     let host = io.need_host().expect("host");
     let mut rng = io.need_rng().expect("rng");
-    if let Err(error) = crate::engine_why::explain(&cx, &fs, &host, &mut rng, &root, &opts(io, 2, false), target, &mut phases, &out, &err) {
+    if let Err(error) = crate::engine_kept_tests::explain(&cx, &fs, &host, &mut rng, &root, &opts(io, 2, false), target, &mut phases, &out, &err) {
         panic!("why {target} answers: {error:?}");
     }
     stdout(io).split_off(before)
@@ -499,7 +499,7 @@ pub(super) fn head_reads_of_bodies(io: &Io) -> (std::vec::Vec<std::string::Strin
     let fs = io.need_fs().expect("files");
     let host = io.need_host().expect("host");
     let mut rng = io.need_rng().expect("rng");
-    let judged = crate::engine_why::with_kept(&cx, &fs, &host, &mut rng, &root, &opts(io, 2, false), &mut phases, &err, |kept| {
+    let judged = crate::engine_kept_tests::with_kept(&cx, &fs, &host, &mut rng, &root, &opts(io, 2, false), &mut phases, &err, |kept| {
         let rows = &kept.answer.rows;
         let (mut bad, mut good) = (std::vec::Vec::new(), 0u32);
         for (name, row) in rows.iter().filter(|(name, _)| name.kind == blaze_drive::Kind::BodyCheck) {
@@ -1513,33 +1513,6 @@ fn engine_check_starts_from_its_stored_answer() {
     nothing("a module dropped");
 }
 
-/// `blaze why` (engine_why.rs): after `a::f` is made private, `why` of `b`'s body `h`, which
-/// finds `f` through its glob of `a`'s names, prints the chain back to the edit: the body
-/// entered for a read that moved (`f`'s binding cell), each task that defined the moved cell,
-/// and last the edited file's outline, entered because its key moved. (It was an item added to
-/// `a`'s root; with a head task per item and names read by cell, `h` reads nothing that edit
-/// moves and is not entered, lane EY.) CONTROL: `why` of the file alone is that last step; an
-/// item the file does not have is said, not guessed.
-#[test]
-fn engine_why_walks_back_to_the_edit() {
-    let io = Io::simulated(SimWorld::new(13, Limits::USUAL));
-    two_crates(&io);
-    write(&io, "b/src/lib.rs", "use a::*;\n\npub fn h() -> u8 {\n    f() + m::k()\n}\n");
-    let _ = engine_from(&io, 2, false);
-    write(&io, "a/src/lib.rs", "pub mod m;\n\nfn f() -> u8 {\n    1\n}\n");
-    let (_, item) = engine_from(&io, 2, false);
-    let said = why(&io, "b/src/lib.rs::h");
-    let lines: std::vec::Vec<&str> = said.lines().collect();
-    assert!(lines.len() >= 2, "a chain of steps: {said}\n{}", entries(&item));
-    // The label now ends in the edition the body was read under ("(read as edition 2024, ..)"), before the colon.
-    assert!(lines[0].starts_with("the body of `b/src/lib.rs::h`") && lines[0].contains(": entered in request") && lines[0].contains("a read moved"), "first, the body and its moved read: {said}");
-    let last = lines[lines.len() - 1];
-    assert!(last.starts_with("`a/src/lib.rs`'s outline: entered in request") && last.contains("its key moved"), "last, the edited file: {said}");
-    let file = why(&io, "a/src/lib.rs");
-    assert_eq!(file.lines().collect::<std::vec::Vec<_>>(), [last], "the file's own why is the last step");
-    assert!(why(&io, "a/src/lib.rs::nothing").contains("has no item `nothing`"), "an item the file does not have is said");
-}
-
 /// One request's listed findings, its printed lines but the closing one (it holds the time and
 /// the count entered), and its counts.
 pub(super) fn said(io: &Io, fresh: bool) -> (std::vec::Vec<(std::string::String, std::string::String)>, std::vec::Vec<std::string::String>, engine_check::Checked) {
@@ -1823,7 +1796,7 @@ fn names_reads_of_bodies(io: &Io) -> (std::vec::Vec<std::string::String>, [u32; 
     let fs = io.need_fs().expect("files");
     let host = io.need_host().expect("host");
     let mut rng = io.need_rng().expect("rng");
-    let judged = crate::engine_why::with_kept(&cx, &fs, &host, &mut rng, &root, &opts(io, 2, false), &mut phases, &err, |kept| {
+    let judged = crate::engine_kept_tests::with_kept(&cx, &fs, &host, &mut rng, &root, &opts(io, 2, false), &mut phases, &err, |kept| {
         let rows = &kept.answer.rows;
         let (mut bad, mut counts) = (std::vec::Vec::new(), [0u32; 4]);
         for (name, row) in rows.iter() {
@@ -2399,7 +2372,7 @@ fn stored_graph_out(io: &Io) -> blaze_ids::ContentId {
     let fs = io.need_fs().expect("files");
     let host = io.need_host().expect("host");
     let mut rng = io.need_rng().expect("rng");
-    let got = crate::engine_why::with_kept(&cx, &fs, &host, &mut rng, &root, &opts(io, 2, false), &mut phases, &err, |kept| kept.answer.rows.get(&blaze_drive::Name::unit_graph()).map(|row| row.out));
+    let got = crate::engine_kept_tests::with_kept(&cx, &fs, &host, &mut rng, &root, &opts(io, 2, false), &mut phases, &err, |kept| kept.answer.rows.get(&blaze_drive::Name::unit_graph()).map(|row| row.out));
     got.expect("the stored answer opens").expect("an answer opens").expect("the answer has a unit graph row")
 }
 
@@ -2493,30 +2466,6 @@ fn engine_check_adds_a_dependency_to_the_graph() {
     assert!(now.stages[blaze_engine::Stage::Names.index()].entered >= 1, "`c`'s names entered\n{}", entries(&now));
     let (fresh_ids, fresh) = engine_from(&io, 2, true);
     assert_eq!((ids, now.status.0, now.bodies.0.clone()), (fresh_ids, fresh.status.0, fresh.bodies.0.clone()), "the answer is a fresh run's");
-}
-
-/// `blaze why` READS A FILE UNDER ITS CRATE'S EDITION (plan row D2; engine_why.rs once looked
-/// every item up under 2024): `a` is a 2021 crate, and `why` of its body names edition 2021,
-/// from the stored unit graph; after `a/Cargo.toml` moves to 2024 it names 2024. CONTROL: with
-/// the edition a constant, both said nothing of it, and a 2021-only parse was missed.
-#[test]
-fn engine_why_reads_a_body_under_its_crates_edition() {
-    let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
-    let a = |edition: &str| format!("[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n");
-    write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
-    write(&io, "a/Cargo.toml", &a("2021"));
-    write(&io, "a/src/lib.rs", "pub fn one() -> u8 {\n    let gen = 1u8;\n    gen\n}\n");
-    let _ = engine_from(&io, 2, false);
-    let said = why(&io, "a/src/lib.rs::one");
-    println!("why under 2021:\n{said}");
-    assert!(said.contains("the body of `a/src/lib.rs::one` (read as edition 2021"), "why names the crate's edition, 2021: {said}");
-    write(&io, "a/Cargo.toml", &a("2024"));
-    // `gen` is a keyword in 2024: the body written without it, so its item stands either way.
-    write(&io, "a/src/lib.rs", "pub fn one() -> u8 {\n    let x = 1u8;\n    x\n}\n");
-    let _ = engine_from(&io, 2, false);
-    let said = why(&io, "a/src/lib.rs::one");
-    println!("why under 2024:\n{said}");
-    assert!(said.contains("(read as edition 2024"), "why names the crate's edition, 2024: {said}");
 }
 
 /// SCOPED CHECK FOR `blaze test <member>` / `-p <pkg>`: checking only `a` (which depends on `dep`)

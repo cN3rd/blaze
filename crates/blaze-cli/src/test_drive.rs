@@ -65,7 +65,6 @@ use blaze_run::guarded::GuardedVec;
 use blaze_run::head::{Head, ReadDigest};
 use blaze_run::plan::{Address, NotKept};
 use blaze_run::postings::{FnName, ReadName};
-#[cfg(test)]
 use blaze_run::postings::Postings;
 use blaze_run::result::{AtAddress, Captured, OUTPUT_CAP, Slot};
 use blaze_run::zygote::{How, Said, Status as ZygoteExit};
@@ -4999,10 +4998,8 @@ pub(crate) struct DirtySuites<'a, 'm, D: blaze_core::Driver> {
     pending_runs: Scratch<Effect>,
     locations: &'a [Location],
     suite_meta: &'a [SuiteTuiMeta],
-    suite_cone_meta: &'a [Option<(ContentId, crate::affected_tests::ConfigDigest)>],
     prior_not_kept: &'a [bool],
     dirty_suites: &'a [bool],
-    checkout: crate::test_cache::CheckoutHash,
     steps_left: usize,
     most: usize,
     alloc: Alloc<'a>,
@@ -5130,6 +5127,35 @@ pub(crate) fn prepare_suites_with<'a, 'm: 'a, D: blaze_core::Driver>(
 
 /// Sans-IO [`prepare_suites_with`] accepting explicit [`crate::test_cache::OpenOpts`] (per-checkout
 /// head identity, `O(edited_items)` `changed_items`, and checkout-relative `ReadSource`).
+fn moved_postings<'a>(
+    moved: &[blaze_run::postings::Ask],
+    suites: &[Postings<'a>],
+    bump: blaze_own::Bump<'a>,
+) -> Result<Postings<'a>, blaze_run::postings::PostingsError> {
+    use blaze_run::postings;
+    if moved.is_empty() {
+        return Ok(Postings::EMPTY);
+    }
+    if let [postings] = suites {
+        return Ok(*postings);
+    }
+    let alloc = bump.alloc();
+    let mut pairs = Scratch::new(alloc);
+    let mut named = Vec::new_in(alloc);
+    for &ask in moved {
+        for postings in suites {
+            named.clear();
+            postings.tests_of(ask, &mut named);
+            pairs.extend(named.iter().map(|&test| (ask, test)));
+        }
+    }
+    if pairs.is_empty() {
+        return Ok(Postings::EMPTY);
+    }
+    let encoded = postings::encode(pairs.as_slice(), alloc)?;
+    Postings::open(bump.alloc_slice_copy(encoded.as_slice()))
+}
+
 #[expect(clippy::too_many_arguments, reason = "sans-IO test-cache preparation core with OpenOpts")]
 pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
     specs: &[SuiteSpec<'a>],
@@ -5146,13 +5172,12 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
     bump: blaze_own::Bump<'a>,
 ) -> Result<PreparedSuites<'a, 'm, D>, DriveError> {
     let alloc = bump.alloc();
-    let checkout = opts.checkout;
     #[cfg(test)]
     let ignore_grants = opts.plant == crate::test_cache::TestCachePlant::IgnoreGrantsDigest;
     let (mut cache, heads_vec, postings_list, moved) =
         crate::test_cache::TestCache::open_with(lent, specs, ids, certificate, tools_digest, opts, alloc)?;
     let heads: &'a [Head<'a>] = bump.alloc_slice_copy(heads_vec.as_slice());
-    let postings = crate::affected_tests::moved_postings(moved.as_slice(), postings_list.as_slice(), bump)
+    let postings = moved_postings(moved.as_slice(), postings_list.as_slice(), bump)
         .map_err(|error| LoopError::Postings { suite: SuiteId(u32::MAX), error })?;
     let capacity = specs.iter().filter(|spec| spec.digests.is_some())
         .try_fold(0usize, |n, spec| n.checked_add(spec.unit.tests.len()))
@@ -5161,7 +5186,6 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
     let mut prior_not_kept = Vec::with_capacity_in(capacity, bump);
     let mut owners_bump: Vec<SuiteId, blaze_own::Bump<'a>> = Vec::with_capacity_in(capacity, bump);
     let mut suite_meta_bump: Vec<SuiteTuiMeta, blaze_own::Bump<'a>> = Vec::with_capacity_in(specs.len(), bump);
-    let mut suite_cone_meta_bump = Vec::with_capacity_in(specs.len(), bump);
     let mut rows = { Scratch::with_capacity(capacity, alloc) };
     let mut row_meta: Scratch<(TestId, SuiteId, bool, bool)> = { Scratch::with_capacity(capacity, alloc) };
     let mut filtered = 0u32;
@@ -5174,7 +5198,6 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
                 count: usize::try_from(filtered).unwrap_or(usize::MAX).saturating_add(tests.len()),
             })?;
             suite_meta_bump.push(SuiteTuiMeta { total: 0 });
-            suite_cone_meta_bump.push(None);
             continue;
         };
         let suite_id = SuiteId(u32::try_from(index).map_err(|_| DriveError::TooManyRows { count: specs.len() })?);
@@ -5186,9 +5209,6 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
         };
         #[cfg(not(test))]
         let effective_grants = spec.grants_digest;
-        let cas_suite_id = crate::test_cache::suite_id(unit, &spec.builder, effective_grants);
-        let cfg_digest = crate::affected_tests::ConfigDigest(digests.suite_cert);
-        suite_cone_meta_bump.push(Some((cas_suite_id, cfg_digest)));
         let mut suite_selected = 0u32;
         for at in 0..tests.len() {
             let raw = record_row(tests, at)?;
@@ -5325,10 +5345,8 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a, D: blaze_core::Driver>(
         pending_runs,
         locations,
         suite_meta,
-        suite_cone_meta: suite_cone_meta_bump.into_bump_slice(),
         prior_not_kept: prior_not_kept.into_bump_slice(),
         dirty_suites: dirty_bump.into_bump_slice(),
-        checkout,
         steps_left: most.saturating_sub(steps_used),
         most,
         alloc,
@@ -5416,64 +5434,6 @@ impl<'a, 'm> DirtySuites<'a, 'm, bstd::io::LentDriver> {
             }
         }?;
         self.cache.commit(ids)?;
-        // The command status aggregates all suites. Only a row's own verdict
-        // can authorize reuse, and filtered or refused rows have no verdict.
-        use crate::affected_tests::TestPassState;
-        use blaze_run::plan::Outcome;
-        let mut outcomes = { let alloc = self.alloc; Scratch::with_capacity(self.machine.entries().len(), alloc) };
-        for entry in self.machine.entries() {
-            let flat = self.machine.ordinal(entry.test)?;
-            let missing = || DriveError::One(OneError::NoRow { row: flat });
-            let at = usize::try_from(flat).map_err(|_| missing())?;
-            let location = self.locations.get(at).ok_or_else(missing)?;
-            {  outcomes.push(((location.suite.0, location.row), entry.outcome)); }
-        }
-        outcomes.sort_unstable_by_key(|&(key, _)| key);
-        for (index, suite) in suites.iter().enumerate() {
-            let Some(suite) = suite.as_ref() else { continue };
-            let Some(&Some((cas_suite_id, cfg_digest))) = self.suite_cone_meta.get(index) else { continue };
-            let mut cone_builder = crate::affected_tests::TestConeBuilder::new(self.alloc);
-            let suite_u32 = u32::try_from(index).map_err(|_| DriveError::TooManyRows { count: suites.len() })?;
-            let suite_anchor = lib_key_to_item_key(LibKey(suite.unit.key.0));
-            let suite_digest = crate::affected_tests::ItemDigest(suite.unit.key.0.0);
-            cone_builder.add_item(suite_anchor, suite_digest);
-            for row_idx in 0..suite.unit.tests.len() {
-                let row = record_row(suite.unit.tests, row_idx)?;
-                let row_idx = u32::try_from(row_idx).map_err(|_| DriveError::TooManyRows { count: suite.unit.tests.len() })?;
-                let test_item = lib_key_to_item_key(row.key);
-                let item_digest = crate::affected_tests::ItemDigest(row.key.0.0);
-                cone_builder.add_item(test_item, item_digest);
-                cone_builder.add_edge(test_item, suite_anchor);
-                let verdict = outcomes.binary_search_by_key(&(suite_u32, row_idx), |&(key, _)| key);
-                let last_state = match verdict.map(|at| outcomes[at].1) {
-                    Ok(Outcome::Cached(_) | Outcome::Passed { kept: Ok(()), .. }) => {
-                        // Hash the same sorted, distinct nodes as the edge recorded above.
-                        let mut cone = [(test_item, item_digest), (suite_anchor, suite_digest)];
-                        cone.sort_unstable_by_key(|&(item, _)| item);
-                        let count = if test_item == suite_anchor { 1 } else { 2 };
-                        TestPassState::Passed {
-                            pass_digest: crate::affected_tests::compute_test_pass_digest(test_item, cfg_digest, &cone[..count]),
-                        }
-                    }
-                    Ok(Outcome::Passed { kept: Err(_), .. }) => TestPassState::NotKept,
-                    Ok(Outcome::Failed { .. }) => TestPassState::Failed,
-                    Ok(Outcome::Ignored | Outcome::Bench) | Err(_) => TestPassState::Unverified,
-                };
-                cone_builder.add_test(crate::affected_tests::TestConeEntry {
-                    test_item,
-                    test_id: TestId(row.key.0.0),
-                    suite_idx: suite_u32,
-                    row_idx,
-                    last_state,
-                });
-            }
-            let cone_map = cone_builder.build(cfg_digest, self.alloc);
-            crate::affected_tests::save_suite_cone(lent, cas_suite_id, self.checkout, &cone_map, self.alloc)
-                .map_err(|why| DriveError::CacheStore {
-                    what: "writing affected-test reachability cone",
-                    why,
-                })?;
-        }
         Ok(status)
     }
 }
@@ -5738,13 +5698,6 @@ impl Drop for MineCleanup<'_, '_> {
     fn drop(&mut self) {
         let _ = crate::gc::remove_tree_best_effort(self.cx, self.temps, self.path);
     }
-}
-
-#[inline]
-fn lib_key_to_item_key(key: LibKey) -> ItemKey {
-    let mut b = [0u8; 16];
-    b.copy_from_slice(&key.0.0[..16]);
-    ItemKey(u128::from_be_bytes(b))
 }
 
 /// Live SFI/isolation probe wired into [`crate::jit_test_runner::HybridJitZygotes`] during
@@ -6973,7 +6926,6 @@ mod zero_spawn_tests {
             assert_eq!(dirty.pending_count(), 1);
             assert!(dirty.is_suite_dirty(0) && !dirty.is_suite_dirty(1));
             assert_eq!(dirty.suite_meta[1].total, 0);
-            assert!(dirty.suite_cone_meta[1].is_none());
             assert!(dirty.cache.suite_cert(SuiteId(1)).is_none());
             let entered = RefCell::new({ let alloc = dirty.alloc; Scratch::new(alloc) });
             let reads = RefCell::new({ let alloc = dirty.alloc; Scratch::new(alloc) });
@@ -7012,7 +6964,7 @@ mod zero_spawn_tests {
         let PreparedSuites::Done(status) = expect_ok(prepare_suites_with(
             &specs, &ids, &cert, tools, cfg, 0, &[], &lent, &clock, &mut print, blaze_own::testing::bump(),
         )) else { panic!("selected pass must still be cached") };
-        assert_eq!((status.passed, status.execution.tests_skipped_unaffected), (1, 1));
+        assert_eq!(status.passed, 1);
         assert!(summary.contains("1 filtered out"), "{summary}");
     }
 
@@ -7186,7 +7138,7 @@ mod zero_spawn_tests {
         match prepared2 {
             Ok(PreparedSuites::Done(status)) => {
                 assert_eq!(status, Status {
-                    execution: crate::jit_test_runner::TestExecutionStats { tests_skipped_unaffected: 2, ..Default::default() },
+                    execution: crate::jit_test_runner::TestExecutionStats::default(),
                     passed: 2, failed: 0, ignored: 0, not_run: 0, check_errors: 0, matched_none: false,
                 });
                 assert!(warm_out.contains("test result: ok. ran 0:"), "missing ran 0 summary: {warm_out}");
@@ -7210,7 +7162,7 @@ mod zero_spawn_tests {
         match prepared_err {
             Ok(PreparedSuites::Done(status)) => {
                 assert_eq!(status, Status {
-                    execution: crate::jit_test_runner::TestExecutionStats { tests_skipped_unaffected: 2, ..Default::default() },
+                    execution: crate::jit_test_runner::TestExecutionStats::default(),
                     passed: 2, failed: 0, ignored: 0, not_run: 0, check_errors: 1, matched_none: false,
                 });
                 assert!(!status.passed(), "warm cached run with check_errors > 0 must fail");
@@ -7946,7 +7898,7 @@ mod doctest_drive_tests {
         flags.workers = core::num::NonZeroU32::new(1);
         flags.driver = Some(crate::engine_ready_edit::Driver::Phases);
         let summary = match crate::doctest::run_doctests_for_checkout_with_toolchain(
-            &cx, &fs, env.as_ref(), None, &host, &clock, &mut rng, &out, &err, &mut phases, heap, &flags, &[pkg], false, None, toolchain,
+            &cx, &fs, env.as_ref(), None, &host, &clock, &mut rng, &out, &err, &mut phases, heap, &flags, &[pkg], false, toolchain,
         ) {
             Ok(summary) => summary,
             Err(error) => panic!("run_doctests_for_checkout failed: {error}"),

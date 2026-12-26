@@ -30,7 +30,6 @@ blaze-own.workspace = true
 sha2.workspace = true
 # The CLI driver (src/bin) is a bstd program; bstd does not depend on blaze-ctx.
 blaze-std.workspace = true
-blaze-tab.workspace = true
 toml.workspace = true
 blaze-tool-rt = { path = "../blaze-tool-rt" }
 

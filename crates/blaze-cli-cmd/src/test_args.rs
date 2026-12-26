@@ -18,8 +18,6 @@
 //! | `--nocapture`, `--no-capture` | one test at a time, showing its output |
 //! | `--show-output` | show output from passing and cached tests |
 //! | `--benches` | blaze's: each `#[bench]` runs once as a test |
-//! | `--all`, `--run-all`, `--no-cache` | every test let through runs; no kept result is used |
-//! | `--affected` | reuse valid passes for unaffected tests (the default) |
 //! | `--deadline D` | blaze's: each test's bound from its start: `30`, `30s` or `500ms` (default 60 s) |
 //!
 //! Every other word that starts with `-` is refused BY NAME, with its text: libtest's
@@ -29,22 +27,12 @@
 //! which are in its result's key.
 
 use blaze_own::cap::VecCompat;
-use blaze_cli_core::env::format_usage_text;
 use blaze_own::Alloc;
-use blaze_own::fixed::FixedString;
 use blaze_run::Nanos;
 use blaze_run::plan::{Config, FailFast, Filter, Ignored};
 use blaze_run::report::Format;
 use blaze_run::zygote::{self, PoolError, ProcessMode};
 use blaze_tool_rt::guarded::Scratch;
-
-/// Refusals while parsing or merging selection flags before `--`.
-#[derive(Debug, PartialEq, Eq)]
-pub enum TestArgsError {
-    Usage(&'static str),
-    UsageText(FixedString<160>),
-    Text { what: &'static str },
-}
 
 /// A test's bound when `--deadline` is not given (test.md, "One process per test": 60 s).
 pub const DEFAULT_DEADLINE: Nanos = Nanos(60_000_000_000);
@@ -107,42 +95,7 @@ impl<'w> TestTargetFilter<'w> {
 }
 
 /// The words the design takes, for the refusal's text.
-const TAKEN: &str = "FILTER, --exact, --skip, --ignored, --include-ignored, --list, --format json|pretty, --test-threads, --nocapture, --show-output, --benches, --affected, --all, --run-all, --no-cache, --deadline, --fail-fast, --no-fail-fast";
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TestSelectionMode {
-    SmartAffected,
-    ForceAll,
-}
-
-fn selection_mode<'w>(affected: bool, all: bool) -> Result<Option<TestSelectionMode>, TestWordError<'w>> {
-    match (affected, all) {
-        (true, true) => Err(TestWordError::SelectionBoth),
-        (true, false) => Ok(Some(TestSelectionMode::SmartAffected)),
-        (false, true) => Ok(Some(TestSelectionMode::ForceAll)),
-        (false, false) => Ok(None),
-    }
-}
-
-pub fn parse_pre_dash_selection(
-    args: &bstd::args::Args,
-    frame: &bstd::mem::Frame,
-) -> Result<Option<TestSelectionMode>, TestArgsError> {
-    if !args.each().skip(2).take_while(|word| *word != "--").any(|word| matches!(word, "--affected" | "--all")) {
-        return Ok(None);
-    }
-    let erased = blaze_own::Erased::new(frame);
-    let mut argv = { let alloc = erased.handle(); Scratch::new(alloc) };
-    { 
-        argv.extend(args.each().skip(1).take_while(|word| *word != "--"));
-    }
-    let parsed = blaze_cli_spec::clap_app::parse(argv.as_slice())
-    .map_err(|error| TestArgsError::UsageText(format_usage_text(&error)))?;
-    selection_mode(parsed.flag("affected"), parsed.flag("all"))
-        .map_err(|_| TestArgsError::Usage(SELECTION_CONFLICT))
-}
-
-const SELECTION_CONFLICT: &str = "`blaze test` cannot combine `--affected` with `--all` (also `--run-all` or `--no-cache`)";
+const TAKEN: &str = "FILTER, --exact, --skip, --ignored, --include-ignored, --list, --format json|pretty, --test-threads, --nocapture, --show-output, --benches, --deadline, --fail-fast, --no-fail-fast";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -159,14 +112,13 @@ pub struct TestArgs<'w> {
     pub skip: Scratch<&'w str>,
     pub ignored: Ignored,
     pub benches: bool,
-    pub selection_mode: Option<TestSelectionMode>,
     pub list: bool,
     pub format: Format,
     /// `--test-threads`: at most this many at once.
     pub threads: Option<u32>,
     /// `--nocapture`: one at a time, showing output.
     pub nocapture: bool,
-    /// `--show-output`: show output from passing and cached tests.
+    /// `--show-output`: show output from passing tests.
     pub show_output: bool,
     pub deadline: Nanos,
     /// Whether `--deadline` was explicitly given on the command line (overrides `BLAZE_TEST_TIMEOUT`).
@@ -185,21 +137,6 @@ pub struct TestArgs<'w> {
 }
 
 impl TestArgs<'_> {
-    pub fn run_all(&self) -> bool {
-        self.selection_mode == Some(TestSelectionMode::ForceAll)
-    }
-
-    pub fn apply_selection(&mut self, before_dash: Option<TestSelectionMode>) -> Result<(), TestArgsError> {
-        match (before_dash, self.selection_mode) {
-            (Some(before), Some(after)) if before != after => Err(TestArgsError::Usage(SELECTION_CONFLICT)),
-            (Some(before), _) => {
-                self.selection_mode = Some(before);
-                Ok(())
-            }
-            (None, _) => Ok(()),
-        }
-    }
-
     pub fn output_mode(&self) -> OutputMode {
         match (self.nocapture, self.show_output) {
             (true, _) => OutputMode::NoCapture,
@@ -224,7 +161,7 @@ impl TestArgs<'_> {
         Ok(Config {
             width: zygote::width(cores, self.asked_width())?,
             deadline: self.deadline,
-            run_all: self.run_all(),
+            run_all: true,
             ignored: self.ignored,
             benches: self.benches,
             filter: self.filter,
@@ -255,8 +192,6 @@ pub enum TestWordError<'w> {
     IgnoredBoth,
     /// `--fail-fast` and `--no-fail-fast` together.
     FailFastBoth,
-    /// Smart selection and forced execution were both requested.
-    SelectionBoth,
     /// `--nocapture` runs one at a time, and `--test-threads` asked for more.
     NocaptureThreads { threads: u32 },
     /// `BLAZE_TEST_PROCESSES=one` caps execution to one process slot, and `--test-threads` asked for more.
@@ -277,7 +212,6 @@ impl core::fmt::Display for TestWordError<'_> {
             TestWordError::ExactWithoutFilter => f.write_str("`blaze test`'s `--exact` needs a filter to match exactly"),
             TestWordError::IgnoredBoth => f.write_str("`blaze test` takes `--ignored` (only the ignored tests) or `--include-ignored` (them too), not both"),
             TestWordError::FailFastBoth => f.write_str("`blaze test` takes `--fail-fast` or `--no-fail-fast`, not both"),
-            TestWordError::SelectionBoth => f.write_str(SELECTION_CONFLICT),
             TestWordError::NocaptureThreads { threads } => {
                 write!(f, "`blaze test`'s `--nocapture` runs one test at a time, and `--test-threads {threads}` asks for more")
             }
@@ -333,8 +267,7 @@ pub fn parse<'w, 'a>(words: &'w [&'w str], alloc: Alloc<'a>) -> Result<TestArgs<
     let mut skip = { Scratch::new(alloc) };
     let (mut only_ignored, mut include_ignored) = (false, false);
     let (mut fail_fast, mut no_fail_fast) = (false, false);
-    let (mut benches, mut run_all, mut list, mut nocapture) = (false, false, false, false);
-    let mut affected = false;
+    let (mut benches, mut list, mut nocapture) = (false, false, false);
     let mut show_output = false;
     let mut format: Option<Format> = None;
     let mut threads: Option<u32> = None;
@@ -351,8 +284,6 @@ pub fn parse<'w, 'a>(words: &'w [&'w str], alloc: Alloc<'a>) -> Result<TestArgs<
             "--nocapture" | "--no-capture" => nocapture = true,
             "--show-output" => show_output = true,
             "--benches" => benches = true,
-            "--affected" => affected = true,
-            "--all" | "--run-all" | "--no-cache" => run_all = true,
             _ if !word.starts_with('-') => match filter {
                 Some(first) => return Err(TestWordError::TwoFilters { first, second: word }),
                 None => filter = Some(word),
@@ -415,7 +346,6 @@ pub fn parse<'w, 'a>(words: &'w [&'w str], alloc: Alloc<'a>) -> Result<TestArgs<
         skip,
         ignored,
         benches,
-        selection_mode: selection_mode(affected, run_all)?,
         list,
         format: format.unwrap_or(Format::Text),
         threads,
@@ -482,30 +412,7 @@ mod tests {
     use blaze_run::zygote::ProcessMode;
     use bstd::test::expect_ok;
 
-    use super::{DEFAULT_DEADLINE, OutputMode, TestArgsError, TestSelectionMode, TestWordError, apply_env, parse};
-
-    #[test]
-    fn selection_modes_merge_across_passthrough_boundary() {
-        let frame = expect_ok(bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other));
-        let erased = blaze_own::Erased::new(&frame);
-        let alloc = erased.handle();
-
-        let mut args = expect_ok(parse(&[], alloc));
-        expect_ok(args.apply_selection(Some(TestSelectionMode::ForceAll)));
-        assert!(expect_ok(args.config(1)).run_all);
-
-        let mut args = expect_ok(parse(&["--affected"], alloc));
-        match bstd::test::expect_err(args.apply_selection(Some(TestSelectionMode::ForceAll))) {
-            TestArgsError::Usage(super::SELECTION_CONFLICT) => {}
-            other => panic!("expected selection conflict, got {other:?}"),
-        }
-
-        let mut args = expect_ok(parse(&["--all"], alloc));
-        match bstd::test::expect_err(args.apply_selection(Some(TestSelectionMode::SmartAffected))) {
-            TestArgsError::Usage(super::SELECTION_CONFLICT) => {}
-            other => panic!("expected selection conflict, got {other:?}"),
-        }
-    }
+    use super::{DEFAULT_DEADLINE, OutputMode, TestWordError, apply_env, parse};
 
     /// What one argument list must give: the settings that matter, or the refusal.
     struct Row {
@@ -534,7 +441,7 @@ mod tests {
         skip: &[],
         ignored: Ignored::Skip,
         benches: false,
-        run_all: false,
+        run_all: true,
         list: false,
         format: Format::Text,
         output: OutputMode::Quiet,
@@ -571,17 +478,16 @@ mod tests {
             Row { words: &["--show-output"], want: Ok(Want { output: OutputMode::Show, ..PLAIN }) },
             Row { words: &["--no-capture", "--test-threads", "1"], want: Ok(Want { width: 1, output: OutputMode::NoCapture, ..PLAIN }) },
             Row { words: &["--benches"], want: Ok(Want { benches: true, ..PLAIN }) },
-            Row { words: &["--run-all"], want: Ok(Want { run_all: true, ..PLAIN }) },
-            Row { words: &["--all"], want: Ok(Want { run_all: true, ..PLAIN }) },
-            Row { words: &["--affected"], want: Ok(PLAIN) },
-            Row { words: &["--affected", "--all"], want: Err(TestWordError::SelectionBoth) },
-            Row { words: &["--no-cache"], want: Ok(Want { run_all: true, ..PLAIN }) },
             Row { words: &["--deadline", "5"], want: Ok(Want { deadline: Nanos(5_000_000_000), ..PLAIN }) },
             Row { words: &["--deadline=2s"], want: Ok(Want { deadline: Nanos(2_000_000_000), ..PLAIN }) },
             Row { words: &["--deadline", "250ms"], want: Ok(Want { deadline: Nanos(250_000_000), ..PLAIN }) },
             Row { words: &["--fail-fast"], want: Ok(Want { fail_fast: FailFast::On, ..PLAIN }) },
             Row { words: &["--no-fail-fast"], want: Ok(Want { fail_fast: FailFast::Off, ..PLAIN }) },
             // Refused by name, each with its own text.
+            Row { words: &["--affected"], want: Err(TestWordError::NotTaken { flag: "--affected" }) },
+            Row { words: &["--all"], want: Err(TestWordError::NotTaken { flag: "--all" }) },
+            Row { words: &["--run-all"], want: Err(TestWordError::NotTaken { flag: "--run-all" }) },
+            Row { words: &["--no-cache"], want: Err(TestWordError::NotTaken { flag: "--no-cache" }) },
             Row { words: &["--shuffle"], want: Err(TestWordError::NotTaken { flag: "--shuffle" }) },
             Row { words: &["-q"], want: Err(TestWordError::NotTaken { flag: "-q" }) },
             Row { words: &["--color", "never"], want: Err(TestWordError::NotTaken { flag: "--color" }) },

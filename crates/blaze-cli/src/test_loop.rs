@@ -1467,9 +1467,6 @@ impl<'a, 'r> TestLoop<'a, 'r> {
         let mut ignored = 0u32;
         let mut execution = crate::jit_test_runner::TestExecutionStats::default();
         for entry in self.entries.iter() {
-            if crate::affected_tests::skipped_unaffected(entry.outcome) {
-                execution.tests_skipped_unaffected += 1;
-            }
             match entry.outcome {
                 Outcome::Cached(_) => passed = passed.saturating_add(1),
                 Outcome::Passed { .. } => {

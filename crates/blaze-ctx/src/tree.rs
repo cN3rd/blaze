@@ -1050,11 +1050,11 @@ pub fn classify_domain(hint: &str) -> &'static str {
         | "blaze-launch-rt" | "blaze-launcher" | "blaze-inproc" | "blaze-inproc-rt"
         | "blaze-proc-macro" | "blaze-macro-run" | "blaze-comptime" | "blaze-comptime-sys"
         | "blaze-hvbox" => return "runtime-and-exec",
-        "blaze-ctx" | "blaze-tab"
+        "blaze-ctx" | "blaze-data"
         | "blaze-parquet" | "blaze-arrow-ipc" | "blaze-squeeze"
         | "blaze-text" | "blaze-tokens" => return "data-and-formats",
         "blaze-cas" | "blaze-keyed" | "blaze-format" | "blaze-format-core" | "blaze-record" | "blaze-remote"
-        | "blaze-fetch" | "blaze-cert" | "blaze-store-check" | "blaze-reclaim" | "blaze-roots" | "blaze-facts"
+        | "blaze-fetch" | "blaze-store-check" | "blaze-reclaim" | "blaze-roots" | "blaze-facts"
         | "blaze-id" | "blaze-ids" | "blaze-world" | "blaze-unit-graph"
         | "blaze-units" | "blaze-manifest" | "blaze-pins" | "blaze-toolchain" | "blaze-audit"
         | "blaze-new" | "blaze-build-script" => return "storage-and-cache",
@@ -1073,7 +1073,7 @@ pub fn classify_domain(hint: &str) -> &'static str {
         }
         "blaze-lint" | "blaze-lint-defs" | "blaze-fmt" | "blaze-sim" | "blaze-check" | "blaze-fuzz"
         | "blaze-watch" | "blaze-alloc-count" | "blaze-report"
-        | "blaze-ask" | "blaze-answer" | "blaze-script" | "blaze-v2-proof"
+        | "blaze-ask" | "blaze-answer" | "blaze-v2-proof"
         | "blaze-base-tools" | "test-utils" => return "lint-test-and-obs",
         _ => {}
     }
@@ -1112,7 +1112,7 @@ pub fn classify_domain(hint: &str) -> &'static str {
         return "frontend";
     }
 
-    if has("blaze-tab")
+    if has("blaze-data")
         || has("blaze-ctx")
         || has("parquet")
         || has("arrow-ipc")

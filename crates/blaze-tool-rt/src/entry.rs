@@ -7,18 +7,17 @@ use core::fmt;
 
 use blaze_own::fixed::FixedString;
 use blaze_report::frame::{Caps, Choice};
-use bstd::args::{ArgList, Args};
-use bstd::entry::{Error, Exit, Os, Status};
+use bstd::args::Args;
+use bstd::entry::Status;
 use bstd::env::Env;
 use bstd::fs::FsError;
 use bstd::io::Missing;
 use bstd::out::{Out, OutError};
 use bstd::path::PathError;
-use bstd::{Cx, Io};
+use bstd::Cx;
 
 use crate::cli_util::{EnvReadError, env_var, format_usage_text};
 use crate::guarded::Scratch;
-use crate::sibling::{SiblingTool, normalize_tool_argv};
 
 #[derive(Debug)]
 pub enum CliError<E = Infallible> {
@@ -212,80 +211,4 @@ fn requests_help(args: &Args, alloc: blaze_own::Alloc<'_>) -> bool {
             .try_get_matches_from(core::iter::once("blaze").chain(argv.iter().copied())),
         Err(error) if error.kind() == clap::error::ErrorKind::DisplayHelp
     )
-}
-
-/// Normalize both direct and dispatched invocations before granting control to the tool.
-fn run<E: fmt::Debug + fmt::Display>(
-    tool: SiblingTool,
-    cx: &Cx,
-    io: Io,
-    heap: bstd::mem::Heap,
-    command: impl FnOnce(&Cx, &Args, Io, &'static blaze_own::Heap) -> Result<Status, CliError<E>>,
-) -> Result<Status, Error> {
-    let _interrupt = bstd::procs::CommandInterrupt::install()?;
-    let heap = heap.root();
-    let args = io.need_args()?;
-    validate_args(&args).map_err(CliError::<E>::Usage)?;
-    let erased = blaze_own::Erased::new(cx.frame());
-    let raw = { let alloc = erased.handle();
-        let mut raw = Scratch::with_capacity(args.len(), alloc);
-        raw.extend(args.each());
-        raw
-    };
-    let name = tool.subcommand();
-    let argv = normalize_tool_argv(name, &[name], raw.as_slice(), erased.handle());
-    if print_version_if_requested(cx, argv.as_slice(), &io.need_out()?)? {
-        return Ok(Status::OK);
-    }
-    let args = Args::from_list(ArgList::from_slices_in(argv.as_slice(), heap.shared()));
-    if requests_help(&args, erased.handle()) {
-        return print_help::<E>(cx, Some(name), &io.need_out()?).map_err(Error::from);
-    }
-    match command(cx, &args, io, heap) {
-        Err(CliError::Interrupted(by)) => Ok(Status(128 + by.number())),
-        result => result.map_err(Error::from),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{ArgList, Args, MAX_ARGS, MAX_ARGV_BYTES, MAX_ARG_BYTES, requests_help, validate_args, validate_words};
-
-    #[test]
-    fn argument_limits_count_empty_words_and_utf8_bytes() {
-        static LONG: [u8; MAX_ARG_BYTES + 1] = [b'x'; MAX_ARG_BYTES + 1];
-        let Ok(word) = core::str::from_utf8(&LONG) else { panic!("ASCII argument") };
-        assert!(validate_words(core::iter::once(word), MAX_ARGV_BYTES).is_err());
-        let Some(at_limit) = word.strip_suffix('x') else { panic!("ASCII suffix") };
-        assert!(validate_words(core::iter::once(at_limit), MAX_ARGV_BYTES).is_ok());
-        let words = || core::iter::repeat("").take(MAX_ARGS);
-        assert!(validate_words(words(), 0).is_ok());
-        assert!(validate_words(words().chain([""]), 0).is_err());
-        assert!(validate_words(["a", "é"].into_iter(), 3).is_ok());
-        assert!(validate_words(["a", "é"].into_iter(), 2).is_err());
-        let heap = blaze_own::testing::heap();
-        let args = Args::from_list(ArgList::from_slices_in(&["tool", "--", "a\0b"], heap.shared()));
-        assert!(validate_args(&args).is_err());
-    }
-
-    #[test]
-    fn help_respects_values_and_completion() {
-        let heap = blaze_own::testing::heap();
-        let help = |argv: &[&str]| {
-            let args = Args::from_list(ArgList::from_slices_in(argv, heap.shared()));
-            requests_help(&args, heap.alloc())
-        };
-        assert!(help(&["blaze", "build", "--help"]));
-        assert!(!help(&["blaze", "build", "--output=--help"]));
-        assert!(!help(&["blaze", "build", "--", "--help"]));
-    }
-}
-
-pub fn main<E: fmt::Debug + fmt::Display>(
-    tool: SiblingTool,
-    command: impl FnOnce(&Cx, &Args, Io, &'static blaze_own::Heap) -> Result<Status, CliError<E>>,
-) -> Exit {
-    bstd::entry::run_with_heap_at(Os::process(), telemetry_level, |cx, io, heap| {
-        run(tool, cx, io, heap, command)
-    })
 }

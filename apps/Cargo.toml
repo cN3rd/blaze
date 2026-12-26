@@ -37,7 +37,6 @@ debug = 1
 [profile.dev.package]
 syntax-tree.opt-level = 3
 blake3.opt-level = 3
-blaze-script.opt-level = 3
 blaze-lex.opt-level = 3
 parser.opt-level = 3
 rustc_lexer.opt-level = 3
@@ -151,11 +150,9 @@ blaze-manifest = { path = "../crates/blaze-manifest" }
 blaze-mem = { path = "../crates/blaze-mem" }
 blaze-own = { path = "../crates/blaze-own" }
 blaze-paths = { path = "../crates/blaze-paths" }
-blaze-script = { path = "../crates/blaze-script" }
 blaze-sim = { path = "../crates/blaze-sim" }
 blaze-std = { path = "../crates/blaze-std" }
 blaze-sys = { path = "../crates/blaze-sys" }
-blaze-tab = { path = "../crates/blaze-tab" }
 blaze-text = { path = "../crates/blaze-text" }
 toml = "1.2.3"
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }

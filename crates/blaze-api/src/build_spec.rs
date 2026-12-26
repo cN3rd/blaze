@@ -1,6 +1,5 @@
 //! Canonical `BuildSpec`, `EmitMode`, `LinkMode`, `LtoMode`, `Profile`, `TestSpec`, `CheckSpec`,
-//! and `RunSpec` ADTs for `blaze` (ONE home — shared by `blaze repl`, `blaze eval`, `blaze mcp`,
-//! `blaze rpc`, and the thin CLI wrapper `blaze build '{...}'` / `--emit=...` / `--lto=...`).
+//! and `RunSpec` ADTs for the `blaze` build/check/run/test JSON command forms.
 //!
 //! Design invariants:
 //! - **Illegal combinations unrepresentable or strictly refused**:
@@ -23,8 +22,8 @@ use crate::wire::{Cursor, Fields, FromValue, Kind, Map, ShapeError, ToValue, Val
 use blaze_own::{Alloc, AllocFailure, String, Vec};
 
 use crate::{
-    ApiDecodeError, ApiTabDecodeError, CompileMode, DebugOpts, Request, SafetyPolicy, Target,
-    JsonEncoding, TabEncoding, decode_input_json, decode_tab, encode_json, encode_tab, opt_str_eq, put,
+    ApiDecodeError, CompileMode, DebugOpts,
+    JsonEncoding, decode_input_json, encode_json, opt_str_eq, put,
     take_bool_or_false, take_debug_or_none, take_optional_text, take_vec_or_empty,
 };
 
@@ -294,7 +293,7 @@ impl<A: Allocator> BuildSpec<A> {
         }
     }
 
-    /// Validate cross-field invariants shared by strict JSON/TAB decoding and REPL pipeline actions.
+    /// Validate cross-field invariants used by strict JSON decoding and CLI argument generation.
     pub fn validate(&self) -> Result<(), (&'static str, &'static str)> {
         crate::validate_package_names(&self.packages).map_err(|msg| ("packages", msg))?;
         for (field, value) in [
@@ -333,35 +332,6 @@ impl<A: Allocator> BuildSpec<A> {
             return Err(("workers", "`workers` must be >= 1"));
         }
         Ok(())
-    }
-
-    /// Convert this [`BuildSpec`] into a canonical [`Request::Build`] (preserving multi-package
-    /// batches via [`Target::Packages`]).
-    ///
-    /// Note: `Request::Build` is the lightweight RPC envelope (`target`, `mode`, `out`, `safety`,
-    /// `debug`). Use [`Self::to_cli_argv_in`] or pass [`BuildSpec`] directly when preserving
-    /// `profile`, multi-target `targets`, `out_dir`, `pgo_profile`, `workers`, or standalone
-    /// [`LinkMode`] / [`LtoMode`].
-    pub fn to_request_in<B: Allocator + Clone>(&self, alloc: B) -> Result<Request<B>, AllocFailure> {
-        let target = if let Some(bin) = &self.bin {
-            let pkg = self.packages.first().map(|p| p.as_str());
-            Target::bin(pkg, bin.as_str(), alloc.clone())?
-        } else if self.packages.is_empty() {
-            Target::Workspace
-        } else if let [package] = self.packages.as_slice() {
-            Target::package(package.as_str(), alloc.clone())?
-        } else {
-            Target::packages(self.packages.iter().map(|name| name.as_str()), alloc.clone())?
-        };
-        let mut safety = SafetyPolicy::strict_in(alloc.clone());
-        safety.allow_all_unsafe = self.allow_unsafe;
-        Ok(Request::Build {
-            target,
-            mode: self.emit.to_compile_mode(self.opt_all),
-            out: self.out.as_ref().map(|o| String::try_from_str_in(o.as_str(), alloc)).transpose()?,
-            safety,
-            debug: self.debug,
-        })
     }
 
     /// Convert this [`BuildSpec`] into ONE canonical `blaze build` argv (all selected packages
@@ -587,59 +557,16 @@ impl<A: Allocator> fmt::Debug for TestSpec<A> {
     }
 }
 
-/// `#[cfg]` evaluation matrix mode for [`CheckSpec`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum CfgMatrixMode {
-    /// Default: check only the active target/feature configuration (zero extra overhead).
-    #[default]
-    Default,
-    /// Check all `#[cfg(...)]` configurations (`--all-cfgs`).
-    AllCfgs,
-}
-
-impl CfgMatrixMode {
-    /// Canonical lowercase wire spelling (`"default"` or `"all_cfgs"`).
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Default => "default",
-            Self::AllCfgs => "all_cfgs",
-        }
-    }
-
-    /// Strict parser accepting only `"default"` or `"all_cfgs"`.
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "default" => Some(Self::Default),
-            "all_cfgs" => Some(Self::AllCfgs),
-            _ => None,
-        }
-    }
-}
-
-impl fmt::Display for CfgMatrixMode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
 /// Canonical typed check specification shared by `blaze repl`, `blaze eval`, and `blaze check '{...}'`.
 pub struct CheckSpec<A: Allocator> {
     pub packages: Vec<String<A>, A>,
     pub targets: Vec<String<A>, A>,
     pub workers: Option<u32>,
-    /// Opt-in certifying compilation (`--certify`; default `false`, 0 ms overhead when off).
-    pub certify: bool,
-    /// `#[cfg]` check matrix mode (`Default` vs `AllCfgs` / `--all-cfgs`).
-    pub matrix: CfgMatrixMode,
     pub allow_unsafe: bool,
     pub debug: DebugOpts,
 }
 
-#[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(core::mem::size_of::<ACheckSpec<'static>>() == 80);
-
 impl<A: Allocator> CheckSpec<A> {
-    /// Default workspace check specification (`certify: false`, `matrix: CfgMatrixMode::Default`).
     pub fn default_in(alloc: A) -> Self
     where
         A: Clone,
@@ -647,8 +574,6 @@ impl<A: Allocator> CheckSpec<A> {
         Self {
             packages: Vec::new_in(alloc.clone()),
             targets: Vec::new_in(alloc),
-            certify: false,
-            matrix: CfgMatrixMode::Default,
             allow_unsafe: false,
             workers: None,
             debug: DebugOpts::NONE,
@@ -668,12 +593,6 @@ impl<A: Allocator> CheckSpec<A> {
             push_s(&mut argv, "--target", &alloc);
             push_s(&mut argv, target.as_str(), &alloc);
         }
-        if self.certify {
-            push_s(&mut argv, "--certify", &alloc);
-        }
-        if self.matrix == CfgMatrixMode::AllCfgs {
-            push_s(&mut argv, "--all-cfgs", &alloc);
-        }
         if self.allow_unsafe {
             push_s(&mut argv, "--allow-unsafe", &alloc);
         }
@@ -691,8 +610,6 @@ impl<A: Allocator + Clone> Clone for CheckSpec<A> {
         Self {
             packages: self.packages.clone(),
             targets: self.targets.clone(),
-            certify: self.certify,
-            matrix: self.matrix,
             allow_unsafe: self.allow_unsafe,
             workers: self.workers,
             debug: self.debug,
@@ -704,8 +621,6 @@ impl<A: Allocator, B: Allocator> PartialEq<CheckSpec<B>> for CheckSpec<A> {
     fn eq(&self, other: &CheckSpec<B>) -> bool {
         self.packages == other.packages
             && self.targets == other.targets
-            && self.certify == other.certify
-            && self.matrix == other.matrix
             && self.allow_unsafe == other.allow_unsafe
             && self.workers == other.workers
             && self.debug == other.debug
@@ -719,8 +634,6 @@ impl<A: Allocator> fmt::Debug for CheckSpec<A> {
         f.debug_struct("CheckSpec")
             .field("packages", &self.packages)
             .field("targets", &self.targets)
-            .field("certify", &self.certify)
-            .field("matrix", &self.matrix)
             .field("allow_unsafe", &self.allow_unsafe)
             .field("workers", &self.workers)
             .field("debug", &self.debug)
@@ -1120,41 +1033,18 @@ impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B
     }
 }
 
-impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for CfgMatrixMode {
-    fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
-        match c.one_of(&["default", "all_cfgs"])? {
-            0 => Ok(Self::Default),
-            1 => Ok(Self::AllCfgs),
-            index => Err(c.invalid("CfgMatrixMode variant index", &index)),
-        }
-    }
-}
-
-impl<B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B> for CfgMatrixMode {
-    fn to_value(&self, alloc: B) -> Value {
-        self.as_str().to_value(alloc)
-    }
-}
-
 impl<A: Allocator + Clone + core::alloc::AllocatorClone> FromValue<A> for CheckSpec<A> {
     fn from_value(c: &Cursor<'_, '_, A>) -> Result<Self, ShapeError<A>> {
         c.fields(|f| {
             let alloc = c.alloc().clone();
             let packages = take_packages(f, alloc.clone())?;
             let targets = take_targets(f, alloc)?;
-            let certify = take_bool_or_false(f, "certify")?;
-            let matrix = match f.cursor_opt("matrix")? {
-                Some(mc) => mc.get::<CfgMatrixMode>()?,
-                None => CfgMatrixMode::Default,
-            };
             let allow_unsafe = take_bool_or_false(f, "allow_unsafe")?;
             let workers = take_workers_opt(f)?;
             let debug = take_debug_or_none(f)?;
             Ok(CheckSpec {
                 packages,
                 targets,
-                certify,
-                matrix,
                 allow_unsafe,
                 workers,
                 debug,
@@ -1169,12 +1059,6 @@ impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B
         put(&mut map, "packages", &self.packages, &alloc);
         if !self.targets.is_empty() {
             put(&mut map, "targets", &self.targets, &alloc);
-        }
-        if self.certify {
-            put(&mut map, "certify", &self.certify, &alloc);
-        }
-        if self.matrix != CfgMatrixMode::Default {
-            put(&mut map, "matrix", &self.matrix, &alloc);
         }
         if self.allow_unsafe {
             put(&mut map, "allow_unsafe", &self.allow_unsafe, &alloc);
@@ -1232,7 +1116,7 @@ impl<A: Allocator, B: Allocator + Clone + core::alloc::AllocatorClone> ToValue<B
 }
 
 // ---------------------------------------------------------------------------
-// Public strict JSON & TAB codecs
+// Public strict JSON codecs
 // ---------------------------------------------------------------------------
 
 /// Strictly decode an [`EmitMode`] from JSON (`"jit"`, `"precompiled"`, `"bundle"`, `"standalone"`,
@@ -1262,19 +1146,6 @@ pub fn encode_build_spec_json<A: Allocator>(spec: &BuildSpec<A>, alloc: Alloc<'_
     encode_json(spec, alloc)
 }
 
-/// Strictly decode a [`BuildSpec`] from compact `blaze-tab`.
-pub fn decode_build_spec_tab<'a>(
-    tab: &str,
-    alloc: Alloc<'a>,
-) -> Result<BuildSpec<Alloc<'a>>, ApiTabDecodeError<Alloc<'a>>> {
-    decode_tab(tab, alloc)
-}
-
-/// Encode `spec` as compact LLM-first `blaze-tab`.
-pub fn encode_build_spec_tab<'a, A: Allocator>(spec: &BuildSpec<A>, alloc: Alloc<'a>) -> TabEncoding<'a> {
-    encode_tab(spec, alloc)
-}
-
 /// Strictly decode a canonical [`TestSpec`] from JSON (`blaze test '{...}'`).
 pub fn decode_test_spec_json<A: Allocator + Clone + core::alloc::AllocatorClone>(
     json: &str,
@@ -1288,19 +1159,6 @@ pub fn encode_test_spec_json<A: Allocator>(spec: &TestSpec<A>, alloc: Alloc<'_>)
     encode_json(spec, alloc)
 }
 
-/// Strictly decode a [`TestSpec`] from compact `blaze-tab`.
-pub fn decode_test_spec_tab<'a>(
-    tab: &str,
-    alloc: Alloc<'a>,
-) -> Result<TestSpec<Alloc<'a>>, ApiTabDecodeError<Alloc<'a>>> {
-    decode_tab(tab, alloc)
-}
-
-/// Encode `spec` as compact LLM-first `blaze-tab`.
-pub fn encode_test_spec_tab<'a, A: Allocator>(spec: &TestSpec<A>, alloc: Alloc<'a>) -> TabEncoding<'a> {
-    encode_tab(spec, alloc)
-}
-
 /// Strictly decode a canonical [`CheckSpec`] from JSON (`blaze check '{...}'`).
 pub fn decode_check_spec_json<A: Allocator + Clone + core::alloc::AllocatorClone>(
     json: &str,
@@ -1312,19 +1170,6 @@ pub fn decode_check_spec_json<A: Allocator + Clone + core::alloc::AllocatorClone
 /// Encode `spec` as deterministic compact JSON.
 pub fn encode_check_spec_json<A: Allocator>(spec: &CheckSpec<A>, alloc: Alloc<'_>) -> JsonEncoding {
     encode_json(spec, alloc)
-}
-
-/// Strictly decode a [`CheckSpec`] from compact `blaze-tab`.
-pub fn decode_check_spec_tab<'a>(
-    tab: &str,
-    alloc: Alloc<'a>,
-) -> Result<CheckSpec<Alloc<'a>>, ApiTabDecodeError<Alloc<'a>>> {
-    decode_tab(tab, alloc)
-}
-
-/// Encode `spec` as compact LLM-first `blaze-tab`.
-pub fn encode_check_spec_tab<'a, A: Allocator>(spec: &CheckSpec<A>, alloc: Alloc<'a>) -> TabEncoding<'a> {
-    encode_tab(spec, alloc)
 }
 
 /// Strictly decode a canonical [`RunSpec`] from JSON (`blaze run '{...}'`).
