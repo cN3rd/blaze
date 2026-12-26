@@ -13,7 +13,6 @@ crates/blaze-api	2	crates/blaze-json-check,crates/blaze-own,crates/blaze-tab
 crates/blaze-apple-sdk	0	-
 crates/blaze-ar	0	crates/blaze-coff
 crates/blaze-ask	1	crates/blaze-core,crates/blaze-ids,crates/blaze-own
-crates/blaze-base-tools	3	crates/blaze-blake3,crates/blaze-own,crates/blaze-pins
 crates/blaze-blake3	0	crates/blaze-int
 crates/blaze-borrow	0	crates/blaze-flow,crates/blaze-own,crates/blaze-query,crates/blaze-typeck
 crates/blaze-bpg2	0	crates/blaze-blake3,crates/blaze-code,crates/blaze-lir,crates/blaze-own
@@ -98,7 +97,7 @@ crates/blaze-paths	0	-
 crates/blaze-phf	0	-
 crates/blaze-pins	0	-
 crates/blaze-portable-pgo	0	crates/blaze-ids,crates/blaze-own
-crates/blaze-proc-macro	7	crates/blaze-apple-sdk,crates/blaze-base-tools,crates/blaze-build-script,crates/blaze-comptime,crates/blaze-core,crates/blaze-expand,crates/blaze-fact-shim,crates/blaze-fetch,crates/blaze-format,crates/blaze-id,crates/blaze-ids,crates/blaze-json-check,crates/blaze-manifest,crates/blaze-mem,crates/blaze-own,crates/blaze-paths,crates/blaze-pins,crates/blaze-record,crates/blaze-roots,crates/blaze-spawn,crates/blaze-std,crates/blaze-sys,crates/blaze-trace,crates/blaze-unit-graph
+crates/blaze-proc-macro	7	crates/blaze-apple-sdk,crates/blaze-build-script,crates/blaze-comptime,crates/blaze-core,crates/blaze-expand,crates/blaze-fact-shim,crates/blaze-fetch,crates/blaze-format,crates/blaze-id,crates/blaze-ids,crates/blaze-json-check,crates/blaze-manifest,crates/blaze-mem,crates/blaze-own,crates/blaze-paths,crates/blaze-pins,crates/blaze-record,crates/blaze-roots,crates/blaze-spawn,crates/blaze-std,crates/blaze-sys,crates/blaze-trace,crates/blaze-unit-graph
 crates/blaze-profile	0	crates/blaze-blake3,crates/blaze-hash,crates/blaze-ids,crates/blaze-own
 crates/blaze-query	0	-
 crates/blaze-ra	0	crates/blaze-cfg-layout,crates/blaze-enc-a64,crates/blaze-own,crates/blaze-tier

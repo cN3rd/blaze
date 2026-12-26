@@ -713,14 +713,15 @@ impl<'s, P: Planted<ComptimePlant>> TracedDriver<'s, P> {
             why,
         };
 
-        let found = program_found(program, self.host, alloc).map_err(|e| refused(e.to_string()))?;
+        let path = self.env.get("PATH").unwrap_or("");
+        let found = program_found(program, path);
         let name = program.rsplit('/').next().unwrap_or(program);
         let routed = route_with_stdin_in(program, &args_refs, false, self.c_mode, found, false, alloc);
 
         match routed {
             Route::NotFound => {
-                let subject = absent_subject(self.host, program);
-                let digest = absent_digest(self.host, program);
+                let subject = absent_subject(self.host, program, path);
+                let digest = absent_digest(self.host, program, path);
                 self.record_spawn_read(subject, Some(digest))?;
                 Ok(ProbeReply { code: 127, stdout: Vec::new(), stderr: format!("{program}: not found\n").into_bytes() })
             }

@@ -606,7 +606,7 @@ fn embedded_files(name: &str) -> &'static [&'static str] {
     if name == "blaze-pins" {
         &[
             "pins/toolchain", "pins/rust.txt", "pins/llvm.json", "pins/clang.json",
-            "pins/answers/clang.json", "pins/base-tools.json", "pins/answers/rustc.json",
+            "pins/answers/clang.json", "pins/answers/rustc.json",
         ]
     } else if name == "blaze-build-script" {
         &["pins/answers/rustc.json", "pins/answers/own_targets.json"]

@@ -159,18 +159,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-base-tools"
-version = "0.0.0"
-dependencies = [
- "blake3",
- "blaze-own",
- "blaze-pins",
- "const-hex",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "blaze-borrow"
 version = "0.0.0"
 dependencies = [
@@ -1444,7 +1432,6 @@ name = "blaze-proc-macro"
 version = "0.0.0"
 dependencies = [
  "blaze-apple-sdk",
- "blaze-base-tools",
  "blaze-build-script",
  "blaze-comptime-sys",
  "blaze-confine",

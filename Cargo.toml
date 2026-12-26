@@ -278,7 +278,6 @@ arrow-array = { version = "60.2.0", default-features = false }
 arrow-schema = { version = "60.2.0", default-features = false }
 bytes = { version = "1.11.1", default-features = false }
 blaze-ask = { path = "crates/blaze-ask" }
-blaze-base-tools = { path = "crates/blaze-base-tools" }
 blaze-borrow = { path = "crates/blaze-borrow" }
 blaze-bpg2 = { path = "crates/blaze-bpg2" }
 blaze-build = { path = "crates/blaze-build", features = ["borrow"] }

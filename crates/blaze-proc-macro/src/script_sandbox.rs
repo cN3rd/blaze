@@ -756,8 +756,6 @@ pub enum SpawnRefusal {
     /// that arrived without the shim's `found` question: the module was built with a process
     /// shim that cannot return `NotFound`, so it is not given an answer it would misread.
     NotFoundUnasked { program: String, args: Arc<[String]> },
-    /// The host has no pinned base tool set to look a spawned program up in.
-    NoToolSet(crate::spawn_route::NoToolSet),
     /// The frame for decoding the request and preparing its answer was unavailable.
     NoFrame(String),
 }
@@ -833,7 +831,6 @@ impl core::fmt::Display for SpawnRefusal {
                 "spawned `{program} {}`, a program the pinned base tool set does not hold and blaze does not answer (D192): a machine without it says `NotFound`, but this module's process shim spawned without asking (`found`, guest/script_process.rs), so it was built before that question: rebuild the module",
                 args.join(" ")
             ),
-            SpawnRefusal::NoToolSet(why) => write!(f, "{why}"),
             SpawnRefusal::NoFrame(why) => write!(f, "no memory frame for the spawn request: {why}"),
         }
     }
@@ -1458,22 +1455,10 @@ impl ScriptSandbox {
         })
     }
 
-    /// Whether `program` is one the script's machine has (spawn_route.rs `program_found`, D192),
-    /// in a frame of its own; a host with no base tool set stops the script by name.
-    fn look_up(&mut self, program: &str) -> Result<bool, Stop> {
-        let frame = match blaze_mem::Frame::new(blaze_mem::Tag::Other) {
-            Ok(frame) => frame,
-            Err(e) => {
-                let why = format!("no frame to read pins/base-tools.json in: {e}");
-                let no_set = crate::spawn_route::NoToolSet { program: program.to_owned(), host: self.script.host.clone(), why };
-                return Err(self.refuse(Refusal::Spawn(SpawnRefusal::NoToolSet(no_set))));
-            }
-        };
-        let erased = blaze_own::Erased::new(&frame);
-        match crate::spawn_route::program_found(program, &self.script.host, erased.handle()) {
-            Ok(found) => Ok(found),
-            Err(no_set) => Err(self.refuse(Refusal::Spawn(SpawnRefusal::NoToolSet(no_set)))),
-        }
+    /// Whether `program` is on the child command's PATH.
+    fn look_up(&self, program: &str) -> bool {
+        let path = self.script.env.iter().find(|(key, _)| key == "PATH").map_or("", |(_, value)| value.as_str());
+        crate::spawn_route::program_found(program, path)
     }
 
     /// The shim's `found` question (guest/script_process.rs, asked by `Command::spawn` before
@@ -1484,10 +1469,11 @@ impl ScriptSandbox {
     pub fn found(&mut self, program: &[u8]) -> Result<bool, Stop> {
         let program = core::str::from_utf8(program)
             .map_err(|error| self.refuse(Refusal::Spawn(SpawnRefusal::Malformed(Malformed::ProgramUtf8(error)))))?;
-        let found = self.look_up(program)?;
+        let found = self.look_up(program);
         if !found {
-            let subject = crate::spawn_route::absent_subject(&self.script.host, program);
-            let digest = crate::spawn_route::absent_digest(&self.script.host, program);
+            let path = self.script.env.iter().find(|(key, _)| key == "PATH").map_or("", |(_, value)| value.as_str());
+            let subject = crate::spawn_route::absent_subject(&self.script.host, program, path);
+            let digest = crate::spawn_route::absent_digest(&self.script.host, program, path);
             self.record(subject, Some(digest));
         }
         Ok(found)
@@ -1509,7 +1495,7 @@ impl ScriptSandbox {
             return Err(self.refuse(Refusal::Spawn(SpawnRefusal::Malformed(Malformed::NoProgram))));
         };
         let name = program.rsplit('/').next().unwrap_or(program);
-        let found = self.look_up(program)?;
+        let found = self.look_up(program);
         let routed = crate::spawn_route::route_with_stdin_in(
             program,
             args,

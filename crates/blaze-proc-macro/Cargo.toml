@@ -17,7 +17,7 @@ doctest = false
 # Running a module: the native host, the bridge server, the hook and confined native build scripts.
 # Without it: a module's identity and key, the module store's lookup and the expansion records'
 # key and lookup (what a command that expands nothing asks).
-runtime = ["dep:blaze-unit-graph", "dep:blaze-format", "dep:blaze-id", "dep:blaze-base-tools", "dep:blaze-fact-shim"]
+runtime = ["dep:blaze-unit-graph", "dep:blaze-format", "dep:blaze-id", "dep:blaze-fact-shim"]
 # On-demand HTTPS fetch of the pinned clang toolchain archive (`clang_shelf.rs`).
 clang-fetch = ["dep:ureq"]
 default = ["runtime", "clang-fetch"]
@@ -37,10 +37,6 @@ blaze-core.workspace = true
 # A build script's environment, outputs, key and compiler answers (`script.rs`); without the
 # runtime too: `module::package_files` walks a path package by its one rule (`served::in_package`).
 blaze-build-script.workspace = true
-# `spawn_route.rs` `program_found`: the pinned base tool set's program names (D192), the closed
-# list a spawned program is looked up in; a name outside it is `NotFound`, as on a machine
-# without it.
-blaze-base-tools = { workspace = true, optional = true }
 # The pinned nightly in a module's key and the clang pin table (pins/, read at compile time).
 blaze-pins.workspace = true
 # The macOS SDK's version from its `SDKSettings.json`: the native runs' key holds it (native_unit.rs).

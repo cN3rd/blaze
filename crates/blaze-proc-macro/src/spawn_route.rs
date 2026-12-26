@@ -232,58 +232,27 @@ pub const ABSENT_HEAD: &str = "absent-program";
 /// tools `check` defers ([`probe::NATIVE_TOOLS`]) are found.
 const ANSWERED: &[&str] = &["bash", "cargo", "git", "pkgconf", "rustc", "sh", "sw_vers"];
 
-/// Why a program could not be looked up: the host has no pinned base tool set to look in.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct NoToolSet {
-    pub program: String,
-    pub host: String,
-    pub why: String,
-}
-
-impl core::fmt::Display for NoToolSet {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let NoToolSet { program, host, why } = self;
-        write!(f, "spawned `{program}`, which blaze looks up in the pinned base tool set of the host `{host}`, and there is none: {why} (D192)")
-    }
-}
-
-/// Whether `program`, as a build script names it to `Command::new`, is a program the script's
-/// machine has: the closed list of D192 ("a tool missing from the set is the error a machine
-/// without that tool gives, never a reach to the OS"): a name blaze answers ([`ANSWERED`], the C
-/// toolchain, the deferred native tools) or a program of the pinned base tool set of `host`
-/// (`pins/base-tools.json`: its names, which are pinned while its archive's digest may still be
-/// `PENDING`). A path (`./configure`, `/usr/bin/cc`) is not looked up on `PATH`: it is found, and
-/// routed by its last component as before. `false` is what the OS says of a missing program:
-/// `Command::spawn` fails with `io::ErrorKind::NotFound` (not exit 127: that is a shell's
-/// answer).
-pub fn program_found(program: &str, host: &str, alloc: Alloc<'_>) -> Result<bool, NoToolSet> {
+/// Whether a program is supplied by Blaze or found on the child command's PATH.
+pub fn program_found(program: &str, path: &str) -> bool {
     if program.contains('/') {
-        return Ok(true);
+        return true;
     }
     if ANSWERED.contains(&program) || probe::C_TOOLS.contains(&program) || probe::NATIVE_TOOLS.contains(&program) {
-        return Ok(true);
+        return true;
     }
-    let missing = |why: String| NoToolSet { program: program.to_owned(), host: host.to_owned(), why };
-    let Some(platform) = blaze_base_tools::Platform::from_triple(host) else {
-        return Err(missing(format!("{} has no platform of that triple", blaze_base_tools::pins::PATH)));
-    };
-    let file = blaze_base_tools::PinsFile::parse(blaze_pins::BASE_TOOLS_JSON, alloc).map_err(|error| missing(error.to_string()))?;
-    let Some(row) = file.row(platform) else {
-        return Err(missing(format!("{} has no row for it", blaze_base_tools::pins::PATH)));
-    };
-    Ok(row.groups.iter().any(|group| group.programs.iter().any(|have| *have == program)))
+    std::env::split_paths(std::ffi::OsStr::new(path)).any(|dir| dir.join(program).is_file())
 }
 
 /// The read subject of `name` found missing on `host` ([`ABSENT_HEAD`]).
-pub(crate) fn absent_subject(host: &str, name: &str) -> String {
-    format!("{ABSENT_HEAD}\n{host}\n{name}")
+pub(crate) fn absent_subject(host: &str, name: &str, path: &str) -> String {
+    format!("{ABSENT_HEAD}\n{host}\n{name}\n{path}")
 }
 
 /// The answer a missing program's read holds: one value per (host, name), the same on every
 /// machine (rule 25).
-pub(crate) fn absent_digest(host: &str, name: &str) -> ContentId {
+pub(crate) fn absent_digest(host: &str, name: &str, path: &str) -> ContentId {
     let mut hash = blaze_ids::Hasher::new("blaze build-script absent program 1");
-    hash.part(host.as_bytes()).part(name.as_bytes());
+    hash.part(host.as_bytes()).part(name.as_bytes()).part(path.as_bytes());
     hash.finish()
 }
 
@@ -291,16 +260,13 @@ pub(crate) fn absent_digest(host: &str, name: &str) -> ContentId {
 /// ([`ABSENT_HEAD`]); `Some(Some(digest))` while the program is still missing; `Some(None)`
 /// when it is found now (added to the set, or answered by blaze) or cannot be looked up, which
 /// differs from every recorded answer, so the script runs again.
-pub fn absent_now(subject: &str, alloc: Alloc<'_>) -> Option<Option<ContentId>> {
-    let mut lines = subject.splitn(3, '\n');
+pub fn absent_now(subject: &str, _alloc: Alloc<'_>) -> Option<Option<ContentId>> {
+    let mut lines = subject.splitn(4, '\n');
     if lines.next() != Some(ABSENT_HEAD) {
         return None;
     }
-    let (Some(host), Some(name)) = (lines.next(), lines.next()) else { return Some(None) };
-    Some(match program_found(name, host, alloc) {
-        Ok(false) => Some(absent_digest(host, name)),
-        Ok(true) | Err(_) => None,
-    })
+    let (Some(host), Some(name), Some(path)) = (lines.next(), lines.next(), lines.next()) else { return Some(None) };
+    if program_found(name, path) { Some(None) } else { Some(Some(absent_digest(host, name, path))) }
 }
 
 /// A pinned program a spawn may name: its bytes' SHA-256 and where the guest sees it (never a

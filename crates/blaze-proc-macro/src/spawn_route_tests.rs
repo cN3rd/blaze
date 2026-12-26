@@ -128,9 +128,9 @@ fn route_order_is_fixed() {
         ("perl", &["x.pl"], CMode::Deferred, false, "deferred"),
         ("perl", &["x.pl"], CMode::Built, true, "executor"),
         ("perl", &["x.pl"], CMode::Built, false, "refused"),
-        // A program of the pinned base tool set (D192) blaze does not answer: the executor's.
-        ("protoc", &["--version"], CMode::Deferred, true, "executor"),
-        ("python3", &["gen.py"], CMode::Built, false, "refused"),
+        // Programs absent from this child's empty PATH reach ordinary NotFound.
+        ("protoc", &["--version"], CMode::Deferred, true, "not found"),
+        ("python3", &["gen.py"], CMode::Built, false, "not found"),
         // A program no machine with the set has: the OS's `NotFound`, with or without an
         // executor, in every mode (libc 0.2.162..0.2.189's `emcc -dumpversion` on every target).
         ("emcc", &["-dumpversion"], CMode::Deferred, false, "not found"),
@@ -138,23 +138,34 @@ fn route_order_is_fixed() {
         ("bindgen", &["wrapper.h"], CMode::Deferred, true, "not found"),
         ("freebsd-version", &[], CMode::Deferred, false, "not found"),
     ];
-    let alloc = blaze_own::testing::heap().alloc();
     for (name, args, c_mode, has_executor, want) in cases {
-        let found = program_found(name, HOST, alloc).unwrap_or_else(|e| panic!("{e}"));
+        let found = program_found(name, "");
         let got = kind(&route(name, args, *c_mode, found, *has_executor));
         assert_eq!(got, *want, "`{name} {}` in {c_mode:?}, executor {has_executor}", args.join(" "));
     }
 }
 
-/// The host the tests' scripts run on (`script` below), a platform of pins/base-tools.json.
+/// The host the test scripts report for compiler probes.
 const HOST: &str = "aarch64-apple-darwin";
+
+#[cfg(unix)]
+#[test]
+fn child_path_controls_unanswered_programs_and_absence() {
+    use crate::spawn_route::{absent_digest, absent_now, absent_subject};
+    let alloc = blaze_own::testing::heap().alloc();
+    assert!(program_found("ls", "/bin:/usr/bin"));
+    assert!(!program_found("ls", "/no-such-tool-directory"));
+    let missing = absent_subject(HOST, "ls", "/no-such-tool-directory");
+    assert_eq!(absent_now(&missing, alloc), Some(Some(absent_digest(HOST, "ls", "/no-such-tool-directory"))));
+    let present = absent_subject(HOST, "ls", "/bin:/usr/bin");
+    assert_eq!(absent_now(&present, alloc), Some(None));
+}
 
 /// Every name an arm of `route` answers is found: the shim asks `found` before it spawns, so a
 /// name the list missed would be `NotFound` to the script though blaze answers it. PLANTED: a
 /// list without `sh` (whose `-c "git ..."` the git arm answers) is caught.
 #[test]
 fn found_covers_every_answered_route() {
-    let alloc = blaze_own::testing::heap().alloc();
     let answered: &[(&str, &[&str])] = &[
         ("rustc", &["-vV"]),
         ("cargo", &["-V"]),
@@ -174,16 +185,14 @@ fn found_covers_every_answered_route() {
     let claimed_without_list = |name: &str, args: &[&str]| !matches!(kind(&route(name, args, CMode::Deferred, true, false)), "refused" | "executor");
     for (name, args) in answered {
         assert!(claimed_without_list(name, args), "`{name}` is answered by an arm of route");
-        assert_eq!(program_found(name, HOST, alloc), Ok(true), "`{name} {}` is answered, so it is found", args.join(" "));
+        assert!(program_found(name, ""), "`{name} {}` is answered, so it is found", args.join(" "));
     }
-    let planted = |name: &str| name != "sh" && program_found(name, HOST, alloc) == Ok(true);
+    let planted = |name: &str| name != "sh" && program_found(name, "");
     let missed: Vec<&str> = answered.iter().map(|(name, _)| *name).filter(|name| !planted(name)).collect();
     assert_eq!(missed, ["sh", "sh"], "the planted list without `sh` is caught");
     // A path is opened, not looked up on PATH: found, and routed by its last component.
-    assert_eq!(program_found("/opt/emsdk/emcc", HOST, alloc), Ok(true));
-    // A host with no base tool set cannot say: refused by name, never guessed (rule 3).
-    let no_set = program_found("emcc", "x86_64-apple-darwin", alloc).expect_err("no set for x86_64-apple-darwin");
-    assert!(no_set.to_string().contains("x86_64-apple-darwin") && no_set.to_string().contains("D192"), "{no_set}");
+    assert!(program_found("/opt/emsdk/emcc", ""));
+    assert!(!program_found("blaze-absent-program-not-installed", ""));
 }
 
 /// libc 0.2.186's `Command::new("emcc").arg("-dumpversion").output().ok()?` (turso, c1814):
@@ -199,16 +208,16 @@ fn a_missing_program_is_not_found_and_its_absence_is_read() {
     let alloc = blaze_own::testing::heap().alloc();
     let mut sandbox = ScriptSandbox::new(script(CMode::Deferred, None, SpawnSetting::off()));
     assert_eq!(sandbox.found(b"emcc").map_err(|stop| stop.0), Ok(false), "emcc: the OS's NotFound");
-    let subject = format!("absent-program\n{HOST}\nemcc");
+    let subject = format!("absent-program\n{HOST}\nemcc\n");
     let read = sandbox.reads.iter().find(|read: &&Read| read.subject == subject).unwrap_or_else(|| panic!("no {subject:?} read: {:?}", sandbox.reads));
     let Some(digest) = read.digest else { panic!("the absence was recorded without its answer") };
     assert_eq!(fact_now(&subject, None, alloc), FactNow::Answer(Some(digest)), "answered again equal, with no pins");
     assert!(crate::spawn_route::is_fact_reply(&subject, alloc), "kept as a derived fact's reply (scripts.rs `admit_reads`)");
 
-    assert_eq!(sandbox.found(b"python3").map_err(|stop| stop.0), Ok(true), "TWIN: python3 is in the set");
-    assert!(!sandbox.reads.iter().any(|read| read.subject.ends_with("\npython3")), "a found program records no absence");
-    let grown = format!("absent-program\n{HOST}\npython3");
-    assert_eq!(fact_now(&grown, None, alloc), FactNow::Answer(None), "TWIN: a program now in the list moves the read");
+    assert_eq!(sandbox.found(b"/bin/sh").map_err(|stop| stop.0), Ok(true), "an absolute executable needs no PATH search");
+    assert!(!sandbox.reads.iter().any(|read| read.subject.contains("/bin/sh")), "a found program records no absence");
+    let grown = format!("absent-program\n{HOST}\n/bin/sh\n");
+    assert_eq!(fact_now(&grown, None, alloc), FactNow::Answer(None), "a present program invalidates a stale absence");
 
     let stop = match sandbox.spawn(&shim(&["emcc", "-dumpversion"], false, &[], None, b"", [2, 2])) {
         Ok(()) => panic!("an unasked spawn of a missing program was answered"),
