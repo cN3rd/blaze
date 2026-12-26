@@ -144,7 +144,7 @@ pub fn is_signature_entry(outline: &Outline, item: &Item) -> bool {
 /// its block's. `None`: the entry is inside a body (an item of a body, an impl in a body, a
 /// macro call in one), or no head ([`uncovered_why`] says which).
 pub fn covering_entry(outline: &Outline, at: ItemIndex) -> Option<ItemIndex> {
-    let item = outline.items().get(bstd::int::idx(at.0))?;
+    let item = outline.items().get(usize::try_from(at.0).ok()?)?;
     if is_signature_entry(outline, item) {
         return Some(at);
     }
@@ -155,7 +155,7 @@ pub fn covering_entry(outline: &Outline, at: ItemIndex) -> Option<ItemIndex> {
 
 /// Why no entry covers a head written at entry `at` ([`covering_entry`] is `None`).
 pub fn uncovered_why(outline: &Outline, at: ItemIndex) -> &'static str {
-    let Some(item) = outline.items().get(bstd::int::idx(at.0)) else {
+    let Some(item) = outline.items().get(usize::try_from(at.0).unwrap_or(usize::MAX)) else {
         return "a head's entry is not in its file as it is now (signature.rs `covering_entry`)";
     };
     let mut parent = item.parent;
@@ -224,7 +224,7 @@ fn hash_count(h: &mut Hasher, count: usize) {
         Ok(n) => { h.update(&n.to_le_bytes()); }
         Err(_) => {
             let prefix = core::mem::replace(h, Hasher::new("blaze-cli wide signature count 1"));
-            h.id(&prefix.finish()).update(&(bstd::int::Cast::<usize, u64>::widen(count)).to_le_bytes());
+            h.id(&prefix.finish()).update(&u64::try_from(count).unwrap_or(u64::MAX).to_le_bytes());
         }
     }
 }

@@ -89,7 +89,7 @@ pub fn data_includes<'t, 'f>(text: &'t str, frame: &'f Frame) -> Result<Scratch<
         if matches!(kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {
             continue;
         }
-        let word = text.get(bstd::int::idx(start)..bstd::int::idx(end)).ok_or("include token is outside its source")?;
+        let word = text.get(usize::try_from(start).map_err(|_| "include offset out of range")?..usize::try_from(end).map_err(|_| "include offset out of range")?).ok_or("include token is outside its source")?;
         at = match (at, kind) {
             (At::Name { place }, TokenKind::Bang) => At::Bang { place },
             (At::Bang { place }, TokenKind::OpenParen) => At::Open { place, close: TokenKind::CloseParen },
@@ -157,16 +157,13 @@ pub fn is_data(edition: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use bstd::io::{Io, Limits, SimWorld};
-    use bstd::mem::TASK_FRAME;
-    use bstd::test::BUDGET;
+    use bstd::mem::{Frame, Tag};
 
     use super::{DATA_FILE, absent_out, data_includes, data_out, is_data};
 
     fn listed(text: &str) -> std::vec::Vec<(std::string::String, u32)> {
-        let io = Io::simulated(SimWorld::new(1, Limits::USUAL));
-        let cx = io.cx(BUDGET, TASK_FRAME).unwrap_or_else(|e| panic!("root context: {e:?}"));
-        data_includes(text, cx.frame())
+        let frame = Frame::with_reserve(1 << 16, Tag::Other).unwrap_or_else(|e| panic!("test frame: {e:?}"));
+        data_includes(text, &frame)
             .unwrap_or_else(|e| panic!("scan data includes: {e}"))
             .iter()
             .map(|found| (std::string::String::from(found.literal), found.place))
