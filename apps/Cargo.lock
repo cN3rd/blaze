@@ -118,20 +118,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "blaze-confine"
-version = "0.0.0"
-dependencies = [
- "libc",
- "rustix",
-]
-
-[[package]]
 name = "blaze-core"
 version = "0.0.0"
 dependencies = [
  "base64",
  "blaze-check",
- "blaze-confine",
  "blaze-fnv",
  "blaze-int",
  "blaze-machine",
@@ -318,7 +309,6 @@ dependencies = [
  "blaze-check",
  "blaze-columns",
  "blaze-comptime-sys",
- "blaze-confine",
  "blaze-core",
  "blaze-fnv",
  "blaze-format",
@@ -366,9 +356,6 @@ dependencies = [
 [[package]]
 name = "blaze-sys"
 version = "0.0.0"
-dependencies = [
- "blaze-confine",
-]
 
 [[package]]
 name = "blaze-text"
