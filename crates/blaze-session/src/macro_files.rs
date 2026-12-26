@@ -779,6 +779,6 @@ mod tests {
         let digest = hasher.finish();
         let mut hex_buf = [0u8; 64];
         let want: &str = const_hex::encode_to_str(&digest, &mut hex_buf).expect("hex");
-        bstd::test::assert_eq!(got, want, "streaming read_row must produce the exact files_digest wire hash");
+        assert_eq!(got, want, "streaming read_row must produce the exact files_digest wire hash");
     }
 }

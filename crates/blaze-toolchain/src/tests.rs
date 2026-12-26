@@ -3,7 +3,7 @@
 use blaze_pack::pack::{Builder, Kind, Limits};
 use blaze_pack::{Mode, PackView};
 use blaze_own::cap::{BTreeMap, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard, TextHead};
+use blaze_own::{Alloc, TextHead};
 
 use crate::record::{self, CrateIn, RecordRefused, Role, TargetIn, UnitIn, UnitKind};
 use crate::shelf::{self, Shelf, What, Why};

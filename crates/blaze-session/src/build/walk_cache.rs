@@ -288,7 +288,7 @@ pub(super) fn checkpoint_export_roots<D: blaze_core::Driver>(
         (Ok(_), Ok(_)) => {}
         (Err(why), toolchain_kept) => {
             if let Err(later) = toolchain_kept {
-                bstd::error::ignored(later, Ignore::AfterRootFailure);
+                drop(later);
             }
             return Err(box_err(ExportCliError::KeepRoots { class: "program code", why }, heap));
         }

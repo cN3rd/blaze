@@ -34,12 +34,11 @@
 //!   a sub-folder is known to be a folder from its parent's listing and is listed at once.
 //!   A folder gone between its parent's listing and its own fails naming it (not retried).
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_core::DirName;
 use blaze_mem::Frame;
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap};
+use blaze_own::{Alloc, AllocFailure, cap};
 
 use super::{Dir, Entries, EntryKind, FsError, FsKind, FsOp, Meta, Rights, stat};
 use crate::{Stopped, cx::Cx, path::Path, path::PathError};

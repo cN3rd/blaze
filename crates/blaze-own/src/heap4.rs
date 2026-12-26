@@ -26,7 +26,6 @@
 //! parameter (D165): [`Heap4::pop_planted`] and [`Heap4::push_pop_planted`]; [`Heap4::pop`] and
 //! [`Heap4::push_pop`] pass [`NoPlant`], so the shipped sift compiles the check away.
 
-use crate::cap::VecCompat;
 use core::{
     alloc::Allocator,
     marker::PhantomData,

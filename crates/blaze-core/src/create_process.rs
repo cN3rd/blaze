@@ -6,10 +6,10 @@
 //!
 //! The work is on UTF-16 code units, so the rules are tested on every platform.
 
+use blaze_own::{Alloc, DropWith, LinearGuard, cap};
 use blaze_own::cap::VecCompat;
 use std::io;
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap};
 
 const QUOTE: u16 = u16::from_le_bytes([b'"', 0]);
 const SLASH: u16 = u16::from_le_bytes([b'\\', 0]);

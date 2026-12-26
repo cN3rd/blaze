@@ -128,7 +128,7 @@ impl<'p, 'a: 'p> StoredShelf<'p, 'a> {
     /// crate, and the first is the one returned (`PublishOnce::set` gives it back).
     fn faulted(&self, fault: ShelfFault) -> Found {
         if let Err(later) = self.fault.set(fault) {
-            bstd::error::ignored(later, Ignore::AfterFirst);
+            drop(later);
         }
         Found::None
     }

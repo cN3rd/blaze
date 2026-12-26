@@ -25,7 +25,6 @@
 //!   outcome cell; a kept value is cloned for each asker.
 //! - Asking for a key from inside its own computation waits on itself: it ends at the deadline.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::AllocatorClone;
 use core::{fmt, mem::DropGuard, num::NonZeroUsize};
 

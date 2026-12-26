@@ -18,6 +18,7 @@ default = ["fetch"]
 fetch = ["dep:ureq", "blaze-proc-macro/clang-fetch"]
 
 [dependencies]
+tempfile.workspace = true
 parking_lot.workspace = true
 ureq = { workspace = true, optional = true }
 blaze-apple-sdk.workspace = true

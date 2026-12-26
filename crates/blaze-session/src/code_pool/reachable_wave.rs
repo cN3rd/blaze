@@ -104,7 +104,7 @@ impl Locality {
             return None;
         }
         Some(Self {
-            krate: bstd::int::Cast::<u128, u64>::truncate(item.0 >> 64),
+            krate: ((item.0 >> 64) as u64),
             module: name.map_or(Module::File(outline.file_id), |row| Module::World(row.module_id)),
             source: positioned.then_some((outline.file_id, outline.span_start)),
             item: item.0,
@@ -113,7 +113,7 @@ impl Locality {
 
     fn source(item: ItemKey, path: &str, file: u32, place: u32) -> Self {
         Self {
-            krate: bstd::int::Cast::<u128, u64>::truncate(item.0 >> 64),
+            krate: ((item.0 >> 64) as u64),
             module: path.rsplit_once("::").map_or(Module::File(file), |(m, _)| Module::Path(FixedState::default().hash_one(m))),
             source: Some((file, place)),
             item: item.0,
@@ -149,7 +149,7 @@ impl Locality {
         if let Some(location) = lookup(item) {
             return location;
         }
-        let krate = bstd::int::Cast::<u128, u64>::truncate(item.0 >> 64);
+        let krate = ((item.0 >> 64) as u64);
         if job.enclosers.locals().contains(&item) {
             for &parent in job.enclosers.enclosers().iter().rev() {
                 if parent.0 >> 64 == item.0 >> 64 {
@@ -475,7 +475,7 @@ impl<'a, Tail> ReachableWave<'a, Tail> {
     fn home(&self, location: Locality, workers: u32) -> JitWorkerId {
         let hash = FixedState::default().hash_one((location.krate, location.module));
         // Remainder is strictly below the u32 worker count.
-        JitWorkerId(bstd::int::Cast::<u64, u32>::truncate(hash % u64::from(workers.max(1))))
+        JitWorkerId(((hash % u64::from(workers.max(1))) as u32))
     }
 
     // One coordinator owns all deques. No worker waits on a peer or holds

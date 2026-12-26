@@ -1,8 +1,7 @@
 //! Lexical checkout paths and deterministic glob matching.
 
-use std::path::Path;
 
-pub fn normpath(path: &str) -> String {
+pub(crate) fn normpath(path: &str) -> String {
     if path.is_empty() {
         return ".".to_owned();
     }
@@ -26,7 +25,7 @@ pub fn normpath(path: &str) -> String {
     if joined.is_empty() { ".".to_owned() } else { joined }
 }
 
-pub fn join(a: &str, b: &str) -> String {
+pub(crate) fn join(a: &str, b: &str) -> String {
     if b.starts_with('/') || a.is_empty() {
         b.to_owned()
     } else if a.ends_with('/') {
@@ -36,7 +35,7 @@ pub fn join(a: &str, b: &str) -> String {
     }
 }
 
-pub fn abspath(path: &str) -> String {
+pub(crate) fn abspath(path: &str) -> String {
     if path.starts_with('/') {
         return normpath(path);
     }
@@ -46,7 +45,7 @@ pub fn abspath(path: &str) -> String {
 }
 
 /// `os.path.relpath(path, start)`.
-pub fn relpath(path: &str, start: &str) -> String {
+pub(crate) fn relpath(path: &str, start: &str) -> String {
     let path = abspath(path);
     let start = abspath(start);
     let path: Vec<&str> = path.split('/').filter(|it| !it.is_empty()).collect();

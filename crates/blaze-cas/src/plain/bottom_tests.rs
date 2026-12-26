@@ -116,9 +116,9 @@ fn key(n: u32) -> Key {
 }
 
 fn value(n: u32) -> cap::Vec<u8> {
-    let len = 1 + (blaze_int::idx(n) * 37) % 700;
+    let len = 1 + ((n as usize) * 37) % 700;
     let mut bytes = cap::Vec::with_capacity(len);
-    bytes.extend((0..len).map(|i| blaze_int::idx(n).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]));
+    bytes.extend((0..len).map(|i| (n as usize).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]));
     bytes
 }
 
@@ -270,7 +270,7 @@ fn run<R: Rig>(plan: &Plan, plant: BottomPlant) -> Result<Readback, Broken<Botto
         }
         judge(&mut store, &ledger)?;
     }
-    let mut seen = Readback(cap::Vec::with_capacity(blaze_int::idx(ledger.next) + 1));
+    let mut seen = Readback(cap::Vec::with_capacity((ledger.next as usize) + 1));
     for n in 0..=ledger.next {
         let found = store.get(&key(n)).map_err(|e| broke("a read", e))?;
         let bytes = match found {
@@ -435,7 +435,7 @@ fn file_n(n: u32) -> FileName {
 }
 
 fn bytes_n(n: u32, len: usize) -> Vec<u8> {
-    (0..len).map(|i| (blaze_int::idx(n) * 131 + i * 7 + 1).to_le_bytes()[0]).collect()
+    (0..len).map(|i| ((n as usize) * 131 + i * 7 + 1).to_le_bytes()[0]).collect()
 }
 
 /// `effect` asked of `bottom` and polled to its completion; `None` when the cut stopped it.
@@ -518,7 +518,7 @@ fn crash_stepped(bottom: Stepped, plant: BottomPlant) -> Result<Stepped, Broken<
 ///    run to file 1.
 fn stepped(tape: &Tape, plant: BottomPlant) -> Result<(), Broken<Bottomed>> {
     let seed = tape.next_u64("sim seed");
-    let len = blaze_int::idx(tape.int_in(1..=4096u32, "file length"));
+    let len = (tape.int_in(1..=4096u32, "file length") as usize);
 
     // 1. Both slots in one step.
     let mut bottom = open_stepped(Sim::new(seed, Faults::default()), plant)?;

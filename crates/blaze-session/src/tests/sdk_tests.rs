@@ -35,8 +35,8 @@ fn darwin_tree_requires_complete_metadata_and_internal_relative_links() {
     use std::fs;
     use std::os::unix::{fs::symlink, net::UnixListener};
 
-    let base = blaze_core::temp::TempDir::for_test_socket("sdk-tree-");
-    let root = base.join("sdk");
+    let base = tempfile::Builder::new().prefix("sdk-tree-").tempdir_in("/tmp").unwrap();
+    let root = base.path().join("sdk");
     let digest = || darwin_tree_digest(root.to_str().expect("SDK path"));
     assert!(digest().is_err());
     fs::create_dir_all(root.join("System/Library/CoreServices")).expect("SDK metadata folder");
@@ -48,7 +48,7 @@ fn darwin_tree_requires_complete_metadata_and_internal_relative_links() {
     symlink(SETTINGS, &link).expect("relative link");
     assert_ne!(original, digest().expect("internal relative link"));
     fs::remove_file(&link).expect("unlink");
-    fs::write(base.join("outside"), b"outside").expect("external file");
+    fs::write(base.path().join("outside"), b"outside").expect("external file");
     for target in [root.join(SETTINGS), std::path::PathBuf::from("../outside"), std::path::PathBuf::from("missing")] {
         symlink(target, &link).expect("link");
         assert!(digest().is_err());
@@ -62,7 +62,7 @@ fn darwin_tree_requires_complete_metadata_and_internal_relative_links() {
         assert_eq!(digest().expect_err("invalid SDK name").kind(), std::io::ErrorKind::InvalidData);
         fs::remove_file(invalid).expect("remove invalid name");
     }
-    let redirect = base.join("redirect");
+    let redirect = base.path().join("redirect");
     symlink("../redirect", &link).expect("alias through parent");
     symlink(root.join(SETTINGS), &redirect).expect("redirect to settings");
     assert!(digest().is_err());

@@ -18,7 +18,7 @@ use blaze_own::cap::VecCompat;
 use core::num::TryFromIntError;
 
 use blaze_ids::Hasher;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::{Alloc, DropWith};
 use blaze_own::cap::Vec;
 
 use crate::bytes;
@@ -3397,10 +3397,11 @@ mod tests {
     use blaze_own::Erased;
     use blaze_own::testing::{Counting, TestHeap};
 
+    use blaze_own::LinearGuard;
     use super::{
         CHECKSUM_OPT_OFFSET, COFF_HEADER_LEN, DEFAULT_DLL_CHARACTERISTICS, DEFAULT_DLL_IMAGE_BASE,
         DEFAULT_EXE_IMAGE_BASE, DOS_HEADER_AND_STUB_LEN, DropWith, ExportError, FILE_ALIGNMENT,
-        IMAGE_SCN_MEM_READ, LinearGuard, OPTIONAL_HEADER_LEN, PE_SIG_LEN, PeArch, PeBaseReloc,
+        IMAGE_SCN_MEM_READ, OPTIONAL_HEADER_LEN, PE_SIG_LEN, PeArch, PeBaseReloc,
         PeExportSymbol, PeExports, PeImportDll, PeImportSymbol, PeKind, PeSectionKind, PeSpec,
         PeSubsystem, PeUnwindEntry, PeVerifyError, SECTION_ALIGNMENT, SECTION_HEADER_LEN, Vec,
         VerifiedSection, align_up_u32_opt, align_up_usize, bytes, classify_windows_import,

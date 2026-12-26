@@ -4,7 +4,6 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use blaze_own::cap::VecCompat;
 use hashbrown::HashSet;
 use blaze_own::{Alloc, Vec};
 

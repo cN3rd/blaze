@@ -210,7 +210,7 @@ pub mod listing;
 pub mod os;
 
 use blaze_mem::meter::Call;
-use blaze_own::{Alloc, AllocFailure, DropWith, cap, replace_linear};
+use blaze_own::{Alloc, AllocFailure, DropWith, cap};
 use core::{fmt, time::Duration};
 
 pub use crate::listing::{Kind, Leaf, Listing, ListingBuilder, ListingError};

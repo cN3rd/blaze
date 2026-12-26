@@ -642,7 +642,7 @@ impl<const N: usize> SectionTableWriter<N> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    
 use super::{
         PackWireError, ReadError, SectionTableError, SectionTableView, SectionTableWriter,
         SectionWriteError, decode_packed, encode_packed, read_to_func_in, section_header_len,

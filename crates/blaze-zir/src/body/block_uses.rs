@@ -29,7 +29,7 @@ use crate::body::form::{BadRow, LocalItem, NameIdx, Node, ScopeId};
 use crate::body::resolve_local;
 use crate::body::view::{TextAt, ZirBodyView};
 use crate::body::{ValueName, ValueNames};
-use crate::{Guarded, scratch::vector};
+use crate::scratch::vector;
 
 /// A read-list row's flag: the name was asked through the `use`s of the blocks around the
 /// pattern; `b` is the pattern's block. A row with no flag is the module's answer.

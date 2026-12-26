@@ -43,10 +43,10 @@ fn test_target_filter_parses_cli_flags_and_matches_targets() {
     let words = ["blaze", "test", "-p", "blaze-ladder", "--lib", "--test", "it_a", "--test", "it_b", "--bin", "tool", "--", "poly_canon"];
     let mut world = SimWorld::new(1, Limits::USUAL);
     world.args = words.iter().map(|&s| s.into()).collect();
-    let args = expect_ok(Io::simulated(world).need_args());
-    let frame = expect_ok(bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other));
+    let args = Io::simulated(world).need_args().unwrap();
+    let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).unwrap();
     let mut pkgs = blaze_run::guarded::GuardedVec::new_in(frame.arena().alloc());
-    let parsed = expect_ok(crate::parse_flags_in(&args, &frame, |p| pkgs.push(p)));
+    let parsed = crate::parse_flags_in(&args, &frame, |p| pkgs.push(p)).unwrap();
     assert_eq!(pkgs.as_slice(), &["blaze-ladder"]);
     assert_eq!(parsed.select.bin, Some("tool"));
     assert_eq!(parsed.program.as_slice(), &["poly_canon"]);
@@ -483,7 +483,7 @@ mod tests {
     #[test]
     fn the_argument_table() {
         // The test's one frame, made at its top (its memory the OS's), handed down as a handle.
-        let frame = expect_ok(bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other));
+        let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).unwrap();
         let erased = blaze_own::Erased::new(&frame);
         let alloc = erased.handle();
         let rows = [
@@ -544,7 +544,7 @@ mod tests {
         ];
         for row in rows {
             let got = parse(row.words, alloc).map(|args| {
-                let config = expect_ok(args.config(8));
+                let config = args.config(8).unwrap();
                 Want {
                     // `args.filter` is `Filter<'static>`; `config.filter` would borrow `args`,
                     // which ends with this closure.
@@ -566,10 +566,10 @@ mod tests {
         }
         // Every word is handed on as given, for a `harness = false` target's key.
         let words: &'static [&'static str] = &["x", "--list"];
-        let args = expect_ok(parse(words, alloc));
+        let args = parse(words, alloc).unwrap();
         assert_eq!(args.passed, words);
         // A refusal's words name the flag.
-        let refused = bstd::test::expect_err(parse(&["--shuffle"], alloc));
+        let refused = parse(&["--shuffle"], alloc).unwrap_err();
         let text = blaze_tool_rt::guarded::format_scratch(alloc, format_args!("{refused}"));
         let text = text.as_str();
         assert!(text.starts_with("`blaze test` does not take `--shuffle`"), "{text}");
@@ -637,44 +637,44 @@ mod tests {
 
     #[test]
     fn blaze_test_processes_and_timeout_env_apply_and_refuse_conflicts() {
-        let frame = expect_ok(bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other));
+        let frame = bstd::mem::Frame::with_reserve(1 << 16, bstd::mem::Tag::Other).unwrap();
         let erased = blaze_own::Erased::new(&frame);
         let alloc = erased.handle();
 
         // Default: process-per-test across all 8 cores, keep-going (FailFast::Off).
-        let mut args = expect_ok(parse(&[], alloc));
-        let mode = expect_ok(apply_env(&mut args, None, None, None));
+        let mut args = parse(&[], alloc).unwrap();
+        let mode = apply_env(&mut args, None, None, None).unwrap();
         assert_eq!(mode, ProcessMode::PerTest);
         assert!(!args.explicit_process_mode);
-        let cfg = expect_ok(args.config(8));
+        let cfg = args.config(8).unwrap();
         assert_eq!(cfg.width, 8);
         assert_eq!(cfg.fail_fast, FailFast::Off);
         assert_eq!(cfg.deadline, DEFAULT_DEADLINE);
 
         // Explicit `BLAZE_TEST_PROCESSES=per-test` keeps full multi-core width.
-        let mut args = expect_ok(parse(&[], alloc));
-        let mode = expect_ok(apply_env(&mut args, Some("per-test"), None, None));
+        let mut args = parse(&[], alloc).unwrap();
+        let mode = apply_env(&mut args, Some("per-test"), None, None).unwrap();
         assert_eq!(mode, ProcessMode::PerTest);
         assert!(args.explicit_process_mode);
         assert_eq!(expect_ok(args.config(8)).width, 8);
 
         // Opt-out `BLAZE_TEST_PROCESSES=one` caps execution to width 1.
-        let mut args = expect_ok(parse(&[], alloc));
-        let mode = expect_ok(apply_env(&mut args, Some("one"), Some("15s"), Some(FailFast::On)));
+        let mut args = parse(&[], alloc).unwrap();
+        let mode = apply_env(&mut args, Some("one"), Some("15s"), Some(FailFast::On)).unwrap();
         assert_eq!(mode, ProcessMode::One);
-        let cfg = expect_ok(args.config(8));
+        let cfg = args.config(8).unwrap();
         assert_eq!(cfg.width, 1);
         assert_eq!(cfg.deadline, Nanos(15_000_000_000));
         assert_eq!(cfg.fail_fast, FailFast::On);
 
-        let mode = expect_ok(apply_env(&mut args, Some(""), None, None));
+        let mode = apply_env(&mut args, Some(""), None, None).unwrap();
         assert_eq!(mode, ProcessMode::PerTest);
         assert!(!args.explicit_process_mode);
         assert_eq!(expect_ok(args.config(8)).width, 8);
 
         // Explicit `--deadline` overrides `BLAZE_TEST_TIMEOUT`, while invalid `BLAZE_TEST_TIMEOUT` is still refused (Rule 3).
-        let mut args = expect_ok(parse(&["--deadline", "500ms"], alloc));
-        expect_ok(apply_env(&mut args, None, Some("15s"), None));
+        let mut args = parse(&["--deadline", "500ms"], alloc).unwrap();
+        apply_env(&mut args, None, Some("15s"), None).unwrap();
         assert_eq!(args.deadline, Nanos(500_000_000));
         assert_eq!(
             apply_env(&mut args, None, Some("0ms"), None),
@@ -686,14 +686,14 @@ mod tests {
         );
 
         // `BLAZE_TEST_PROCESSES=one` + `--test-threads 4` is refused by name, never silently ignored.
-        let mut args = expect_ok(parse(&["--test-threads", "4"], alloc));
+        let mut args = parse(&["--test-threads", "4"], alloc).unwrap();
         assert_eq!(
             apply_env(&mut args, Some("one"), None, None),
             Err(TestWordError::ProcessesOneThreads { threads: 4 })
         );
 
         // Unknown `BLAZE_TEST_PROCESSES` value is refused by name.
-        let mut args = expect_ok(parse(&[], alloc));
+        let mut args = parse(&[], alloc).unwrap();
         assert_eq!(
             apply_env(&mut args, Some("threads"), None, None),
             Err(TestWordError::BadEnv {
@@ -704,7 +704,7 @@ mod tests {
         );
 
         // Conflicting pre-`--` `--fail-fast` and post-`--` `--no-fail-fast` is refused by name.
-        let mut args = expect_ok(parse(&["--no-fail-fast"], alloc));
+        let mut args = parse(&["--no-fail-fast"], alloc).unwrap();
         assert_eq!(
             apply_env(&mut args, None, None, Some(FailFast::On)),
             Err(TestWordError::FailFastBoth)

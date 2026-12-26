@@ -20,7 +20,7 @@ use blaze_own::cap::VecCompat;
 use blaze_code::a64::{self, BLR_X16, LDP_FP_LR, MOV_FP_SP, RET, Reg, STP_FP_LR};
 use blaze_code::record::{Space, Symbol, Target};
 use blaze_ids::Hasher;
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, DropWith, cap::Vec};
 use blaze_tier::record::{Declare, DeclaredKind, Declares, Emitted, RecordView, Reloc, RelocKind, declare, encoded, read, seal};
 
 use crate::error::ExportError;

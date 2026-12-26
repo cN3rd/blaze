@@ -15,7 +15,7 @@ use blaze_fetch::unpack::{self, Limits as UnpackLimits};
 use blaze_fetch::{Algo, Blake3, Digest, Mode, PackView, SourceId};
 use blaze_manifest::layout::{Entry, Layout, Need, Pass as LayoutPass, Units};
 use blaze_manifest::lock::{Checksum, Lock, LockId, LockSource};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 use blaze_toolchain::implied::{ImplicitSysroot, SysrootUnits, crate_facts, first_in_cycle, implied_edges};
 use blaze_toolchain::record::{self, CrateIn, Role, TargetIn, UnitIn, UnitKind};
 use blaze_toolchain::side::{SideTriple, TargetSide, cut_triples};
@@ -256,7 +256,7 @@ impl Files<'_> {
                 match String::from_utf8(file.bytes.as_slice().to_vec()) {
                     Ok(text) => Ok(Some(text)),
                     Err(err) => {
-                        bstd::error::ignored(err, CutIgnore::Utf8PackFile);
+                        drop(err);
                         Ok(None)
                     }
                 }
@@ -513,7 +513,7 @@ fn package_folder(root: &Path, name: &str) -> Result<Option<String>, CutError> {
                     .map(|doc| doc.get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str()) == Some(name)) {
                     Ok(true) => found.push(dir.clone()),
                     Ok(false) => {}
-                    Err(err) => bstd::error::ignored(err, CutIgnore::TomlPackageScan),
+                    Err(err) => drop(err),
                 }
             }
             Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {}
@@ -888,7 +888,7 @@ fn crate_files(top: &Path, dir: &str, origin: Origin, alloc: Alloc<'_>) -> Resul
             let bytes = match std::fs::read(&full) {
                 Ok(bytes) => bytes,
                 Err(err) => {
-                    bstd::error::ignored(err, CutIgnore::IncludeScanRead);
+                    drop(err);
                     continue;
                 }
             };

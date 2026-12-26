@@ -24,7 +24,7 @@ use blaze_format::zero_copy::align_up;
 use blaze_format::{ALIGN, FormatError, HEADER_LEN, Record, Slice, Writer};
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
 use blaze_own::cap::{BrandedVecIdx, Vec};
-use blaze_own::{Alloc, BrandedAlloc, DropWith, Int, LinearGuard};
+use blaze_own::{Alloc, BrandedAlloc, DropWith, Int};
 
 use crate::scratch::{scoped_vec, scratch_map};
 

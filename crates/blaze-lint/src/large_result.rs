@@ -2,8 +2,6 @@
 //! method spelling and written types, but cannot prove a receiver is Option
 //! or that moving evaluation into a closure preserves effects. Advice only.
 
-use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::VecCompat;
 use core::cell::Cell;
 
 use blaze_own::Alloc;

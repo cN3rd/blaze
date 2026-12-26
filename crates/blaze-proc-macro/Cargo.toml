@@ -23,6 +23,7 @@ clang-fetch = ["dep:ureq"]
 default = ["runtime", "clang-fetch"]
 
 [dependencies]
+tempfile.workspace = true
 serde_json.workspace = true
 blaze-json-check.workspace = true
 parking_lot.workspace = true

@@ -830,7 +830,7 @@ impl<'a> BundleArchiveView<'a> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+    use blaze_own::{Alloc, cap::Vec};
 
     use super::*;
 

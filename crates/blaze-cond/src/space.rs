@@ -15,7 +15,7 @@
 use core::cmp::Ordering;
 use core::fmt;
 
-use blaze_int::{Int, idx};
+use blaze_int::Int;
 use alloc::vec::Vec;
 use blaze_own::{Arena, planted::Planted};
 
@@ -127,7 +127,7 @@ struct Span {
 
 impl Span {
     fn bytes(self, pool: &[u8]) -> Option<&[u8]> {
-        pool.get(idx(self.start)..idx(self.end))
+        pool.get((self.start as usize)..(self.end as usize))
     }
 }
 
@@ -230,7 +230,7 @@ impl SpaceBuilder {
         let mut previous: Option<(&[u8], VarKind)> = None;
         for i in 0..entries.len() {
             let entry = *entries.get(i).ok_or(SpaceError::TooManyVars { vars: i })?;
-            let name = entry.name.bytes(pool).ok_or(SpaceError::NameTooLong { len: idx(entry.name.end) })?;
+            let name = entry.name.bytes(pool).ok_or(SpaceError::NameTooLong { len: (entry.name.end as usize) })?;
             if let Some((_, kind)) = previous.filter(|&(last, _)| last == name) {
                 if kind != entry.kind {
                     return Err(SpaceError::KindConflict { at: count - 1 });
@@ -243,7 +243,7 @@ impl SpaceBuilder {
                 previous = Some((name, entry.kind));
                 count += 1;
             }
-            let e = idx(entry.original);
+            let e = entry.original as usize;
             *var_of.get_mut(e).ok_or(SpaceError::TooManyVars { vars: e })? = (count - 1).narrow_or_stop::<u16>();
         }
         // The preceding pass checked each span against this immutable pool.
@@ -272,7 +272,7 @@ impl SpaceBuilder {
         }
         // Compact sorted, distinct atoms toward the front. Each output range ends
         // no later than its input, so subsequent targets still see their original rows.
-        let variable = |e: u32| var_of.get(idx(e)).copied().ok_or(SpaceError::TooManyVars { vars: idx(e) });
+        let variable = |e: u32| var_of.get(e as usize).copied().ok_or(SpaceError::TooManyVars { vars: (e as usize) });
         let cubes = arena.try_put_iter(core::iter::repeat_n(0u16, builder.target_atoms.len()))?;
         for (atom, &e) in cubes.iter_mut().zip(builder.target_atoms.iter()) {
             *atom = variable(e)?;
@@ -280,7 +280,7 @@ impl SpaceBuilder {
         let mut keep = 0usize;
         for (_, atoms) in targets.iter_mut() {
             let start = keep;
-            let range = idx(atoms.start)..idx(atoms.end);
+            let range = (atoms.start as usize)..(atoms.end as usize);
             cubes.get_mut(range.clone()).ok_or(SpaceError::TooManyVars { vars: range.end })?.sort_unstable();
             let mut last = None;
             for i in range {
@@ -402,8 +402,8 @@ impl Space<'_> {
         }
         let mut targets = if self.targets.is_empty() { Cond::TRUE } else { Cond::FALSE };
         for (_, set) in self.targets.iter() {
-            let set = self.cubes.get(idx(set.start)..idx(set.end))
-                .ok_or(CondError::MalformedExpr { at: idx(set.start) })?;
+            let set = self.cubes.get((set.start as usize)..(set.end as usize))
+                .ok_or(CondError::MalformedExpr { at: (set.start as usize) })?;
             // The cube from the last variable up: one node per target atom.
             let mut cube = Cond::TRUE;
             for &v in atoms.iter().rev() {
@@ -457,7 +457,7 @@ impl Space<'_> {
             }
         }
         self.targets.iter().find_map(|(name, atoms)| {
-            let atoms = self.cubes.get(idx(atoms.start)..idx(atoms.end))?;
+            let atoms = self.cubes.get((atoms.start as usize)..(atoms.end as usize))?;
             let matches = atoms.len() == count && atoms.iter().all(|&v| {
                 set.get(usize::from(v / 64)).is_some_and(|&word| word & (1u64 << (v % 64)) != 0)
             });

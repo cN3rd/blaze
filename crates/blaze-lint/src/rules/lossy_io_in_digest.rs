@@ -1,7 +1,6 @@
 //! Directory reads that silently omit entries can give distinct trees the same digest.
 //! Imports come from the enclosing scope. Other evidence belongs to just one function.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::ReservedMap as _;
 use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::Vec};

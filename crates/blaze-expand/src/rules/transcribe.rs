@@ -1,7 +1,6 @@
 //! The transcriber: an arm's template operations run on an explicit stack, each token written
 //! straight into the expansion with its origin, its context made once per source context.
 
-use blaze_own::cap::VecCompat;
 use crate::atoms::wide;
 use crate::frame::Frame;
 use blaze_own::Alloc;
@@ -19,7 +18,6 @@ use super::{
 use crate::{
     error::{ExpandError, StreamError, Table},
     expand::Out,
-    guarded::{Guarded, guard},
     literal::Buf,
     expansion::TokenOrigin,
     tokens::{Ctx, Delim, Ident, LitKind, Raw, Spacing, StreamMark, TokenKind, WholeText, index, probe_row, row_slot},

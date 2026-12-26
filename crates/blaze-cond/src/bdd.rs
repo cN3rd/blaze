@@ -14,7 +14,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_int::{Int, idx};
+use blaze_int::Int;
 use alloc::{vec, vec::Vec};
 use blaze_own::planted::{NoPlant, Planted};
 
@@ -367,7 +367,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
 
     /// The variable a condition tests first, `None` for a constant.
     pub fn top(&self, f: Cond) -> Option<Var> {
-        let v = self.node.get(idx(f.node()))?.var;
+        let v = self.node.get(f.node() as usize)?.var;
         (v != TERMINAL).then_some(Var(v))
     }
 
@@ -375,7 +375,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
     // before walking them. Children are local indices established by mk.
     #[inline]
     pub(crate) fn check_edge(&self, f: Cond) -> Result<(), CondError> {
-        let at = idx(f.node());
+        let at = f.node() as usize;
         if at >= self.node.len() {
             return Err(CondError::MalformedExpr { at });
         }
@@ -400,7 +400,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
 
     #[inline]
     fn read_node(&self, n: u32) -> Result<Node, CondError> {
-        let at = idx(n);
+        let at = n as usize;
         self.node.get(at).copied().ok_or(CondError::MalformedExpr { at })
     }
 
@@ -438,7 +438,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
             at = (at + 1) & mask;
         }
         let n = self.node.len();
-        if n >= idx(self.cap) {
+        if n >= (self.cap as usize) {
             return Err(CondError::NodeCap { cap: self.cap });
         }
         self.node.push(Node { low: low.0, high: high.0, var });
@@ -725,7 +725,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
     pub fn eval(&self, f: Cond, value: impl Fn(Var) -> bool) -> bool {
         let mut e = f;
         while !e.is_const() {
-            let n = idx(e.node());
+            let n = e.node() as usize;
             let c = e.0 & 1;
             let Some(node) = self.node.get(n) else { return false };
             e = Cond(if value(Var(node.var)) { node.high } else { node.low } ^ c);
@@ -760,7 +760,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
             self.walk.push((root.node(), false));
         }
         while let Some((n, done)) = self.walk.pop() {
-            let at = idx(n);
+            let at = n as usize;
             if done {
                 self.order.push(n);
                 *self.slot.get_mut(at).ok_or(CondError::MalformedExpr { at })? = self.order.len().narrow_or_stop::<u32>();
@@ -774,7 +774,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
             self.walk.push((n, true));
             let node = self.read_node(n)?;
             for child in [node.high >> 1, node.low >> 1] {
-                let at = idx(child);
+                let at = child as usize;
                 if child != 0 && *self.stamp.get(at).ok_or(CondError::MalformedExpr { at })? != self.epoch {
                     self.walk.push((child, false));
                 }
@@ -794,7 +794,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
         if e.node() == 0 {
             return Ok(e.0);
         }
-        let at = idx(e.node());
+        let at = e.node() as usize;
         let &slot = self.slot.get(at).ok_or(CondError::MalformedExpr { at })?;
         Ok(slot << 1 | (e.0 & 1))
     }
@@ -810,7 +810,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
     {
         out.clear();
         self.post_order(f)?;
-        let words = idx((u32::from(self.vars) + 63) / 64);
+        let words = ((u32::from(self.vars) + 63) / 64) as usize;
         let mut seen = vec![0u64; words];
         for &n in self.order.iter() {
             let v = self.read_node(n)?.var;
@@ -822,7 +822,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
             while bits != 0 {
                 let b = bits.trailing_zeros();
                 bits &= bits - 1;
-                let v = (w * 64 + idx(b)).narrow_or_stop::<u16>();
+                let v = (w * 64 + (b as usize)).narrow_or_stop::<u16>();
                 out.push(Var(v));
             }
         }
@@ -844,9 +844,9 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
             let m = if e.node() == 0 {
                 1
             } else {
-                let at = idx(e.node());
+                let at = e.node() as usize;
                 let row = bdd.slot.get(at).and_then(|slot| slot.checked_sub(1));
-                *row.and_then(|r| bdd.counts.get(idx(r))).ok_or(CondError::MalformedExpr { at })?
+                *row.and_then(|r| bdd.counts.get(r as usize)).ok_or(CondError::MalformedExpr { at })?
             };
             let m = if e.is_neg() { (1u128 << (n - lvl)) - m } else { m };
             Ok((m, lvl))
@@ -857,7 +857,7 @@ impl<P: Planted<CondPlant>> PlantedBdd<P> {
             let (ml, ll) = from(self, Cond(node.low))?;
             let (mh, lh) = from(self, Cond(node.high))?;
             if ll <= v || lh <= v {
-                return Err(CondError::MalformedExpr { at: idx(id) });
+                return Err(CondError::MalformedExpr { at: (id as usize) });
             }
             // Reserved for every row above: this push does not grow.
             self.counts.push((ml << (ll - v - 1)) + (mh << (lh - v - 1)));

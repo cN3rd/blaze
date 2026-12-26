@@ -22,7 +22,7 @@ use foldhash::fast::FixedState;
 use blaze_native::Platform;
 use blaze_native::libraries::{Library, LibraryError, LibraryKind, Source, source};
 use blaze_native::resolve::{Input, InputKind, Origin, Plan, Resolution, ResolveError, Wanted, plan};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 use w2_obj::{Sym, archive, macho};
 
 const MAC: Platform = Platform::MacosArm64;

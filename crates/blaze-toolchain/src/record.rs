@@ -32,7 +32,7 @@
 use blaze_own::cap::VecCompat;
 use blaze_pack::Blake3;
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
+use blaze_own::{Alloc, AllocFailure};
 
 use crate::ToolchainId;
 use crate::implied::ImplicitSysroot;

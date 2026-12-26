@@ -22,7 +22,7 @@ use std::os::unix::fs::FileExt as _;
 use std::os::windows::fs::FileExt as _;
 use std::{env, fs::File, io};
 
-use blaze_own::{DropWith, cap::Vec as CapVec};
+use blaze_own::cap::Vec as CapVec;
 
 use crate::board::{
     self, BoardError, CaseOrigin, Declared, Ending, Page, PageError, Plan, Seeds, Shape, Tally,

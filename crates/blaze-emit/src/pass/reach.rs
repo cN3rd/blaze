@@ -68,7 +68,6 @@
 //! margins places no island and no far form: its bytes are the short-only pass's
 //! (reach_tests.rs `a_small_function_is_byte_equal`).
 
-use blaze_own::cap::VecCompat;
 use blaze_lir::View;
 use blaze_lir::func::NONE;
 use blaze_own::{Alloc, blaze_int::idx, cap::Vec};

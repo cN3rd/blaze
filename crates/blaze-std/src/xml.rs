@@ -11,8 +11,6 @@
 //!   and attribute values with XML 1.0 entities, rejects invalid names, duplicate attributes,
 //!   `]]>` in CDATA, `--` in comments, and unclosed elements on [`XmlWriter::finish`].
 
-use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 

@@ -2,11 +2,9 @@
 //! The placement tests count unexpected deallocations and resizes. String tests
 //! compare with std, including multibyte truncation and refusal.
 
-use crate::cap::VecCompat;
 use core::alloc::{Allocator, Layout};
 use std::{
     format,
-    panic::{AssertUnwindSafe, catch_unwind},
     string::String as StdString,
     vec::Vec as StdVec,
 };
@@ -17,7 +15,7 @@ use super::{cases, same};
 use crate::{
     AllocFailure, Arena, Erased, ExtendTop, Inline, cap,
     plant::{self, Plant},
-    testing::{self, CountingBump, TestArena, TestArenaOpts},
+    testing::{self, CountingBump},
 };
 
 const ROOM: usize = 256;

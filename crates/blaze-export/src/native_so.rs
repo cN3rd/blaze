@@ -76,7 +76,7 @@ use blaze_native::Platform;
 use blaze_native::image::{FixTo, Image, Region, TlsReloc};
 use blaze_native::layout::Layout;
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::{Alloc, DropWith};
 
 use crate::bytes;
 use crate::par::usize_to_u64;

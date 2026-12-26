@@ -26,7 +26,7 @@ use std::{
 };
 
 use blaze_machine::{Chain, ChainOutcome, Request};
-use blaze_own::{Alloc, DropWith, Share, cap::Vec, replace_linear};
+use blaze_own::{Alloc, DropWith, Share, cap::Vec};
 
 pub(crate) fn fmt_into<W: fmt::Write + Default>(args: fmt::Arguments<'_>) -> W {
     let mut out = W::default();

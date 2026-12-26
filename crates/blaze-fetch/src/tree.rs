@@ -14,11 +14,10 @@
 //! another file or a symlink. [`parse`] refuses all of it as [`listing`] does. A change to any
 //! of this is `blaze tree 4`.
 
-use blaze_own::cap::VecCompat;
 use alloc::{alloc::Global, collections::TryReserveError, string::String, vec::Vec};
 use core::fmt;
 
-use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, blaze_int::Cast, cap::Vec as CapVec};
+use blaze_own::{Alloc, AllocFailure, Erased, blaze_int::Cast, cap::Vec as CapVec};
 pub use blaze_pack::tree::Kind;
 use blaze_pack::tree::{self, ParseProblem, TreeEntry, TreeProblem};
 

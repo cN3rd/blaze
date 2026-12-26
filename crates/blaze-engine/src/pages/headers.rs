@@ -4,7 +4,7 @@
 
 use blaze_own::cap::VecCompat;
 use super::{
-    CapVec, FAILED, Gen, ID, INLINE, Kept, Key, Kind, LinearGuard, NAME, Name, PagesError, ROOT_PAGE, ROW_FIXED, Rd,
+    CapVec, FAILED, Gen, ID, INLINE, Kept, Key, Kind, NAME, Name, PagesError, ROOT_PAGE, ROW_FIXED, Rd,
     Row, SVec, Sealed, SharedAlloc, StoredRow, Vec, VerifiedPage, bep7, changes, content_key, guarded_column,
     job_buffer, page_of, put_id, put_name, put_phase, put_row, view,
 };
@@ -758,9 +758,10 @@ fn put_header(table: &mut SVec<'_, u8>, name: Name, header: Header, start: usize
 
 #[cfg(test)]
 mod cold_fast_path_tests {
+    use blaze_own::LinearGuard;
     use super::{
         ENTRY, Gen, HeaderChange, HeaderPages, HeaderShardJob, Headers, ID, IndexedHeaders, Kept, Key, Kind,
-        LinearGuard, MAGIC, Name, PagesError, ROW_FIXED, Row, SVec, Sealed, SharedAlloc, bep7, content_key,
+        MAGIC, Name, PagesError, ROW_FIXED, Row, SVec, Sealed, SharedAlloc, bep7, content_key,
         guarded_column,
     };
     use crate::pages::{

@@ -487,7 +487,7 @@ const SLOT_IN_FLIGHT: u64 = 1;
 const SLOT_READY: u64 = 2;
 // wait_shared compares the low 32 bits of the aligned AtomicU64.
 const CONTENDED_WORD: u32 = 3;
-const SLOT_CONTENDED: u64 = bstd::int::Cast::<u32, u64>::widen(CONTENDED_WORD);
+const SLOT_CONTENDED: u64 = (CONTENDED_WORD as u64);
 
 const PACK_OUTLINE_WAIT_LIMIT: core::time::Duration = core::time::Duration::from_secs(60);
 const CANCEL_INTERVAL: core::time::Duration = core::time::Duration::from_millis(1);
@@ -1803,7 +1803,7 @@ impl<'r> ScopeRecords<'r> {
             })
             .map_err(|why| {
                 let said = crate::engine_head_notes::leak(self.heap.alloc(), format_args!("{why}"));
-                bstd::error::ignored(why, Ignore::SaidInSlot);
+                drop(why);
                 said
             })
         }).map_err(|error| error.describe(self.heap))?;
@@ -2564,7 +2564,7 @@ impl<'n> StoreLoad<'n> {
     pub(crate) fn with_first_unserved_error_since<R>(&self, since: usize, f: impl FnOnce(&ExpansionReadError) -> R) -> Option<R> {
         let err = self.unserved.borrow().get(since..)?.iter().find_map(|entry| entry.why.clone())?;
         let out = f(&err);
-        bstd::error::ignored(err, Ignore::UnservedErrorCopy);
+        drop(err);
         Some(out)
     }
 
@@ -4094,7 +4094,7 @@ use super::{
         let error = conflict.persist_pack_outlines(&cx, &mut store, &lent, launch, toolchain, |_| false)
             .expect_err("conflicting outlines");
         assert!(matches!(&error, CliError::Start(crate::engine_start::StartError::PackConflict { key }) if *key == a.key));
-        bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+        drop(error);
         let pending = conflict.pack_outlines.journal.as_ref().expect("journal").read();
         assert_eq!(pending.dirty.len(), 2);
         assert_eq!(pending.pins.len(), 2);

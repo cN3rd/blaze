@@ -13,8 +13,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, DropWith, cap::CompactVec};
+use blaze_own::{Alloc, cap::CompactVec};
 
 /// Maximum number of replica nodes representable in one [`NodeSet`] (`u128` bitmask).
 pub const MAX_NODES: u8 = 128;

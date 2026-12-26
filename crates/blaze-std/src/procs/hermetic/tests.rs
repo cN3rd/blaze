@@ -19,7 +19,7 @@ use core::{cell::RefCell, fmt, time::Duration};
 use std::{string::String, vec::Vec as StdVec};
 
 use blaze_core::wait::Deadline;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 use blaze_roots::{Digest, Glob, Mount, Root, RootId, RootKind, Roots, Seen};
 use blaze_sim::{Broken, Config, NoPlant, Planted, Tape, check, controls};
 

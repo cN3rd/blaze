@@ -18,7 +18,6 @@
 //! Without the piece: "unresolved import `blaze_export::native_so`".
 
 
-use blaze_own::cap::VecCompat;
 mod common;
 #[path = "common/native.rs"]
 pub mod native;

@@ -406,7 +406,7 @@ impl ParentError {
     /// Keep the diagnostic even when the code record needed to decode the trap is unreadable.
     pub(crate) fn into_fault_detail(self, frame: &bstd::mem::Frame) -> blaze_own::String<&bstd::mem::Frame> {
         let detail = blaze_own::text::format(frame, format_args!("{self}"));
-        bstd::error::ignored(self, Ignore::FaultRecordReported);
+        drop(self);
         detail
     }
 
@@ -647,9 +647,9 @@ pub(crate) fn launch_env<'e>(
 pub(crate) fn status_of(exit: Exit) -> u8 {
     match exit {
         // A process's exit status is its low 8 bits (`_exit`): what the kernel reports.
-        Exit::Exited(status) => bstd::int::Cast::<i32, u8>::truncate(status),
+        Exit::Exited(status) => (status as u8),
         // The shell's form for an end by signal: 128 + its number.
-        Exit::Signaled(signal) => 128u8.saturating_add(bstd::int::Cast::<i32, u8>::truncate(signal) & 0x7f),
+        Exit::Signaled(signal) => 128u8.saturating_add((signal as u8) & 0x7f),
     }
 }
 
@@ -1645,7 +1645,7 @@ impl<'h, 'c, 'r> CommandFront<'h, 'c, 'r> {
         let records = match self.names() {
             Ok(names) => names.records,
             Err(why) => {
-                bstd::error::ignored(why, Ignore::NamingForReport);
+                drop(why);
                 return None;
             }
         };
@@ -3105,7 +3105,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
             return 0;
         }
         if let Err(why) = ensure(&mut self.started, &mut self.front, self.alloc) {
-            bstd::error::ignored(why, Ignore::SpeculativePrewarm);
+            drop(why);
             return 0;
         }
         let alloc = self.alloc;
@@ -3181,7 +3181,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                             self.tally.placed_evicted = self.tally.placed_evicted.saturating_add(1);
                         }
                         Err(why) => {
-                            bstd::error::ignored(why, Ignore::SpeculativePrewarm);
+                            drop(why);
                         }
                     }
                 }
@@ -3284,7 +3284,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
                                         self.tally.placed_evicted = self.tally.placed_evicted.saturating_add(1);
                                     }
                                     Err(why) => {
-                                        bstd::error::ignored(why, Ignore::SpeculativePrewarm);
+                                        drop(why);
                                     }
                                 }
                                 continue;
@@ -3680,7 +3680,7 @@ impl<'r, 'a, F: Front, D: Folder> Lazy<'r, 'a, F, D> {
         let heavy = match heavy(&mut self.front, &mut started.heavy, &started.start) {
             Ok(heavy) => heavy,
             Err(why) => {
-                bstd::error::ignored(why, Ignore::SpeculativePrewarm);
+                drop(why);
                 return None;
             }
         };
@@ -5157,7 +5157,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
                             let cleared = match clear(front, started, at) {
                                 Ok(cleared) => cleared,
                                 Err(why) => {
-                                    bstd::error::ignored(why, Ignore::SpeculativePrewarm);
+                                    drop(why);
                                     return Ok(Resolved::Waiting);
                                 }
                             };
@@ -5167,7 +5167,7 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
                             let heavy = match heavy(front, &mut started.heavy, &started.start) {
                                 Ok(heavy) => heavy,
                                 Err(why) => {
-                                    bstd::error::ignored(why, Ignore::SpeculativePrewarm);
+                                    drop(why);
                                     return Ok(Resolved::Waiting);
                                 }
                             };
@@ -5209,12 +5209,12 @@ impl<F: Front, D: Folder> Resolve for Lazy<'_, '_, F, D> {
                                 }
                                 Ok(body_ids::Begun::Make(pending)) => {
                                     if let Err(why) = started.walk.abandon::<RunError>(pending) {
-                                        bstd::error::ignored(why, Ignore::SpeculativePrewarm);
+                                        drop(why);
                                     }
                                     return Ok(Resolved::Waiting);
                                 }
                                 Err(why) => {
-                                    bstd::error::ignored(why, Ignore::SpeculativePrewarm);
+                                    drop(why);
                                     return Ok(Resolved::Waiting);
                                 }
                             }
@@ -6748,7 +6748,7 @@ fn demand_frontier_caps_unique_traps_in_arrival_order() {
     let mut needs = Needs::new(blaze_own::testing::heap().alloc());
     let symbol = |id: usize| {
         let mut bytes = [0; 32];
-        bytes[..8].copy_from_slice(&bstd::int::Cast::<usize, u64>::widen(id).to_le_bytes());
+        bytes[..8].copy_from_slice(&(id as u64).to_le_bytes());
         Symbol(bytes)
     };
     for id in (0..=DEMAND_LIMIT).rev() {
@@ -7041,7 +7041,7 @@ fn positioned_groups_are_listed_with_their_values_and_replayed_under_todays_cert
     let mut needs = Needs::new(alloc);
     let mut out = std::vec::Vec::new();
     // Matched by variant, so the error is ended here (any other variant panics, shown).
-    let error = bstd::test::expect_err(needs.answer(Needed::Symbol(FUNCTION), &mut front, &mut out));
+    let error = needs.answer(Needed::Symbol(FUNCTION), &mut front, &mut out).unwrap_err();
     let ParentError::Position { symbol, row, why: PositionGap::Unanswered, detail: None } = error else { panic!("no resolver: not the position refusal: {error:?}") };
     assert!(symbol == FUNCTION.0 && row == line);
     assert!(out.is_empty() && needs.first().is_empty());

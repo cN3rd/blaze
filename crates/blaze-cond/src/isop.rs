@@ -12,7 +12,7 @@
 
 use core::fmt;
 
-use blaze_int::{Int, idx};
+use blaze_int::Int;
 use alloc::vec::Vec;
 use blaze_own::planted::Planted;
 
@@ -73,7 +73,7 @@ impl Cover {
             if next == NONE {
                 return None;
             }
-            let &(lit, after) = self.lits.get(idx(next))?;
+            let &(lit, after) = self.lits.get(next as usize)?;
             next = after;
             Some((Var::new((lit >> 1).narrow_or_stop::<u16>()), lit & 1 == 1))
         })
@@ -85,7 +85,7 @@ impl Cover {
 
     fn prefix(&mut self, cubes: core::ops::Range<u32>, x: u16, positive: bool) -> Result<(), CondError> {
         for c in cubes {
-            let head = self.cubes.get_mut(idx(c)).ok_or(CondError::MalformedExpr { at: idx(c) })?;
+            let head = self.cubes.get_mut(c as usize).ok_or(CondError::MalformedExpr { at: (c as usize) })?;
             let at = self.lits.len().narrow_or_stop::<u32>();
             self.lits.push((u32::from(x) << 1 | u32::from(positive), *head));
             *head = at;
@@ -129,7 +129,7 @@ impl Cover {
         while let Some(frame) = self.frames.pop() {
             match frame {
                 Frame::Call { l, u } => {
-                    if steps == most || self.cubes.len() >= idx(most) {
+                    if steps == most || self.cubes.len() >= (most as usize) {
                         return Err(CondError::CoverCap { most });
                     }
                     steps += 1;

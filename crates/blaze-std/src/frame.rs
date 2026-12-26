@@ -20,14 +20,13 @@
 //! - Vectorized columnar physical executor ([`execute`]) returning [`ExecResult`] with causal
 //!   [`ExecStats`] (`columns_scanned`, `rows_scanned`, `rows_entering_join`, `fused_passes`, ...).
 
-use blaze_own::cap::VecCompat;
 use crate::int::Int;
 use core::cmp::Ordering;
 use core::fmt::{self, Write as _};
 
 use blaze_fnv::Fnv1a64;
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
 
 // ---------------------------------------------------------------------------
 // Core Identifiers, Scalar Values & Errors
@@ -3107,7 +3106,6 @@ fn push_f64(out: &mut String, val: f64) {
 
 #[cfg(test)]
 mod tests {
-use blaze_own::cap::VecCompat;
 use blaze_own::Erased;
     use blaze_own::testing::{Counting, TestHeap};
 

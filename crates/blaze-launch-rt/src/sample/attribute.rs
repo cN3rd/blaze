@@ -42,7 +42,6 @@ use blaze_code::record::Symbol;
 use blaze_own::{Alloc, AllocFailure, cap};
 use blaze_tier::sample::{EdgeRow, Profile, ProfileRow, SampleEntry, Startup};
 
-use crate::guarded::{Guarded, guard};
 
 /// The bytes from a function's entry in which x29 still names the caller's frame: the prologue's
 /// `stp x29, x30, [sp, #-n]!` and `mov x29, sp` (blaze-emit's prologue, every tier's).

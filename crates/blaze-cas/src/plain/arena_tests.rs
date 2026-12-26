@@ -245,7 +245,7 @@ fn key(n: u32) -> Key {
 /// past a block exactly.
 fn value(n: u32) -> Vec<u8> {
     let mut bytes = n.to_le_bytes().to_vec();
-    bytes.extend((0..(blaze_int::idx(n) * 53) % 400).map(|i| blaze_int::idx(n).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]));
+    bytes.extend((0..((n as usize) * 53) % 400).map(|i| (n as usize).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]));
     bytes
 }
 
@@ -491,9 +491,9 @@ fn the_oracle_catches_every_arena_plant() {
 
 fn hostile_caps(tape: &Tape) -> ArenaCaps {
     ArenaCaps {
-        blocks: blaze_int::idx(tape.tiny_cap(16u32, 48, "slab blocks")),
-        records: blaze_int::idx(tape.tiny_cap(4u32, 10, "slab records")),
-        runs: blaze_int::idx(tape.tiny_cap(2u32, 4, "slab runs")),
+        blocks: (tape.tiny_cap(16u32, 48, "slab blocks") as usize),
+        records: (tape.tiny_cap(4u32, 10, "slab records") as usize),
+        runs: (tape.tiny_cap(2u32, 4, "slab runs") as usize),
     }
 }
 

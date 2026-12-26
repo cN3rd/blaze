@@ -795,21 +795,15 @@ fn first_prod_native_world_line(text: &str) -> Option<usize> {
 #[test]
 fn zero_production_native_world_or_io_native_in_proc_macro_src() {
     // Planted-bug controls (Rule 23): scanner must flag production calls and ignore #[cfg(test)].
-    bstd::test::assert_eq!(
-        first_prod_native_world_line("fn prod() { let _ = native_world(p); }\n"),
-        Some(1),
-        "scanner must catch production native_world("
-    );
-    bstd::test::assert_eq!(
-        first_prod_native_world_line("fn prod() {\n    let _ = Io::native(w);\n}\n"),
-        Some(2),
-        "scanner must catch production Io::native("
-    );
-    bstd::test::assert_eq!(
-        first_prod_native_world_line("#[cfg(test)]\nfn helper() {\n    let _ = native_world(p);\n}\n"),
-        None,
-        "scanner must allow #[cfg(test)] helpers"
-    );
+    assert_eq!(first_prod_native_world_line("fn prod() { let _ = native_world(p); }\n"),
+    Some(1),
+    "scanner must catch production native_world(");
+    assert_eq!(first_prod_native_world_line("fn prod() {\n    let _ = Io::native(w);\n}\n"),
+    Some(2),
+    "scanner must catch production Io::native(");
+    assert_eq!(first_prod_native_world_line("#[cfg(test)]\nfn helper() {\n    let _ = native_world(p);\n}\n"),
+    None,
+    "scanner must allow #[cfg(test)] helpers");
 
     let (src_io, manifest_root) = super::native_world(super::Path::new(env!("CARGO_MANIFEST_DIR"))).required("manifest dir world");
     let src_root = manifest_root.subdir(&bstd::path::Path::new("src").required("src"));
@@ -891,7 +885,7 @@ fn proc_macro_reuses_caller_sim_io_without_opening_native_worlds() {
             alloc,
         )
         .required("fresh_folder on Sim");
-        bstd::test::assert_eq!(out_folder.as_str(), "/work/out/k1");
+        assert_eq!(out_folder.as_str(), "/work/out/k1");
         guard.push_dir("out/k1");
 
         // Write a file under `/work/out/k1/gen.h` through the same Sim Dir.
@@ -902,12 +896,12 @@ fn proc_macro_reuses_caller_sim_io_without_opening_native_worlds() {
 
         // 2. `native_script::listed_under` + `walk_tree` + `store_out_dir` reuse Sim Dir.
         let listed = crate::native_script::listed_under(&out_dir, "/work/out/k1", alloc).required("listed_under on Sim");
-        bstd::test::assert_eq!(listed.len(), 1);
-        bstd::test::assert_eq!(listed[0].name.as_str(), "gen.h");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name.as_str(), "gen.h");
 
         let (_dirs, files) = crate::native_script::walk_tree(&out_dir, alloc).required("walk_tree on Sim");
-        bstd::test::assert_eq!(files.len(), 1);
-        bstd::test::assert_eq!(files[0].as_str(), "gen.h");
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].as_str(), "gen.h");
 
         let mut outputs = blaze_build_script::Outputs::new_in("/target/out", alloc);
         let stored = crate::native_script::store_out_dir(
@@ -920,13 +914,13 @@ fn proc_macro_reuses_caller_sim_io_without_opening_native_worlds() {
             alloc,
         )
         .required("store_out_dir on Sim");
-        bstd::test::assert_eq!(stored.files, 1);
+        assert_eq!(stored.files, 1);
         assert!(outputs.stored_file("gen.h").is_some(), "stored file recorded under Sim");
 
         // 3. Drop `RunWorkGuard`: cleans up `/work/out/k1` purely through Sim Dir (zero native_world).
         drop(guard);
         let after_drop = crate::native_script::listed_under(&out_dir, "/work/out/k1", alloc).required("listed after drop");
-        bstd::test::assert_eq!(after_drop.len(), 0);
+        assert_eq!(after_drop.len(), 0);
     }
 }
 

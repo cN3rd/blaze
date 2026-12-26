@@ -37,15 +37,17 @@ use crate::util::{fail, checkout::git, read_text};
 use regex::Regex;
 
 use self::archive::untar;
-pub use self::archive::{BaseTree, base_tree};
-pub use self::diff::{Since, added_lines, since, since_of};
-pub use self::workspace::{
-    APPS_MANIFEST, CrateScope, File, Members, Workspaces, crate_dir_of, crate_of, glob_matches,
-    module_files, package_name_of_manifest, package_of, rust_files, test_path, walk, walk_with,
+pub(crate) use self::archive::{BaseTree, base_tree};
+#[cfg(test)]
+use self::workspace::{Members, glob_matches};
+pub(crate) use self::diff::{Since, since, since_of};
+pub(crate) use self::workspace::{
+    APPS_MANIFEST, CrateScope, Workspaces, crate_dir_of, crate_of,
+    module_files, package_of, test_path, walk, walk_with,
 };
 
 /// The patterns that find test code, compiled once.
-pub struct Tests {
+pub(crate) struct Tests {
     cfg_test: Regex,
     /// `#[test]`, or an attribute whose path ends in the word `test` (`#[tokio::test]`), when
     /// enabled (`None` for [`Tests::cfg_test_only`]).
@@ -57,7 +59,7 @@ pub struct Tests {
 
 /// What one file says of test code.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct FileTests {
+pub(crate) struct FileTests {
     /// Whether each line (from 0) is test code.
     pub test: Vec<bool>,
     /// Each `mod <name>;` it declares, and whether test code declares it.
@@ -67,13 +69,13 @@ pub struct FileTests {
 }
 
 impl Tests {
-    pub fn new(script: &str) -> Tests {
+    pub(crate) fn new(script: &str) -> Tests {
         Tests::make(script, true)
     }
 
     /// As [`Tests::new`], without matching `#[test]` / `#[*::test]` attributes (only
     /// `#[cfg(test)]`, `#[cfg(all(test, ...))]` and `#![cfg(test)]`).
-    pub fn cfg_test_only(script: &str) -> Tests {
+    pub(crate) fn cfg_test_only(script: &str) -> Tests {
         Tests::make(script, false)
     }
 
@@ -89,7 +91,7 @@ impl Tests {
     }
 
     /// The test code of one file's text.
-    pub fn of(&self, text: &str) -> FileTests {
+    pub(crate) fn of(&self, text: &str) -> FileTests {
         let lines: Vec<&str> = text.split('\n').collect();
         let mut out = FileTests { test: vec![false; lines.len()], ..FileTests::default() };
         // The byte where line `at` starts.
@@ -151,16 +153,16 @@ impl Tests {
 
 /// One counted site: its file from the root, its line from 1, and what the ratchet says of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Hit<T> {
+pub(crate) struct Hit<T> {
     pub path: String,
     pub line: usize,
     pub what: T,
 }
 
 /// Each crate's counted sites outside test code, in file and line order.
-pub type Counts<T> = BTreeMap<String, Vec<Hit<T>>>;
+pub(crate) type Counts<T> = BTreeMap<String, Vec<Hit<T>>>;
 
-pub fn is_ident(b: u8) -> bool {
+pub(crate) fn is_ident(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
@@ -168,7 +170,7 @@ pub fn is_ident(b: u8) -> bool {
 /// first `;` outside brackets, or the `}` that closes its first brace; `None` when a closing
 /// bracket comes first (the item is part of a larger one) or the text ends. Comments, strings
 /// (raw and byte strings too) and character literals are skipped.
-pub fn item_end(text: &str, from: usize) -> Option<usize> {
+pub(crate) fn item_end(text: &str, from: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut depth: usize = 0;
     let mut at = from;
@@ -202,7 +204,7 @@ pub fn item_end(text: &str, from: usize) -> Option<usize> {
 
 /// The byte of the bracket that closes the one at `open` (`(`, `[` or `{`), brackets of every
 /// kind nested, comments, strings and characters skipped; `None` when the text ends first.
-pub fn close_of(text: &str, open: usize) -> Option<usize> {
+pub(crate) fn close_of(text: &str, open: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut depth: usize = 0;
     let mut at = open;
@@ -234,7 +236,7 @@ pub fn close_of(text: &str, open: usize) -> Option<usize> {
 }
 
 /// The byte after the block comment that opens at `from`, comments nested in it included.
-pub fn comment_end(bytes: &[u8], from: usize) -> usize {
+pub(crate) fn comment_end(bytes: &[u8], from: usize) -> usize {
     let mut depth: usize = 0;
     let mut at = from;
     while at < bytes.len().saturating_sub(1) {
@@ -257,7 +259,7 @@ pub fn comment_end(bytes: &[u8], from: usize) -> usize {
 }
 
 /// The byte after the `"` that closes a string whose text starts at `from`.
-pub fn string_end(bytes: &[u8], from: usize) -> usize {
+pub(crate) fn string_end(bytes: &[u8], from: usize) -> usize {
     let mut at = from;
     while at < bytes.len() {
         match bytes[at] {
@@ -271,7 +273,7 @@ pub fn string_end(bytes: &[u8], from: usize) -> usize {
 
 /// The byte after the character literal at the `'` at `at`, or after the `'` alone when it opens
 /// a lifetime or a label.
-pub fn quote_end(text: &str, at: usize) -> usize {
+pub(crate) fn quote_end(text: &str, at: usize) -> usize {
     if text.as_bytes().get(at) != Some(&b'\'') {
         return text.len();
     }
@@ -287,14 +289,14 @@ pub fn quote_end(text: &str, at: usize) -> usize {
 }
 
 /// The length of the identifier (or number) `bytes` starts with: ASCII letters, digits and `_`.
-pub fn ident_len(bytes: &[u8]) -> usize {
+pub(crate) fn ident_len(bytes: &[u8]) -> usize {
     bytes.iter().take_while(|b| is_ident(**b)).count()
 }
 
 /// The byte after the word at `at`, after the literal it prefixes (`r#"..."#`, `b"..."`,
 /// `br"..."`, `c"..."`, `b'x'`), or after the raw identifier it starts (`r#fn`, read whole so
 /// that its word is no keyword).
-pub fn word_end(text: &str, at: usize) -> usize {
+pub(crate) fn word_end(text: &str, at: usize) -> usize {
     let bytes = text.as_bytes();
     if !text.is_char_boundary(at) {
         return text.len();
@@ -311,7 +313,7 @@ pub fn word_end(text: &str, at: usize) -> usize {
 
 /// The byte after the raw string whose `#`s or `"` start at `from`; for a raw identifier
 /// (`r#as`), the byte after its identifier.
-pub fn raw_end(bytes: &[u8], from: usize) -> usize {
+pub(crate) fn raw_end(bytes: &[u8], from: usize) -> usize {
     let Some(rest) = bytes.get(from..) else { return bytes.len() };
     let hashes = rest.iter().take_while(|b| **b == b'#').count();
     let open = from + hashes;
@@ -330,7 +332,7 @@ pub fn raw_end(bytes: &[u8], from: usize) -> usize {
 
 /// A list read wrong: which list, where, and what is wrong there.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ListError {
+pub(crate) enum ListError {
     /// A line (from 1) that is not a row, a comment or blank.
     NotARow { list: String, line: usize, text: String },
     /// A crate's second row, at its line (from 1).
@@ -348,7 +350,7 @@ impl fmt::Display for ListError {
 
 /// The base could not be read: which base, and what of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BaseError {
+pub(crate) enum BaseError {
     /// `base` names no commit of the checkout; `why` is git's message.
     NoCommit { base: String, why: String },
     /// A git command about `base` failed: `what` it was to do, and git's message.
@@ -389,7 +391,7 @@ impl std::error::Error for BaseError {}
 
 /// The list as `write` writes it: `header`, then `<crate><TAB><count>` for each crate with a
 /// site, sorted, less the crates of `at_zero` (held at 0, so never given a row).
-pub fn render<T>(header: &str, counts: &BTreeMap<String, Vec<Hit<T>>>, at_zero: &[&str]) -> String {
+pub(crate) fn render<T>(header: &str, counts: &BTreeMap<String, Vec<Hit<T>>>, at_zero: &[&str]) -> String {
     let mut out = header.to_owned();
     for (krate, sites) in counts.iter().filter(|(krate, sites)| !sites.is_empty() && !at_zero.contains(&krate.as_str())) {
         out.push_str(&format!("{krate}\t{}\n", sites.len()));
@@ -398,7 +400,7 @@ pub fn render<T>(header: &str, counts: &BTreeMap<String, Vec<Hit<T>>>, at_zero: 
 }
 
 /// The rows of the list `list` (its path, for an error), from its text.
-pub fn parse_rows(list: &str, text: &str) -> Result<BTreeMap<String, usize>, ListError> {
+pub(crate) fn parse_rows(list: &str, text: &str) -> Result<BTreeMap<String, usize>, ListError> {
     let mut rows = BTreeMap::new();
     for (at, line) in text.split('\n').enumerate() {
         if line.is_empty() || line.starts_with('#') {
@@ -429,7 +431,7 @@ fn commit_id(root: &Path, base: &str) -> Result<String, BaseError> {
 /// A file moved whole from one crate to another since a base: git finds it renamed, and the
 /// crate of its path at the base (in the base's tree) is not the crate of its path now.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Moved {
+pub(crate) struct Moved {
     pub from: String,
     pub from_crate: String,
     pub to: String,
@@ -437,10 +439,10 @@ pub struct Moved {
 }
 
 /// A ratchet's count of each file outside test code, by column, by its path from the root.
-pub type FileCounts<const N: usize> = BTreeMap<String, [usize; N]>;
+pub(crate) type FileCounts<const N: usize> = BTreeMap<String, [usize; N]>;
 
 /// [`FileCounts`] of a ratchet's sites, `column` giving each site's column.
-pub fn by_file<T, const N: usize>(counts: &Counts<T>, column: impl Fn(&T) -> usize) -> FileCounts<N> {
+pub(crate) fn by_file<T, const N: usize>(counts: &Counts<T>, column: impl Fn(&T) -> usize) -> FileCounts<N> {
     let mut out: FileCounts<N> = BTreeMap::new();
     for it in counts.values().flatten() {
         out.entry(it.path.clone()).or_insert([0; N])[column(&it.what)] += 1;
@@ -450,7 +452,7 @@ pub fn by_file<T, const N: usize>(counts: &Counts<T>, column: impl Fn(&T) -> usi
 
 /// A moved file's counts: as it stood at the base, and now.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MovedCount<const N: usize> {
+pub(crate) struct MovedCount<const N: usize> {
     pub moved: Moved,
     pub then: [usize; N],
     pub now: [usize; N],
@@ -467,7 +469,7 @@ pub struct MovedCount<const N: usize> {
 /// whatever its row (a policy's `at_zero`) is held there by its own check,
 /// which no move reaches.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Moves<const N: usize> {
+pub(crate) struct Moves<const N: usize> {
     pub files: Vec<MovedCount<N>>,
 }
 
@@ -501,14 +503,14 @@ impl<const N: usize> Moves<N> {
     }
 
     /// No file moved (no base given, or none crossed a crate).
-    pub fn none() -> Moves<N> {
+    pub(crate) fn none() -> Moves<N> {
         Moves { files: Vec::new() }
     }
 
     /// The moves of `moved`, each with its count at the base (`then`, the ratchet's count of the
     /// base's tree) and now (`now`, of the tree's); a moved file with no site then or now is
     /// left out.
-    pub fn of(moved: Vec<Moved>, then: &FileCounts<N>, now: &FileCounts<N>) -> Moves<N> {
+    pub(crate) fn of(moved: Vec<Moved>, then: &FileCounts<N>, now: &FileCounts<N>) -> Moves<N> {
         let files = moved
             .into_iter()
             .map(|moved| {
@@ -522,19 +524,19 @@ impl<const N: usize> Moves<N> {
     }
 
     /// What the files moved into `krate` held in `column` at the base.
-    pub fn into(&self, krate: &str, column: usize) -> usize {
+    pub(crate) fn into(&self, krate: &str, column: usize) -> usize {
         self.files.iter().filter(|it| it.moved.to_crate == krate).map(|it| it.then[column])
             .try_fold(0usize, usize::checked_add).expect("moved site count overflow")
     }
 
     /// What the files moved out of `krate` held in `column` at the base.
-    pub fn out_of(&self, krate: &str, column: usize) -> usize {
+    pub(crate) fn out_of(&self, krate: &str, column: usize) -> usize {
         self.files.iter().filter(|it| it.moved.from_crate == krate).map(|it| it.then[column])
             .try_fold(0usize, usize::checked_add).expect("moved site count overflow")
     }
 
     /// Every crate a move left or reached.
-    pub fn crates(&self) -> BTreeSet<String> {
+    pub(crate) fn crates(&self) -> BTreeSet<String> {
         self.files.iter().flat_map(|it| [it.moved.from_crate.clone(), it.moved.to_crate.clone()]).collect()
     }
 
@@ -542,14 +544,14 @@ impl<const N: usize> Moves<N> {
     /// plus what moved in, less what moved out; `None` when more moved out than `then` and the
     /// moves in hold (the moved sites were not counted in it at the base: test code then, or a
     /// crate not counted), which no row satisfies.
-    pub fn allowed(&self, krate: &str, column: usize, then: usize) -> Option<usize> {
+    pub(crate) fn allowed(&self, krate: &str, column: usize, then: usize) -> Option<usize> {
         Transfer { incoming: self.into(krate, column), outgoing: self.out_of(krate, column) }.allowed(then)
     }
 
     /// The refusal of the row of `krate` (`now` in `column`, named `name` for a list of more
     /// than one column) over what its base's row `then` and the moves allow, or none: a line of
     /// `list`, the rule `rule` named.
-    pub fn rise(&self, list: &str, krate: &str, column: usize, name: Option<&str>, now: usize, then: usize, rule: &str) -> Option<String> {
+    pub(crate) fn rise(&self, list: &str, krate: &str, column: usize, name: Option<&str>, now: usize, then: usize, rule: &str) -> Option<String> {
         let transfer = Transfer { incoming: self.into(krate, column), outgoing: self.out_of(krate, column) };
         Self::rise_with(transfer, list, krate, name, now, then, rule)
     }
@@ -583,7 +585,7 @@ impl<const N: usize> Moves<N> {
 
     /// The refusal of each moved file that holds more now than it held at the base, column by
     /// column (`names` the list's columns, one name for a list of one): a line of `list`.
-    pub fn grown(&self, list: &str, names: &[&str], rule: &str) -> Vec<String> {
+    pub(crate) fn grown(&self, list: &str, names: &[&str], rule: &str) -> Vec<String> {
         let mut out = Vec::new();
         for it in &self.files {
             let Moved { from, from_crate, to, to_crate } = &it.moved;
@@ -606,7 +608,7 @@ impl<const N: usize> Moves<N> {
     /// For a `write` that never raises a row: each crate files moved into held at the greater
     /// of its row in `rows` and what the base's row in `base_rows` and the moves allow it, so
     /// the write keeps the lower of that and its count.
-    pub fn raise_rows(&self, rows: &mut BTreeMap<String, [usize; N]>, base_rows: &BTreeMap<String, [usize; N]>) {
+    pub(crate) fn raise_rows(&self, rows: &mut BTreeMap<String, [usize; N]>, base_rows: &BTreeMap<String, [usize; N]>) {
         let transfers = self.transfers();
         let into: BTreeSet<&str> = self.files.iter().map(|it| it.moved.to_crate.as_str()).collect();
         for krate in into {
@@ -626,7 +628,7 @@ impl<const N: usize> Moves<N> {
 /// holds now: `since` the tree's diff, `now` the ratchet's count of the tree by file, and
 /// `count_base` the ratchet's own count run on a checkout (given the base's, extracted only
 /// when a rename leaves its crate's directory). A rename inside one crate's directory is no move.
-pub fn moves_since<const N: usize>(
+pub(crate) fn moves_since<const N: usize>(
     root: &Path,
     base: &str,
     since: &Since,
@@ -682,7 +684,7 @@ pub fn moves_since<const N: usize>(
 ///   - the 3 moved out and one site added in `a`: refused, `a` may be 2;
 ///   - a new file (no rename) in a new crate with 2 sites: refused, as before;
 ///   - moved into a crate of `policy.at_zero` (when it has one): refused, held at 0.
-pub fn move_cases<T: Clone>(policy: &Policy<'_>, what: T) -> Vec<String> {
+pub(crate) fn move_cases<T: Clone>(policy: &Policy<'_>, what: T) -> Vec<String> {
     let mut failed = Vec::new();
     let hits = |path: &str, n: usize| -> Vec<Hit<T>> { (1..=n).map(|line| Hit { path: path.to_owned(), line, what: what.clone() }).collect() };
     let (from, to) = ("crates/a/src/m.rs", "crates/b/src/m.rs");
@@ -778,10 +780,10 @@ pub fn move_cases<T: Clone>(policy: &Policy<'_>, what: T) -> Vec<String> {
     tar.extend(padded(b"two"));
     tar.extend(vec![0u8; 1024]);
     let read = BaseTree::new().map_err(|e| e.to_string()).and_then(|tree| {
-        let path = tree.dir.join("t.tar");
+        let path = tree.dir.path().join("t.tar");
         std::fs::write(&path, &tar).map_err(|e| e.to_string())?;
-        untar(&path, &tree.dir.join("out"))?;
-        let text = |at: &str| std::fs::read_to_string(tree.dir.join("out").join(at)).map_err(|e| format!("{at}: {e}"));
+        untar(&path, &tree.dir.path().join("out"))?;
+        let text = |at: &str| std::fs::read_to_string(tree.dir.path().join("out").join(at)).map_err(|e| format!("{at}: {e}"));
         Ok((text("crates/long/src/lib.rs")?, text("crates/b/src/lib.rs")?))
     });
     if read != Ok(("one".to_owned(), "two".to_owned())) {
@@ -792,7 +794,7 @@ pub fn move_cases<T: Clone>(policy: &Policy<'_>, what: T) -> Vec<String> {
 
 /// What `base` says of the list `list`: its rows (none when it has no list, before the ratchet
 /// began), and the tree against it under crates/ ([`Since`]).
-pub fn at_base(root: &Path, base: &str, list: &str) -> Result<(Option<BTreeMap<String, usize>>, Since), BaseError> {
+pub(crate) fn at_base(root: &Path, base: &str, list: &str) -> Result<(Option<BTreeMap<String, usize>>, Since), BaseError> {
     let id = commit_id(root, base)?;
     let failed = |what: &'static str| move |why: String| BaseError::Git { base: base.to_owned(), what, why };
     let listed = git(root, &["--literal-pathspecs", "ls-tree", "--name-only", &id, "--", list]).map_err(failed("list its tree"))?;
@@ -808,7 +810,7 @@ pub fn at_base(root: &Path, base: &str, list: &str) -> Result<(Option<BTreeMap<S
 
 /// How a ratchet's list is held: the list's path, what a site is (plural, for a message), what
 /// to write instead and the rule, and the crates held at 0 whatever the list says.
-pub struct Policy<'a> {
+pub(crate) struct Policy<'a> {
     pub list: &'a str,
     pub noun: &'a str,
     pub instead: &'a str,
@@ -821,7 +823,7 @@ pub struct Policy<'a> {
 /// `moves` the files moved whole between crates since it ([`Moves`]), and `named` a site as a
 /// message names it. A crate with no row is held to 0; a crate of `policy.at_zero` is held to
 /// 0 whatever its row, every site named, moved in or not.
-pub fn problems<T>(
+pub(crate) fn problems<T>(
     policy: &Policy<'_>,
     counts: &BTreeMap<String, Vec<Hit<T>>>,
     rows: &BTreeMap<String, usize>,
@@ -887,7 +889,7 @@ pub fn problems<T>(
 
 /// One run of a ratchet's `write` or `check`: the script, its policy and list header, the root,
 /// which command, the base (for `check`), and the line that sums the tree up.
-pub struct Run<'a> {
+pub(crate) struct Run<'a> {
     pub script: &'a str,
     pub policy: &'a Policy<'a>,
     pub header: &'a str,
@@ -902,7 +904,7 @@ pub struct Run<'a> {
 /// given, with the files moved between crates since it, `count` the ratchet's count of a
 /// checkout run on the base's) and ends the process with status 1, every problem printed, when
 /// one is found.
-pub fn write_or_check<T>(
+pub(crate) fn write_or_check<T>(
     run: &Run<'_>,
     counts: &BTreeMap<String, Vec<Hit<T>>>,
     named: impl Fn(&Hit<T>) -> String,

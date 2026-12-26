@@ -31,9 +31,8 @@ use core::fmt;
 use foldhash::fast::FixedState;
 use indexmap::IndexMap as OrderMap;
 use indexmap::IndexSet as OrderSet;
-use blaze_own::blaze_int;
 use blaze_own::cap::{Vec as CapVec, VecDeque};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 
 use crate::first_call::Symbol;
 use crate::guarded::{Guard, GuardedVec, guard};
@@ -121,7 +120,7 @@ impl JitConfig {
     /// `compile_workers >= 2`, and scales `max_speculative_queued` to 8x workers within `[64, 512]`
     /// (Rule 18).
     pub fn for_cores(avail_cores: usize, max_workers: usize, demand_bound: Nanos) -> JitConfig {
-        let cap = max_workers.clamp(1, blaze_int::idx(u32::MAX));
+        let cap = max_workers.clamp(1, u32::MAX as usize);
         let compile_workers_usize = avail_cores.saturating_sub(1).clamp(1, cap);
         let compile_workers = u32::try_from(compile_workers_usize).unwrap_or(u32::MAX);
         let tier_up_workers = if avail_cores <= 2 {
@@ -148,7 +147,7 @@ impl JitConfig {
         let min_one = if self.reserve_demand_workers == 0 { 1 } else { self.reserve_demand_workers };
         let max_allowed = self.compile_workers - 1;
         let clamped = if min_one > max_allowed { max_allowed } else { min_one };
-        blaze_int::idx(clamped)
+        clamped as usize
     }
 }
 
@@ -607,8 +606,8 @@ impl<'a> JitScheduler<'a> {
         // element bounds both lengths, including on 32-bit targets.
         let capacity = isize::MAX.unsigned_abs() / core::mem::size_of::<Option<JobKey>>();
         let limit = u32::try_from(capacity).unwrap_or(u32::MAX);
-        let cw = blaze_int::idx(config.compile_workers);
-        let tw = blaze_int::idx(config.tier_up_workers);
+        let cw = config.compile_workers as usize;
+        let tw = config.tier_up_workers as usize;
         if cw > capacity {
             return Err(JitSchedError::InvalidCompileWorker {
                 worker: JitWorkerId(config.compile_workers - 1),
@@ -968,7 +967,7 @@ impl<'a> JitScheduler<'a> {
         if let Some(job) = self.jobs.get_mut(&key) {
             #[cfg(test)]
             if let Some(dup_worker) = dup_compile_plant.then(|| self.compile_idle.pop()).flatten() {
-                let index = blaze_int::idx(dup_worker.0);
+                let index = dup_worker.0 as usize;
                 let Some(busy) = self.compile_busy.get_mut(index) else { return };
                 *busy = Some(key);
                 self.busy_demand_count += 1;
@@ -1238,7 +1237,7 @@ impl<'a> JitScheduler<'a> {
                 break;
             };
             if let Some(job) = self.jobs.get_mut(&key) {
-                let Some(busy) = self.compile_busy.get_mut(blaze_int::idx(worker.0)) else {
+                let Some(busy) = self.compile_busy.get_mut(worker.0 as usize) else {
                     self.compile_idle.push(worker);
                     { let alloc = self.alloc; self.demand_queue.0.push_front(key, alloc); }
                     break;
@@ -1295,7 +1294,7 @@ impl<'a> JitScheduler<'a> {
                 break;
             };
             if let Some(job) = self.jobs.get_mut(&key) {
-                let Some(busy) = self.compile_busy.get_mut(blaze_int::idx(worker.0)) else {
+                let Some(busy) = self.compile_busy.get_mut(worker.0 as usize) else {
                     self.compile_idle.push(worker);
                     self.spec_queue.push(key);
                     break;
@@ -1323,7 +1322,7 @@ impl<'a> JitScheduler<'a> {
         out: &mut impl Extend<JitEffect>,
     ) -> Result<(), JitSchedError> {
         let invalid = JitSchedError::InvalidCompileWorker { worker, count: self.config.compile_workers };
-        let index = blaze_int::idx(worker.0);
+        let index = worker.0 as usize;
         let slot = self.compile_busy.get_mut(index).ok_or(invalid)?;
         let Some(assigned) = *slot else {
             return Err(JitSchedError::CompileWorkerIdle { worker });
@@ -1523,7 +1522,7 @@ impl<'a> JitScheduler<'a> {
                 break;
             };
             if let Some(entry) = self.tier_up_jobs.get_mut(&key) {
-                let Some(busy) = self.tier_up_busy.get_mut(blaze_int::idx(worker.0)) else {
+                let Some(busy) = self.tier_up_busy.get_mut(worker.0 as usize) else {
                     self.tier_up_idle.push(worker);
                     self.tier_up_queue.push(key);
                     break;
@@ -1550,7 +1549,7 @@ impl<'a> JitScheduler<'a> {
         out: &mut impl Extend<JitEffect>,
     ) -> Result<(), JitSchedError> {
         let invalid = JitSchedError::InvalidTierUpWorker { worker, count: self.config.tier_up_workers };
-        let index = blaze_int::idx(worker.0);
+        let index = worker.0 as usize;
         let slot_ref = self.tier_up_busy.get_mut(index).ok_or(invalid)?;
         let Some(assigned) = *slot_ref else {
             return Err(JitSchedError::TierUpWorkerIdle { worker });
@@ -1953,7 +1952,7 @@ mod tests {
         DemandFailWhy, JitConfig, JitEffect, JitEvent, JitPlant, JitSchedError, JitScheduler,
         JitWorkerId, JobClass, JobKey, OSR_URGENCY_MAX, RunId, TierUpSkipWhy, TierUpWorkerId, Waiter,
     };
-    use blaze_own::blaze_int;
+    
     use crate::first_call::Symbol;
     use crate::guarded::GuardedVec;
     use crate::test_support::{must_ok, must_some};
@@ -2050,9 +2049,9 @@ mod tests {
         let mut effects: GuardedVec<JitEffect> = GuardedVec::new_in(alloc);
 
         let mut compile_busy: GuardedVec<Option<(RunId, Symbol)>> =
-            { GuardedVec::from_elem(None, blaze_int::idx(compile_workers), alloc) };
+            { GuardedVec::from_elem(None, compile_workers as usize, alloc) };
         let mut tier_up_busy: GuardedVec<Option<(RunId, Symbol)>> =
-            { GuardedVec::from_elem(None, blaze_int::idx(tier_up_workers), alloc) };
+            { GuardedVec::from_elem(None, tier_up_workers as usize, alloc) };
         // Active in-flight compiles per (run, sym) to catch DuplicateCompile.
         let mut active_compiles: BTreeMap<(u32, u8), usize> = BTreeMap::new();
         // Settled symbols (compiled OK once) per (run, sym).
@@ -2254,7 +2253,7 @@ mod tests {
 
             // Check invariants after every step!
             if compile_workers >= 2 {
-                let max_spec = blaze_int::idx(compile_workers) - cfg.effective_reserve();
+                let max_spec = (compile_workers as usize) - cfg.effective_reserve();
                 if sched.speculative_busy() > max_spec {
                     return Err(broke(JitBroken::DemandStarved {
                         compile_workers,
@@ -2377,7 +2376,7 @@ mod tests {
             match eff {
                 JitEffect::DispatchCompile { worker, run, symbol, class: _ } => {
                     let slot = compile_busy
-                        .get_mut(blaze_int::idx(worker.0))
+                        .get_mut(worker.0 as usize)
                         .ok_or_else(|| harness("invalid compile worker"))?;
                     if slot.is_some() {
                         return Err(broke(JitBroken::WorkerOverbooked { worker: worker.0 }));
@@ -2428,7 +2427,7 @@ mod tests {
                 }
                 JitEffect::DispatchTierUp { worker, run, slot: _, symbol } => {
                     let slot = tier_up_busy
-                        .get_mut(blaze_int::idx(worker.0))
+                        .get_mut(worker.0 as usize)
                         .ok_or_else(|| harness("invalid tier-up worker"))?;
                     if slot.is_some() {
                         return Err(broke(JitBroken::WorkerOverbooked { worker: worker.0 }));
@@ -2770,7 +2769,7 @@ mod tests {
     fn eighteen_core_saturation_case(tape: &Tape, plant: JitPlant) -> Result<(), Broken<JitBroken>> {
         let bound_ns = tape.range(100..400, "demand_bound") * 10;
         let cfg = JitConfig::for_cores(18, 256, Nanos(bound_ns));
-        let cw = blaze_int::idx(cfg.compile_workers);
+        let cw = cfg.compile_workers as usize;
         let max_spec_workers = cw - cfg.effective_reserve();
         let alloc = blaze_own::testing::heap().alloc();
         let mut sched = JitScheduler::new_planted(cfg, plant, alloc).map_err(harness)?;
@@ -2805,7 +2804,7 @@ mod tests {
                 .map_err(harness)?;
             for eff in effects.iter().copied() {
                 if let JitEffect::DispatchCompile { worker, run: _, symbol, class } = eff {
-                    let w_idx = blaze_int::idx(worker.0);
+                    let w_idx = worker.0 as usize;
                     let slot = compile_busy
                         .get_mut(w_idx)
                         .ok_or_else(|| harness("invalid compile worker"))?;
@@ -2858,7 +2857,7 @@ mod tests {
                 let mut dispatched_demand = false;
                 for eff in effects.iter().copied() {
                     if let JitEffect::DispatchCompile { worker, run: _, symbol, class } = eff {
-                        let w_idx = blaze_int::idx(worker.0);
+                        let w_idx = worker.0 as usize;
                         let slot = compile_busy
                             .get_mut(w_idx)
                             .ok_or_else(|| harness("invalid compile worker"))?;
@@ -2905,7 +2904,7 @@ mod tests {
                     for eff in effects.iter().copied() {
                         match eff {
                             JitEffect::DispatchCompile { worker, run: _, symbol, class } => {
-                                let w_idx = blaze_int::idx(worker.0);
+                                let w_idx = worker.0 as usize;
                                 let slot = compile_busy
                                     .get_mut(w_idx)
                                     .ok_or_else(|| harness("invalid compile worker"))?;
@@ -2983,7 +2982,7 @@ mod tests {
             for eff in effects.iter().copied() {
                 match eff {
                     JitEffect::DispatchCompile { worker, run: _, symbol, class } => {
-                        let w_idx = blaze_int::idx(worker.0);
+                        let w_idx = worker.0 as usize;
                         let slot = compile_busy
                             .get_mut(w_idx)
                             .ok_or_else(|| harness("invalid compile worker"))?;
@@ -3166,7 +3165,7 @@ mod tests {
             let alloc = blaze_own::testing::heap().alloc();
             let mut sched = JitScheduler::new(cfg, alloc).map_err(harness)?;
             let mut effects: GuardedVec<JitEffect> = GuardedVec::new_in(alloc);
-            let mut busy: GuardedVec<Option<Symbol>> = { GuardedVec::from_elem(None, blaze_int::idx(cw), alloc) };
+            let mut busy: GuardedVec<Option<Symbol>> = { GuardedVec::from_elem(None, cw as usize, alloc) };
             let mut pending_waiters: BTreeMap<(u64, [u8; 32]), ()> = BTreeMap::new();
             let run = RunId(0);
             let mut now = 0u64;
@@ -3192,7 +3191,7 @@ mod tests {
                         next_thread += 1;
                         let waiter = Waiter { run, thread: ThreadId(tid), slot: None, asked_at: Nanos(now) };
                         pending_waiters.insert((tid, s.0), ());
-                        let home = blaze_int::idx(sched.home_worker(aff).0);
+                        let home = sched.home_worker(aff).0 as usize;
                         let expected_worker = nearest_clockwise_idle(&busy, home);
                         sched
                             .feed(Some(aff), JitEvent::DemandTrap { run, symbol: s, waiter }, &mut effects)
@@ -3200,7 +3199,7 @@ mod tests {
                         let mut dispatched_worker = None;
                         for eff in effects.iter().copied() {
                             if let JitEffect::DispatchCompile { worker, symbol, .. } = eff {
-                                let w = blaze_int::idx(worker.0);
+                                let w = worker.0 as usize;
                                 if busy[w].is_some() {
                                     return Err(broke(JitBroken::WorkerOverbooked { worker: worker.0 }));
                                 }
@@ -3221,7 +3220,7 @@ mod tests {
                         next_sym += 1;
                         let aff = tape.range(0..64, "spec_affinity");
                         let weight = tape.range(1..1000, "weight");
-                        let home = blaze_int::idx(sched.home_worker(aff).0);
+                        let home = sched.home_worker(aff).0 as usize;
                         let idle_before = busy.iter().filter(|x| x.is_none()).count();
                         let expected_worker = (idle_before > cfg.effective_reserve())
                             .then(|| nearest_clockwise_idle(&busy, home))
@@ -3236,7 +3235,7 @@ mod tests {
                         let mut dispatched_worker = None;
                         for eff in effects.iter().copied() {
                             if let JitEffect::DispatchCompile { worker, symbol, .. } = eff {
-                                let w = blaze_int::idx(worker.0);
+                                let w = worker.0 as usize;
                                 if busy[w].is_some() {
                                     return Err(broke(JitBroken::WorkerOverbooked { worker: worker.0 }));
                                 }
@@ -3276,7 +3275,7 @@ mod tests {
                             for eff in effects.iter().copied() {
                                 match eff {
                                     JitEffect::DispatchCompile { worker, symbol, .. } => {
-                                        let wi = blaze_int::idx(worker.0);
+                                        let wi = worker.0 as usize;
                                         if busy[wi].is_some() {
                                             return Err(broke(JitBroken::WorkerOverbooked { worker: worker.0 }));
                                         }
@@ -3330,7 +3329,7 @@ mod tests {
                 for eff in effects.iter().copied() {
                     match eff {
                         JitEffect::DispatchCompile { worker, symbol, .. } => {
-                            let wi = blaze_int::idx(worker.0);
+                            let wi = worker.0 as usize;
                             if busy[wi].is_some() {
                                 return Err(broke(JitBroken::WorkerOverbooked { worker: worker.0 }));
                             }

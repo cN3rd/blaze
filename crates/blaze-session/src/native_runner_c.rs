@@ -553,7 +553,7 @@ impl Display for CStoreError {
 impl CStoreError {
     fn accounted_for(self, why: Ignore) {
         if let Self::Plain(error) = self {
-            bstd::error::ignored(error, why);
+            drop(error);
         }
     }
 }
@@ -822,7 +822,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
     // One get: the built record, read in place.
     let held = store.get(&cx, Key(key)).map_err(|e| {
         let words = kept(scratch, format_args!("the store: {e}"));
-        bstd::error::ignored(e, Ignore::BuiltInWords);
+        drop(e);
         CTaskWhy::Built { words }
     })?;
     if let Some(held) = held {
@@ -957,7 +957,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
                 }
                 None => kept(scratch, format_args!("{error}")),
             };
-            bstd::error::ignored(error, Ignore::SaidInWords);
+            drop(error);
             return Err(CTaskWhy::Tasks { words });
         }
     };
@@ -992,7 +992,7 @@ pub(crate) fn built_for<'s, 'm: 's>(
     };
     store.put(&cx, Key(key), &encoded).map_err(|e| {
         let words = kept(scratch, format_args!("the store: {e}"));
-        bstd::error::ignored(e, Ignore::BuiltInWords);
+        drop(e);
         CTaskWhy::Built { words }
     })?;
     let payload: &'s [u8] = scratch.alloc_slice_copy(&body);
@@ -1267,7 +1267,7 @@ fn package_digest(list: &CrateList<'_>, r: usize, files: [u8; 32]) -> ContentId 
     let shown = list.shown_from(r);
     let dir = shown.strip_prefix('/').and_then(|rest| rest.split_once('/')).map_or("", |(_, dir)| dir.trim_end_matches('/'));
     let mut digest = Hasher::new("blaze-cli c tasks laid package 1");
-    digest.update(&files).update(&(bstd::int::Cast::<usize, u64>::widen(dir.len())).to_le_bytes()).update(dir.as_bytes());
+    digest.update(&files).update(&((dir.len() as u64)).to_le_bytes()).update(dir.as_bytes());
     digest.finish()
 }
 
@@ -1925,7 +1925,7 @@ mod checkout_tests {
         };
         let keys = || {
             let identity = id.key();
-            let digest = SdkKey::darwin_digest(sdk.path_str(), &std::sync::OnceLock::new(), &identity, &scratch).expect("SDK tree");
+            let digest = SdkKey::darwin_digest(sdk.path().to_str().unwrap(), &std::sync::OnceLock::new(), &identity, &scratch).expect("SDK tree");
             (built(SdkKey::Digest(digest)), built(SdkKey::PinnedDarwin { digest, identity }))
         };
         sdk.write("usr/include/api.h", b"#define API 1");
@@ -1960,8 +1960,8 @@ mod checkout_tests {
         let scratch = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("scratch frame");
         let alloc = blaze_own::testing::heap().alloc();
 
-        let walk_a = { walk_checkout_pkg(tree_a.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk tree_a") };
-        let walk_b = { walk_checkout_pkg(tree_b.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk tree_b") };
+        let walk_a = { walk_checkout_pkg(tree_a.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk tree_a") };
+        let walk_b = { walk_checkout_pkg(tree_b.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk tree_b") };
 
         assert_eq!(walk_a.digest, walk_b.digest, "equal trees must hash to the same digest regardless of target/.git noise");
         let paths_a: std::vec::Vec<&str> = walk_a.files.iter().map(|s| s.as_str()).collect();
@@ -1969,12 +1969,12 @@ mod checkout_tests {
 
         // Editing one file must move the digest.
         tree_b.write("src/helpers.c", b"int helper(void) { return 43; }\n");
-        let walk_edited = { walk_checkout_pkg(tree_b.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk edited tree_b") };
+        let walk_edited = { walk_checkout_pkg(tree_b.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk edited tree_b") };
         assert_ne!(walk_edited.digest, walk_a.digest, "editing a source file must change the digest");
 
         // Adding a new file must move the digest.
         tree_a.write("include/extra.h", b"#define EXTRA 1\n");
-        let walk_added = { walk_checkout_pkg(tree_a.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk tree_a with extra file") };
+        let walk_added = { walk_checkout_pkg(tree_a.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk tree_a with extra file") };
         assert_ne!(walk_added.digest, walk_a.digest, "adding a file must change the digest");
     }
 
@@ -1990,11 +1990,11 @@ mod checkout_tests {
         let scratch = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("scratch frame");
         let alloc = blaze_own::testing::heap().alloc();
 
-        let walk = { walk_checkout_pkg(src.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk src") };
+        let walk = { walk_checkout_pkg(src.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("walk src") };
         let hex_bytes = crate::fetch::key_hex(&walk.digest);
         let hex = core::str::from_utf8(&hex_bytes).expect("hex utf8");
 
-        let laid_first = lay_checkout_snapshot(work.path_str(), src.path_str(), &walk, alloc, &scratch).expect("lay snapshot first time");
+        let laid_first = lay_checkout_snapshot(work.path().to_str().unwrap(), src.path().to_str().unwrap(), &walk, alloc, &scratch).expect("lay snapshot first time");
         assert!(laid_first.ends_with(&std::format!("/pkg/{hex}")), "snapshot path should end with /pkg/<hex>, got {laid_first}");
         assert_eq!(std::fs::read(Path::new(laid_first).join("src/vm/helpers.c")).expect("read laid c file"), b"int vm(void) { return 7; }\n");
         assert!(!Path::new(laid_first).join("target").exists(), "target/ must not be copied into snapshot");
@@ -2011,7 +2011,7 @@ mod checkout_tests {
         // Mutate the source tree after laying; re-laying the same `walk` into the same `work` must
         // idempotently reuse the existing immutable snapshot without re-reading the mutated source.
         src.write("src/vm/helpers.c", b"int vm(void) { return 999; }\n");
-        let laid_again = lay_checkout_snapshot(work.path_str(), src.path_str(), &walk, alloc, &scratch).expect("reuse existing snapshot");
+        let laid_again = lay_checkout_snapshot(work.path().to_str().unwrap(), src.path().to_str().unwrap(), &walk, alloc, &scratch).expect("reuse existing snapshot");
         assert_eq!(laid_again, laid_first, "idempotent reuse must return the same canonical snapshot folder");
         assert_eq!(
             std::fs::read(Path::new(laid_again).join("src/vm/helpers.c")).expect("read reused snapshot"),
@@ -2022,7 +2022,7 @@ mod checkout_tests {
         // Laying the stale `walk` against the mutated source into a FRESH work dir must detect the
         // digest mismatch (TOCTOU protection) and leave no partial directory behind.
         let fresh_work = TempDir::new("snap-toctou");
-        let err = lay_checkout_snapshot(fresh_work.path_str(), src.path_str(), &walk, alloc, &scratch)
+        let err = lay_checkout_snapshot(fresh_work.path().to_str().unwrap(), src.path().to_str().unwrap(), &walk, alloc, &scratch)
             .expect_err("mutated source must be refused when laying fresh snapshot");
         let words = std::format!("{err}");
         assert!(words.contains("changed while laying its snapshot"), "unexpected error: {words}");
@@ -2068,7 +2068,7 @@ mod checkout_tests {
             pkg_escape.write("Cargo.toml", b"[package]\n");
             symlink(outside.path().join("secret.txt"), pkg_escape.path().join("escape.h")).expect("create escaping symlink");
             let err = {
-                walk_checkout_pkg(pkg_escape.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc)
+                walk_checkout_pkg(pkg_escape.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc)
                     .err()
                     .expect("escaping symlink must be refused")
             };
@@ -2078,7 +2078,7 @@ mod checkout_tests {
             let pkg_broken = TempDir::new("symlink-broken");
             pkg_broken.write("Cargo.toml", b"[package]\n");
             symlink(pkg_broken.path().join("does-not-exist.h"), pkg_broken.path().join("broken.h")).expect("create broken symlink");
-            let broken = { walk_checkout_pkg(pkg_broken.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc) };
+            let broken = { walk_checkout_pkg(pkg_broken.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc) };
             assert!(broken.is_err(), "broken symlink must be refused");
 
             // 3. Symlink directory cycle must be refused.
@@ -2086,7 +2086,7 @@ mod checkout_tests {
             pkg_cycle.write("sub/file.c", b"int x;\n");
             symlink(pkg_cycle.path(), pkg_cycle.path().join("sub/loop")).expect("create directory cycle symlink");
             let err = {
-                walk_checkout_pkg(pkg_cycle.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc)
+                walk_checkout_pkg(pkg_cycle.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc)
                     .err()
                     .expect("symlink directory cycle must be refused")
             };
@@ -2098,10 +2098,10 @@ mod checkout_tests {
             std::fs::create_dir_all(pkg_ok.path().join("src")).expect("create src dir");
             symlink("../include/real.h", pkg_ok.path().join("src/alias.h")).expect("create internal symlink");
             let walk = {
-                walk_checkout_pkg(pkg_ok.path_str(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("internal symlink accepted")
+                walk_checkout_pkg(pkg_ok.path().to_str().unwrap(), CheckoutLimits::DEFAULT, &scratch, alloc).expect("internal symlink accepted")
             };
             let work = TempDir::new("symlink-internal-work");
-            let laid = lay_checkout_snapshot(work.path_str(), pkg_ok.path_str(), &walk, alloc, &scratch).expect("lay internal symlink snapshot");
+            let laid = lay_checkout_snapshot(work.path().to_str().unwrap(), pkg_ok.path().to_str().unwrap(), &walk, alloc, &scratch).expect("lay internal symlink snapshot");
             assert_eq!(std::fs::read(Path::new(laid).join("src/alias.h")).expect("read materialized symlink"), b"#define OK 1\n");
         }
     }
@@ -2116,7 +2116,7 @@ mod checkout_tests {
         let scratch = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("scratch frame");
         let alloc = blaze_own::testing::heap().alloc();
 
-        let walk = |limits| { walk_checkout_pkg(tree.path_str(), limits, &scratch, alloc) };
+        let walk = |limits| { walk_checkout_pkg(tree.path().to_str().unwrap(), limits, &scratch, alloc) };
 
         // Exceeds max_files.
         let tight_files = CheckoutLimits { max_files: 2, ..CheckoutLimits::DEFAULT };
@@ -2146,7 +2146,7 @@ mod checkout_tests {
         let fs = io.need_fs().expect("simulated fs");
         let cx = io.cx(core::time::Duration::from_secs(30), bstd::mem::TASK_FRAME).expect("simulated cx");
         let scratch = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).expect("scratch frame");
-        let expected = blaze_proc_macro::clang_shelf::resolve_shelf_paths(home.path_str(), crate::graph::TRIPLE)
+        let expected = blaze_proc_macro::clang_shelf::resolve_shelf_paths(home.path().to_str().unwrap(), crate::graph::TRIPLE)
             .expect("host has a clang pin");
         struct NoSysroot;
         impl super::LinuxSysrootSource for NoSysroot {
@@ -2159,8 +2159,8 @@ mod checkout_tests {
         let err = match set_up(
             &cx,
             &fs,
-            Some(home.path_str()),
-            Some(crate::store::HomeRoot::UserHome(home.path_str())),
+            Some(home.path().to_str().unwrap()),
+            Some(crate::store::HomeRoot::UserHome(home.path().to_str().unwrap())),
             crate::graph::TargetTriple::host().unwrap_or(crate::graph::TargetTriple::Aarch64UnknownLinuxGnu),
             sdk,
             ShelfMode::Offline,

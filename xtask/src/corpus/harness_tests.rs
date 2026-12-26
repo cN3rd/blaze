@@ -479,7 +479,7 @@ fn dag_sim_case(tape: &Tape, plant: SchedulerPlant) -> Result<(), Broken<DagBrok
 
 #[test]
 fn sparse_graph_resolves_host_and_default_feature_edges() -> Result<(), String> {
-    let tmp = must_ok(TempDir::new("corpus-index-"), "offline sparse index");
+    let tmp = must_ok(tempfile::Builder::new().prefix("corpus-index-").tempdir(), "offline sparse index");
     let index = super::SparseIndexCache::new(tmp.path().to_owned(), true);
     let specs = ["app", "enabled", "disabled", "win", "linux", "wasm", "dev"].map(|name| {
         super::CrateSpec::registry(name.to_owned(), "1.0.0".to_owned(), None)
@@ -1214,7 +1214,7 @@ fn cli_and_json_parse_all_ledger_mirror_envelope_and_perses_options() {
 
 #[test]
 fn offline_exact_selector_reads_nested_registry_cache() {
-    let tmp = must_ok(TempDir::new("corpus-selector-"), "tempdir");
+    let tmp = must_ok(tempfile::Builder::new().prefix("corpus-selector-").tempdir(), "tempdir");
     let registry = tmp.path().join("index.crates.io-1949cf8c6b5b557f");
     must_ok(std::fs::create_dir(&registry), "create cache");
     let archive = registry.join("serde-1.0.219.crate");
@@ -1233,7 +1233,7 @@ fn offline_exact_selector_reads_nested_registry_cache() {
 
 #[test]
 fn local_mirror_serves_cached_tarballs_without_network() {
-    let tmp = must_ok(TempDir::new("blaze-corpus-mirror-unit-"), "tempdir");
+    let tmp = must_ok(tempfile::Builder::new().prefix("blaze-corpus-mirror-unit-").tempdir(), "tempdir");
     let mirror_dir = tmp.path();
     let tarball = mirror_dir.join("serde-1.0.219.crate");
     must_ok(std::fs::write(&tarball, b"dummy-tarball-bytes"), "write tarball");

@@ -459,11 +459,11 @@ impl blaze_cas::plain::Par for CxPar<'_> {
             }
             handles.into_iter().rev().for_each(|handle| {
                 if let Err(error) = handle.join(self.cx) {
-                    bstd::error::ignored(error, StripeResults);
+                    drop(error);
                 }
             });
             if let Err(error) = scope.join(self.cx) {
-                bstd::error::ignored(error, StripeResults);
+                drop(error);
             }
         }
         for (offset, mine, result) in stripes {

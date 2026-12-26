@@ -9,7 +9,6 @@
 //! fingerprint prefilter (`prefilter.rs`, the reference's `DeepRejectCtxt::args_may_unify` in
 //! `assemble_impl_candidates`).
 
-use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 
 use crate::assembly::{AStep, BuiltinSource, Cand, Cx, Done, MergeInfo, Merger, Source, Step, Via};

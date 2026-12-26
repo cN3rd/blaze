@@ -9,7 +9,7 @@ fn printable(c: char) -> bool {
 
 /// `repr(s)` of a string: in `'` unless it holds a `'` and no `"`, with `\\`, `\n`, `\r`,
 /// `\t`, the quote and what is not printable escaped.
-pub fn repr_str(s: &str) -> String {
+pub(crate) fn repr_str(s: &str) -> String {
     let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
     let mut out = String::with_capacity(s.len() + 2);
     out.push(quote);
@@ -34,6 +34,6 @@ pub fn repr_str(s: &str) -> String {
     out
 }
 
-pub fn repr_strs<S: AsRef<str>>(items: &[S]) -> String {
+pub(crate) fn repr_strs<S: AsRef<str>>(items: &[S]) -> String {
     format!("[{}]", items.iter().map(|it| repr_str(it.as_ref())).collect::<Vec<_>>().join(", "))
 }

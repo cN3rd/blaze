@@ -1,7 +1,6 @@
 //! `memcpy`, `memmove` and `memset` (lib.rs, "Bulk memory"): inline for a constant length up
 //! to the bound, else a call of the system routine; and the copies of `byval` arguments.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_lir::{Op, Value};

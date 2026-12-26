@@ -1888,7 +1888,7 @@ mod tests {
         use std::os::unix::process::ExitStatusExt as _;
         use std::process::ExitStatus;
 
-        let work = must_ok(blaze_core::temp::TempDir::new("smoke-standalone-"), "temp dir");
+        let work = must_ok(tempfile::Builder::new().prefix("smoke-standalone-").tempdir(), "temp dir");
         let (dir, source) = Probe::Standalone.prepare(work.path(), work.path())?;
         assert_eq!(dir, work.path().join("standalone"));
         assert_eq!(source, Some(dir.join("hello.rs")));
@@ -2028,7 +2028,7 @@ mod tests {
 
     #[test]
     fn step_traces_are_archived_before_later_steps_overwrite_them() {
-        let tmp = must_ok(blaze_core::temp::TempDir::new("smoke-traces-"), "temp dir");
+        let tmp = must_ok(tempfile::Builder::new().prefix("smoke-traces-").tempdir(), "temp dir");
         let project = tmp.path().join("hello");
         let logs = tmp.path().join("logs");
         let blaze_dir = project.join(blaze_paths::checkout::STATE);
@@ -2090,7 +2090,7 @@ mod tests {
 
     #[test]
     fn seed_pinned_toolchain_shelf_copies_only_manifest_and_referenced_packs() {
-        let tmp = must_ok(blaze_core::temp::TempDir::new("smoke-seed-tc-"), "temp dir");
+        let tmp = must_ok(tempfile::Builder::new().prefix("smoke-seed-tc-").tempdir(), "temp dir");
         let root = tmp.path().join("repo");
         let src_tc = tmp.path().join("ambient-tc");
         let dst_tc = tmp.path().join("fresh-home/toolchain");

@@ -17,7 +17,6 @@
 //! see `add_explicit`). R6's errors (cells/early.rs) are written at their use or call, R8's at
 //! the expansion that wrote the `extern crate`, as `Ambiguous`.
 
-use blaze_own::cap::VecCompat;
 use hashbrown::HashMap;
 use blaze_id::ItemKey;
 use blaze_own::{ABTreeMap, Alloc, blaze_int::idx};

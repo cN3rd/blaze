@@ -7,7 +7,7 @@ use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use blaze_own::cap::{CompactVec, Vec as CapVec};
-use blaze_own::{Alloc, DropWith, replace_linear};
+use blaze_own::{Alloc, DropWith};
 
 use crate::canon::RespId;
 use crate::error::SolveError;

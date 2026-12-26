@@ -13,7 +13,7 @@ mod solver;
 #[cfg(test)]
 mod solver_tests;
 
-use blaze_own::{DropWith, Erased, LinearGuard, Vec, cap::Soa};
+use blaze_own::{Erased, Vec, cap::Soa};
 use core::alloc::Allocator;
 
 use crate::ScratchVec;
@@ -26,7 +26,6 @@ use crate::flow::{
 };
 use crate::moves::{Inits, OutTargets, for_each_init_effect, for_each_operand};
 use crate::record::Plant;
-use crate::guarded;
 use crate::semiring::{
     BitMatrixMut, BitMatrixView, bit_matrix_words, scratch_words, reflexive_transitive_closure,
     solve_gen_kill_squaring,

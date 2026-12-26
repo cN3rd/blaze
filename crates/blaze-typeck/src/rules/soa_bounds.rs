@@ -20,7 +20,7 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{Alloc, DropWith, blaze_int::Cast};
+use blaze_own::{Alloc, blaze_int::Cast};
 use blaze_ty::pat_ty::{
     AssocRefinement, AssumeBoundsHint, IdxIntTy, IndexBoundError, IndexBoundProof,
     IndexRefinementArg, IntInterval, IntPatTy, LenRefinedIdx, SoaColumnLayout, SymLen,

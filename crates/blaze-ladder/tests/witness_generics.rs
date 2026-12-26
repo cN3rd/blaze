@@ -2280,13 +2280,13 @@ pub fn main() -> u64 {
         must_ok(walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker, alloc()),
             "walk_records must compile WitnessByVal regression fixture");
     let stats = maker.poly_stats();
-    bstd::test::assert_eq!(walk_has_witness_body_for(&walk, fn_named(&f, "map_opt")), 0, "map_opt MUST stay concrete");
-    bstd::test::assert_eq!(walk_has_witness_body_for(&walk, fn_named(&f, "from_residual_never")), 0, "from_residual_never MUST stay concrete");
-    bstd::test::assert_eq!(walk_has_witness_body_for(&walk, fn_named(&f, "from_residual_infallible")), 0, "from_residual_infallible MUST stay concrete");
-    bstd::test::assert_eq!(walk_has_witness_body_for(&walk, fn_named(&f, "score_result_or_uninhabited")), 1, "inhabited Result<DropSmall, u8> keeps its witness body");
-    bstd::test::assert_eq!(walk_concrete_rows_for(&walk, fn_named(&f, "score_result_or_uninhabited")).len(), 2, "both Infallible and u8 rows present");
-    bstd::test::assert_eq!(stats.unique_witness_bodies, 1, "only inhabited Result<DropSmall, u8> creates a witness body");
-    bstd::test::assert_eq!(stats.witness_trampolines, 1, "Result<u8, Infallible> stays concrete while Result<DropSmall, u8> uses trampoline");
+    assert_eq!(walk_has_witness_body_for(&walk, fn_named(&f, "map_opt")), 0, "map_opt MUST stay concrete");
+    assert_eq!(walk_has_witness_body_for(&walk, fn_named(&f, "from_residual_never")), 0, "from_residual_never MUST stay concrete");
+    assert_eq!(walk_has_witness_body_for(&walk, fn_named(&f, "from_residual_infallible")), 0, "from_residual_infallible MUST stay concrete");
+    assert_eq!(walk_has_witness_body_for(&walk, fn_named(&f, "score_result_or_uninhabited")), 1, "inhabited Result<DropSmall, u8> keeps its witness body");
+    assert_eq!(walk_concrete_rows_for(&walk, fn_named(&f, "score_result_or_uninhabited")).len(), 2, "both Infallible and u8 rows present");
+    assert_eq!(stats.unique_witness_bodies, 1, "only inhabited Result<DropSmall, u8> creates a witness body");
+    assert_eq!(stats.witness_trampolines, 1, "Result<u8, Infallible> stays concrete while Result<DropSmall, u8> uses trampoline");
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     {
@@ -2297,8 +2297,8 @@ pub fn main() -> u64 {
         let main_fn: extern "C" fn() -> u64 = unsafe { core::mem::transmute(must_ok(usize::try_from(thunk), "thunk address")) };
         let got = main_fn();
         // s_map: 15 + 12 + 27 + 1 = 55; s_cf: 9 + 6 = 15; r_inf: 15; r_u8: 116 -> total 201, drops 2
-        bstd::test::assert_eq!(got % 1_000_000, 201, "native score mismatch");
-        bstd::test::assert_eq!(got / 1_000_000, 2, "native drop count mismatch");
+        assert_eq!(got % 1_000_000, 201, "native score mismatch");
+        assert_eq!(got / 1_000_000, 2, "native drop count mismatch");
     }
 }
 
@@ -2439,5 +2439,5 @@ fn main() {
     };
     let status = blaze_ladder::run::run(&files, "src/main.rs", None, new, blaze_own::testing::heap().shared())
         .unwrap_or_else(|e| panic!("real-std WitnessByVal E2E failed: {e}"));
-    bstd::test::assert_eq!(status, 0, "real-std WitnessByVal E2E exited non-zero");
+    assert_eq!(status, 0, "real-std WitnessByVal E2E exited non-zero");
 }

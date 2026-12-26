@@ -17,7 +17,7 @@ use blaze_expand::{
 };
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, DropWith, FixedString, cap};
-use blaze_surface::{CrateItemKey, Edition};
+use blaze_surface::Edition;
 
 use crate::body::expand::{BodyCall, BodyOut, CallInput, Expand, Expansion, InputMarks, LocalForm, LocalMacro, MacroLookupError};
 use crate::scratch::{Guarded, guard, string, vector};

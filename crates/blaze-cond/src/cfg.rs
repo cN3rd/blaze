@@ -599,7 +599,7 @@ pub fn lower(
             }
             Op::All(n) | Op::Any(n) => {
                 let all = matches!(op, Op::All(_));
-                let n = blaze_int::idx(n);
+                let n = n as usize;
                 // Pop the deepest variables first. Folding a flat list in
                 // ascending variable order rebuilds every prefix, costing
                 // quadratic nodes even though the final diagram is linear.

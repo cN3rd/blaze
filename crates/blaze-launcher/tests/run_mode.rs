@@ -933,8 +933,8 @@ fn linux_guest_atexit_resolves_lazy_jit_slot_before_quiesce() {
         "launcher exited {:?}; stdout={stdout:?}; stderr={stderr:?}",
         output.status
     );
-    bstd::test::assert_eq!(stdout, "atexit-ok\n");
-    bstd::test::assert_eq!(needs_answered, 2);
+    assert_eq!(stdout, "atexit-ok\n");
+    assert_eq!(needs_answered, 2);
 }
 
 /// End-to-end regression test for GitHub issue #3161 (`blaze test` on any `thread_local!` exiting

@@ -27,7 +27,7 @@ use blaze_manifest::lock::{Checksum, LockId, LockSource};
 use blaze_own::cap::{String as CapString, Vec as CapVec};
 use blaze_unit_graph::{CfgAtom, Unit, UnitGraph, UnitId, UnitKind};
 
-use crate::guarded::{Guarded, Scratch, format_into, format_scratch, guard};
+use crate::guarded::{Scratch, format_into, format_scratch};
 use crate::module::{classify_unit_features, sorted_unit_features};
 
 use crate::{

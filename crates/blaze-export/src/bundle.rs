@@ -1,9 +1,9 @@
 //! A launcher followed by a boot image and its BZBUNDL1 trailer. On signed
 //! Mach-O the trailer ends at the code signature, which covers the boot image.
 
+use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 use core::ops::Range;
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 use blaze_text::{Put, PutDisplay, Show, Writes};
 
 use crate::{bytes, commands, macho, sign};

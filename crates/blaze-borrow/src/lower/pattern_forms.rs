@@ -52,7 +52,7 @@
 
 use blaze_flow::flow::{Block, BorrowKind, Local, Place, Proj, StmtKind};
 use blaze_flow::ScratchVec;
-use blaze_own::{Alloc, BTreeSet, cap::Vec};
+use blaze_own::{BTreeSet, cap::Vec};
 use blaze_typeck::{ExprId, List, Mutbl, Name, PNode, PTy, Pat, PatId};
 use core::alloc::Allocator;
 

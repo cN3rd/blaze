@@ -8,7 +8,7 @@
 //! every level of a shared DAG.
 
 use blaze_int::Int;
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 
 use crate::hash;
 

@@ -28,7 +28,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only, bounded loops (Rule 18).
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use foldhash::fast::FixedState;

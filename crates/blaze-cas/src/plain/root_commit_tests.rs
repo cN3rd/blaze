@@ -61,7 +61,7 @@ fn key(n: u32) -> Key {
 }
 
 fn value(n: u32) -> Vec<u8> {
-    (0..20 + blaze_int::idx(n) % 200).map(|i| blaze_int::idx(n).wrapping_mul(13).wrapping_add(i).to_le_bytes()[0]).collect()
+    (0..20 + (n as usize) % 200).map(|i| (n as usize).wrapping_mul(13).wrapping_add(i).to_le_bytes()[0]).collect()
 }
 
 /// The model: the value of the key `k` names, when `k` is one of the test's.
@@ -156,7 +156,7 @@ fn one_edit_commits_only_the_new_leaf_index_and_root() {
             let start = must_ok(u32::try_from(slot), "slot") * width;
             let count = if slot == 0 { 1 } else { width };
             { 
-                let mut keys = cap::Vec::with_capacity(blaze_int::idx(count));
+                let mut keys = cap::Vec::with_capacity((count as usize));
                 for n in start..start + count {
                     must_ok(store.put(key(n), Namespace::LOCAL, TAG, &value(n)), "put leaf");
                     keys.push(key(n));
@@ -245,7 +245,7 @@ fn unreadable(lent: &Store<'_>) -> Option<Vec<Key>> {
         Ok(found) => Ok(found.map(|lend| lend.bytes.to_vec())),
         Err(error) => {
             eprintln!("root commit: the get of a key the root names was refused: {error:?}");
-            bstd::error::ignored(error, super::TestIgnore::CountedBroken);
+            drop(error);
             Err(())
         }
     };

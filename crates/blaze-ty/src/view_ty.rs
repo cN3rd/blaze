@@ -29,11 +29,10 @@
 
 use core::cmp::Ordering;
 
-use blaze_int::Cast;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 
 use crate::ids::{Def, Mutability, Region};
 
@@ -220,17 +219,17 @@ impl<'a> ViewSpec<'a> {
     ) -> Self {
         // Each exclusion clears one bit, including duplicate or unsorted exclusions.
         let mut included = {
-            blaze_own::cap::BitCol::from_elem(true, blaze_int::idx(total_fields), alloc)
+            blaze_own::cap::BitCol::from_elem(true, total_fields as usize, alloc)
         };
         for &FieldId(idx) in excluded {
             if idx < total_fields {
-                included.set(blaze_int::idx(idx), false);
+                included.set(idx as usize, false);
             }
         }
         let mut out = GuardedVec::with_capacity_in(included.count_ones(), alloc);
         for idx in included.ones() {
             // Every set bit is strictly below the u32 field count.
-            out.push(ViewEntry { field: FieldId(Cast::<usize, u32>::truncate(idx)), perm });
+            out.push(ViewEntry { field: FieldId(idx as u32), perm });
         }
         if out.is_empty() { Self::Empty } else { Self::Fields(out) }
     }
@@ -751,7 +750,7 @@ impl FieldSet {
     #[inline]
     pub const fn singleton(field: u16) -> Self {
         let word = field >> 6;
-        let bit = Cast::<u16, u32>::widen(field & 63);
+        let bit = (field & 63) as u32;
         let mask = 1u64 << bit;
         match word {
             0 => Self([mask, 0, 0, 0]),
@@ -830,7 +829,7 @@ impl FieldSet {
     pub const fn contains(&self, field: u16) -> bool {
         let Self([w0, w1, w2, w3]) = *self;
         let word = field >> 6;
-        let bit = Cast::<u16, u32>::widen(field & 63);
+        let bit = (field & 63) as u32;
         let mask = 1u64 << bit;
         match word {
             0 => (w0 & mask) != 0,
@@ -855,8 +854,8 @@ impl FieldSet {
             return Self::ALL;
         }
         let mut words = [0u64; 4];
-        let full_words = Cast::<u16, usize>::widen(n_fields >> 6);
-        let rem_bits = Cast::<u16, u32>::widen(n_fields & 63);
+        let full_words = (n_fields >> 6) as usize;
+        let rem_bits = (n_fields & 63) as u32;
         let mut i = 0;
         while i < full_words {
             words[i] = u64::MAX;
@@ -873,16 +872,16 @@ impl FieldSet {
     pub const fn first_set(&self) -> Option<u16> {
         let Self([w0, w1, w2, w3]) = *self;
         if w0 != 0 {
-            return Some(Cast::<u32, u16>::truncate(w0.trailing_zeros()));
+            return Some(w0.trailing_zeros() as u16);
         }
         if w1 != 0 {
-            return Some(64 + Cast::<u32, u16>::truncate(w1.trailing_zeros()));
+            return Some(64 + (w1.trailing_zeros() as u16));
         }
         if w2 != 0 {
-            return Some(128 + Cast::<u32, u16>::truncate(w2.trailing_zeros()));
+            return Some(128 + (w2.trailing_zeros() as u16));
         }
         if w3 != 0 {
-            return Some(192 + Cast::<u32, u16>::truncate(w3.trailing_zeros()));
+            return Some(192 + (w3.trailing_zeros() as u16));
         }
         None
     }
@@ -1014,13 +1013,13 @@ impl FieldView {
     pub const fn check_field_access(&self, field: u16, is_mut: bool) -> Result<(), ViewError> {
         if !self.readable.contains(field) {
             return Err(ViewError::FieldOutsideView {
-                field: FieldId(Cast::<u16, u32>::widen(field)),
+                field: FieldId(field as u32),
                 required: if is_mut { FieldPerm::Unique } else { FieldPerm::Shared },
             });
         }
         if is_mut && !self.writable.contains(field) {
             return Err(ViewError::MutatingSharedField {
-                field: FieldId(Cast::<u16, u32>::widen(field)),
+                field: FieldId(field as u32),
             });
         }
         Ok(())

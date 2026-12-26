@@ -3,11 +3,11 @@
 use blaze_own::cap::VecCompat;
 use crate::syntax::wide;
 use blaze_lex::simd::for_each_newline;
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 use parser::{LexedStr, OutlineStep, Step, SyntaxKind as K, Tokens, TopEntryPoint};
 
 use crate::record::opaque::{ENDS_IN_DOT, FLOAT_SPLIT, OpaqueEvent, PARSE_ERROR};
-use crate::scratch::{Guarded, vector};
+use crate::scratch::vector;
 use crate::{
     ByTokens, Compress, Edition, Extensions, Feed, ItemKind, ItemMetadata, ItemSpan, MacroPlace, NONE,
     ParseError, RangeU32, SideBySide, ZirFile, ZirTag, blaze_flags, repr_flags,

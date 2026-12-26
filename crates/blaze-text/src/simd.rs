@@ -41,7 +41,7 @@ pub(crate) fn next_special(bytes: &[u8], mut from: usize) -> usize {
     while let Some(Ok(chunk)) = chunks.next().map(<&[u8; 16]>::try_from) {
         let mask = special16(chunk);
         if mask != 0 {
-            return from + blaze_int::idx(mask.trailing_zeros());
+            return from + (mask.trailing_zeros() as usize);
         }
         from += 16;
     }

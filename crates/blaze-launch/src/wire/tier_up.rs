@@ -402,7 +402,7 @@ impl<'a> TierUpDown<'a> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{DropWith, LinearGuard, cap::Vec as CapVec};
+    use blaze_own::cap::Vec as CapVec;
 
     use super::*;
     use crate::Thread;

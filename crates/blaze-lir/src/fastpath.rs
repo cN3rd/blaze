@@ -1,7 +1,6 @@
 //! Outline the frame-using suffix after inlining. The original entry keeps
 //! every non-cold path to a leaf return. Only exits pay for a tail call.
 
-use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
 

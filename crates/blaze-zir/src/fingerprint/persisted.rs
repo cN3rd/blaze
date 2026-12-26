@@ -4,7 +4,6 @@ use blaze_own::{Alloc, cap::Vec};
 use blaze_surface::FileItemsView;
 
 use super::{CutoffRow, EarlyCutoffStats, ItemIdentityKey, join_cutoff};
-use crate::scratch::{Guarded, guard};
 use crate::{ItemIdx, file_items::file_chain};
 
 /// Compare declarations by their persisted, span-free chain identity and digests.

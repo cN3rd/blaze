@@ -543,11 +543,11 @@ impl<A: Allocator> ContextLoweringPlan<A> {
         alloc: A,
     ) -> Self {
         let params = clause.params();
-        let hidden = Cast::<usize, u32>::truncate(params.len());
+        let hidden = params.len() as u32;
         assert!(explicit_param_count <= u32::MAX - hidden, "context ABI parameter count exceeds u32");
         let mut plan = Self { position, explicit_param_count, slots: Vec::new(), storage: Erased::new(alloc) };
         {  plan.slots.reserve_exact(params.len()); }
-        let reg_limit = Cast::<u8, u32>::widen(ABI_REGISTER_SLOTS);
+        let reg_limit = ABI_REGISTER_SLOTS as u32;
 
         for (ordinal, &param) in (0..hidden).zip(params) {
             let abi_param_index = match position {
@@ -555,7 +555,7 @@ impl<A: Allocator> ContextLoweringPlan<A> {
                 LoweringPosition::Trailing => explicit_param_count + ordinal,
             };
             let passing_mode = if abi_param_index < reg_limit {
-                let reg = Cast::<u32, u8>::truncate(abi_param_index);
+                let reg = abi_param_index as u8;
                 ContextPassMode::Register(reg)
             } else {
                 ContextPassMode::StackSlot(abi_param_index - reg_limit)
@@ -583,7 +583,7 @@ impl<A: Allocator> ContextLoweringPlan<A> {
     /// Total ABI parameter count (explicit + hidden context parameters).
     #[inline]
     pub fn total_abi_params(&self) -> u32 {
-        let ctx_len = Cast::<usize, u32>::truncate(self.slots.len());
+        let ctx_len = self.slots.len() as u32;
         self.explicit_param_count + ctx_len
     }
 
@@ -595,7 +595,7 @@ impl<A: Allocator> ContextLoweringPlan<A> {
         }
         match self.position {
             LoweringPosition::Leading => {
-                let ctx_len = Cast::<usize, u32>::truncate(self.slots.len());
+                let ctx_len = self.slots.len() as u32;
                 Some(ctx_len + explicit_idx)
             }
             LoweringPosition::Trailing => Some(explicit_idx),
@@ -723,7 +723,7 @@ impl<A: Allocator> ContextScope<A> {
     /// Number of currently active lexical frames (`>= 1`; `1` means root frame only).
     #[inline]
     pub fn depth(&self) -> u32 {
-        Cast::<usize, u32>::truncate(self.frame_marks.len())
+        self.frame_marks.len() as u32
     }
 
     /// Total number of active bindings across all open lexical frames.
@@ -767,8 +767,8 @@ impl<A: Allocator> ContextScope<A> {
     pub fn bind(&mut self, param: ContextParam) -> Result<BindingId, ContextError> {
         let id = BindingId(self.next_id);
         self.next_id = self.next_id.checked_add(1).ok_or(ContextError::TooManyParams {
-            count: Cast::<u32, usize>::widen(self.next_id).saturating_add(1),
-            limit: Cast::<u32, usize>::widen(u32::MAX),
+            count: (self.next_id as usize).saturating_add(1),
+            limit: (u32::MAX as usize),
         })?;
         let depth = self.depth() - 1;
         {  self.bindings.push(ScopeBinding { id, param, depth }); }

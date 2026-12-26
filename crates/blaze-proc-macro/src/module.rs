@@ -34,7 +34,7 @@ use blaze_own::cap::String as CapString;
 #[cfg(feature = "runtime")]
 use blaze_own::cap::Vec as CapVec;
 
-use crate::guarded::{Scratch, format_into, format_scratch, guard};
+use crate::guarded::{Scratch, format_into, format_scratch};
 
 #[cfg(feature = "runtime")]
 #[derive(Clone, Copy)]

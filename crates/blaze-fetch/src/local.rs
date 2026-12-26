@@ -220,8 +220,8 @@ impl Show for Tried<'_, '_, '_, '_> {
 #[cfg(test)]
 mod tests {
     use blaze_manifest::lock::LockId;
-    use blaze_own::{Alloc, String as OwnString, Vec as OwnVec};
-    use crate::tests::{TestVec, make_crate, test_bytes, test_vec};
+    use blaze_own::String as OwnString;
+    use crate::tests::make_crate;
     use blaze_text::Writes as _;
 
     use super::{
@@ -229,7 +229,7 @@ mod tests {
     };
     use crate::pack::PackView;
     use crate::plan::Unit;
-    use crate::unpack::{self, Limits, UnpackError};
+    use crate::unpack::{self, Limits};
 
 
     #[test]

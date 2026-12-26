@@ -10,7 +10,7 @@
 //! error the tables' precision has to cover; the boundary and trailing-zero tests are written
 //! for any mantissa below 2^55.
 
-use blaze_int::{Int as _, idx};
+use blaze_int::Int as _;
 
 use crate::big::{Big, pow5_u64};
 
@@ -45,7 +45,7 @@ const fn pow5_inv_table() -> [u128; POW5_INV_LEN] {
     while i < POW5_INV_LEN {
         let len = pow.bit_len();
         let mut x = Big::pow2(len - 1 + 125);
-        let mut left = blaze_int::Cast::<usize, u32>::truncate(i);
+        let mut left = i as u32;
         while left >= 27 {
             x.div_small(pow5_u64(27));
             left -= 27;
@@ -110,7 +110,7 @@ fn mul_shift(m: u64, mul: u128, j: i32) -> u64 {
 }
 
 fn table_index(i: i32) -> usize {
-    idx(u32::from_ne_bytes(i.to_ne_bytes()))
+    u32::from_ne_bytes(i.to_ne_bytes()) as usize
 }
 
 /// The shortest `(digits, exponent)` with `digits * 10^exponent` reading back as the float of

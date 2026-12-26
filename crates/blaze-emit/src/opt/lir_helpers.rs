@@ -7,7 +7,7 @@ use blaze_code::record::{
 };
 use blaze_lir::func::{DataId, RefId, RefKind};
 use blaze_lir::{Ty, View};
-use blaze_own::{Alloc, BrandedAlloc, LinearGuard, cap::BrandedVec};
+use blaze_own::{Alloc, BrandedAlloc, cap::BrandedVec};
 use blaze_tier::{Emitted, Named, Names, Outside, TierError, TierName};
 
 /// Preferred caller-saved scratch allocation order for interprocedural register-avoidance

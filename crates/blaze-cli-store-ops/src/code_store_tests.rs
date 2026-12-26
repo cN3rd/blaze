@@ -54,7 +54,7 @@ impl bstd::error::Why for TestIgnore {
 /// The DST oracle's words `what: e`, `e` ended once said ([`TestIgnore::OracleWords`]).
 fn told<E: core::fmt::Display>(alloc: blaze_own::Alloc<'static>, what: &str,  e: E) -> String {
     let words = format_scratch(alloc, format_args!("{what}: {e}"));
-    bstd::error::ignored(e, TestIgnore::OracleWords);
+    drop(e);
     words
 }
 
@@ -144,7 +144,7 @@ fn parts(n: u32) -> KeyParts {
 fn entry(n: u32) -> Scratch<u8> {
     { let alloc = blaze_own::testing::heap().alloc();
         let mut out = Scratch::new(alloc);
-        out.extend((0..1 + (bstd::int::idx(n) * 41) % 300).map(|i| bstd::int::idx(n).wrapping_mul(151).wrapping_add(i).to_le_bytes()[0]));
+        out.extend((0..1 + ((n as usize) * 41) % 300).map(|i| (n as usize).wrapping_mul(151).wrapping_add(i).to_le_bytes()[0]));
         out
     }
 }
@@ -402,7 +402,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
         let big_entry = |id: u32| -> Scratch<u8> {
             {
                 let mut out = Scratch::with_capacity(4096, alloc);
-                out.extend((0..4096).map(|i| bstd::int::idx(id).wrapping_mul(67).wrapping_add(i).wrapping_mul(13).to_le_bytes()[0]));
+                out.extend((0..4096).map(|i| (id as usize).wrapping_mul(67).wrapping_add(i).wrapping_mul(13).to_le_bytes()[0]));
                 out
             }
         };
@@ -559,7 +559,7 @@ fn run_lease_rearm_manifest_adoption_and_gc_dst(alloc: blaze_own::Alloc<'static>
             failing.put(&doomed, Namespace::LOCAL, ReservedTag::Code.tag(), b"sync-will-fail").map_err(|e| told(alloc, "put doomed", e))?;
             match failing.commit() {
                 Ok(_) => return Err(format_scratch(alloc, format_args!("seed {seed}: expected durable commit under fail_syncs to fail"))),
-                Err(refused) => bstd::error::ignored(refused, TestIgnore::PlantedSync),
+                Err(refused) => drop(refused),
             }
             drop(failing);
             sim.borrow_mut().crash();

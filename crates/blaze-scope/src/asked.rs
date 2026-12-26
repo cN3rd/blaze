@@ -26,7 +26,7 @@ use blaze_own::{Alloc, Bump};
 use blaze_surface::{Binding, BindingState, Def, DefKind, Edition, Namespace, Visibility};
 
 use crate::crate_scope::Dep;
-use crate::guarded::{GuardedVec, dedup_sorted, guard};
+use crate::guarded::{GuardedVec, dedup_sorted};
 use crate::scope_record::Reaches;
 use crate::read::{NameAnswer, Read};
 use crate::resolve::{Built, DepFailure};

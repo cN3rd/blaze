@@ -4185,10 +4185,8 @@ mod readiness_tests {
         let standalone_subject = crate::macros::subject_of("thiserror-impl", "2.0.21");
         let bytes_with = { encode_empty_with_macros(&[standalone_subject.0], alloc) };
         let list_with = blaze_world::crate_list::CrateList::open(&bytes_with).expect("open list_with");
-        bstd::test::assert_eq!(
-            blaze_world::crate_list::CrateGraph::len(&list_with), 0,
-            "standalone proc-macro has no target row in CrateList"
-        );
+        assert_eq!(blaze_world::crate_list::CrateGraph::len(&list_with), 0,
+        "standalone proc-macro has no target row in CrateList");
         assert!(
             has_unscoped_proc_macros(&list_with, &[]),
             "standalone proc-macro in list.macros() must trigger dep-probe planning"
@@ -4313,8 +4311,8 @@ mod readiness_tests {
             holder_ctrl.with_env(&env),
             &frame,
         );
-        bstd::test::assert_eq!(ctrl.script_modules.len(), 1);
-        bstd::test::assert_eq!(ctrl.script_modules[0].0, broken_subj);
+        assert_eq!(ctrl.script_modules.len(), 1);
+        assert_eq!(ctrl.script_modules[0].0, broken_subj);
     }
 
     #[test]

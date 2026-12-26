@@ -543,7 +543,7 @@ mod tests {
                 clock_ns = t;
                 continue;
             }
-            let index = usize::try_from(tape.below(bstd::int::Cast::<usize, u64>::widen(runnable.len()), "pick"))
+            let index = usize::try_from(tape.below((runnable.len() as u64), "pick"))
                 .map_err(|_| Broke::Oracle("worker draw exceeds usize".into()))?;
             let pick = runnable[index];
             let step = workers[pick].core.next_step();

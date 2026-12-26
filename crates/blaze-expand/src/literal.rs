@@ -10,7 +10,6 @@ use blaze_own::cap::String;
 
 use crate::atoms::wide;
 use crate::error::{StreamError, Table};
-use crate::guarded::{Guarded, guard};
 use crate::tokens::LitKind;
 
 /// UTF-8 text built in an allocator the caller names.

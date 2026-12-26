@@ -72,7 +72,7 @@ use blaze_roots::{Digest, Mount, Root, RootId, RootKind, Roots};
 use bstd::procs::Exit;
 use bstd::procs::hermetic::{Capture, ClockSpec, Fault, Hermetic, HermeticCapOpts, HermeticOpts, HermeticSpec, HermeticStreams, Level, Program, ReportSpec, Stop};
 
-use crate::guarded::{Guarded, Scratch, guard, join_parts as joined};
+use crate::guarded::{Scratch, guard, join_parts as joined};
 use crate::native_c::{DiskFacts, FileArea, GuestToday, Laid, ShelfClang, refused, replace_all};
 use crate::native_script::{NATIVE_BUDGET, OutDir, list_files, slice_contains as holds, store_out_dir};
 use crate::record::subdir_for_abs;

@@ -14,7 +14,7 @@
 
 use crate as tc;
 
-use super::{Alloc, Conv, Refused, String, len, list_span};
+use super::{Conv, Refused, String, len, list_span};
 use blaze_zir::body::asm::{AsmArch, AsmKind, AsmPiece, AsmReg};
 use blaze_zir::body::form::{BodyRange, NameIdx, RowIdx};
 

@@ -451,10 +451,7 @@ pub fn stack_promo<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{
-        DropWith, LinearGuard,
-        testing::{TestHeap, heap},
-    };
+    use blaze_own::testing::{TestHeap, heap};
 
     use super::{StackAllocRole, stack_promo};
     use crate::{

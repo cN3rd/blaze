@@ -33,7 +33,6 @@
 //! and the prologue saved the incoming link register. A literal `bl name` still needs the
 //! function reference place to which the call site will be bound.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use blaze_own::blaze_int::idx;
 

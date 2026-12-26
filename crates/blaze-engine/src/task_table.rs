@@ -39,9 +39,8 @@ use foldhash::fast::FixedState as DigestState;
 use hashbrown::HashMap as Map;
 use hashbrown::hash_map::Entry;
 use blaze_id::ContentId;
-use blaze_own::brand::{replace_linear, swap_linear, take_option};
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{DropWith, LinearGuard, SharedAlloc, Vec};
+use blaze_own::{DropWith, SharedAlloc, Vec};
 
 use crate::engine::{CellId, SVec};
 use crate::last::guard_column;

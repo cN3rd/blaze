@@ -18,7 +18,6 @@
 //! blocks are skipped (O(1) at runtime).
 
 
-use blaze_own::cap::VecCompat;
 use crate::body::{Expr, LoopCost};
 use crate::diag::At;
 use crate::error::{CheckError, Limit, Stop, table_alloc};

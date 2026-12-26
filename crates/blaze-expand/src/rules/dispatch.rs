@@ -3,7 +3,6 @@
 
 use crate::atoms::wide;
 use blaze_own::{Alloc, cap::Vec};
-use crate::guarded::{Guarded, guard};
 
 use super::{Arm, Def, First, Style, input::View};
 use crate::tokens::{Delim, Ident, TokenKind, hash_bytes, index, row_slot};

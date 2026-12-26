@@ -14,7 +14,7 @@ use std::alloc::System;
 use std::fmt;
 
 use blaze_mem::{Frame, Tag};
-use blaze_own::{DropWith, Erased, LinearGuard};
+use blaze_own::Erased;
 use blaze_sim::{Broken, Config, Tape, check, controls};
 
 use super::io::{BlockIo, BlockIoExt, StoragePlant};

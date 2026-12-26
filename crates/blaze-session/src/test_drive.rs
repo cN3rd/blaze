@@ -543,7 +543,7 @@ pub(crate) mod refusal_tests {
     /// [`instance_site`] of a cause the test made, the cause ended once its answer is read.
     fn site_of(cause: ParentError) -> Option<([u8; 32], Option<(ItemKey, u32)>)> {
         let site = instance_site(&cause);
-        bstd::error::ignored(cause, TestIgnore::Sorted);
+        drop(cause);
         site
     }
 
@@ -1438,14 +1438,14 @@ impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
                 if self.failed.is_none() {
                     self.failed = Some((row, error));
                 } else {
-                    bstd::error::ignored(error, Ignore::SecondStop);
+                    drop(error);
                 }
             }
             None => {
                 if self.failed_unowned.is_none() {
                     self.failed_unowned = Some(error);
                 } else {
-                    bstd::error::ignored(error, Ignore::SecondStop);
+                    drop(error);
                 }
             }
         }
@@ -1871,9 +1871,9 @@ mod pool_tests {
             pool.clear();
         }
         assert_eq!(children.started.get(), 0);
-        let error = bstd::test::expect_err(pool.wait(Nanos(100)));
+        let error = pool.wait(Nanos(100)).unwrap_err();
         assert!(matches!(&error, RunError::Seam { .. }), "unexpected error waiting on an empty pool: {error:?}");
-        bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+        drop(error);
     }
 
     /// Each child's first turn occurs before any child's second. A serial adapter, an
@@ -2617,7 +2617,7 @@ impl Drop for FlushCodes<'_, '_, '_> {
             if writeln!(std::io::stderr().lock(), "blaze: test code cleanup: {why}").is_err() {
                 self.cx.event("test: could not report code persistence failure");
             }
-            bstd::error::ignored(why, Ignore::CleanupReported);
+            drop(why);
         }
     }
 }
@@ -2772,7 +2772,7 @@ impl<'q, 'h, 'p, 's, 'n> SuitePrefetch<'q, 'h, 'p, 's, 'n> {
                         Ok(CrossSuiteVerdict::Retry) => return false,
                         Ok(CrossSuiteVerdict::Holds) => {}
                         Err(why) => {
-                            bstd::error::ignored(why, Ignore::SpeculativeRetry);
+                            drop(why);
                             return false;
                         }
                     }
@@ -2782,7 +2782,7 @@ impl<'q, 'h, 'p, 's, 'n> SuitePrefetch<'q, 'h, 'p, 's, 'n> {
                 ) {
                     Ok(()) => true,
                     Err(why) => {
-                        bstd::error::ignored(why, Ignore::SpeculativeRetry);
+                        drop(why);
                         false
                     }
                 }
@@ -3049,7 +3049,7 @@ impl RunOne for Launched<'_, '_, '_, '_, '_, '_, '_, '_> {
             }
             Err(error) => {
                 if let Err(why) = removed {
-                    bstd::error::ignored(why, Ignore::CaptureAfterFailure);
+                    drop(why);
                 }
                 Err(error)
             }
@@ -3208,7 +3208,7 @@ fn stop_child<C: RunChild>(run: C) -> Result<Stopped<C::Left>, ProcError> {
 /// in the failure's place (`stop_child(run)?; return Err(error)` dropped `error`).
 fn stop_after<C: RunChild, E>(run: C, error: E) -> E {
     if let Err(why) = stop_child(run) {
-        bstd::error::ignored(why, Ignore::StopAfterFailure);
+        drop(why);
     }
     error
 }
@@ -5334,9 +5334,9 @@ fn pooled<'h, 'id: 'h, 'p>(
             (Ok(_), Err(error)) => Err(error),
             (Err(primary), Err(error)) => {
                 if let Err(write_error) = err.line(cx, format_args!("additional failure while {step}: {error}")) {
-                    bstd::error::ignored(write_error, Ignore::SecondClose);
+                    drop(write_error);
                 }
-                bstd::error::ignored(error, Ignore::SecondClose);
+                drop(error);
                 Err(primary)
             }
         }
@@ -5428,15 +5428,15 @@ fn stopped(stop: DriveError, said: Result<bool, DriveError>, summed: Result<(), 
     let one_stopped = match said {
         Ok(one_stopped) => one_stopped,
         Err(why) => {
-            bstd::error::ignored(why, Ignore::AfterStop);
+            drop(why);
             false
         }
     };
     if let Err(why) = summed {
-        bstd::error::ignored(why, Ignore::AfterStop);
+        drop(why);
     }
     if let Err(why) = bin_saved {
-        bstd::error::ignored(why, Ignore::AfterStop);
+        drop(why);
     }
     match stop {
         DriveError::Run(run) if one_stopped => DriveError::OneStopped { run },
@@ -5457,14 +5457,14 @@ fn first_close(said: Result<bool, DriveError>, summed: Result<(), DriveError>, b
         if first.is_none() {
             first = Some(why);
         } else {
-            bstd::error::ignored(why, Ignore::SecondClose);
+            drop(why);
         }
     }
     if let Err(why) = bin_saved {
         if first.is_none() {
             first = Some(why);
         } else {
-            bstd::error::ignored(why, Ignore::SecondClose);
+            drop(why);
         }
     }
     match first {
@@ -6463,7 +6463,7 @@ mod zero_spawn_tests {
     fn open_sim_lent(sim: Sim, nonce: u64, alloc: Alloc<'static>) -> Option<Lent<Sim, StoreAlloc>> {
         let name = FileName::new("store")?;
         let cfg = config(name, &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
-        Some(bstd::test::expect_ok(open(sim, cfg, alloc)))
+        Some(open(sim, cfg, alloc).unwrap())
     }
 
     fn build_ids<'a>(
@@ -6484,8 +6484,8 @@ mod zero_spawn_tests {
             WorkspaceBody { item: item_of(S1, 1), check: chk1, text: key1, file: file1 },
         ];
         let mut ans = CleanBody { chk0, key0, chk1, key1 };
-        let ids = bstd::test::expect_ok(RunIds::new(cx, ToolchainId(blaze_toolchain::PINNED.0), &TwoCrates, tools, &bodies, &[], &mut ans, None, Most::USUAL, bump));
-        bstd::test::expect_ok(ids.reading::<ByNeed>(ReadsFrom::new(proofs, asked, Most::USUAL)))
+        let ids = RunIds::new(cx, ToolchainId(blaze_toolchain::PINNED.0), &TwoCrates, tools, &bodies, &[], &mut ans, None, Most::USUAL, bump).unwrap();
+        (ids.reading::<ByNeed>(ReadsFrom::new(proofs, asked, Most::USUAL))).unwrap()
     }
 
     struct NoRefusal;
@@ -6575,18 +6575,18 @@ mod zero_spawn_tests {
         let ids = RunIds::empty_for_tests();
         let cert = crate::start_list::Certificate::for_tests([0xaa; 32]);
         let tools = [0xbb; 32];
-        let builder = expect_ok(test_builder());
+        let builder = test_builder().unwrap();
         let Some(lent) = open_sim_lent(Sim::new(23, Faults::default()), 1, heap) else { panic!("sim store") };
         let hit = record(b"keep", false);
         let miss = record(b"skip", true);
         let unit = TestUnit {
             at: 0, key: CrateItemKey(ContentId([S0; 32])), package: "pkg", target: "a",
-            tests: TestRows::Harness(expect_ok(TestsRecord::open(&hit.0))),
+            tests: TestRows::Harness(TestsRecord::open(&hit.0).unwrap()),
             edition: blaze_surface::Edition::E2024, expose_bins: false,
         };
         let other = TestUnit {
             at: 1, key: CrateItemKey(ContentId([S1; 32])), target: "b",
-            tests: TestRows::Harness(expect_ok(TestsRecord::open(&miss.0))), ..unit
+            tests: TestRows::Harness(TestsRecord::open(&miss.0).unwrap()), ..unit
         };
         let cfg = LoopConfig {
             plan: blaze_run::plan::Config {
@@ -6615,7 +6615,7 @@ mod zero_spawn_tests {
 
         let specs = [unit, other].map(|unit| SuiteSpec {
             unit, builder, grants_digest: crate::test_cache::grants_digest(None),
-            digests: expect_ok(suite_matches_plan(unit, &cfg.plan))
+            digests: suite_matches_plan(unit, &cfg.plan).unwrap()
                 .then(|| crate::test_cache::test_suite_digests(unit.key, &builder, &ids, tools)),
         });
         let tick = Cell::new(0u64);
@@ -6624,10 +6624,10 @@ mod zero_spawn_tests {
             Nanos(tick.get())
         };
         {
-            let PreparedSuites::Dirty(mut dirty) = expect_ok(prepare_suites_with_opts(
+            let PreparedSuites::Dirty(mut dirty) = prepare_suites_with_opts(
                 &specs, &ids, &cert, tools, cfg, 0, &[], &lent, crate::test_cache::OpenOpts::default(),
                 &clock, &mut |_| Ok(()), blaze_own::testing::bump(),
-            )) else { panic!("the matching test must run once") };
+            ).unwrap() else { panic!("the matching test must run once") };
             assert_eq!(dirty.machine.path_of_row(0), Some("pkg/a/keep"));
             assert_eq!(dirty.pending_count(), 1);
             assert!(dirty.is_suite_dirty(0) && !dirty.is_suite_dirty(1));
@@ -6640,15 +6640,15 @@ mod zero_spawn_tests {
                 keys: [[8; 32]; 2], entered_sink: &entered, alloc: dirty.alloc,
             };
             let signals = Signals::default();
-            let pool = expect_ok(OneEach::new(&runs, &signals, &clock, dirty.alloc, heap));
+            let pool = OneEach::new(&runs, &signals, &clock, dirty.alloc, heap).unwrap();
             let mut runner = Runner::new(pool, &cfg.plan, TestHost::Macos, dirty.alloc);
-            let status = expect_ok(drive_pending(
+            let status = drive_pending(
                 &mut dirty.machine, dirty.pending_runs, dirty.steps_left, dirty.most, &mut runner,
                 &mut NoRefusal, &mut dirty.cache, &entered, &reads, &mut |_, _| Ok(()),
                 &mut |_| Ok(()), None, dirty.alloc,
-            ));
+            ).unwrap();
             assert_eq!((runs.spawns.get(), status.passed), (1, 1));
-            expect_ok(dirty.cache.commit(&ids));
+            dirty.cache.commit(&ids).unwrap();
         }
 
         // Even the suite with an existing head must cost zero CAS traffic when excluded.
@@ -6656,20 +6656,20 @@ mod zero_spawn_tests {
         none.plan.filter = Filter::Exact("absent");
         let skipped = specs.map(|spec| SuiteSpec { digests: None, ..spec });
         let before = lent.counts();
-        let PreparedSuites::Done(status) = expect_ok(prepare_suites_with(
+        let PreparedSuites::Done(status) = prepare_suites_with(
             &skipped, &ids, &cert, tools, none, 0, &[], &lent, &clock, &mut |_| Ok(()), blaze_own::testing::bump(),
-        )) else { panic!("no selected test") };
+        ).unwrap() else { panic!("no selected test") };
         assert!(status.matched_none);
         assert_eq!(before, lent.counts());
 
         let mut summary = cap::String::new();
         let mut print = |bytes: &[u8]| {
-            {  summary.push_str(expect_ok(core::str::from_utf8(bytes))); }
+            {  summary.push_str(core::str::from_utf8(bytes).unwrap()); }
             Ok(())
         };
-        let PreparedSuites::Done(status) = expect_ok(prepare_suites_with(
+        let PreparedSuites::Done(status) = prepare_suites_with(
             &specs, &ids, &cert, tools, cfg, 0, &[], &lent, &clock, &mut print, blaze_own::testing::bump(),
-        )) else { panic!("selected pass must still be cached") };
+        ).unwrap() else { panic!("selected pass must still be cached") };
         assert_eq!(status.passed, 1);
         assert!(summary.contains("1 filtered out"), "{summary}");
     }
@@ -7457,12 +7457,12 @@ mod zero_spawn_tests {
                 let mut refuse = NoRefusal;
                 let mut on_run = |_row: u32, _cache: &mut crate::test_cache::TestCache<'_, '_, Sim>| Ok::<(), DriveError>(());
                 let res = drive_pending(&mut dirty.machine, dirty.pending_runs, dirty.steps_left, dirty.most, &mut runner, &mut refuse, &mut dirty.cache, &entered_sink, &read_sink, &mut on_run, &mut print, None, dirty.alloc);
-                bstd::test::expect_ok(res);
+                res.unwrap();
                 assert_eq!(runs.spawns.get(), 2);
             }
-            bstd::test::expect_ok(dirty.cache.commit(&ids));
+            dirty.cache.commit(&ids).unwrap();
         }
-        bstd::test::expect_ok(after_answer(&cx, &lent1, 0));
+        after_answer(&cx, &lent1, 0).unwrap();
 
         // 2. Warm reopen with unchanged fixture: Suite 0 is CACHED (!is_suite_dirty(0)),
         //    Suite 1 (NotKept::Clock) ALWAYS reruns (is_suite_dirty(1) == true)!

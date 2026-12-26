@@ -11,7 +11,7 @@ use core::fmt;
 use blaze_manifest::layout::{DepKind, ExtraKind};
 use blaze_manifest::lock::{Lock, LockId};
 use blaze_own::cap::String as CapString;
-use blaze_own::{Alloc, DropWith, String, replace_linear};
+use blaze_own::{Alloc, String};
 use blaze_sim::{Broke, Config, Tape};
 use edition::{Edition, PackageEdition};
 

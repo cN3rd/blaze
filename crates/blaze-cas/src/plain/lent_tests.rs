@@ -46,7 +46,7 @@ fn key(n: u32) -> Key {
 }
 
 fn value(n: u32) -> Vec<u8> {
-    (0..40 + blaze_int::idx(n) % 300).map(|i| blaze_int::idx(n).wrapping_mul(7).wrapping_add(i).to_le_bytes()[0]).collect()
+    (0..40 + (n as usize) % 300).map(|i| (n as usize).wrapping_mul(7).wrapping_add(i).to_le_bytes()[0]).collect()
 }
 
 /// Puts larger than a chunk: each takes a chunk of its own.
@@ -162,7 +162,7 @@ fn a_put_of_parts_is_the_put_of_their_concatenation() {
     let lent = lent(24, LentPlant::None, &root);
     for n in 2000u32..2040 {
         let whole = value(n);
-        let at = (blaze_int::idx(n) - 2000) % whole.len();
+        let at = ((n as usize) - 2000) % whole.len();
         let (head, tail) = whole.split_at(at);
         assert!(matches!(must_ok(lent.put_parts(&key(n), Namespace::LOCAL, TAG, &[head, tail]), "a fresh put of parts refused"), Put::Written), "parts split at {at}");
         assert_eq!(must_some(must_ok(lent.get(&key(n)), "read held key"), "held").bytes, &whole[..], "the bytes lent are the parts joined (split at {at})");
@@ -584,21 +584,21 @@ mod batch_crc_and_presorted_tests {
 
             // Reject non-multiple-of-32 bytes and unsorted/duplicate bytes cleanly.
             let bad_beside = beside_key(make_key("bad owner", 1));
-            bstd::test::assert_err(fast_lent.index_beside_presorted(bad_beside, &[1u8; 31], record_crc(&bad_beside.0, index_tag, &[1u8; 31])));
+            assert!((fast_lent.index_beside_presorted(bad_beside, &[1u8; 31], record_crc(&bad_beside.0, index_tag, &[1u8; 31]))).is_err());
             let dup_key = make_key("dup", 1);
             let mut dup_bytes = [0u8; 64];
             for chunk in dup_bytes.chunks_exact_mut(32) {
                 chunk.copy_from_slice(&dup_key.0.0);
             }
-            bstd::test::assert_err(fast_lent.index_beside_presorted(bad_beside, &dup_bytes, record_crc(&bad_beside.0, index_tag, &dup_bytes)));
+            assert!((fast_lent.index_beside_presorted(bad_beside, &dup_bytes, record_crc(&bad_beside.0, index_tag, &dup_bytes))).is_err());
 
             // `TwoValues` conflict against already-committed beside index is refused cleanly.
             let clash_beside = indexes[2].0;
             let alt_key = make_key("alt child", 999);
             let alt_bytes = &alt_key.0.0[..];
             let alt_crc = record_crc(&clash_beside.0, index_tag, alt_bytes);
-            bstd::test::assert_err(fast_lent.index_beside_presorted(clash_beside, alt_bytes, alt_crc));
-            bstd::test::assert_err(fast_lent.index_beside_presorted_batch_par(&[(clash_beside, alt_bytes, alt_crc)], &shuffled));
+            assert!((fast_lent.index_beside_presorted(clash_beside, alt_bytes, alt_crc)).is_err());
+            assert!((fast_lent.index_beside_presorted_batch_par(&[(clash_beside, alt_bytes, alt_crc)], &shuffled)).is_err());
         }
     }
 

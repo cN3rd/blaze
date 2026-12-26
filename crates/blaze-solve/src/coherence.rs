@@ -32,7 +32,7 @@
 use blaze_own::cap::VecCompat;
 use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, Vec, cap};
-use crate::guarded::{Guarded, guard};
+use crate::guarded::guard;
 
 use crate::assembly::{Cand, Cx, Goal, Source, Step};
 use crate::error::{Limit, Malformed, SolveError, Stop};

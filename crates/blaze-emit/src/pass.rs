@@ -2,9 +2,8 @@
 //! as it comes, branch and PC-relative fields patched once everything is placed from the list
 //! of patches the pass kept (no second walk of the input).
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
-use blaze_own::{Int, LinearGuard, blaze_int::{Cast, idx}, cap};
+use blaze_own::{Int, blaze_int::{Cast, idx}, cap};
 
 use blaze_lir::{
     Block, Flags, IntCond, Op, Scalar, Ty, Value, View,

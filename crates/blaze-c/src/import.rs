@@ -15,10 +15,8 @@
 //!
 //! [`ReadsView::first_change`]: crate::key::ReadsView::first_change
 
-use blaze_own::cap::VecCompat;
-use core::str::FromStr;
 use blaze_own::planted::NoPlant;
-use blaze_own::{Alloc, DropWith, replace_linear, take_option};
+use blaze_own::Alloc;
 use blaze_own::cap::{String, Vec};
 
 use crate::canon::encode;

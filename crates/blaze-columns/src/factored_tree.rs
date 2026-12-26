@@ -287,7 +287,7 @@ impl<E, C: FactoredColumns<N>, const N: usize> FactoredTree<E, C, N> {
         C: ColumnSlot<T>,
     {
         let Some(&branches) = self.branch_scalars.get(C::SLOT) else { return 0 };
-        self.values::<T>().len().saturating_sub(idx(branches))
+        self.values::<T>().len().saturating_sub((branches as usize))
     }
 
     /// Map leaf payloads into caller-provided output in column order. A column with
@@ -313,7 +313,7 @@ impl<E, C: FactoredColumns<N>, const N: usize> FactoredTree<E, C, N> {
             }
             let Some(shape) = self.shapes.get(usize::from(tag)) else { return };
             let Some(&count) = shape.scalars.get(C::SLOT) else { return };
-            let count = idx(count);
+            let count = (count as usize);
             if count > values.len() {
                 return;
             }
@@ -375,7 +375,7 @@ impl<'a, E, C: FactoredColumns<N>, const N: usize> FactoredCursor<'a, E, C, N> {
         let Some(shape) = self.tree.shapes.get(usize::from(tag)) else { return &[] };
         let Some(&count) = shape.scalars.get(C::SLOT) else { return &[] };
         let Some(end) = start.checked_add(count) else { return &[] };
-        self.tree.values::<T>().get(idx(start)..idx(end)).unwrap_or(&[])
+        self.tree.values::<T>().get((start as usize)..(end as usize)).unwrap_or(&[])
     }
 
     pub fn child_count(&self) -> Option<u32> {

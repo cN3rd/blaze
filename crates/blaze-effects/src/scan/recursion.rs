@@ -7,11 +7,10 @@ use blaze_air::{
     AirBodyView, BinOp, Block, Local, LocalKind, Operand, PortableTy, Proj,
     StmtKind, UnOp, Unwind, Value, air_stmt_succs,
 };
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 
 use super::air::{LocalSummary, length_root, local, rows, scalar, shrink_amount, unsigned_width};
 use super::{EffectFacts, Exit, Reachable, Step};
-use crate::guard;
 
 const MAX_CHAIN: usize = 8;
 

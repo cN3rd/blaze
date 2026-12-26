@@ -14,11 +14,10 @@
 //! - Zero `unsafe`, zero integer `as` casts, zero `.clone()`, zero recursion, zero panicking
 //!   slice indexing.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, String, Vec, cap};
+use blaze_own::{AllocFailure, Erased, String, Vec, cap};
 
 const METHOD_COUNT: usize = 9;
 
@@ -908,7 +907,7 @@ mod tests {
     use core::cmp::Ordering;
 
     use blaze_own::testing::heap;
-    use blaze_own::{DropWith, Erased, LinearGuard, String as OwnString, Vec as OwnVec, cap, format_in};
+    use blaze_own::{Erased, String as OwnString, Vec as OwnVec, cap, format_in};
     use blaze_sim::{Broke, Config, Tape};
 
     use super::{Method, MethodSet, PatternSeg, RouteOutcome, Router, RouterError, parse_pattern};

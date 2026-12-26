@@ -1,5 +1,5 @@
-use blaze_own::testing::{every_failure, heap};
-use blaze_own::{BrandedAlloc, Erased, LinearGuard};
+use blaze_own::testing::heap;
+use blaze_own::BrandedAlloc;
 
 use super::{HeatError, ParetoConfig, ParetoHotSet, WeightedPatriciaTree, WeightedSymbol};
 

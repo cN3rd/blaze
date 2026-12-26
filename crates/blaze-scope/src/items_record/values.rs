@@ -29,7 +29,7 @@ use blaze_id::ItemKey;
 use blaze_own::blaze_int::idx;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
-use crate::guarded::{GuardedString, guard};
+use crate::guarded::GuardedString;
 use blaze_surface::RecordBytes;
 
 use super::{ItemsRecord, ItemsRecordError, le32, pad, put32, u32_of};

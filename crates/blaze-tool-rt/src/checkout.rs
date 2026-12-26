@@ -3,17 +3,16 @@
 //! `x/./y` name `x` and `x/y`; `.`, `./` and no argument name the start directory; a root or a
 //! `..` is refused with the path as it was written.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, AllocFailure, Erased, cap::String};
+use blaze_own::{Alloc, Erased, cap::String};
 use bstd::Cx;
 use bstd::fs::{Dir, Fs, ReadWrite};
 use bstd::path::{Path, PathError, PathWhy};
 use bstd::vfs::{MAX_NAME_LEN, MAX_PATH_LEN};
 
 use crate::entry::CliError;
-use crate::guarded::{Scratch, guard};
+use crate::guarded::Scratch;
 
 /// What the checkout argument names.
 #[derive(Debug, PartialEq, Eq)]

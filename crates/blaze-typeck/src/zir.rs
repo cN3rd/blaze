@@ -15,7 +15,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, CloneIn, DropWith, LinearGuard};
+use blaze_own::{Alloc, CloneIn, DropWith};
 use blaze_own::blaze_int::{Cast, idx};
 use blaze_ty::GuardedVec;
 use crate as tc;
@@ -222,7 +222,7 @@ fn callable_annotation(view: &ZirBodyView<'_>, ty: TypeId) -> Result<Option<tc::
     }
 }
 
-pub(crate) fn check_lowering<'a>(view: &ZirBodyView<'_>) -> Result<(), ZirTypeckError> {
+pub(crate) fn check_lowering(view: &ZirBodyView<'_>) -> Result<(), ZirTypeckError> {
     // Error recovery can retain a body root. Surface lowering failures before returning
     // the converted body, which does not include the ZIR diagnostic columns.
     let site = |range| view.site(range).map_err(|error| ZirTypeckError::Typeck(error.into()));

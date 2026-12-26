@@ -73,10 +73,10 @@ fn key_of(id: u32) -> Key {
 
 /// Deterministic payload for record `id` (48..303 bytes, non-empty and unique per `id`).
 fn payload_of(id: u32) -> std::vec::Vec<u8> {
-    let len = 48 + (blaze_int::idx(id).wrapping_mul(29) % 256);
+    let len = 48 + ((id as usize).wrapping_mul(29) % 256);
     let mut out = std::vec::Vec::with_capacity(len);
     for i in 0..len {
-        out.push((blaze_int::idx(id).wrapping_mul(37).wrapping_add(i).wrapping_mul(13) & 0xff).to_le_bytes()[0]);
+        out.push(((id as usize).wrapping_mul(37).wrapping_add(i).wrapping_mul(13) & 0xff).to_le_bytes()[0]);
     }
     out
 }

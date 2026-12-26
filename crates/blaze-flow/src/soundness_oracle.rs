@@ -16,7 +16,7 @@
 // #![blaze::sans_io]
 
 use blaze_own::cap::{BTreeMap, String, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::{Alloc, DropWith};
 use core::alloc::Allocator;
 use core::fmt::{self, Write};
 

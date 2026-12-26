@@ -18,12 +18,11 @@ use core::cell::Cell;
 
 use blaze_expand::{ExpandCx, HostAsk, HostError, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
 use hashbrown::HashMap;
-use blaze_id::{CrateItemKey, ItemKey};
+use blaze_id::ItemKey;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, Bump};
 use blaze_surface::{RefusedWhy, ScopeError};
 
-use crate::guarded::guard;
 use crate::resolve::Expansion;
 use crate::scope::Resolved;
 

@@ -24,7 +24,7 @@ pub use blaze_lex::simd::{common_prefix_len as common_prefix, common_suffix_len 
 
 use crate::nested::HeaderTail;
 use crate::parallel::OutlinePar;
-use crate::scratch::{Guarded, SharedVec, vector};
+use crate::scratch::{SharedVec, vector};
 
 /// The domain of [`Part::digest`]: a part's bytes, alone.
 pub const PART_DOMAIN: &str = "blaze v2 file part 1";

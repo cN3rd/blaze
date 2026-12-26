@@ -6,10 +6,9 @@ use blaze_air::{
     Value,
 };
 
-use blaze_own::{Alloc, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 
 use super::{EffectFacts, Exit, Step};
-use crate::guard;
 
 pub(super) fn rows<'a>(body: AirBodyView<'a>, block: usize) -> Option<&'a [Statement]> {
     body.statements.get(body.blocks.get(block)?.stmts.range())

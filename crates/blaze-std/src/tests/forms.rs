@@ -8,7 +8,6 @@
 //! give the value asserted. Each passes with the harness's `ok` line and prints nothing else.
 
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 use super::{root, world};
 use crate::{
     Plant,
@@ -510,7 +509,7 @@ fn batteries_are_exposed_and_work_in_a_frame() {
 
     // Batch 4 batteries: XChaCha20-Poly1305, router, pointer, dns, cidr, rate, xml, otp/base32/pem, strx
     let xchacha = crate::crypto::XChaCha20Poly1305::new([9u8; 32]);
-    use blaze_own::{DropWith, LinearGuard};
+    
     let erased = Erased::new(alloc);
     let scratch = erased.handle();
     let xct = { let alloc = scratch; xchacha.encrypt_in([3u8; 24], b"ad", b"hi", alloc) }.expect("xseal");

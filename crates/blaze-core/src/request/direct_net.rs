@@ -15,7 +15,7 @@ use core::fmt;
 use core::net::{IpAddr, SocketAddr};
 
 use blaze_machine::{Handler, Perform, Request};
-use blaze_own::{Alloc, Brand, DropWith, cap::Vec, replace_linear};
+use blaze_own::{Alloc, Brand, DropWith, cap::Vec};
 
 use super::{
     DriverVec, OsError, OsErrorKind, OsRead as _, OsWrite as _, TcpListener, TcpStream, fmt_into,

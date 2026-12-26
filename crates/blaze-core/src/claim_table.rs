@@ -64,7 +64,7 @@
 
 use core::{alloc::Allocator, fmt};
 
-use blaze_own::{DropWith, Erased, cap::Vec, replace_linear};
+use blaze_own::{DropWith, Erased, cap::Vec};
 
 use crate::atomic::{AtomicU64, Ordering::SeqCst};
 

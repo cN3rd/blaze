@@ -77,7 +77,7 @@ mod wave1_tests;
 #[cfg(test)]
 mod wave2_tests;
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, DropWith, cap::Vec};
 
 pub use allowed::{
     ALLOWED_STATICS, Allowed, AllowedStatic, is_fmt_impl_path, is_format_core_path,

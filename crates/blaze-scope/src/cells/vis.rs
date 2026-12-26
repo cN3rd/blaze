@@ -20,7 +20,7 @@ use blaze_own::cap::Vec;
 use blaze_surface::{ScopeBuilder, ScopeError};
 
 use super::{CellError, CellPlant, Cells, FragId, ModId};
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 use crate::{Def, Edition, Namespace, Origin, Path, PathKind, Visibility, WrittenVis};
 
 /// Where a visibility is written: its module, its fragment, and its

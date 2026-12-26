@@ -3,7 +3,7 @@
 // #![deny(blaze::sans_io_core)]
 
 use blaze_int::{Int, Narrowed};
-use blaze_own::{Alloc, AllocFailure, DropWith, Erased, cap::Vec, replace_linear};
+use blaze_own::{AllocFailure, cap::Vec};
 use core::alloc::Allocator;
 
 const HEADER: usize = 5;
@@ -70,7 +70,7 @@ fn layout(count: usize, width: Width) -> Option<(u32, usize, usize)> {
         Ok(starts) => starts,
         Err(Narrowed { .. }) => return None,
     };
-    let slots = blocks(blaze_int::idx(starts)).checked_mul(64)?;
+    let slots = blocks(starts as usize).checked_mul(64)?;
     let len = HEADER.checked_add((slots / 8).checked_mul(usize::from(width.bits()))?)?;
     Some((starts, slots, len))
 }
@@ -155,7 +155,7 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
             Err(AllocFailure::CapacityOverflow { .. } | AllocFailure::Refused { .. }) => return None,
         };
         for key in keys {
-            let (mut slot, mut row) = band(key, blaze_int::idx(starts));
+            let (mut slot, mut row) = band(key, starts as usize);
             while row != 0 {
                 let pivot = pivots.get_mut(slot)?;
                 if *pivot == 0 {
@@ -164,7 +164,7 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
                 }
                 row ^= *pivot;
                 let shift = row.trailing_zeros();
-                slot = slot.checked_add(blaze_int::idx(shift))?;
+                slot = slot.checked_add(shift as usize)?;
                 row = row.checked_shr(shift).unwrap_or(0);
             }
         }
@@ -217,7 +217,7 @@ fn parity(planes: &[u8], width: usize, slot: usize, row: u128, bit: usize) -> Op
 
 impl<'a> RibbonFilterRef<'a> {
     pub fn from_bytes(bytes: &'a [u8]) -> Option<Self> {
-        let starts = blaze_int::idx(u32::from_le_bytes(*crate::prefix::<4>(bytes)?));
+        let starts = u32::from_le_bytes(*crate::prefix::<4>(bytes)?) as usize;
         let width = usize::from(bytes.get(4)?.checked_sub(BAND_TAG)?);
         let planes = bytes.get(HEADER..)?;
         if !matches!(width, 8 | 10) || planes.len() != blocks(starts).checked_mul(width * 8)? {

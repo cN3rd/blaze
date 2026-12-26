@@ -1,4 +1,4 @@
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 use core::mem::ManuallyDrop;
 use crate::error::{StreamError, Table};
@@ -96,7 +96,7 @@ impl GuardedVec<u8> {
     }
 }
 
-impl<'a, T: Clone> Clone for GuardedVec<T> {
+impl<T: Clone> Clone for GuardedVec<T> {
     fn clone(&self) -> Self {
         { 
             Self::new(<[_]>::to_vec(self.as_slice()))

@@ -991,7 +991,7 @@ impl Records<'static> for Mapped<'_, '_> {
             Err(error) => {
                 match *self.error {
                     None => *self.error = Some(error),
-                    Some(_) => bstd::error::ignored(error, Ignore::AfterFirstUnmapped),
+                    Some(_) => drop(error),
                 }
                 None
             }
@@ -1055,7 +1055,7 @@ pub(crate) fn run_session<'s, 'f: 's, 'b>(
     let entry = session.step_encoded(&mut records, unheld, env.heap.alloc());
     if let Some(error) = unmapped {
         let words = bstd::mem::format_in!(held, "a fetched source record could not be mapped: {error}");
-        bstd::error::ignored(error, crate::Ignore::ReturnedAsText);
+        drop(error);
         return Ok(Did::Hole(
             TaskFailure { name, why: Why::Refused { what: "the dependency graph: a source record could not be mapped (the store's fault); the next command asks again", rule: "graph.rs" } },
             held_str(words.as_str(), held),
@@ -1312,7 +1312,7 @@ mod tests {
         assert!(TargetTriple::parse("riscv64-unknown-linux-gnu").is_none());
         match TargetTriple::resolve(Some("riscv64-unknown-linux-gnu")) {
             Ok(unexpected) => panic!("expected unknown triple refusal, got {}", unexpected.as_str()),
-            Err(e) => bstd::error::ignored(e, TestIgnore::ExpectedUnknownTripleRefusal),
+            Err(e) => drop(e),
         }
     }
 }

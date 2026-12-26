@@ -18,7 +18,7 @@ use core::fmt;
 use core::mem::needs_drop;
 
 use blaze_own::cap::{Box as CapBox, String as CapString, Vec as CapVec};
-use blaze_own::{Alloc, AllocFailure, Arena, replace_linear};
+use blaze_own::{AllocFailure, Arena};
 
 // ---------------------------------------------------------------------------
 // OwnedView & MaterializeOwned (zero-Cow bridge for Borrowed<'a, T>)
@@ -497,9 +497,9 @@ mod tests {
     use core::fmt::Write;
     use core::ptr;
 
-    use blaze_own::cap::{String as CapString, Vec as CapVec};
+    
     use blaze_own::testing::heap;
-    use blaze_own::{Arena, DropWith, Erased, Inline, LinearGuard};
+    use blaze_own::{Arena, Erased, Inline};
 
     use super::{ArenaBorrowBuf, MaterializeOwned, OwnedView};
 

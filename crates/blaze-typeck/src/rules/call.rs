@@ -15,7 +15,6 @@
 //! (rules/expect_inputs.rs), for a fn item, a fn pointer and a closure; an overloaded call and
 //! a method call do not ask it yet.
 
-use blaze_own::cap::VecCompat;
 use blaze_zir::FnMode;
 
 use crate::columns::AdjustKind;

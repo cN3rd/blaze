@@ -648,7 +648,7 @@ fn load_workspace_graph(
                         Ok(None) => {}
                         Err(error) => {
                             if let Some(err) = invalid {
-                                bstd::error::ignored(err, Ignore::UnderVirtualRead);
+                                drop(err);
                             }
                             return Err(error);
                         }
@@ -1344,7 +1344,7 @@ blaze-core-pkg = { path = "../core" }
             packages: &["blaze-core-pkg"], total_members: 2,
         });
         tree.apply_workspace_edit("crates/extra/Cargo.toml", &[0xff], None).expect("invalid UTF-8");
-        bstd::test::assert_err(query());
+        assert!((query()).is_err());
         assert_eq!(tree.stats_snapshot().disk_fallbacks, 0);
     }
 
@@ -1411,8 +1411,8 @@ blaze-core-pkg = { path = "../core" }
         assert!(empty.is_empty());
 
         // Source-only query must be rejected in `-p`.
-        bstd::test::assert_err(expand_package_specs(&cx, &root, &["sigs(Dir)"], frame, alloc));
-        bstd::test::assert_err(expand_package_specs(&cx, &root, &["tests(pure)"], frame, alloc));
+        assert!((expand_package_specs(&cx, &root, &["sigs(Dir)"], frame, alloc)).is_err());
+        assert!((expand_package_specs(&cx, &root, &["tests(pure)"], frame, alloc)).is_err());
     }
 
     #[test]
@@ -1427,8 +1427,8 @@ blaze-core-pkg = { path = "../core" }
         setup_sample_workspace(&cx, &root);
 
         // No `.git`: `detect_changed_files` and `changed()` MUST return a typed error (Rule 3).
-        bstd::test::assert_err(detect_changed_files(&cx, &root, frame, alloc));
-        bstd::test::assert_err(expand_package_specs(&cx, &root, &["changed()"], frame, alloc));
+        assert!((detect_changed_files(&cx, &root, frame, alloc)).is_err());
+        assert!((expand_package_specs(&cx, &root, &["changed()"], frame, alloc)).is_err());
 
         // Initialize minimal `.git` repo and add an untracked file under `crates/cli/src/main.rs`.
         init_minimal_git_repo(&cx, &root);

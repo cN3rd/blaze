@@ -175,7 +175,7 @@ const fn reachable_rows(root: Row, edges: &[u16; Row::COUNT]) -> u16 {
     while pending != 0 {
         // Only Row bits enter the worklist, so the low bit is below Row::COUNT.
         // Stage-0 has no const slice::get.
-        let i = blaze_int::idx(pending.trailing_zeros());
+        let i = pending.trailing_zeros() as usize;
         seen |= 1u16 << i;
         pending = (pending | edges[i]) & !seen;
     }

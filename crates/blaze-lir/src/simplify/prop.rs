@@ -25,7 +25,7 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, BrandedAlloc, LinearGuard};
+use blaze_own::{Alloc, BrandedAlloc};
 use crate::GuardedVec;
 
 use super::{
@@ -1217,7 +1217,7 @@ fn fold_value_info_facts<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    
 use blaze_own::testing::TestHeap;
 
     use super::propagate_counted;

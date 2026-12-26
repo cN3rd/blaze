@@ -52,7 +52,7 @@ use hashbrown::HashMap as Map;
 use blaze_native::Platform as NativePlatform;
 use blaze_native::image::{Addr56, FixTo as NativeFix, Image, Placed, Region, TlsReloc};
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, LinearGuard};
+use blaze_own::Alloc;
 
 use crate::elf;
 use crate::input::CExport;

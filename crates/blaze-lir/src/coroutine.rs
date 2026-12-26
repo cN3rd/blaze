@@ -2086,7 +2086,7 @@ fn emit<'s, A: Allocator + Clone>(
 #[cfg(test)]
 mod frame_tests {
     use super::{
-        Block, BlockKind, CoroutineError, Erased, Func, Op, Panics, Region, Shape, Ty,
+        Block, BlockKind, CoroutineError, Func, Op, Panics, Region, Shape, Ty,
         canonical_view_digest, split, split_in,
     };
     use crate::tests::must_ok_msg;

@@ -48,7 +48,6 @@
 use blaze_own::cap::VecCompat;
 pub mod table;
 
-use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::iter::FusedIterator;
 use core::marker::PhantomData;
@@ -56,7 +55,7 @@ use core::marker::PhantomData;
 use blaze_ids::ContentId;
 use blaze_own::cap::Vec;
 use blaze_own::planted::{NoPlant, Planted};
-use blaze_own::{Alloc, BrandedAlloc, DropWith, Erased, LinearGuard};
+use blaze_own::Alloc;
 
 pub use self::table::{MatchConfidence, StaleMatchPolicy, StaleMatchStats};
 use self::table::PgoTier;
@@ -1435,7 +1434,7 @@ fn combine_count(lhs: u64, rhs: u64, sum_instead_of_max: bool) -> u64 {
     }
 }
 
-fn canonicalize_bodies<'id>(
+fn canonicalize_bodies(
     raw: &[BodyObservation],
     sum_instead_of_max: bool,
     skip_sort: bool,
@@ -1458,7 +1457,7 @@ fn canonicalize_bodies<'id>(
     Ok(out)
 }
 
-fn canonicalize_calls<'id>(
+fn canonicalize_calls(
     raw: &[CallSiteObservation],
     sum_instead_of_max: bool,
     skip_sort: bool,
@@ -1481,7 +1480,7 @@ fn canonicalize_calls<'id>(
     Ok(out)
 }
 
-fn canonicalize_indirects<'id>(
+fn canonicalize_indirects(
     raw: &[IndirectObservation],
     sum_instead_of_max: bool,
     skip_sort: bool,
@@ -1504,7 +1503,7 @@ fn canonicalize_indirects<'id>(
     Ok(out)
 }
 
-fn canonicalize_branches<'id>(
+fn canonicalize_branches(
     raw: &[BranchObservation],
     sum_instead_of_max: bool,
     skip_sort: bool,
@@ -1563,7 +1562,7 @@ fn coalesce_sorted<T: Copy>(
     vec.truncate(write);
 }
 
-fn join_sorted<'id, T: Copy>(
+fn join_sorted<T: Copy>(
     lhs: &[T],
     rhs: &[T],
     cap_limit: usize,
@@ -1611,7 +1610,7 @@ fn join_sorted<'id, T: Copy>(
     Ok(out)
 }
 
-fn join_bodies<'id>(
+fn join_bodies(
     lhs: &[BodyObservation],
     rhs: &[BodyObservation],
     sum_instead_of_max: bool,
@@ -1629,7 +1628,7 @@ fn join_bodies<'id>(
     )
 }
 
-fn join_calls<'id>(
+fn join_calls(
     lhs: &[CallSiteObservation],
     rhs: &[CallSiteObservation],
     sum_instead_of_max: bool,
@@ -1647,7 +1646,7 @@ fn join_calls<'id>(
     )
 }
 
-fn join_indirects<'id>(
+fn join_indirects(
     lhs: &[IndirectObservation],
     rhs: &[IndirectObservation],
     sum_instead_of_max: bool,
@@ -1665,7 +1664,7 @@ fn join_indirects<'id>(
     )
 }
 
-fn join_branches<'id>(
+fn join_branches(
     lhs: &[BranchObservation],
     rhs: &[BranchObservation],
     sum_instead_of_max: bool,
@@ -1872,7 +1871,7 @@ mod tests {
     use core::fmt;
 
     use blaze_own::testing::{Counting, TestHeap};
-    use blaze_own::{Alloc, BrandedAlloc, DropWith, Erased, LinearGuard, cap};
+    use blaze_own::{Alloc, BrandedAlloc, Erased, cap};
     use blaze_sim::{Broken, Config, Expect, Plant, Tape, controls};
 
     fn must_ok<T, E>(res: Result<T, E>, msg: &str) -> T {

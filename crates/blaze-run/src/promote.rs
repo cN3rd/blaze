@@ -28,14 +28,13 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::blaze_int::{Cast, idx};
 use blaze_own::cap::{BTreeMap, Vec};
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
+use blaze_own::{Alloc, AllocFailure};
 
-use crate::guarded::{Guard, GuardedVec, guard};
+use crate::guarded::GuardedVec;
 use crate::heat::{self, Heat};
 #[cfg(test)]
 use crate::Plant;

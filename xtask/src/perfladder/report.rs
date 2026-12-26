@@ -2198,7 +2198,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn baseline_refuses_fifo_without_writer() -> Result<(), Box<dyn std::error::Error>> {
-        let temp = blaze_core::temp::TempDir::new("perfladder-baseline-fifo-")?;
+        let temp = tempfile::Builder::new().prefix("perfladder-baseline-fifo-").tempdir()?;
         let path = temp.path().join("baseline.json");
         let status = std::process::Command::new("mkfifo").arg(&path).status()?;
         assert!(status.success(), "mkfifo failed with {status}");
@@ -2211,7 +2211,7 @@ mod tests {
 
     #[test]
     fn baseline_refuses_oversized_file_before_parsing() -> Result<(), Box<dyn std::error::Error>> {
-        let temp = blaze_core::temp::TempDir::new("perfladder-baseline-size-")?;
+        let temp = tempfile::Builder::new().prefix("perfladder-baseline-size-").tempdir()?;
         let path = temp.path().join("baseline.json");
         std::fs::File::create_new(&path)?.set_len(u64::try_from(super::MAX_REPORT_BYTES)? + 1)?;
         let opts = LadderOpts { baseline: Some(path), ..LadderOpts::default() };
@@ -2837,7 +2837,7 @@ mod tests {
         #[test]
         fn swapped_directory_blocks_staging_and_recovery() -> Result<(), Box<dyn std::error::Error>>
         {
-            let temp = blaze_core::temp::TempDir::new("perfladder-directory-swap-")?;
+            let temp = tempfile::Builder::new().prefix("perfladder-directory-swap-").tempdir()?;
             let dir = temp.path().join("reports");
             let moved = temp.path().join("moved");
             fs::create_dir(&dir)?;
@@ -2857,7 +2857,7 @@ mod tests {
         #[test]
         fn unpublished_stages_remove_only_owned_files() -> Result<(), Box<dyn std::error::Error>> {
             use std::os::unix::fs::PermissionsExt;
-            let temp = blaze_core::temp::TempDir::new("perfladder-stage-cleanup-")?;
+            let temp = tempfile::Builder::new().prefix("perfladder-stage-cleanup-").tempdir()?;
             let dir = temp.path();
             let pair = Publication::open(dir)?;
             let [tab, json, _] = Intent::stage_names("1-2");
@@ -2881,7 +2881,7 @@ mod tests {
         #[test]
         fn pid_reuse_skips_unclaimed_stages() -> Result<(), Box<dyn std::error::Error>> {
             use std::sync::atomic::{AtomicU64, Ordering};
-            let temp = blaze_core::temp::TempDir::new("perfladder-pid-reuse-")?;
+            let temp = tempfile::Builder::new().prefix("perfladder-pid-reuse-").tempdir()?;
             let dir = temp.path();
             let next = AtomicU64::new(0);
             let [_, json, _] = Intent::stage_names(&format!("{}-0", std::process::id()));
@@ -2905,7 +2905,7 @@ mod tests {
             let report =
                 super::super::Report { tab: "new tab".into(), json: "{}".into(), ok: true };
             for (name, suffix) in [(REPORT_TAB, ".tab.new"), (REPORT_JSON, ".json.new")] {
-                let temp = blaze_core::temp::TempDir::new("perfladder-stage-mode-")?;
+                let temp = tempfile::Builder::new().prefix("perfladder-stage-mode-").tempdir()?;
                 let dir = temp.path();
                 let path = dir.join(name);
                 fs::write(&path, b"old report")?;
@@ -2942,7 +2942,7 @@ mod tests {
 
         #[test]
         fn failed_marker_creation_cleans_both_stages() -> Result<(), Box<dyn std::error::Error>> {
-            let temp = blaze_core::temp::TempDir::new("perfladder-failed-marker-")?;
+            let temp = tempfile::Builder::new().prefix("perfladder-failed-marker-").tempdir()?;
             let dir = temp.path();
             let pair = Publication::open(dir)?;
             fs::write(dir.join(TXN), b"unrelated")?;
@@ -2960,7 +2960,7 @@ mod tests {
         #[test]
         fn bounded_read_refuses_fifo_after_inspection() -> Result<(), Box<dyn std::error::Error>> {
             use std::os::unix::fs::FileTypeExt as _;
-            let temp = blaze_core::temp::TempDir::new("perfladder-fifo-")?;
+            let temp = tempfile::Builder::new().prefix("perfladder-fifo-").tempdir()?;
             let pair = Publication::open(temp.path())?;
             for name in [TXN, REPORT_TAB] {
                 let path = temp.path().join(name);
@@ -2987,7 +2987,7 @@ mod tests {
                 ".perfladder-report.json.new",
                 ".perfladder-report.tab.old",
             ] {
-                let temp = blaze_core::temp::TempDir::new("perfladder-unowned-")?;
+                let temp = tempfile::Builder::new().prefix("perfladder-unowned-").tempdir()?;
                 let path = temp.path().join(name);
                 fs::write(&path, b"unrelated")?;
                 assert!(matches!(Publication::open(temp.path()), Err(e) if e.contains(TXN)));
@@ -2998,7 +2998,7 @@ mod tests {
 
         #[test]
         fn staging_is_exclusive_even_after_open() -> Result<(), Box<dyn std::error::Error>> {
-            let temp = blaze_core::temp::TempDir::new("perfladder-exclusive-")?;
+            let temp = tempfile::Builder::new().prefix("perfladder-exclusive-").tempdir()?;
             let pair = Publication::open(temp.path())?;
             let name = ".perfladder-report.tab.new";
             let path = temp.path().join(name);
@@ -3012,7 +3012,7 @@ mod tests {
 
         #[test]
         fn refuse_invalid_report_intent() -> Result<(), Box<dyn std::error::Error>> {
-            let temp = blaze_core::temp::TempDir::new("perfladder-invalid-")?;
+            let temp = tempfile::Builder::new().prefix("perfladder-invalid-").tempdir()?;
             let dir = temp.path();
             fs::write(dir.join(NEW_TAB), b"new tab")?;
             fs::write(dir.join(NEW_JSON), b"new json")?;
@@ -3091,7 +3091,7 @@ mod tests {
         #[test]
         fn published_marker_is_owner_read_write_only() -> Result<(), Box<dyn std::error::Error>> {
             use std::os::unix::fs::PermissionsExt;
-            let temp = blaze_core::temp::TempDir::new("perfladder-marker-mode-")?;
+            let temp = tempfile::Builder::new().prefix("perfladder-marker-mode-").tempdir()?;
             let dir = temp.path();
             let pair = Publication::open(dir)?;
             fs::write(dir.join(NEW_TAB), b"new tab")?;
@@ -3108,7 +3108,7 @@ mod tests {
         #[test]
         fn create_never_replaces_a_late_arrival() -> Result<(), Box<dyn std::error::Error>> {
             for (name, contents) in [(REPORT_TAB, "new tab"), (REPORT_JSON, "new json")] {
-                let temp = blaze_core::temp::TempDir::new("perfladder-late-create-")?;
+                let temp = tempfile::Builder::new().prefix("perfladder-late-create-").tempdir()?;
                 let dir = temp.path();
                 let pair = Publication::open(dir)?;
                 fs::write(dir.join(NEW_TAB), b"new tab")?;
@@ -3134,7 +3134,7 @@ mod tests {
         #[test]
         fn recover_between_link_and_unlink() -> Result<(), Box<dyn std::error::Error>> {
             for linked_json in [false, true] {
-                let temp = blaze_core::temp::TempDir::new("perfladder-linked-")?;
+                let temp = tempfile::Builder::new().prefix("perfladder-linked-").tempdir()?;
                 let dir = temp.path();
                 fs::write(dir.join(NEW_TAB), b"new tab")?;
                 fs::write(dir.join(NEW_JSON), b"new json")?;
@@ -3164,7 +3164,7 @@ mod tests {
         fn replace_refuses_identical_bytes_on_another_inode()
         -> Result<(), Box<dyn std::error::Error>> {
             for (name, contents) in [(REPORT_TAB, "old tab"), (REPORT_JSON, "old json")] {
-                let temp = blaze_core::temp::TempDir::new("perfladder-replaced-")?;
+                let temp = tempfile::Builder::new().prefix("perfladder-replaced-").tempdir()?;
                 let dir = temp.path();
                 let pair = Publication::open(dir)?;
                 fs::write(dir.join(REPORT_TAB), b"old tab")?;
@@ -3192,7 +3192,7 @@ mod tests {
             for (name, unrelated) in
                 [(NEW_TAB, "bad tab"), (NEW_JSON, "bad json"), (OLD_TAB, "bad tab")]
             {
-                let temp = blaze_core::temp::TempDir::new("perfladder-collision-")?;
+                let temp = tempfile::Builder::new().prefix("perfladder-collision-").tempdir()?;
                 let dir = temp.path();
                 fs::write(dir.join(REPORT_TAB), b"old tab")?;
                 fs::write(dir.join(REPORT_JSON), b"old json")?;
@@ -3218,7 +3218,7 @@ mod tests {
             for state in [TxnState::Staging, TxnState::Rollback] {
                 let tab = if state == TxnState::Rollback { REPORT_TAB } else { NEW_TAB };
                 for (name, contents) in [(tab, "new tab"), (NEW_JSON, "new json")] {
-                    let temp = blaze_core::temp::TempDir::new("perfladder-recovery-replaced-")?;
+                    let temp = tempfile::Builder::new().prefix("perfladder-recovery-replaced-").tempdir()?;
                     let dir = temp.path();
                     fs::write(dir.join(tab), b"new tab")?;
                     fs::write(dir.join(NEW_JSON), b"new json")?;
@@ -3248,7 +3248,7 @@ mod tests {
                 (Mode::Replace, "bad tab", Some("old tab")),
                 (Mode::Replace, "new tab", Some("bad tab")),
             ] {
-                let temp = blaze_core::temp::TempDir::new("perfladder-rollback-collision-")?;
+                let temp = tempfile::Builder::new().prefix("perfladder-rollback-collision-").tempdir()?;
                 let dir = temp.path();
                 fs::write(dir.join(REPORT_TAB), live)?;
                 fs::write(dir.join(NEW_JSON), b"new json")?;
@@ -3270,7 +3270,7 @@ mod tests {
         #[test]
         fn recover_partial_report_staging() -> Result<(), Box<dyn std::error::Error>> {
             for count in 0..=3 {
-                let temp = blaze_core::temp::TempDir::new("perfladder-staging-")?;
+                let temp = tempfile::Builder::new().prefix("perfladder-staging-").tempdir()?;
                 let dir = temp.path();
                 fs::write(dir.join(REPORT_TAB), b"old tab")?;
                 fs::write(dir.join(REPORT_JSON), b"old json")?;
@@ -3300,7 +3300,7 @@ mod tests {
         {
             for mode in [Mode::Create, Mode::Replace] {
                 for recover in [false, true] {
-                    let temp = blaze_core::temp::TempDir::new("perfladder-json-change-")?;
+                    let temp = tempfile::Builder::new().prefix("perfladder-json-change-").tempdir()?;
                     let dir = temp.path();
                     let pair = Publication::open(dir)?;
                     if mode == Mode::Replace {
@@ -3337,7 +3337,7 @@ mod tests {
         #[test]
         fn recover_committing_before_and_after_renames() -> Result<(), Box<dyn std::error::Error>> {
             for renamed in [false, true] {
-                let temp = blaze_core::temp::TempDir::new("perfladder-recover-")?;
+                let temp = tempfile::Builder::new().prefix("perfladder-recover-").tempdir()?;
                 let dir = temp.path();
                 let tab = dir.join(REPORT_TAB);
                 let json = dir.join(REPORT_JSON);
@@ -3366,7 +3366,7 @@ mod tests {
 
         #[test]
         fn pre_rename_backup_must_link_live_tab() -> Result<(), Box<dyn std::error::Error>> {
-            let temp = blaze_core::temp::TempDir::new("perfladder-link-")?;
+            let temp = tempfile::Builder::new().prefix("perfladder-link-").tempdir()?;
             let dir = temp.path();
             let tab = dir.join(REPORT_TAB);
             let backup = dir.join(OLD_TAB);
@@ -3395,7 +3395,7 @@ mod tests {
         -> Result<(), Box<dyn std::error::Error>> {
             for mode in [Mode::Create, Mode::Replace] {
                 for step in 0..=2 {
-                    let temp = blaze_core::temp::TempDir::new("perfladder-restore-")?;
+                    let temp = tempfile::Builder::new().prefix("perfladder-restore-").tempdir()?;
                     let dir = temp.path();
                     let tab = dir.join(REPORT_TAB);
                     let backup = dir.join(OLD_TAB);
@@ -3441,7 +3441,7 @@ mod tests {
                 (Mode::Create, true),
                 (Mode::Replace, true),
             ] {
-                let temp = blaze_core::temp::TempDir::new("perfladder-rollback-")?;
+                let temp = tempfile::Builder::new().prefix("perfladder-rollback-").tempdir()?;
                 let dir = temp.path();
                 let tab = dir.join(REPORT_TAB);
                 let json = dir.join(REPORT_JSON);
@@ -3511,7 +3511,7 @@ mod tests {
     #[test]
     fn failed_json_publication_restores_tab() -> std::io::Result<()> {
         use std::os::unix::fs::{PermissionsExt, symlink};
-        let dir = blaze_core::temp::TempDir::new("perfladder-report-")?;
+        let dir = tempfile::Builder::new().prefix("perfladder-report-").tempdir()?;
         let tab = dir.path().join(super::REPORT_TAB);
         let json = dir.path().join(super::REPORT_JSON);
         let report = super::Report { tab: "new".into(), json: "{}".into(), ok: true };

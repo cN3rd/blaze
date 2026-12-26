@@ -543,7 +543,7 @@ impl<'a> Times<'a> {
             }
             let Some(span) = row.bounds else { continue };
             mine.clear();
-            mine.extend(own.iter().filter(|one| idx(one.2) == at).map(|one| one.1));
+            mine.extend(own.iter().filter(|one| (one.2 as usize) == at).map(|one| one.1));
             union(&mut mine);
             row.account = Some(account(&segments, span, Some(&mine[..]), own, other, ROW_WAITS, self.alloc));
         }
@@ -685,7 +685,7 @@ fn chain(nodes: &[Node], link: &[u32], ready: &[u64], end: usize, window: Interv
                 if one.names {
                     out.admission = out.admission.saturating_add(one.admitted.saturating_sub(ready_at));
                 }
-                at = idx(producer);
+                at = (producer as usize);
             }
         }
     }

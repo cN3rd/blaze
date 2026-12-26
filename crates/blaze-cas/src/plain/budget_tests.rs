@@ -1501,8 +1501,8 @@ fn headless_answer_family_evicts_and_expires_as_one_fate_group() {
     };
     let root = test_root();
     let (split, dangling, evicted) = run(Plant::None, &root);
-    bstd::test::assert_eq!((split, dangling), (0, 0), "headless jit.<cert>.{{answer,reach.*}} family must never split: evicted={evicted}");
-    bstd::test::assert_eq!(evicted, 4, "one whole 4-root headless family evicted together, got {evicted}");
+    assert_eq!((split, dangling), (0, 0), "headless jit.<cert>.{{answer,reach.*}} family must never split: evicted={evicted}");
+    assert_eq!(evicted, 4, "one whole 4-root headless family evicted together, got {evicted}");
 
     let (ctrl_split, ctrl_dangling, ctrl_evicted) = run(Plant::FateSplit, &root);
     assert!(ctrl_split >= 1 && ctrl_dangling >= 1, "control FateSplit must split headless family and sweep a page: split={ctrl_split} dangling={ctrl_dangling} evicted={ctrl_evicted}");
@@ -1578,8 +1578,8 @@ fn lifetime_streams_drop_dead_edits_without_copying_cold_records() {
     assert_eq!(mixed.bytes_out, blaze_int::Cast::<usize, u64>::widen(super::HEADER + 1024 + 32 + 2 * super::ENTRY + super::FOOTER));
     assert_eq!(mixed.merge_passes, 1, "{mixed:?}");
     // Segment write amplification is (initial bytes + copy bytes) / initial bytes.
-    let framing = blaze_int::Cast::<usize, u64>::widen(super::HEADER + super::FOOTER);
-    let input = blaze_int::Cast::<usize, u64>::widen(9 * 1024 + 32 + 10 * super::ENTRY);
+    let framing = ((super::HEADER + super::FOOTER) as u64);
+    let input = ((9 * 1024 + 32 + 10 * super::ENTRY) as u64);
     let segregated_written = (segregated_initial + segregated.bytes_out, segregated_initial);
     let mixed_written = (mixed_initial + mixed.bytes_out, mixed_initial);
     assert_eq!(segregated_written, (input + 2 * framing, input + 2 * framing));

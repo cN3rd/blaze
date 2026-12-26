@@ -32,7 +32,7 @@ use blaze_lir::{
     ty::Form,
 };
 use crate::{ScratchVecGuard, guard_scratch, scratch_vec};
-use blaze_own::{Alloc, LinearGuard, cap};
+use blaze_own::{Alloc, cap};
 use blaze_tier::{
     Arch, CallClobbers, Emitted, Live, LoopHeader, Machine, Named, Names, Os, Outside, Place,
     Poll, Reg, RegSet, Reloc, RelocKind, TierError, TierName,

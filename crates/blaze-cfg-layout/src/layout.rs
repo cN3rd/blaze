@@ -38,13 +38,12 @@
 //!    - Pins entry block `0` at `order[0]`, sinks all cold blocks to the tail in deterministic RPO
 //!      order, and marks rotated multi-pred latches in `is_loop_hdr` for 16B alignment.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Reverse;
 
 use blaze_lir::{Block, BlockKind, Flags, Op, View, cfg::CfgAnalysis};
 use blaze_own::{
-    Alloc, Brand, BrandedAlloc, DropWith, LinearGuard,
+    Alloc, Brand, BrandedAlloc,
     cap::{BrandedVec, Soa, Vec},
     soa::Columns,
 };

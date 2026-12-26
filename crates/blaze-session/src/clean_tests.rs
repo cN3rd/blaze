@@ -151,7 +151,7 @@ fn clean_removes_the_other_forms_and_keeps_this_blazes_store() {
     let (result, said) = clean(&io, &["ws"]);
     let said = said.as_str();
     println!("blaze clean ws, with other forms:\n{said}");
-    expect_ok(result);
+    result.unwrap();
     let legacy = "old head".len() + "old segment".len();
     let home_store = blaze_paths::home::STORE;
     assert_eq!(
@@ -168,7 +168,7 @@ fn clean_removes_the_other_forms_and_keeps_this_blazes_store() {
     }
     let (again, said) = clean(&io, &["ws"]);
     let said = said.as_str();
-    expect_ok(again);
+    again.unwrap();
     assert_eq!(said, format!("{NOTHING}\n"));
 }
 
@@ -190,7 +190,7 @@ fn clean_removes_exactly_the_checkouts_state() {
     let (result, said) = clean(&io, &["ws"]);
     let said = said.as_str();
     println!("blaze clean ws:\n{said}");
-    expect_ok(result);
+    result.unwrap();
     let freed = "profile\n".len() + "0123456789".len() + "abc".len();
     assert_eq!(said, format!("removed {}: 3 files, {freed} bytes freed\n", WS_BLAZE.as_str()));
     assert!(!there(&io, WS_BLAZE.as_str()));
@@ -200,7 +200,7 @@ fn clean_removes_exactly_the_checkouts_state() {
     let (again, said) = clean(&io, &["ws"]);
     let said = said.as_str();
     println!("blaze clean ws, again:\n{said}");
-    expect_ok(again);
+    again.unwrap();
     assert_eq!(said, format!("{NOTHING}\n"));
 }
 
@@ -211,7 +211,7 @@ fn clean_store_removes_the_store_and_leaves_the_toolchain() {
     let (result, said) = clean(&io, &["ws", "--store"]);
     let said = said.as_str();
     println!("blaze clean ws --store:\n{said}");
-    expect_ok(result);
+    result.unwrap();
     let checkout = "profile\n".len() + "0123456789".len() + "abc".len();
     let store = TAG.len() + "segment bytes".len() + "head".len();
     assert_eq!(
@@ -229,7 +229,7 @@ fn clean_store_removes_the_store_and_leaves_the_toolchain() {
     let (again, said) = clean(&io, &["ws", "--store"]);
     let said = said.as_str();
     println!("blaze clean ws --store, again:\n{said}");
-    expect_ok(again);
+    again.unwrap();
     assert_eq!(said, format!("{NOTHING}\n"));
 }
 
@@ -334,7 +334,7 @@ fn clean_after_run_removes_the_starts_profile() {
     let (result, said) = clean(&io, &["ws"]);
     let said = said.as_str();
     println!("blaze clean ws, after a run:\n{said}");
-    expect_ok(result);
+    result.unwrap();
     assert!(said.starts_with(&format!("removed {}: 3 files, ", WS_BLAZE.as_str())), "{said}");
     assert!(!there(&io, WS_BLAZE.as_str()));
     assert!(there(&io, "ws/src/main.rs"));
@@ -369,7 +369,7 @@ fn an_untagged_store_root_is_said_and_left_without_store() {
     let (result, said) = clean(&io, &["ws"]);
     let said = said.as_str();
     println!("blaze clean ws, an untagged home store:\n{said}");
-    expect_ok(result);
+    result.unwrap();
     assert_eq!(
         said,
         format!(
@@ -413,7 +413,7 @@ fn clean_all_removes_store_and_derived_caches_and_keeps_toolchain_and_sources() 
     ]);
     let (result, said) = clean(&io, &["ws", "--all"]);
     let said = said.as_str();
-    expect_ok(result);
+    result.unwrap();
     assert!(said.contains(&format!("removed /h/{}:", blaze_paths::home::STORE)), "{said}");
     assert!(said.contains(&format!("removed /h/{}:", blaze_paths::home::RUN_RECORDS)), "{said}");
     assert!(said.contains(&format!("removed /h/{}/expansions:", blaze_paths::home::PROC_MACRO)), "{said}");
@@ -448,7 +448,7 @@ fn clean_after_a_watch_removes_its_cookies() {
     let (result, said) = clean(&io, &["ws"]);
     let said = said.as_str();
     println!("blaze clean ws, after a watch:\n{said}");
-    expect_ok(result);
+    result.unwrap();
     assert_eq!(said, format!("removed {}: 2 files, 1 bytes freed\n", WS_BLAZE.as_str()));
     assert!(!there(&io, WS_BLAZE.as_str()));
     assert!(there(&io, "ws/src/lib.rs"));
@@ -487,7 +487,7 @@ fn clean_all_removes_only_the_tables_folders() {
     let (result, said) = clean(&io, &["ws", "--all"]);
     let said = said.as_str();
     println!("blaze clean ws --all, with planted folders:\n{said}");
-    expect_ok(result);
+    result.unwrap();
     for row in of(Scope::All) {
         assert!(!there(&io, &format!("h/{}", row.path)), "{} was not removed by --all", row.path);
         assert!(said.contains(&format!("removed /h/{}: 1 file, 1 bytes freed ({})\n", row.path, row.holds)), "{} not said with what it held:\n{said}", row.path);
@@ -626,7 +626,7 @@ fn clean_unroots_checkouts_cached_answers_and_keeps_other_checkouts() {
     let said = io
         .script(|h| blaze_own::String::from_str_in(core::str::from_utf8(&h.out[before..]).expect("utf8"), frame))
         .expect("sim");
-    expect_ok(result);
+    result.unwrap();
     assert!(said.as_str().contains("cleared 3 cached answer roots for this checkout"), "unexpected output:\n{said}");
 
     // Verify ws roots are gone, other checkout's root survives, and BASES_ROOT pruned ws_ptr only.
@@ -660,7 +660,7 @@ fn clean_unroots_checkouts_cached_answers_and_keeps_other_checkouts() {
     let said2 = io
         .script(|h| blaze_own::String::from_str_in(core::str::from_utf8(&h.out[before2..]).expect("utf8"), frame))
         .expect("sim");
-    expect_ok(again);
+    again.unwrap();
     assert_eq!(said2.as_str(), blaze_own::text::format(frame, core::format_args!("{NOTHING}\n")).as_str());
 }
 
@@ -686,7 +686,7 @@ fn clean_removes_legacy_v2_checkout_subdir_when_all_entries_are_blazes() {
     let (result, said) = clean(&io, &["ws"]);
     let said = said.as_str();
     println!("blaze clean ws, with legacy v2 subdir:\n{said}");
-    expect_ok(result);
+    result.unwrap();
     let freed = "new-prof\n".len() + "old-prof\n".len() + "old-start\n".len();
     assert_eq!(said, format!("removed {}: 3 files, {freed} bytes freed\n", WS_BLAZE.as_str()));
     assert!(!there(&io, WS_BLAZE.as_str()));
@@ -696,7 +696,7 @@ fn clean_removes_legacy_v2_checkout_subdir_when_all_entries_are_blazes() {
     }
     let (again, said) = clean(&io, &["ws"]);
     let said = said.as_str();
-    expect_ok(again);
+    again.unwrap();
     assert_eq!(said, format!("{NOTHING}\n"));
 }
 

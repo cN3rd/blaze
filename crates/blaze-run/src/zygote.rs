@@ -273,7 +273,7 @@ impl fmt::Display for Mismatch {
 
 impl core::error::Error for Mismatch {}
 
-impl<'a> Finished {
+impl Finished {
     /// The panic message or what was refused; empty otherwise.
     pub fn text(&self) -> &str {
         self.text.as_str()

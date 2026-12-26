@@ -333,7 +333,7 @@ fn evaluate_doctor(snapshot: &DoctorSnapshot) -> DoctorReport {
 }
 
 fn verify_segment(bytes: &[u8], id: u64, counts: &mut Verification) {
-    let len = bstd::int::Cast::<usize, u64>::widen(bytes.len());
+    let len = (bytes.len() as u64);
     let described = plain::check_segment(bytes);
     let footer = bytes.len().checked_sub(FOOTER).and_then(|at| bytes.get(at..));
     let structurally_readable = bytes.get(..HEADER).zip(footer)
@@ -445,7 +445,7 @@ fn store_facts(cx: &Cx, home: &Dir<ReadOnly>, now_ns: u64, verify: bool) -> Resu
             counts.unreadable_segments += 1;
             continue;
         };
-        if entries.len_of(index) < bstd::int::Cast::<usize, u64>::widen(HEADER + FOOTER) || entries.len_of(index) > plain::SEGMENT_MOST {
+        if entries.len_of(index) < ((HEADER + FOOTER) as u64) || entries.len_of(index) > plain::SEGMENT_MOST {
             counts.corrupt_segments += 1;
             continue;
         }
@@ -872,7 +872,7 @@ mod tests {
         let record = RecordRef { key: ContentId([5; 32]), tag: plain::Tag(1) };
         let mut segment = std::vec::Vec::new_in(&frame);
         let description = plain::seal_segment(plain::Namespace(2), &[(record, b"record")], &mut segment).expect("seal fixture");
-        let id = plain::Segment::of(&description, bstd::int::Cast::<usize, u64>::widen(segment.len())).id;
+        let id = plain::Segment::of(&description, (segment.len() as u64)).id;
         let mut before = Verification::default();
         verify_segment(&segment, id, &mut before);
         assert_eq!(before.good_segments, 1);

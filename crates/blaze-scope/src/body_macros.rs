@@ -25,7 +25,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_expand::{DefAt, DefSite, Export, LocalInner, MacroDefinition, ProcKind};
-use blaze_own::{Alloc, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 use crate::names::{PathError as NameError, Unheld, Why, World, Written};
 // The one home of the prepared definitions, shared with the item-position expansions.
 pub use crate::prepares::Prepares;

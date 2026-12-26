@@ -27,7 +27,7 @@
 //! self type is the alias itself or a projection whose self chain reaches it; an own
 //! clause's is not ([`is_item_bound`]).
 
-use blaze_own::{Alloc, DropWith, cap};
+use blaze_own::cap;
 use crate::guarded::guard;
 
 use crate::assembly::{BuiltinSource, Cand, Cx, Rule as CandRule, Step};

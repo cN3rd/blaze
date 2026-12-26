@@ -19,11 +19,10 @@
 
 // The output buffers are the caller's ([`crate::sink::Bytes`]); the pool's own table is
 // blaze-own's.
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, cap::Vec as CapVec};
+use blaze_own::{Alloc, Erased, cap::Vec as CapVec};
 
 use crate::record::{Datum, Fixup, Kind, Place, Record, Through, To, What};
 use crate::sink::Bytes;

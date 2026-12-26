@@ -66,7 +66,7 @@ impl<'a, const W: usize> IdView<'a, W> {
         if usize::from(read8(bytes, 1, "an id's width")?) != W {
             return Err(EncError::Corrupt { what: "ids of another width", at: 1 });
         }
-        let distinct = blaze_int::idx(read32(bytes, 2, "an id column's table")?);
+        let distinct = (read32(bytes, 2, "an id column's table")?) as usize;
         let table_end = 6usize.saturating_add(W.saturating_mul(distinct));
         let Some(table) = bytes.get(6..table_end) else {
             return Err(EncError::Corrupt { what: "a table past the column's end", at: 6 });

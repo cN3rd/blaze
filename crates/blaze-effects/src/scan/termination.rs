@@ -9,7 +9,7 @@ use blaze_own::{Alloc, cap::Vec};
 
 use super::air::{LocalSummary, length_root, local, rows, scalar, shrink_amount, unsigned_width, writes};
 use super::loops::Graph;
-use super::{EffectFacts, Exit, Step, append, guard, iterator};
+use super::{EffectFacts, Exit, Step, append, iterator};
 
 fn place(op: Operand) -> Option<PlaceId> {
     match op {

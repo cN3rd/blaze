@@ -17,12 +17,11 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
-use blaze_own::{BrandedAlloc, LinearGuard, soa, with_brand};
+use blaze_own::{BrandedAlloc, soa, with_brand};
 
 use super::{
     SimplifyError,
@@ -1903,7 +1902,7 @@ pub fn schedule_dag<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Sch
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    
 use blaze_own::testing::TestHeap;
     use super::{
         REG_PRESSURE_HIGH, at_u16, at_u32, counts_for_live_pressure, counts_for_pressure,

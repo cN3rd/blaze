@@ -2368,7 +2368,8 @@ fn macro2_at_dep_root_is_excluded_from_macro_use_prelude() {
 /// error, so the refusal is what made each error.
 #[test]
 fn an_edit_refusal_is_named_never_solved_whole() {
-    use super::{Edit, EditError, GroupRecords, GroupSolver, MemberRefusal, MemberRefusalOf, NameGroup, NotIncremental, OneGroupRefusal, re_solve};
+    use super::edit::NotIncremental;
+    use super::{Edit, EditError, GroupRecords, GroupSolver, MemberRefusal, MemberRefusalOf, NameGroup, OneGroupRefusal, re_solve};
     use blaze_id::ContentId;
 
     #[derive(Clone, Debug)]

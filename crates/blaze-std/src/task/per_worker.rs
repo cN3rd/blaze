@@ -35,7 +35,7 @@ use core::{
     },
 };
 
-use blaze_own::{Alloc, DropWith, LinearGuard, Vec, cap};
+use blaze_own::{Alloc, Vec, cap};
 
 use super::{
     TaskError, TaskWhy, outlast, said,

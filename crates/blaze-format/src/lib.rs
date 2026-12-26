@@ -22,7 +22,6 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use blaze_own::cap::VecCompat;
 #[cfg(all(feature = "std", not(test)))]
 extern crate std;
 
@@ -36,7 +35,7 @@ use core::mem::{align_of, size_of, size_of_val};
 use blaze_format_core::declared::{Fields, Reflected, assert_declared};
 use blaze_format_core::derive_record::usize_to_u64;
 use blaze_ids::ContentId;
-use blaze_own::{Erased, cap};
+use blaze_own::cap;
 
 // Every public item of blaze-format-core, named one by one: a path of this crate is a promise
 // to the hundred crates that use it, so none appears or goes by a glob.

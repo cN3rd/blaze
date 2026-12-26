@@ -23,8 +23,7 @@ use blaze_own::{BTreeMap, BTreeSet};
 use super::bep7::{self, EntrySource, PAGE_FLAG_COMPACT, READER_HEAD_V7, RowBlooms};
 use super::{
     Alloc, CAUSES, CELL, CELLS, CELL_ID, CapVec, Cause, Cell, CellId, ContentId, DropWith, Encoded, Erased,
-    FILES, FILE_MEMBER, FILE_PLACE, FILE_SHARDS, FILE_SHARD_MAGIC, FilePlace, Gen, Got, ID, Kept, Key, Kind,
-    LinearGuard, MOST_BITS, NAME, Name, OWED_CELL, OWED_CELLS, OWED_TASK, OWED_TASKS, PAGE_BYTES, PLACES_MAGIC,
+    FILES, FILE_MEMBER, FILE_PLACE, FILE_SHARDS, FILE_SHARD_MAGIC, FilePlace, Gen, Got, ID, Kept, Key, Kind, MOST_BITS, NAME, Name, OWED_CELL, OWED_CELLS, OWED_TASK, OWED_TASKS, PAGE_BYTES, PLACES_MAGIC,
     PageBuf, PageDelta, PageMetadata, PagesError, PagesPlant, Phase, Planned, RADIX_FLAT_MAX_BITS,
     RADIX_LEAF_PAGES, RADIX_SHARD_BYTES, RADIX_SHARD_MAGIC, READERS, RECORDS, ROOT_FLAG_COMPACT,
     ROOT_FLAG_RADIX, ROOT_HEAD, ROOT_MAGIC, ROOT_PAGE, ROWS, RadixShard, Rd, RecordIndex, Root, Row, SECTIONS,

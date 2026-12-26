@@ -1,7 +1,6 @@
 //! RAII for capability containers. The linear representation stays allocator-free.
 
 use core::{
-    borrow::Borrow,
     fmt,
     hash::{Hash, Hasher},
     marker::PhantomData,
@@ -10,12 +9,10 @@ use core::{
 };
 
 use super::{
-    Arc, BTreeMap, BTreeSet, BitCol, Box, BucketWriter, Buckets, FlatMap, FlatSet, Heap4,
-    Lists, Packed, RawBuf, Rc, SharedSegs, SmallTagCol, Soa, String, StringIdx, ThinArc,
-    ThinStr, Vec, VecDeque, VecIdx,
+    Box, Soa, String, Vec,
 };
 use crate::{
-    Alloc, DropWith, LenIdx, MayDangleDropWith, Pack, SharedAlloc,
+    Alloc, SharedAlloc,
     soa::{CloneColumns, ColumnAt, Columns},
 };
 

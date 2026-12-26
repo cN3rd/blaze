@@ -330,7 +330,7 @@ fn split_abs_root<'a>(abs: &'a str, buf: &'a mut [u8; 4096]) -> Option<(&'a str,
         let norm = match core::str::from_utf8(dst_slice) {
             Ok(s) => s,
             Err(err) => {
-                bstd::error::ignored(err, RecordIgnore::NormUtf8);
+                drop(err);
                 return None;
             }
         };
@@ -376,7 +376,7 @@ pub fn open_fs_root_from_io(cx: &Cx, io: &bstd::io::Io, anchor: &str) -> Result<
     let fs = match io.need_fs() {
         Ok(fs) => fs,
         Err(err) => {
-            bstd::error::ignored(err, RecordIgnore::FsUnavailable);
+            drop(err);
             return Err(bstd::fs::HomeError {
                 home: anchor.into(),
                 why: bstd::fs::HomeWhy::NoSecondTree,
@@ -583,7 +583,7 @@ impl DirStore {
         let boot = match io.boot() {
             Ok(b) => Some(b),
             Err(err) => {
-                bstd::error::ignored(err, RecordIgnore::BootIdUnavailable);
+                drop(err);
                 None
             }
         };

@@ -1118,11 +1118,11 @@ fn commit_uses_the_lookup_even_if_the_checkout_moves() {
     use blaze_roots::{Limits, ReadList, ReadListOpts, RelPath};
     use crate::script_sandbox::RealRoot;
 
-    let dir = blaze_core::temp::TempDir::for_test("blaze-traced-lookup-");
-    fs::write(dir.join("input"), b"old").required("write original input");
+    let dir = tempfile::Builder::new().prefix("blaze-traced-lookup-").tempdir().unwrap();
+    fs::write(dir.path().join("input"), b"old").required("write original input");
     let alloc = blaze_own::testing::heap().alloc();
     let env = Env { vars: GuardedVec::with_capacity_in(0, alloc) };
-    let tree = Tree::Dir(RealRoot::resolve(&dir).required("resolve tree"));
+    let tree = Tree::Dir(RealRoot::resolve(dir.path()).required("resolve tree"));
     let root = ScriptRoot::member("").required("member root");
     let deps = DepViews::none();
     let mut driver = TracedDriver::new_planted(
@@ -1147,8 +1147,8 @@ fn commit_uses_the_lookup_even_if_the_checkout_moves() {
     let file = |len| Seen::File { digest: Digest(blaze_ids::b3::hash(&bytes)), len };
     let listing = Seen::Listing { digest: blaze_roots::listing_digest(["input"]).required("original listing") };
     let reads = checked(file(3), listing);
-    fs::write(dir.join("input"), b"new").required("replace input");
-    fs::write(dir.join("other"), b"").required("add other");
+    fs::write(dir.path().join("input"), b"new").required("replace input");
+    fs::write(dir.path().join("other"), b"").required("add other");
     let committed = convert_done_reads("test", &driver.looks, &deps, &reads, &driver.spawn_reads, NoPlant).required("commit reads");
     assert_eq!(committed.len(), 2);
     assert_eq!(committed[0].subject, "dir:");
@@ -1171,7 +1171,7 @@ fn commit_uses_the_lookup_even_if_the_checkout_moves() {
     assert!(matches!(driver.answer_look(TREE_ROOT, b"input"), Err(ComptimeScriptError::ReadDigest { .. })));
     // A second lookup sees a new entry. Restoring the first answer cannot undo that.
     assert!(matches!(driver.answer_look(TREE_ROOT, b""), Ok(LookupValue::Dir(_))));
-    fs::remove_file(dir.join("other")).required("remove other");
+    fs::remove_file(dir.path().join("other")).required("remove other");
     assert!(matches!(driver.answer_look(TREE_ROOT, b""), Ok(LookupValue::Dir(_))));
     let commit = |input, directory| {
         convert_done_reads("test", &driver.looks, &deps, &checked(input, directory), &driver.spawn_reads, NoPlant)

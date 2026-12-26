@@ -35,7 +35,6 @@
 //! Owed: a replaced named local's debug row (its `variables` row goes with its slot, as the
 //! coroutine pass drops an unkept slot's).
 
-use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, convert::Infallible};
 
 use blaze_own::{Alloc, cap::Vec};
@@ -3653,11 +3652,10 @@ fn emit<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod copy_tests {
-    use blaze_own::cap::VecCompat;
+    
 use super::scalar_replace;
     use crate::{
-        simplify::sound_tests::{must_ok_msg, must_some_msg},
-        Block, BlockKind, Builder, Flags, Full, IntCond, Op, Ty,
+        simplify::sound_tests::{must_ok_msg, must_some_msg}, BlockKind, Builder, Flags, Full, IntCond, Op, Ty,
         builder::{MemAttrs, Param, Variadic},
         eval::{Outcome, Val, run_in},
         func::{Conv, SlotKind},

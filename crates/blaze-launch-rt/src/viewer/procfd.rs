@@ -138,8 +138,6 @@ use std::{fs, io, os::unix::ffi::OsStrExt};
 #[cfg(target_os = "linux")]
 use blaze_own::{FixedString, cap::Vec};
 
-#[cfg(target_os = "linux")]
-use crate::guarded::guard;
 
 #[cfg(target_os = "linux")]
 use super::resources::{FdLink, Proto, fd_link, proc_net_sockets};

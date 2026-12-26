@@ -1,8 +1,7 @@
-use blaze_own::cap::VecCompat;
 use core::mem::ManuallyDrop;
 use core::ops::Deref;
 
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 
 // Accept any allocator lifetime in the teardown callback so the guard stays covariant in 'a.
 type Cleanup<'a, T> = (T, Alloc<'a>);

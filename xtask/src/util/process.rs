@@ -11,8 +11,8 @@ pub(crate) struct Ran {
 }
 
 impl Ran {
-    pub fn out(&self) -> String { String::from_utf8_lossy(&self.stdout).into_owned() }
-    pub fn err(&self) -> String { String::from_utf8_lossy(&self.stderr).into_owned() }
+    pub(crate) fn out(&self) -> String { String::from_utf8_lossy(&self.stdout).into_owned() }
+    pub(crate) fn err(&self) -> String { String::from_utf8_lossy(&self.stderr).into_owned() }
 }
 
 fn exit_code(status: std::process::ExitStatus) -> i32 {

@@ -26,7 +26,6 @@
 //! use that needs the impl's type is E0308 (a deferred obligation that projects once `Self` is
 //! known would close it).
 
-use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::ReservedSet as _;
 use blaze_own::cap::Vec;
 use crate::error::{Stop, table_alloc};

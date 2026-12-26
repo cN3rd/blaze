@@ -37,7 +37,6 @@ use blaze_launch::Slot;
 use blaze_own::{Vec as OwnVec, cap};
 use blaze_run::{SlotId, Why};
 
-use crate::guarded::guard;
 use crate::native_lib::RecordFiles;
 use crate::shm_jit_ring::{PromoteReq, ShmPromoteRing, ShmRingConfig, ShmRingError};
 use crate::stub_wait::Answer;

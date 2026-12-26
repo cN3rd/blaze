@@ -181,14 +181,14 @@ fn text_bytes(
             Some(At::Expansion(_) | At::File(_)) => match items.item(key) {
                 Ok(row) => row.and_then(|row| row.text).map_or(0, |span| span.len),
                 Err(why) => {
-                    bstd::error::ignored(why, Ignore::CostProbe);
+                    drop(why);
                     0
                 }
             },
             None => 0,
         },
         Err(why) => {
-            bstd::error::ignored(why, Ignore::CostProbe);
+            drop(why);
             0
         }
         Ok(None) => {
@@ -1587,7 +1587,7 @@ pub(crate) fn refused_cause<'f>(said: &Said<&str>, head_failed: Option<crate::en
 }
 
 impl Held {
-    const ROW: u64 = bstd::int::Cast::<usize, u64>::widen(core::mem::size_of::<Ran<'_>>());
+    const ROW: u64 = ((core::mem::size_of::<Ran<'_>>()) as u64);
 
     fn mean(self, bytes: u64) -> u64 {
         bytes.checked_div(self.bodies).unwrap_or(0)
@@ -1713,7 +1713,7 @@ fn scope_inputs_whole(
     let checked = match scopes.checked(ctx, at, no_core) {
         Ok(checked) => checked,
         Err(cause) => {
-            bstd::error::ignored(cause, Ignore::ScopeStandingProbe);
+            drop(cause);
             return false;
         }
     };
@@ -3630,7 +3630,7 @@ fn queue_or_complete_stage1_member<'f, 'r, 'h, 'snap>(
             }
             (_, Some(Err(why))) => {
                 state.tally.rows.damaged = state.tally.rows.damaged.saturating_add(1);
-                bstd::error::ignored(why, Ignore::RefusedListing);
+                drop(why);
                 (false, false, 0, Vec::new_in(ctx.heap.shared()))
             }
             (Some(_), Some(Ok(_))) | (_, None) => (false, false, 0, Vec::new_in(ctx.heap.shared())),
@@ -3736,7 +3736,7 @@ fn visit_stage1_member<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
                     crate::engine_head_notes::leak(ctx.heap.alloc(), format_args!("its crate's check scope was not read: {cause}")),
                     slot.own_cells,
                 );
-                bstd::error::ignored(cause, Ignore::SaidInRefusal);
+                drop(cause);
                 if slot.again.is_none() {
                     {  state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why: rec::RefusedWhy::Unstood, reach }); }
                 }
@@ -3759,7 +3759,7 @@ fn visit_stage1_member<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
                     crate::engine_head_notes::leak(ctx.heap.alloc(), format_args!("its crate's check scope was not read: {cause}")),
                     slot.own_cells,
                 );
-                bstd::error::ignored(cause, Ignore::SaidInRefusal);
+                drop(cause);
                 if slot.again.is_none() {
                     {  state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why: rec::RefusedWhy::Unstood, reach }); }
                 }
@@ -3815,7 +3815,7 @@ fn visit_stage1_member<'f, 'r, 'h, 'o, 'snap, O: OpenWorld, S: SetupInputs>(
                     crate::engine_head_notes::leak(ctx.heap.alloc(), format_args!("its crate's check scope was not read: {cause}")),
                     slot.own_cells,
                 );
-                bstd::error::ignored(cause, Ignore::SaidInRefusal);
+                drop(cause);
                 if slot.again.is_none() {
                     {  state.deferred_out.push(DeferredMemberOut::Refused { place: slot.place, unit_val: slot.unit_val, why: rec::RefusedWhy::Unstood, reach }); }
                 }
@@ -4756,7 +4756,7 @@ fn scope_by_need<'f, 'r>(
     names.dedup();
     let (cut_words, cut_missing) = member_scope_cut(ctx, &cut);
     if let Some((_, CutWhy::Unreadable(error))) = cut {
-        bstd::error::ignored(error, Ignore::SaidInRefusal);
+        drop(error);
     }
     let row = *slot.get_or_init(|| ByNeedScopeRow {
         rest: ctx.frame.alloc_slice_copy(&rest),
@@ -6981,7 +6981,7 @@ impl<'s, 'f, 'r> Prepared<'s, 'f, 'r> {
         for unopened in to_open.iter().take(count).flatten().copied() {
             let task = scope.may_overlap("engine: open lang crate", 1 << 20, move |_cx: &Cx| {
                 if let Err(why) = crate::front_load::OpenByNeed::open(by_need, unopened) {
-                    bstd::error::ignored(why, Ignore::LangPreopen);
+                    drop(why);
                 }
                 Ok::<_, Infallible>(())
             });
@@ -7355,7 +7355,7 @@ impl<'f> BodiesStage<'f> {
         let view = match self.open_members(cx, store, g)? {
             Some(Ok(view)) => Some(view),
             Some(Err(why)) => {
-                bstd::error::ignored(why, Ignore::MembersSeed);
+                drop(why);
                 None
             }
             None => None,
@@ -11427,7 +11427,7 @@ where
                 ) {
                     Ok(filter) => Some(filter),
                     Err(why) => {
-                        bstd::error::ignored(why, Ignore::AnyFilterProbe);
+                        drop(why);
                         None
                     }
                 };
@@ -11515,7 +11515,7 @@ where
                 Ok(None) => {}
                 Err(err) => {
                     let what = leak(g, format_args!("reading StretchFront BSF1 record {key} from store snapshot failed: {err:?} (engine_bodies.rs)"));
-                    bstd::error::ignored(err, Ignore::GroupFrontWords);
+                    drop(err);
                     return Ok::<_, core::convert::Infallible>(GroupFrontState::Error(what));
                 }
             }
@@ -13555,12 +13555,12 @@ impl MemberSnapshot for CrateSnapshot<'_, '_, '_> {
             match OpenedHeldBodies::open_from_parts(parts, self.store, blaze_own::Bump::of(self.arena()?)) {
                 Ok(held) => Ok(Some(held)),
                 Err(why @ (HeldBodiesLoadError::MissingHeldBodies(_) | HeldBodiesLoadError::MissingTreeRecord(_))) => {
-                    bstd::error::ignored(why, Ignore::PendingSidecar);
+                    drop(why);
                     Ok(None)
                 }
                 Err(why) => {
                     let what = leak(self.heap.alloc(), format_args!("its member's held bodies could not be opened: {why}"));
-                    bstd::error::ignored(why, Ignore::SaidInRefusal);
+                    drop(why);
                     Err(what)
                 }
             }

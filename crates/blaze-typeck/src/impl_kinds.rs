@@ -20,7 +20,6 @@ use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
-use crate::zir::Guarded;
 
 use crate::error::{CheckError, Limit, Malformed};
 use crate::portable::{PNode, PTy};

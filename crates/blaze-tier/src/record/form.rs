@@ -68,7 +68,6 @@
 //! Relocation kinds by byte: Page21 0, PageOff12 1, Branch26 2, GotPage21 3, GotPageOff12 4, Abs64
 //! 5, Pc32 6, GotPc32 7 (piece 0's discriminants).
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_code::record::{
@@ -78,7 +77,7 @@ use blaze_code::record::{
 use blaze_code::unwind::{Action, Frame, INST, Row, Unwind, UnwindError, from_raw_rows};
 use blaze_ids::Hasher;
 use blaze_own::blaze_int::{Cast, idx};
-use blaze_own::{Alloc, DropWith, LinearGuard, cap, replace_linear};
+use blaze_own::{Alloc, cap};
 
 use super::declared::{self, Declared, DeclaredKind, DeclaredRow};
 use super::{Emitted, InlineFrame, Live, LoopHeader, OUTERMOST, Place, Poll, Position, Reloc, RelocKind};

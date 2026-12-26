@@ -1,8 +1,7 @@
 //! Scanner results keep their teardown allocator across return boundaries.
-use blaze_own::cap::VecCompat;
 use core::{fmt, ops::Deref};
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, replace_linear};
+use blaze_own::Alloc;
 
 /// A sorted set of feature names borrowed from the input files.
 pub struct FeatureNames<'t, 'a>(Vec<&'t str>, Alloc<'a>);

@@ -52,7 +52,7 @@
 use core::fmt::{self, Write};
 
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 
 use crate::plan::{Basis, Failure, Missed, NotKept, Outcome};
 use crate::result::{Captured, Ended, Failed, Finding, NotKeptWords, Refusal, Why};

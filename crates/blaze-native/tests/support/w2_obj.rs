@@ -14,7 +14,7 @@
 //! log2 in bits 8..12 of `n_desc` (`SET_COMM_ALIGN`).
 
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 
 /// One global symbol of a built object.
 #[derive(Clone, Copy)]

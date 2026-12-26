@@ -24,13 +24,12 @@
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, `#![no_std]` compatible, deterministic (Rule 25),
 //! bounded loops (Rule 18), explicit allocator only.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, BrandedAlloc, LinearGuard};
+use blaze_own::{Alloc, BrandedAlloc};
 
 use super::{
     scratch_filled, scratch_vec,

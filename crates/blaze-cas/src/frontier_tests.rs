@@ -45,14 +45,14 @@ fn lthash_incremental_matches_recompute() {
     left.remove(&a);
     assert_eq!(left, LtHash::zero());
 
-    let keys: [[u8; 32]; 32] = core::array::from_fn(|i| key(blaze_int::Cast::<usize, u64>::widen(i)));
+    let keys: [[u8; 32]; 32] = core::array::from_fn(|i| key((i as u64)));
     let mut present = [false; 32];
     let tape = Tape::seeded(9128);
     // Visit the full and empty sets, toggling every key in both directions before the
     // seeded mixed history. Recomputing a full hash on every step dominates the test cost.
     let every_key_both_ways = (0..keys.len()).chain((0..keys.len()).rev());
     let mixed = (0..512).map(|_| {
-        let index = tape.below(blaze_int::Cast::<usize, u64>::widen(keys.len()), "multiset member");
+        let index = tape.below((keys.len() as u64), "multiset member");
         must_ok(usize::try_from(index), "member index fits usize")
     });
     for at in every_key_both_ways.chain(mixed) {
@@ -155,10 +155,10 @@ fn ptrhash_remap_decodes_across_u16_boundary() {
     let frame = crate::plain::test_root();
     { 
         for (count, width) in [(65_536u32, 2), (65_537, 3)] {
-            let buckets = crate::ceil_ratio(blaze_int::idx(count) * 4, 13);
+            let buckets = crate::ceil_ratio((count as usize) * 4, 13);
             let remap = 8 + buckets;
             let mut bytes = Vec::new();
-            bytes.resize(remap + blaze_int::idx(count) / 50 * width, 0u8);
+            bytes.resize(remap + (count as usize) / 50 * width, 0u8);
             bytes[..4].copy_from_slice(&count.to_le_bytes());
             bytes[7] = 0xc0;
             bytes[remap..remap + width].copy_from_slice(&(count - 1).to_le_bytes()[..width]);

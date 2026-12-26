@@ -37,7 +37,6 @@
 use core::fmt;
 
 use blaze_code::record::{Space, Symbol, Target};
-use blaze_own::Alloc;
 
 use super::Emitted;
 use super::form::{FormError, bytes16, bytes32, get32};

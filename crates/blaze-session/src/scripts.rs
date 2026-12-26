@@ -239,7 +239,7 @@ fn cross_pinned_sysroot_sha256(env: &FetchEnv<'_>, target: &str) -> Option<[u8; 
     let scratch = match Frame::new(bstd::mem::Tag::Other) {
         Ok(frame) => frame,
         Err(err) => {
-            bstd::error::ignored(err, Ignore::SaidInSetup);
+            drop(err);
             return None;
         }
     };
@@ -258,7 +258,7 @@ fn cross_pinned_sysroot_sha256(env: &FetchEnv<'_>, target: &str) -> Option<[u8; 
             },
             None,
         ) {
-            bstd::error::ignored(err, Ignore::SaidInSetup);
+            drop(err);
         }
     }
     match blaze_proc_macro::native_setting::resolve_verified_pinned_sysroot(
@@ -269,7 +269,7 @@ fn cross_pinned_sysroot_sha256(env: &FetchEnv<'_>, target: &str) -> Option<[u8; 
     ) {
         Ok((_, observed_sha256, _)) => Some(observed_sha256),
         Err(err) => {
-            bstd::error::ignored(err, Ignore::SaidInSetup);
+            drop(err);
             None
         }
     }
@@ -796,7 +796,7 @@ impl<'f> Scripts<'f> {
                 world, Side::Target, crate::graph::TRIPLE, tool.0, &mut features, alloc,
             ).map_err(|error| {
                 let failure = said(frame, format_args!("the probe table: {error}"));
-                bstd::error::ignored(error, crate::Ignore::ReturnedAsText);
+                drop(error);
                 failure
             })?;
             let held: &'f Arc<std::vec::Vec<Row>> = blaze_own::Box::into_bump_ref(
@@ -1708,7 +1708,7 @@ pub(crate) fn clang_shelf_dir_present(store_dir: &Path, host: &str) -> bool {
     let hex_str = match core::str::from_utf8(&hex) {
         Ok(s) => s,
         Err(err) => {
-            bstd::error::ignored(err, Ignore::ClangShelfProbe);
+            drop(err);
             return false;
         }
     };
@@ -2478,7 +2478,7 @@ pub(crate) fn job<'f: 'j, 'j>(
             Ok(pin) => Some(crate::work::held_str(pin.as_str(), jobs)),
             Err(error) => {
                 let words = said(jobs, format_args!("pinning build script of {}: {error}", unit.name.as_str()));
-                bstd::error::ignored(error, Ignore::SaidInSetup);
+                drop(error);
                 return Ok(Prepared::Said { what: "cannot pin fetched build script", words, hole: false });
             }
         },
@@ -2515,7 +2515,7 @@ pub(crate) fn job<'f: 'j, 'j>(
         Ok(opt) => opt.map(|hex| crate::work::held_str(hex.as_str(), jobs)),
         Err(error) => {
             let words = said(jobs, format_args!("{error}"));
-            bstd::error::ignored(error, Ignore::SaidInSetup);
+            drop(error);
             return Ok(Prepared::Said { what: NOT_SET_UP, words, hole: true });
         }
     };
@@ -2616,7 +2616,7 @@ pub(crate) fn pooled(cx: &Cx, job: &ScriptJob<'_>, clock: &bstd::clock::Clock) -
     let mut unkept = None;
     let ran = crate::work::unwinding(|| run(cx, job, scratch, &mut checkout, &mut unkept));
     let (used, limit) = (scratch.peak(), scratch.reserved());
-    let did = ran.map_err(|crate::work::Panicked| blaze_drive::Why::Panicked { used: bstd::int::Cast::<usize, u64>::widen(used), limit: bstd::int::Cast::<usize, u64>::widen(limit) });
+    let did = ran.map_err(|crate::work::Panicked| blaze_drive::Why::Panicked { used: (used as u64), limit: (limit as u64) });
     // Only a kept record stands on its reads: a failure's, a panic's or an unkept record's are
     // not handed on.
     if !matches!(did, Ok(Ran::Made(_) | Ran::FastPath(_))) || unkept.is_some() {
@@ -4311,7 +4311,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
             frame,
         );
         // Matched by variant: the error is consumed, and any other answer fails by name.
-        match bstd::test::expect_err(res_missing) {
+        match res_missing.unwrap_err() {
             crate::CliError::EngineCheck(crate::engine_check::EngineCheckError::PinnedProbe {
                 why: crate::engine_check::PinnedProbeWhy::RecordMissing,
                 ..
@@ -4337,7 +4337,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
             &SharedCommandProbes::new(),
             frame,
         );
-        match bstd::test::expect_err(res_corrupt) {
+        match res_corrupt.unwrap_err() {
             crate::CliError::EngineCheck(crate::engine_check::EngineCheckError::PinnedProbe {
                 why: crate::engine_check::PinnedProbeWhy::RecordMalformed,
                 ..
@@ -4371,7 +4371,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
             &SharedCommandProbes::new(),
             frame,
         );
-        match bstd::test::expect_err(res_bad) {
+        match res_bad.unwrap_err() {
             crate::CliError::EngineCheck(crate::engine_check::EngineCheckError::PinnedProbe {
                 why: crate::engine_check::PinnedProbeWhy::PayloadMalformed,
                 ..

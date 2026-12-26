@@ -394,7 +394,7 @@ pub(crate) fn cell_name(kind: ReadKind, path: &str) -> Name {
 /// moves exactly when the answer does (rule 21).
 pub(crate) fn source(kind: ReadKind, path: &str, answer: ContentId) -> ContentId {
     let mut h = blaze_ids::Hasher::new(SOURCE_DOMAIN);
-    h.update(&[kind.byte()]).update(&bstd::int::Cast::<usize, u64>::widen(path.len()).to_le_bytes()).update(path.as_bytes()).update(&answer.0);
+    h.update(&[kind.byte()]).update(&(path.len() as u64).to_le_bytes()).update(path.as_bytes()).update(&answer.0);
     h.finish()
 }
 
@@ -1537,7 +1537,7 @@ impl DirGit<'_> {
     fn keep(&mut self, error: bstd::fs::FsError) {
         match self.fault {
             None => self.fault = Some(CliError::from(error)),
-            Some(_) => bstd::error::ignored(error, Ignore::AfterFirstFault),
+            Some(_) => drop(error),
         }
     }
 }

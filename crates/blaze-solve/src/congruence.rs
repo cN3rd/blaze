@@ -2,14 +2,14 @@
 
 // #![blaze::sans_io]
 
+use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
+use crate::guarded::guard;
 use blaze_fnv::Fnv1a64;
 use hashbrown::HashMap as Map;
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
 
 use crate::{index, len64};
 use crate::canon::{self, WordKind};
-use crate::guarded::guard;
 use crate::share::{MOST_KEY_WORDS, SOLVER_CODE_ID};
 
 const GOAL: u16 = 256;

@@ -18,7 +18,7 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, AllocFailure, cap::Vec};
+use blaze_own::{AllocFailure, cap::Vec};
 
 /// The layout word of a read-list: `bzrecl`, then the layout's number in two digits. A change
 /// to the bytes above takes the next number; [`ListRef::open`] refuses every other word.

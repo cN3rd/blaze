@@ -117,7 +117,7 @@ pub struct Live {
     rows: Scratch<Row>,
 }
 
-impl<'a> Live {
+impl Live {
     #[must_use]
     pub fn len(&self) -> usize {
         self.rows.len()
@@ -247,7 +247,7 @@ fn write_entry(cx: &Cx, home: &Dir<ReadWrite>, exe: &str, id: &BuildId, today: u
     let name = entry_name(exe);
     let path = entry_path(&name)?;
     if let Some(meta) = home.stat(cx, &path).map_err(RosterError::Fs)?
-        && meta.len <= bstd::int::Cast::<usize, u64>::widen(ENTRY_MAX)
+        && meta.len <= (ENTRY_MAX as u64)
     {
         let mut held = Bytes::new_in(cx.frame(), "the roster's own entry");
         home.read_sized(cx, &path, meta.len, &mut held).map_err(|error| RosterError::Moved { entry: name, error })?;
@@ -314,7 +314,7 @@ fn live_with<'a>(
             return Err(RosterError::NotAnEntry { kind });
         }
         let len = entries.len_of(i);
-        if len > bstd::int::Cast::<usize, u64>::widen(ENTRY_MAX) {
+        if len > (ENTRY_MAX as u64) {
             return Err(RosterError::Form { entry: name, why: Form::Trailing });
         }
         held.clear();

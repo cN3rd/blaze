@@ -29,7 +29,7 @@
 // #![deny(blaze::std_use)]
 #![forbid(unsafe_code)]
 
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::{Alloc, DropWith};
 
 /// Release temporary columns on every exit, including a suspended scan or solve.
 fn guard<T>(

@@ -1,6 +1,5 @@
 //! A budget exit must not turn an incomplete search into a successful negative answer.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::ReservedMap as _;
 use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::Vec};

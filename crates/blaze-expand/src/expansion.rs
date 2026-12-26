@@ -11,7 +11,7 @@ use blaze_id::{ContentId, Portable};
 use crate::{
     cx::{ExpandCx, HostError, Place, PlaceOf},
     error::{StreamError, Table},
-    guarded::{Guarded, GuardedVec, guard},
+    guarded::GuardedVec,
     limit::check_table,
     tokens::{Edition, Mark, Sink, Text, TokenHygiene, TokenStream, Transparency, lex, text_range},
 };
@@ -418,7 +418,7 @@ impl Reads {
     }
 }
 
-impl<'b> PartialEq<Reads> for Reads {
+impl PartialEq<Reads> for Reads {
     fn eq(&self, other: &Reads) -> bool {
         self.list() == other.list() && self.text.as_slice() == other.text.as_slice()
     }

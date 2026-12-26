@@ -15,7 +15,7 @@
 //! same choice).
 
 use blaze_own::cap::{SmallVec, Vec};
-use blaze_own::{Alloc, DropWith, LenIdx};
+use blaze_own::{Alloc, LenIdx};
 
 use crate::guarded::{Guarded, guard};
 

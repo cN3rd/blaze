@@ -247,26 +247,26 @@ fn create_secret_with_policy(
     if policy == SecretModePolicy::Posix0600 {
         if let Err(err) = home.set_mode_synced(cx, &tmp_path, MODE_0600) {
             if let Err(cleanup) = file.close_unsynced(Unsynced::No) {
-                bstd::error::ignored(cleanup, Ignore::CleanupAfterFailure);
+                drop(cleanup);
             }
             if let Err(cleanup) = home.remove_unsynced(cx, &tmp_path, Unsynced::No) {
-                bstd::error::ignored(cleanup, Ignore::CleanupAfterFailure);
+                drop(cleanup);
             }
             return Err(EnvSecretError::Mode(err));
         }
     }
     if let Err(err) = file.write_at_synced(cx, 0, &secret) {
         if let Err(cleanup) = file.close_unsynced(Unsynced::No) {
-            bstd::error::ignored(cleanup, Ignore::CleanupAfterFailure);
+            drop(cleanup);
         }
         if let Err(cleanup) = home.remove_unsynced(cx, &tmp_path, Unsynced::No) {
-            bstd::error::ignored(cleanup, Ignore::CleanupAfterFailure);
+            drop(cleanup);
         }
         return Err(EnvSecretError::Write(err));
     }
     if let Err(err) = file.close_synced(cx) {
         if let Err(cleanup) = home.remove_unsynced(cx, &tmp_path, Unsynced::No) {
-            bstd::error::ignored(cleanup, Ignore::CleanupAfterFailure);
+            drop(cleanup);
         }
         return Err(EnvSecretError::Write(err));
     }

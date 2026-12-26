@@ -2,10 +2,9 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, Erased, LinearGuard, SharedAlloc, cap::Vec};
+use blaze_own::{Alloc, Erased, SharedAlloc, cap::Vec};
 use crate::guard_vec;
 use crate::static_profile::table::{ParallelStaticProfile, StaticProfile};
 pub use crate::static_profile::table::{

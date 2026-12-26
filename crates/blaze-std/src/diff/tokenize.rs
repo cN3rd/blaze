@@ -4,10 +4,9 @@
 //! the input text so coalescing requires zero string copies, zero pointer casts, and zero
 //! panicking slice indexes.
 
-use blaze_own::cap::VecCompat;
 use core::hash::{Hash, Hasher};
 
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, AllocFailure, cap::Vec};
 
 /// A borrowed token slice together with its byte span `[start..end)` in the source string.
 /// Equality and hashing compare only `text`, so identical tokens at different offsets match.

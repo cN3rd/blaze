@@ -103,7 +103,7 @@ mod tests {
     #[test]
     fn refuse_not_taken_refuses_compile_all_pointing_to_blaze_build() {
         let flags = crate::Flags { compile_all: true, ..crate::Flags::empty() };
-        match bstd::test::expect_err(refuse_not_taken(&flags)) {
+        match refuse_not_taken(&flags).unwrap_err() {
             CliError::Usage(msg) => assert_eq!(
                 msg,
                 "--compile-all is `blaze build`'s (eagerly compiles all reachable functions in parallel without AOT linking)"

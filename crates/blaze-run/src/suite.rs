@@ -20,7 +20,7 @@ use hashbrown::HashSet as Set;
 use blaze_own::cap::Vec;
 use blaze_own::Alloc;
 
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 
 #[cfg(test)]
 use crate::Plant;

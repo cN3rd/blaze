@@ -27,7 +27,7 @@ use core::fmt;
 
 use blaze_own::{Alloc, cap::Vec};
 
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 use crate::union_ty::{NicheKind, UnionLayout};
 
 /// Maximum number of distinct literal atoms representable in a [`LiteralUnionSet`] (`u16` tag).

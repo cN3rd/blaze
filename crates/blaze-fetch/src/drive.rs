@@ -10,7 +10,6 @@ use core::net::SocketAddr;
 
 use blaze_ids::ContentId;
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, LinearGuard};
 
 use crate::fetch::{Adopt, Ask, Effect, LocalArchive, Machine, Method, Reply, StoreFailure};
 use crate::peer::HasPacket;

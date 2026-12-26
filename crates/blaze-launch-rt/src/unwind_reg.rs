@@ -50,10 +50,9 @@ use std::sync::Arc;
 
 use blaze_code::eh::{self, EhError, Entry, Placed};
 use blaze_code::unwind::{self, UnwindError};
-use blaze_own::{Alloc, DropWith, LinearGuard, SharedAlloc, cap};
+use blaze_own::{Alloc, DropWith, SharedAlloc, cap};
 use blaze_tier::Emitted;
 
-use crate::guarded::guard;
 
 /// How many times a reader re-counts itself when the writer flipped sides under it. A flip
 /// happens once an edit, so this is never reached unless a writer edits in a tight loop while a

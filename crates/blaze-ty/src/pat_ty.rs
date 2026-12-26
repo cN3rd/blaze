@@ -31,10 +31,9 @@
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_int::Cast;
 use blaze_own::{Alloc, cap::Vec};
 
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 
 use crate::cx::TyCx;
 use crate::ids::{Arg, Def, IntTy, Ty, UintTy};
@@ -151,14 +150,14 @@ pub const fn domain_bounds(bit_width: u8, signed: bool) -> Result<IntInterval, P
         if bit_width == 128 {
             return Ok(IntInterval { lo: i128::MIN, hi: i128::MAX });
         }
-        let shift = Cast::<u8, u32>::widen(bit_width) - 1;
+        let shift = (bit_width as u32) - 1;
         let bound = 1i128 << shift;
         Ok(IntInterval { lo: -bound, hi: bound - 1 })
     } else {
         if bit_width >= 127 {
             return Ok(IntInterval { lo: 0, hi: i128::MAX });
         }
-        let max = (1i128 << Cast::<u8, u32>::widen(bit_width)) - 1;
+        let max = (1i128 << (bit_width as u32)) - 1;
         Ok(IntInterval { lo: 0, hi: max })
     }
 }
@@ -428,7 +427,7 @@ impl VariantPatTy {
     #[inline]
     pub const fn allows_variant(self, variant: u8) -> bool {
         variant < self.total_variants
-            && (self.allowed_mask & (1u64 << Cast::<u8, u32>::widen(variant))) != 0
+            && (self.allowed_mask & (1u64 << (variant as u32))) != 0
     }
 
     /// Free subtyping check: `Conn is Open <: Conn is Open | Draining <: Conn`.
@@ -533,15 +532,15 @@ impl<'s> ConstPatMember<'s> {
     /// [`ConstSetPatTy`] into `cx.tys` as `TyKind::Pat(base, list)`.
     pub const fn digest128(self) -> u128 {
         // Two independent FNV-1a 64-bit lanes mixed with SplitMix64 finalizers over length + bytes.
-        let len = Cast::<usize, u64>::widen(self.bytes.len());
+        let len = self.bytes.len() as u64;
         let mut h1 = 0xcbf2_9ce4_8422_2325 ^ len;
         let mut h2 = 0xaf63_dc4c_8601_ec8c ^ len.wrapping_mul(0x9e37_79b9_7f4a_7c15);
         let mut i = 0usize;
         while i < self.bytes.len() {
-            let b = Cast::<u8, u64>::widen(self.bytes[i]);
+            let b = self.bytes[i] as u64;
             h1 ^= b;
             h1 = h1.wrapping_mul(0x0000_0100_0000_01b3);
-            h2 ^= b.wrapping_add(Cast::<usize, u64>::widen(i));
+            h2 ^= b.wrapping_add(i as u64);
             h2 = h2.wrapping_mul(0x94d0_49bb_1331_11eb);
             i += 1;
         }
@@ -557,7 +556,7 @@ impl<'s> ConstPatMember<'s> {
         h2 = h2.wrapping_mul(0x94d0_49bb_1331_11eb);
         h2 ^= h2 >> 31;
 
-        (Cast::<u64, u128>::widen(h1) << 64) | Cast::<u64, u128>::widen(h2)
+        ((h1 as u128) << 64) | (h2 as u128)
     }
 }
 

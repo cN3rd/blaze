@@ -33,7 +33,6 @@ use blaze_run::{Nanos, TestId};
 use blaze_sys::posix::{io, proc, signal, thread, types::pid_t};
 use blaze_sys::{Errno, Fd, Path, Timespec};
 
-use crate::guarded::guard;
 use crate::{sample, sys};
 
 /// The suite the zygote serves: the launcher with the suite's code placed.

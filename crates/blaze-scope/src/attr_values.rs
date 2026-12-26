@@ -42,7 +42,7 @@ use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx;
 use blaze_own::cap::String;
 use blaze_own::{Alloc, Bump};
-use crate::guarded::{GuardedString, GuardedVec, guard};
+use crate::guarded::{GuardedString, GuardedVec};
 use blaze_surface::{Binding, CallShape, CrateRootBuilder, CrateRootHead, Edition, Globs, MacroShapes, Namespace, RefusedWhy, ScopeBuilder};
 
 use crate::asked::Question;

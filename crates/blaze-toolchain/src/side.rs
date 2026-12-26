@@ -15,12 +15,11 @@
 //! a triple the pinned nightly's recorded answers do not hold (`rustc.json`'s `targets`) is
 //! refused by name before anything is resolved.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::marker::PhantomData;
 
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
+use blaze_own::{Alloc, AllocFailure};
 use blaze_unit_graph::Sysroot;
 
 use crate::record::{Role, ToolchainView};
@@ -222,9 +221,9 @@ pub fn side_sysroot<'t, S: Side>(view: &ToolchainView<'_>, asked: SideTriple<'t,
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    
 use blaze_own::cap::Vec;
-    use blaze_own::{DropWith, LinearGuard};
+    
 
     use super::{CutRefused, MACRO_TRIPLE, MacroSide, SideError, SideName, SideTriple, TargetSide, cut_triples, side_sysroot};
     use crate::record::{self, CrateIn, Role, TargetIn, UnitIn, UnitKind};

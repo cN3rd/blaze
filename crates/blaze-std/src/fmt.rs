@@ -13,7 +13,7 @@
 
 use core::fmt::{self, Debug, Display, Write};
 
-use blaze_own::{AllocFailure, LinearGuard};
+use blaze_own::AllocFailure;
 
 use crate::{cap, cx::Cx, mem::Alloc, out::{Out, OutError}};
 

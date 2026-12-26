@@ -37,7 +37,7 @@ use blaze_own::cap::{String as CapString, Vec as CapVec};
 use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_own::Alloc;
 
-use crate::guarded::{Guarded, Scratch, guard};
+use crate::guarded::{Scratch, guard};
 use blaze_roots::{Digest, Mount, RelPath, Root, RootId, RootKind, Roots, Seen};
 use bstd::{
     fs::Durable,

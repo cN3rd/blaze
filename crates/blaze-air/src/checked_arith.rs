@@ -2,11 +2,10 @@
 //! A proof concerns one operation on the supplied ranges, including every pair
 //! of operands, even when the two operands are correlated at run time.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use blaze_own::blaze_int::Cast;
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure, DropWith};
+use blaze_own::AllocFailure;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TargetPtrBits { Bits32, Bits64 }

@@ -53,7 +53,7 @@ use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::Hasher;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 use blaze_surface::RecordBytes;
 
 use crate::names_record::{find_row, key_at, le32, record_end};

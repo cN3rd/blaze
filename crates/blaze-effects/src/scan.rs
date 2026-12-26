@@ -48,7 +48,7 @@ use blaze_air::{
 use blaze_ids::Fingerprint;
 use blaze_int::Cast;
 use blaze_own::cap::{BTreeSet, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::{Alloc, DropWith};
 use blaze_ty::effect_ty::{EFFECT_BITS, EffectSet};
 
 use crate::guard;
@@ -331,7 +331,7 @@ fn finish_got<T, N, E>(r: Result<T, Exit<N, E>>) -> Result<Answer<T, N>, ScanErr
 }
 
 fn idx(n: u32) -> usize {
-    Cast::<u32, usize>::widen(n)
+    n as usize
 }
 
 /// Edges consume each new fact once. A dereference discovers further copy edges

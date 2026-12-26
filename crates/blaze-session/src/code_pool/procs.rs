@@ -237,26 +237,26 @@ impl WorkerProcsRelay {
                     value,
                     stopped: stopped @ bstd::Stopped::Cancelled { .. },
                 }) => {
-                    bstd::error::ignored(value, Ignore::CommandStopped);
-                    bstd::error::ignored(stopped, Ignore::CommandStopped);
+                    drop(value);
+                    drop(stopped);
                     return Ok(answered);
                 }
                 Err(SendError::Stopped { value, .. }) => {
-                    bstd::error::ignored(value, Ignore::CommandStopped);
+                    drop(value);
                     return Err(ProcsRelayError {
                         worker,
                         why: "bounded send timed out before worker read proc-macro reply",
                     });
                 }
                 Err(SendError::Closed(value)) => {
-                    bstd::error::ignored(value, Ignore::CommandStopped);
+                    drop(value);
                     return Err(ProcsRelayError {
                         worker,
                         why: "answer channel was closed before reply was sent",
                     });
                 }
                 Err(SendError::Full { value, .. }) => {
-                    bstd::error::ignored(value, Ignore::CommandStopped);
+                    drop(value);
                     return Err(ProcsRelayError {
                         worker,
                         why: "answer channel had no room (invariant violation)",

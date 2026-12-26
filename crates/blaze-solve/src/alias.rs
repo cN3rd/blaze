@@ -37,13 +37,13 @@
 //! - `try_assemble_bounds_via_registered_opaques`: no opaque storage; a self type that is a
 //!   variable gives the forced ambiguity that function falls back to.
 
+use crate::guarded::guard;
 use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::Alloc;
 
-use crate::guarded::guard;
 
 use crate::assembly::{AStep, BuiltinSource, Cand, Cx, Done, Merger, Rule as CandRule, Source, Step, Via};
 use crate::canon::RespId;

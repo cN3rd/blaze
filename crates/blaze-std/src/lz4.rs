@@ -17,7 +17,7 @@ use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{Alloc, AllocFailure, ByteCursor, DropWith, Erased, LinearGuard, Vec, cap};
+use blaze_own::{Alloc, AllocFailure, ByteCursor, Erased, Vec, cap};
 
 use crate::digest::{Xxh32, xxh32};
 

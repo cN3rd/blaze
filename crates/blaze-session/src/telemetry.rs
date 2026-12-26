@@ -127,7 +127,7 @@ impl BuildPhase {
 
     #[inline]
     pub const fn index(self) -> usize {
-        bstd::int::Cast::<u8, usize>::widen(self.byte())
+        (self.byte() as usize)
     }
 
     #[inline]

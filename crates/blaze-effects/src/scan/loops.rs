@@ -2,10 +2,9 @@
 //! exposes precisely the cycles that can run forever without visiting it.
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use blaze_air::{AirBodyView, Span, StmtKind, air_stmt_succs};
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
 
 use super::air::LocalSummary;
 use super::{EffectFacts, Exit, Reachable, Step, append, idx, termination};

@@ -4,7 +4,7 @@
 //! Stage-0 `rustc` bootstrap never parses Blaze's `using` clause syntax.
 
 use blaze_own::cap::String as CapString;
-use blaze_own::{Alloc, Arena, Bump, DropWith, ParseIn};
+use blaze_own::{DropWith, ParseIn};
 
 use super::{FromHexAscii, ParseError, digit_value, quoted_span};
 

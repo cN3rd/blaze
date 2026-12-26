@@ -16,7 +16,7 @@
 use core::{alloc::Allocator, cmp::Ordering};
 
 use blaze_own::{
-    Alloc, DropWith, Erased, LinearGuard, Vec, cap,
+    Alloc, Erased, Vec, cap,
     planted::{NoPlant, Planted},
 };
 

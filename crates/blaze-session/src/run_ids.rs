@@ -151,7 +151,7 @@ fn lookup_row<T>(result: Result<T, TableError>) -> Option<T> {
     match result {
         Ok(value) => Some(value),
         Err(why) => {
-            bstd::error::ignored(why, Ignore::UnavailableRow);
+            drop(why);
             None
         }
     }
@@ -2018,8 +2018,8 @@ pub(crate) fn workspace_of_delta<'a>(
     let views = views_of_for(&edges, units, from, alloc);
     let same_edges = previous.edges_equal(edges.as_slice());
     let prefixes = scoped_prefixes(from, units, alloc);
-    let mut bodies: Scratch<WorkspaceBody> = { Scratch::with_capacity(idx(previous.rows()).min(4096), alloc) };
-    let mut facts: Scratch<(ContentId, Checked)> = { Scratch::with_capacity(idx(previous.rows()).min(4096), alloc) };
+    let mut bodies: Scratch<WorkspaceBody> = { Scratch::with_capacity((previous.rows() as usize).min(4096), alloc) };
+    let mut facts: Scratch<(ContentId, Checked)> = { Scratch::with_capacity((previous.rows() as usize).min(4096), alloc) };
     let mut cut_cache: Option<CutCache<'a>> = None;
     let mut scratch = BodyScratch::new(alloc);
 
@@ -2661,7 +2661,7 @@ fn mark_page_bit(mask: &mut [u64; 8], name: Name, page_bits: u8) {
         *mask = [u64::MAX; 8];
         return;
     }
-    let bit = idx(blaze_engine::pages::content_page_of(name, page_bits)) % 512;
+    let bit = (blaze_engine::pages::content_page_of(name, page_bits) as usize) % 512;
     mask[bit / 64] |= 1u64 << (bit % 64);
 }
 
@@ -3036,7 +3036,7 @@ struct VerifiedShard<'a> {
 /// (every parent hashing to `bucket`, valid kinds/padding). Allocates ZERO bytes!
 fn verify_shard<'a>(raw: &'a [u8], dir: &ShardDirRow) -> Result<VerifiedShard<'a>, TableError> {
     let bucket = dir.bucket;
-    if raw.len() != idx(dir.byte_len) {
+    if raw.len() != (dir.byte_len as usize) {
         return Err(TableError::Size { expected: u64::from(dir.byte_len), found: raw.len() });
     }
     if raw.len() < SHARD_HEADER {
@@ -3251,7 +3251,7 @@ impl<'a> ShardTable<'a> {
                 Ok(Some(raw)) => verify_shard(raw, dir),
                 Ok(None) => Err(TableError::MissingShard { bucket: dir.bucket, key: dir.key }),
                 Err(why) => {
-                    bstd::error::ignored(why, Ignore::ShardSnapshotRead);
+                    drop(why);
                     Err(TableError::ShardSnapshotRead { bucket: dir.bucket })
                 }
             },
@@ -3818,7 +3818,7 @@ fn partition_into_shards<'a>(
                 }
             }
             let raw: &'a [u8] = bump.alloc_slice_copy(w.raw.as_slice());
-            let bodies_end = SHARD_HEADER + idx(w.dir.body_count) * BODY_ROW;
+            let bodies_end = SHARD_HEADER + (w.dir.body_count as usize) * BODY_ROW;
             let v = VerifiedShard {
                 bucket: w.bucket,
                 raw,
@@ -3929,7 +3929,7 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
     ] {
         table_count(u64::from(count), what)?;
     }
-    if idx(n_shards) > SHARD_COUNT {
+    if (n_shards as usize) > SHARD_COUNT {
         return Err(TableError::TooMany { what: "radix shards", count: u64::from(n_shards) });
     }
     if bytes[32..40] != [0; 8] || bytes[106..112] != [0; 6] {
@@ -3943,10 +3943,10 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
         return Err(TableError::Padding);
     }
 
-    let crates_len = idx(n_crates).saturating_mul(CRATE_ROW);
-    let digests_len = idx(n_crate_digests).saturating_mul(CRATE_DIGEST_ROW);
-    let dir_len = idx(n_shards).saturating_mul(SHARD_DIR_ROW);
-    let today_len = idx(n_today).saturating_mul(READ);
+    let crates_len = (n_crates as usize).saturating_mul(CRATE_ROW);
+    let digests_len = (n_crate_digests as usize).saturating_mul(CRATE_DIGEST_ROW);
+    let dir_len = (n_shards as usize).saturating_mul(SHARD_DIR_ROW);
+    let today_len = (n_today as usize).saturating_mul(READ);
     let manifest_len = HEADER.widen_to::<u64>() + crates_len.widen_to::<u64>() + digests_len.widen_to::<u64>() + dir_len.widen_to::<u64>() + today_len.widen_to::<u64>();
     if bytes.len().widen_to::<u64>() < manifest_len {
         return Err(TableError::Size { expected: manifest_len, found: bytes.len() });
@@ -3963,7 +3963,7 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
     at += today_len;
     let trailing = &bytes[at..];
 
-    let mut grains: Vec<GrainTag, Bump<'a>> = Vec::with_capacity_in(idx(n_crates), bump);
+    let mut grains: Vec<GrainTag, Bump<'a>> = Vec::with_capacity_in((n_crates as usize), bump);
     for (i, row) in crates.chunks_exact(CRATE_ROW).enumerate() {
         let grain = GrainTag::try_from(row[40]).map_err(|tag| TableError::Tag { what: "crate row", at: i, tag })?;
         if row[41..48] != [0; 7] {
@@ -3975,7 +3975,7 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
         grains.push(grain);
     }
 
-    let mut crate_digests: Vec<CrateDigestRow, Bump<'a>> = Vec::with_capacity_in(idx(n_crate_digests), bump);
+    let mut crate_digests: Vec<CrateDigestRow, Bump<'a>> = Vec::with_capacity_in((n_crate_digests as usize), bump);
     for (i, row) in crate_digest_bytes.chunks_exact(CRATE_DIGEST_ROW).enumerate() {
         let decoded = CrateDigestRow::decode(row)?;
         if crate_digests.last().map_or(false, |prev| prev.prefix >= decoded.prefix) {
@@ -3984,7 +3984,7 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
         crate_digests.push(decoded);
     }
 
-    let mut dir: Vec<ShardDirRow, Bump<'a>> = Vec::with_capacity_in(idx(n_shards), bump);
+    let mut dir: Vec<ShardDirRow, Bump<'a>> = Vec::with_capacity_in((n_shards as usize), bump);
     let mut sum_bodies: u64 = 0;
     let mut sum_edges: u64 = 0;
     let mut sum_shard_bytes: u64 = 0;
@@ -4020,7 +4020,7 @@ fn parse_manifest<'a>(bytes: &'a [u8], bump: Bump<'a>) -> Result<ParsedManifest<
         return Err(TableError::Size { expected: expected_total, found: bytes.len() });
     }
 
-    let mut today: Vec<Read, Bump<'a>> = Vec::with_capacity_in(idx(n_today), bump);
+    let mut today: Vec<Read, Bump<'a>> = Vec::with_capacity_in((n_today as usize), bump);
     for row in today_bytes.chunks_exact(READ) {
         today.push(Read { fact: field(row, 0)?, digest: field(row, 32)? });
     }
@@ -4529,8 +4529,8 @@ impl<'a> RunIds<'a> {
                     if total_bodies > most.bodies {
                         return Err(RunIdsError::TooManyBodies {
                             krate: "<delta>",
-                            rows: idx(total_bodies),
-                            count: idx(total_bodies),
+                            rows: (total_bodies as usize),
+                            count: (total_bodies as usize),
                             most: most.bodies,
                         });
                     }
@@ -4883,9 +4883,9 @@ impl<'a> RunIds<'a> {
             // Constructors and the manifest reader bound each count by MOST_ROWS.
             let counts = [
                 self.crates.len() / CRATE_ROW,
-                idx(self.total_bodies),
+                (self.total_bodies as usize),
                 self.today.len(),
-                idx(self.total_edges),
+                (self.total_edges as usize),
                 self.shards.dir().len(),
                 self.crate_digests.len(),
             ];
@@ -4946,7 +4946,7 @@ impl<'a> RunIds<'a> {
         let mut verified: Scratch<VerifiedShard<'a>> = { Scratch::with_capacity(parsed.dir.len(), alloc) };
         let mut offset = 0usize;
         for dir in parsed.dir {
-            let end = offset.saturating_add(idx(dir.byte_len));
+            let end = offset.saturating_add((dir.byte_len as usize));
             let raw = parsed.trailing.get(offset..end).ok_or(TableError::Size { expected: end.widen_to::<u64>(), found: parsed.trailing.len() })?;
             verified.push(verify_shard(raw, dir)?);
             offset = end;
@@ -5047,7 +5047,7 @@ impl<'a> RunIds<'a> {
 
     /// Whether `edges` (sorted, deduped) equals all edges stored across this table's shards.
     fn edges_equal(&self, edges: &[Edge]) -> bool {
-        if edges.len() != idx(self.total_edges) {
+        if edges.len() != (self.total_edges as usize) {
             return false;
         }
         // Check per-bucket edge equality in bucket order.
@@ -5056,7 +5056,7 @@ impl<'a> RunIds<'a> {
             counts[usize::from(edge_bucket(e.parent()))] += 1;
         }
         for (b, bucket) in (0..=u8::MAX).enumerate() {
-            let dir_edges = self.shards.dir_row(bucket).map_or(0, |d| idx(d.edge_count));
+            let dir_edges = self.shards.dir_row(bucket).map_or(0, |d| (d.edge_count as usize));
             if dir_edges != counts[b] {
                 return false;
             }
@@ -5084,7 +5084,7 @@ impl<'a> RunIds<'a> {
 
     /// Materializes every walked-tree edge across all shards, sorted ascending.
     fn all_edges<'b>(&self, alloc: Alloc<'b>) -> Scratch<Edge> {
-        let mut out: Scratch<Edge> = { Scratch::with_capacity(idx(self.total_edges).min(4096), alloc) };
+        let mut out: Scratch<Edge> = { Scratch::with_capacity((self.total_edges as usize).min(4096), alloc) };
         self.shards.for_each_edge(&mut |e| { out.push(e) });
         out.sort_unstable();
         out
@@ -5102,7 +5102,7 @@ impl<'a> RunIds<'a> {
     /// Every workspace body row as the [`WorkspaceBody`] it was made from, sorted by `item`, in `alloc`.
     #[cfg(test)]
     pub(crate) fn workspace_rows<'b>(&self, alloc: Alloc<'b>) -> Scratch<WorkspaceBody> {
-        let mut rows: Scratch<WorkspaceBody> = { Scratch::with_capacity(idx(self.total_bodies), alloc) };
+        let mut rows: Scratch<WorkspaceBody> = { Scratch::with_capacity((self.total_bodies as usize), alloc) };
         self.for_each_body_row(|row| {
             rows.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file });
         });
@@ -5141,7 +5141,7 @@ impl<'a> RunIds<'a> {
 
     /// Every workspace body row with its key and verdict, sorted by `item`, in `alloc`.
     fn body_rows<'b>(&self, alloc: Alloc<'b>) -> Scratch<BodyRow> {
-        let mut rows: Scratch<BodyRow> = { Scratch::with_capacity(idx(self.total_bodies).min(4096), alloc) };
+        let mut rows: Scratch<BodyRow> = { Scratch::with_capacity((self.total_bodies as usize).min(4096), alloc) };
         self.for_each_body_row(|row| { rows.push(row) });
         rows.sort_unstable_by_key(|r| r.item);
         rows

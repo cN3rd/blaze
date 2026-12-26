@@ -21,14 +21,13 @@
 //!
 //! The record's schema is derived from its rows' layouts (D162); nothing is versioned by hand.
 
-use blaze_own::cap::VecCompat;
 use blaze_format_core::declared::Reflected;
 use blaze_format_core::{Part, Placed, Record, SchemaHash, Slice, Writer, WriterOpts, schema_of};
 use hashbrown::HashMap as Map;
 use foldhash::fast::FixedState;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::planted::{Planted, Plants};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 
 use crate::model::{

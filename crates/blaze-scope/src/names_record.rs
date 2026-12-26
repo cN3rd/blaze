@@ -41,7 +41,7 @@ use hashbrown::HashMap as Map;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx as wide;
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Arena, Bump, Erased};
+use blaze_own::{Alloc, Arena, Bump};
 use blaze_surface::{BuildError, CrateRootView, RecordBytes, ScopeView};
 #[cfg(test)]
 use blaze_surface::ScopeBuilder;

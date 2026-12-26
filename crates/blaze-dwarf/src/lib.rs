@@ -10,7 +10,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol;
-use blaze_own::{Alloc, Bump, DropWith, LinearGuard, cap::Vec, replace_linear};
+use blaze_own::{Alloc, Bump, cap::Vec};
 use core::{fmt, marker::PhantomData};
 
 const LINE_BASE: i64 = -5;

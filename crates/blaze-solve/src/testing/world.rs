@@ -9,7 +9,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use blaze_own::{DropWith, cap, replace_linear};
+use blaze_own::cap;
 
 use super::parse::{BoundA, CaseError, DeclA, Lt, ParamA, Parsed, PredA, TyA};
 use crate::assembly::Clause;

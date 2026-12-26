@@ -36,9 +36,7 @@ pub(crate) fn bit_eq(a: &[u64], b: &[u64], len: usize) -> bool {
 mod tests {
     use super::{bit_count_ones_in, bit_eq, masked_words};
     use crate::{
-        DropWith, Erased, LinearGuard,
-        cap::{BitCol, SmallTagCol},
-        error::AllocFailure,
+        cap::SmallTagCol,
         testing,
     };
 

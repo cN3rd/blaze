@@ -11,7 +11,7 @@ use core::hash::{Hash, Hasher};
 
 use hashbrown::hash_map::Entry;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, AllocFailure, DropWith, cap::Vec, replace_linear};
+use blaze_own::{Alloc, AllocFailure, cap::Vec};
 
 use crate::digest::{BLAKE3_LEN, Blake3};
 use crate::reflect::{CodeDigest, ReflectFn};
@@ -696,11 +696,11 @@ impl<K: Eq + Hash, V> MemoGraph<K, V> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ArenaQueryStore, EvalState, Memo, MemoCell, MemoError, MemoGraph, PureCompute, PureQuery,
+        ArenaQueryStore, Memo, MemoCell, MemoError, MemoGraph, PureCompute, PureQuery,
         QueryKey, QueryRecord, QueryStore, ReadRecorder, Revision, eval_pure_query, fingerprint,
     };
     use crate::reflect::{CodeDigest, FnInfo, FnParamInfo, ReflectFn};
-    use blaze_own::DropWith;
+    
     use core::hash::{Hash, Hasher};
 
     fn parity(value: &i64) -> i64 {

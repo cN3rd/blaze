@@ -1,7 +1,7 @@
 //! Insert instruction charges after SFI lowering and branch relaxation.
 
 use blaze_lir::tenant_cert::SpectrePolicy;
-use blaze_own::{BrandedAlloc, LinearGuard, blaze_int::idx, cap::{BrandedVec, Vec}};
+use blaze_own::{BrandedAlloc, blaze_int::idx, cap::{BrandedVec, Vec}};
 use blaze_tier::{TierError, TierName};
 
 use super::{SfiEmitConfig, mfunc::{EncodedMFunc, MBlock, MEncodeError, MOp}};

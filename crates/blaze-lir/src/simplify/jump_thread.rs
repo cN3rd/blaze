@@ -29,7 +29,6 @@
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, `#![no_std]` compatible, deterministic (Rule 25),
 //! bounded loops (Rule 18), explicit allocator only.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 
@@ -3719,8 +3718,8 @@ pub fn thread_jumps<A: Allocator + Copy>(view: View<'_>, alloc: A) -> Result<Fun
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
-use super::{Block, Flags, IntCond, Op, ParamFactsRec, Ty, View, thread_jumps, verify};
+    
+use super::{Flags, IntCond, Op, ParamFactsRec, Ty, View, thread_jumps, verify};
     use crate::{
         BlockKind, Builder, Full,
         builder::{Facts, MemAttrs, Param, Variadic},

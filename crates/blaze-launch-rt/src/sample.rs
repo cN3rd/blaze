@@ -23,7 +23,7 @@ use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use blaze_own::cap::Vec;
-use blaze_own::{DropWith, LinearGuard, SharedAlloc};
+use blaze_own::{DropWith, SharedAlloc};
 use blaze_tier::sample::SampleEntry;
 
 pub mod clock;

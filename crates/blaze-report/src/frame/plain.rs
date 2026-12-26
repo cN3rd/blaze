@@ -20,10 +20,10 @@
 //! `command`, `not_checked`.
 
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::{Alloc, DropWith};
 use blaze_text::{Put, Writes};
 
-use super::{Caps, Counts, Coverage, Edit, Output, Position};
+use super::{Counts, Coverage, Edit, Output, Position};
 use super::text::Sink;
 use crate::{PatchRef, Severity, WitnessKind, WitnessStepRef};
 

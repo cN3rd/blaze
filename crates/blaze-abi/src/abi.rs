@@ -27,7 +27,6 @@
 //!    parameters passed unchanged across internal SCCs and call chains and pins them to dedicated
 //!    callee-preserved registers (`x19..=x22`, descending) with zero argument moves or reloads.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_lir::{
@@ -36,7 +35,7 @@ use blaze_lir::{
     lto::{SccOrder, tarjan_sccs},
     ty::Form,
 };
-use blaze_own::{Alloc, BrandedAlloc, DropWith, LinearGuard, cap};
+use blaze_own::{Alloc, BrandedAlloc, cap};
 use blaze_tier::{CallClobbers, Reg, RegSet};
 
 /// AAPCS64 C-ABI argument GPR cap (`x0..x7`).
@@ -1698,7 +1697,7 @@ mod tests {
         func::{BlockKind, Conv, Ext, FnAttrs, Func, ParamKind, RefKind},
         lto::SccOrder,
     };
-    use blaze_own::{Alloc, DropWith, LinearGuard, cap};
+    use blaze_own::{Alloc, cap};
     use blaze_tier::{CallClobbers, Reg, RegSet};
 
     use super::{

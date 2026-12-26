@@ -21,12 +21,12 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::{Alloc, DropWith, Vec, cap};
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use hashbrown::HashMap;
 use hashbrown::HashSet;
-use blaze_own::{Alloc, DropWith, Vec, cap};
 use blaze_ty::view_ty::{FieldSet, FieldView, PlaceViewTy, ViewError, ViewMut};
 
 use crate::body::{BodyView, Expr, Pat, Stmt, UnOp};

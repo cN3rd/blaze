@@ -1,7 +1,8 @@
+use blaze_own::{DropWith, LinearGuard};
 use super::{
     DebugFunctionLines, DebugLineFile, DebugLineInfo, DebugLineProgram, DebugLineRow,
-    DebugLineSequence, DropWith, DwarfError, Encoder, FunctionRange, LebFault, LineHeader,
-    LinearGuard, Reader, State, Symbol, Vec, decode_debug_line, encode_debug_line, encode_placed,
+    DebugLineSequence, DwarfError, Encoder, FunctionRange, LebFault, LineHeader,
+    Reader, State, Symbol, Vec, decode_debug_line, encode_debug_line, encode_placed,
     must_ok, unit_length,
 };
 use blaze_mem::{Frame, Tag};

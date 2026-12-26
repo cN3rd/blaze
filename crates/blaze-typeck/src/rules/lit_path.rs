@@ -15,7 +15,7 @@ use hashbrown::HashSet;
 use crate::body::{BodyPath, IntSuffix, Lit, Segment};
 use crate::diag::{About, At, DiagCode, PendingDiag};
 use crate::error::{CheckError, Limit, Malformed, Stop, table_alloc};
-use crate::ids::{ExprId, ItemKey, LangItem, Mutbl, Name, PathIdx, ScopeId};
+use crate::ids::{ExprId, ItemKey, Mutbl, Name, PathIdx, ScopeId};
 use crate::machine::{Expectation, Flow, Frame, Lower, Machine, NAME_HASH_THRESHOLD, Then};
 use crate::portable::{PNode, PTy, PTys};
 use crate::ty::{Cause, Goal, Ty, TyList, TyView, TypeCtx, VarKind};

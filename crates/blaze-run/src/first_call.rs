@@ -37,7 +37,7 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, blaze_int::idx, cap::BTreeSet};
 
-use crate::guarded::{Guard, GuardedVec, guard};
+use crate::guarded::GuardedVec;
 use crate::{CodeRef, Nanos, SlotId, ThreadId, Why};
 
 /// A function instance as a code record names its target: the item's stable id and its type

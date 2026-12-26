@@ -33,7 +33,6 @@
 //!   body, and a walk from outside reports all three: the resolver jumps through the word
 //!   again after a bind, and a function pointer names an entry thunk.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Erased, cap::Vec};

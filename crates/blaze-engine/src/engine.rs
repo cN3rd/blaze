@@ -151,6 +151,8 @@
 //! reaches and everything a buffer holds is over a [`SharedAlloc`] (a `Sync` allocator's
 //! handle); the work is `&(dyn Fn(..) + Sync)`, called from any worker.
 
+use blaze_own::brand::{replace_linear, swap_linear};
+use blaze_own::{Alloc, BTreeMap, BTreeSet, DropWith, LinearGuard, SharedAlloc, Vec};
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -162,9 +164,7 @@ use foldhash::fast::FixedState as DigestState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use blaze_id::ContentId;
-use blaze_own::brand::{replace_linear, swap_linear};
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, BTreeMap, BTreeSet, DropWith, LinearGuard, SharedAlloc, Vec};
 
 use crate::cell_table::CellTable;
 use crate::last::{LastAnswer, LastError, Touched, guard_column, guarded_column};

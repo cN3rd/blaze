@@ -2550,7 +2550,7 @@ fn packed_stops_on_a_pack_that_reads_another_length() -> Result<(), Broke> {
 use crate::{
     String as OwnString,
     btree::{BTreeMap as OwnMap, BTreeSet as OwnSet},
-    make::{CloneIn, DefaultIn, FromIn, FromStrIn, IntoIn, ParseIn, Share},
+    make::{CloneIn, FromIn, FromStrIn, IntoIn, ParseIn, Share},
 };
 
 // ---------------------------------------------------------------------------------------------

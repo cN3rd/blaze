@@ -26,7 +26,7 @@ use blaze_own::{Alloc, cap::Vec};
 use blaze_surface::Range;
 use parser::LexedStr;
 use parser::SyntaxKind::{
-    self, ASM_KW, ATT_SYNTAX_KW, BUILTIN_KW, CLOBBER_ABI_KW, COMMA, CONST_KW, EOF, EQ, FAT_ARROW,
+    ASM_KW, ATT_SYNTAX_KW, BUILTIN_KW, CLOBBER_ABI_KW, COMMA, CONST_KW, EOF, EQ, FAT_ARROW,
     GLOBAL_ASM_KW, INLATEOUT_KW, INOUT_KW, IN_KW, LABEL_KW, LATEOUT_KW, L_PAREN, MAY_UNWIND_KW,
     NAKED_ASM_KW, NOMEM_KW, NORETURN_KW, NOSTACK_KW, OPTIONS_KW, OUT_KW, POUND, PRESERVES_FLAGS_KW,
     PURE_KW, RAW_KW, READONLY_KW, R_PAREN, STRING, SYM_KW,
@@ -34,7 +34,7 @@ use parser::SyntaxKind::{
 
 use crate::body::view::{Lens, ZirBodyView};
 use crate::body::form::{
-    BadRow, BodyRange, DiagKind, Expr, ExprId, List, Lit, NONE, Name, NameIdx, Node, PathIdx,
+    BadRow, BodyRange, DiagKind, Expr, ExprId, List, NONE, Name, NameIdx, Node, PathIdx,
     ROW_ASM, ROW_ASM_CLOBBER, ROW_ASM_OPERAND, ROW_ASM_OPTIONS, ROW_ASM_PIECE, ROW_ATTR, RowIdx,
     Why, opt, unopt,
 };

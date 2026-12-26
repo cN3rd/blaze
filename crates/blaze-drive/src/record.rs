@@ -22,7 +22,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_id::ContentId;
-use blaze_own::{Alloc, DropWith, cap::Vec, replace_linear};
+use blaze_own::{Alloc, cap::Vec};
 
 use crate::cells::{CELL_BYTES, Cell, CellRead, read_cell, write_cell};
 use crate::condition::Var;

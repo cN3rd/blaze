@@ -39,7 +39,7 @@
 //!   a scope of its own (a scope is its thread's), so the tree of halves is a tree of scopes.
 
 use blaze_int::splitmix::SplitMixExt;
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 use core::{
     convert::Infallible,
     fmt,

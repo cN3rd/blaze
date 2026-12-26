@@ -24,7 +24,7 @@ use super::bep7::{
 };
 use super::changes::wire_reserve;
 use super::{
-    Alloc, CAUSES, CELL, CELLS, CELL_ID, CapVec, Cause, Cell, CellId, ContentId, DEFINE, FAILED, FILES,
+    CAUSES, CELL, CELLS, CELL_ID, CapVec, Cause, Cell, CellId, ContentId, DEFINE, FAILED, FILES,
     FILE_MEMBER, Gen, ID, INDEXED, INLINE, Kept, Key, Kind, MOST_BITS, NAME, Name, OWED_CELLS, OWED_TASKS,
     PAGE_MAGIC, PagesError, Planned, READ, READERS, RECORDS, ROWS, Rd, Row, SECTIONS, SECTION_NAMES, SVec,
     Sealed, SharedAlloc, content_page_of, readers_page_of,

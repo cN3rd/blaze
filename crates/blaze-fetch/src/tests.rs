@@ -479,7 +479,7 @@ fn submodule_entries_commit_to_tree_digest_and_fail_closed_on_reads() {
 pub(crate) type TestVec<T> = blaze_own::cap::Vec<T>;
 
 pub(crate) fn test_vec<T>() -> TestVec<T> {
-    use blaze_own::DropWith;
+    
     let release: fn(blaze_own::cap::Vec<T>) = |v| drop(v);
     blaze_own::cap::Vec::new()
 }

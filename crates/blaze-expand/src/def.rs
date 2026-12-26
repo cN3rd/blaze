@@ -13,7 +13,6 @@ use core::fmt;
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
 use blaze_ids::Hasher;
 use blaze_own::{Alloc, cap::Vec};
-use crate::guarded::{Guarded, guard};
 use blaze_surface::{BuildError, MacroDef, MacroDefHead, MacroDefView};
 
 use crate::{

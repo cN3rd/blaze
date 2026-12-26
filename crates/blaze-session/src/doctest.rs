@@ -1678,7 +1678,7 @@ fn execute_single_doctest(
             (DoctestKind::CompileFail { .. } | DoctestKind::NoRun | DoctestKind::Run | DoctestKind::ShouldPanic, Err(error)) => {
                 let snippet: std::string::String = captured.chars().take(600).collect();
                 let msg = format!("blaze check error: {error}\n{snippet}");
-                bstd::error::ignored(error, DoctestIgnore::ReportedInNotRun);
+                drop(error);
                 CaseVerdict::NotRun(msg)
             }
         }
@@ -1715,7 +1715,7 @@ fn execute_single_doctest(
             Ok(_) => CaseVerdict::Failed(first_diagnostic_summary(&captured, "doctest execution failed")),
             Err(error) => {
                 let msg = format!("blaze test error: {error}");
-                bstd::error::ignored(error, DoctestIgnore::ReportedInNotRun);
+                drop(error);
                 CaseVerdict::NotRun(msg)
             }
         }
@@ -2147,7 +2147,7 @@ pub fn wrap_cases() {}
             panic!("discovery accepted non-UTF-8 source");
         };
         assert!(matches!(&error, CliError::Text { what } if what.contains("UTF-8")), "{error}");
-        bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+        drop(error);
     }
 
     #[test]
@@ -2182,7 +2182,7 @@ pub fn wrap_cases() {}
             panic!("discovery accepted a missing required module");
         };
         assert!(matches!(&error, CliError::Fs(err) if err.kind == bstd::fs::FsKind::NotFound), "{error}");
-        bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+        drop(error);
     }
 
     #[test]
@@ -2227,6 +2227,6 @@ mod unit_tests; #[path = "a;b.rs"] pub(crate) mod last;
             panic!("module path escaped the checkout");
         };
         assert!(matches!(&error, CliError::Text { what } if what.contains("escapes checkout")), "{error}");
-        bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+        drop(error);
     }
 }

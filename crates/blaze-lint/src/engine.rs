@@ -11,7 +11,7 @@ use blaze_own::hash_tables::ReservedMap as _;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use memchr::{memchr, memrchr};
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::{Alloc, DropWith};
 use blaze_zir::{Edition, RangeU32, SyntaxKind, ZirView, word_kind};
 
 use crate::rules::prefer_bstd_battery::{ScopeImports, cap_exports, parse_collection_bit};

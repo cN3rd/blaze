@@ -35,9 +35,9 @@ use bstd::{
 };
 
 use crate::{
-    guarded::{Guarded, Scratch, format_scratch, guard, join_parts},
+    guarded::{Scratch, format_scratch, join_parts},
     native_facts,
-    native_script::{NativeScript, NativeScriptError, NativeScriptRun, list_files, listed_workspace_with_dirs, run_script, walk_tree},
+    native_script::{NativeScript, NativeScriptError, list_files, listed_workspace_with_dirs, run_script, walk_tree},
     record::subdir_for_abs,
     script::ScriptRun,
     script_sandbox::{
@@ -428,7 +428,7 @@ pub fn script_can_skip_clang_shelf(
     let table = match host_tools::host_tools(CLANG_JSON, host, alloc) {
         Ok(table) => table,
         Err(err) => {
-            bstd::error::ignored(err, UnitIgnore::SkipShelfProbe);
+            drop(err);
             return false;
         }
     };
@@ -447,7 +447,7 @@ pub fn script_can_skip_clang_shelf(
         Ok(Some((dir, _))) => dir,
         Ok(None) => return false,
         Err(err) => {
-            bstd::error::ignored(err, UnitIgnore::SkipShelfProbe);
+            drop(err);
             return false;
         }
     };
@@ -457,7 +457,7 @@ pub fn script_can_skip_clang_shelf(
     match module_is_verified_safe(module_str) {
         Ok(safe) => safe,
         Err(err) => {
-            bstd::error::ignored(err, UnitIgnore::SkipShelfProbe);
+            drop(err);
             false
         }
     }
@@ -565,14 +565,14 @@ fn remove_tree_under_on(
     let cx = match io.cx(WORK_TREE_DEADLINE, TASK_FRAME) {
         Ok(cx) => cx,
         Err(err) => {
-            bstd::error::ignored(err, UnitIgnore::WorkCleanup);
+            drop(err);
             return;
         }
     };
     let rel_path = match bstd::path::Path::new(rel) {
         Ok(p) => p,
         Err(err) => {
-            bstd::error::ignored(err, UnitIgnore::WorkCleanup);
+            drop(err);
             return;
         }
     };
@@ -580,7 +580,7 @@ fn remove_tree_under_on(
     let walked = match walk_tree(&sub_dir, alloc) {
         Ok(entries) => Some(entries),
         Err(err) => {
-            bstd::error::ignored(err, UnitIgnore::WorkCleanup);
+            drop(err);
             None
         }
     };
@@ -590,10 +590,10 @@ fn remove_tree_under_on(
             match bstd::path::Path::new(sub.as_str()) {
                 Ok(path) => {
                     if let Err(err) = root.remove(&cx, &path, Durable::No) {
-                        bstd::error::ignored(err, UnitIgnore::WorkCleanup);
+                        drop(err);
                     }
                 }
-                Err(err) => bstd::error::ignored(err, UnitIgnore::WorkCleanup),
+                Err(err) => drop(err),
             }
         }
         // `walk_tree` sorts paths lexicographically by bytes, so reverse order visits every child
@@ -603,15 +603,15 @@ fn remove_tree_under_on(
             match bstd::path::Path::new(sub.as_str()) {
                 Ok(path) => {
                     if let Err(err) = root.remove_dir(&cx, &path, Durable::No) {
-                        bstd::error::ignored(err, UnitIgnore::WorkCleanup);
+                        drop(err);
                     }
                 }
-                Err(err) => bstd::error::ignored(err, UnitIgnore::WorkCleanup),
+                Err(err) => drop(err),
             }
         }
     }
     if let Err(err) = root.remove_dir(&cx, &rel_path, Durable::No) {
-        bstd::error::ignored(err, UnitIgnore::WorkCleanup);
+        drop(err);
     }
 }
 
@@ -667,7 +667,7 @@ impl Drop for RunWorkGuard<'_, '_> {
         for (base, rel) in self.external_dirs.iter() {
             match subdir_for_abs(self.fs_root, base.as_str()) {
                 Ok(ext_root) => remove_tree_under_on(io, &ext_root, rel.as_str(), self.alloc),
-                Err(err) => bstd::error::ignored(err, UnitIgnore::WorkCleanup),
+                Err(err) => drop(err),
             }
         }
         if self.dirs.is_empty() && self.files.is_empty() {
@@ -683,14 +683,14 @@ impl Drop for RunWorkGuard<'_, '_> {
                         match bstd::path::Path::new(rel.as_str()) {
                             Ok(path) => {
                                 if let Err(err) = self.work_root.remove(&cx, &path, Durable::No) {
-                                    bstd::error::ignored(err, UnitIgnore::WorkCleanup);
+                                    drop(err);
                                 }
                             }
-                            Err(err) => bstd::error::ignored(err, UnitIgnore::WorkCleanup),
+                            Err(err) => drop(err),
                         }
                     }
                 }
-                Err(err) => bstd::error::ignored(err, UnitIgnore::WorkCleanup),
+                Err(err) => drop(err),
             }
         }
     }

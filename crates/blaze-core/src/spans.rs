@@ -36,7 +36,7 @@ use std::{
     sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering},
 };
 
-use blaze_own::{Alloc, LenIdx as _, cap};
+use blaze_own::{LenIdx as _, cap};
 
 use crate::{Cache, FileName, IoError};
 

@@ -37,13 +37,12 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, DropWith, Vec};
+use blaze_own::{Alloc, Vec};
 
 use crate::assembly::{BuiltinSource, Cand, Cx, Rule as CandRule, Source, Step};
 use crate::error::{Limit, Malformed, ParamHead, SolveError, Stop, Unsupported};
 use crate::facts::{AdtFlags, Facts, FnSigDef, ImplFlags, ImplPolarity, Portable, TraitDef, TraitFlags};
 use crate::fold::{self, Scratch};
-use crate::guarded::guard;
 use crate::term::{
     AliasKind, Certainty, Children, Def, Flags, GoalSource, Lang, List, Mutbl, Polarity, Pred, Rigid, Safety, Shape, Ty, TyKind,
     UintTy, Var, VarKind, children, CLOSURE_FN, CLOSURE_FN_MUT, CLOSURE_FN_ONCE,

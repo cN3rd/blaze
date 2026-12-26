@@ -14,9 +14,8 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use crate::Oid;
-use blaze_own::{Alloc, DropWith, FixedString, LinearGuard, cap::Vec as CapVec};
+use blaze_own::{Alloc, FixedString, cap::Vec as CapVec};
 use blaze_text::{Put, Show, Writes as _};
 
 use crate::pack::{Mode, PackRefused, PackView};

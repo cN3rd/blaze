@@ -91,7 +91,7 @@ pub(crate) fn prepare<'f>(
     // Only identical workspace contents can share the two independently published files.
     let mut workspace = Hasher::new(SCRIPT_PATH_DOMAIN);
     for field in [key_str.as_bytes(), synth.manifest.as_bytes(), synth.source.as_bytes()] {
-        workspace.update(&bstd::int::Cast::<usize, u64>::widen(field.len()).to_le_bytes()).update(field);
+        workspace.update(&(field.len() as u64).to_le_bytes()).update(field);
     }
     let id = workspace.finish();
     let rel_ws = blaze_own::text::format(frame, core::format_args!("scripts/{}-{}", synth.package_name.as_str(), const_hex::display(&id.0[..8])));

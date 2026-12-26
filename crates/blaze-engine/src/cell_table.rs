@@ -2,7 +2,7 @@
 //! replacement, removal and growth all require an exclusive borrow on the engine thread.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{AllocFailure, DropWith, SharedAlloc, cap::Vec, replace_linear, take_option};
+use blaze_own::{AllocFailure, SharedAlloc, cap::Vec};
 
 use crate::engine::CellId;
 use crate::last::guard_column;

@@ -12852,19 +12852,15 @@ pub extern "C" fn main() -> i32 {
         };
 
         let (direct_drops, direct_exit) = walk_drop_rows(SRC_DIRECT, "drop_direct_elide");
-        bstd::test::assert_eq!(
-            direct_drops, 0,
-            "direct drop_glue calls on 4 !needs_drop types must produce ZERO drop_glue Walk rows"
-        );
-        bstd::test::assert_eq!(direct_exit, 10);
+        assert_eq!(direct_drops, 0,
+        "direct drop_glue calls on 4 !needs_drop types must produce ZERO drop_glue Walk rows");
+        assert_eq!(direct_exit, 10);
 
         let (vtable_drops, vtable_exit) = walk_drop_rows(SRC_VTABLE, "drop_vtable_shared");
-        bstd::test::assert_eq!(
-            vtable_drops, 2,
-            "4 !needs_drop vtables + 1 Drop vtable must produce EXACTLY 2 drop_glue Walk rows (1 shared noop_drop_glue<()> + 1 TrackedDrop), not 5!"
-        );
+        assert_eq!(vtable_drops, 2,
+        "4 !needs_drop vtables + 1 Drop vtable must produce EXACTLY 2 drop_glue Walk rows (1 shared noop_drop_glue<()> + 1 TrackedDrop), not 5!");
         // 1 + (2+4) + 3 + 5 + 10 + 10 (from TrackedDrop::drop) = 35
-        bstd::test::assert_eq!(vtable_exit, 35);
+        assert_eq!(vtable_exit, 35);
     }
 
     #[test]
@@ -13023,22 +13019,16 @@ pub extern "C" fn main() -> i32 {
         // - `id::<*const TagA>`, `id::<*const TagB>` merge -> 1 Walk row (`*const ()`)
         // - `id::<f64>` stays distinct -> 1 Walk row (`f64`)
         // Four rows for six concrete instantiations.
-        bstd::test::assert_eq!(
-            id_rows, 4,
-            "id must keep distinct unsigned, signed, pointer and floating-point classes"
-        );
+        assert_eq!(id_rows, 4,
+        "id must keep distinct unsigned, signed, pointer and floating-point classes");
         // These six calls cannot share merely because their names match an intrinsic.
         // The synthetic no-core program supplies no verified callee identity, so text-only
         // `ptr_metadata(ptr)` must not erase the concrete signature or pointer metadata.
-        bstd::test::assert_eq!(
-            meta_rows, 6,
-            "unverified ptr_metadata calls must keep all six concrete Walk rows"
-        );
+        assert_eq!(meta_rows, 6,
+        "unverified ptr_metadata calls must keep all six concrete Walk rows");
         // - `type_name_len::<u64>` vs `type_name_len::<TagA>` MUST stay 2 distinct Walk rows!
-        bstd::test::assert_eq!(
-            tname_rows, 2,
-            "type_name::<T>() reflection functions MUST NOT merge across distinct types"
-        );
+        assert_eq!(tname_rows, 2,
+        "type_name::<T>() reflection functions MUST NOT merge across distinct types");
         assert!(
             state.poly_stats().canonicalized_calls >= 3,
             "expected id<T> Walk-insertion canonicalization, got {}",
@@ -13050,7 +13040,7 @@ pub extern "C" fn main() -> i32 {
         {
             let exit = run(&files, "src/main.rs", None, new, blaze_own::testing::heap().shared())
                 .unwrap_or_else(|e| panic!("run walk_poly_dedup: {e}"));
-            bstd::test::assert_eq!(exit, 74);
+            assert_eq!(exit, 74);
         }
     }
 
@@ -13304,19 +13294,15 @@ pub extern "C" fn main() -> i32 {
         );
 
         // Rule 23 causal Walk-insertion row-count assertions:
-        bstd::test::assert_eq!(counts_a.get().0.get("raw").copied().unwrap_or(0), 1, "Idx<TagA/B/C>::raw must collapse 3 -> 1 Walk row");
-        bstd::test::assert_eq!(counts_a.get().0.get("len").copied().unwrap_or(0), 1, "MiniVec<u8/u64/DropA>::len must collapse 3 -> 1 Walk row");
-        bstd::test::assert_eq!(counts_a.get().0.get("as_ptr").copied().unwrap_or(0), 1, "MiniVec<u8/u64/DropA>::as_ptr must collapse 3 -> 1 Walk row");
-        bstd::test::assert_eq!(
-            counts_a.get().0.get("is_some").copied().unwrap_or(0),
-            8,
-            "MyOpt::is_some needs *const (), u32, i32, u8, i8, &(), DropA and DropB"
-        );
-        bstd::test::assert_eq!(
-            counts_a.get().0.get("name_len").copied().unwrap_or(0),
-            2,
-            "ReflBox<T>::name_len (type_name::<T>) MUST stay 2 distinct Walk rows"
-        );
+        assert_eq!(counts_a.get().0.get("raw").copied().unwrap_or(0), 1, "Idx<TagA/B/C>::raw must collapse 3 -> 1 Walk row");
+        assert_eq!(counts_a.get().0.get("len").copied().unwrap_or(0), 1, "MiniVec<u8/u64/DropA>::len must collapse 3 -> 1 Walk row");
+        assert_eq!(counts_a.get().0.get("as_ptr").copied().unwrap_or(0), 1, "MiniVec<u8/u64/DropA>::as_ptr must collapse 3 -> 1 Walk row");
+        assert_eq!(counts_a.get().0.get("is_some").copied().unwrap_or(0),
+        8,
+        "MyOpt::is_some needs *const (), u32, i32, u8, i8, &(), DropA and DropB");
+        assert_eq!(counts_a.get().0.get("name_len").copied().unwrap_or(0),
+        2,
+        "ReflBox<T>::name_len (type_name::<T>) MUST stay 2 distinct Walk rows");
         assert!(
             stats_a.canonicalized_calls >= 12,
             "expected >= 12 Walk-insertion canonicalized impl<T> calls, got {}",
@@ -13341,7 +13327,7 @@ pub extern "C" fn main() -> i32 {
         // End-to-end native execution check: 12 + 9 + 1 + 10 + 1 = 33.
         let exit = run(&files, "src/main.rs", None, new, blaze_own::testing::heap().shared())
             .unwrap_or_else(|e| panic!("run walk_impl_parent_canon: {e}"));
-        bstd::test::assert_eq!(exit, 33);
+        assert_eq!(exit, 33);
     }
 
     #[test]

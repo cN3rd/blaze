@@ -266,12 +266,12 @@ pub(super) fn boot_image<D: blaze_core::Driver>(
             Ok(decoded) => decoded,
             Err((symbol, why)) => {
                 if let Some(later) = walk_error {
-                    bstd::error::ignored(later, super::error::Ignore::AfterFailure);
+                    drop(later);
                 }
                 let failure = refused(
                     blaze_text::show_with(|out| _ = out.str("decoding ").hex_bytes(&symbol.0).str(": ").put_display(&why)), frame, heap,
                 );
-                bstd::error::ignored(why, crate::Ignore::ReturnedAsText);
+                drop(why);
                 return Err(failure);
             }
         };

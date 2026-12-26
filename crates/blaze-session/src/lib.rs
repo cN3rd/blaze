@@ -1782,7 +1782,7 @@ mod process_name_tests {
 
         fn exit_code(err: crate::CliError) -> Option<u8> {
             let code = crate::interrupted_by(&err).map(|b| 128 + b.number());
-            bstd::error::ignored(err, crate::Ignore::Interrupted);
+            drop(err);
             code
         }
 
@@ -1891,29 +1891,29 @@ fn run_command(cx: &Cx, io: Io, args: Args, heap: bstd::mem::Heap, (out, err): (
     match command(cx, &args, &fs, env.as_ref(), net.as_ref(), &host, clock, &mut rng, out, err, &mut phases, heap) {
         Err(error) if interrupted_by(&error).is_some() => {
             let by = interrupted_by(&error).unwrap_or(bstd::procs::By::Interrupt);
-            bstd::error::ignored(error, Ignore::Interrupted);
+            drop(error);
             Ok(Status(128 + by.number()))
         }
         Err(error) if matches!(error, CliError::UsageText(_) | CliError::NoSuchCommand { .. }) => {
             let exit = if starts_a_program { Status(program::NOT_RUN) } else { Status::FAILED };
             match try_write_cli_parse_error(cx, &args, env.as_ref(), err) {
                 Ok(true) => {
-                    bstd::error::ignored(error, Ignore::SaidOnStderr);
+                    drop(error);
                     Ok(exit)
                 }
                 Ok(false) if starts_a_program => match write_program_error(cx, &args, env.as_ref(), err, &error) {
                     Ok(()) => {
-                        bstd::error::ignored(error, Ignore::SaidOnStderr);
+                        drop(error);
                         Ok(exit)
                     }
                     Err(unsaid) => {
-                        bstd::error::ignored(unsaid, Ignore::ErrorReturned);
+                        drop(unsaid);
                         Err(Error::from(error))
                     }
                 },
                 Ok(false) => Err(Error::from(error)),
                 Err(unsaid) => {
-                    bstd::error::ignored(unsaid, Ignore::ErrorReturned);
+                    drop(unsaid);
                     Err(Error::from(error))
                 }
             }
@@ -1927,13 +1927,13 @@ fn run_command(cx: &Cx, io: Io, args: Args, heap: bstd::mem::Heap, (out, err): (
             match said {
                 // Said on stderr: the status is this error's answer.
                 Ok(()) => {
-                    bstd::error::ignored(error, Ignore::SaidOnStderr);
+                    drop(error);
                     Ok(Status(program::NOT_RUN))
                 }
                 // Stderr refused the line: the command's own error is returned whole, to the
                 // exit path, which names it (status 1) rather than the write that failed.
                 Err(unsaid) => {
-                    bstd::error::ignored(unsaid, Ignore::ErrorReturned);
+                    drop(unsaid);
                     Err(Error::from(error))
                 }
             }
@@ -3311,7 +3311,7 @@ mod tests {
         assert_eq!(parsed_hot.program, ["--hot"]);
 
         let check_live = args_of(&["blaze", "check", "--live"]);
-        bstd::test::assert_err(flags(&check_live));
+        assert!((flags(&check_live)).is_err());
 
         let open_check = args_of(&["blaze", "check", "--open"]);
         match flags(&open_check) {
@@ -3386,7 +3386,7 @@ mod tests {
         assert!(!parsed.jit);
 
         let legacy_aot = args_of(&["blaze", "build", "--aot"]);
-        match bstd::test::expect_err(flags(&legacy_aot)) {
+        match flags(&legacy_aot).unwrap_err() {
             CliError::UsageText(_) => {}
             other => panic!("expected UsageText, got {other:?}"),
         }
@@ -3397,7 +3397,7 @@ mod tests {
         assert_eq!(parsed.grants, [("fs", "ro:."), ("files", "whole")]);
 
         let standalone = args_of(&["blaze", "build", "--standalone"]);
-        match bstd::test::expect_err(flags(&standalone)) {
+        match flags(&standalone).unwrap_err() {
             CliError::UsageText(_) => {}
             other => panic!("expected UsageText, got {other:?}"),
         }
@@ -3407,14 +3407,14 @@ mod tests {
         assert!(parsed.compile_all);
 
         let legacy_deny_stubs = args_of(&["blaze", "build", "--deny-stubs"]);
-        match bstd::test::expect_err(flags(&legacy_deny_stubs)) {
+        match flags(&legacy_deny_stubs).unwrap_err() {
             CliError::UsageText(_) => {}
             other => panic!("expected UsageText, got {other:?}"),
         }
 
         for sub in ["build", "check", "run", "test"] {
             let removed = args_of(&["blaze", sub, "--allow-unsafe-script=cc"]);
-            match bstd::test::expect_err(flags(&removed)) {
+            match flags(&removed).unwrap_err() {
                 CliError::UsageText(_) => {}
                 other => panic!("{sub} must reject removed --allow-unsafe-script flag, got {other:?}"),
             }
@@ -3545,7 +3545,7 @@ mod tests {
             }
             for bad in ["", ",x86_64-unknown-linux-gnu", "x86_64-unknown-linux-gnu, ,aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu,"] {
                 let args = target_args(&["blaze", sub, "--target", bad]);
-                match bstd::test::expect_err(flags(&args)) {
+                match flags(&args).unwrap_err() {
                     CliError::Usage(message) => assert!(message.contains("--target") && message.contains("empty triple")),
                     other => panic!("expected Usage, got {other:?}"),
                 }
@@ -3562,7 +3562,7 @@ mod tests {
         let targets = "x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu";
         for option in ["-o", "--out", "--output"] {
             let args = target_args(&["blaze", "build", "--target", targets, option, "app"]);
-            match bstd::test::expect_err(flags(&args)) {
+            match flags(&args).unwrap_err() {
                 CliError::Usage(message) => assert!(message.contains("-o") && message.contains("--out") && message.contains("--out-dir")),
                 other => panic!("expected Usage, got {other:?}"),
             }
@@ -3613,7 +3613,7 @@ mod tests {
             assert_eq!(extract_manifest_path(&missing), Err("--manifest-path requires a path to a `Cargo.toml` file"));
 
             let bad_alias = args_of(&["blaze", sub, "--manifest", "apps/Cargo.toml"]);
-            match bstd::test::expect_err(flags(&bad_alias)) {
+            match flags(&bad_alias).unwrap_err() {
                 CliError::UsageText(_) => {}
                 other => panic!("expected UsageText, got {other:?}"),
             }
@@ -3635,7 +3635,7 @@ mod tests {
         };
         let frame = Frame::new(bstd::mem::Tag::Other).expect("frame");
         let a = args_of(&["blaze", "check", "-p", "blaze-own", "--package", "blaze-int", "--package=blaze-sim", "-p=blaze-rng", "--", "-p", "ignored"]);
-        bstd::test::assert_eq!(extract_packages(&a, &frame).as_slice(), &["blaze-own", "blaze-int", "blaze-sim", "blaze-rng"]);
+        assert_eq!(extract_packages(&a, &frame).as_slice(), &["blaze-own", "blaze-int", "blaze-sim", "blaze-rng"]);
         let ws = args_of(&["blaze", "check", "-p", "blaze-own", "--workspace"]);
         assert!(extract_packages(&ws, &frame).is_empty(), "--workspace overrides -p");
         let none = args_of(&["blaze", "check"]);
@@ -3741,7 +3741,7 @@ mod tests {
         assert!(hot_rerun.contains("--on-failure=keep-going"), "{hot_rerun}");
 
         let conflict_args = make_args(&["blaze", "test", "--on-failure=keep-going", "--fail-fast"]);
-        match bstd::test::expect_err(flags(&conflict_args)) {
+        match flags(&conflict_args).unwrap_err() {
             CliError::UsageText(_) => {}
             other => panic!("conflicting --on-failure and --fail-fast must fail loudly with UsageText, got {other:?}"),
         }

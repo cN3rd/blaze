@@ -13,7 +13,7 @@
 use blaze_own::cap::VecCompat;
 use core::{cell::RefCell, time::Duration};
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec, replace_linear, take_option};
+use blaze_own::{Alloc, cap::Vec};
 use blaze_roots::{Digest, RelPath, RootId, RootKind, Seen};
 
 use super::{

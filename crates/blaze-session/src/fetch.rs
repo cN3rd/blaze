@@ -938,9 +938,9 @@ impl<D: blaze_core::Driver> blaze_fetch::auth::CredentialProcess for CoreCredent
                     Ok(key) => match env.get(&key) {
                         Ok(Some(val)) => command.env.push((base.into(), val.into())),
                         Ok(None) => {}
-                        Err(err) => bstd::error::ignored(err, AuthIgnore::BaseEnvDenied),
+                        Err(err) => drop(err),
                     },
-                    Err(err) => bstd::error::ignored(err, AuthIgnore::BaseEnvDenied),
+                    Err(err) => drop(err),
                 }
             }
         }
@@ -987,7 +987,7 @@ impl<D: blaze_core::Driver> blaze_fetch::auth::CredentialProcess for CoreCredent
                         Some(valid) => match core::str::from_utf8(valid) {
                             Ok(s) => s,
                             Err(err) => {
-                                bstd::error::ignored(err, AuthIgnore::StderrUtf8Truncate);
+                                drop(err);
                                 ""
                             }
                         },
@@ -1427,7 +1427,7 @@ mod net {
         fn keep_first(&mut self, error: CliError) {
             match &self.failed {
                 None => self.failed = Some(error),
-                Some(_) => bstd::error::ignored(error, Ignore::AfterFirstToolError),
+                Some(_) => drop(error),
             }
         }
     }

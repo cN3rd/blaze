@@ -8,7 +8,7 @@
 //! construction.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::{Alloc, DropWith};
 use blaze_own::cap::{String as CapString, Vec as CapVec};
 use crate::atoms::wide;
 use crate::guarded::{Guarded, guard};

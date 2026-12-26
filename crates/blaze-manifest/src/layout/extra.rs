@@ -10,7 +10,7 @@ use blaze_own::cap::VecInCompat;
 use core::fmt;
 
 use blaze_own::cap::BrandedVec;
-use blaze_own::{Alloc, BTreeMap, LinearGuard, String, Vec};
+use blaze_own::{Alloc, BTreeMap, String, Vec};
 use edition::PackageEdition;
 
 use super::raw::{RawExtra, RawPackage};

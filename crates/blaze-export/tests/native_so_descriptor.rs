@@ -11,7 +11,6 @@
 //! Linux record's descriptor reads"; with the reader's `.data` lookup broken, at `NoData`.
 
 
-use blaze_own::cap::VecCompat;
 mod common;
 #[path = "common/native.rs"]
 pub mod native;

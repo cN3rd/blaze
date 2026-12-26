@@ -17,7 +17,7 @@
 // #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::CompactVec};
+use blaze_own::{Alloc, cap::CompactVec};
 
 pub use super::ThreadId;
 
@@ -867,7 +867,7 @@ pub fn explore<M: ConcurrentModel>(
 #[cfg(test)]
 mod tests {
     use super::{Access, ConcurrentModel, DporConfig, DporOutcome, ObjId, ThreadId, explore};
-    use blaze_own::{DropWith, Erased, testing::TestHeap};
+    use blaze_own::{Erased, testing::TestHeap};
 
     struct Claim {
         initially_taken: bool,

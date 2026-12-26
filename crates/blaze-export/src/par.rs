@@ -12,7 +12,7 @@ use core::convert::Infallible;
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use blaze_ids::{Hasher, b3};
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, DropWith, cap::Vec};
 
 use crate::error::{ExportError, RunnerError};
 

@@ -3,7 +3,7 @@
 //! [`crate::control`](fn@crate::control), which are built on those layers. They sit here, above
 //! every module, so that no module imports from one built on it.
 
-use blaze_own::{DropWith, LinearGuard, cap, testing::heap};
+use blaze_own::cap;
 
 mod board;
 mod broke;

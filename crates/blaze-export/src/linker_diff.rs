@@ -3,10 +3,9 @@
 #![forbid(unsafe_code)]
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use crate::par::usize_to_u64;
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 use core::fmt;
 
 #[path = "linker_diff_elf.rs"]

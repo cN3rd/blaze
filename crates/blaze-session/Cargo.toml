@@ -15,6 +15,7 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
+tempfile.workspace = true
 papaya.workspace = true
 indexmap.workspace = true
 foldhash.workspace = true

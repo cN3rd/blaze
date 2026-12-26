@@ -93,7 +93,7 @@ pub(crate) fn is_word(c: char) -> bool { c.is_alphanumeric() || c == '_' }
 pub(crate) fn strip(text: &str) -> &str { text.trim_matches(is_space) }
 pub(crate) fn lstrip(text: &str) -> &str { text.trim_start_matches(is_space) }
 
-pub fn fan_out<T: Sync, R: Send>(jobs: usize, items: &[T], f: impl Fn(&T) -> R + Sync, mut emit: impl FnMut(R)) {
+pub(crate) fn fan_out<T: Sync, R: Send>(jobs: usize, items: &[T], f: impl Fn(&T) -> R + Sync, mut emit: impl FnMut(R)) {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let f = &f;
     let next = &next;
@@ -133,13 +133,13 @@ pub fn fan_out<T: Sync, R: Send>(jobs: usize, items: &[T], f: impl Fn(&T) -> R +
 }
 
 
-pub fn utc_now() -> String {
+pub(crate) fn utc_now() -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |it| it.as_secs());
     utc_of(secs)
 }
 
 /// The UTC time `secs` after the epoch as `%Y-%m-%dT%H:%M:%SZ`.
-pub fn utc_of(secs: u64) -> String {
+pub(crate) fn utc_of(secs: u64) -> String {
     let days = i64::try_from(secs / 86_400).unwrap_or(0);
     let rest = secs % 86_400;
     // Howard Hinnant's civil_from_days.

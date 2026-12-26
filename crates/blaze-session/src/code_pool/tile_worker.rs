@@ -242,9 +242,9 @@ mod tests {
         let mut builder = CompiledWorldBuilder::new_in(blaze_own::testing::heap().alloc());
         let mut jobs = Batch::new();
         for ticket in 0..CLUSTER_MAX {
-            let krate = bstd::int::Cast::<usize, u128>::widen(ticket % 2);
+            let krate = ((ticket % 2) as u128);
             let module = u32::try_from(ticket / 2 % 2).expect("cluster index");
-            let item = ItemKey((krate << 64) | bstd::int::Cast::<usize, u128>::widen(ticket));
+            let item = ItemKey((krate << 64) | (ticket as u128));
             // Both the item key and the insertion ordinal oppose source order.
             let id = builder.push_outline(OutlineRow {
                 item_key: item.0,

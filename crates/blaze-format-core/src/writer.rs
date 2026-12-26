@@ -20,7 +20,7 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::mem::{align_of, size_of};
-use blaze_own::{Erased, cap::Vec};
+use blaze_own::cap::Vec;
 
 // The `alloc` feature's two names, each once: the feature goes whole when its callers are ported
 // (tools/switches.txt).

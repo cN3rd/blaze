@@ -14,7 +14,6 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::ReservedSet as _;
 use blaze_own::blaze_int::{idx, len32};
 use blaze_own::{Alloc, Vec};

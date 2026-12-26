@@ -2,7 +2,6 @@
 //! Keep the first incompatible occurrence as a witness, even when another occurrence
 //! later makes the inferred variance invariant.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;

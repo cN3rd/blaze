@@ -32,6 +32,7 @@
 //! Adding an impl changes its one bucket, the directory and, when its trait or bucket is new
 //! to the crate, `NoImplsOf`: no other bucket, and no other crate's records.
 
+use blaze_own::{Alloc, DropWith, Int, LinearGuard};
 use blaze_own::cap::VecCompat;
 use core::fmt;
 #[cfg(test)]
@@ -41,7 +42,6 @@ use blaze_format::{FormatError, Part, Record, SchemaHash, Slice, Writer, WriterO
 use hashbrown::HashSet as Set;
 use blaze_id::{ContentId, CrateItemKey, ItemKey, Portable};
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, Int, LinearGuard};
 
 use crate::scratch::ScratchVec;
 

@@ -11,9 +11,9 @@ use blaze_ids::extent::{
     ExtentEntry, ExtentKind, ExtentManifestMode, ExtentRef, MANIFEST_HEADER_LEN, ManifestRole,
     STORE_EXTENT_ALIGNMENT, UnifiedExtentManifest,
 };
-use blaze_own::testing::{Counting, every_failure, heap};
+use blaze_own::testing::{Counting, heap};
 use blaze_own::{
-    Alloc, BrandedAlloc, DropWith, Erased, LinearGuard,
+    Alloc, BrandedAlloc, Erased,
     cap::{CompactVec, Vec},
 };
 

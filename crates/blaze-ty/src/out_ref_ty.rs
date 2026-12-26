@@ -19,7 +19,6 @@
 
 use core::fmt;
 
-use blaze_int::Cast;
 
 use crate::ids::Ty;
 
@@ -237,14 +236,14 @@ impl Iterator for FieldInitIter {
         }
         let tz = self.remaining.trailing_zeros();
         // The mask is a nonzero u128, so its lowest set bit lies in 0..128.
-        let idx = Cast::<u32, u8>::truncate(tz);
+        let idx = tz as u8;
         self.remaining &= self.remaining - 1;
         Some(idx)
     }
 
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let n = Cast::<u32, usize>::widen(self.remaining.count_ones());
+        let n = self.remaining.count_ones() as usize;
         (n, Some(n))
     }
 }

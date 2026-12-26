@@ -63,7 +63,7 @@ pub(crate) fn test_alloc() -> blaze_own::Alloc<'static> {
 use blaze_own::blaze_int::Cast;
 #[cfg(not(target_pointer_width = "16"))]
 use blaze_own::blaze_int::idx as wide;
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, cap};
+use blaze_own::{Alloc, DropWith, cap};
 use core::alloc::Allocator;
 
 /// Preserve the low native word of a packed index on targets without blaze_int::idx.

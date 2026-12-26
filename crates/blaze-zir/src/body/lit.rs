@@ -2,7 +2,7 @@
 //! itself stays the token's text, read by whoever needs it (const evaluation, codegen).
 
 use blaze_lex::{Base, Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
-use blaze_own::{Alloc, cap};
+use blaze_own::cap;
 use parser::SyntaxKind::{
     self, BYTE, BYTE_STRING, CHAR, C_STRING, FALSE_KW, FLOAT_NUMBER, INT_NUMBER, STRING, TRUE_KW,
 };

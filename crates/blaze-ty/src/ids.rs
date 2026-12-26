@@ -6,7 +6,7 @@
 //! classes; a list's elements are `Arg`s. Child columns of every arena hold nodes, so one walk
 //! serves every class.
 
-use blaze_int::{Cast, Int};
+use blaze_int::Int;
 
 /// The class of a node, in its two low bits.
 pub(crate) const TAG_TY: u32 = 0;
@@ -454,7 +454,7 @@ pub enum VarKind {
 /// An index as a column position.
 #[inline(always)]
 pub(crate) fn ix(i: u32) -> usize {
-    blaze_int::idx(i)
+    i as usize
 }
 
 /// A column length as a row id, refused past [`MOST_ROWS`].
@@ -475,7 +475,7 @@ pub(crate) fn small(x: u32) -> u8 {
 /// A `u8` as a column position.
 #[inline(always)]
 pub(crate) const fn ix8(i: u8) -> usize {
-    Cast::<u8, usize>::widen(i)
+    i as usize
 }
 
 /// The arena's canonical type handle, including the fixed preset prefix.

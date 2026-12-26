@@ -6,10 +6,10 @@ use super::json;
 
 /// What is wrong with the input, naming the field.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InputError(pub String);
+pub(crate) struct InputError(pub String);
 
 /// A struct read from a JSON object.
-pub trait Input: Sized {
+pub(crate) trait Input: Sized {
     /// Every field's name, in the struct's order.
     const FIELDS: &'static [&'static str];
 
@@ -18,7 +18,7 @@ pub trait Input: Sized {
 }
 
 /// The JSON value of `text`: inline, the path of a file, or `-` for standard input.
-pub fn read(text: &str) -> Result<Value, InputError> {
+pub(crate) fn read(text: &str) -> Result<Value, InputError> {
     // Read one byte past the parser's limit so a valid prefix cannot hide a longer input.
     // Apply the bound before buffering, even for a pipe or a file with no reported size.
     let limit = json::MAX_BYTES;
@@ -46,7 +46,7 @@ pub fn read(text: &str) -> Result<Value, InputError> {
 }
 
 /// `T` read from the JSON `text` (inline, a path, or `-`); ends the script naming what is wrong.
-pub fn parse<T: Input>(text: &str, script: &str) -> T {
+pub(crate) fn parse<T: Input>(text: &str, script: &str) -> T {
     match read(text).and_then(|value| of::<T>(&value, "")) {
         Ok(it) => it,
         Err(InputError(message)) => super::fail(script, &message),
@@ -54,7 +54,7 @@ pub fn parse<T: Input>(text: &str, script: &str) -> T {
 }
 
 /// `T` from `value`, the object at `where_` (empty for the input itself).
-pub fn of<T: Input>(value: &Value, where_: &str) -> Result<T, InputError> {
+pub(crate) fn of<T: Input>(value: &Value, where_: &str) -> Result<T, InputError> {
     let Value::Object(given) = value else {
         let what = if where_.is_empty() { "the input" } else { where_ };
         return Err(InputError(format!("{what} is a JSON object, not {}", json::to_string(value))));
@@ -76,19 +76,19 @@ pub fn of<T: Input>(value: &Value, where_: &str) -> Result<T, InputError> {
 }
 
 /// The fields of one JSON object, read by name.
-pub struct Fields<'a> {
+pub(crate) struct Fields<'a> {
     given: &'a Map<String, Value>,
     prefix: String,
 }
 
 impl Fields<'_> {
     /// The field's value when it was given.
-    pub fn get(&self, name: &str) -> Option<&Value> {
+    pub(crate) fn get(&self, name: &str) -> Option<&Value> {
         self.given.get(name)
     }
 
     /// The field's name with the path to it: `engine.blaze`.
-    pub fn at(&self, name: &str) -> String {
+    pub(crate) fn at(&self, name: &str) -> String {
         format!("{}{name}", self.prefix)
     }
 
@@ -101,7 +101,7 @@ impl Fields<'_> {
     }
 
     /// A `str` field; `default: None` makes it required.
-    pub fn str(&self, name: &str, default: Option<&str>) -> Result<String, InputError> {
+    pub(crate) fn str(&self, name: &str, default: Option<&str>) -> Result<String, InputError> {
         match self.get(name) {
             None => self.required(name, default.map(str::to_owned)),
             Some(Value::String(it)) => Ok(it.as_str().to_owned()),
@@ -110,7 +110,7 @@ impl Fields<'_> {
     }
 
     /// An `int` field. A bool is not an int, and neither is `1.0`; one past `i64` is refused.
-    pub fn int(&self, name: &str, default: Option<i64>) -> Result<i64, InputError> {
+    pub(crate) fn int(&self, name: &str, default: Option<i64>) -> Result<i64, InputError> {
         match self.get(name) {
             None => self.required(name, default),
             Some(value @ Value::Number(n)) if n.is_i64() || n.is_u64() => {
@@ -121,7 +121,7 @@ impl Fields<'_> {
     }
 
     /// A `float` field. JSON's `1` is not a float's `1.0`.
-    pub fn float(&self, name: &str, default: Option<f64>) -> Result<f64, InputError> {
+    pub(crate) fn float(&self, name: &str, default: Option<f64>) -> Result<f64, InputError> {
         match self.get(name) {
             None => self.required(name, default),
             Some(value @ Value::Number(n)) if n.is_f64() => n.as_f64().ok_or_else(|| self.not_a(name, "float", value)),
@@ -130,7 +130,7 @@ impl Fields<'_> {
     }
 
     /// A `bool` field.
-    pub fn bool(&self, name: &str, default: Option<bool>) -> Result<bool, InputError> {
+    pub(crate) fn bool(&self, name: &str, default: Option<bool>) -> Result<bool, InputError> {
         match self.get(name) {
             None => self.required(name, default),
             Some(Value::Bool(it)) => Ok(*it),
@@ -139,7 +139,7 @@ impl Fields<'_> {
     }
 
     /// A `Literal[...]` of strings: one of `allowed`.
-    pub fn one_of(&self, name: &str, allowed: &[&str], default: Option<&str>) -> Result<String, InputError> {
+    pub(crate) fn one_of(&self, name: &str, allowed: &[&str], default: Option<&str>) -> Result<String, InputError> {
         match self.get(name) {
             None => self.required(name, default.map(str::to_owned)),
             Some(Value::String(it)) if allowed.contains(&it.as_str()) => Ok(it.as_str().to_owned()),
@@ -153,7 +153,7 @@ impl Fields<'_> {
     }
 
     /// A `Literal[...] | None` of strings whose default is `None`.
-    pub fn one_of_or_null(&self, name: &str, allowed: &[&str]) -> Result<Option<String>, InputError> {
+    pub(crate) fn one_of_or_null(&self, name: &str, allowed: &[&str]) -> Result<Option<String>, InputError> {
         match self.get(name) {
             None | Some(Value::Null) => Ok(None),
             Some(Value::String(it)) if allowed.contains(&it.as_str()) => Ok(Some(it.as_str().to_owned())),
@@ -167,7 +167,7 @@ impl Fields<'_> {
     }
 
     /// A `str | None` field whose default is `None`.
-    pub fn str_or_null(&self, name: &str) -> Result<Option<String>, InputError> {
+    pub(crate) fn str_or_null(&self, name: &str) -> Result<Option<String>, InputError> {
         match self.get(name) {
             None | Some(Value::Null) => Ok(None),
             Some(Value::String(it)) => Ok(Some(it.as_str().to_owned())),
@@ -181,7 +181,7 @@ impl Fields<'_> {
     }
 
     /// A `tuple[str, ...]` field, empty when it was not given.
-    pub fn strs(&self, name: &str) -> Result<Vec<String>, InputError> {
+    pub(crate) fn strs(&self, name: &str) -> Result<Vec<String>, InputError> {
         let Some(value) = self.get(name) else { return Ok(Vec::new()) };
         let Value::Array(items) = value else { return Err(self.not_a(name, "list", value)) };
         items
@@ -195,7 +195,7 @@ impl Fields<'_> {
     }
 
     /// A required `tuple[str, ...]` field.
-    pub fn strs_required(&self, name: &str) -> Result<Vec<String>, InputError> {
+    pub(crate) fn strs_required(&self, name: &str) -> Result<Vec<String>, InputError> {
         match self.get(name) {
             None => self.required(name, None),
             Some(_) => self.strs(name),
@@ -203,7 +203,7 @@ impl Fields<'_> {
     }
 
     /// A `tuple[Literal[...], ...]` field of strings, `default` when it was not given.
-    pub fn ones_of(&self, name: &str, allowed: &[&str], default: &[&str]) -> Result<Vec<String>, InputError> {
+    pub(crate) fn ones_of(&self, name: &str, allowed: &[&str], default: &[&str]) -> Result<Vec<String>, InputError> {
         let Some(value) = self.get(name) else { return Ok(default.iter().map(|it| (*it).to_owned()).collect()) };
         let Value::Array(items) = value else { return Err(self.not_a(name, "list", value)) };
         items
@@ -218,7 +218,7 @@ impl Fields<'_> {
 
     /// A `tuple[T, ...]` field of objects, each read into `T`; `required` refuses its absence,
     /// and otherwise it is empty when not given.
-    pub fn objects<T: Input>(&self, name: &str, required: bool) -> Result<Vec<T>, InputError> {
+    pub(crate) fn objects<T: Input>(&self, name: &str, required: bool) -> Result<Vec<T>, InputError> {
         let Some(value) = self.get(name) else {
             return if required { self.required(name, None) } else { Ok(Vec::new()) };
         };
@@ -227,13 +227,13 @@ impl Fields<'_> {
     }
 
     /// An `Any` field: the value as given, null when it was not.
-    pub fn any(&self, name: &str) -> Value {
+    pub(crate) fn any(&self, name: &str) -> Value {
         self.get(name).cloned().unwrap_or(Value::Null)
     }
 
     /// A field that is itself an object read into `T`, required: its absence and a null are
     /// refused.
-    pub fn object_required<T: Input>(&self, name: &str) -> Result<T, InputError> {
+    pub(crate) fn object_required<T: Input>(&self, name: &str) -> Result<T, InputError> {
         match self.get(name) {
             None => self.required(name, None),
             Some(value) => of::<T>(value, &self.at(name)),
@@ -242,7 +242,7 @@ impl Fields<'_> {
 
     /// A field that is itself an object read into `T`, `None` when it was not given or is null
     /// (`T | None = None`); `required` refuses its absence.
-    pub fn object<T: Input>(&self, name: &str, required: bool) -> Result<Option<T>, InputError> {
+    pub(crate) fn object<T: Input>(&self, name: &str, required: bool) -> Result<Option<T>, InputError> {
         match self.get(name) {
             None if required => Err(InputError(format!("field {} is required", self.at(name)))),
             None => Ok(None),

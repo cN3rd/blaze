@@ -24,7 +24,6 @@
 //! build. Every buffer is in the allocator the caller names (what `Tape::vec` hands back is
 //! blaze-sim's, copied out at once).
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Alloc, Erased, cap};

@@ -13,7 +13,6 @@ use core::{mem::size_of, ops::Range};
 
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
-use crate::guarded::{Guarded, guard};
 use parser::SyntaxKind;
 
 use crate::{

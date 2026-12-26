@@ -1,9 +1,8 @@
 //! Shared heap-backed capability buffer for the format and format-core writer tests.
 
-use blaze_own::cap::VecCompat;
 use core::ops::{Deref, DerefMut};
 
-use blaze_own::{cap::Vec, testing::heap};
+use blaze_own::cap::Vec;
 
 use crate::{WriteBuffer, WriterIn};
 

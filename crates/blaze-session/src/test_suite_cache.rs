@@ -445,7 +445,7 @@ impl<'a> ChildSent<'a> {
                 Ok(st) => {
                     self.told.insert(st.symbol);
                 }
-                Err(why) => bstd::error::ignored(why, Ignore::BootImageStaticEntry),
+                Err(why) => drop(why),
             }
         }
         self.warm_cursor = warm_cursor;
@@ -1009,7 +1009,7 @@ impl<'h> SuiteCache<'h> {
             }
             Ok(StartedRow::Ask(need)) => SpeculativeStep::Ask(need),
             Err(error) => {
-                bstd::error::ignored(error, Ignore::SpeculativeRefusal);
+                drop(error);
                 SpeculativeStep::Skipped
             }
         }
@@ -1424,7 +1424,7 @@ impl<'h> SuiteCache<'h> {
             if let Err(why) = self.walk.abandon::<LadderRunError>(flight.pending) {
                 use std::io::Write;
                 if let Err(error) = writeln!(std::io::stderr().lock(), "blaze: abandoning suite row {row} at epoch {epoch} failed: {why}") {
-                    bstd::error::ignored(error, Ignore::CleanupDiagnostic);
+                    drop(error);
                 }
             }
         }

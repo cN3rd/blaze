@@ -24,7 +24,7 @@
 // #![blaze::sans_io]
 
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, DropWith, Int as _, LinearGuard, String};
+use blaze_own::{Alloc, Int as _, String};
 use blaze_text::{Put, Show, Writes as _};
 
 use super::line::{Bad, FIELDS, Field};

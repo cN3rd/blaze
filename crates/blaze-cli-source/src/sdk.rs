@@ -2718,7 +2718,7 @@ mod linux_sysroot_tests {
         use blaze_proc_macro::native_setting::{LinuxLinkInputs, NativeSettingError, command_native_setting, command_native_setting_with_link};
         use std::fs::canonicalize;
 
-        let base = blaze_core::temp::TempDir::for_test("blaze-nixos-clang-");
+        let base = tempfile::Builder::new().prefix("blaze-nixos-clang-").tempdir().unwrap();
         let io = must_ok(bstd::test::native(base.path()), "native io");
         let host_env = must_ok(io.need_env(), "env");
         let home = must_some(env_var(&host_env, "HOME"), "HOME");
@@ -2758,7 +2758,7 @@ mod linux_sysroot_tests {
         }
 
         // Negative control: empty dir without `include/features.h` fails cleanly with `NoSdk`.
-        let empty = blaze_core::temp::TempDir::for_test("blaze-nosdk-");
+        let empty = tempfile::Builder::new().prefix("blaze-nosdk-").tempdir().unwrap();
         let empty_dir = must_some(empty.path().to_str(), "utf8");
         let err = must_err(
             command_native_setting(home, empty_dir, "test-nixos-sysroot", "aarch64-unknown-linux-gnu", alloc),
@@ -2767,9 +2767,9 @@ mod linux_sysroot_tests {
         assert!(matches!(err, NativeSettingError::NoSdk { .. }), "{err}");
         drop(empty);
 
-        let pkg = base.join("pkg");
-        let task_out = base.join("task");
-        let area = base.join("area");
+        let pkg = base.path().join("pkg");
+        let task_out = base.path().join("task");
+        let area = base.path().join("area");
         let io_cx = must_ok(io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME), "io cx");
         let root_dir = must_ok(io.need_fs(), "fs").root();
         must_ok(root_dir.make_dir(&io_cx, &must_ok(Path::new("pkg"), "pkg"), Durable::No), "pkg");
@@ -3179,7 +3179,7 @@ mod async_sdk_tests {
     #[test]
     fn pinned_darwin_sdk_resolves_from_linux_host_and_feeds_tbd_stubs() {
         let frame = must_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other), "frame");
-        let base = blaze_core::temp::TempDir::for_test("blaze-cross-darwin-sdk-");
+        let base = tempfile::Builder::new().prefix("blaze-cross-darwin-sdk-").tempdir().unwrap();
         let io = must_ok(bstd::test::native(base.path()), "native io");
         let cx = must_ok(io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME), "io cx");
         let root_dir = must_ok(io.need_fs(), "fs").root();
@@ -3224,7 +3224,7 @@ mod async_sdk_tests {
             "libSystem.B.tbd",
         );
 
-        let sdk_dir = base.join("sysroots/aarch64-apple-darwin");
+        let sdk_dir = base.path().join("sysroots/aarch64-apple-darwin");
         let sdk_s = must_some(sdk_dir.to_str(), "utf8 sdk");
         let host = Host { wall_ns: 1_000_000 };
 
@@ -3249,7 +3249,7 @@ mod async_sdk_tests {
             "resolved Darwin SDK folder must end with expected sysroot suffix, got `{}`",
             sdk.folder()
         );
-        bstd::test::assert_eq!(sdk.version_text(), "15.2");
+        assert_eq!(sdk.version_text(), "15.2");
         assert!(phase.is_some_and(|p| p.contains("pinned Darwin sysroot")));
 
         // Verify `.tbd` stub is directly readable under `sdk.folder()` (same path `stubs_read` opens).
@@ -3294,7 +3294,7 @@ mod async_sdk_tests {
             ),
             "system version",
         );
-        let home_root = base.join("fake-home");
+        let home_root = base.path().join("fake-home");
         let mut ensured_called = false;
         let (res_home, _) = resolve_darwin_sdk_on(
             false,
@@ -3310,10 +3310,10 @@ mod async_sdk_tests {
         );
         assert!(ensured_called, "home-default resolution must invoke ensure_sysroot hook");
         let sdk_home = must_ok(res_home, "default ~/.blaze/sysroots/aarch64-apple-darwin must resolve");
-        bstd::test::assert_eq!(sdk_home.version_text(), "15.1");
+        assert_eq!(sdk_home.version_text(), "15.1");
 
         // 3. Linux host + missing sysroot: fails loudly naming `BLAZE_SYSROOT_AARCH64_APPLE_DARWIN`.
-        let absent = base.join("absent-sdk");
+        let absent = base.path().join("absent-sdk");
         let (res_missing, _) = resolve_darwin_sdk_on(
             false,
             Some(must_some(absent.to_str(), "utf8")),
@@ -3346,7 +3346,7 @@ mod async_sdk_tests {
         // 5. Linux host + empty home: `ensure_sysroot` populates `~/.blaze/sysroots/aarch64-apple-darwin`
         //    on demand and `resolve_darwin_sdk_on` immediately resolves it without `xcrun`.
         must_ok(root_dir.make_dir(&cx, &must_ok(Path::new("auto-home"), "auto home"), Durable::No), "auto home dir");
-        let auto_home = base.join("auto-home");
+        let auto_home = base.path().join("auto-home");
         let (res_auto, _) = resolve_darwin_sdk_on(
             false,
             None,
@@ -3389,6 +3389,6 @@ mod async_sdk_tests {
             || panic!("Linux host must never invoke native fallback"),
         );
         let sdk_auto = must_ok(res_auto, "auto-fetched Darwin sysroot must resolve immediately");
-        bstd::test::assert_eq!(sdk_auto.version_text(), "15.0");
+        assert_eq!(sdk_auto.version_text(), "15.0");
     }
 }

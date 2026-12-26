@@ -36,7 +36,7 @@ mod transcribe;
 
 use crate::atoms::wide;
 use crate::frame::{Frame, Tag, task};
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
 use blaze_own::cap::Vec as CapVec;
 use crate::guarded::{Guarded, guard};
 use core::cmp::Reverse;

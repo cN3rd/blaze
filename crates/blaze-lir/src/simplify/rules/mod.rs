@@ -5,7 +5,7 @@
 use core::fmt;
 
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, BrandedAlloc, LinearGuard};
+use blaze_own::{Alloc, BrandedAlloc};
 
 use super::{
     to_idx,

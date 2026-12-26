@@ -1145,16 +1145,16 @@ use super::{
         drop(sources_dir);
 
         let dirs = SyncPackDirs::default();
-        bstd::test::assert_eq!(dirs.opened_count(), 0);
+        assert_eq!(dirs.opened_count(), 0);
         let from = PackHome { home_root: Some(crate::store::HomeRoot::UserHome(home)), fs: &fs, heap };
         let row = TreeRow { origin: PackOrigin::Source { key }, kind: PackKind::Crate, files: verified.tree().0 };
 
         for _ in 0..64 {
             let view = open_row_shared(&cx, from, row, 1, &dirs, &frame).unwrap_or_else(|e| panic!("open pack: {}", e.0));
             let file = view.read("src/lib.rs", &frame).expect("read").expect("src/lib.rs");
-            bstd::test::assert_eq!(file.bytes.as_slice(), b"pub fn ok() {}\n");
+            assert_eq!(file.bytes.as_slice(), b"pub fn ok() {}\n");
         }
-        bstd::test::assert_eq!(dirs.opened_count(), 1, "64 suite opens must share one sources Dir, never open 64 drivers");
+        assert_eq!(dirs.opened_count(), 1, "64 suite opens must share one sources Dir, never open 64 drivers");
     }
 
     #[test]
@@ -1173,21 +1173,19 @@ use super::{
         let cached = CachedPack::new(view, heap.shared());
 
         let ok = cached.get_or_load(&cx, "src/lib.rs", heap.shared()).expect("normal file").expect("present");
-        bstd::test::assert_eq!(ok.as_str(), Some("pub fn ok() {}\n"));
+        assert_eq!(ok.as_str(), Some("pub fn ok() {}\n"));
         assert!(cached.get_or_load(&cx, "v8_extra/foo.rs", heap.shared()).expect("non-submodule miss").is_none());
 
         for bad in ["v8", "v8/src/lib.rs"] {
             let Err(err) = cached.get_or_load(&cx, bad, heap.shared()) else {
                 panic!("submodule path `{bad}` must fail closed");
             };
-            bstd::test::assert_eq!(
-                err,
-                blaze_fetch::PackRefused::Submodule {
-                    path: blaze_fetch::unpack::Cut::of(bad.as_bytes()),
-                    submodule: blaze_fetch::unpack::Cut::of(b"v8"),
-                    commit: sub_oid,
-                }
-            );
+            assert_eq!(err,
+            blaze_fetch::PackRefused::Submodule {
+                path: blaze_fetch::unpack::Cut::of(bad.as_bytes()),
+                submodule: blaze_fetch::unpack::Cut::of(b"v8"),
+                commit: sub_oid,
+            });
         }
     }
 

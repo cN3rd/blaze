@@ -187,7 +187,7 @@ impl WorkspaceSourceLoader {
                 all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
             ))]
             LoaderBackend::Native(native) => {
-                if len > bstd::int::Cast::<usize, u64>::widen(native.pool.slot_bytes()) {
+                if len > (native.pool.slot_bytes() as u64) {
                     return native.root.read_all(cx, path, into);
                 }
                 let mut joined = [0; 4096];
@@ -197,14 +197,14 @@ impl WorkspaceSourceLoader {
                 let result = native.reader.read_file_into_slot(request, 0, max_bytes, &mut native.pool);
                 native.flush_stats();
                 let got = result.map_err(|error| bulk_fs_error(error, path.as_str()))?;
-                let read = bstd::int::Cast::<usize, u64>::widen(got.bytes_read);
+                let read = got.bytes_read as u64;
                 if got.truncated || read != len {
                     return Err(FsError { op: bstd::fs::FsOp::Read, path: native.root.name().clone(), kind: bstd::fs::FsKind::Moved { stated: len, read } });
                 }
                 let slot = native.pool.slot_slice(0).map_err(|error| bulk_fs_error(error, path.as_str()))?;
                 let bytes = slot.get(..got.bytes_read).ok_or_else(|| FsError {
                     op: bstd::fs::FsOp::Read, path: native.root.name().clone(),
-                    kind: bstd::fs::FsKind::Moved { stated: len, read: bstd::int::Cast::<usize, u64>::widen(slot.len()) },
+                    kind: bstd::fs::FsKind::Moved { stated: len, read: (slot.len() as u64) },
                 })?;
                 into.try_extend(bytes).map_err(|error| FsError { op: bstd::fs::FsOp::Read, path: native.root.name().clone(), kind: bstd::fs::FsKind::Stopped(error) })?;
                 Ok(got.bytes_read)
@@ -297,7 +297,7 @@ fn read_bounded_via_dir(
     let mut offset = 0usize;
     while offset < limit {
         let want = limit.saturating_sub(offset);
-        let n = file.read_at(cx, bstd::int::Cast::<usize, u64>::widen(offset), want, read_buf)?;
+        let n = file.read_at(cx, offset as u64, want, read_buf)?;
         if n == 0 {
             break;
         }
@@ -337,7 +337,7 @@ fn read_dir_slice_lenient<W: bstd::error::Why>(
                 }
             }
             Ok(false) => {}
-            Err(err) => bstd::error::ignored(err, ignore),
+            Err(err) => drop(err),
         }
     }
 }

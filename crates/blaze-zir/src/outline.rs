@@ -3,7 +3,7 @@
 use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, cap::Vec};
-use crate::scratch::{Guarded, vector};
+use crate::scratch::vector;
 use crate::syntax::wide;
 use blaze_surface::{Attr, ErrorOrigin, FileItem, FileItemsView, Item, ItemIndex, Range, SyntaxError, WrittenVis};
 use parser::{OutlineStep, Step, SyntaxKind as K, Tokens, TopEntryPoint};

@@ -284,11 +284,11 @@ impl<'a> Flat<'a> {
     fn open(bytes: &'a [u8], at: usize) -> Result<(Flat<'a>, usize), EncError> {
         let corrupt = |what, off: usize| EncError::Corrupt { what, at: at + off };
         let kind = read8(bytes, 0, "a string column's kind")?;
-        let n = blaze_int::idx(read32(bytes, 1, "a string column's count")?);
+        let n = (read32(bytes, 1, "a string column's count")?) as usize;
         let (fsst, offsets_size_at, offsets_at) = match kind {
             KIND_PLAIN => (None, 5, 9),
             KIND_FSST => {
-                let table_size = blaze_int::idx(read32(bytes, 5, "a symbol table's size")?);
+                let table_size = (read32(bytes, 5, "a symbol table's size")?) as usize;
                 let table = bytes.get(13..).ok_or(corrupt("a missing symbol table", 13))?;
                 let (decoder, size) = Decoder::open(table, at + 13)?;
                 if size != table_size {
@@ -298,7 +298,7 @@ impl<'a> Flat<'a> {
             }
             _ => return Err(corrupt("not a plain or FSST string column", 0)),
         };
-        let offsets_size = blaze_int::idx(read32(bytes, offsets_size_at, "an offsets column's size")?);
+        let offsets_size = (read32(bytes, offsets_size_at, "an offsets column's size")?) as usize;
         let encoded = bytes.get(offsets_at..).ok_or(corrupt("missing string offsets", offsets_at))?;
         let (offsets, size) = IntView::open_at(encoded, at + offsets_at)?;
         if size != offsets_size || offsets.len().checked_sub(1) != Some(n) {
@@ -361,8 +361,8 @@ impl<'a> StrView<'a> {
     pub fn open(bytes: &'a [u8]) -> Result<StrView<'a>, EncError> {
         let (view, size) = match read8(bytes, 0, "a string column's kind")? {
             KIND_DICT => {
-                let n = blaze_int::idx(read32(bytes, 1, "a string column's count")?);
-                let inner_size = blaze_int::idx(read32(bytes, 5, "a dictionary's strings' size")?);
+                let n = (read32(bytes, 1, "a string column's count")?) as usize;
+                let inner_size = (read32(bytes, 5, "a dictionary's strings' size")?) as usize;
                 let rest = bytes.get(9..).ok_or(EncError::Corrupt { what: "missing dictionary strings", at: 9 })?;
                 let (strings, size) = Flat::open(rest, 9)?;
                 if size != inner_size {
@@ -435,7 +435,7 @@ mod tests {
 
     #[test]
     fn the_initial_offset_must_fit_the_count() {
-        let limit = blaze_int::idx(u32::MAX);
+        let limit = (u32::MAX as usize);
         assert_eq!(super::offset_count(limit - 1), Ok(limit));
         assert!(matches!(super::offset_count(limit), Err(EncError::TooLong { .. })));
     }

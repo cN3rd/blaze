@@ -176,7 +176,7 @@ mod tests {
         bad.raw_grants.push("not-a-grant");
         let Err(error) = build_grant_spec(&bad, alloc) else { panic!("accepted an invalid grant") };
         assert!(matches!(&error, crate::CliError::GrantSpec(_)));
-        bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+        drop(error);
         Ok(())
     }
 }

@@ -13413,7 +13413,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
                 source = inner;
             }
             let PNode::Union(original) = self.node(source.ty, e)? else { return self.refuse(Form::Malformed, e) };
-            use blaze_own::{DropWith, Erased, LinearGuard, cap};
+            use blaze_own::{Erased, cap};
             #[derive(Clone, Copy)]
             enum Coverage {
                 Union(PTy),
@@ -13985,7 +13985,7 @@ impl<'b, 'c, F: Facts, A: Allocator + Copy + core::alloc::AllocatorClone, R: one
         let place = self.as_place(v, root)?;
         // Each secondary binding inside a `Pat::Or` mapped to its name's first binding in that
         // or-pattern (bindings outside `Pat::Or`, e.g. destructuring assignments, are never aliased).
-        use blaze_own::{DropWith, Erased, LinearGuard, cap};
+        use blaze_own::{Erased, cap};
         let erased = Erased::new(self.alloc);
         let cap = erased.handle();
         let mut alias = cap::Vec::new();

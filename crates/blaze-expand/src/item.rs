@@ -24,7 +24,7 @@ use crate::{
     derive::{attr_call, derive_meta},
     error::{StreamError, Table},
     extent::ExtentError,
-    guarded::{Guarded, GuardedVec, guard},
+    guarded::GuardedVec,
     tokens::{Ctx, Delim, Edition, Ident, TokenKind, TokenStream, index},
 };
 

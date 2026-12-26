@@ -29,7 +29,6 @@
 //!
 //! The literal-word form refuses all of it by name: it places no unwind entry.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::num::NonZeroU32;
 use blaze_own::{Erased, cap::Vec};

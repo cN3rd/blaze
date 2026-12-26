@@ -1,17 +1,16 @@
 //! Item-relative semantic fingerprints and the separate byte coordinates for diagnostics.
 //! The crate's no_std and sans-IO attributes apply to this module.
 
-use blaze_own::cap::VecCompat;
 use blake3::Hasher;
 use blake3::hazmat::HasherExt;
 use blaze_expand::HoleOf;
 use blaze_ids::Domain;
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 use parser::SyntaxKind as K;
 
 use crate::file_items::INITIAL_ROWS;
 use crate::record::opaque::{ENDS_IN_DOT, FLOAT_SPLIT};
-use crate::scratch::{Guarded, guard};
+use crate::scratch::guard;
 use crate::syntax::{edition_byte, wide};
 use crate::{Edition, ItemIdx, ItemKind, ItemSpan, NONE, RangeU32, ZirFile, ZirTag, ZirView,
     inst_flags};

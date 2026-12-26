@@ -1,6 +1,5 @@
 //! Mach-O load commands, symbol sources, chained relocations, and signature inspection.
 
-use blaze_own::cap::VecCompat;
 use super::{
     BinaryImage, DiffError, NameBudget, RelocInfo, SectionInfo, SymbolInfo, SymbolKind,
     disjoint, range, sort_linear_by, tail, zstr,
@@ -11,7 +10,7 @@ use crate::macho::{LC_CODE_SIGNATURE, LC_DYLD_CHAINED_FIXUPS, LC_LOAD_DYLIB, LC_
 use crate::macho_format::LC_DYLD_EXPORTS_TRIE;
 use crate::sign;
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 
 const LC_LOAD_WEAK_DYLIB: u32 = 0x8000_0018;
 const LC_REEXPORT_DYLIB: u32 = 0x8000_001F;

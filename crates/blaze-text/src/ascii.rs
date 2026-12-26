@@ -25,7 +25,7 @@ pub(crate) const PAIRS: [u8; 200] = {
 };
 
 const fn digit_of(d: usize) -> u8 {
-    blaze_int::Cast::<usize, u8>::truncate(d)
+    d as u8
 }
 
 const fn all_ascii(bytes: &[u8]) -> bool {

@@ -19,7 +19,7 @@ use crate::func::{
 use crate::{Field, Flags, Func, Head, Layout, Op, Ty, VerifyError, View, persist, verify};
 use alloc::vec::Vec;
 use blaze_format::{Record, SpanRef, bytes_of_slice, record_at};
-use blaze_own::{Alloc, LinearGuard, cap};
+use blaze_own::cap;
 use core::{alloc::Allocator, fmt, mem::size_of};
 
 pub(crate) const MAGIC: &[u8; 6] = b"BZLP01";
@@ -1458,14 +1458,14 @@ mod round_trips {
 
 #[cfg(test)]
 mod codec_tests {
-    use blaze_own::cap::VecCompat;
+    
 use super::{
         Column, DIGEST, Error, HEADER, LIMIT, PAIR, PAIRS, PAIR_TOKEN, PREFIX, PackedSample, RUN,
-        charge, get_flags, get_ops, get_types, get_words, pack_lir, pack_sample, put_flags,
+        charge, get_flags, get_ops, get_types, get_words, pack_sample, put_flags,
         put_groups, put_ops, put_types, token_index, unpack_lir_in, unzig, word, zig,
     };
     use alloc::vec::Vec;
-    use blaze_own::{LinearGuard, cap, testing::TestHeap};
+    use blaze_own::testing::TestHeap;
     use crate::tests::{must_err, must_ok, must_some};
     use crate::{BlockKind, Builder, Flags, Func, Head, Op, Ty, builder::Variadic, func::Conv};
 

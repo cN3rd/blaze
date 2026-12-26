@@ -232,7 +232,7 @@ impl<'t> Draws<'t> {
 
 /// The most characters of one drawn value's `Debug` form a report shows.
 #[cfg(any(test, feature = "sim-draws"))]
-pub const SHOWN_MOST: usize = 240;
+pub(crate) const SHOWN_MOST: usize = 240;
 
 /// `  name = <Debug, at most SHOWN_MOST characters>\n` into `out`.
 #[cfg(any(test, feature = "sim-draws"))]

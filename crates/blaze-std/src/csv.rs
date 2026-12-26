@@ -5,7 +5,6 @@
 //!   allocator ([`Field::Owned`]).
 //! - Zero panicking slice indexes, zero integer `as` casts, zero `.clone()`.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 

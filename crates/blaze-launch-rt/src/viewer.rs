@@ -30,7 +30,6 @@
 
 // #![blaze::driver]
 
-use blaze_own::cap::VecCompat;
 use base64::Engine as _;
 mod procfd;
 mod pump;

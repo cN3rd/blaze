@@ -94,7 +94,7 @@ use blaze_own::Int;
 use crate::util::json;
 use crate::util::json::dumps_indent;
 use crate::util::path::{fnmatch, glob, join, normpath, relpath};
-use blaze_core::temp::TempDir;
+use tempfile::TempDir;
 use crate::util::os_error;
 use crate::util::pyrepr::{repr_str, repr_strs};
 use crate::util::input::{self, Fields, Input, InputError};
@@ -928,7 +928,7 @@ fn selftest_ci(packages: &[Package]) -> Result<(), String> {
         expect(bad.is_err_and(|e| e.0.contains("threshold_pct")), "reject an out-of-range threshold");
     }
 
-    let tmp = TempDir::new("bz-changed-root-").map_err(|e| e.to_string())?;
+    let tmp = tempfile::Builder::new().prefix("bz-changed-root-").tempdir().map_err(|e| e.to_string())?;
     let root = tmp.path();
     for (relative, text) in [
         ("Cargo.toml", "[package]\nname = \"root\"\n[workspace]\nmembers = [\"m\"]\n"),
@@ -1079,7 +1079,7 @@ fn selftest() {
         ),
     ];
     let packages = {
-        let tmp = TempDir::new("bz-changed-").unwrap_or_else(|e| fail(SCRIPT, &e.to_string()));
+        let tmp = tempfile::Builder::new().prefix("bz-changed-").tempdir().unwrap_or_else(|e| fail(SCRIPT, &e.to_string()));
         let root = tmp.path();
         for (relative, text) in manifests {
             let path = root.join(relative);
@@ -1232,7 +1232,7 @@ pub(crate) mod converge {
     use serde_json::Value;
     use crate::util::json;
     use crate::util::json::Put as _;
-    use blaze_core::temp::TempDir;
+    use tempfile::TempDir;
     use crate::util::process::run;
     use std::{
         collections::{BTreeMap, BTreeSet},
@@ -2251,7 +2251,7 @@ pub(crate) mod converge {
     /// Both front ends exercise the real workspace and persistence adapters,
     /// replacing only the checker. No external executable is needed.
     pub(crate) fn selftest_converge() -> Result<(), String> {
-        let tmp = TempDir::new("bz-converge-").map_err(|e| e.to_string())?;
+        let tmp = tempfile::Builder::new().prefix("bz-converge-").tempdir().map_err(|e| e.to_string())?;
         let root = tmp.path();
         let path = root.to_str().ok_or("non-UTF-8 test directory")?;
         let flags = [

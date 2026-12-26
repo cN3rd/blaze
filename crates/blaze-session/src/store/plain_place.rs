@@ -595,7 +595,7 @@ impl<'m, D: Driver> PlainPlace<'m, D> {
             let mut bytes = lent.uncommitted_bytes();
             let mut end = start;
             while end < items.len() && bytes <= watermark {
-                bytes = bytes.saturating_add(bstd::int::Cast::<usize, u64>::widen(items[end].2.len()));
+                bytes = bytes.saturating_add((items[end].2.len() as u64));
                 end += 1;
             }
             lent.put_batch_with_crc(Namespace::LOCAL, &items[start..end], par)

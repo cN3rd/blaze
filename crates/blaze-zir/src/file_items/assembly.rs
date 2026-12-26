@@ -5,7 +5,7 @@ use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, cap::Vec};
-use crate::scratch::{Guarded, guard, vector};
+use crate::scratch::{guard, vector};
 use blaze_surface::{Attr, AttrSpan, ErrorOrigin, Item, ItemFlags, ItemIndex, SyntaxError};
 
 use super::Outline;

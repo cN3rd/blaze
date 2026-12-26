@@ -102,7 +102,7 @@ use std::{cell::Cell, mem, path::PathBuf, time::Duration};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use blaze_mem::{Slab, Tag as MemTag};
-use blaze_own::{AllocFailure, Erased, Share, cap, replace_linear};
+use blaze_own::{AllocFailure, Erased, Share, cap};
 use std::alloc::Global;
 
 pub use self::{host::Datagrams, journal::Journal, wake::Landed};

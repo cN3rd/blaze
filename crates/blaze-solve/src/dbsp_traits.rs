@@ -31,7 +31,7 @@ use indexmap::IndexMap as OrderMap;
 use indexmap::IndexSet as OrderSet;
 use hashbrown::HashSet as Set;
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
+use blaze_own::{Alloc, DropWith};
 
 pub use crate::dbsp_impls::SelfHeadKey;
 use crate::dbsp_impls::update_bucket;

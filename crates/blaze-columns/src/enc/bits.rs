@@ -124,7 +124,7 @@ pub(crate) fn pack_into(n: usize, w: u8, dst: &mut [u8], mut values: impl Iterat
             at += 8;
         }
     }
-    let rest = super::groups(blaze_int::idx(held), 8);
+    let rest = super::groups(held as usize, 8);
     let tail = dst.get_mut(at..at + rest).ok_or(EncError::Corrupt { what: "missing packed tail", at })?;
     for (byte, value) in tail.iter_mut().zip(acc.truncate_to::<u64>().to_le_bytes()) {
         *byte = value;
@@ -179,7 +179,7 @@ const fn kernel(w: usize) -> Kernel {
         while lane < lanes {
             let v = p * lanes + lane;
             let bit = v * w;
-            k.shift[v] = Cast::<usize, u64>::widen(bit & 7);
+            k.shift[v] = (bit & 7) as u64;
             let mut t = 0;
             while t < bytes {
                 // Below 16: the furthest is (3 * 25 + 7) / 8 + 3 = 13, or (56 + 7) / 8 + 7 = 14.

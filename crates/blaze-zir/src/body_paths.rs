@@ -12,7 +12,7 @@ use blaze_own::{Alloc, cap::Vec};
 use blaze_surface::{PathKind, Range};
 
 use crate::nested::{ITEM_WORDS, NestedCall, NestedKind, inert_attr, not_a_macro};
-use crate::scratch::{Guarded, vector};
+use crate::scratch::vector;
 
 /// The most segments a path read here holds (rule 18): a longer path is not read.
 pub const MAX_SEGMENTS: usize = 16;

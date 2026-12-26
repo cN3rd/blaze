@@ -27,9 +27,8 @@ use blaze_drive::cells::Cell;
 use blaze_drive::key::{Kind, Name};
 use foldhash::fast::FixedState as DigestState;
 use hashbrown::HashMap as Map;
-use blaze_own::brand::replace_linear;
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, BTreeMap, DropWith, LinearGuard, SharedAlloc};
+use blaze_own::{Alloc, BTreeMap, DropWith, SharedAlloc};
 
 use crate::engine::{CellId, Plant, SMap};
 use crate::last::{guard_column, try_guarded_column};

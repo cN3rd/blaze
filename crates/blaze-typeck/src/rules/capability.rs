@@ -15,7 +15,7 @@
 //!   [`MAX_WALK_DEPTH`] so recursive types (`struct Node { next: *const Node }`) terminate cleanly.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, DropWith, cap::Vec};
 use blaze_ty::effect_ty::{
     CapClassId, CapClassifier, CapClassifierError, EffectSet, RcapSet, ReachCap,
     rcap_filter_check,

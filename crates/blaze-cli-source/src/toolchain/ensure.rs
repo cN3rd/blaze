@@ -601,7 +601,7 @@ fn install_file_atomically(
 
     if let Err(e) = write_res {
         if let Err(rm_err) = std::fs::remove_file(&tmp_path) {
-            bstd::error::ignored(rm_err, EnsureIgnore::RemoveTempFile);
+            drop(rm_err);
         }
         return Err(EnsureError::Io {
             what: "writing temporary shelf file",
@@ -612,7 +612,7 @@ fn install_file_atomically(
 
     if let Err(rename_err) = std::fs::rename(&tmp_path, &dst) {
         if let Err(rm_err) = std::fs::remove_file(&tmp_path) {
-            bstd::error::ignored(rm_err, EnsureIgnore::RemoveTempFile);
+            drop(rm_err);
         }
         // On Windows (or cross-hash concurrent pack installs), replacing an open/mapped file fails
         // with PermissionDenied/AlreadyExists even when `&dst` already holds identical verified bytes.
@@ -897,7 +897,7 @@ fn read_truthy_env(name: &str) -> bool {
     match raw.into_string() {
         Ok(text) => is_truthy_env(&text),
         Err(os_val) => {
-            bstd::error::ignored(os_val, EnsureIgnore::NonUtf8EnvVar);
+            drop(os_val);
             false
         }
     }
@@ -944,7 +944,7 @@ pub(super) fn ensure_toolchain_with_env<E: ToolchainEnsureEnv>(
     let caps = if std::io::stderr().is_terminal() { Caps::FRAMES } else { Caps::LINES };
     let mut emit_status = |line: &str| {
         if let Err(err) = writeln!(std::io::stderr(), "{line}") {
-            bstd::error::ignored(err, EnsureIgnore::StatusStderrLine);
+            drop(err);
         }
     };
     ensure_local_toolchain_shelf_with(&cfg, &mut cutter, &clock, &mut emit_status, caps, alloc)
@@ -1129,7 +1129,7 @@ mod tests {
 
     #[test]
     fn missing_shelf_with_workspace_cuts_once_verifies_digest_and_installs_atomically() {
-        let tmp = TempDir::new("ws-cut");
+        let tmp = tempfile::Builder::new().prefix("ws-cut").tempdir().unwrap();
         let ws = tmp.path().join("repo");
         let shelf = tmp.path().join("home/.blaze/toolchain");
         let expected_out = make_verified_shelf_output(0x41);
@@ -1160,19 +1160,17 @@ mod tests {
             "cut should succeed",
         );
 
-        bstd::test::assert_eq!(cutter.cut_calls, 1, "must invoke cutter exactly once");
+        assert_eq!(cutter.cut_calls, 1, "must invoke cutter exactly once");
         assert!(matches!(outcome, EnsureOutcome::CutFromWorkspace { files_written: 2, .. }));
         assert_eq!(outcome.manifest_path(), shelf.join(expected_out.id.hex().as_str()));
         assert!(outcome.manifest_path().is_file(), "manifest must exist atomically on shelf");
 
         let hash_hex = expected_out.id.hex();
         let hash12 = &hash_hex.as_str()[..12];
-        bstd::test::assert_eq!(
-            statuses,
-            vec![format!(
-                "toolchain {hash12} missing locally; cutting from workspace sources into ~/.blaze/toolchain..."
-            )]
-        );
+        assert_eq!(statuses,
+        vec![format!(
+            "toolchain {hash12} missing locally; cutting from workspace sources into ~/.blaze/toolchain..."
+        )]);
 
         // Second call hits the fast path with zero additional cutter calls.
         let mut statuses2 = Vec::new();
@@ -1188,18 +1186,18 @@ mod tests {
             "second call should find existing shelf",
         );
         assert!(matches!(second, EnsureOutcome::AlreadyPresent { .. }));
-        bstd::test::assert_eq!(cutter.cut_calls, 1, "existing shelf must incur zero extra cutter calls");
+        assert_eq!(cutter.cut_calls, 1, "existing shelf must incur zero extra cutter calls");
         assert!(statuses2.is_empty(), "fast path must emit no status line");
     }
 
     #[test]
     fn digest_mismatch_from_cutter_is_refused_loudly_without_writing_shelf() {
-        let tmp = TempDir::new("digest-mismatch");
+        let tmp = tempfile::Builder::new().prefix("digest-mismatch").tempdir().unwrap();
         let ws = tmp.path().join("repo");
         let shelf = tmp.path().join("home/.blaze/toolchain");
         let expected_out = make_verified_shelf_output(0x11);
         let wrong_out = make_verified_shelf_output(0x22);
-        bstd::test::assert_ne!(expected_out.id, wrong_out.id);
+        assert_ne!(expected_out.id, wrong_out.id);
         write_workspace_stub(&ws, expected_out.id);
 
         let frame = must_ok(blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other), "frame");
@@ -1226,15 +1224,13 @@ mod tests {
             "digest mismatch must be refused loudly",
         );
 
-        bstd::test::assert_eq!(cutter.cut_calls, 1);
-        bstd::test::assert_eq!(
-            err,
-            EnsureError::DigestMismatch {
-                expected: expected_out.id,
-                found: wrong_out.id,
-                shelf_dir: shelf.clone(),
-            }
-        );
+        assert_eq!(cutter.cut_calls, 1);
+        assert_eq!(err,
+        EnsureError::DigestMismatch {
+            expected: expected_out.id,
+            found: wrong_out.id,
+            shelf_dir: shelf.clone(),
+        });
         let msg = format!("{err}");
         assert!(msg.contains(expected_out.id.hex().as_str()), "{msg}");
         assert!(msg.contains(wrong_out.id.hex().as_str()), "{msg}");
@@ -1244,7 +1240,7 @@ mod tests {
 
     #[test]
     fn no_auto_cut_env_refuses_cleanly_with_actionable_fixbox() {
-        let tmp = TempDir::new("no-auto-cut");
+        let tmp = tempfile::Builder::new().prefix("no-auto-cut").tempdir().unwrap();
         let ws = tmp.path().join("repo");
         let shelf = tmp.path().join("home/.blaze/toolchain");
         let expected_out = make_verified_shelf_output(0x33);
@@ -1274,7 +1270,7 @@ mod tests {
             "BLAZE_NO_AUTO_TOOLCHAIN_CUT=1 must refuse cleanly",
         );
 
-        bstd::test::assert_eq!(cutter.cut_calls, 0);
+        assert_eq!(cutter.cut_calls, 0);
         assert!(matches!(err, EnsureError::DisabledByEnv { has_workspace: true, .. }));
         let msg = format!("{err}");
         assert!(msg.contains(expected_out.id.hex().as_str()), "must name exact missing hash: {msg}");
@@ -1284,7 +1280,7 @@ mod tests {
 
     #[test]
     fn non_repo_refuses_cleanly_with_actionable_fixbox() {
-        let tmp = TempDir::new("non-repo");
+        let tmp = tempfile::Builder::new().prefix("non-repo").tempdir().unwrap();
         let shelf = tmp.path().join("home/.blaze/toolchain");
         let expected_out = make_verified_shelf_output(0x44);
 
@@ -1312,7 +1308,7 @@ mod tests {
             "outside repo must refuse cleanly",
         );
 
-        bstd::test::assert_eq!(cutter.cut_calls, 0);
+        assert_eq!(cutter.cut_calls, 0);
         assert!(matches!(err, EnsureError::Unavailable { .. }));
         let msg = format!("{err}");
         assert!(msg.contains(expected_out.id.hex().as_str()), "must name exact missing hash: {msg}");
@@ -1322,7 +1318,7 @@ mod tests {
 
     #[test]
     fn existing_shelf_makes_zero_cutter_calls() {
-        let tmp = TempDir::new("already-present");
+        let tmp = tempfile::Builder::new().prefix("already-present").tempdir().unwrap();
         let shelf = tmp.path().join("home/.blaze/toolchain");
         let expected_out = make_verified_shelf_output(0x55);
         must_ok(std::fs::create_dir_all(&shelf), "mkdir shelf");
@@ -1357,19 +1353,19 @@ mod tests {
             "existing shelf must succeed even offline with no_auto_cut",
         );
 
-        bstd::test::assert_eq!(cutter.cut_calls, 0, "existing shelf must make zero cutter calls");
+        assert_eq!(cutter.cut_calls, 0, "existing shelf must make zero cutter calls");
         assert!(statuses.is_empty());
         assert!(matches!(outcome, EnsureOutcome::AlreadyPresent { .. }));
     }
 
     #[test]
     fn workspace_pin_mismatch_refuses_and_does_not_cut() {
-        let tmp = TempDir::new("ws-pin-mismatch");
+        let tmp = tempfile::Builder::new().prefix("ws-pin-mismatch").tempdir().unwrap();
         let ws = tmp.path().join("repo");
         let shelf = tmp.path().join("home/.blaze/toolchain");
         let expected_out = make_verified_shelf_output(0x7a);
         let other_out = make_verified_shelf_output(0x7b);
-        bstd::test::assert_ne!(expected_out.id, other_out.id);
+        assert_ne!(expected_out.id, other_out.id);
         write_workspace_stub(&ws, other_out.id);
 
         let frame = must_ok(blaze_mem::Frame::with_reserve(4 << 20, blaze_mem::Tag::Other), "frame");
@@ -1396,7 +1392,7 @@ mod tests {
             "mismatched workspace PINNED must refuse without cutting",
         );
 
-        bstd::test::assert_eq!(cutter.cut_calls, 0);
+        assert_eq!(cutter.cut_calls, 0);
         assert!(matches!(err, EnsureError::Unavailable { .. }));
         let msg = format!("{err}");
         assert!(msg.contains(expected_out.id.hex().as_str()), "{msg}");
@@ -1406,7 +1402,7 @@ mod tests {
 
     #[test]
     fn unreadable_workspace_pin_refuses_without_cutting() {
-        let tmp = TempDir::new("invalid-pin");
+        let tmp = tempfile::Builder::new().prefix("invalid-pin").tempdir().unwrap();
         let ws = tmp.path().join("repo");
         let shelf = tmp.path().join("home/.blaze/toolchain");
         let expected_out = make_verified_shelf_output(0x7c);
@@ -1436,14 +1432,14 @@ mod tests {
             ),
             "invalid checkout PINNED must refuse without cutting",
         );
-        bstd::test::assert_eq!(cutter.cut_calls, 0);
+        assert_eq!(cutter.cut_calls, 0);
         assert!(matches!(err, EnsureError::Unavailable { .. }));
         assert!(format!("{err}").contains("PINNED is not 64 lower-case hex digits"));
     }
 
     #[test]
     fn corrupt_existing_manifest_is_refused_never_overwritten() {
-        let tmp = TempDir::new("corrupt-manifest");
+        let tmp = tempfile::Builder::new().prefix("corrupt-manifest").tempdir().unwrap();
         let ws = tmp.path().join("repo");
         let shelf = tmp.path().join("home/.blaze/toolchain");
         let expected_out = make_verified_shelf_output(0x88);
@@ -1475,13 +1471,13 @@ mod tests {
             "corrupt existing manifest must fail loudly",
         );
 
-        bstd::test::assert_eq!(cutter.cut_calls, 0);
+        assert_eq!(cutter.cut_calls, 0);
         assert!(matches!(err, EnsureError::CorruptExisting { .. }));
     }
 
     #[test]
     fn find_blaze_repo_root_walks_up_from_nested_crate_dir() {
-        let tmp = TempDir::new("find-root");
+        let tmp = tempfile::Builder::new().prefix("find-root").tempdir().unwrap();
         let ws = tmp.path().join("blaze");
         let nested = ws.join("crates/blaze-cli/src");
         let expected_out = make_verified_shelf_output(0x99);
@@ -1494,7 +1490,7 @@ mod tests {
 
     #[test]
     fn workspace_root_falls_back_to_dev_executable_directory() {
-        let tmp = TempDir::new("exe-root");
+        let tmp = tempfile::Builder::new().prefix("exe-root").tempdir().unwrap();
         let ws = tmp.path().join("blaze");
         let exe_dir = ws.join("target/debug");
         let project_dir = tmp.path().join("other-project");
@@ -1508,7 +1504,7 @@ mod tests {
 
     #[test]
     fn concurrent_lock_holder_installs_shelf_so_waiter_skips_recut() {
-        let tmp = TempDir::new("concurrent-lock");
+        let tmp = tempfile::Builder::new().prefix("concurrent-lock").tempdir().unwrap();
         let ws = tmp.path().join("repo");
         let shelf = tmp.path().join("home/.blaze/toolchain");
         let expected_out = make_verified_shelf_output(0xaa);
@@ -1568,7 +1564,7 @@ mod tests {
         );
         must_ok(handle.join(), "bg thread join");
 
-        bstd::test::assert_eq!(cutter.cut_calls, 0, "post-lock double-check must prevent duplicate cut");
+        assert_eq!(cutter.cut_calls, 0, "post-lock double-check must prevent duplicate cut");
         assert!(matches!(outcome, EnsureOutcome::AlreadyPresent { .. }));
     }
 
@@ -1593,7 +1589,7 @@ mod tests {
             }
         }
 
-        let tmp = TempDir::new("lock-cancelled");
+        let tmp = tempfile::Builder::new().prefix("lock-cancelled").tempdir().unwrap();
         let ws = tmp.path().join("repo");
         let shelf = tmp.path().join("home/.blaze/toolchain");
         let expected_out = make_verified_shelf_output(0xab);
@@ -1636,8 +1632,8 @@ mod tests {
             "cancelled wait must abort immediately",
         );
 
-        bstd::test::assert_eq!(clock.sleep_calls.load(Ordering::Relaxed), 1, "must abort on first interrupted sleep without spinning");
-        bstd::test::assert_eq!(cutter.cut_calls, 0);
+        assert_eq!(clock.sleep_calls.load(Ordering::Relaxed), 1, "must abort on first interrupted sleep without spinning");
+        assert_eq!(cutter.cut_calls, 0);
         assert!(matches!(err, EnsureError::Interrupted { .. }));
     }
 }

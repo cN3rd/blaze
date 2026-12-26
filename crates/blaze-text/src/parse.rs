@@ -19,7 +19,7 @@
 //! - `char` is the text's first character, raw.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, ParseIn, cap::Vec};
+use blaze_own::{ParseIn, cap::Vec};
 
 use crate::float::parse::{EXP_CLAMP, Number};
 use crate::float::Float;

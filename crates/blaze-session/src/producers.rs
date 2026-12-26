@@ -665,23 +665,23 @@ mod tests {
             cli_driver_files: &["crates/blaze-cli/src/driver.rs"],
         }];
 
-        let root = blaze_core::temp::TempDir::new("blaze-stage-digest-")?;
+        let root = tempfile::Builder::new().prefix("blaze-stage-digest-").tempdir()?;
         for name in ["app", "blaze-fetch", "blaze-session"] {
-            fs::create_dir_all(root.join("crates").join(name).join("src"))?;
+            fs::create_dir_all(root.path().join("crates").join(name).join("src"))?;
         }
-        fs::write(root.join("Cargo.toml"), concat!(
+        fs::write(root.path().join("Cargo.toml"), concat!(
             "[workspace.dependencies]\n",
             "app = { path = \"crates/app\" }\n",
             "blaze-fetch = { path = \"crates/blaze-fetch\" }\n",
         ))?;
-        fs::write(root.join("crates/blaze-session/Cargo.toml"), "[package]\nname = \"blaze-cli\"\n")?;
-        fs::write(root.join("crates/blaze-session/src/driver.rs"), "fn drive() {}")?;
-        fs::write(root.join("crates/app/Cargo.toml"),
+        fs::write(root.path().join("crates/blaze-session/Cargo.toml"), "[package]\nname = \"blaze-cli\"\n")?;
+        fs::write(root.path().join("crates/blaze-session/src/driver.rs"), "fn drive() {}")?;
+        fs::write(root.path().join("crates/app/Cargo.toml"),
             "[package]\nname = \"app\"\n[dependencies]\nblaze-fetch.workspace = true\n")?;
-        fs::write(root.join("crates/app/src/lib.rs"), "pub fn app() {}")?;
-        fs::write(root.join("crates/blaze-fetch/Cargo.toml"), "[package]\nname = \"blaze-fetch\"\n")?;
-        fs::write(root.join("crates/blaze-fetch/src/lib.rs"), "pub fn fetch() {}")?;
-        fs::write(root.join("crates/blaze-fetch/corrections.json"), "{}")?;
+        fs::write(root.path().join("crates/app/src/lib.rs"), "pub fn app() {}")?;
+        fs::write(root.path().join("crates/blaze-fetch/Cargo.toml"), "[package]\nname = \"blaze-fetch\"\n")?;
+        fs::write(root.path().join("crates/blaze-fetch/src/lib.rs"), "pub fn fetch() {}")?;
+        fs::write(root.path().join("crates/blaze-fetch/corrections.json"), "{}")?;
 
         // OpenSSL SHA-256 over u64 big-endian length-prefixed parts at each
         // level. The transitive crate includes corrections.json before src.
@@ -714,18 +714,18 @@ mod tests {
             root_crates: &["blaze-build-script"],
             cli_driver_files: &[],
         }];
-        let root = blaze_core::temp::TempDir::new("blaze-script-answers-")?;
-        fs::create_dir_all(root.join("crates/blaze-session"))?;
-        fs::create_dir_all(root.join("crates/blaze-build-script/src"))?;
-        fs::create_dir_all(root.join("pins/answers"))?;
-        fs::write(root.join("Cargo.toml"),
+        let root = tempfile::Builder::new().prefix("blaze-script-answers-").tempdir()?;
+        fs::create_dir_all(root.path().join("crates/blaze-session"))?;
+        fs::create_dir_all(root.path().join("crates/blaze-build-script/src"))?;
+        fs::create_dir_all(root.path().join("pins/answers"))?;
+        fs::write(root.path().join("Cargo.toml"),
             "[workspace.dependencies]\nblaze-build-script = { path = \"crates/blaze-build-script\" }\n")?;
-        fs::write(root.join("crates/blaze-session/Cargo.toml"), "[package]\nname = \"blaze-cli\"\n")?;
-        fs::write(root.join("crates/blaze-build-script/Cargo.toml"), "[package]\nname = \"blaze-build-script\"\n")?;
-        fs::write(root.join("crates/blaze-build-script/src/lib.rs"), "")?;
+        fs::write(root.path().join("crates/blaze-session/Cargo.toml"), "[package]\nname = \"blaze-cli\"\n")?;
+        fs::write(root.path().join("crates/blaze-build-script/Cargo.toml"), "[package]\nname = \"blaze-build-script\"\n")?;
+        fs::write(root.path().join("crates/blaze-build-script/src/lib.rs"), "")?;
         let answers = ["pins/answers/rustc.json", "pins/answers/own_targets.json"];
         for path in answers {
-            fs::write(root.join(path), "{}")?;
+            fs::write(root.path().join(path), "{}")?;
         }
         let digest = || {
             let output = compute_stage_digests(root.path(), FIXTURE)
@@ -740,9 +740,9 @@ mod tests {
         };
         let baseline = digest()?;
         for path in answers {
-            fs::write(root.join(path), r#"{"changed":true}"#)?;
+            fs::write(root.path().join(path), r#"{"changed":true}"#)?;
             assert_ne!(baseline, digest()?, "missing digest input {path}");
-            fs::write(root.join(path), "{}")?;
+            fs::write(root.path().join(path), "{}")?;
             assert_eq!(baseline, digest()?, "restoring {path} changed the digest");
         }
         Ok(())

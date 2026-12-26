@@ -13,7 +13,7 @@ use core::{alloc::Allocator, fmt};
 use crate::int::idx;
 use blaze_mem::meter::{Bytes, CALLS, Call, Cells, Grouped, Ns, Process, Tally, WaitRow, Waited};
 use blaze_own::{
-    Alloc, Vec, cap,
+    Vec, cap,
     planted::{NoPlant, Planted},
 };
 

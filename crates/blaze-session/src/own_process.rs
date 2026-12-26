@@ -179,7 +179,7 @@ fn keep_unsaid(unsaid: &mut Option<bstd::out::OutError>, told: Result<(), bstd::
     if let Err(why) = told {
         match *unsaid {
             None => *unsaid = Some(why),
-            Some(_) => bstd::error::ignored(why, Ignore::Unsaid),
+            Some(_) => drop(why),
         }
     }
 }
@@ -855,14 +855,14 @@ impl DemandHint {
         let rec = match lent.pointed(ReservedTag::Drive.tag(), &self.0) {
             Ok(rec) => rec?,
             Err(why) => {
-                bstd::error::ignored(why, Ignore::DemandHintUnavailable);
+                drop(why);
                 return None;
             }
         };
         let bytes = match lent.get(&rec) {
             Ok(held) => held?.bytes,
             Err(why) => {
-                bstd::error::ignored(why, Ignore::DemandHintUnavailable);
+                drop(why);
                 return None;
             }
         };
@@ -883,11 +883,11 @@ impl DemandHint {
         let rec = CasKey(ContentId::of(Self::RECORD, bytes));
         let tag = ReservedTag::Drive.tag();
         if let Err(why) = lent.put(&rec, Namespace::LOCAL, tag, bytes) {
-            bstd::error::ignored(why, Ignore::DemandHintUnavailable);
+            drop(why);
             return None;
         }
         if let Err(why) = lent.point(tag, &self.0, &rec) {
-            bstd::error::ignored(why, Ignore::DemandHintUnavailable);
+            drop(why);
             return None;
         }
         Some([self.0, rec])
@@ -2081,7 +2081,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         let cx = cx.span(PROGRAM_SPAN);
         if line.form == EntryForm::Comptime {
             if let Err(why) = lazy.withdraw_all_in_flight() {
-                bstd::error::ignored(why, Ignore::WithdrawInFlight);
+                drop(why);
             }
             startup_spec_jobs.clear();
             lazy.make_by(run_parent::Codes::Serial);
@@ -2157,7 +2157,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             };
             let ran = run_program_tiered(run, &spawner, &started);
             if let Err(why) = lazy.withdraw_all_in_flight() {
-                bstd::error::ignored(why, Ignore::WithdrawInFlight);
+                drop(why);
             }
             ran
         }
@@ -2303,9 +2303,9 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             return Err(OwnError::Parent(why));
         }
         if let Err(unsaid) = err.line(cx, format_args!("blaze run: tier-up failed: {why}")) {
-            bstd::error::ignored(unsaid, Ignore::Unsaid);
+            drop(unsaid);
         }
-        bstd::error::ignored(why, Ignore::KeptAfterRun);
+        drop(why);
     }
     // Preserve the child failure if both the run and an optimized record save failed.
     let ran = match (ran, Option::take(&mut tier_table.opt_save_error)) {
@@ -2313,9 +2313,9 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         (Ok(_), Some(why)) => return Err(OwnError::OptStore(why)),
         (Err(run), Some(why)) => {
             if let Err(unsaid) = err.line(cx, format_args!("blaze run: optimized code was not kept: {why}")) {
-                bstd::error::ignored(unsaid, Ignore::Unsaid);
+                drop(unsaid);
             }
-            bstd::error::ignored(why, Ignore::KeptAfterRun);
+            drop(why);
             Err(run)
         }
     };
@@ -2650,7 +2650,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 return Err(why);
             }
             let told = err.line(cx, format_args!("blaze run: worker records were not kept: {why}"));
-            bstd::error::ignored(why, Ignore::KeptAfterRun);
+            drop(why);
             keep_unsaid(&mut unsaid, told);
             false
         }
@@ -2682,7 +2682,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 return Err(OwnError::Parent(ParentError::VerifiedCache(why)));
             }
             let told = err.line(cx, format_args!("blaze run: verified cache was not kept: {why:?}"));
-            bstd::error::ignored(why, Ignore::KeptAfterRun);
+            drop(why);
             keep_unsaid(&mut unsaid, told);
         }
     }
@@ -2700,7 +2700,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
         (Ok(_), Some(unsaid)) => return Err(OwnError::Out(unsaid)),
         (Err(run), None) => return Err(run),
         (Err(run), Some(unsaid)) => {
-            bstd::error::ignored(unsaid, Ignore::Unsaid);
+            drop(unsaid);
             return Err(run);
         }
     };
@@ -2767,7 +2767,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
                 }
                 Err(why) => {
                     let told = err.line(cx, format_args!("blaze run: the program ended with {}, and its PGO profile was not kept: {why}", ran.status));
-                    bstd::error::ignored(why, Ignore::KeptAfterRun);
+                    drop(why);
                     told.map_err(OwnError::Out)?;
                 }
             }
@@ -2874,7 +2874,7 @@ pub(crate) fn run_own<'h, F: Front<Maker = crate::run_parent::VerifiedRunMaker<'
             }
             Err(why) => {
                 let told = err.line(cx, format_args!("blaze run: the program ended with {}, and its start list was not kept: {why}", ran.status));
-                bstd::error::ignored(why, Ignore::KeptAfterRun);
+                drop(why);
                 told.map_err(OwnError::Out)?;
                 None
             }
@@ -3210,7 +3210,7 @@ impl<'a, 'l, F, D: Driver> TierUpFront<'a, 'l, F, D> {
         let slot = &mut *self.deferred_error.borrow_mut();
         match *slot {
             None => *slot = Some(why),
-            Some(_) => bstd::error::ignored(why, Ignore::AfterFirstTierFailure),
+            Some(_) => drop(why),
         }
     }
 
@@ -3603,7 +3603,7 @@ impl<'id, 't> SymbolTierTable<'id, 't> {
             }
             Err(why) => match self.opt_save_error {
                 None => self.opt_save_error = Some(why),
-                Some(_) => bstd::error::ignored(why, Ignore::AfterFirstTierFailure),
+                Some(_) => drop(why),
             },
         }
     }
@@ -4729,7 +4729,7 @@ fn compile_osr_ready_payload<'r, 'a, 'm, F: Front, StoreD: Driver>(
     };
     let mut fast_buf = bstd::mem::Bytes::new_in(&fast_frame, "fast code record for mid-loop OSR");
     if let Err(why) = lazy.read_record(&fast_rec_id, &mut fast_buf) {
-        bstd::error::ignored(why, Ignore::OsrSourceUnavailable);
+        drop(why);
         return None;
     }
 
@@ -4932,9 +4932,9 @@ where
             Ok(_) => Err(why),
             Err(first) => {
                 if let Err(unsaid) = err_stream.line(cx, format_args!("blaze run: worker shutdown: {why}")) {
-                    bstd::error::ignored(unsaid, Ignore::Unsaid);
+                    drop(unsaid);
                 }
-                bstd::error::ignored(why, Ignore::ShutdownReported);
+                drop(why);
                 Err(first)
             }
         }
@@ -5390,7 +5390,7 @@ where
 type PendingCompiles<'a> = ByHash<[u8; 32], run_parent::PooledJob, foldhash::fast::FixedState, Alloc<'a>>;
 
 fn compile_affinity(job: &run_parent::PooledJob) -> u64 {
-    bstd::int::Cast::<u128, u64>::truncate(job.order.tabled.0)
+    (job.order.tabled.0 as u64)
 }
 
 // Walk retains the immutable content key, even if the instance pointer moves.
@@ -7072,7 +7072,7 @@ use core::num::NonZeroUsize;
         let mut vars = GuardedVec::new_in(Alloc::of(&frame));
         explore_env(OpenExplore::No, Telemetry::Restricted, &mut vars).must("sandboxed run");
         assert!(vars.is_empty());
-        let refusal = bstd::test::expect_err(explore_env(OpenExplore::Open, Telemetry::Restricted, &mut vars));
+        let refusal = explore_env(OpenExplore::Open, Telemetry::Restricted, &mut vars).unwrap_err();
         let message = blaze_own::text::format(&frame, core::format_args!("{refusal}"));
         match refusal {
             OwnError::OpenWithoutTelemetry { .. } => assert!(message.as_str().contains("Run again without `--open`")),
@@ -7142,7 +7142,7 @@ use core::num::NonZeroUsize;
         let tag = ReservedTag::Drive.tag();
         lent.put(&wrong, Namespace::LOCAL, tag, b"not code").must("wrong entry");
         lent.point(tag, &ptr, &wrong).must("wrong binding");
-        match bstd::test::expect_err(retain_datum_entries(&lent, &[3; 32], &mut keys)) {
+        match retain_datum_entries(&lent, &[3; 32], &mut keys).unwrap_err() {
             LentError::TargetTag { .. } => {}
             other => panic!("unexpected failure: {other:?}"),
         }
@@ -7160,7 +7160,7 @@ use core::num::NonZeroUsize;
             let mut program = std::vec::Vec::new_in(alloc);
             let mut toolchain = std::vec::Vec::new_in(alloc);
             root_worker_put(&lent, key, class, b"first", &mut program, &mut toolchain).must("first write");
-            match bstd::test::expect_err(root_worker_put(&lent, key, class, b"conflict", &mut program, &mut toolchain)) {
+            match root_worker_put(&lent, key, class, b"conflict", &mut program, &mut toolchain).unwrap_err() {
                 OwnError::WorkerStore(LentError::TwoValues { .. }) => {}
                 other => panic!("unexpected failure: {other:?}"),
             }
@@ -7260,7 +7260,7 @@ use core::num::NonZeroUsize;
         assert_eq!(proof.bytes(), bytes.as_slice());
         assert!(core::ptr::eq(proof.bytes(), extent.verified_bytes().bytes()));
         assert_eq!(save_opt_cas(&lent, ptr, bytes.as_slice()).must("identical save"), (target, false));
-        match bstd::test::expect_err(save_opt_cas(&lent, ptr, b"conflict")) {
+        match save_opt_cas(&lent, ptr, b"conflict").unwrap_err() {
             LentError::TwoValues { .. } => {}
             other => panic!("unexpected failure: {other:?}"),
         }
@@ -7296,7 +7296,7 @@ use core::num::NonZeroUsize;
         assert_eq!(loaded_ptr, ptr);
         assert_eq!(loaded_rec, saved_rec);
         assert_eq!(loaded_bytes.bytes(), code_bytes.as_slice());
-        match bstd::test::expect_err(save_opt_cas(&lent, ptr, b"conflicting code")) {
+        match save_opt_cas(&lent, ptr, b"conflicting code").unwrap_err() {
             LentError::TwoValues { .. } => {}
             other => panic!("unexpected failure: {other:?}"),
         }
@@ -7816,7 +7816,7 @@ use core::num::NonZeroUsize;
         let err = sim_io.drive(
             &mut fail_child, &mut needs, &mut lazy, JitConfig::new(2, 2, DEMAND_BOUND), &mut fail_pool, shared, alloc,
             &[],
-            |result, _| bstd::test::expect_err(result),
+            |result, _| result.unwrap_err(),
         );
         match err {
             LoopError::Parent(ParentError::CodeRefused { symbol, .. }) => {
@@ -9286,7 +9286,7 @@ use core::num::NonZeroUsize;
         bytes[blaze_launch_rt::bzex::HEADER_LEN] ^= 1;
         let corrupt = (keys, blaze_core::Mapping::copy(&bytes));
         for checkpoint in [None, Some(keys.record.0.0)] {
-            match bstd::test::expect_err(mapped_image(Some(&corrupt), symbol, geom, false, checkpoint)) {
+            match mapped_image(Some(&corrupt), symbol, geom, false, checkpoint).unwrap_err() {
                 OwnError::BootImage(crate::boot_image::BootImageError::DigestMismatch) => {}
                 other => panic!("unexpected failure: {other:?}"),
             }

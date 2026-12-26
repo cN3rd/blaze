@@ -51,7 +51,6 @@
 //! elements as their coercion target (rung s6-async-04; suite/expect_fudge.rs). Said plainly:
 //! this takes fewer hints than rustc does (an input holding a variable the probe made).
 
-use blaze_own::cap::VecCompat;
 use crate::error::{Stop, table_alloc};
 use crate::ids::ExprId;
 use crate::machine::{Expectation, Machine};

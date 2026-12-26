@@ -239,7 +239,7 @@ fn from_place(at: usize) -> u64 {
 
 #[inline(always)]
 fn ones(word: u64) -> usize {
-    idx(word.count_ones())
+    word.count_ones() as usize
 }
 
 /// Zero-based select for k < popcount(word). All byte sums are <= 64.
@@ -302,7 +302,7 @@ pub(crate) fn samples<E>(
         };
         let here = ones(bits);
         if next < seen + here {
-            each(rank, w * 64 + idx(select_in_word(bits, (next - seen).truncate_to::<u32>())))?;
+            each(rank, w * 64 + (select_in_word(bits, (next - seen).truncate_to::<u32>()) as usize))?;
             rank += 1;
             next = next.saturating_add(QUANTUM);
         }
@@ -320,7 +320,7 @@ pub(crate) fn select_from(
     let (start, mut rest) = if hints.is_empty() {
         (0, rank)
     } else {
-        (idx(u32_at(hints, 4 * (rank / QUANTUM))?), rank % QUANTUM)
+        (((u32_at(hints, 4 * (rank / QUANTUM))?) as usize), rank % QUANTUM)
     };
     let mut keep = from_place(start);
     for w in start / 64..words {
@@ -328,7 +328,7 @@ pub(crate) fn select_from(
         let here = ones(bits);
         if rest < here {
             let offset = select_in_word(bits, rest.truncate_to::<u32>());
-            return Some((w * 64 + idx(offset), bits & ((u64::MAX - 1) << offset)));
+            return Some((w * 64 + (offset as usize), bits & ((u64::MAX - 1) << offset)));
         }
         rest -= here;
         keep = u64::MAX;
@@ -430,9 +430,9 @@ impl<'a> SortedIds<'a> {
         if kind != KIND_SORTED_IDS {
             return Err(corrupt(NOT_IDS, 0));
         }
-        let n = idx(u32::from_le_bytes([n0, n1, n2, n3]));
+        let n = u32::from_le_bytes([n0, n1, n2, n3]) as usize;
         let universe = u64::from_le_bytes([u0, u1, u2, u3, u4, u5, u6, u7]);
-        let upper_bits = idx(u32::from_le_bytes([b0, b1, b2, b3]));
+        let upper_bits = u32::from_le_bytes([b0, b1, b2, b3]) as usize;
         if n > MOST_IDS || n.widen_to::<u64>() > universe {
             return Err(corrupt(COUNT, 2));
         }
@@ -685,7 +685,7 @@ impl<'a> Iter<'a> {
             }
             self.bits = self.ids.word(self.word);
         }
-        let at = self.word * 64 + idx(self.bits.trailing_zeros());
+        let at = self.word * 64 + (self.bits.trailing_zeros() as usize);
         self.bits &= self.bits - 1;
         let index = self.index;
         self.index += 1;
@@ -732,7 +732,7 @@ impl Iterator for Intersection<'_, '_> {
             // with exactly position - r ids preceding it.
             if high > 0 && !ids.zero_hints.is_empty() {
                 let sample = (high.truncate_to::<usize>() - 1) / QUANTUM;
-                let pos = idx(u32_at(ids.zero_hints, 4 * sample)?);
+                let pos = (u32_at(ids.zero_hints, 4 * sample)?) as usize;
                 if (pos + 1) / 64 > it.word {
                     *it = Iter::at(ids, pos + 1, pos - sample * QUANTUM);
                 }

@@ -4,8 +4,8 @@
 use core::alloc::Allocator;
 
 use blaze_own::{
-    Alloc, Brand, BrandedAlloc, DropWith, Erased, FixedVec, LinearGuard,
-    cap::{CompactVec, ThinArcSlice, Vec as CapVec}, replace_linear,
+    Alloc, Brand, BrandedAlloc, Erased, FixedVec,
+    cap::{CompactVec, ThinArcSlice},
 };
 
 #[cfg(test)]

@@ -12,7 +12,6 @@
 //! driver's loop stuck in a turn, as the daemon's was inside a maintain pass on 72e9a0dd; or its
 //! `Finish` dropped unreaped) is named, with what waits for its exit, by whoever asks.
 
-use blaze_own::cap::VecCompat;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[expect(unsafe_code, reason = "adopt descriptors and pass live argument buffers to vfork or posix_spawn")]
 mod spawn;
@@ -22,7 +21,7 @@ pub mod linked;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;
 
-use blaze_own::{Alloc, AllocFailure, DropWith, cap};
+use blaze_own::{AllocFailure, cap};
 use blaze_sys::{Errno, posix::types::pid_t};
 use std::{
     fmt, io,

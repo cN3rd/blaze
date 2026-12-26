@@ -1,6 +1,5 @@
 //! MemorySSA regression tests for load motion, forwarding, scalarization, and bulk copies.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::testing::TestHeap;
 
 use super::{

@@ -208,7 +208,7 @@ fn reference_rejects(
     if stage == PromotionStage::L3Test {
         argv.push("--test");
     }
-    let scratch = blaze_core::temp::TempDir::new("corpus-reference-")
+    let scratch = tempfile::Builder::new().prefix("corpus-reference-").tempdir()
         .map_err(|e| format!("create reference compiler output directory: {e}"))?;
     let output_dir = scratch
         .path()
@@ -500,7 +500,7 @@ pub(crate) fn run_prepared(
 #[cfg(test)]
 #[test]
 fn hermetic_library_target_uses_prepared_manifest() -> Result<(), String> {
-    let tmp = blaze_core::temp::TempDir::new("corpus-lib-").map_err(|e| e.to_string())?;
+    let tmp = tempfile::Builder::new().prefix("corpus-lib-").tempdir().map_err(|e| e.to_string())?;
     let root = tmp.path();
     std::fs::create_dir(root.join("src")).map_err(|e| e.to_string())?;
     std::fs::write(root.join("src/lib.rs"), "").map_err(|e| e.to_string())?;

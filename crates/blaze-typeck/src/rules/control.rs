@@ -17,7 +17,6 @@
 //! with the site's expected type as a hint, push it (or a forced `()`) into the site, and are
 //! `!`.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
 use blaze_air::const_eval_seam::ConstTryDischarge;
 use blaze_own::Alloc;

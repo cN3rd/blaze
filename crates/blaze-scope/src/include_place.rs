@@ -29,7 +29,7 @@ use blaze_own::cap::Vec;
 use blaze_own::Alloc;
 use blaze_surface::CallShape;
 
-use crate::guarded::{GuardedString, guard};
+use crate::guarded::GuardedString;
 
 /// The file an include reads: its path in the reader's path space (the package's or the
 /// workspace's tree, as the texts hold it: `/0/crates/x/data.json`), and whether it lies

@@ -18,7 +18,7 @@ use std::{
 };
 
 /// How often a running child is asked whether it ended: the wall time's resolution.
-pub const POLL: Duration = Duration::from_millis(1);
+pub(crate) const POLL: Duration = Duration::from_millis(1);
 
 /// Darwin's `suseconds_t` is only 32 bits. Leave the tail padding to the C ABI.
 #[repr(C)]
@@ -134,7 +134,7 @@ pub(crate) fn wait_error(child: &mut Child, error: Error, mode: GroupMode) -> Er
 
 /// One run that ended by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Measured {
+pub(crate) struct Measured {
     pub wall_ns: u64,
     /// The child's peak resident memory, the kernel's count, in bytes.
     pub rss_bytes: u64,
@@ -146,7 +146,7 @@ pub struct Measured {
 
 /// How a bounded run ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ended {
+pub(crate) enum Ended {
     /// It exited (or a signal ended it) before the deadline.
     Exited(Measured),
     /// It was still running at the deadline, `after` from its start; its process group was
@@ -159,7 +159,7 @@ pub enum Ended {
 /// of its own. Give each concurrent run its own log stem in a trusted directory.
 /// At `limit` the whole group receives SIGKILL before its leader is reaped and the outcome
 /// is [`Ended::TimedOut`]. Start, signal and wait failures return `Err` with their cause.
-pub fn run_logged<E: AsRef<OsStr>>(argv: &[String], cwd: &Path, env: &[(&str, E)], log: &Path, limit: Duration) -> Result<Ended, String> {
+pub(crate) fn run_logged<E: AsRef<OsStr>>(argv: &[String], cwd: &Path, env: &[(&str, E)], log: &Path, limit: Duration) -> Result<Ended, String> {
     let (program, args) = argv.split_first().ok_or("no program to run")?;
     if log.file_name().is_none() {
         return Err(format!("expected a log file name in {}", log.display()));
@@ -221,7 +221,7 @@ pub fn run_logged<E: AsRef<OsStr>>(argv: &[String], cwd: &Path, env: &[(&str, E)
 }
 
 /// Whether the process `pid` exists, including one we lack permission to signal.
-pub fn alive(pid: i32) -> bool {
+pub(crate) fn alive(pid: i32) -> bool {
     if pid <= 0 {
         return false;
     }
@@ -240,7 +240,7 @@ mod tests {
 
     #[test]
     fn a_status_and_a_peak_come_back() {
-        let dir = blaze_core::temp::TempDir::new("xtask-child-").unwrap();
+        let dir = tempfile::Builder::new().prefix("xtask-child-").tempdir().unwrap();
         let log = dir.path().join("exit");
         let argv = ["/bin/sh".to_owned(), "-c".to_owned(), "echo said; exit 3".to_owned()];
         let ran = run_logged(&argv, dir.path(), &[] as &[(&str, &Path)], &log, Duration::from_secs(10)).unwrap();
@@ -282,7 +282,7 @@ mod tests {
             ("slow", "sleep 30 & echo $! > pid; wait"),
             ("ignore-term", "trap '' TERM; sleep 30 & echo $! > pid; wait"),
         ] {
-            let dir = blaze_core::temp::TempDir::new("xtask-child-").unwrap();
+            let dir = tempfile::Builder::new().prefix("xtask-child-").tempdir().unwrap();
             let log = dir.path().join(name);
             // The grandchild holds the group; killing only the child or only sending SIGTERM would leave it.
             let argv = ["/bin/sh".to_owned(), "-c".to_owned(), script.to_owned()];

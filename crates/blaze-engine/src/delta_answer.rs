@@ -34,6 +34,7 @@
 //! canonical [`FoldedDelta`] and returns [`DeltaCommitOutcome::RequiresFullRollup`] so the driver
 //! compacts a fresh `BEP9` base and resets `delta_depth` to `0`.
 
+use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, take_option};
 use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
@@ -44,7 +45,6 @@ use blaze_drive::cells::Cell;
 use blaze_drive::key::{ABSENT, Key, Kind, Name, content_key};
 use blaze_id::ContentId;
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, take_option};
 
 use crate::engine::{CellId, Phase, Planned, Stage, read_at};
 use crate::last::{BatchReads, Found, LastAnswer, LastError, LastRow, ReadOf, Touched, guard_column, search, try_guarded_column};

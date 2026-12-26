@@ -23,13 +23,12 @@
 
 #![expect(unsafe_code, reason = "C ABI entry points and guarded process state for the child")]
 
-use blaze_own::cap::VecCompat;
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, Ordering};
 use core::ffi::{CStr, c_char, c_int, c_long, c_uint, c_void};
 
 use crate::comptime::{GuestEffect, GuestEvent, Nanos};
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 
 use crate::errno::{Errno, Os};
 use crate::sys::{DirEnt, Fault, Fd, Kind, Limits, Ret, StatOut, Sys, SysOpts, SysState, consts, mmap_allowed, mprotect_allowed};
@@ -1754,7 +1753,7 @@ pub(crate) type Mode = c_uint;
 
 #[cfg(test)]
 mod layout_tests {
-    use blaze_own::cap::VecCompat;
+    
 use super::*;
 
     #[test]

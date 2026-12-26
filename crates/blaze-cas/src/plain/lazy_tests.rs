@@ -56,8 +56,8 @@ fn key(n: u32) -> Key {
 
 /// Never empty: 37 to 736 bytes.
 fn value(n: u32) -> Vec<u8> {
-    let len = 37 + (blaze_int::idx(n) * 37) % 700;
-    (0..len).map(|i| blaze_int::idx(n).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]).collect()
+    let len = 37 + ((n as usize) * 37) % 700;
+    (0..len).map(|i| (n as usize).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]).collect()
 }
 
 /// A writer of boot 1 on a fresh simulation, committing each range of `commits` as one segment

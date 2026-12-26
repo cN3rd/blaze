@@ -13,7 +13,6 @@
 //! addresses held in values and memory, loops, ifs: every kept slot there conflicts with every
 //! other it meets) run with it in `a_split_body_runs_as_its_body_on_every_schedule`.
 
-use blaze_own::cap::VecCompat;
 use crate::tests::must_ok_msg;
 use super::{
     Block, BlockKind, Broke, BuildError, Builder, Config, Conv, DIVERGED, Flags, Full, Func,

@@ -1,6 +1,5 @@
 //! `by_cause` puts each waited task under the failure its chain comes down to.
 
-use blaze_own::cap::VecCompat;
 use blaze_id::ContentId;
 
 use super::{by_cause, Cause, NotRunError};

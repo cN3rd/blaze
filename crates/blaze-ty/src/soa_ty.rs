@@ -22,7 +22,6 @@ use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::fmt;
 
-use blaze_int::Cast;
 use blaze_own::cap::Vec;
 use blaze_own::{AllocFailure, Erased};
 
@@ -201,7 +200,7 @@ impl BitPackSlot {
     #[inline]
     pub const fn bit_mask(self) -> u64 {
         if self.bit_idx < 64 {
-            1u64 << Cast::<u8, u32>::widen(self.bit_idx)
+            1u64 << (self.bit_idx as u32)
         } else {
             0
         }
@@ -292,7 +291,7 @@ impl SubByteColSpec {
         if !(1..=7).contains(&self.bits_per_elem) {
             return None;
         }
-        let rows = Cast::<usize, u64>::widen(cap);
+        let rows = cap as u64;
         let width = u64::from(self.bits_per_elem);
         // Eight rows occupy exactly width bytes, even for non-power-of-two widths.
         Some((rows / 8) * width + ((rows % 8) * width + 7) / 8)
@@ -304,10 +303,10 @@ impl SubByteColSpec {
         if self.bits_per_elem == 0 || self.bits_per_elem > 7 {
             return None;
         }
-        let width = Cast::<u8, u64>::widen(self.bits_per_elem);
+        let width = self.bits_per_elem as u64;
         let tail = (elem_idx % 8) * width;
         let byte_offset = (elem_idx / 8) * width + tail / 8;
-        let bit_offset = Cast::<u64, u8>::truncate(tail % 8);
+        let bit_offset = (tail % 8) as u8;
         let crosses_byte = bit_offset + self.bits_per_elem > 8;
         Some(SubByteElemAddr {
             byte_offset,

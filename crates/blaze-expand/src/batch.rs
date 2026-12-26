@@ -3,10 +3,10 @@
 // #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
+use crate::guarded::{GuardedVec, guard};
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 
-use crate::guarded::{GuardedVec, guard};
 use crate::{Call, ExpandCx, ExpandError, Expanded, Prepared, expand_prepared};
 
 /// Evaluate each index exactly once and append its result in index order.

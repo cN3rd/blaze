@@ -95,7 +95,7 @@
 use blaze_own::cap::VecCompat;
 use blaze_drive::key::{self, Name};
 use blaze_id::ContentId;
-use blaze_own::{DropWith, LinearGuard, SharedAlloc, Vec, cap::Vec as CapVec};
+use blaze_own::{DropWith, SharedAlloc, Vec, cap::Vec as CapVec};
 
 use crate::code_pool::{Time, Worker};
 use crate::engine::{Answer, CellId, Engine, Planned, SVec, Scope, Task};

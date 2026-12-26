@@ -16,12 +16,11 @@
 //! changes no resolution gives byte-equal bytes, so every task keyed by the record's digest is
 //! cut off early.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_id::ContentId;
 use blaze_manifest::lock::{Lock, LockId, LockSource};
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 use blaze_unit_graph::record::{self, NotItsCfg, Source};
 use blaze_unit_graph::{
     Ask, ExternalRecords, LeftOut, Open, OutsidePatch, Package, Pass, Records, Resolution, Resolver, Scratch, SourceError, StoreSources, TargetDesc, Text, UnitError,

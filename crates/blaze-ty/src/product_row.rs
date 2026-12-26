@@ -21,7 +21,7 @@ use core::fmt;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 
 use crate::cx::TyCx;
 use crate::ids::Ty;

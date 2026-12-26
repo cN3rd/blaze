@@ -24,7 +24,6 @@ use hashbrown::HashMap as Map;
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::{Alloc, Vec};
 
-use crate::guarded::{Guarded, guard};
 
 use crate::assembly::{BuiltinSource, Source};
 use crate::term::{Def, GoalSource, TyKind};

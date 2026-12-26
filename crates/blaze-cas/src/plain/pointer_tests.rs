@@ -52,7 +52,7 @@ fn target(n: u32) -> Key {
 }
 
 fn value(n: u32) -> Vec<u8> {
-    (0..24 + blaze_int::idx(n) % 100).map(|i| blaze_int::idx(n).wrapping_mul(29).wrapping_add(i).to_le_bytes()[0]).collect()
+    (0..24 + (n as usize) % 100).map(|i| (n as usize).wrapping_mul(29).wrapping_add(i).to_le_bytes()[0]).collect()
 }
 
 fn process(sim: Sim, n: u64, lent: LentPlant, core: Plant, root: &Frame) -> Store<'_> {
@@ -111,7 +111,7 @@ fn torn(lent_plant: LentPlant, core: Plant) -> (u32, u32) {
                 Ok(read) => read == new || (!reached && read == old),
                 Err(error) => {
                     eprintln!("pointer: a reopen after a cut at {at} (power {power}) refused a read: {error}");
-                    bstd::error::ignored(error, super::TestIgnore::CountedBroken);
+                    drop(error);
                     false
                 }
             };

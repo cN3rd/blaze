@@ -2,11 +2,10 @@
 //! Count first with [`BucketCounts`] and scatter with [`BucketWriter`], or
 //! buffer a single pass in arena scratch with [`BucketBuilder`].
 
-use crate::cap::VecCompat;
 use core::{alloc::Allocator, iter::FusedIterator, marker::PhantomData, ops::Range};
 
 use crate::{
-    Alloc, Brand, BrandedBump, DropWith, Erased, Int, LinearGuard,
+    Alloc, Brand, BrandedBump, Erased, Int,
     cap::{BucketWriter, Buckets, CompactVec},
     error::{AllocFailure, fail_in},
     vec::{Refused, out_of_bounds},

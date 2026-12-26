@@ -13,7 +13,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::Alloc;
@@ -1980,7 +1979,7 @@ pub fn interchange_and_tile_loops<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{DropWith, LinearGuard, testing::{TestHeap, heap}};
+    use blaze_own::testing::{TestHeap, heap};
 
     use super::{
         Block, BlockKind, Flags, Func, IntCond, NONE, Op, Stride, Ty, View, analyze_iv_stride,

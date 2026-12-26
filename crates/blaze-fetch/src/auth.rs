@@ -22,11 +22,9 @@
 // #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
-use core::str::FromStr;
-use blaze_own::cap::VecCompat;
 use alloc::string::ToString;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
-use blaze_own::{Alloc, DropWith, FixedString, Full, LinearGuard, String};
+use blaze_own::{Alloc, FixedString, Full, String};
 use blaze_text::{DebugForm, Put, Show, Writes as _};
 
 /// HTTP header name carrying registry credentials (`Authorization`).

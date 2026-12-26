@@ -604,7 +604,7 @@ impl fmt::Debug for Env {
 /// refuses, and the pairs handed down as a `blaze_own::EnvView` answering as the `Env` does.
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    
 use std::{borrow::ToOwned, vec::Vec};
 
     use blaze_own::{EnvView, OsStr};

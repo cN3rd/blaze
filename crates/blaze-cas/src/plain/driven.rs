@@ -17,7 +17,7 @@ use std::{
 use blaze_core::{Completion, Driver, Done, Effect, FileName, LockMode, Native, Tag as EffectTag, wait::Deadline};
 use blaze_ids::ContentId;
 use blaze_int::Int;
-use blaze_own::{Erased, Share, cap};
+use blaze_own::{Share, cap};
 use blaze_keyed::{
     exec::RecordRef,
     kind::{Namespace, Tag},

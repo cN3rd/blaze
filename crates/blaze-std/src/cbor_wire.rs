@@ -42,35 +42,35 @@ pub(crate) struct Writer<'a, A: Allocator> {
 pub(crate) type EncodeError = minicbor::encode::Error<AllocFailure>;
 
 impl<'a, A: Allocator> Writer<'a, A> {
-    pub fn new(out: &'a mut Vec<u8, A>) -> Self {
+    pub(crate) fn new(out: &'a mut Vec<u8, A>) -> Self {
         Self { encoder: Encoder::new(Sink(out)) }
     }
 
-    pub fn array(&mut self, len: u64) -> Result<(), EncodeError> {
+    pub(crate) fn array(&mut self, len: u64) -> Result<(), EncodeError> {
         self.encoder.array(len).map(|_| ())
     }
 
-    pub fn uint(&mut self, number: u64) -> Result<(), EncodeError> {
+    pub(crate) fn uint(&mut self, number: u64) -> Result<(), EncodeError> {
         self.encoder.u64(number).map(|_| ())
     }
 
-    pub fn int(&mut self, number: i64) -> Result<(), EncodeError> {
+    pub(crate) fn int(&mut self, number: i64) -> Result<(), EncodeError> {
         self.encoder.i64(number).map(|_| ())
     }
 
-    pub fn bytes(&mut self, bytes: &[u8]) -> Result<(), EncodeError> {
+    pub(crate) fn bytes(&mut self, bytes: &[u8]) -> Result<(), EncodeError> {
         self.encoder.bytes(bytes).map(|_| ())
     }
 
-    pub fn text(&mut self, text: &str) -> Result<(), EncodeError> {
+    pub(crate) fn text(&mut self, text: &str) -> Result<(), EncodeError> {
         self.encoder.str(text).map(|_| ())
     }
 
-    pub fn boolean(&mut self, value: bool) -> Result<(), EncodeError> {
+    pub(crate) fn boolean(&mut self, value: bool) -> Result<(), EncodeError> {
         self.encoder.bool(value).map(|_| ())
     }
 
-    pub fn null(&mut self) -> Result<(), EncodeError> {
+    pub(crate) fn null(&mut self) -> Result<(), EncodeError> {
         self.encoder.null().map(|_| ())
     }
 }
@@ -80,11 +80,11 @@ pub(crate) struct Fields<'b> {
 }
 
 impl<'b> Fields<'b> {
-    pub fn new(bytes: &'b [u8]) -> Self {
+    pub(crate) fn new(bytes: &'b [u8]) -> Self {
         Self { decoder: Decoder::new(bytes) }
     }
 
-    pub fn at(&self) -> usize {
+    pub(crate) fn at(&self) -> usize {
         self.decoder.position()
     }
 
@@ -116,38 +116,38 @@ impl<'b> Fields<'b> {
         if actual == shortest { Ok(()) } else { Err(Error { at, why: "CBOR head not shortest" }) }
     }
 
-    pub fn u64(&mut self) -> Result<u64, Error> {
+    pub(crate) fn u64(&mut self) -> Result<u64, Error> {
         let at = self.at();
         let n = self.decoder.u64().map_err(Self::decoded)?;
         self.head(at, n)?;
         Ok(n)
     }
 
-    pub fn u64_max(&mut self, most: u64, why: &'static str) -> Result<u64, Error> {
+    pub(crate) fn u64_max(&mut self, most: u64, why: &'static str) -> Result<u64, Error> {
         let at = self.at();
         let n = self.u64()?;
         if n > most { Err(Error { at, why }) } else { Ok(n) }
     }
 
-    pub fn bool(&mut self) -> Result<bool, Error> {
+    pub(crate) fn bool(&mut self) -> Result<bool, Error> {
         self.decoder.bool().map_err(Self::decoded)
     }
 
-    pub fn bytes_max(&mut self, most: usize, why: &'static str) -> Result<&'b [u8], Error> {
+    pub(crate) fn bytes_max(&mut self, most: usize, why: &'static str) -> Result<&'b [u8], Error> {
         let at = self.at();
         let bytes = self.decoder.bytes().map_err(Self::decoded)?;
         self.head(at, u64::try_from(bytes.len()).unwrap_or(u64::MAX))?;
         if bytes.len() > most { Err(Error { at, why }) } else { Ok(bytes) }
     }
 
-    pub fn text_max(&mut self, most: usize, why: &'static str) -> Result<&'b str, Error> {
+    pub(crate) fn text_max(&mut self, most: usize, why: &'static str) -> Result<&'b str, Error> {
         let at = self.at();
         let text = self.decoder.str().map_err(Self::decoded)?;
         self.head(at, u64::try_from(text.len()).unwrap_or(u64::MAX))?;
         if text.len() > most { Err(Error { at, why }) } else { Ok(text) }
     }
 
-    pub fn array(&mut self, most: usize, why: &'static str) -> Result<usize, Error> {
+    pub(crate) fn array(&mut self, most: usize, why: &'static str) -> Result<usize, Error> {
         let at = self.at();
         let len = self.decoder.array().map_err(Self::decoded)?
             .ok_or(Error { at, why: "indefinite CBOR array" })?;
@@ -160,19 +160,19 @@ impl<'b> Fields<'b> {
         }
     }
 
-    pub fn array_of(&mut self, expected: usize) -> Result<(), Error> {
+    pub(crate) fn array_of(&mut self, expected: usize) -> Result<(), Error> {
         let at = self.at();
         let len = self.array(expected, "CBOR array fields")?;
         if len == expected { Ok(()) } else { Err(Error { at, why: "CBOR array has wrong field count" }) }
     }
 
-    pub fn fixed<const N: usize>(&mut self) -> Result<[u8; N], Error> {
+    pub(crate) fn fixed<const N: usize>(&mut self) -> Result<[u8; N], Error> {
         let at = self.at();
         self.bytes_max(N, "fixed CBOR bytes")?.try_into()
             .map_err(|_| Error { at, why: "fixed CBOR bytes have wrong length" })
     }
 
-    pub fn end(&self) -> Result<(), Error> {
+    pub(crate) fn end(&self) -> Result<(), Error> {
         if self.at() == self.decoder.input().len() {
             Ok(())
         } else {

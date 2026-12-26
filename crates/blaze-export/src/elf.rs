@@ -27,7 +27,7 @@ use blaze_code::record::Symbol;
 use blaze_native::Platform as NativePlatform;
 #[cfg(feature = "native")]
 use blaze_native::image::{Image, Region};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::{Alloc, DropWith};
 use blaze_own::cap::{String, Vec};
 
 use super::{bytes, start};

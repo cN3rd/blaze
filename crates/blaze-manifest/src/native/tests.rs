@@ -2,9 +2,9 @@
 //! why. Each test flips by the one line of the manifest or pin it writes.
 
 use blaze_own::{Alloc, String, format_in, testing::heap};
-use toml_edit::{Document, Item};
+use toml_edit::Document;
 
-use super::{CSafetyMode, GuestPath, NativeInputs, NativePin, PackageNativeC, PackageNativeRefused, TreePin};
+use super::{CSafetyMode, GuestPath, NativeInputs, NativePin, PackageNativeC, PackageNativeRefused};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 

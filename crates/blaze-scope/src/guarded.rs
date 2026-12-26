@@ -1,7 +1,6 @@
-use blaze_own::cap::VecCompat;
 pub use blaze_lib_features::GuardedString;
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
 use core::fmt;
 use core::mem::ManuallyDrop;
 use core::ops::{Deref, DerefMut};

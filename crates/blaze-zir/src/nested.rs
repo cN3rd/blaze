@@ -31,7 +31,7 @@ use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
 use blaze_own::{Alloc, cap::Vec};
 use blaze_surface::Range;
 
-use crate::scratch::{Guarded, vector};
+use crate::scratch::vector;
 
 // Scanners can treat all leaves or all delimiters alike. Keep tokens used by
 // guarded arms (including Eq, Gt and Literal) distinct from passive leaves.

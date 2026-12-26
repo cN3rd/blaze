@@ -8,15 +8,14 @@
 //! scope gains them only after its own modules are resolved: other crates read them there, and
 //! `#[macro_use] extern crate` reads the crate root's `macro_exports`.
 
-use blaze_own::cap::VecCompat;
 use hashbrown::HashMap;
 use blaze_id::ItemKey;
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, replace_linear};
+use blaze_own::Alloc;
 use blaze_surface::{Binding, BindingState, CrateRootBuilder, Def, DefKind, MacroShapes, Namespace, Origin, ScopeEntry, Visibility};
 
 use crate::Resolved;
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 
 /// Adds every done module's expansion-written exports, and `in_made`, the exports written in
 /// the text of a module whose `mod` item an expansion wrote (commonware-runtime's

@@ -11,7 +11,7 @@ use core::ops::Range;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec as CapVec;
 use crate::atoms::wide;
-use crate::guarded::{Guarded, GuardedVec, guard};
+use crate::guarded::GuardedVec;
 
 use crate::literal::{Buf, string_value};
 use crate::tokens::{Delim, Ident, Raw, TokenKind, TokenStream};

@@ -23,7 +23,7 @@ use core::{
 
 use crate::{
     blaze_int::idx,
-    brand::{Brand, DropWith, with_brand},
+    brand::{Brand, with_brand},
     error::{AllocFailure, fail},
     indexed_vec::LenIdx,
     raw::{growth_capacity, is_zst},

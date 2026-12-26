@@ -9,7 +9,6 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
@@ -17,7 +16,7 @@ use crate::comptime::{len64, wide};
 
 use blake3::Hasher;
 use blaze_own::cap::{BTreeMap, Vec as CapVec};
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, TextHead};
+use blaze_own::{Alloc, AllocFailure, TextHead};
 
 /// Domain separator for [`SynthesizedStructKey`] derivation.
 pub const SYNTHESIZED_STRUCT_DOMAIN: &str = "blaze.comptime.synthesized_struct.v1";

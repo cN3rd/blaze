@@ -3,9 +3,8 @@
 
 use core::fmt;
 pub(crate) use std::{
-    ffi::{OsStr, OsString},
-    io, os,
-    path::{Path, PathBuf},
+    io,
+    path::PathBuf,
 };
 
 /// How a linked child ended: an exit or a signal, nothing else. A child still running when a

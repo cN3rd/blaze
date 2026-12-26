@@ -57,7 +57,6 @@
 use core::fmt;
 
 use blaze_own::cap::Vec;
-use blaze_own::Alloc;
 
 use crate::head::{Head, RowRef};
 use crate::plan::{Asked, Last, ShouldPanic};

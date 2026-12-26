@@ -7,7 +7,7 @@
 // #![blaze::sans_io]
 
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
 
 use crate::comptime::call::{Answer, Call, CallKind, SysError, Want};
 use crate::comptime::host::{Guard, Nanos, guard};

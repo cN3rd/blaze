@@ -14,7 +14,6 @@
 
 // #![blaze::bound_root = "std-bridge entry constructor: hands a bounded scratch Frame to ordinary std crates that have no bstd::Cx"]
 
-use blaze_own::cap::VecCompat;
 extern crate std;
 
 /// Host paths for adapters to native filesystem APIs.
@@ -26,7 +25,7 @@ use core::{
 };
 
 use blaze_own::{
-    Alloc, AllocFailure, DropWith, Erased, LinearGuard, Provide, SharedAlloc, String as OwnString, cap::Vec,
+    Alloc, AllocFailure, Erased, Provide, SharedAlloc, String as OwnString, cap::Vec,
 };
 
 use crate::mem::{Frame, MemError, Tag};
@@ -237,7 +236,6 @@ pub fn scratch_frame(limit: usize) -> Result<Frame, MemError> {
 
 #[cfg(test)]
 mod tests {
-use blaze_own::cap::VecCompat;
 use core::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc as StdArc;
 

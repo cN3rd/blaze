@@ -270,7 +270,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
     }
 
     const fn len64(n: usize) -> u64 {
-        bstd::int::Cast::<usize, u64>::widen(n)
+        (n as u64)
     }
 
     fn len32(n: usize) -> u32 {

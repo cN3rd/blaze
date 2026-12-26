@@ -5,7 +5,7 @@ use blaze_surface::{Attr, AttrSpan, Edition, Item, ItemFlags, ItemIndex, Range, 
 
 use super::{Assembled, Bodies, ByTokens, Extensions, Outline, OutlineScratch, SideBySide, walk};
 use crate::parallel::OutlinePar;
-use crate::scratch::{Guarded, SharedVec, guard, vector};
+use crate::scratch::{SharedVec, vector};
 use crate::{parser_edition, skip_options, split_top_level_par_with};
 
 /// [`super::outline_with_extensions`] using the caller's scoped parallel driver.

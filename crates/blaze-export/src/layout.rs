@@ -31,7 +31,7 @@ use blaze_code::record::{OWN_CODE, OWN_RELRO, Space, Symbol, Target, Word};
 use blaze_code::tls::{CAP as TLS_CAP, DESC_VARS, ROW_BYTES as TLS_ROW_BYTES, ROW_INIT, descriptor as tls_descriptor, var_row as tls_var_row};
 use blaze_ids::Hasher;
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, BrandedAlloc, DropWith, LinearGuard};
+use blaze_own::{Alloc, BrandedAlloc, DropWith};
 use blaze_tier::record::stencil::{StencilDigest, stencil_digest};
 use blaze_tier::record::{RecordView, Reloc, RelocKind, calls, page_offset};
 

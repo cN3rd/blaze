@@ -20,10 +20,10 @@
 #![forbid(unsafe_code)]
 // #![blaze::sans_io]
 
+use crate::scratch::guard;
 use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, SkipOptions, validate};
 use blaze_own::{Alloc, cap::Vec};
-use crate::scratch::guard;
 use crate::split::{End, scan};
 use blaze_surface::{Edition, Range};
 

@@ -40,7 +40,7 @@ use blaze_own::Alloc;
 use blaze_toolchain::{Role, ToolchainView, UnitKind as ToolchainKind, UnitRow};
 use blaze_unit_graph::{StdIs, UnitGraph, UnitId, UnitKind};
 
-use crate::guarded::{Guarded, GuardedString, GuardedVec, guard};
+use crate::guarded::{GuardedString, GuardedVec};
 
 use super::macro_crate::MacroCrates;
 use super::{Origin, PROFILE, UnitCrate, UnitsError, edition_of, joined_root, kind_name, numbered, toolchain_edition, toolchain_kind_name, toolchain_unit_hasher, unit_key};

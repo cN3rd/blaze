@@ -198,7 +198,7 @@ impl<'c, 'f> Shelf for HomeShelf<'c, 'f> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::{DropWith, LinearGuard};
+    
     use blaze_toolchain::shelf::{self, Why};
     use blaze_toolchain::{ToolchainId, ToolchainView, record};
     use bstd::fs::{Content, Durable};
@@ -255,11 +255,11 @@ mod tests {
         }
         let mut home = must_ok(HomeShelf::open(&cx, &fs, "/u/me", frame), "the shelf");
         let before = frame.used();
-        let held = must_ok(home.read(&big_name, bstd::int::Cast::<usize, u64>::widen(large.len())), "the large file");
+        let held = must_ok(home.read(&big_name, large.len() as u64), "the large file");
         assert!(held.mapped(), "a file of {} bytes is held as its mapping", large.len());
         assert_eq!(held.as_ref(), &large[..], "the mapping is the file's bytes");
         assert_eq!(frame.used(), before, "the large file was copied into the frame");
-        let held = must_ok(home.read(&small_name, bstd::int::Cast::<usize, u64>::widen(small.len())), "the small file");
+        let held = must_ok(home.read(&small_name, small.len() as u64), "the small file");
         assert!(!held.mapped(), "a file of 100 bytes is read into the frame");
         assert_eq!(held.as_ref(), &small[..]);
     }

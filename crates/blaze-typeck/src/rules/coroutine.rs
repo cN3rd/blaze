@@ -32,7 +32,7 @@ use core::ops::Range;
 
 use crate::body::{Capture, Expr, Pat, Stmt};
 use crate::columns::CaptureKind;
-use crate::diag::{About, At, DiagCode};
+use crate::diag::At;
 use crate::error::{CheckError, Limit, Malformed, Stop, table_alloc};
 use crate::ids::{ExprId, ItemKey, LangItem, Mutbl, Name, PatId};
 use crate::machine::{Expectation, Flow, Frame, Machine, PendingFuture, Then};

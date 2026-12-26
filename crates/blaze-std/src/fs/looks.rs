@@ -26,7 +26,7 @@ use core::{cmp::Ordering, fmt};
 
 use blaze_core::{DirName, Done, Effect, FileName, Listing, Names, STAMP_MOST, Stamp as Stamped, Tag};
 use blaze_mem::Frame;
-use blaze_own::{Alloc, DropWith, LinearGuard, Share as _, Vec as OwnVec, cap::Vec as CapVec};
+use blaze_own::{Alloc, Share as _, Vec as OwnVec, cap::Vec as CapVec};
 
 use super::{Arc, Dir, EntryKind, FsError, FsKind, FsOp, Meta, Rights, Vec, call, scratch_oom, unexpected};
 use crate::{Stopped, cx::Cx, int::idx, io::Ends, mem::Bytes, path::Path, safety::IntNarrowExt as _};

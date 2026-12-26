@@ -32,7 +32,7 @@ use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 use blaze_own::{Alloc, cap};
-use crate::guarded::{Guarded, guard};
+use crate::guarded::guard;
 use blaze_sys::Errno;
 use libc::{mode_t, pid_t, size_t, ssize_t};
 use blaze_sys::posix::{io, proc};

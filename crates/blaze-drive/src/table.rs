@@ -11,13 +11,11 @@
 //! Every probe is counted ([`Table::ops`]): the linearity test reads the machine's bookkeeping
 //! as a count, not a time.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cell::Cell;
 
-use blaze_own::brand::{replace_linear, swap_linear};
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard};
+use blaze_own::{Alloc, AllocFailure, Erased};
 
 use crate::key::{Key, Name};
 
@@ -447,7 +445,7 @@ mod tests {
     #[test]
     #[cfg(target_pointer_width = "64")]
     fn widening_preserves_bucket_indices() -> Result<(), core::num::TryFromIntError> {
-        use blaze_own::DropWith;
+        
 
         let alloc = blaze_own::testing::heap().alloc();
         let limit = usize::try_from(u32::MAX)?;

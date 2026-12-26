@@ -274,6 +274,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
 ]
 
@@ -468,6 +469,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tar",
+ "tempfile",
  "toml",
  "ureq",
 ]
@@ -508,6 +510,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
+ "tempfile",
  "zstd",
 ]
 
@@ -1308,6 +1311,7 @@ dependencies = [
  "rustix",
  "serde_json",
  "sha2",
+ "tempfile",
  "tracing",
  "unicode-ident",
  "unicode-normalization",
@@ -1521,6 +1525,7 @@ dependencies = [
  "sha1",
  "sha2",
  "tar",
+ "tempfile",
  "toml",
  "toml_edit",
  "ureq",
@@ -3589,6 +3594,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
  "toml",
  "toml_edit",
 ]

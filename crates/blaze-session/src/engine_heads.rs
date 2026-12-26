@@ -1186,7 +1186,7 @@ impl HeadsStage {
                                 Err(cause) => {
                                     let cells = scope_cells(graph.name, &list, at, None, at_phase);
                                     let why = crate::engine_head_notes::leak(g, format_args!("its crate's check scope was not read: {cause}"));
-                                    bstd::error::ignored(cause, Ignore::SaidInRefusal);
+                                    drop(cause);
                                     pre_refused.push((idx, why, cells));
                                 }
                             }
@@ -1309,7 +1309,7 @@ impl HeadsStage {
                 // and the check scope the graph makes: both cells. Its cause printed, typed.
                 Err(cause) => {
                     let why = crate::engine_head_notes::leak(heap.alloc(), format_args!("its crate's check scope was not read: {cause}"));
-                    bstd::error::ignored(cause, Ignore::SaidInRefusal);
+                    drop(cause);
                     refuse(task, why, &scope_cells(graph.name, &list, at, None, at_phase), buffer);
                 }
             }
@@ -4294,7 +4294,7 @@ fn member_subjects<'r, 'p, 'h>(
         let (input, own_records) = match cache.records_of(read, cx, store, names, list, member, g) {
             Ok(found) => found,
             Err(why) => {
-                bstd::error::ignored(why, Ignore::SaidByItsOwnTasks);
+                drop(why);
                 continue;
             }
         };
@@ -4867,7 +4867,7 @@ impl HeadsStage {
                     if unread.is_none() {
                         unread = Some(crate::engine_head_notes::leak(g, format_args!("its check scope was not read: {cause}")));
                     }
-                    bstd::error::ignored(cause, Ignore::CountedAfterFirst);
+                    drop(cause);
                     continue;
                 }
             };
@@ -4924,7 +4924,7 @@ impl HeadsStage {
                         if unread.is_none() {
                             unread = Some(crate::engine_head_notes::leak(g, format_args!("its check scope was not read: {cause}")));
                         }
-                        bstd::error::ignored(cause, Ignore::CountedAfterFirst);
+                        drop(cause);
                         continue;
                     }
                 };
@@ -4946,7 +4946,7 @@ impl HeadsStage {
                         if unread.is_none() {
                             unread = Some(crate::engine_head_notes::leak(g, format_args!("its check scope was not read: {cause}")));
                         }
-                        bstd::error::ignored(cause, Ignore::CountedAfterFirst);
+                        drop(cause);
                         continue;
                     }
                 };
@@ -5159,7 +5159,7 @@ impl HeadsStage {
                     let (input, own_records) = match cache.records_of(read, cx, store, names, &list, member, g) {
                         Ok(found) => found,
                         Err(why) => {
-                            bstd::error::ignored(why, Ignore::SaidByItsOwnTasks);
+                            drop(why);
                             continue;
                         }
                     };
@@ -7282,8 +7282,8 @@ mod nested {
             semantic_deps_part: None,
         });
         stage.clear_reentered_rows(&wave_tasks, at_phase);
-        bstd::test::assert_eq!(stage.refused.len(), 1, "re-entered tasks must have stale refusals cleared");
-        bstd::test::assert_eq!(stage.refused.first().map(|r| r.name), Some(sig_unrelated));
+        assert_eq!(stage.refused.len(), 1, "re-entered tasks must have stale refusals cleared");
+        assert_eq!(stage.refused.first().map(|r| r.name), Some(sig_unrelated));
         assert!(stage.made.is_empty(), "re-entered task must have prior Made row cleared");
     }
 }

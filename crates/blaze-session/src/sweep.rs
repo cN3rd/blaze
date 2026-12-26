@@ -680,8 +680,8 @@ impl<'f> CapTexts<'f> {
     }
 
     pub(crate) fn get(&self, i: usize) -> Option<&str> {
-        let end = idx(*self.ends.get(i)?);
-        let start = if i == 0 { 0 } else { idx(*self.ends.get(i - 1)?) };
+        let end = ((*self.ends.get(i)?) as usize);
+        let start = if i == 0 { 0 } else { ((*self.ends.get(i - 1)?) as usize) };
         let bytes = self.bytes.get(start..end)?;
         match core::str::from_utf8(bytes) {
             Ok(text) => Some(text),
@@ -749,7 +749,7 @@ impl<'f> Rows<'f> {
     }
 
     pub fn path(&self, leaf: &Leaf) -> &str {
-        self.names.text(idx(leaf.path))
+        self.names.text((leaf.path as usize))
     }
 
     pub fn push(&mut self, kind: LeafKind, flags: u8, path: &str, stamp: Option<Stamp>, id: ContentId) {
@@ -1601,7 +1601,7 @@ impl<'f> Looked<'f> {
             if index == NO_LOOK {
                 return Err(CliError::Text { what: "sweep path index collides with the missing look marker" });
             }
-            *at.get_mut(idx(*row)).and_then(|slots| slots.get_mut(usize::from(*which)))
+            *at.get_mut(((*row) as usize)).and_then(|slots| slots.get_mut(usize::from(*which)))
                 .ok_or_else(|| CliError::Text { what: "invalid sweep row or path variant" })? = index;
         }
         let mut counts = LookCounts { asked: u32::try_from(paths.len()).unwrap_or(u32::MAX), ..LookCounts::default() };
@@ -1614,7 +1614,7 @@ impl<'f> Looked<'f> {
             for idx in 0..paths.len() {
                 dir_order.push(u32::try_from(idx).map_err(|_| CliError::Text { what: "sweep.rs looks: past 2^32 paths" })?);
             }
-            let directory = |index: u32| paths.get(idx(index)).map(|path| parent_dir(path.as_str()));
+            let directory = |index: u32| paths.get((index as usize)).map(|path| parent_dir(path.as_str()));
             dir_order.sort_unstable_by_key(|&idx| (directory(idx), idx));
             let worker_count = usize::try_from(workers.get()).map_err(|_| CliError::Text { what: "sweep worker count exceeds address space" })?;
             let shards = worker_count.saturating_mul(2);
@@ -1688,7 +1688,7 @@ impl<'f> Looked<'f> {
                         for shard in slice.iter_mut() {
                             let mut batch = GuardedVec::with_capacity_in(shard.indices.len(), wframe.arena().alloc());
                             for &orig in shard.indices.iter() {
-                                batch.push(paths_slice.get(idx(orig)).ok_or(ShardFactsError::PathIndex)?.clone());
+                                batch.push(paths_slice.get((orig as usize)).ok_or(ShardFactsError::PathIndex)?.clone());
                             }
                             let facts = root.facts_of(wcx, &batch, wframe).map_err(ShardFactsError::Facts)?;
                             shard.listed = facts.listed();
@@ -1723,7 +1723,7 @@ impl<'f> Looked<'f> {
                 let mut looks = GuardedVec::with_capacity_in(paths.len(), alloc);
                 looks.resize(paths.len(), gone);
                 for (&orig, slot) in dir_order.iter().zip(flat_looks.iter()) {
-                    *looks.get_mut(idx(orig)).ok_or_else(|| CliError::Text { what: "invalid sweep look index" })? =
+                    *looks.get_mut((orig as usize)).ok_or_else(|| CliError::Text { what: "invalid sweep look index" })? =
                         (*slot).ok_or_else(|| CliError::Text { what: "sweep shard omitted a look" })?;
                 }
                 return Ok(Looked { at, looks, counts });
@@ -1743,7 +1743,7 @@ impl<'f> Looked<'f> {
     /// Row `i`'s look of its path (`which` 0) or of a module slot's `x/mod.rs` (1).
     fn look(&self, i: usize, which: usize) -> Option<&bstd::fs::Look> {
         let index = *self.at.get(i)?.get(which)?;
-        (index != NO_LOOK).then(|| self.looks.get(idx(index))).flatten()
+        (index != NO_LOOK).then(|| self.looks.get((index as usize))).flatten()
     }
 
     /// Settled [`Stamp`] extracted directly from row `i`'s batched `Look` (zero extra stat
@@ -2374,8 +2374,8 @@ impl<'f> Leaves<'f> {
             return Err(refuse(bytes.len(), WireWhy::Short));
         }
         let read = |at| word(bytes, at).ok_or_else(|| refuse(at, WireWhy::Short));
-        let (rows, name_bytes) = (read(4)?, idx(read(8)?));
-        let count = idx(rows);
+        let (rows, name_bytes) = (read(4)?, ((read(8)?) as usize));
+        let count = (rows as usize);
         let names = HEADER;
         // Bound both columns before multiplying or adding untrusted counts,
         // including on 32-bit readers.
@@ -2402,7 +2402,7 @@ impl<'f> Leaves<'f> {
         let mut previous = None;
         for k in 0..count {
             let raw_end = read(ends + 4 * k)?;
-            let end = idx(raw_end);
+            let end = (raw_end as usize);
             if end < start || end > name_bytes {
                 return Err(refuse(ends + 4 * k, WireWhy::Count(raw_end)));
             }
@@ -2443,7 +2443,7 @@ impl<'f> Leaves<'f> {
     }
 
     pub fn len(&self) -> usize {
-        idx(self.rows)
+        (self.rows as usize)
     }
 
     pub(crate) fn has_snapshot(&self) -> bool {
@@ -2923,7 +2923,7 @@ mod tests {
         malformed[12..16].copy_from_slice(&257u32.to_le_bytes());
         let Err(error) = Leaves::of(&malformed) else { panic!("accepted malformed leaves") };
         assert!(matches!(&error, CliError::Leaves(WireError { at: 12, .. })));
-        bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+        drop(error);
         let (leaves, older) = Leaves::of(&bytes).expect("read back");
         assert!(older.is_none());
         for (offset, value) in [(1, DIRECT_PATH), (2, 1), (3, 1)] {
@@ -2931,7 +2931,7 @@ mod tests {
             bad[leaves.row_at + offset] = value;
             let Err(error) = Leaves::of(&bad) else { panic!("accepted invalid leaves") };
             assert!(matches!(&error, CliError::Leaves(_)));
-            bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+            drop(error);
         }
         let read: std::vec::Vec<(LeafKind, &str, u8, ContentId)> =
             (0..leaves.len()).map(|k| (leaves.row(k).kind, leaves.path(k), leaves.row(k).flags, leaves.row(k).id)).collect();

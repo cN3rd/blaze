@@ -44,7 +44,7 @@ use core::alloc::Allocator;
 use blaze_core::Effect;
 use blaze_ids::ContentId;
 use blaze_int::Int;
-use blaze_own::{Erased, Share};
+use blaze_own::Share;
 use blaze_keyed::{
     kind::{Namespace, ReservedTag, Tag},
     store::StoreError,

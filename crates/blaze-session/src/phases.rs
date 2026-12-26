@@ -274,7 +274,7 @@ impl Phases {
         let row = self.len.min(MOST - 1);
         self.mark(name);
         let used = frame.used();
-        self.held.phases[row] += bstd::int::Cast::<usize, u64>::widen(used.saturating_sub(self.held.phase_at));
+        self.held.phases[row] += (used.saturating_sub(self.held.phase_at) as u64);
         self.held.phase_at = used;
         self.held.seen = (used, frame.reserved());
     }
@@ -314,7 +314,7 @@ impl Phases {
         let ns = self.held.kind_since.and_then(|since| now.since(since)).map_or(0, nanos);
         self.held.kind_since = Some(now);
         let used = frame.used();
-        let bytes = bstd::int::Cast::<usize, u64>::widen(used.saturating_sub(self.held.kind_at));
+        let bytes = (used.saturating_sub(self.held.kind_at) as u64);
         self.held.kind_at = used;
         self.held.seen = (used, frame.reserved());
         self.charge(kind, bytes, ns);

@@ -26,11 +26,12 @@
 
 use core::fmt;
 use std::{collections::BTreeSet, path::Path, time::Instant};
+use tempfile::TempDir;
 
 use blaze_core::{
     FileName,
     sim::{Faults, Sim},
-    temp::TempDir,
+
     threads::Threads,
 };
 use blaze_ids::ContentId;
@@ -201,7 +202,7 @@ fn key(n: u32) -> Key {
 /// 303 bytes, some ending inside a block.
 fn value(n: u32) -> Vec<u8> {
     let mut bytes = n.to_le_bytes().to_vec();
-    bytes.extend((0..(blaze_int::idx(n) * 37) % 300).map(|i| blaze_int::idx(n).wrapping_mul(29).wrapping_add(i).to_le_bytes()[0]));
+    bytes.extend((0..((n as usize) * 37) % 300).map(|i| (n as usize).wrapping_mul(29).wrapping_add(i).to_le_bytes()[0]));
     bytes
 }
 
@@ -488,7 +489,7 @@ fn a_snapshot_is_read_from_eight_threads_at_once() {
 }
 
 fn host_store<'f>(dir: &TempDir, process: u64, boot: u64, root: &'f Frame) -> Driven<Threads, &'f Frame> {
-    must_ok(std::fs::create_dir_all(dir.join("plain")), "plain dir");
+    must_ok(std::fs::create_dir_all(dir.path().join("plain")), "plain dir");
     let driver = Threads::new(dir.path(), 1);
     must_ok(Driven::with(driver, dir.path(), cfg(process, boot, root), root), "host store opens")
 }
@@ -507,7 +508,7 @@ fn write_segments(dir: &TempDir, root: &Frame, groups: &[&[u32]]) -> std::path::
         assert_eq!(rows.len(), groups.len());
         let tail = must_some(rows.last(), "a segment");
         assert!(!tail.sealed);
-        dir.join(store.core().segment_file(tail.id).as_str())
+        dir.path().join(store.core().segment_file(tail.id).as_str())
     })
 }
 
@@ -516,7 +517,7 @@ fn snapshot_rejects_same_boot_entries_pointing_into_framing() {
     use blaze_keyed::store::{ALIGN, ENTRY, FOOTER};
 
     for into_index in [false, true] {
-        let dir = TempDir::for_test("blaze-cas-snapshot-place");
+        let dir = tempfile::Builder::new().prefix("blaze-cas-snapshot-place").tempdir().unwrap();
         let root = test_root();
         let file = write_segments(&dir, &root, &[&[0]]);
         let mut bytes = must_ok(std::fs::read(&file), "read segment");
@@ -533,7 +534,7 @@ fn snapshot_rejects_same_boot_entries_pointing_into_framing() {
 #[test]
 fn lazy_snapshot_skips_missing_and_corrupt_earlier_boot_tails() {
     for missing in [false, true] {
-        let dir = TempDir::for_test("blaze-cas-snapshot-tail");
+        let dir = tempfile::Builder::new().prefix("blaze-cas-snapshot-tail").tempdir().unwrap();
         let root = test_root();
         let tail = write_segments(&dir, &root, &[&[0], &[1, 2]]);
         if missing {
@@ -563,7 +564,7 @@ fn lazy_snapshot_skips_missing_and_corrupt_earlier_boot_tails() {
 
 #[test]
 fn lazy_grace_applies_only_to_the_first_unpinned_map() {
-    let dir = TempDir::for_test("blaze-cas-snapshot-grace");
+    let dir = tempfile::Builder::new().prefix("blaze-cas-snapshot-grace").tempdir().unwrap();
     let root = test_root();
     write_segments(&dir, &root, &[&[0]]);
     let mut reader = host_store(&dir, 2, 1, &root);
@@ -614,7 +615,7 @@ fn lazy_grace_applies_only_to_the_first_unpinned_map() {
 #[test]
 fn snapshot_refuses_broken_and_busy_owners_before_sealing() {
     for broken in [false, true] {
-        let dir = TempDir::for_test("blaze-cas-snapshot-refusal");
+        let dir = tempfile::Builder::new().prefix("blaze-cas-snapshot-refusal").tempdir().unwrap();
         let root = test_root();
         let mut store = if broken {
             let file = write_segments(&dir, &root, &[&[0]]);
@@ -671,7 +672,7 @@ fn snapshot_refuses_broken_and_busy_owners_before_sealing() {
 /// Ribbon sidecar matches a queried key — never scanning the whole store on boot.
 #[test]
 fn open_lazy_snapshot_maps_only_hit_segments_not_whole_store() {
-    let dir = TempDir::for_test("blaze-cas-lazy-snap");
+    let dir = tempfile::Builder::new().prefix("blaze-cas-lazy-snap").tempdir().unwrap();
     let root = test_root();
     {
         let store = host_store(&dir, 1, 7, &root);

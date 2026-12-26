@@ -6,7 +6,7 @@
 use blaze_own::cap::VecInCompat;
 use blaze_own::hash_tables::ReservedMap as _;
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, CloneIn, DropWith, LinearGuard, Vec, blaze_int::Cast};
+use blaze_own::{Alloc, CloneIn, DropWith, Vec, blaze_int::Cast};
 use blaze_own::cap::Vec as CapVec;
 use crate::{scratch_vec, table_index, u32_to_usize};
 use crate::checked_record::{float_tag, mutbl_tag};

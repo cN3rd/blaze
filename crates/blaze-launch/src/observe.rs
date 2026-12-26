@@ -41,7 +41,6 @@
 //! [`ObservePlant`] takes each safeguard out, and the simulation's oracle (`tests::observe`)
 //! catches each.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Erased, cap::Vec};
@@ -504,7 +503,7 @@ impl<A: Allocator + Copy, P: Planted<ObservePlant>> Observe<A, P> {
 #[cfg(test)]
 mod invalidate_tests {
     use super::*;
-    use blaze_own::{DropWith, LinearGuard};
+    
 
     #[test]
     fn undeclared_reads_are_lazy_and_unrepresentable_writes_do_nothing() {

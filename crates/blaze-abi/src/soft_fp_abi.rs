@@ -1,8 +1,7 @@
 //! Scalar half and quad ABI locations and legalization decisions.
 
-use blaze_own::cap::VecCompat;
 use blaze_lir::{Op, Scalar, Ty, Value, View, flags::{FloatCond, IntCond}, func::{Conv, ParamKind, SigId, SigRec}, legalize::SoftFloat};
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FpAbiTarget {
@@ -505,7 +504,7 @@ mod tests {
         AbiLocation, Fp16Lowering, FpAbiTarget, NativeFp16Op, QuadSign, RegWidth,
         ScalarFpLowering, SoftFpHelper, classify_fp_sig, legalize_scalar_fp_op, plan_soft_fp_function,
     };
-    use blaze_own::{Alloc, DropWith, LinearGuard};
+    use blaze_own::Alloc;
     use blaze_lir::{
         Flags, Op, Ty,
         builder::{Builder, Full, Param, Variadic},

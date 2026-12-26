@@ -3,13 +3,12 @@
 //! Without the piece: "unresolved import `blaze_native::layout`".
 
 
-use blaze_own::cap::VecCompat;
 use blaze_native::image::{FixTo, Fixup, Image, Import, Region};
 use blaze_native::layout::{Layout, LayoutError, lay};
 use blaze_native::object::{Bind, Def, Object, Reloc, RelocKind, RelocTo, Section, SectionKind, Symbol};
 use blaze_native::resolve::{Input, InputKind, Origin, Plan, Pulled, Resolution};
 use blaze_native::unwind::{Row, write_unwind_info};
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 
 const ORIGIN: Origin<'static> = Origin { package: "t@0.1.0", file: "libt.a" };
 

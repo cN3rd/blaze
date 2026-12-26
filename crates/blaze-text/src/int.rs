@@ -5,7 +5,7 @@
 //! signed value are its two's-complement bits at its own width, as `core::fmt`'s `{:x}` and
 //! `{:b}` are.
 
-use blaze_int::{Int as _, idx};
+use blaze_int::Int as _;
 use blaze_own::planted::{NoPlant, Planted};
 
 use const_hex::{HEX_CHARS_LOWER, HEX_CHARS_UPPER};
@@ -73,12 +73,12 @@ pub(crate) fn u64_into_planted<const N: usize, P: Planted<TextPlant>>(mut n: u64
     while m >= 100 {
         let r = m % 100;
         m /= 100;
-        out.front_pair(idx(r), plant);
+        out.front_pair(r as usize, plant);
     }
     if m >= 10 {
-        out.front_pair(idx(m), plant);
+        out.front_pair(m as usize, plant);
     } else {
-        out.front_digit(HEX_CHARS_LOWER, idx(m));
+        out.front_digit(HEX_CHARS_LOWER, m as usize);
     }
 }
 
@@ -86,10 +86,10 @@ pub(crate) fn u64_into_planted<const N: usize, P: Planted<TextPlant>>(mut n: u64
 #[inline(always)]
 fn eight_into<const N: usize, P: Planted<TextPlant>>(n: u32, out: &mut Ascii<N>, plant: P) {
     let (high, low) = (n / 10_000, n % 10_000);
-    out.front_pair(idx(low % 100), plant);
-    out.front_pair(idx(low / 100), plant);
-    out.front_pair(idx(high % 100), plant);
-    out.front_pair(idx(high / 100), plant);
+    out.front_pair((low % 100) as usize, plant);
+    out.front_pair((low / 100) as usize, plant);
+    out.front_pair((high % 100) as usize, plant);
+    out.front_pair((high / 100) as usize, plant);
 }
 
 const TEN_19: u64 = 10_000_000_000_000_000_000;
@@ -716,7 +716,7 @@ impl Integer for usize {
     }
     #[inline(always)]
     fn decimal_into_planted<P: Planted<TextPlant>>(self, out: &mut Decimal, plant: P) {
-        u64_into_planted(blaze_int::Cast::<usize, u64>::widen(self), out, plant);
+        u64_into_planted(self as u64, out, plant);
     }
 }
 
@@ -779,7 +779,7 @@ impl Integer for isize {
     }
     #[inline(always)]
     fn decimal_into_planted<P: Planted<TextPlant>>(self, out: &mut Decimal, plant: P) {
-        u64_into_planted(blaze_int::Cast::<usize, u64>::widen(self.unsigned_abs()), out, plant);
+        u64_into_planted(self.unsigned_abs() as u64, out, plant);
     }
 }
 
@@ -947,5 +947,5 @@ pub(crate) fn decimal_planted<I: Integer, P: Planted<TextPlant>>(x: I, plant: P)
 
 /// The hex digit count of a width: `BITS / 4`.
 pub(crate) fn nibbles<I: Integer>() -> usize {
-    idx(I::BITS / 4)
+    (I::BITS / 4) as usize
 }

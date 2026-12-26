@@ -21,7 +21,6 @@
 //! Pure sans-IO, `#![no_std]`, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit
 //! allocator only. Scratch storage is scoped to a validation run.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{AllocFailure, cap::Vec};
@@ -794,7 +793,7 @@ mod tests {
     use super::{
         OutcomeSummary, ValidationOpts, prove_i8_rewrite_exact, test_report, validate_equivalence,
     };
-    use crate::simplify::sound_tests::{must_ok, must_some, must_some_msg};
+    use crate::simplify::sound_tests::{must_ok, must_some_msg};
     use crate::{
         Flags, IntCond, Op, Ty,
         builder::{Builder, Full, Param, Variadic},

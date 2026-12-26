@@ -17,15 +17,15 @@ use blaze_text::{Parse, Writes, twins};
 
 const N: u32 = 2_000_000;
 const MASK: u32 = 1023;
-const SAMPLES: usize = blaze_int::idx(MASK) + 1;
+const SAMPLES: usize = (MASK as usize) + 1;
 
 fn raw(mut body: impl FnMut(usize)) -> f64 {
     for i in 0..N / 10 {
-        body(blaze_int::idx(i & MASK));
+        body(((i & MASK) as usize));
     }
     let start = Instant::now();
     for i in 0..N {
-        body(blaze_int::idx(i & MASK));
+        body(((i & MASK) as usize));
     }
     start.elapsed().as_secs_f64() * 1e9 / f64::from(N)
 }

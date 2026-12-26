@@ -4473,31 +4473,31 @@ mod tests {
 
         let alloc = blaze_own::testing::heap().alloc();
         let cfg = config(FileName::new("store").expect("a store name"), &Settings::default(), Facts { boot: Some(1), nonce: 1 }, alloc);
-        let lent = bstd::test::expect_ok(open(Sim::new(42, Faults::default()), cfg, alloc));
+        let lent = open(Sim::new(42, Faults::default()), cfg, alloc).unwrap();
         let test = TestId([7; 32]);
         let address = Address([1; 32]);
         assert_eq!(bstd::test::expect_ok(read_pass(&lent, test, address)), None);
-        let bytes = bstd::test::expect_ok(Verdict::Pass(Passed::KEPT).encode(alloc));
+        let bytes = Verdict::Pass(Passed::KEPT).encode(alloc).unwrap();
         let key = result_slot_key(address, Slot::Pass);
-        let _put = bstd::test::expect_ok(lent.put(&key, Namespace::LOCAL, TestRun::TAG, bytes.as_slice()));
+        let _put = lent.put(&key, Namespace::LOCAL, TestRun::TAG, bytes.as_slice()).unwrap();
         assert_eq!(bstd::test::expect_ok(read_pass(&lent, test, address)), Some(Passed::KEPT));
 
         let broken = Address([2; 32]);
         let key = result_slot_key(broken, Slot::Pass);
-        let _put = bstd::test::expect_ok(lent.put(&key, Namespace::LOCAL, TestRun::TAG, b"bad"));
+        let _put = lent.put(&key, Namespace::LOCAL, TestRun::TAG, b"bad").unwrap();
         match read_pass(&lent, test, broken) {
             Err(RunError::ResultRecord { test: id, slot: Slot::Pass, why: result::ResultError::Short { len: 3, .. } }) => assert_eq!(id, test),
             other => panic!("expected a truncated pass record, got {other:?}"),
         }
 
         let unkept = Passed::canonical(Err(NotKept::Clock));
-        let rejected = bstd::test::expect_ok(Verdict::Pass(unkept).encode(alloc));
+        let rejected = Verdict::Pass(unkept).encode(alloc).unwrap();
         for (at, tag, payload) in [
             (Address([3; 32]), TestIndex::TAG, bytes.as_slice()),
             (Address([4; 32]), TestRun::TAG, rejected.as_slice()),
         ] {
             let key = result_slot_key(at, Slot::Pass);
-            let _put = bstd::test::expect_ok(lent.put(&key, Namespace::LOCAL, tag, payload));
+            let _put = lent.put(&key, Namespace::LOCAL, tag, payload).unwrap();
             match read_pass(&lent, test, at) {
                 Err(RunError::ResultMisfiled { test: id, slot: Slot::Pass }) => assert_eq!(id, test),
                 other => panic!("expected a misfiled pass, got {other:?}"),
@@ -4520,7 +4520,7 @@ mod tests {
 
         let alloc = blaze_own::testing::heap().alloc();
         let cfg = config(FileName::new("store").expect("a store name"), &StoreSettings::default(), Facts { boot: Some(1), nonce: 1 }, alloc);
-        let lent = bstd::test::expect_ok(open(Sim::new(41, Faults::default()), cfg, alloc));
+        let lent = open(Sim::new(41, Faults::default()), cfg, alloc).unwrap();
         let id = ContentId([0x5a; 32]);
         let cert = [0xa1; 32];
         let mut closed = Set::with_hasher_in(FixedState::default(), alloc);
@@ -4535,8 +4535,8 @@ mod tests {
 
         let junk: &[u8] = b"not a BZTV record";
         let junk_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, junk));
-        let _put = bstd::test::expect_ok(lent.put(&junk_key, Namespace::LOCAL, TestIndex::TAG, junk));
-        let _pointed = bstd::test::expect_ok(lent.point(TestIndex::TAG, &verified_ptr_key(id), &junk_key));
+        let _put = lent.put(&junk_key, Namespace::LOCAL, TestIndex::TAG, junk).unwrap();
+        let _pointed = lent.point(TestIndex::TAG, &verified_ptr_key(id), &junk_key).unwrap();
         match read_verified(&lent, id, cert, cert, &mut closed, &mut ws) {
             Err(CacheError::Corrupt(_)) => {}
             other => panic!("a record that does not decode must be refused, not read as nothing verified: {:?}", other.map(|read| read.is_some())),
@@ -4545,8 +4545,8 @@ mod tests {
         let mut good = { Scratch::new(alloc) };
         encode_verified(cert, cert, &[([1; 32], [2; 32])], &[], &mut good);
         let good_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, good.as_slice()));
-        let _put = bstd::test::expect_ok(lent.put(&good_key, Namespace::LOCAL, TestIndex::TAG, good.as_slice()));
-        let _pointed = bstd::test::expect_ok(lent.point(TestIndex::TAG, &verified_ptr_key(id), &good_key));
+        let _put = lent.put(&good_key, Namespace::LOCAL, TestIndex::TAG, good.as_slice()).unwrap();
+        let _pointed = lent.point(TestIndex::TAG, &verified_ptr_key(id), &good_key).unwrap();
         match read_verified(&lent, id, cert, cert, &mut closed, &mut ws) {
             Ok(Some(VerifiedRead { loaded: (1, 0), .. })) => {}
             Ok(Some(VerifiedRead { loaded, .. })) => panic!("a well-formed record loaded {loaded:?}, not its one closed pair"),
@@ -5000,8 +5000,8 @@ mod tests {
         assert_eq!(bytes_a.as_slice(), bytes_b.as_slice());
 
         // Writing BOTH into the shared CAS store under the same `slot_key` succeeds with ZERO TwoValues!
-        bstd::test::expect_ok(lent.put(&slot_key, Namespace::LOCAL, TestRun::TAG, bytes_a.as_slice()));
-        bstd::test::expect_ok(lent.put(&slot_key, Namespace::LOCAL, TestRun::TAG, bytes_b.as_slice()));
+        lent.put(&slot_key, Namespace::LOCAL, TestRun::TAG, bytes_a.as_slice()).unwrap();
+        lent.put(&slot_key, Namespace::LOCAL, TestRun::TAG, bytes_b.as_slice()).unwrap();
 
         // Commit distinct per-checkout heads (`wt_a` has micros=123, `wt_b` has micros=999_999).
         let asks = [Ask::Fn(fn_sym)];
@@ -5061,14 +5061,14 @@ mod tests {
                 plant: TestCachePlant::None,
                 alloc,
             };
-            bstd::test::expect_ok(cache.head(SuiteId(0), head_bytes));
-            bstd::test::expect_ok(cache.postings(SuiteId(0), postings.as_slice()));
-            bstd::test::expect_ok(cache.commit(&RunIds::empty_for_tests()));
+            cache.head(SuiteId(0), head_bytes).unwrap();
+            cache.postings(SuiteId(0), postings.as_slice()).unwrap();
+            cache.commit(&RunIds::empty_for_tests()).unwrap();
         };
 
         commit_head(wt_a, head_a.as_slice());
         commit_head(wt_b, head_b.as_slice());
-        bstd::test::expect_ok(after_answer(&test_cx(), &lent, 0));
+        after_answer(&test_cx(), &lent, 0).unwrap();
 
         // Reopen and prove BOTH worktrees kept their own independent heads (`micros` preserved!)
         // while reading the exact same shared pass record.
@@ -5202,8 +5202,8 @@ mod tests {
             cache1.answer(SuiteId(0), test_pure, &[fn_pure], &[], &mut pure_digests, alloc).expect("answer test_pure")
         };
         let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode(alloc) else { panic!("encode pass") };
-        bstd::test::expect_ok(cache1.file(SuiteId(0), test_reader, addr_reader_v1, Slot::Pass, pass_bytes.as_slice()));
-        bstd::test::expect_ok(cache1.file(SuiteId(0), test_pure, addr_pure, Slot::Pass, pass_bytes.as_slice()));
+        cache1.file(SuiteId(0), test_reader, addr_reader_v1, Slot::Pass, pass_bytes.as_slice()).unwrap();
+        cache1.file(SuiteId(0), test_pure, addr_pure, Slot::Pass, pass_bytes.as_slice()).unwrap();
 
         // Impure CLOCK_REALTIME test is refused by `result::file` and stored as `Last::NotKept(NotKept::Clock)`.
         assert_eq!(
@@ -5237,10 +5237,10 @@ mod tests {
         ) else {
             panic!("encode postings");
         };
-        bstd::test::expect_ok(cache1.head(SuiteId(0), head_bytes.as_slice()));
-        bstd::test::expect_ok(cache1.postings(SuiteId(0), post_bytes.as_slice()));
-        bstd::test::expect_ok(cache1.commit(&empty_ids));
-        bstd::test::expect_ok(after_answer(&test_cx(), &lent, 0));
+        cache1.head(SuiteId(0), head_bytes.as_slice()).unwrap();
+        cache1.postings(SuiteId(0), post_bytes.as_slice()).unwrap();
+        cache1.commit(&empty_ids).unwrap();
+        after_answer(&test_cx(), &lent, 0).unwrap();
 
         // 2. Cold reboot + edit `tests/data.json` (even with `same_cert`!): ONLY `r_file` moves ->
         //    `test_reader` misses `look`, `test_pure` stays cached, `test_clock` is NotKept(Clock).
@@ -5313,7 +5313,7 @@ mod tests {
         let addr_planted_v1 = compute_address(test_reader, &[(fn_reader, [0xC1; 32])], &[]);
         let ok_pass = Verdict::Pass(Passed::KEPT).encode(alloc);
         if let Ok(bytes) = ok_pass {
-            bstd::test::expect_ok(lent2.put(&result_slot_key(addr_planted_v1, Slot::Pass), Namespace::LOCAL, TestRun::TAG, bytes.as_slice()));
+            lent2.put(&result_slot_key(addr_planted_v1, Slot::Pass), Namespace::LOCAL, TestRun::TAG, bytes.as_slice()).unwrap();
         }
         let (cache_planted, _, _, _) = TestCache::open_with(
             &lent2,
@@ -5534,7 +5534,7 @@ mod tests {
             tid_b[1] = u8::try_from(i).unwrap_or(0);
             let tid = TestId(tid_b);
             let addr = compute_address(tid, &[(sym, ck)], &[]);
-            bstd::test::expect_ok(cache1.file(SuiteId(0), tid, addr, Slot::Pass, pass_bytes.as_slice()));
+            cache1.file(SuiteId(0), tid, addr, Slot::Pass, pass_bytes.as_slice()).unwrap();
             asks_storage.push([Ask::Fn(sym)]);
             post_pairs.push((Ask::Fn(sym), tid));
         }
@@ -5557,10 +5557,10 @@ mod tests {
         }
         let Ok(hbytes) = encode_head(head_rows.as_slice(), &[], alloc) else { panic!("head") };
         let Ok(pbytes) = encode_postings(post_pairs.as_slice(), alloc) else { panic!("postings") };
-        bstd::test::expect_ok(cache1.head(SuiteId(0), hbytes.as_slice()));
-        bstd::test::expect_ok(cache1.postings(SuiteId(0), pbytes.as_slice()));
-        bstd::test::expect_ok(cache1.commit(&ids1));
-        bstd::test::expect_ok(after_answer(&cx, &lent1, 0));
+        cache1.head(SuiteId(0), hbytes.as_slice()).unwrap();
+        cache1.postings(SuiteId(0), pbytes.as_slice()).unwrap();
+        cache1.commit(&ids1).unwrap();
+        after_answer(&cx, &lent1, 0).unwrap();
 
         // 2. The edited tree's RunIds are already available. Get the baseline from the stored
         // suite and apply its delta, so only fn 17 is re-hashed and reported as moved.
@@ -5790,7 +5790,7 @@ mod tests {
         let Ok(pass_with_output) = Verdict::Pass(Passed { output: Some(output_digest), ..Passed::KEPT }).encode(alloc) else {
             panic!("pass with output");
         };
-        bstd::test::expect_ok(cache1.put_pass_output(blob.as_slice()));
+        cache1.put_pass_output(blob.as_slice()).unwrap();
         let mut asks_storage: Scratch<[Ask; 1]> = { Scratch::with_capacity(N_FNS, alloc) };
         let mut head_rows = { Scratch::with_capacity(N_FNS, alloc) };
         let mut post_pairs = { Scratch::with_capacity(N_FNS, alloc) };
@@ -5814,7 +5814,7 @@ mod tests {
             let tid = TestId(tid_b);
             let addr = compute_address(tid, &[(sym, ck)], &[]);
             let bytes = if i == 9 { pass_with_output.as_slice() } else { pass_bytes.as_slice() };
-            bstd::test::expect_ok(cache1.file(SuiteId(0), tid, addr, Slot::Pass, bytes));
+            cache1.file(SuiteId(0), tid, addr, Slot::Pass, bytes).unwrap();
             if i == 9 {
                 addr9_v1 = addr;
                 sym9 = sym;
@@ -5829,10 +5829,10 @@ mod tests {
         }
         let Ok(h1) = encode_head(head_rows.as_slice(), &[], alloc) else { panic!("h1") };
         let Ok(p1) = encode_postings(post_pairs.as_slice(), alloc) else { panic!("p1") };
-        bstd::test::expect_ok(cache1.head(SuiteId(0), h1.as_slice()));
-        bstd::test::expect_ok(cache1.postings(SuiteId(0), p1.as_slice()));
-        bstd::test::expect_ok(cache1.commit(&ids1));
-        bstd::test::expect_ok(after_answer(&cx, &lent1, 0));
+        cache1.head(SuiteId(0), h1.as_slice()).unwrap();
+        cache1.postings(SuiteId(0), p1.as_slice()).unwrap();
+        cache1.commit(&ids1).unwrap();
+        after_answer(&cx, &lent1, 0).unwrap();
 
         // 2. Simulated reboot + 1-item edit -> rehashed_fns == 1, file v2 pass & commit.
         let lent2 = open_store(lent1.into_store().into_driver(), 2, 2);
@@ -5849,12 +5849,12 @@ mod tests {
         };
         assert_ne!(addr9_v2, addr9_v1, "edited item 9 must hash to a new Address");
         assert!(at_v2.pass.is_none(), "edited item 9 must miss v1 BZTR");
-        bstd::test::expect_ok(cache2.file(SuiteId(0), tid9, addr9_v2, Slot::Pass, pass_bytes.as_slice()));
+        cache2.file(SuiteId(0), tid9, addr9_v2, Slot::Pass, pass_bytes.as_slice()).unwrap();
         head_rows[9].last = Last::Passed { address: addr9_v2 };
         let Ok(h2) = encode_head(head_rows.as_slice(), &[], alloc) else { panic!("h2") };
-        bstd::test::expect_ok(cache2.head(SuiteId(0), h2.as_slice()));
-        bstd::test::expect_ok(cache2.commit(&ids2));
-        bstd::test::expect_ok(after_answer(&cx, &lent2, 0));
+        cache2.head(SuiteId(0), h2.as_slice()).unwrap();
+        cache2.commit(&ids2).unwrap();
+        after_answer(&cx, &lent2, 0).unwrap();
 
         // 3. Simulated second reboot + revert item 9 back to v1 -> rehashed_fns == 1 AND BZTR hits v1 pass!
         let lent3 = open_store(lent2.into_store().into_driver(), 3, 3);
@@ -5936,14 +5936,14 @@ mod tests {
             cache1.answer(SuiteId(0), tid, &[fn_sym], &[r_bin], &mut digs1, alloc).expect("answer v1")
         };
         let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode(alloc) else { panic!("pass") };
-        bstd::test::expect_ok(cache1.file(SuiteId(0), tid, addr_v1, Slot::Pass, pass_bytes.as_slice()));
+        cache1.file(SuiteId(0), tid, addr_v1, Slot::Pass, pass_bytes.as_slice()).unwrap();
         let asks = [Ask::Fn(fn_sym), Ask::Read(r_bin)];
         let Ok(h1) = encode_head(&[HeadRow { test: tid, last: Last::Passed { address: addr_v1 }, micros: 1, asks: &asks }], digs1.as_slice(), alloc) else { panic!("h1") };
         let Ok(p1) = encode_postings(&[(Ask::Fn(fn_sym), tid), (Ask::Read(r_bin), tid)], alloc) else { panic!("p1") };
-        bstd::test::expect_ok(cache1.head(SuiteId(0), h1.as_slice()));
-        bstd::test::expect_ok(cache1.postings(SuiteId(0), p1.as_slice()));
-        bstd::test::expect_ok(cache1.commit(&empty_ids));
-        bstd::test::expect_ok(after_answer(&cx, &lent1, 0));
+        cache1.head(SuiteId(0), h1.as_slice()).unwrap();
+        cache1.postings(SuiteId(0), p1.as_slice()).unwrap();
+        cache1.commit(&empty_ids).unwrap();
+        after_answer(&cx, &lent1, 0).unwrap();
 
         // 2. Reboot + binary closure digest changes to v2 -> `r_bin` moves and misses v1 BZTR.
         let lent2 = open_store(lent1.into_store().into_driver(), 2, 2);
@@ -5959,11 +5959,11 @@ mod tests {
         };
         assert_ne!(addr_v2, addr_v1, "WorkspaceBin edit must change Address");
         assert!(at_v2.pass.is_none(), "WorkspaceBin edit must miss v1 BZTR");
-        bstd::test::expect_ok(cache2.file(SuiteId(0), tid, addr_v2, Slot::Pass, pass_bytes.as_slice()));
+        cache2.file(SuiteId(0), tid, addr_v2, Slot::Pass, pass_bytes.as_slice()).unwrap();
         let Ok(h2) = encode_head(&[HeadRow { test: tid, last: Last::Passed { address: addr_v2 }, micros: 1, asks: &asks }], digs2.as_slice(), alloc) else { panic!("h2") };
-        bstd::test::expect_ok(cache2.head(SuiteId(0), h2.as_slice()));
-        bstd::test::expect_ok(cache2.commit(&empty_ids));
-        bstd::test::expect_ok(after_answer(&cx, &lent2, 0));
+        cache2.head(SuiteId(0), h2.as_slice()).unwrap();
+        cache2.commit(&empty_ids).unwrap();
+        after_answer(&cx, &lent2, 0).unwrap();
 
         // 3. Reboot + revert binary back to v1 -> `BZTR` hits v1 pass!
         let lent3 = open_store(lent2.into_store().into_driver(), 3, 3);
@@ -6099,14 +6099,14 @@ mod tests {
         cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC9; 32], tabled: ItemKey(1), name: { Scratch::new(alloc) } }]);
         let addr_none = compute_address(tid_none, &[(fn_sym, [0xC9; 32])], &[]);
         let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode(alloc) else { panic!("pass") };
-        bstd::test::expect_ok(cache1.file(SuiteId(0), tid_none, addr_none, Slot::Pass, pass_bytes.as_slice()));
+        cache1.file(SuiteId(0), tid_none, addr_none, Slot::Pass, pass_bytes.as_slice()).unwrap();
         let asks = [Ask::Fn(fn_sym)];
         let Ok(h1) = encode_head(&[HeadRow { test: tid_none, last: Last::Passed { address: addr_none }, micros: 1, asks: &asks }], &[], alloc) else { panic!("h1") };
         let Ok(p1) = encode_postings(&[(Ask::Fn(fn_sym), tid_none)], alloc) else { panic!("p1") };
-        bstd::test::expect_ok(cache1.head(SuiteId(0), h1.as_slice()));
-        bstd::test::expect_ok(cache1.postings(SuiteId(0), p1.as_slice()));
-        bstd::test::expect_ok(cache1.commit(&empty_ids));
-        bstd::test::expect_ok(after_answer(&cx, &lent1, 0));
+        cache1.head(SuiteId(0), h1.as_slice()).unwrap();
+        cache1.postings(SuiteId(0), p1.as_slice()).unwrap();
+        cache1.commit(&empty_ids).unwrap();
+        after_answer(&cx, &lent1, 0).unwrap();
 
         // Reopen with `--grant net:tcp`: MUST NOT reuse the `grants=None` head!
         let lent2 = open_store(lent1.into_store().into_driver(), 2, 2);

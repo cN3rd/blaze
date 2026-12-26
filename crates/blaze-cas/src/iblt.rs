@@ -7,13 +7,11 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_ids::{ContentId, crc32c};
 use blaze_int::{Int, Narrowed};
-use blaze_own::{Alloc, AllocFailure, BTreeSet, DropWith, Heap4, Vec, cap, replace_linear};
+use blaze_own::{Alloc, AllocFailure, BTreeSet, Heap4, Vec, cap};
 
 /// A BLAKE3 digest.
 pub type Digest = [u8; 32];
@@ -156,7 +154,7 @@ impl<'a> Batch<'a> {
         if magic != MAGIC || u32::from_le_bytes(*version) != VERSION {
             return Err(Error::Frame);
         }
-        let count = blaze_int::idx(u32::from_le_bytes(*count));
+        let count = u32::from_le_bytes(*count) as usize;
         if count > max_symbols || batch_len(count)? != bytes.len() {
             return Err(Error::Frame);
         }

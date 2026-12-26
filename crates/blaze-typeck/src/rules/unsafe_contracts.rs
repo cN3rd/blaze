@@ -22,11 +22,10 @@
 //!      entries in debug/DST builds (`BuildProfile::DebugOrDst`) or refuses undischarged
 //!      obligations under `BuildProfile::ReleaseStrict`.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 use blaze_ty::pat_ty::{LenRefinedIdx, proves_in_bounds};
 use blaze_ty::unsafe_cap::{
     ContractVerdict, DischargeTier, SafetyContract, SafetyPlace, SafetyPredicate, UnsafeCapError,

@@ -50,7 +50,7 @@ mod tests;
 
 use core::alloc::Allocator;
 
-use blaze_own::{BrandedAlloc, DropWith};
+use blaze_own::BrandedAlloc;
 
 pub use dedup::{
     AUXILIARY_CHIP, SEGMENT_CHIP, AppHash, AppManifest, AppManifestView, CodeRecordContext, CodeRecordHash,

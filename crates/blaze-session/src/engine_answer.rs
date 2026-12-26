@@ -1293,7 +1293,7 @@ impl<'a> Stored<'a> {
         use core::sync::atomic::Ordering::Relaxed;
         let held = crate::store::plain_place::snapshot_get(self.snapshot, key)
             .map_err(|why| {
-                bstd::error::ignored(why, Ignore::SaidAsPageRecord);
+                drop(why);
                 PagesError::PageRecord { page, key }
             })?
             .ok_or(PagesError::Missing { page, key })?;
@@ -1950,7 +1950,7 @@ pub(crate) fn decode_pointer_bytes<'m>(first: Key, sealed: &'m [u8]) -> Result<R
     if pointer.len() < POINTER_BYTES || !pointer.starts_with(POINTER_MAGIC) {
         // Workspace and toolchain candidates can be skipped without being the
         // checkout's own answer. Record the rejection for those probes too.
-        bstd::error::ignored(Unreadable::Older, Ignore::ObsoleteReach);
+        drop(Unreadable::Older);
         return Ok(Err(Unreadable::Older));
     }
     let Some(journal) = crate::journal_sweep::Stored::of(&pointer[POINTER_BYTES..]) else {
@@ -3278,7 +3278,7 @@ fn save<'m, D: Driver, S: Sharing>(
                 Ok(out) => out,
                 Err(why) => {
                     if let Err(error) = callbacks {
-                        bstd::error::ignored(error, Ignore::UnderCompactEncode);
+                        drop(error);
                     }
                     return Err(page_error(why));
                 }
@@ -4627,12 +4627,12 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
                                 Err(error @ crate::engine_answer_rows::PublishError::ScopeRecord {
                                     why: crate::engine_answer_rows::ScopeRecordWhy::Missing, ..
                                 }) => {
-                                    bstd::error::ignored(error, Ignore::ToolchainRowExcluded);
+                                    drop(error);
                                     prev_ok = false;
                                     break;
                                 }
                                 Err(error @ crate::engine_answer_rows::PublishError::MissingPayload { key, .. }) if key == record => {
-                                    bstd::error::ignored(error, Ignore::ToolchainRowExcluded);
+                                    drop(error);
                                     prev_ok = false;
                                     break;
                                 }
@@ -4722,7 +4722,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
         Ok(()) => {}
         // This cache is optional and its previous rows may have been collected during save.
         Err(error @ CliError::EngineCheck(crate::engine_check::EngineCheckError::MissingAnswerPayload { record, key, .. })) if record == key => {
-            bstd::error::ignored(error, Ignore::ToolchainSaveSkipped);
+            drop(error);
             return Ok(());
         }
         Err(error) => return Err(error),
@@ -4825,7 +4825,7 @@ fn keep_toolchain_base<'m, 'r, D: Driver, S: Sharing, R: core::borrow::Borrow<bl
     let (indexed_beside, _) = match publish_reach() {
         Ok(indexed) => indexed,
         Err(error @ CliError::EngineCheck(crate::engine_check::EngineCheckError::MissingAnswerPayload { record, key, .. })) if record == key => {
-            bstd::error::ignored(error, Ignore::ToolchainSaveSkipped);
+            drop(error);
             return Ok(());
         }
         Err(error) => return Err(error),
@@ -5177,7 +5177,7 @@ fn root_through_reach<D: Driver>(
             };
             match carried {
                 Some((owner, key)) => {
-                    bstd::error::ignored(error, Ignore::SaidAsReach);
+                    drop(error);
                     Err(page_error(PagesError::Reach {
                         owner,
                         index: Key(key),

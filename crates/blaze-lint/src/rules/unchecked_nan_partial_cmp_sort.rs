@@ -2,10 +2,9 @@
 //! This syntax pass recognizes direct comparisons of the two closure arguments,
 //! including projected keys. Only explicit primitive types prove a direct comparison total.
 
-use blaze_own::cap::VecCompat;
 use core::ops::Range;
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::cap::Vec;
 
 use super::{K, Kind, Module, Sink, View, scope_track};
 use crate::{Rule, Template, TestBits};

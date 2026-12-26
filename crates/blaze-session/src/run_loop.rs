@@ -615,7 +615,7 @@ mod tests {
                 Ok(_) => planted_failed += 1,
                 Err(why) => {
                     planted_failed += 1;
-                    bstd::error::ignored(why, TestIgnore::PlantedFailure);
+                    drop(why);
                 }
             }
         }

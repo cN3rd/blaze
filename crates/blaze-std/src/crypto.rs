@@ -55,7 +55,7 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 pub use ed25519_dalek as ed25519;
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, AllocFailure, cap::Vec};
 
 use crate::digest::{HmacSha256, SHA256_LEN, ct_eq, hmac_sha256, sha256};
 

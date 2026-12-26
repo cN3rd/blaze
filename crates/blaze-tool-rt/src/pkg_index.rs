@@ -59,21 +59,21 @@ pub fn load_home_pkg_index_bytes<'f>(
         Ok(Some(h)) => h,
         Ok(None) => return None,
         Err(err) => {
-            bstd::error::ignored(err, Ignore::PkgIndexEnv);
+            drop(err);
             return None;
         }
     };
     let blaze_dir = match home.open_dir(cx, fs) {
         Ok(d) => d,
         Err(err) => {
-            bstd::error::ignored(err, Ignore::PkgIndexIo);
+            drop(err);
             return None;
         }
     };
     let leaf = match Path::new(PKG_INDEX_NAME) {
         Ok(path) => path,
         Err(err) => {
-            bstd::error::ignored(err, Ignore::PkgIndexIo);
+            drop(err);
             return None;
         }
     };
@@ -81,7 +81,7 @@ pub fn load_home_pkg_index_bytes<'f>(
         Ok(stamp) => stamp,
         Err(err) if err.kind == FsKind::NotFound => return None,
         Err(err) => {
-            bstd::error::ignored(err, Ignore::PkgIndexIo);
+            drop(err);
             return None;
         }
     };
@@ -98,14 +98,14 @@ pub fn load_home_pkg_index_bytes<'f>(
         Ok(read) if read == len && raw.len() == len => match blaze_dir.look(cx, &leaf) {
             Ok(after) => (after == stamp).then_some(raw),
             Err(err) => {
-                bstd::error::ignored(err, Ignore::PkgIndexIo);
+                drop(err);
                 None
             }
         },
         Ok(_) => None,
         Err(err) if err.kind == FsKind::NotFound => None,
         Err(err) => {
-            bstd::error::ignored(err, Ignore::PkgIndexIo);
+            drop(err);
             None
         }
     }
@@ -117,7 +117,7 @@ pub fn open_home_pkg_index(bytes: &[u8]) -> Option<PkgIndexView<'_>> {
     match PkgIndexView::open(bytes) {
         Ok(view) => Some(view),
         Err(err) => {
-            bstd::error::ignored(err, Ignore::PkgIndexDecode);
+            drop(err);
             None
         }
     }

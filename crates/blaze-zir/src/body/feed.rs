@@ -11,7 +11,7 @@ use parser::{LexedStr, OutlineStep, Output, Reparser, Step, SyntaxKind, Tokens};
 
 use crate::record::opaque::{ENDS_IN_DOT, FLOAT_SPLIT, OpaqueEvent, PARSE_ERROR};
 use crate::lower::BindingStream;
-use crate::scratch::{Guarded, guard, vector};
+use crate::scratch::{guard, vector};
 use crate::{MacroPlace, RangeU32, ZirFile, ZirInst, ZirTag, ZirView, inst_flags};
 use super::expand::{BodyCall, BodyOut, EXPANSION_BUDGET, EXPANSION_DEPTH, Expand, Expansion, LocalMacro};
 use super::form::Why;
@@ -66,7 +66,7 @@ pub(crate) fn feed(m: &mut Machine<'_, '_, '_, '_>, lexed: &LexedStr<'_>, output
 }
 
 /// The lexer's tokens of `lexed` from its first, their ranges shifted by `base`.
-fn lexed_toks<'l, 't, 's>(lexed: &'l LexedStr<'t>, base: u32) -> Toks<'l, 't> {
+fn lexed_toks<'l, 't>(lexed: &'l LexedStr<'t>, base: u32) -> Toks<'l, 't> {
     Toks::Lexed(Cursor { lexed, pos: 0, offset: 0, base })
 }
 

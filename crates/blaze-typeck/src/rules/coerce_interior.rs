@@ -34,10 +34,9 @@
 //! still contain a provisional witness when its defining body's flow lowering was refused.
 
 
-use blaze_own::cap::VecCompat;
 use super::async_fn::Witness;
 use crate::diag::{At, Because, DiagCode, PendingDiag, PendingGoal, UnmetGoal};
-use crate::error::{CheckError, Limit, Stop, table_alloc};
+use crate::error::{CheckError, Limit, Stop};
 use crate::ids::{ItemKey, LangItem};
 use crate::infer::InferCtx;
 use crate::instance::{ClosureSource, import, import_list};

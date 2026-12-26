@@ -40,7 +40,7 @@
 //! is skipped by its `prev` link. The same holds for `entries` and labels.
 
 use super::{
-    DiagKind, Guarded, Machine, MacroBody, NONE, NameIdx, PatId, Range, cap, guard, u32_to_usize,
+    DiagKind, Machine, MacroBody, NONE, NameIdx, PatId, Range, cap, u32_to_usize,
 };
 
 /// One local hygiene's definition: what a template of that hygiene sees.

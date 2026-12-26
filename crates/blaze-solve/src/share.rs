@@ -52,7 +52,7 @@ use blaze_fnv::Fnv1a64;
 use indexmap::IndexMap as OrderMap;
 use hashbrown::HashSet as Set;
 use blaze_own::cap::{Arc, CompactVec, Vec as CapVec};
-use blaze_own::{Alloc, DropWith, SharedAlloc, Vec, replace_linear};
+use blaze_own::{Alloc, DropWith, SharedAlloc, Vec};
 
 use crate::DbspSolveStats;
 use crate::assembly::{Goal, Via};

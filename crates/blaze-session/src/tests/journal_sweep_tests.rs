@@ -207,7 +207,7 @@ fn case(tape: &Tape, plant: JournalPlant) -> Result<(), Broke> {
     let bytes = table(&ROWS, &frame);
     let (leaves, _) = Leaves::of(&bytes).map_err(|error| {
         let words = std::format!("the leaf table: {error}");
-        bstd::error::ignored(error, TestIgnore::OracleWords);
+        drop(error);
         Broke::Harness(words)
     })?;
     // The checkout before.

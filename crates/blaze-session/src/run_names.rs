@@ -1823,7 +1823,7 @@ impl<'n> RunEnvs<'n> {
                 let found = self.scripts.binary_search_by_key(&at, |(row, _)| *row).ok().and_then(|i| self.scripts.get(i)).filter(|(_, input)| input.name == name);
                 let (_, input) = found.ok_or("its build-script run has no row in the answer, or a row that failed (run_names.rs `Program::scripts`)")?;
                 let bytes = self.snapshot.get(input.at).map_err(|why| {
-                    bstd::error::ignored(why, Ignore::EnvWords);
+                    drop(why);
                     "its build-script record could not be read from the store's snapshot (the snapshot refused the read)"
                 })?;
                 let bytes = bytes.ok_or("its build-script record is not in the store's snapshot")?;

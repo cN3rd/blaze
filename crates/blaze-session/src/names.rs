@@ -2177,7 +2177,7 @@ impl<'f> Names<'f> {
                     "member crate root is outside checkout `/0/` (`RunIds` invariant)",
                 ),
                 other => {
-                    bstd::error::ignored(other, PreflightIgnore::NonGraphRunIdsDetail);
+                    drop(other);
                     (0, "crate graph failed millisecond-0 `RunIds` invariant validation")
                 }
             };
@@ -3007,7 +3007,7 @@ fn make_world<'f>(
                     Ok(digest) => Some(digest),
                     Err(error) => {
                         let msg = std::format!("reading build script files of {}: {error}", script.name.as_str());
-                        bstd::error::ignored(error, ScriptDigestIgnore::KeptAsWords);
+                        drop(error);
                         return Err(NamesError::World(msg));
                     }
                 },
@@ -3015,7 +3015,7 @@ fn make_world<'f>(
                     Ok(pin) => Some(&*frame.alloc_str(pin.as_str())),
                     Err(error) => {
                         let msg = std::format!("pinning build script of {}: {error}", script.name.as_str());
-                        bstd::error::ignored(error, ScriptDigestIgnore::KeptAsWords);
+                        drop(error);
                         return Err(NamesError::World(msg));
                     }
                 },
@@ -3044,7 +3044,7 @@ fn make_world<'f>(
                 Ok(opt) => opt.map(|hex| &*frame.alloc_str(hex.as_str())),
                 Err(error) => {
                     let msg = std::format!("build dependencies of {}: {error}", script.name.as_str());
-                    bstd::error::ignored(error, ScriptDigestIgnore::KeptAsWords);
+                    drop(error);
                     return Err(NamesError::World(msg));
                 }
             };

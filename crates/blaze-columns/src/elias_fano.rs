@@ -16,7 +16,7 @@
 
 use core::fmt;
 
-use blaze_int::{Int, idx};
+use blaze_int::Int;
 use blaze_own::{Alloc, cap::Vec};
 
 use crate::enc::{EncError, Output, bits, ef, groups, len32, patch32, read32, read64};
@@ -171,7 +171,7 @@ impl<'a> EliasFanoView<'a> {
         if header.get(..6) != Some(MAGIC.as_slice()) || header.get(7) != Some(&0) {
             return Err(corrupt("Elias-Fano magic, version or reserved field", 0));
         }
-        let n = idx(read32(header, 8, "offset count")?);
+        let n = (read32(header, 8, "offset count")?) as usize;
         let universe = read64(header, 16, "universe")?;
         if n == 0 && universe != 0 {
             return Err(corrupt("nonzero universe for empty offsets", 16));
@@ -180,7 +180,7 @@ impl<'a> EliasFanoView<'a> {
         if header.get(6) != Some(&layout.width) {
             return Err(corrupt("Elias-Fano low width", 6));
         }
-        if idx(read32(header, 12, "high length")?) != layout.high_bits {
+        if ((read32(header, 12, "high length")?) as usize) != layout.high_bits {
             return Err(corrupt("Elias-Fano high length", 12));
         }
         if bytes.len() != layout.end {
@@ -208,14 +208,14 @@ impl<'a> EliasFanoView<'a> {
         {
             return Err(corrupt("last high bucket or high padding", layout.high + last / 8));
         }
-        let count: usize = (0..view.high.len() / 8).map(|w| idx(view.word(w).count_ones())).sum();
+        let count: usize = (0..view.high.len() / 8).map(|w| view.word(w).count_ones() as usize).sum();
         if count != n {
             return Err(corrupt("Elias-Fano high popcount", layout.high));
         }
         for (bit, base) in [(Bit::One, layout.ones), (Bit::Zero, layout.zeros)] {
             ef::samples(|w| view.word(w), layout.high_bits, bit, |rank, pos| {
                 let at = base + 4 * rank;
-                if idx(read32(bytes, at, "select sample")?) != pos {
+                if ((read32(bytes, at, "select sample")?) as usize) != pos {
                     return Err(corrupt("incorrect Elias-Fano select sample", at));
                 }
                 Ok(())
@@ -298,11 +298,11 @@ impl<'a> EliasFanoView<'a> {
         };
         let w = at / 64;
         let next = if rest != 0 {
-            w * 64 + idx(rest.trailing_zeros())
+            w * 64 + (rest.trailing_zeros() as usize)
         } else {
             let Some(next) = (w + 1..self.high.len() / 8).find_map(|word| {
                 let bits = self.word(word);
-                if bits == 0 { None } else { Some(word * 64 + idx(bits.trailing_zeros())) }
+                if bits == 0 { None } else { Some(word * 64 + (bits.trailing_zeros() as usize)) }
             }) else {
                 return end;
             };
@@ -355,7 +355,7 @@ impl<'a> EliasFanoView<'a> {
                 if word == 0 {
                     return None;
                 }
-                let at = w * 64 + idx(word.trailing_zeros());
+                let at = w * 64 + (word.trailing_zeros() as usize);
                 word &= word - 1;
                 Some(at)
             })

@@ -1,7 +1,7 @@
 //! A transmute cannot make the storage behind a borrow live for the whole program.
 
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 use super::scope_track::{is_locally_allowed, matching_angle_close};
 use super::{K, Kind, Module, Sink, View, func_scan};
 use crate::{Rule, Template, TestBits};

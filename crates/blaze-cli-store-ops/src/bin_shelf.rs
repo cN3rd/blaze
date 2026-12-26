@@ -512,7 +512,7 @@ fn atomic_replace_symlink_with_fault(_: &Path, _: &str, _: &Path, _: SwitchFault
 pub(crate) fn publish(tmp: &Path, dst: &Path) -> Result<(), BinShelfError> {
     if let Err(e) = fs::rename(tmp, dst) {
         if let Err(clean) = fs::remove_file(tmp) {
-            bstd::error::ignored(clean, BinShelfIgnore::TempCleanup);
+            drop(clean);
         }
         return Err(io_err("publishing", dst, e));
     }
@@ -548,7 +548,7 @@ fn write_generations<'a>(
     };
     if let Err(e) = write() {
         if let Err(clean) = fs::remove_file(&tmp) {
-            bstd::error::ignored(clean, BinShelfIgnore::TempCleanup);
+            drop(clean);
         }
         return Err(e);
     }
@@ -600,7 +600,7 @@ fn stage_snapshot(
     };
     if let Err(e) = stage_and_publish() {
         if let Err(clean) = fs::remove_dir_all(&stage) {
-            bstd::error::ignored(clean, BinShelfIgnore::TempCleanup);
+            drop(clean);
         }
         return Err(e);
     }
@@ -981,7 +981,7 @@ impl UpgradeStage {
 
     pub fn cleanup(&self) {
         if let Err(error) = fs::remove_file(&self.0) {
-            bstd::error::ignored(error, BinShelfIgnore::TempCleanup);
+            drop(error);
         }
     }
 }
@@ -994,13 +994,13 @@ pub fn sibling_launcher(host: &bstd::host::Host) -> Option<PathBuf> {
                 Ok(meta) => meta.is_file().then_some(sibling),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
                 Err(error) => {
-                    bstd::error::ignored(error, BinShelfIgnore::LauncherUnavailable);
+                    drop(error);
                     None
                 }
             }
         }
         Err(error) => {
-            bstd::error::ignored(error, BinShelfIgnore::LauncherUnavailable);
+            drop(error);
             None
         }
     }
@@ -1080,7 +1080,7 @@ impl GcOutcome {
             ("dry_run", Value::Bool(dry_run)),
             ("retained_hashes", json_hashes(&self.retained_hashes)),
             ("evicted_hashes", json_hashes(&self.evicted_hashes)),
-            ("evicted_generations", json_number(bstd::int::Cast::<usize, u64>::widen(self.evicted_generations))),
+            ("evicted_generations", json_number((self.evicted_generations as u64))),
         ])
     }
 }
@@ -1144,9 +1144,9 @@ mod tests {
 
     #[test]
     fn promote_gen1_then_gen2_keeps_gen1_immutable_and_flips_current_atomically() -> TestResult {
-        let base = blaze_core::temp::TempDir::for_test("blaze-bin-shelf-promote-");
-        let root = ShelfRoot::from_user_home(base.join("home").as_path());
-        let stage = base.join("stage");
+        let base = tempfile::Builder::new().prefix("blaze-bin-shelf-promote-").tempdir().unwrap();
+        let root = ShelfRoot::from_user_home(base.path().join("home").as_path());
+        let stage = base.path().join("stage");
         fs::create_dir_all(&stage)?;
 
         let b1 = write_bin(&stage, "blaze-1", b"blaze-binary-v1-payload")?;
@@ -1195,9 +1195,9 @@ mod tests {
 
     #[test]
     fn rollback_flips_back_to_prior_verified_and_preserves_forward_use() -> TestResult {
-        let base = blaze_core::temp::TempDir::for_test("blaze-bin-shelf-rollback-");
-        let root = ShelfRoot::from_user_home(base.join("home").as_path());
-        let stage = base.join("stage");
+        let base = tempfile::Builder::new().prefix("blaze-bin-shelf-rollback-").tempdir().unwrap();
+        let root = ShelfRoot::from_user_home(base.path().join("home").as_path());
+        let stage = base.path().join("stage");
         fs::create_dir_all(&stage)?;
 
         // No generations -> rollback fails cleanly.
@@ -1232,9 +1232,9 @@ mod tests {
 
     #[test]
     fn use_resolves_gen_id_hash_and_src_prefixes_and_refuses_ambiguous_prefix() -> TestResult {
-        let base = blaze_core::temp::TempDir::for_test("blaze-bin-shelf-use-");
-        let root = ShelfRoot::from_user_home(base.join("home").as_path());
-        let stage = base.join("stage");
+        let base = tempfile::Builder::new().prefix("blaze-bin-shelf-use-").tempdir().unwrap();
+        let root = ShelfRoot::from_user_home(base.path().join("home").as_path());
+        let stage = base.path().join("stage");
         fs::create_dir_all(&stage)?;
 
         let b1 = write_bin(&stage, "blaze-1", b"compiler-alpha")?;
@@ -1309,10 +1309,10 @@ mod tests {
     #[test]
     fn gc_keep_2_protects_current_pinned_and_last_two_verified_generations() -> TestResult {
         let alloc = test_alloc();
-        let base = blaze_core::temp::TempDir::for_test("blaze-bin-shelf-gc-");
-        let home = base.join("home");
+        let base = tempfile::Builder::new().prefix("blaze-bin-shelf-gc-").tempdir().unwrap();
+        let home = base.path().join("home");
         let root = ShelfRoot::from_user_home(&home);
-        let stage = base.join("stage");
+        let stage = base.path().join("stage");
         fs::create_dir_all(&stage)?;
 
         // Promote 5 generations:
@@ -1362,11 +1362,11 @@ mod tests {
     #[test]
     fn custom_home_gc_keeps_previous_activation_and_distinct_rollback_target() -> TestResult {
         let alloc = test_alloc();
-        let base = blaze_core::temp::TempDir::for_test("blaze-bin-shelf-previous-");
-        let dir = base.join("custom");
+        let base = tempfile::Builder::new().prefix("blaze-bin-shelf-previous-").tempdir().unwrap();
+        let dir = base.path().join("custom");
         let home = blaze_tool_rt::home::HomeRoot::BlazeHome(dir.to_str().ok_or("utf8 home")?);
         let root = ShelfRoot::from_blaze_dir(dir.clone());
-        let stage = base.join("stage");
+        let stage = base.path().join("stage");
         fs::create_dir_all(&stage)?;
         for i in 1u8..=9 {
             let bin = write_bin(&stage, "blaze", &[i])?;
@@ -1388,9 +1388,9 @@ mod tests {
 
     #[test]
     fn interrupted_atomic_symlink_swap_never_leaves_current_missing() -> TestResult {
-        let base = blaze_core::temp::TempDir::for_test("blaze-bin-shelf-fault-");
-        let root = ShelfRoot::from_user_home(base.join("home").as_path());
-        let stage = base.join("stage");
+        let base = tempfile::Builder::new().prefix("blaze-bin-shelf-fault-").tempdir().unwrap();
+        let root = ShelfRoot::from_user_home(base.path().join("home").as_path());
+        let stage = base.path().join("stage");
         fs::create_dir_all(&stage)?;
 
         let b1 = write_bin(&stage, "blaze-1", b"stable-gen-1")?;
@@ -1421,9 +1421,9 @@ mod tests {
     fn bin_shelf_dst_invariants_across_random_operations() {
         let alloc = test_alloc();
         blaze_sim::check(SimConfig::cases(24), |tape: &Tape| -> Result<(), Broke> {
-            let base = blaze_core::temp::TempDir::for_test("blaze-bin-shelf-dst-");
-            let root = ShelfRoot::from_user_home(base.join("home").as_path());
-            let stage = base.join("stage");
+            let base = tempfile::Builder::new().prefix("blaze-bin-shelf-dst-").tempdir().unwrap();
+            let root = ShelfRoot::from_user_home(base.path().join("home").as_path());
+            let stage = base.path().join("stage");
             fs::create_dir_all(&stage).map_err(|e| Broke::Harness(std::format!("mkdir stage: {e}")))?;
 
             let mut expected_bytes: std::collections::BTreeMap<String, Vec<u8>> = std::collections::BTreeMap::new();
@@ -1511,10 +1511,10 @@ mod tests {
 
     #[test]
     fn resolve_canonical_blaze_pins_current_symlink_and_mutable_copy_to_immutable_cas_hash() -> TestResult {
-        let base = blaze_core::temp::TempDir::for_test("blaze-bin-shelf-canon-");
-        let home = base.join("home");
+        let base = tempfile::Builder::new().prefix("blaze-bin-shelf-canon-").tempdir().unwrap();
+        let home = base.path().join("home");
         let root = ShelfRoot::from_user_home(&home);
-        let mutable_dir = base.join("target/release");
+        let mutable_dir = base.path().join("target/release");
         fs::create_dir_all(&mutable_dir)?;
 
         let mutable_blaze = write_bin(&mutable_dir, "blaze", b"canonical-blaze-bytes")?;

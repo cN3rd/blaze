@@ -1,11 +1,10 @@
 //! [`Commit`] derives cell moves and reverse postings from each row or tombstone.
 //! Both [`Commit::finish`] and [`compact`] produce [`Effects`], the segments followed by the root.
 
-use blaze_own::cap::VecCompat;
 use blaze_drive::cells::Cell;
 use blaze_drive::key::{Key, Name};
 use blaze_id::ContentId;
-use blaze_own::{ABTreeMap, Alloc, BTreeMap, DropWith, LenIdx, LinearGuard, cap::Vec, replace_linear, swap_linear};
+use blaze_own::{ABTreeMap, Alloc, BTreeMap, LenIdx, cap::Vec};
 
 use crate::answer::{AnswerView, SegmentRef, encode_root};
 use crate::bytes::{bits, len64, pack, packed_bytes};
@@ -672,7 +671,7 @@ pub fn compact<'m>(last: &AnswerView<'_>, plant: Plant, alloc: Alloc<'m>) -> Res
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    
 use blaze_drive::cells::Cell;
     use blaze_drive::key::{Key, Kind, Name};
     use blaze_id::ContentId;

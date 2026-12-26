@@ -29,7 +29,6 @@ use blaze_own::{Alloc, Bump};
 use crate::builtin::stringified;
 use crate::error::{ExpandError, LexError, StreamError, Table};
 use crate::extent::{Prefix, Words};
-use crate::guarded::guard;
 use crate::literal::{Buf, concat_piece, string_value};
 use crate::tokens::{Edition, LitKind, TokenKind, TokenStream, lex};
 

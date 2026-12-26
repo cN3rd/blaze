@@ -48,7 +48,7 @@
 //! - Strings that share nothing (hashes, random keys): the saving is only the 4-byte end down
 //!   to 1 or 2 length bytes; FSST or a dictionary may do better where bytes repeat inside.
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::cap::Vec;
 
 use super::{EncError, Output, len32, patch32, read8, read32};
 
@@ -229,9 +229,9 @@ impl<'a> FrontView<'a> {
         if read8(bytes, 0, "a front-coded column's kind")? != KIND_FRONT {
             return Err(corrupt("not a front-coded column", 0));
         }
-        let count = blaze_int::idx(read32(bytes, 1, "a front-coded column's count")?);
-        let longest = blaze_int::idx(read32(bytes, 5, "a front-coded column's longest string")?);
-        let data_len = blaze_int::idx(read32(bytes, 9, "a front-coded column's buckets' size")?);
+        let count = (read32(bytes, 1, "a front-coded column's count")?) as usize;
+        let longest = (read32(bytes, 5, "a front-coded column's longest string")?) as usize;
+        let data_len = (read32(bytes, 9, "a front-coded column's buckets' size")?) as usize;
         let buckets = super::groups(count, BUCKET);
         let data_at = HEADER + 4 * buckets;
         let size = data_at.checked_add(data_len)
@@ -264,11 +264,11 @@ impl<'a> FrontView<'a> {
             let end = if b + 1 < buckets { view.start(b + 1)? } else { data_len };
             let mut previous = 0usize;
             for k in 0..view.bucket_len(b) {
-                let shared = if k == 0 { 0 } else { blaze_int::idx(read_varint(view.data, &mut at, end, data_at)?) };
+                let shared = if k == 0 { 0 } else { (read_varint(view.data, &mut at, end, data_at)?) as usize };
                 if shared > previous {
                     return Err(corrupt("a shared prefix longer than the string before", data_at + at));
                 }
-                let rest_len = blaze_int::idx(read_varint(view.data, &mut at, end, data_at)?);
+                let rest_len = (read_varint(view.data, &mut at, end, data_at)?) as usize;
                 if rest_len > end - at {
                     return Err(corrupt("a string's bytes past its bucket's end", data_at + at));
                 }
@@ -307,7 +307,7 @@ impl<'a> FrontView<'a> {
     fn start(&self, b: usize) -> Result<usize, EncError> {
         // The checked directory holds exactly four bytes per bucket.
         let bytes = self.starts.get(b).ok_or(EncError::Corrupt { what: "missing bucket offset", at: HEADER })?;
-        Ok(blaze_int::idx(u32::from_le_bytes(*bytes)))
+        Ok(u32::from_le_bytes(*bytes) as usize)
     }
 
     /// Bucket `b`'s first string, where it lies.

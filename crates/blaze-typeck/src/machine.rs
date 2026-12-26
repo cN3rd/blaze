@@ -8,7 +8,6 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::ReservedMap as _;
 use blaze_own::blaze_int::idx as row_index;
 use foldhash::fast::FixedState;

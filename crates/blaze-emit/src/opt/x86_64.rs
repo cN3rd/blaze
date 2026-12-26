@@ -30,7 +30,7 @@ use blaze_lir::{
     AtomicRmw, Block, Flags, FloatCond, IntCond, Op, Ordering, Ty, View,
     func::{BlockKind, Conv, Ext, IntrinsicId, ParamKind, ParamRec, RefId, RefKind, SigId},
 };
-use blaze_own::{Alloc, BTreeMap, BrandedAlloc, LinearGuard, cap::{self, BrandedVec}, soa};
+use blaze_own::{Alloc, BTreeMap, BrandedAlloc, cap::{self, BrandedVec}, soa};
 use blaze_tier::{Emitted, Names, Outside, Reloc, RelocKind, TierError, TierName};
 use super::lir_helpers::resolve_outside_emitted as resolve_x64_outside;
 

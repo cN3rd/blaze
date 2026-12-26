@@ -51,7 +51,7 @@ use core::{
 };
 
 use crate::{
-    Packed, String, VecDeque,
+    Packed, String,
     arc::{self, Arc},
     boxed::Box,
     error::{AllocFailure, fail},

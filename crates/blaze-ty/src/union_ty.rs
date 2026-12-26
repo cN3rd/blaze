@@ -24,13 +24,13 @@
 //! 6. **No implicit union inference**: unannotated heterogeneous branches (`if c { 1u8 } else { "x" }`)
 //!    never infer a union type ([`UnionError::NoImplicitUnion`]).
 
+use crate::guarded::guard;
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Alloc, Vec, cap};
 
-use crate::guarded::guard;
 
 use crate::cx::TyCx;
 use crate::flags::Flags;

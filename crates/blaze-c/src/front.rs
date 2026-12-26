@@ -16,8 +16,7 @@
 //! compare ([`crate::differ`]). [`ModelFrontEnd`] is the third, for tests: its declarations are
 //! given as data, and it asks for the files a test names.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, DropWith, replace_linear};
+use blaze_own::Alloc;
 use blaze_own::cap::{String, Vec};
 
 use crate::grammar::Request;

@@ -1,7 +1,6 @@
 //! Iterative ANSI terminal renderer for [`Document`], built on [`crate::ansi`] and
 //! [`crate::table`].
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 

@@ -22,7 +22,6 @@
 
 // #![blaze::host_glue]
 
-use blaze_own::cap::VecCompat;
 use core::simd::cmp::SimdPartialEq;
 use core::simd::Simd;
 

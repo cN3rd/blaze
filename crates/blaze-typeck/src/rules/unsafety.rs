@@ -44,7 +44,7 @@
 //! first.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::cap::Vec;
 use blaze_ty::unsafe_cap::UnsafeCapSet;
 use blaze_zir::UnsafeHazards;
 use edition::{UnsafeHazard, UnsafeHazardSet};

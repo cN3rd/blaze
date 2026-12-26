@@ -8176,12 +8176,12 @@ mod tests {
         let sh_ref = crate::must_some(shape_of(&mut g3, &mut layouts, l_ref), "sized layout");
         let sh_ref_str = crate::must_some(shape_of(&mut g3, &mut layouts, l_ref_str), "sized layout");
 
-        bstd::test::assert_eq!(sh_u64, LayoutShape::INT64);
-        bstd::test::assert_eq!(sh_ptr, LayoutShape::PTR64);
-        bstd::test::assert_eq!(sh_f64, LayoutShape::FLOAT64);
-        bstd::test::assert_eq!(sh_ref, LayoutShape::NON_NULL_PTR);
-        bstd::test::assert_eq!(sh_ref_str.abi, AbiClass::WideSlice);
-        bstd::test::assert_eq!(sh_ref_str.niche, Some(NicheShape::NON_NULL_PTR));
+        assert_eq!(sh_u64, LayoutShape::INT64);
+        assert_eq!(sh_ptr, LayoutShape::PTR64);
+        assert_eq!(sh_f64, LayoutShape::FLOAT64);
+        assert_eq!(sh_ref, LayoutShape::NON_NULL_PTR);
+        assert_eq!(sh_ref_str.abi, AbiClass::WideSlice);
+        assert_eq!(sh_ref_str.niche, Some(NicheShape::NON_NULL_PTR));
 
         // Representative PTy round-trips back to the exact same LayoutShape!
         for sh in [sh_u64, sh_ptr, sh_f64, sh_ref, sh_ref_str, LayoutShape::plain(24, 8, AbiClass::Indirect)] {
@@ -9708,8 +9708,8 @@ mod tests {
             alloc,
         ), "canonicalize instance key");
         assert!(k_pa.is_canonicalized && k_pa.lir_signature_invariant);
-        bstd::test::assert_eq!(k_pa.symbol, k_pb.symbol);
-        bstd::test::assert_eq!(k_pa.rep_list, k_pb.rep_list);
+        assert_eq!(k_pa.symbol, k_pb.symbol);
+        assert_eq!(k_pa.rep_list, k_pb.rep_list);
 
         // 9. Adversarial controls: TypeId::of / type_name / arithmetic MUST stay Concrete!
         let in_empty: [PTy; 0] = [];

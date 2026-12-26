@@ -8,7 +8,6 @@ use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 use core::cmp::Ordering;
 
-use crate::guarded::guard;
 use crate::ids::{Arg, Def, Node, PRESETS, TAG_LIST, Ty, TyListId, ix};
 use crate::kind::Role;
 use crate::{PropConflict, Tys};

@@ -8,7 +8,7 @@ mod obj;
 use blaze_native::Platform;
 use blaze_native::ar::{self, ArError};
 use blaze_native::object::{self, Bind, Def, Point, ReadError, Reloc, RelocKind, RelocTo, SectionKind, UnwindRow};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 use obj::{Ar, ElfSection, ElfSymbol, MachSection, MachSymbol, elf, elf_group, elf_rela, elf_symtab, macho, reloc_word};
 
 fn words(insns: &[u32]) -> obj::Bytes {

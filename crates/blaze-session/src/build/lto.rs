@@ -1113,9 +1113,9 @@ impl ExportLtoSyncReader for HomeLtoSyncReader {
                 let mut fault = self.fault.lock();
                 if fault.is_none() {
                     *fault = Some((key, blaze_own::text::format(self.shared, core::format_args!("{why}"))));
-                    bstd::error::ignored(why, Ignore::KeptAsWords);
+                    drop(why);
                 } else {
-                    bstd::error::ignored(why, Ignore::SnapshotProbe);
+                    drop(why);
                 }
                 false
             }
@@ -1184,14 +1184,14 @@ impl<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze_core::Driver>
                 }),
                 Err(why) => {
                     let shown = Self::format_display_in(&why, frame, heap);
-                    bstd::error::ignored(why, Ignore::KeptAsWords);
+                    drop(why);
                     init_fault = Some(LtoCacheFault::Read { key: [0u8; 32], why: shown });
                     None
                 }
             },
             Err(why) => {
                 let shown = Self::format_display_in(&why, frame, heap);
-                bstd::error::ignored(why, Ignore::KeptAsWords);
+                drop(why);
                 init_fault = Some(LtoCacheFault::Read { key: [0u8; 32], why: shown });
                 None
             }
@@ -1236,7 +1236,7 @@ impl<'c, 'm, 'w, 'o, 'i, 'id, 'p, 'f, 'r, 'g, D: blaze_core::Driver>
 
     fn format_lent(&self, why: blaze_cas::plain::LentError) -> super::error::ErrorText {
         let shown = Self::format_display_in(&why, self.frame, self.heap);
-        bstd::error::ignored(why, Ignore::KeptAsWords);
+        drop(why);
         shown
     }
 
@@ -2430,7 +2430,7 @@ mod tests {
                 core::hint::black_box(buf.as_slice());
             }
         }
-        bstd::test::assert_eq!(trims, 0, "worker scratch reset below 256 MiB must trigger zero per-fn madvise trims");
+        assert_eq!(trims, 0, "worker scratch reset below 256 MiB must trigger zero per-fn madvise trims");
         assert!(
             scratch.committed() >= warm_bytes,
             "warm working set must remain committed without purge/reuse churn (committed={})",
@@ -2462,24 +2462,20 @@ mod tests {
     fn lto_select_export_tier_policy_defaults_to_static_loops_only() {
         use blaze_ladder::run::make_one::export_lto::{AotTierPolicy, NoPgoBehavior};
 
-        bstd::test::assert_eq!(
-            select_export_tier_policy(false, false, false),
-            AotTierPolicy::PgoGated {
-                min_pgo_weight: 100,
-                promote_unprofiled_loops: true,
-                without_pgo: NoPgoBehavior::StaticLoopsOnly,
-            }
-        );
-        bstd::test::assert_eq!(
-            select_export_tier_policy(false, true, false),
-            AotTierPolicy::PgoGated {
-                min_pgo_weight: 100,
-                promote_unprofiled_loops: false,
-                without_pgo: NoPgoBehavior::FastOnly,
-            }
-        );
-        bstd::test::assert_eq!(select_export_tier_policy(true, false, false), AotTierPolicy::OptAll);
-        bstd::test::assert_eq!(select_export_tier_policy(true, false, true), AotTierPolicy::OptAll);
+        assert_eq!(select_export_tier_policy(false, false, false),
+        AotTierPolicy::PgoGated {
+            min_pgo_weight: 100,
+            promote_unprofiled_loops: true,
+            without_pgo: NoPgoBehavior::StaticLoopsOnly,
+        });
+        assert_eq!(select_export_tier_policy(false, true, false),
+        AotTierPolicy::PgoGated {
+            min_pgo_weight: 100,
+            promote_unprofiled_loops: false,
+            without_pgo: NoPgoBehavior::FastOnly,
+        });
+        assert_eq!(select_export_tier_policy(true, false, false), AotTierPolicy::OptAll);
+        assert_eq!(select_export_tier_policy(true, false, true), AotTierPolicy::OptAll);
     }
 
     #[test]
@@ -2606,7 +2602,7 @@ mod tests {
         else {
             panic!("corrupt BPG1 must fail loudly");
         };
-        bstd::error::ignored(error, CorruptPgoRefused);
+        drop(error);
 
         // Corrupt BPG2 sidecar in CAS must fail loudly rather than being silently ignored.
         let corrupt_bpg2 = b"BPG2_CORRUPT_SIDECAR_BYTES_INVALID_DIGEST_0000000000000000";
@@ -2622,7 +2618,7 @@ mod tests {
         else {
             panic!("corrupt BPG2 sidecar must fail loudly");
         };
-        bstd::error::ignored(error, CorruptPgoRefused);
+        drop(error);
     }
 
     #[test]

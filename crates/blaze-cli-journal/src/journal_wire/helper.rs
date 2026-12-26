@@ -551,7 +551,7 @@ fn framed<A: Allocator>(
     // outside the names. Each CBOR head occupies at most nine bytes.
     const FIXED: usize = 4 + 9 * 9 + 2 * 32;
     if names_len > MOST_FRAME {
-        return Err(WireError::Length(bstd::int::Cast::<usize, u64>::widen(names_len)));
+        return Err(WireError::Length(names_len as u64));
     }
     out.try_reserve(FIXED + names_len).map_err(blaze_own::AllocFailure::from).map_err(WireError::OutOfMemory)?;
     let at = out.len();
@@ -565,9 +565,9 @@ fn framed<A: Allocator>(
     let len = out.len().checked_sub(start).ok_or(WireError::Field("frame writer shortened its output"))?;
     if len > MOST_FRAME {
         out.truncate(at);
-        return Err(WireError::Length(bstd::int::Cast::<usize, u64>::widen(len)));
+        return Err(WireError::Length(len as u64));
     }
-    let word = u32::try_from(len).map_err(|_| WireError::Length(bstd::int::Cast::<usize, u64>::widen(len)))?;
+    let word = u32::try_from(len).map_err(|_| WireError::Length(len as u64))?;
     out[at..start].copy_from_slice(&word.to_le_bytes());
     Ok(())
 }
@@ -587,7 +587,7 @@ struct Fields<'b> {
 impl<'b> Fields<'b> {
     fn new(bytes: &'b [u8]) -> Result<Self, WireError> {
         if bytes.len() > MOST_FRAME {
-            return Err(WireError::Length(bstd::int::Cast::<usize, u64>::widen(bytes.len())));
+            return Err(WireError::Length(bytes.len() as u64));
         }
         Ok(Self { decoder: Decoder::new(bytes) })
     }
@@ -622,7 +622,7 @@ impl<'b> Fields<'b> {
     fn bytes(&mut self, most: usize, why: &'static str) -> Result<&'b [u8], WireError> {
         let at = self.decoder.position();
         let bytes = self.decoder.bytes().map_err(decoded)?;
-        canonical_head(self.decoder.input(), at, bstd::int::Cast::<usize, u64>::widen(bytes.len()))?;
+        canonical_head(self.decoder.input(), at, bytes.len() as u64)?;
         if bytes.len() > most {
             return Err(WireError::Cbor(CborError { at, why }));
         }
@@ -632,7 +632,7 @@ impl<'b> Fields<'b> {
     fn text(&mut self, most: usize, why: &'static str) -> Result<&'b str, WireError> {
         let at = self.decoder.position();
         let text = self.decoder.str().map_err(decoded)?;
-        canonical_head(self.decoder.input(), at, bstd::int::Cast::<usize, u64>::widen(text.len()))?;
+        canonical_head(self.decoder.input(), at, text.len() as u64)?;
         if text.len() > most {
             return Err(WireError::Cbor(CborError { at, why }));
         }
@@ -807,7 +807,7 @@ pub fn encode_answer<'n, A: Allocator>(out: &mut Vec<u8, A>, answer: Answer, jou
     let mut names_len = 0usize;
     for name in names {
         check_name(name)?;
-        let len = bstd::int::Cast::<usize, u64>::widen(name.len());
+        let len = name.len() as u64;
         // MOST_NAMES * (MOST_NAME + 9) fits even on 32-bit targets.
         names_len += head_len(len) + name.len();
     }
@@ -821,7 +821,7 @@ pub fn encode_answer<'n, A: Allocator>(out: &mut Vec<u8, A>, answer: Answer, jou
             encoder.u64(since.seq).map_err(encoded)?;
             encoder.u64(place.seq).map_err(encoded)?;
             encoder.bytes(journal.as_bytes()).map_err(encoded)?;
-            encoder.array(bstd::int::Cast::<usize, u64>::widen(names.len())).map_err(encoded)?;
+            encoder.array(names.len() as u64).map_err(encoded)?;
             for name in names {
                 encoder.str(name).map_err(encoded)?;
             }
@@ -1113,7 +1113,7 @@ mod tests {
             // after always is (a prefix of the journal after the start is passed, never a change
             // after one heard).
             if !live.started && live.enqueued == 0 && tape.coin("unheard before the watch is in place") {
-                live.heard_to = bstd::int::Cast::<usize, u64>::widen(self.log.len());
+                live.heard_to = self.log.len() as u64;
                 return;
             }
             live.enqueued += 1;
@@ -1121,7 +1121,7 @@ mod tests {
                 live.delivered += 1;
                 live.overflowed = true;
             } else {
-                live.queue.push((file, bstd::int::Cast::<usize, u64>::widen(self.log.len())));
+                live.queue.push((file, (self.log.len() as u64)));
             }
         }
 
@@ -1141,7 +1141,7 @@ mod tests {
                 enqueued: 0,
                 delivered: 0,
                 overflowed: false,
-                heard_to: bstd::int::Cast::<usize, u64>::widen(self.log.len()),
+                heard_to: (self.log.len() as u64),
                 barrier: Some(0),
                 started: false,
                 hung: false,
@@ -1180,7 +1180,7 @@ mod tests {
             let Some(live) = self.live.as_mut() else { return Ok(()) };
             let ready = live.queue.iter().take_while(|(_, made)| *made <= assigned_to).count();
             let batch: StdVec<(usize, u64)> = live.queue.drain(..n.min(ready)).collect();
-            live.delivered += bstd::int::Cast::<usize, u64>::widen(batch.len());
+            live.delivered += batch.len() as u64;
             if let Some((_, made)) = batch.last() {
                 live.heard_to = *made;
             }
@@ -1194,7 +1194,7 @@ mod tests {
             // The flush's barrier by the seam's choice ([`Barrier`]): a cookie written now is
             // after every change made so far; the current id read now is after only those with ids.
             let barrier_at = match self.plants.barrier {
-                Barrier::Cookie => bstd::int::Cast::<usize, u64>::widen(self.log.len()),
+                Barrier::Cookie => self.log.len() as u64,
                 Barrier::EventId => self.assigned_to,
             };
             let Some(live) = self.live.as_mut() else { return Ok(()) };
@@ -1338,7 +1338,7 @@ mod tests {
             if next != AskNext::Connect {
                 return Err(harness("an ask begins with anything but a connect"));
             }
-            let ask_log = bstd::int::Cast::<usize, u64>::widen(self.log.len());
+            let ask_log = self.log.len() as u64;
             let connected = match self.socket {
                 Socket::None => Err(NotAsked::NoSocket),
                 Socket::Stale => Err(NotAsked::Stale),
@@ -1401,7 +1401,7 @@ mod tests {
                     live.delivered = live.enqueued;
                     live.queue.clear();
                     live.overflowed = true;
-                    self.assigned_to = bstd::int::Cast::<usize, u64>::widen(self.log.len());
+                    self.assigned_to = self.log.len() as u64;
                     self.deliver(tape, 0)
                 }
                 3 => self.end_helper(tape, Socket::Stale),
@@ -1412,7 +1412,7 @@ mod tests {
                 5 => {
                     // fseventsd reads the kernel's queue on: the next changes get their ids, in order.
                     let read = 1 + tape.below(3, "ids assigned");
-                    self.assigned_to = (self.assigned_to + read).min(bstd::int::Cast::<usize, u64>::widen(self.log.len()));
+                    self.assigned_to = (self.assigned_to + read).min(self.log.len() as u64);
                     Ok(())
                 }
                 _ => {

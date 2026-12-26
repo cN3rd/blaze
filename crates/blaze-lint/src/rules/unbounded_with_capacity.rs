@@ -2,7 +2,6 @@
 //! preserve the value propagate provenance. In particular, a call containing
 //! a read in its arguments is not itself evidence of an unchecked count.
 
-use blaze_own::cap::VecCompat;
 use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::Vec};
 

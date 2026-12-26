@@ -46,7 +46,7 @@ use blaze_own::{Alloc, Arena};
 use blaze_own::cap::Vec;
 use alloc::string::String;
 use alloc::string::ToString;
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 
 use crate::expansion_origins::{OriginsError, OriginsView};
 use crate::names_record::{find_row, key_at, unordered_key};

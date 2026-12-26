@@ -14,13 +14,13 @@ use blaze_surface::Range;
 use parser::{LexedStr, OutlineStep, PrefixEntryPoint, Step, SyntaxKind};
 
 use crate::body::form::{
-    BodyRange, DiagKind, Expr, ExprId, FmtArg, FmtPiece, FormatArgs, List, Name, Node, PathRef,
+    BodyRange, DiagKind, Expr, ExprId, FmtArg, FmtPiece, FormatArgs, List, Node, PathRef,
     SegKind, Segment, Why,
 };
 use crate::body::lit;
 use crate::body::machine::{Machine, V, idx};
 use crate::body::mark_site::offset_in;
-use crate::scratch::{Guarded, guard, string, vector};
+use crate::scratch::{guard, string, vector};
 
 /// A template literal's VALUE, the string a format string is (the Reference, "String
 /// literals": a non-raw literal's escapes applied, a raw literal's value its text), with the

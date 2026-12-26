@@ -13,10 +13,9 @@ use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeMap, BTreeSet, Vec};
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, Refused};
+use blaze_own::{Alloc, AllocFailure, DropWith, Refused};
 use blaze_ty::effect_ty::{EFFECT_BITS, EffectError, EffectSet, check_exact_effects};
 
-use crate::guard;
 use crate::facts::{Mode, Target};
 use crate::marks::{EffectEdition, ItemRow, MarkError};
 use crate::scan::{BoundArg, Cause, Via, Witness};
@@ -63,7 +62,7 @@ pub(crate) fn via_key<I: Copy + Ord>(v: Via<I>) -> impl Ord {
 }
 
 fn crate_usize(n: u32) -> usize {
-    blaze_int::Cast::<u32, usize>::widen(n)
+    n as usize
 }
 
 /// What an item declares.

@@ -13,12 +13,10 @@
 //! inference (`egraph.rs`), and dominating branch upper-bound analysis (`vectorize.rs`) under
 //! one deterministic, `#![forbid(unsafe_code)]`, sans-IO analysis pass.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{
-    BrandedAlloc, DropWith, Erased, LinearGuard, soa,
-    swap_linear,
+    BrandedAlloc, Erased, soa,
 };
 
 use blaze_own::cap::{Soa, Vec};
@@ -4142,7 +4140,7 @@ impl<'id> ValueInfo<'id> {
 #[cfg(test)]
 mod tests {
     use crate::simplify::must_ok;
-    use blaze_own::{Alloc, BrandedAlloc, Erased, LinearGuard, testing::TestHeap};
+    use blaze_own::{Alloc, BrandedAlloc, Erased, testing::TestHeap};
     use crate::{GuardedVec, simplify::scratch_vec};
 
     use super::{ConstRange, KnownBits, ValFact, ValueInfo, eval_icmp_facts, eval_op_fact, width_mask};

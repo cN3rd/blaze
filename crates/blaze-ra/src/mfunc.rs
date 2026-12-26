@@ -8,13 +8,12 @@
 //!   invariant both pre-RA (SSA) and post-RA.
 //! - Instruction metadata ([`MNote`]) stays attached through allocation for final encoding.
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::ops::Range;
 
 use blaze_cfg_layout::scalar::{ceil_usize, to_idx, trunc_u32, u32_of};
 use blaze_enc_a64::enc::{self, Cond, Lse, Size};
-use blaze_own::{Alloc, DropWith, LinearGuard, blaze_int::{Cast, idx}, cap};
+use blaze_own::{Alloc, blaze_int::{Cast, idx}, cap};
 use blaze_tier::{Os, RelocKind};
 
 /// Sentinel `vflag_def` / `vflag_use` value meaning "no virtual flag".

@@ -24,7 +24,7 @@
 use blaze_own::cap::VecCompat;
 use blaze_code::a64::{BR_X16, B_COND, B_OR_BL, CB, adrp_to, lo12};
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, swap_linear};
+use blaze_own::{Alloc, AllocFailure};
 
 use crate::Platform;
 use crate::descriptor::{Descriptor, MAGIC as DESCRIPTOR_MAGIC, NAME_ROW_LEN, POINTER_ROW_LEN};

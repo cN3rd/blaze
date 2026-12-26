@@ -1,9 +1,8 @@
 //! Late diagnostics over settled portable types, independent of lint registration.
 //! Pass the same body and world snapshot that produced the checked columns.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::ReservedSet as _;
-use blaze_own::{Alloc, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 use crate::error::table_alloc;
 use crate::{
     Adt, AdtKind, BodyView, CheckError, Checked, Def, Expr, ExprId, FnSig,

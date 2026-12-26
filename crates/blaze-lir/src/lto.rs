@@ -4740,7 +4740,7 @@ mod tests {
         Func, HeapFwdCallRole, HeapSymbol, IndirectSiteEntry, InlinePolicy, LtoRunner, Map,
         ModuleBody, NoIndirectProfiles, NoopLtoNodeWatch, Op, OptLtoOpts, OptimizedBodies, OwnVec,
         PgoSiteTable, RefId, RegBudget, SequentialDagOutputs, SequentialLtoRunner, SharedAlloc,
-        SimplifyError, SiteWeights, Target, View, cap, eliminate_self_tail_calls, for_eval,
+        SimplifyError, SiteWeights, Target, View, eliminate_self_tail_calls, for_eval,
         guard_vec, lto_optimize_module, lto_optimize_module_opt,
         lto_optimize_module_opt_with_alloc_classifier, lto_optimize_module_par,
         lto_optimize_module_par_with_watch, lto_optimize_module_with_budget, plan_reg_pressure_inline,

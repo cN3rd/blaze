@@ -11,7 +11,7 @@
 //!
 //! Strictly item-local (`whole == split`), `#![no_std]`, `#![forbid(unsafe_code)]`, zero `as` casts.
 
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 
 use crate::rules::thread_bound_cache::struct_body_open;
 use crate::rules::scope_track::{is_locally_allowed, matching_angle_close};

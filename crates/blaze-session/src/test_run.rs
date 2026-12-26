@@ -912,7 +912,7 @@ impl<'b, Z: Zygotes> Runner<'b, Z> {
             Some(error) => {
                 // The cause is returned when the kill fails too (a `?` here dropped it).
                 if let Err(kill) = self.zygotes.kill() {
-                    bstd::error::ignored(kill, Ignore::KillForDue);
+                    drop(kill);
                     return Err(error);
                 }
                 self.reset();

@@ -47,7 +47,7 @@
 
 use hashbrown::HashMap;
 use blaze_id::{ContentId, ItemKey};
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 use blaze_own::cap::Vec;
 use blaze_own::{Alloc, Int, blaze_int::idx};
 

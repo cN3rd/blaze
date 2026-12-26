@@ -68,7 +68,7 @@ pub fn read_opt_inproc_env(env: Option<&Env>) -> Result<Option<&str>, EnvError> 
     match env_var(env, BLAZE_INPROC_ENV) {
         Ok(val) => Ok(val),
         Err(err @ EnvError::NotAllowed(_)) => {
-            bstd::error::ignored(err, Ignore::EnvReadOptional);
+            drop(err);
             Ok(None)
         }
         Err(other) => Err(other),
@@ -495,7 +495,7 @@ impl<'a> StageBProgram {
         // Every frame except the entry consumes at least one call instruction.
         let slots = self.functions.iter().map(|f| f.slots.len()).max().unwrap_or(0);
         if slots != 0 {
-            policy.max_steps = policy.max_steps.min(MAX_SLOT_RECORDS / bstd::int::Cast::<usize, u64>::widen(slots) - 1);
+            policy.max_steps = policy.max_steps.min(MAX_SLOT_RECORDS / (slots as u64) - 1);
         }
     }
 }

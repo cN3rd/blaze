@@ -1,8 +1,6 @@
 //! Borrowed comptime bodies, canonical invocation identities and bounded evaluation.
 //! Cache records bind the invocation, transitive bodies, reflected schemas, arena result and measured costs.
 
-use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::VecCompat;
 use blaze_comptime_sys::comptime::{
     ComptimeType, ComptimeTypeArena, EnumDesc, EnumRepr, EnumVariantDesc, FieldDesc, FieldVis,
     MAX_CYCLE_DEPTH, MAX_CYCLE_VISITS, MAX_SYNTHESIZED_FIELDS, StructDesc, StructRepr, TypeKey,
@@ -311,12 +309,11 @@ impl Value<'_> {
 }
 
 mod body_digest {
-    use blaze_own::cap::BTreeSetCompat;
+    
 use blaze_comptime_sys::comptime::{ComptimeType, TypeExprKind as Kind};
     use blaze_own::cap::BTreeSet;
     use super::{
-        Alloc, Cast, ComptimeTypeArena, ConstEvalHost, DropWith, Error, Expr, Hasher,
-        LinearGuard, MAX_CYCLE_DEPTH, MAX_CYCLE_VISITS, StructTransformKind as Transform,
+        Alloc, Cast, ComptimeTypeArena, ConstEvalHost, Error, Expr, Hasher, MAX_CYCLE_DEPTH, MAX_CYCLE_VISITS, StructTransformKind as Transform,
         TypeKey, Value, hash_comptime_type_args, resolve_const_type,
     };
 

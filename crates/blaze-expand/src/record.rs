@@ -20,7 +20,6 @@ use core::mem::size_of;
 use blaze_own::{Alloc, Arena};
 use blaze_own::cap::Vec;
 use crate::atoms::wide;
-use crate::guarded::{Guarded, guard};
 
 use blaze_format::{FormatError, Part, Record, SchemaHash, Slice, Writer, WriterOpts};
 use blaze_id::{ContentId, CrateItemKey, ItemKey};

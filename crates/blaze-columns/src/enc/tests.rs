@@ -159,7 +159,7 @@ fn integer_columns_decode_to_their_values() {
 
 #[test]
 fn integer_row_count_must_fit_the_header() {
-    let max = blaze_int::idx(u32::MAX);
+    let max = (u32::MAX as usize);
     assert_eq!(super::len32(max, "an integer column"), Ok(u32::MAX));
     if let Some(len) = max.checked_add(1) {
         assert_eq!(

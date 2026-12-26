@@ -95,14 +95,13 @@
 //!   [`File::read_all`] and `copy_to` pass through one global allocation each read; the page
 //!   pool (std.md, S1f) replaces it with a view.
 
-use blaze_own::cap::VecCompat;
 use alloc::{format, string::String, sync::Arc, vec::Vec};
 use core::{fmt, marker::PhantomData, num::NonZero};
 
 use blaze_core::{DirName, Done, Effect, FileName, Tag};
 use blaze_mem::Frame;
 use crate::mem::scratch_oom;
-use blaze_own::{Alloc, DropWith, LinearGuard, Share as _, cap::Vec as CapVec};
+use blaze_own::{Alloc, Share as _, cap::Vec as CapVec};
 
 use crate::{
     Plant, Stopped,

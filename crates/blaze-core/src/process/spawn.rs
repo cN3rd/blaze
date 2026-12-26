@@ -14,7 +14,6 @@
 //! ([`while_busy`], waiting as [`crate::busy`] says). Past its bound the spawn fails, naming the
 //! error; never another path, never a copy of the file.
 
-use blaze_own::cap::VecCompat;
 use std::{
     ffi::{CStr, OsStr, OsString},
     io,
@@ -421,8 +420,8 @@ fn clone_on(
     fds: [&ExecSource; 3],
     ask: &ChildAsk<'_>,
 ) -> io::Result<Cloned> {
-    use blaze_own::{Alloc, DropWith, LinearGuard, cap};
-    use blaze_sys::linux::{Arg, Args};
+    
+    
 
     let form = start_form()?;
     let mut child = Child {

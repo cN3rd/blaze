@@ -53,10 +53,9 @@
 //!   `#[test]`, `#[bench]`, `#[test_case]`, `#[cfg_eval]`, `#[alloc_error_handler]`: `Any`.
 //! - A proc macro of any kind: `Any`.
 
-use blaze_own::{Alloc, LinearGuard};
+use blaze_own::Alloc;
 use blaze_own::cap::Vec as CapVec;
 use crate::atoms::wide;
-use crate::guarded::{Guarded, guard};
 
 use crate::def::{BuiltinAttr, BuiltinFn, LocalInner, MacroContent, MacroDefinition, MacroKind};
 use crate::error::{ExpandError, RulesLimit, Table};

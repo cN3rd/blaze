@@ -28,7 +28,6 @@ use blaze_launch::wire::{self, List, RecordId};
 use blaze_launch::{CodeId, Slot, Tier, Txn};
 use blaze_own::blaze_int::idx;
 use blaze_own::{SharedAlloc, cap};
-use crate::guarded::{Guarded, guard};
 use crate::wide;
 
 use crate::bzex::{

@@ -65,7 +65,6 @@
 //! **Expiry** (rule 70), by the time the driver passes in (rule 75): at the first tick `idle`
 //! after the last ask, or `held_most` after the start, whatever is waiting.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 

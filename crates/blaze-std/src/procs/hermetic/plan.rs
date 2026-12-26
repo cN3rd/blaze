@@ -22,7 +22,7 @@
 // #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec, planted::Planted};
+use blaze_own::{Alloc, cap::Vec, planted::Planted};
 use blaze_roots::{RootId, RootKind};
 
 use super::{Fault, HermeticPlant, HermeticSpec, Program, RootFiles};

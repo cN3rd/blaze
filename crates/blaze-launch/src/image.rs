@@ -38,13 +38,12 @@
 // read and filled by the drivers (blaze-launch-rt drive.rs, records.rs, control.rs), so
 // `Image<A>` is a port with them (D170's vector seam). What `lay_in` uses on the way is in
 // the allocator its caller names.
-use blaze_own::cap::VecCompat;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, cap::Vec as CapVec};
+use blaze_own::{Alloc, Erased, cap::Vec as CapVec};
 
 use crate::frame::FrameError;
 use crate::place::{self, Abs, Bound, PlaceError};

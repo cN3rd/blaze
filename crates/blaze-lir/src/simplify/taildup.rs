@@ -21,7 +21,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 
@@ -1047,9 +1046,9 @@ pub fn tail_duplicate_dispatch<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    
 use blaze_own::testing::TestHeap;
-    use super::{Block, BlockKind, Func, Op, Ty, tail_duplicate_dispatch, verify};
+    use super::{BlockKind, Func, Op, Ty, tail_duplicate_dispatch, verify};
     use crate::simplify::sound_tests::must_ok;
     use crate::{
         Flags, IntCond,

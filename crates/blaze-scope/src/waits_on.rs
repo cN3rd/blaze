@@ -34,7 +34,6 @@ use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 use blaze_surface::{CallRole, CallShape, CrateRootBuilder, DefKind, Namespace, Path, PathKind, Rename, ScopeBuilder, ScopeError, Unresolved, UseForm, UseSite};
 
-use crate::guarded::guard;
 use crate::names::{self, PathError, VariantHit, Why, World, Written};
 use crate::resolve::CrateNames;
 

@@ -468,7 +468,7 @@ use core::alloc::Allocator;
 
 /// RFC 7468 PEM textual encoding and decoding over `base64::engine::general_purpose::STANDARD`.
 pub mod pem {
-    use blaze_own::cap::VecCompat;
+    
 use core::alloc::Allocator;
     use core::fmt;
 

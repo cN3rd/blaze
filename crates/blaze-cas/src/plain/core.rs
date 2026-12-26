@@ -47,7 +47,7 @@ use blaze_ids::{ContentId, crc32c};
 use blaze_ids::extent::STORE_EXTENT_ALIGNMENT;
 use blaze_int::Int;
 use blaze_mem::Kept;
-use blaze_own::{DropWith, Erased, LenIdx, Share, cap::Vec as CapVec, replace_linear};
+use blaze_own::{DropWith, Erased, LenIdx, Share, cap::Vec as CapVec};
 use blaze_keyed::{
     kind::{Namespace, ReservedTag, Tag, TagReach, reach_of},
     store::{ALIGN, ENTRY, FOOTER, Generation, HEADER, Holder, Put, RowRefused, SEGMENT_MOST, StoreError, StoreFile, TwoValues},
@@ -149,7 +149,7 @@ pub const ROOT_INDEXES_MOST: usize = 1 << 16;
 /// each is looked for when the root is set (super::driven `Driven::root_names_held`, D200), so
 /// a set past it goes through an index ([`Plain::root_through`]). Over it is refused by name
 /// ([`StoreError::IndexOver`]), never cut.
-pub const ROOT_KEYS_MOST: usize = ROOT_INDEXES_MOST;
+pub(super) const ROOT_KEYS_MOST: usize = ROOT_INDEXES_MOST;
 
 /// The tags a store asks with: `tags .. tags + TAGS`.
 pub const TAGS: u64 = 1 << 40;
@@ -203,7 +203,7 @@ fn should_sweep_under_budget(live_bytes: u64, file_len: u64) -> bool {
 /// Maximum number of newest `tool-base.<pinned>.<triple>.*` roots retained per
 /// `(pinned, triple)` prefix; older unprotected roots under the same prefix are pruned
 /// proactively during compaction.
-pub const TOOL_BASE_KEEP_MOST: usize = 2;
+pub(super) const TOOL_BASE_KEEP_MOST: usize = 2;
 
 /// Extracts the `tool-base.<pinned>.<triple>` group prefix from a toolchain-only base root name
 /// (`tool-base.<16-hex-pinned>.<triple>.<16-hex-tools>`). Returns `None` for any other root name.
@@ -360,33 +360,33 @@ pub const CARRY_ROUNDS: u32 = 3;
 /// `B` a commit, [`Tiers`]); a smaller floor adds a tier (`K` more segments a miss probes) for
 /// each factor `G` it goes down, a larger one more bytes merged a commit. Not measured: a
 /// choice to revisit with the profile of a real edit loop.
-pub const TIER_FLOOR_BYTES: u64 = 1 << 20;
+pub(super) const TIER_FLOOR_BYTES: u64 = 1 << 20;
 
 /// The tiers' growth `G`: each tier's segments are `G` times the size of the one below. Why 4:
 /// with `K = G` the bound `K * log_G(S / B)` is near its least over `G` (`G / ln G` is least at
 /// `e`; 4 is within 6% of it), and a merge of `K + 1` rows of one tier always lands above it.
-pub const TIER_GROWTH: u64 = 4;
+pub(super) const TIER_GROWTH: u64 = 4;
 
 /// The most segments one tier of a namespace holds after a cleanup (`K`): a tier at `K + 1`
 /// is merged.
-pub const TIER_SEGMENTS_MOST: usize = 4;
+pub(super) const TIER_SEGMENTS_MOST: usize = 4;
 
 /// What one namespace's offsets reach: 16 TiB (`format::OFFSET_MOST`), the tiers the
 /// amortisation counts ([`Tiers::merged_most`]).
-pub const NAMESPACE_BYTES_MOST: u64 = OFFSET_MOST;
+pub(super) const NAMESPACE_BYTES_MOST: u64 = OFFSET_MOST;
 
 const _: () = assert!(NAMESPACE_BYTES_MOST == TIER_FLOOR_BYTES << 24, "16 TiB is B * G^12: twelve tiers, 0 to 11");
 
 /// The namespace size [`SEGMENTS_MOST`] is stated for: 256 GiB, past the stores of 25 to
 /// 100 GB a home is sized for. A larger namespace keeps the invariant as stated, with
 /// [`segments_most`] of its size (a closed row more for each GiB: [`Tiers`], THE CAP).
-pub const NAMESPACE_BYTES_STATED: u64 = 256 << 30;
+pub(super) const NAMESPACE_BYTES_STATED: u64 = 256 << 30;
 
 /// THE BOUND (the invariant's, [`Tiers`]): the most segments one namespace of `bytes` names
 /// after a cleanup completes: `K` a tier for each OPEN tier a segment of at most `bytes` can
 /// be in, one CLOSED row (at least 1 GiB) for each GiB of `bytes`, and the one segment the
 /// flip that names the cleanup commits.
-pub const fn segments_most(bytes: u64) -> usize {
+pub(super) const fn segments_most(bytes: u64) -> usize {
     Tiers::STORE.segments_most(bytes)
 }
 
@@ -402,7 +402,7 @@ const _: () = assert!(SEGMENTS_MOST == 276);
 
 /// The most rows one tiered merge of a namespace that kept the invariant takes: `K + 1` in
 /// each open tier (five at 4 GiB) and the flip's commit. Closed rows are never an input.
-pub const MERGE_INPUTS_MOST: usize = (TIER_SEGMENTS_MOST + 1) * (Tiers::STORE.tier(SEGMENT_MOST) - 1) + 1;
+pub(super) const MERGE_INPUTS_MOST: usize = (TIER_SEGMENTS_MOST + 1) * (Tiers::STORE.tier(SEGMENT_MOST) - 1) + 1;
 
 const _: () = assert!(MERGE_INPUTS_MOST == 26);
 
@@ -424,7 +424,7 @@ pub const SLICE_BYTES: u64 = 64 << 20;
 /// copied once, at memory bandwidth, and synced once). The simulation's driver checks it
 /// (`super::tests`, the merge meter). The whole bound, the index's part included, is
 /// [`merge_holds_most`].
-pub const MERGE_BUFFER: u64 = 8 << 20;
+pub(super) const MERGE_BUFFER: u64 = 8 << 20;
 
 /// The most bytes of a streamed copy's index alive at once: the one chunk of entries the core
 /// builds, hashes and hands to its write, the next built only once that write completed. Why
@@ -432,23 +432,23 @@ pub const MERGE_BUFFER: u64 = 8 << 20;
 /// 440 writes, each a round trip of tens of microseconds against a copy into the page cache of
 /// a few hundred, under 10% over one whole write (the floor) as for [`MERGE_BUFFER`]'s chunks;
 /// and an eighth of that buffer, so the index is never the copy's peak.
-pub const INDEX_CHUNK: u64 = 1 << 20;
+pub(super) const INDEX_CHUNK: u64 = 1 << 20;
 
 /// What one input of a streamed copy costs while it runs: its cursor over its mapped sorted
 /// run and its place in the merge's heap.
-pub const CURSOR_BYTES: u64 = blaze_int::Cast::<usize, u64>::widen(size_of::<Cursor>() + size_of::<u32>());
+pub(super) const CURSOR_BYTES: u64 = (size_of::<Cursor>() + size_of::<u32>()) as u64;
 
 /// Bytes for the payload and index write windows plus the merge cursors. The survivor
 /// location vector and pruning reachability tables are accounted for separately.
-pub const fn merge_holds_most(inputs: usize) -> u64 {
-    (MERGE_BUFFER + INDEX_CHUNK).saturating_add((blaze_int::Cast::<usize, u64>::widen(inputs)).saturating_mul(CURSOR_BYTES))
+pub(super) const fn merge_holds_most(inputs: usize) -> u64 {
+    (MERGE_BUFFER + INDEX_CHUNK).saturating_add(((inputs as u64)).saturating_mul(CURSOR_BYTES))
 }
 
 const _: () = assert!(CURSOR_BYTES <= 24 && merge_holds_most(MERGE_INPUTS_MOST) <= MERGE_BUFFER + INDEX_CHUNK + 1200, "the module doc says 1.2 KiB of cursors");
 
 /// The chunks of a streamed copy in flight at once, each at most `MERGE_BUFFER / 2` bytes:
 /// two, so the core copies one while the driver writes the other.
-pub const MERGE_CHUNKS_IN_FLIGHT: u32 = 2;
+pub(super) const MERGE_CHUNKS_IN_FLIGHT: u32 = 2;
 
 const _: () = assert!(MERGE_BUFFER % (blaze_int::Cast::<u32, u64>::widen(MERGE_CHUNKS_IN_FLIGHT) * ALIGN) == 0, "a chunk is whole multiples of ALIGN");
 
@@ -618,7 +618,7 @@ impl Tiers {
     /// payloads (each padded alone) and entries carry over, one header and footer replace each
     /// input's, and the index's padding is at most one `ALIGN`.
     const fn estimate(bytes: u64, n: u64) -> u64 {
-        bytes.saturating_sub(n.saturating_sub(1) * blaze_int::Cast::<usize, u64>::widen(HEADER + FOOTER)).saturating_add(ALIGN)
+        bytes.saturating_sub(n.saturating_sub(1) * ((HEADER + FOOTER) as u64)).saturating_add(ALIGN)
     }
 
     /// `K`.
@@ -650,8 +650,8 @@ impl Tiers {
     /// The amortisation's bound: the most bytes merges may have taken after commits of
     /// `written` bytes in `commits` commits (`(tiers - 1 + 5) W + 5/4 B G / K C`).
     pub(crate) const fn merged_most(self, written: u64, commits: u64) -> u64 {
-        let tiers = blaze_int::Cast::<usize, u64>::widen(self.tier(NAMESPACE_BYTES_MOST - 1)) + 1;
-        let tier_zero = self.floor * self.growth * 5 / (4 * blaze_int::Cast::<usize, u64>::widen(self.most)) + 1;
+        let tiers = (self.tier(NAMESPACE_BYTES_MOST - 1) as u64) + 1;
+        let tier_zero = self.floor * self.growth * 5 / (4 * (self.most as u64)) + 1;
         (tiers - 1 + 5).saturating_mul(written).saturating_add(tier_zero.saturating_mul(commits))
     }
 
@@ -1366,7 +1366,7 @@ pub struct GcPlan {
 /// needs one slice a namespace over its bound; the rest is room, which the byte budget bounds
 /// first. Only merges go on: a pruning slice ends the cleanup it runs in, and so does a sweep
 /// unless a merge is due next.
-pub const CLEANUP_SLICES_MOST: u32 = 8;
+pub(super) const CLEANUP_SLICES_MOST: u32 = 8;
 
 /// A bug planted for the oracle's controls (`super::tests`): each removes one safeguard.
 /// Outside tests a store is always [`Plant::None`].
@@ -2187,13 +2187,13 @@ enum Ctx {
 }
 
 /// Hard cap on one streamed commit payload piece (`4 MiB`).
-pub const COMMIT_PIECE_BYTES: usize = 4 << 20;
+pub(super) const COMMIT_PIECE_BYTES: usize = 4 << 20;
 /// Hard cap on streamed commit payload pieces in flight at once (`4 * 4 MiB = 16 MiB` ceiling).
-pub const COMMIT_PIECES_IN_FLIGHT: u32 = 4;
+pub(super) const COMMIT_PIECES_IN_FLIGHT: u32 = 4;
 /// Segments at or below this total length (and no larger than `commit_piece_bytes`) are assembled
 /// into a single contiguous `[HEADER | Payloads | Index | FOOTER]` buffer and written via one
 /// [`Effect::WriteUnsynced`] instead of `Truncate` + 4 separate `WriteAt` round-trips.
-pub const SMALL_SEGMENT_COALESCE_BYTES: u64 = 2 << 20;
+pub(super) const SMALL_SEGMENT_COALESCE_BYTES: u64 = 2 << 20;
 
 /// Outcome of one targeted root-commit mapping step ([`Plain::map_for_commit_roots`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

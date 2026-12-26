@@ -30,7 +30,7 @@ use core::mem::{align_of, size_of};
 use core::num::TryFromIntError;
 
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
+use blaze_own::{Alloc, AllocFailure};
 
 use crate::digest::Blake3;
 use crate::enum_int::{DiscriminantInt, EnumInt};
@@ -2277,7 +2277,7 @@ mod tests {
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
     use blaze_own::testing::heap;
-    use blaze_own::{Alloc, DropWith, LinearGuard};
+    use blaze_own::Alloc;
 
     use super::{
         ARCHIVE_HEADER_LEN, ArchiveDecode, ArchiveError, ArchiveValidate, ArchiveWrite,

@@ -24,7 +24,6 @@
 //! is zero-sized and has no C form). Everything else passes here, an integer or float literal's
 //! variable included (it falls back to `i32` or `f64`, both promoted types already).
 
-use blaze_own::cap::VecCompat;
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Limit, Malformed, Stop, table_alloc};
 use crate::ids::{ExprId, FloatTy, IntTy, ItemKey, UintTy};

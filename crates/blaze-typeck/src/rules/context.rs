@@ -17,7 +17,7 @@
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, DropWith, cap::Vec};
 use blaze_ty::Mutability;
 use blaze_ty::context_ty::{
     BindingId, ContextClause, ContextCoercion, ContextError, ContextLoweringPlan, ContextParam,

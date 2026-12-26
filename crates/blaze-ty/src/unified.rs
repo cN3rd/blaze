@@ -3,7 +3,7 @@
 //! namespace. Use portable nodes and pooled lists for arena-independent data.
 
 use blaze_own::cap::VecCompat;
-use crate::{Ty, TyListId, Tys, guarded::guard, hash, ids::ix};
+use crate::{Ty, TyListId, Tys, hash, ids::ix};
 use blaze_id::{ContentId, ItemKey};
 use blaze_int::{Int, len32};
 use blaze_own::{Alloc, AllocFailure, Erased, cap::Vec};

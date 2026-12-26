@@ -107,7 +107,7 @@ pub mod v2026_11 {
 #[test]
 fn canonical_prelude() -> Result<(), crate::fmt::FmtError> {
     use crate::prelude::v2026_11::{
-        Alloc, AllocFailure, BitCol, Box, Buckets, Clock, Cx, DropWith, Env, EnvVar, FmtArgs,
+        Alloc, AllocFailure, BitCol, Box, Buckets, Clock, Cx, Env, EnvVar, FmtArgs,
         FmtSpec, Fs, Lists, Map, Memo, Net, OrderMap, OrderSet, Out, Provide, RelPath, Rng,
         ScopeGuard, Secret, Set, Soa, String, Url, Vec, format, format_into, print, println,
     };

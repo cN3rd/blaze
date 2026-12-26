@@ -39,11 +39,11 @@ fn key(n: u32) -> Key {
 }
 
 fn value(n: u32) -> FixedVec<u8, 347> {
-    let len = 48 + (blaze_int::idx(n) * 29) % 300;
+    let len = 48 + ((n as usize) * 29) % 300;
     let mut out = FixedVec::new();
     for i in 0..len {
         must_ok(
-            out.push(blaze_int::idx(n).wrapping_mul(19).wrapping_add(i).to_le_bytes()[0]),
+            out.push((n as usize).wrapping_mul(19).wrapping_add(i).to_le_bytes()[0]),
             "48 plus at most 299 bytes",
         );
     }
@@ -66,12 +66,12 @@ fn records(mut bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
         }
         assert_eq!(&bytes[..4], b"BLPR");
         assert_eq!(field(bytes, 4), 2);
-        let rows = if field(bytes, 56) & 1 != 0 { blaze_int::idx(field(bytes, 40)) * 4 } else { 0 };
+        let rows = if field(bytes, 56) & 1 != 0 { (field(bytes, 40) as usize) * 4 } else { 0 };
         let raw_end = RECORD_HEADER
-            + blaze_int::idx(field(bytes, 44))
-            + blaze_int::idx(field(bytes, 48))
+            + (field(bytes, 44) as usize)
+            + (field(bytes, 48) as usize)
             + rows
-            + blaze_int::idx(field(bytes, 52));
+            + (field(bytes, 52) as usize);
         let end = crate::round_up(raw_end, 16);
         assert_eq!(
             field(bytes, 60),
@@ -522,7 +522,7 @@ fn corrupt_or_truncated_sidecar_is_never_trusted_and_plant_is_caught() {
     let mut at = 0usize;
     for record in records(&original) {
         let body = at + RECORD_HEADER;
-        let ribbon_end = body + blaze_int::idx(field(record, 44));
+        let ribbon_end = body + (field(record, 44) as usize);
         for byte in &mut corrupt[body + 5..ribbon_end] {
             *byte ^= u8::MAX;
         }

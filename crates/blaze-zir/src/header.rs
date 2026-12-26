@@ -6,9 +6,8 @@
 //! `where` on their own lines) and the forms of the pinned nightly read as the plain ones:
 //! `const impl<T> Trait for T` and `impl<T> const Trait for T` are both a const impl.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
-use crate::{Guarded, scratch::vector};
+use crate::scratch::vector;
 use blaze_surface::{Edition, ImplFlags};
 use parser::SyntaxKind::{
     self, COMMA, CONST_KW, ENUM_KW, FOR_KW, IDENT, IMPL_KW, IN_KW, L_ANGLE, L_BRACK, L_CURLY, L_PAREN,

@@ -99,7 +99,7 @@ impl<'a> WriterIn for BatchAlloc<'a> {
     }
 }
 
-impl<'a> WriteBuffer for BatchBytes {
+impl WriteBuffer for BatchBytes {
 
     fn len(&self) -> usize {
         self.0.len()

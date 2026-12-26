@@ -29,7 +29,7 @@
 use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt};
 
-use blaze_own::{Alloc, DropWith, Erased, cap, replace_linear};
+use blaze_own::{DropWith, Erased, cap};
 
 use crate::claim_table::{At, TaskId};
 

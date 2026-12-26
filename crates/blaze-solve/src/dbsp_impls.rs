@@ -6,7 +6,6 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use core::hash::Hash;
 
 use hashbrown::HashMap as Map;
@@ -14,7 +13,7 @@ use indexmap::IndexMap as OrderMap;
 use indexmap::IndexSet as OrderSet;
 use hashbrown::HashSet as Set;
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 
 use crate::DbspSolveStats;
 use crate::facts::{ImplHeader, ImplPolarity, ImplSet, Question, Read};

@@ -21,7 +21,6 @@ use core::alloc::{Allocator, Layout};
 use core::{
     any::type_name,
     borrow::{Borrow, BorrowMut},
-    cell::Cell,
     cmp::Ordering,
     fmt,
     hash::{Hash, Hasher},
@@ -45,9 +44,9 @@ pub use owned::{Owned, OwnedBox, OwnedSoa, OwnedString, OwnedVec, Owner, OwnerAl
 pub use crate::MayDangleDropWith;
 
 use crate::{
-    Alloc, Arena, Brand, BrandedAlloc, Bump, DropWith, Heap4Plant, LenIdx, Pack,
+    Alloc, Arena, BrandedAlloc, Bump, DropWith, Heap4Plant, LenIdx, Pack,
     blaze_int::Cast,
-    error::{AllocFailure, MOST_COUNT, abort_count_overflow, fail, fail_in},
+    error::{AllocFailure, fail, fail_in},
     indexed_vec::RawParts,
     packed,
     planted::{NoPlant, Planted},
@@ -4907,14 +4906,13 @@ impl<'a> ByteCursor<'a> {
 #[cfg(test)]
 pub(crate) mod tests {
     use crate::cap::BTreeMapCompat;
-use crate::cap::VecCompat;
     use core::str::FromStr;
     use core::mem::size_of;
 
     use crate::{
-        Alloc, DropWith, Erased, FixedVec, Inline, Provide,
-        cap::{Box, CompactString, CompactVec, SmallString, SmallVec, String, Vec, VecIdx},
-        testing::{Counting, every_failure, heap},
+        Alloc, Erased, FixedVec, Inline, Provide,
+        cap::{Box, CompactVec, SmallVec, String, Vec, VecIdx},
+        testing::{Counting, heap},
     };
 
     #[track_caller]

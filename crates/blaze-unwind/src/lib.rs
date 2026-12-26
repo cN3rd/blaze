@@ -34,7 +34,7 @@
 // #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-use blaze_own::{Alloc, AllocFailure, Int, blaze_int::idx, cap::Vec};
+use blaze_own::{AllocFailure, Int, blaze_int::idx, cap::Vec};
 use gimli::UnwindSection as _;
 
 /// One function's unwind row, at image-relative addresses (base 0 is the image's header).
@@ -713,7 +713,7 @@ pub fn eh_frame_hdr(eh_frame: &[u8], eh_frame_at: u64, hdr_at: u64, out: &mut Ve
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    
 use blaze_own::Int;
 
     use super::{Row, UnwindInfoError, Vec, eh_frame_hdr, eh_frame_hdr_len, unwind_info_len, write_unwind_info};

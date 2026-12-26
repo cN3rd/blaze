@@ -23,7 +23,7 @@ use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use core::fmt;
 
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, AllocFailure, cap::Vec};
 use blaze_ty::out_ref_ty::{
     FieldInitMask, InitPathVerdict, InitState, MAX_TRACKED_FIELDS, OutRefError, OutRefTy,
     PlacementProof, UnwindDropPlan, check_escape, check_exit_state, check_read, check_read_field,

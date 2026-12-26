@@ -7,7 +7,6 @@
 //! [`Writer`] over the arena's [`Bump`](blaze_own::Bump) handle and returned as its slice.
 
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::hash::BuildHasher;
 use core::mem::size_of_val;
@@ -17,7 +16,7 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use core::marker::PhantomData;
 use blaze_own::cap::CompactVec;
-use blaze_own::{Alloc, Arena, LinearGuard, replace_linear};
+use blaze_own::Arena;
 
 use crate::form::{
     Ctx, CtxNode, MAX_TOKENS, NO_LEXEME, NodeRow, Origin, PAD, TOKENS_SCHEMA, TokenRange,

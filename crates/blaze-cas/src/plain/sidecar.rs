@@ -14,7 +14,6 @@
 // #![deny(blaze::discarded_error)]
 
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 use core::sync::atomic::{AtomicU8, Ordering};
 
 use blaze_core::Mapping;
@@ -24,7 +23,7 @@ use blaze_ids::{ContentId, crc32c};
 use blaze_int::Int;
 use blaze_keyed::store::ENTRY;
 use blaze_mem::{Kept, Tag as MemTag};
-use blaze_own::{Arc, DropWith, Erased, Share, cap::Vec as CapVec, replace_linear};
+use blaze_own::{Arc, Erased, Share, cap::Vec as CapVec};
 use crossbeam_queue::SegQueue;
 
 use crate::Key;

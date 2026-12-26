@@ -31,7 +31,7 @@
 
 use core::fmt;
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, DropWith, cap::Vec};
 use blaze_typeck::{FieldSet, FieldView};
 
 /// 0-based struct field index within a `'self`-referential struct (`0..256`).

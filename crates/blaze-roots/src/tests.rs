@@ -8,12 +8,10 @@
 //! - a planted bug of each kind is caught by its invariant (controls);
 //! - [`Mounts::resolve`] maps spellings to a root and a canonical path, and refuses an escape.
 
-use blaze_own::cap::VecCompat;
-use core::str::FromStr;
 use core::fmt;
 
 use blaze_own::cap::{String as CapString, Vec as CapVec};
-use blaze_own::{Alloc, CollectIn, DropWith, LinearGuard, String, Vec};
+use blaze_own::{Alloc, CollectIn, String, Vec};
 use blaze_sim::{Broken, Config, NoPlant, Planted, Tape, check, controls};
 
 use crate::{

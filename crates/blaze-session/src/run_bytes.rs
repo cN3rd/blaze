@@ -558,7 +558,7 @@ impl<'a> RunBytes<'a> {
         if bytes.is_empty() {
             return Err(refused(SentWhy::Empty));
         }
-        if bstd::int::Cast::<usize, u64>::widen(bytes.len()) > BYTES_RECORD_MOST {
+        if (bytes.len() as u64) > BYTES_RECORD_MOST {
             return Err(refused(SentWhy::TooLong { len: bytes.len() }));
         }
         let alloc = self.sent.1;

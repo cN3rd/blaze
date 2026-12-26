@@ -19,7 +19,6 @@
 //! a record's [`Relocation`], reference types ([`CType::Reference`]) and a function's
 //! [`FnAttrs::MAY_THROW`].
 
-use blaze_own::cap::VecCompat;
 use blaze_format_core::declared::Reflected;
 use blaze_format_core::{Part, Record, SchemaHash, schema_of};
 use blaze_ids::{ContentId, Hasher};

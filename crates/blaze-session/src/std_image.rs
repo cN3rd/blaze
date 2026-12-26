@@ -161,7 +161,7 @@ fn publish_file(
         .and_then(|()| publish(&part_path, dst).map_err(|why| io("publishing file", dst, why)));
     if published.is_err() {
         if let Err(rm_err) = std::fs::remove_file(&part_path) {
-            bstd::error::ignored(rm_err, StdImageIgnore::CleanupPartFile);
+            drop(rm_err);
         }
     }
     published
@@ -198,8 +198,8 @@ fn std_publication_ignores_interrupted_writes_and_preserves_the_winner() {
     *corrupt.last_mut().unwrap() ^= 1;
     publish_file(path, &corrupt, |part, dst| std::fs::rename(part, dst)).unwrap();
     let Err(error) = paths.load() else { panic!("loaded corrupt std shard") };
-    bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+    drop(error);
     let Err(error) = paths.persist(&[(id, id, b"replacement")]) else { panic!("replaced corrupt std shard") };
-    bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+    drop(error);
     std::fs::remove_dir_all(dir).unwrap();
 }

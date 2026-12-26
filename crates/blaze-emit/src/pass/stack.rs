@@ -37,7 +37,6 @@
 //! first puts `sp` back where the prologue left it ([`Pass::restore_sp`]), from `x29` and the
 //! frame's size, patched once the frame is known.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_lir::{Ty, Value};

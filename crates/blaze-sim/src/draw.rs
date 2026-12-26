@@ -14,7 +14,7 @@ use core::ops::RangeInclusive;
 // std's map: what `Tape::btree_map` hands the test (the crate's `implicit_allocator` note).
 use std::collections::BTreeMap;
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap};
+use blaze_own::{Alloc, cap};
 
 #[cfg(feature = "edge-first")]
 use crate::edge_text;

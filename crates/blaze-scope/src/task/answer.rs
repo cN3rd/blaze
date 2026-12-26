@@ -2,7 +2,6 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx;
 use blaze_own::Alloc;
@@ -13,7 +12,7 @@ use blaze_surface::{
 };
 
 use crate::facts::Name;
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 use crate::read::{NameAnswer, Read};
 use crate::scope_record::ScopeOf;
 

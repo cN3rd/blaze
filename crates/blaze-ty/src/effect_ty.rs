@@ -194,7 +194,7 @@ impl EffectSet {
     /// The lowest word of this set, as its [`Self::WORDS`] index; `None` for the empty set.
     #[inline]
     pub const fn first(self) -> Option<usize> {
-        if self.0 == 0 { None } else { Some(Cast::<u32, usize>::widen(self.0.trailing_zeros())) }
+        if self.0 == 0 { None } else { Some(self.0.trailing_zeros() as usize) }
     }
 
     /// Parses one Blaze effect keyword (`"panic"`, `"alloc"`, `"block"`, `"diverge"`, `"state"`,
@@ -1413,7 +1413,7 @@ impl RcapSet {
     /// Number of distinct [`ReachCap`] entries in this set.
     #[inline]
     pub const fn len(&self) -> usize {
-        Cast::<u8, usize>::widen(self.len)
+        self.len as usize
     }
 
     /// Returns `true` iff this set captures zero capabilities.
@@ -1489,28 +1489,28 @@ impl RcapSet {
         // Insert in ascending `CapClassId` discriminant order
         // so the resulting `RcapSet` is immediately canonical with zero sorting needed.
         if effects.contains(EffectSet::FS) {
-            caps[Cast::<u8, usize>::widen(len)] = ReachCap::direct(CapClassId::IoFs);
+            caps[len as usize] = ReachCap::direct(CapClassId::IoFs);
             len += 1;
             class_mask |= CapClassId::IoFs.bit();
         }
         if effects.contains(EffectSet::NET) {
-            caps[Cast::<u8, usize>::widen(len)] = ReachCap::direct(CapClassId::IoNet);
+            caps[len as usize] = ReachCap::direct(CapClassId::IoNet);
             len += 1;
             class_mask |= CapClassId::IoNet.bit();
         }
         if effects.contains(EffectSet::ALLOC) {
-            caps[Cast::<u8, usize>::widen(len)] = ReachCap::direct(CapClassId::Alloc);
+            caps[len as usize] = ReachCap::direct(CapClassId::Alloc);
             len += 1;
             class_mask |= CapClassId::Alloc.bit();
         }
         // STATE includes thread-local access. The effect alone cannot prove portability.
         if effects.contains(EffectSet::STATE) {
-            caps[Cast::<u8, usize>::widen(len)] = ReachCap::direct(CapClassId::NonPortable);
+            caps[len as usize] = ReachCap::direct(CapClassId::NonPortable);
             len += 1;
             class_mask |= CapClassId::NonPortable.bit();
         }
         if effects.contains(EffectSet::SUSPEND) {
-            caps[Cast::<u8, usize>::widen(len)] = ReachCap::direct(CapClassId::Control);
+            caps[len as usize] = ReachCap::direct(CapClassId::Control);
             len += 1;
             class_mask |= CapClassId::Control.bit();
         }
@@ -1532,7 +1532,7 @@ pub const fn rcap_filter_check(
     rcaps: &RcapSet,
     classifier: &CapClassifier,
 ) -> Result<(), CapClassifierError> {
-    let n = Cast::<u8, usize>::widen(rcaps.len);
+    let n = rcaps.len as usize;
     let mut i = 0usize;
     while i < n {
         let cap = rcaps.caps[i];

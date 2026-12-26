@@ -27,11 +27,11 @@
 
 #![forbid(unsafe_code)]
 
+use blaze_own::{Alloc, DropWith, LinearGuard};
 use blaze_own::cap::VecCompat;
 use blaze_code::record::Symbol;
 use hashbrown::HashMap as Map;
 use blaze_ids::Hasher;
-use blaze_own::{Alloc, DropWith, LinearGuard};
 use blaze_own::cap::{String, Vec as CapVec};
 
 use super::bytes::{self, eq_name16, rd_u32, rd_u64};

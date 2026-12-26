@@ -10,7 +10,7 @@
 pub const NAME_K: u64 = 0xf135_7aea_2e62_a9c5;
 
 pub const fn name_hash_start(len: usize) -> u64 {
-    blaze_int::Cast::<usize, u64>::widen(len).wrapping_mul(NAME_K)
+    (len as u64).wrapping_mul(NAME_K)
 }
 
 pub const fn name_hash_word(h: u64, word: u64) -> u64 {
@@ -53,7 +53,7 @@ pub const fn order_key(bytes: &[u8]) -> u64 {
     let mut shift = 64;
     while let [byte, rest @ ..] = remaining {
         shift -= 8;
-        key |= blaze_int::Cast::<u8, u64>::widen(*byte) << shift;
+        key |= ((*byte) as u64) << shift;
         if shift == 0 {
             break;
         }
@@ -143,8 +143,8 @@ mod tests {
             let names = names(10, n);
             let mut ours: Vec<u32> = (0..u32::try_from(names.len()).unwrap()).rev().collect();
             let mut reference = ours.clone();
-            sort_by_name_in(&mut ours, |&it| names[blaze_int::idx(it)].0.as_slice());
-            reference.sort_by(|&a, &b| names[blaze_int::idx(a)].0.cmp(&names[blaze_int::idx(b)].0));
+            sort_by_name_in(&mut ours, |&it| names[it as usize].0.as_slice());
+            reference.sort_by(|&a, &b| names[a as usize].0.cmp(&names[b as usize].0));
             assert_eq!(ours, reference, "{n} names");
         }
     }

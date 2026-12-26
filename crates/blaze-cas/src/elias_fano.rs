@@ -18,7 +18,7 @@
 // #![deny(blaze::sans_io_core)]
 
 use blaze_int::{Int, Narrowed};
-use blaze_own::{AllocFailure, DropWith, Erased, cap::Vec, replace_linear};
+use blaze_own::{AllocFailure, cap::Vec};
 use core::alloc::Allocator;
 
 const MAGIC: &[u8; 8] = b"BEF128\x01\0";
@@ -172,12 +172,12 @@ fn write_low(bytes: &mut [u8], width: usize, index: usize, value: u64) -> Result
 fn select_high(bytes: &[u8], mut rank: usize) -> Option<usize> {
     for (i, chunk) in bytes.chunks(8).enumerate() {
         let mut word = read_word(chunk);
-        let ones = blaze_int::idx(word.count_ones());
+        let ones = word.count_ones() as usize;
         if rank < ones {
             let mut bit = i * 64;
             for half in [32, 16, 8, 4, 2, 1] {
                 let low = word & ((1u64 << half) - 1);
-                let below = blaze_int::idx(low.count_ones());
+                let below = low.count_ones() as usize;
                 if rank < below {
                     word = low;
                 } else {
@@ -310,7 +310,7 @@ impl BlockView<'_> {
                 if rank == count {
                     return Err(Error::InvalidValues);
                 }
-                let position = i * 64 + blaze_int::idx(word.trailing_zeros());
+                let position = i * 64 + (word.trailing_zeros() as usize);
                 let upper = position - rank;
                 // Hostile high bits may exceed u64 after shifting. Validate in
                 // u128 before narrowing or adding the base, never wrapping.
@@ -484,8 +484,8 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
             let mut values = [0; 257];
             for (i, value) in values[..n].iter_mut().enumerate() {
                 *value = if n < 2 { u64::MAX } else {
-                    let scaled = blaze_int::Cast::<usize, u128>::widen(i) * u128::from(u64::MAX);
-                    let divisor = blaze_int::Cast::<usize, u128>::widen(n - 1);
+                    let scaled = (i as u128) * u128::from(u64::MAX);
+                    let divisor = ((n - 1) as u128);
                     must_ok(u64::try_from(scaled / divisor), "scaled offset")
                 };
             }
@@ -502,7 +502,7 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
         let encoded = must_ok(EliasFano::encode(&values, &alloc), "encode offsets");
         elias_fano_oracle(&values, must_ok(EliasFanoView::new(encoded.as_bytes()), "validate offsets"));
 
-        let uniform: [u64; 259] = core::array::from_fn(|i| blaze_int::Cast::<usize, u64>::widen(i) << 54);
+        let uniform: [u64; 259] = core::array::from_fn(|i| (i as u64) << 54);
         let encoded = must_ok(EliasFano::encode(&uniform, &alloc), "encode offsets");
         assert_eq!(encoded.as_bytes().len(), HEADER + 3 * DIRECTORY);
         elias_fano_oracle(&uniform, must_ok(EliasFanoView::new(encoded.as_bytes()), "validate offsets"));
@@ -616,7 +616,7 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
     fn elias_fano_malformed_layout_values_and_truncations() {
         let alloc = crate::plain::test_root();
         let erased = Erased::new(&alloc);
-        let values: [u64; 129] = core::array::from_fn(|i| blaze_int::Cast::<usize, u64>::widen(i) * 3);
+        let values: [u64; 129] = core::array::from_fn(|i| (i as u64) * 3);
         let encoded = must_ok(EliasFano::encode(&values, &alloc), "encode offsets");
         for end in 0..encoded.as_bytes().len() {
             assert!(EliasFanoView::new(&encoded.as_bytes()[..end]).is_err());
@@ -682,7 +682,7 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
     fn elias_fano_malformed_mutation_property_accepts_only_canonical_images() {
         let alloc = crate::plain::test_root();
         let erased = Erased::new(&alloc);
-        let values: [u64; BLOCK + 1] = core::array::from_fn(|i| blaze_int::Cast::<usize, u64>::widen(i) * 5);
+        let values: [u64; BLOCK + 1] = core::array::from_fn(|i| (i as u64) * 5);
         let encoded = must_ok(EliasFano::encode(&values, &alloc), "encode offsets");
         { 
             let mut extended = <[_]>::to_vec(encoded.as_bytes());
@@ -695,7 +695,7 @@ use super::{BLOCK, DIRECTORY, EliasFano, EliasFanoView, Error, HEADER, directory
         blaze_sim::check(Config::cases(128), |tape| {
             { let alloc = erased.handle();
                 let mut bytes = <[_]>::to_vec(encoded.as_bytes());
-                let len = blaze_int::Cast::<usize, u64>::widen(bytes.len());
+                let len = (bytes.len() as u64);
                 let at = must_ok(usize::try_from(tape.below(len, "elias_fano corrupt byte")), "byte index");
                 bytes[at] ^= 1 << tape.below(8, "elias_fano corrupt bit");
                 // Some mutations encode another valid monotone sequence. Every

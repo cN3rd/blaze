@@ -21,7 +21,6 @@ use blaze_own::Alloc;
 use blaze_own::cap::String;
 use blaze_surface::CallShape;
 
-use crate::guarded::guard;
 use crate::include_place::{LeftPackage, served_tree};
 use crate::resolve::SourceTexts;
 

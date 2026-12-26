@@ -18,7 +18,7 @@ use core::ops::{BitAnd, BitOr};
 
 use blaze_machine::{Batch, BatchReady, Chain, Handler, Perform, Request};
 use blaze_own::planted::{NoPlant, Planted, Plants};
-use blaze_own::{Alloc, Brand, DropWith, FixedVec, LinearGuard, Share, cap::Vec, replace_linear};
+use blaze_own::{Alloc, Brand, DropWith, FixedVec, Share, cap::Vec};
 
 use super::{FileOps, OpenFileEntry, OsError, OsErrorKind, Path, PathBuf, fmt_into, resolve_path};
 

@@ -10,8 +10,7 @@
 //! [`CommandsError::Room`], never a debug assertion. [`CommandsError::Integer`] and
 //! [`CommandsError::Field`] name the field that cannot hold a value.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::cap::Vec;
 
 use crate::bytes;
 use crate::macho;

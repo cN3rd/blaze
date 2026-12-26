@@ -14,7 +14,7 @@
 use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_own::{Erased, cap::Vec};
+use blaze_own::cap::Vec;
 
 use crate::need::Need;
 

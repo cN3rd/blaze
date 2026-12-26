@@ -2,7 +2,6 @@
 
 use blaze_surface::Edition;
 use blaze_own::cap::Vec;
-use crate::scratch::Guarded;
 use parser::{Extensions, SyntaxKind, VerificationEnabled};
 
 pub(crate) fn item_tokens<'t>(

@@ -6,7 +6,7 @@ use super::{
 };
 use crate::bytes::{rd_u16, rd_u32, rd_u64};
 use crate::par::usize_to_u64;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 use blaze_own::cap::{String, Vec};
 
 const ROW_FIELD: DiffError = DiffError::Malformed("ELF table row");

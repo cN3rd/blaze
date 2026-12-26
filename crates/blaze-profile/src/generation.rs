@@ -17,7 +17,6 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::hash::{Hash, Hasher as CoreHasher};
@@ -26,8 +25,8 @@ use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
 use blaze_ids::extent::{ExtentGraphManifest, ExtentKind, ExtentRef};
 use blaze_own::{
-    Alloc, Brand, BrandedAlloc, DropWith, Erased, LinearGuard,
-    cap::{BitCol, CompactVec, String}, replace_linear, swap_linear,
+    Alloc, Brand, BrandedAlloc, Erased,
+    cap::{BitCol, CompactVec, String},
 };
 
 use crate::dedup::{AppHash, GenerationHash, ProfileError, validate_identifier};

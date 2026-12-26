@@ -4,7 +4,6 @@ use blaze_ids::ContentId;
 use blaze_own::{Alloc, DropWith, cap};
 pub use blaze_surface::Range;
 
-use crate::{Guarded, scratch::guard};
 use crate::body::form::{
     Attr, AttrMeta, BadRow, CallArgLabel, CallableCapture, CfgRead, ConstIdx, Diag, EffectEntry,
     EffectRowRef, Expr, ExprId, FmtPiece, FnMode, FormatArgs, GenericArg, GenericParam, LangItem,

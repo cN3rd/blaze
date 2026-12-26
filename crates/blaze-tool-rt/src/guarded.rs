@@ -6,7 +6,7 @@ use core::fmt;
 use core::ops::{Deref, DerefMut};
 
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 
 /// `text` copied into `frame`, held as long as it is.
 pub fn held_str<'f>(text: &str, frame: &'f bstd::mem::Frame) -> &'f str {
@@ -169,7 +169,7 @@ impl<T: Eq> Eq for Scratch<T> {}
 /// Keeps the vector guarded even when a consumer stops before the last item.
 pub struct ScratchIntoIter<T>(Scratch<T>);
 
-impl<'a, T> IntoIterator for Scratch<T> {
+impl<T> IntoIterator for Scratch<T> {
     type Item = T;
     type IntoIter = ScratchIntoIter<T>;
 

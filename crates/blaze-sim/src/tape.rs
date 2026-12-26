@@ -14,7 +14,7 @@ use blaze_int::splitmix::SplitMixExt;
 use core::alloc::Allocator;
 use core::ops::Range;
 use blaze_own::spin::{SpinMutex, SpinMutexOpts, Yield};
-use blaze_own::{Alloc, DropWith, cap::Vec as CapVec, replace_linear};
+use blaze_own::cap::Vec as CapVec;
 use rand_xoshiro::SplitMix64;
 
 use crate::Root;

@@ -391,7 +391,7 @@ impl Bundle {
         };
         if let Err(error) = install() {
             if let Err(clean) = fs::remove_dir_all(&tmp) {
-                bstd::error::ignored(clean, BinShelfIgnore::TempCleanup);
+                drop(clean);
             }
             // Another publisher may have installed the same bundle. The caller
             // checks the complete directory before publishing any index entry.
@@ -515,7 +515,7 @@ impl BootstrapTagStore {
         drop(file);
         if let Err(e) = result {
             if let Err(clean) = fs::remove_file(&tmp) {
-                bstd::error::ignored(clean, BinShelfIgnore::TempCleanup);
+                drop(clean);
             }
             return Err(io_error(&tmp, e));
         }

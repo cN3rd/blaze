@@ -21,13 +21,13 @@ use super::json;
 use serde_json::Value;
 
 /// The schema every ratchet's `findings` document says it is.
-pub const SCHEMA: &str = "blaze-findings/1";
+pub(crate) const SCHEMA: &str = "blaze-findings/1";
 
 /// A kind of finding: its name, its label in a sentence ("bare casts"), the rule it comes
 /// from, what to write instead in one line, and whether its fix is mechanical: a rewrite a tool
 /// makes from the text alone, with no judgement about the program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Kind {
+pub(crate) struct Kind {
     pub name: &'static str,
     pub label: &'static str,
     pub rule: &'static str,
@@ -38,7 +38,7 @@ pub struct Kind {
 /// One site: its crate (by its directory under crates/), its file from the root, its line from 1,
 /// its kind's name, and what else the ratchet knows of it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Finding {
+pub(crate) struct Finding {
     pub krate: String,
     pub file: String,
     pub line: usize,
@@ -47,7 +47,7 @@ pub struct Finding {
 }
 
 /// The document of `source`'s findings: `kinds` as given, `findings` sorted.
-pub fn document(source: &str, kinds: &[Kind], mut findings: Vec<Finding>) -> Value {
+pub(crate) fn document(source: &str, kinds: &[Kind], mut findings: Vec<Finding>) -> Value {
     findings.sort();
     let kinds = json::list(kinds.iter().map(|it| {
         serde_json::json!({"name": it.name, "label": it.label, "rule": it.rule, "instead": it.instead, "mechanical": it.mechanical})
@@ -60,12 +60,12 @@ pub fn document(source: &str, kinds: &[Kind], mut findings: Vec<Finding>) -> Val
 
 /// [`document`] as the one line `findings` prints: [`json::to_string`]'s compact form, the
 /// bytes it was before blaze-json (no float is in it; see [`crate::json`]).
-pub fn line(source: &str, kinds: &[Kind], findings: Vec<Finding>) -> String {
+pub(crate) fn line(source: &str, kinds: &[Kind], findings: Vec<Finding>) -> String {
     json::to_string(&document(source, kinds, findings))
 }
 
 /// Prints [`line`] on standard output.
-pub fn print(source: &str, kinds: &[Kind], findings: Vec<Finding>) {
+pub(crate) fn print(source: &str, kinds: &[Kind], findings: Vec<Finding>) {
     println!("{}", line(source, kinds, findings));
 }
 

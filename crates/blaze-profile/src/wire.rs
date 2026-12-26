@@ -15,7 +15,7 @@ use blaze_ids::extent::{
     EXTENT_ENTRY_LEN, ExtentManifestMode,
     MANIFEST_HEADER_LEN, ManifestHeader, ManifestRole, UnifiedExtentManifest,
 };
-use blaze_own::{Alloc, Brand, BrandedAlloc, DropWith, Erased, LinearGuard, cap::{CompactVec, Vec}};
+use blaze_own::{Alloc, Brand, BrandedAlloc, Erased, cap::{CompactVec, Vec}};
 
 use crate::ProfileStore;
 use crate::dedup::{

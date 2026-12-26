@@ -221,7 +221,7 @@ impl<'a> Blocks<'a> {
         if read8(bytes, 0, "a column's kind")? != KIND_BLOCKS {
             return Err(corrupt("not a column of blocks", 0));
         }
-        let len = blaze_int::idx(read32(bytes, 1, "a column's length")?);
+        let len = (read32(bytes, 1, "a column's length")?) as usize;
         let blocks = super::groups(len, BLOCK);
         let data = 5 + ENTRY * blocks;
         let (Some(dir), Some(rest)) = (bytes.get(5..data), bytes.get(data..)) else {
@@ -302,8 +302,8 @@ impl<'a> IntView<'a> {
                 Ok((IntView::Blocks(blocks), size))
             }
             KIND_DICT => {
-                let len = blaze_int::idx(read32(bytes, 1, "a column's length")?);
-                let values_size = blaze_int::idx(read32(bytes, 5, "a dictionary's values size")?);
+                let len = (read32(bytes, 1, "a column's length")?) as usize;
+                let values_size = (read32(bytes, 5, "a dictionary's values size")?) as usize;
                 let values_at = at.saturating_add(9);
                 let rest = bytes.get(9..).ok_or(EncError::Corrupt { what: "missing dictionary values", at: values_at })?;
                 let (values, size) = Blocks::open(rest, values_at)?;

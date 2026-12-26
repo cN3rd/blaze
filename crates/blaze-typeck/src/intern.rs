@@ -3,7 +3,6 @@
 //! the previous one with the same hash. One `hashbrown` table; a lookup compares
 //! content only among lists of equal hash.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::ReservedMap as _;
 use blaze_own::blaze_int::idx;
 use hashbrown::HashMap as ByHash;

@@ -726,7 +726,7 @@ mod tests {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     #[test]
     fn separate_kernel_opens_exclude_and_release() -> io::Result<()> {
-        let temp = blaze_core::temp::TempDir::for_test("blaze-single-flight-");
+        let temp = tempfile::Builder::new().prefix("blaze-single-flight-").tempdir().unwrap();
         let path = temp.path().join(inflight_lock_rel_path(KEY));
         let lease = FlightLease::try_acquire(&path)?
             .ok_or_else(|| io::Error::other("uncontended lease unavailable"))?;
@@ -744,7 +744,7 @@ mod tests {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     #[test]
     fn os_driver_double_checks_and_holds_lease_through_compile() -> Result<(), Box<dyn std::error::Error>> {
-        let temp = blaze_core::temp::TempDir::for_test("blaze-single-flight-driver-");
+        let temp = tempfile::Builder::new().prefix("blaze-single-flight-driver-").tempdir().unwrap();
         let limits = SingleFlightLimits { max_wait_ms: 0, poll_interval_ms: 1, max_polls: 0 };
         let driver = OsSingleFlight::new(temp.path().to_path_buf(), limits);
         let probes = core::cell::Cell::new(0);

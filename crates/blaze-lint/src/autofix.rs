@@ -10,10 +10,7 @@
 //! - [`Rule::UnusedMut`] (`blaze::unused_mut`): detects `let mut x = ...;` and `fn f(mut x: T)`
 //!   bindings that are never mutated in their scope and emits a mechanical fix removing `mut `.
 
-use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::BTreeSetCompat;
-use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, AllocFailure, Refused};
+use blaze_own::{Alloc, AllocFailure};
 use blaze_own::cap::{BTreeMap, BTreeSet, Vec};
 
 use crate::engine::{Cand, K, Pass, Plan, Tok};

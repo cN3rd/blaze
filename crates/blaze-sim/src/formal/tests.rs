@@ -3,10 +3,9 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 
 use blaze_own::testing::{Counting, TestHeap};
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, cap::CompactVec};
+use blaze_own::{Erased, cap::CompactVec};
 
 use crate::formal::ThreadId;
 use crate::formal::buchi::{

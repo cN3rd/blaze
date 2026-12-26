@@ -37,7 +37,6 @@ use blaze_impls::{
     build_lang_items, candidates, inherent_candidates, lang_item,
 };
 use blaze_int::Int;
-use blaze_own::{DropWith, LinearGuard};
 use blaze_sim::{Broke, Config, Tape};
 
 const TRAITS: usize = 3;

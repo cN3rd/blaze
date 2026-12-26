@@ -13,7 +13,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use foldhash::fast::FixedState;
@@ -2239,7 +2238,7 @@ fn rewrite_rotation<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    
 use alloc::format;
     use blaze_own::testing::TestHeap;
     use blaze_sim::{Broke, Config, Tape};

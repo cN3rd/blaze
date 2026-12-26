@@ -644,12 +644,12 @@ mod tests {
     use super::{
         BuildMode, CrateRung, PinnedCheckout, Probe, Scratch, git, git_command, prepare_probe,
     };
-    use blaze_core::temp::TempDir;
+    use tempfile::TempDir;
     use std::{fs, path::Path};
 
     #[test]
     fn c1_apps_runs_in_apps_and_profiles_in_checkout() -> Result<(), String> {
-        let temp = TempDir::new("perfladder-apps-").map_err(|e| e.to_string())?;
+        let temp = tempfile::Builder::new().prefix("perfladder-apps-").tempdir().map_err(|e| e.to_string())?;
         let checkout = temp.path().canonicalize().map_err(|e| e.to_string())?;
         let apps = checkout.join("apps");
         fs::create_dir(&apps).map_err(|e| e.to_string())?;
@@ -676,7 +676,7 @@ mod tests {
 
     fn check_library_mode(mode: BuildMode) -> Result<(), String> {
 
-        let temp = TempDir::new("perfladder-harness-").map_err(|e| e.to_string())?;
+        let temp = tempfile::Builder::new().prefix("perfladder-harness-").tempdir().map_err(|e| e.to_string())?;
         let root = temp.path().canonicalize().map_err(|e| e.to_string())?;
         let checkout = root.join("detached checkout");
         fs::create_dir_all(checkout.join("apps")).map_err(|e| e.to_string())?;
@@ -847,7 +847,7 @@ mod tests {
 
     #[test]
     fn mirror_retains_pinned_commit_after_source_reset() -> Result<(), Box<dyn std::error::Error>> {
-        let temp = TempDir::new("perfladder-reset-")?;
+        let temp = tempfile::Builder::new().prefix("perfladder-reset-").tempdir()?;
         let root = temp.path().canonicalize()?;
         let repo = root.join("source");
         fs::create_dir(&repo)?;
@@ -901,7 +901,7 @@ mod tests {
             }
             Ok(entries)
         }
-        let temp = TempDir::new("perfladder-probe-").map_err(|err| err.to_string())?;
+        let temp = tempfile::Builder::new().prefix("perfladder-probe-").tempdir().map_err(|err| err.to_string())?;
         let root = temp.path().canonicalize().map_err(|err| err.to_string())?;
         let repo = root.join("source");
         let checkout = root.join("detached");
@@ -1044,7 +1044,7 @@ mod tests {
 
     #[test]
     fn library_probe_precedes_top_level_test_module() -> Result<(), String> {
-        let temp = TempDir::new("perfladder-test-module-").map_err(|e| e.to_string())?;
+        let temp = tempfile::Builder::new().prefix("perfladder-test-module-").tempdir().map_err(|e| e.to_string())?;
         let src = temp.path().canonicalize().map_err(|e| e.to_string())?;
         let prefix = "//! Inner docs\n// #[cfg(test)]\nconst S: &str = \"#[cfg(test)]\";\n\
             #[cfg(all(not(test), unix))]\nmod nested { #[cfg(test)] mod tests {} }\n";
@@ -1070,7 +1070,7 @@ mod tests {
 
     #[test]
     fn binary_probe_precedes_top_level_test_module() -> Result<(), String> {
-        let temp = TempDir::new("perfladder-binary-test-module-").map_err(|e| e.to_string())?;
+        let temp = tempfile::Builder::new().prefix("perfladder-binary-test-module-").tempdir().map_err(|e| e.to_string())?;
         let src = temp.path().canonicalize().map_err(|e| e.to_string())?;
         let path = src.join("main.rs");
         fs::write(&path, "fn main() {}\n#[cfg(test)] mod tests {}").map_err(|e| e.to_string())?;

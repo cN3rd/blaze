@@ -42,7 +42,6 @@ use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use blaze_id::ContentId;
-use blaze_own::LinearGuard;
 use blaze_own::{SharedAlloc, VecDeque, cap::Vec as CapVec};
 
 use super::{Action, Affinity, Cause, Child, CodeKey, CodePool, Error as PoolError, Event, Finished, Options as PoolOptions, Record, Thread, Time, Wait as PoolWait, Worker};

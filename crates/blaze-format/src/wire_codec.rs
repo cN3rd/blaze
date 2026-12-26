@@ -39,7 +39,7 @@ use core::fmt;
 use blaze_format_core::derive_record::usize_to_u64;
 use blaze_ids::{ContentId, Hasher};
 use blaze_own::blaze_int::{Int, idx};
-use blaze_own::{Alloc, AllocFailure, Erased, Vec, cap, swap_linear};
+use blaze_own::{AllocFailure, Vec, cap};
 
 use crate::{AlignedIn, FormatError, Record, open};
 
@@ -2317,7 +2317,7 @@ mod tests {
     use super::{
         DecodePlant, EncodedMeta, FLAG_AARCH64_BCJ_TRANSPOSE, FLAG_X86_64_BCJ, HEADER_LEN,
         Method, PayloadKind, VERSION, WireCodecError, decode_fastlanes_u32, decode_fastlanes_u64,
-        decode_payload_inner, decode_record, decode_typed_record, encode_fastlanes_u32,
+        decode_payload_inner, decode_typed_record, encode_fastlanes_u32,
         encode_fastlanes_u64, encode_frame, inspect_code_frame, lz_rans4_encode, rans4_encode_into,
         usize_to_u64,
     };

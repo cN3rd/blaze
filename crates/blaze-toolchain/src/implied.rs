@@ -39,10 +39,9 @@
 //! Only attributes that can change the answer have their predicates evaluated: a
 //! `#![cfg_attr(debug_assertions, allow(dead_code))]` is not refused.
 
-use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeSet, ThinStr, Vec};
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
+use blaze_own::{Alloc, AllocFailure};
 
 /// What a unit's root gives it from the sysroot with nothing in its manifest.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -1289,7 +1288,7 @@ pub fn first_in_cycle(deps: &[&[u32]], alloc: Alloc<'_>) -> Result<Option<usize>
 
 #[cfg(test)]
 mod tests {
-    use core::str::FromStr;
+    
 use super::*;
     use blaze_own::cap::String;
     use crate::record::{self, CrateIn, RecordRefused, Role, TargetIn, UnitIn, UnitKind};

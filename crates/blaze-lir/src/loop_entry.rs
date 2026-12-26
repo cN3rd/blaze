@@ -57,7 +57,6 @@
 //!
 //! Work lists only, no recursion. Every list is in the caller's allocator.
 
-use blaze_own::cap::VecCompat;
 use core::{alloc::Allocator, fmt};
 
 use blaze_own::{Alloc, Erased, cap};

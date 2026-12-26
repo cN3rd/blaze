@@ -22,7 +22,7 @@ use blaze_launch_rt::native_lib::{
 };
 use blaze_launch_rt::run_mode::{Act, Event, Memory, Outside, Placing, Room, RunMode, RunModeError, ThreadKey};
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 use blaze_run::SlotId;
 
 const BASE: u64 = 0x1_0000_0000;

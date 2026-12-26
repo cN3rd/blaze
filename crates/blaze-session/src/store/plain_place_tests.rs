@@ -52,7 +52,7 @@ fn key(n: u32) -> Key {
 
 /// Record `n`'s one value (rule 21): 1 to 300 bytes, some ending inside a block.
 fn value(n: u32) -> Vec<u8> {
-    (0..1 + (bstd::int::idx(n) * 37) % 300).map(|i| bstd::int::idx(n).wrapping_mul(131).wrapping_add(i).to_le_bytes()[0]).collect()
+    (0..1 + ((n as usize) * 37) % 300).map(|i| (n as usize).wrapping_mul(131).wrapping_add(i).to_le_bytes()[0]).collect()
 }
 
 /// Process `n` of the first boot over `sim`, with the store's cap at `cap_bytes`.
@@ -239,7 +239,7 @@ fn a_refused_put_names_its_record_and_where_the_two_differ() -> Result<(), blaze
         labelled(&mut clash);
         let failure = crate::store::StoreFailure::TwoValues { key: key(1), lent: refused, clash };
         let line = failure.to_string();
-        bstd::error::ignored(failure, TestIgnore::LineAsserted);
+        drop(failure);
         for words in [
             std::format!("two values under one key {}: the record of {name} (crate hello_world) made now ({} bytes)", key(1), other.len()),
             std::format!("differs from the one the store holds ({} bytes, {side}), first at byte {at}", held.len()),
@@ -479,7 +479,7 @@ fn assert_no_space(error: PlaceError, manifest: Option<u64>) {
     if let Some(id) = manifest {
         assert_eq!(*file, StoreFile::Log { id }, "{error:?}");
     }
-    bstd::error::ignored(error, TestIgnore::NoSpace);
+    drop(error);
 }
 
 /// Issue #3074: the production watermark forces a flush with V2's reach already staged.
@@ -561,11 +561,11 @@ enum FlushEnd {
 }
 
 const PAYLOAD_BYTES: usize = 257;
-const PAYLOAD_BYTES_U64: u64 = bstd::int::Cast::<usize, u64>::widen(PAYLOAD_BYTES);
+const PAYLOAD_BYTES_U64: u64 = (PAYLOAD_BYTES as u64);
 const PAYLOAD_START: u32 = 100;
 const BATCH_START: u32 = 132;
 const PAYLOAD_END: u32 = 164;
-const BATCH_LEN: usize = bstd::int::idx(PAYLOAD_END - BATCH_START);
+const BATCH_LEN: usize = ((PAYLOAD_END - BATCH_START) as usize);
 
 fn payload(n: u32) -> [u8; PAYLOAD_BYTES] {
     [n.to_le_bytes()[0]; PAYLOAD_BYTES]
@@ -617,7 +617,7 @@ fn flush_history(tape: &Tape, plant: PlacePlant, end: FlushEnd) -> Result<(), Br
     tape.reach(FlushPoint::Batch);
 
     // V2 reaches every payload, including payloads from the first intermediate segment.
-    let mut all_reach: [_; 1 + bstd::int::idx(PAYLOAD_END - PAYLOAD_START)] =
+    let mut all_reach: [_; 1 + ((PAYLOAD_END - PAYLOAD_START) as usize)] =
         core::array::from_fn(|i| key(if i == 0 { 3 } else { PAYLOAD_START + u32::try_from(i).expect("fixture index") - 1 }));
     all_reach.sort_unstable_by_key(|key| key.0.0);
     place.pin("engine.ws.reach", &all_reach).expect("finish the V2 reach root");
@@ -894,7 +894,7 @@ fn coalesced_history(tape: &Tape, swarm: StorageFaultSwarm, plant: PlacePlant, e
         match place.put(key(n), false, &other) {
             Err(PlaceError::Lent(LentError::TwoValues { .. })) => {}
             Err(err) => {
-                bstd::error::ignored(err, TestIgnore::OracleMismatch);
+                drop(err);
                 return Err(Broken::Oracle(FlushBroken::DifferentStagedValueAccepted));
             }
             Ok(()) => return Err(Broken::Oracle(FlushBroken::DifferentStagedValueAccepted)),
@@ -932,7 +932,7 @@ fn coalesced_history(tape: &Tape, swarm: StorageFaultSwarm, plant: PlacePlant, e
             match after_answer(&test_cx(), &lent, 0) {
                 Err(PlaceError::Lent(LentError::Store { why: StoreError::Unfinished { .. }, .. })) => {}
                 Err(err) => {
-                    bstd::error::ignored(err, TestIgnore::OracleMismatch);
+                    drop(err);
                     return Err(Broken::Oracle(FlushBroken::FaultNotReached));
                 }
                 Ok(_) => return Err(Broken::Oracle(FlushBroken::FaultNotReached)),
@@ -991,7 +991,7 @@ fn coalesced_history(tape: &Tape, swarm: StorageFaultSwarm, plant: PlacePlant, e
     match place.map_all_for_maintenance() {
         Ok(()) => {}
         Err(err) => {
-            bstd::error::ignored(err, TestIgnore::OracleMismatch);
+            drop(err);
             return Err(Broken::Oracle(FlushBroken::MissingOrWrongRecord));
         }
     }
@@ -1007,7 +1007,7 @@ fn coalesced_history(tape: &Tape, swarm: StorageFaultSwarm, plant: PlacePlant, e
             Ok(Some(true)) => {}
             Ok(_) => return Err(Broken::Oracle(FlushBroken::MissingOrWrongRecord)),
             Err(err) => {
-                bstd::error::ignored(err, TestIgnore::OracleMismatch);
+                drop(err);
                 return Err(Broken::Oracle(FlushBroken::MissingOrWrongRecord));
             }
         }
@@ -1018,7 +1018,7 @@ fn coalesced_history(tape: &Tape, swarm: StorageFaultSwarm, plant: PlacePlant, e
                 Ok(Some(true)) => {}
                 Ok(_) => return Err(Broken::Oracle(FlushBroken::MissingOrWrongRecord)),
                 Err(err) => {
-                    bstd::error::ignored(err, TestIgnore::OracleMismatch);
+                    drop(err);
                     return Err(Broken::Oracle(FlushBroken::MissingOrWrongRecord));
                 }
             }
@@ -1028,7 +1028,7 @@ fn coalesced_history(tape: &Tape, swarm: StorageFaultSwarm, plant: PlacePlant, e
                 Ok(Some(true)) => {}
                 Ok(_) => return Err(Broken::Oracle(FlushBroken::MissingOrWrongRecord)),
                 Err(err) => {
-                    bstd::error::ignored(err, TestIgnore::OracleMismatch);
+                    drop(err);
                     return Err(Broken::Oracle(FlushBroken::MissingOrWrongRecord));
                 }
             }

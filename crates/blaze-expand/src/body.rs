@@ -23,7 +23,7 @@ use blaze_id::ContentId;
 use blaze_ids::Hasher;
 use blaze_own::{Alloc, cap::{String, Vec}};
 use crate::atoms::wide;
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 
 use crate::origin_column::TextMark;
 use crate::tokens::{Ctx, Delim, LitKind, MarkOf, Raw, Token, TokenKind, Transparency, TokenStream};

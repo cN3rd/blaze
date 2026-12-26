@@ -12,7 +12,7 @@
 //! The log is a measurement, not an input: no answer and no record depends on it.
 
 use blaze_own::blaze_int::idx;
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 
 use crate::world::{Question, RecordKind};

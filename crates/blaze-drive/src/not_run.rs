@@ -9,8 +9,7 @@
 //! The caller names each cause by its item and maps each waited task to its crate (blaze-cli,
 //! main.rs's failure printing); this file only groups, sans IO.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, AllocFailure, cap::Vec};
 
 use crate::key::Name;
 use crate::task::{TaskFailure, Why};

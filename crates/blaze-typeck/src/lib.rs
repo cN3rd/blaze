@@ -472,7 +472,7 @@ pub fn check_with_extras<'a, W: World, C: TypeCtx>(
     extras: CheckExtras<'_>,
     alloc: Alloc<'a>,
 ) -> Result<(Outcome<'a>, CheckExtrasReport), CheckError> {
-    use blaze_own::LinearGuard;
+    
     let mut sorted = scratch_vec::<CallArgSpec>(alloc);
     ({ sorted.try_extend_from_slice(extras.named_specs.unwrap_or_default()) }).map_err(error::table_alloc)?;
     sorted.sort_unstable_by_key(|spec| spec.expr.0);

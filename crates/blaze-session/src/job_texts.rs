@@ -561,7 +561,7 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
                     && crate::sweep::cargo_target_tagged(self.cx, self.root, frame)
                         .map_err(|error| {
                             let cause = unread(format_args!("{error}"));
-                            bstd::error::ignored(error, crate::Ignore::ReturnedAsText);
+                            drop(error);
                             cause
                         })?;
                 let relative = if dir == parent { "" } else {
@@ -907,17 +907,17 @@ mod tests {
         use bstd::test::expect_ok;
 
         let io = Io::simulated(SimWorld::new(94, Limits::USUAL));
-        let cx = expect_ok(io.cx(BUDGET, TASK_FRAME));
-        let fs = expect_ok(io.need_fs());
+        let cx = io.cx(BUDGET, TASK_FRAME).unwrap();
+        let fs = io.need_fs().unwrap();
         let root = fs.root();
         for dir in ["pkg", "pkg/src", "other"] {
-            expect_ok(root.make_dir_synced(&cx, &expect_ok(Path::new(dir))));
+            root.make_dir_synced(&cx, &Path::new(dir).unwrap()).unwrap();
         }
         for path in ["pkg/lib.rs", "pkg/helper.rs", "pkg/src/lib.rs", "pkg/data.txt", "other/lib.rs"] {
-            expect_ok(root.publish(&cx, &expect_ok(Path::new(path)), Content::bytes(b""), Durable::No));
+            root.publish(&cx, &Path::new(path).unwrap(), Content::bytes(b""), Durable::No).unwrap();
         }
         let job = texts(&cx, &root, Procs::None);
-        let files = expect_ok(job.dir_modules(0, "/0/pkg/lib.rs"));
+        let files = job.dir_modules(0, "/0/pkg/lib.rs").unwrap();
         assert_eq!(files, Some(&["src/helper.rs", "src/src/lib.rs"][..]));
     }
 

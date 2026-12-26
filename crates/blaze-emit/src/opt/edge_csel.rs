@@ -1,7 +1,7 @@
 //! Post-allocation AArch64 edge-move hoisting and diamond lowering.
 
 use blaze_lir::cfg::CfgAnalysis;
-use blaze_own::{Alloc, BrandedAlloc, LinearGuard, cap::BrandedVec};
+use blaze_own::{Alloc, BrandedAlloc, cap::BrandedVec};
 use blaze_tier::CallClobbers;
 
 use crate::ScratchVecGuard;

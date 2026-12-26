@@ -42,7 +42,7 @@ use blaze_own::cap::Vec;
 use blaze_own::Alloc;
 use blaze_surface::{AttrKind, ItemDetail, RecordBytes};
 
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 use crate::resolve::CrateNames;
 use crate::task::{SplitTop, args, head, prelude_attr, skip_attr_trivia, strip_attr};
 

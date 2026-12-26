@@ -671,7 +671,7 @@ mod tests {
         };
         use bstd::io::{Io, Limits, SimWorld};
 
-        let base = blaze_core::temp::TempDir::for_test("blaze-script-modules-blaze-home-");
+        let base = tempfile::Builder::new().prefix("blaze-script-modules-blaze-home-").tempdir().unwrap();
         let user_home = base.path().join("user-home");
         let blaze_home = base.path().join("isolated-blaze-home");
         let decoy_dir = user_home

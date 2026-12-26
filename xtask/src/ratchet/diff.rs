@@ -10,7 +10,7 @@ use crate::util::checkout::git;
 
 /// The lines each file has that a base did not, from `git diff --unified=0`'s hunks: by path
 /// from the root, the line numbers in the tree.
-pub fn added_lines(diff: &str) -> Result<BTreeMap<String, BTreeSet<usize>>, BaseError> {
+pub(crate) fn added_lines(diff: &str) -> Result<BTreeMap<String, BTreeSet<usize>>, BaseError> {
     since_of(diff).map(|it| it.added)
 }
 
@@ -20,20 +20,20 @@ pub fn added_lines(diff: &str) -> Result<BTreeMap<String, BTreeSet<usize>>, Base
 /// renamed, by its rule (50% alike), as (its path at the base, its path now),
 /// both from the root.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Since {
+pub(crate) struct Since {
     pub added: BTreeMap<String, BTreeSet<usize>>,
     pub renamed: Vec<(String, String)>,
 }
 
 impl Since {
     /// Whether the line `line` (from 1) of the file `path` was added since the base.
-    pub fn is_added(&self, path: &str, line: usize) -> bool {
+    pub(crate) fn is_added(&self, path: &str, line: usize) -> bool {
         self.added.get(path).is_some_and(|lines| lines.contains(&line))
     }
 }
 
 /// [`Since`] from the text of `git diff --find-renames --unified=0`.
-pub fn since_of(diff: &str) -> Result<Since, BaseError> {
+pub(crate) fn since_of(diff: &str) -> Result<Since, BaseError> {
     let mut out = Since::default();
     let mut file: Option<String> = None;
     let mut from: Option<String> = None;
@@ -104,7 +104,7 @@ pub fn since_of(diff: &str) -> Result<Since, BaseError> {
 /// [`Since`] the commit `base`, for the files under crates/ (git's rename limit lifted, so a
 /// crate split into many files is still read as renames). Break rewrites so a file
 /// moved over an existing re-export is eligible for the same similarity check.
-pub fn since(root: &Path, base: &str) -> Result<Since, BaseError> {
+pub(crate) fn since(root: &Path, base: &str) -> Result<Since, BaseError> {
     let id = commit_id(root, base)?;
     let diff = git(root, &[
         "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/",

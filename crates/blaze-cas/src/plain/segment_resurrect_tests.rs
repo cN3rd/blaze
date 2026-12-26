@@ -85,7 +85,7 @@ fn key_of(id: u32) -> Key {
 fn payload_of(id: u32, len: usize) -> std::vec::Vec<u8> {
     let mut out = std::vec::Vec::with_capacity(len);
     for i in 0..len {
-        out.push((blaze_int::idx(id).wrapping_mul(41).wrapping_add(i).wrapping_mul(17) ^ 0x5a).to_le_bytes()[0]);
+        out.push(((id as usize).wrapping_mul(41).wrapping_add(i).wrapping_mul(17) ^ 0x5a).to_le_bytes()[0]);
     }
     out
 }
@@ -272,7 +272,7 @@ fn verify_reader_oracle(
             return Err(broke_r(ResurrectBroken::MissingSegmentOnDisk { step, id: row.id }));
         }
         let bytes = sim.contents(&path);
-        if blaze_int::Cast::<usize, u64>::widen(bytes.len()) != row.file_len() || format::check_segment(&bytes).is_err() {
+        if (bytes.len() as u64) != row.file_len() || format::check_segment(&bytes).is_err() {
             return Err(broke_r(ResurrectBroken::MissingSegmentOnDisk { step, id: row.id }));
         }
     }
@@ -762,7 +762,7 @@ fn large_write_history(tape: &Tape, lplant: LargeWritePlant) -> LargeWriteResult
         .collect();
     let mut expected_bytes = Default::default();
     let expected_desc = must_ok(format::seal_segment(Namespace::LOCAL, &refs, &mut expected_bytes), "seal_segment");
-    let expected_len = blaze_int::Cast::<usize, u64>::widen(expected_bytes.len());
+    let expected_len = (expected_bytes.len() as u64);
     let expected_id = format::Segment::of(&expected_desc, expected_len).id;
     let canonical = seg_file(d, expected_id);
 
@@ -951,7 +951,7 @@ fn large_write_history(tape: &Tape, lplant: LargeWritePlant) -> LargeWriteResult
                 len: on_disk.len(),
             }));
         }
-        if blaze_int::Cast::<usize, u64>::widen(on_disk.len()) != expected_len {
+        if (on_disk.len() as u64) != expected_len {
             return Err(broke_l(LargeWriteBroken::PartialOrZeroCanonicalSegment {
                 step,
                 got_len: on_disk.len(),
@@ -1094,7 +1094,7 @@ fn check_canonical_on_disk(
     step: u32,
 ) -> RematResult<()> {
     let on_disk = sim.contents(canonical);
-    if blaze_int::Cast::<usize, u64>::widen(on_disk.len()) != expected_len {
+    if (on_disk.len() as u64) != expected_len {
         return Err(broke_m(RematBroken::PartialOrZeroCanonicalSegment {
             step,
             got_len: on_disk.len(),
@@ -1145,7 +1145,7 @@ fn open_and_check_durable_oracle(
             return Err(broke_m(RematBroken::MissingSegmentOnDisk { step, id: row.id }));
         }
         let bytes = sim.contents(&path);
-        if blaze_int::Cast::<usize, u64>::widen(bytes.len()) != row.file_len() || format::check_segment(&bytes).is_err() {
+        if (bytes.len() as u64) != row.file_len() || format::check_segment(&bytes).is_err() {
             return Err(broke_m(RematBroken::MissingSegmentOnDisk { step, id: row.id }));
         }
     }
@@ -1216,7 +1216,7 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
         ];
         let mut expected_x_bytes = Default::default();
         let expected_x_desc = must_ok(format::seal_segment(Namespace::LOCAL, &refs_x, &mut expected_x_bytes), "seal seg-X");
-        let expected_x_len = blaze_int::Cast::<usize, u64>::widen(expected_x_bytes.len());
+        let expected_x_len = (expected_x_bytes.len() as u64);
 
         // Durable setup: commit `seg-X` (`k1, k2`), durable anchor `k_anchor`, and age past `WINDOW`.
         let seg_x_id = {
@@ -1480,7 +1480,7 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
         let refs_same = [(RecordRef { key: k_same.0, tag: TAG }, p_same.as_slice())];
         let mut expected_same_bytes = Default::default();
         let expected_same_desc = must_ok(format::seal_segment(Namespace::LOCAL, &refs_same, &mut expected_same_bytes), "seal seg_same");
-        let expected_same_len = blaze_int::Cast::<usize, u64>::widen(expected_same_bytes.len());
+        let expected_same_len = (expected_same_bytes.len() as u64);
 
         let d = "plain-unsynced-rename-cut";
         let mut sim = Sim::new(seed ^ 0x55aa_1357, Faults::default());

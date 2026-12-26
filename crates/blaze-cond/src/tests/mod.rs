@@ -10,7 +10,7 @@
 
 use core::fmt::{self, Write};
 
-use blaze_int::{Int, idx};
+use blaze_int::Int;
 
 use blaze_mem::{Frame, Tag};
 use alloc::vec::Vec;
@@ -433,13 +433,13 @@ fn under_drawn_limits(tape: &Tape) -> Result<(), Broken<CondBroken>> {
             }
         };
         let held = bdd.nodes();
-        holds(held <= idx(limits.nodes), || CondBroken::NodeCap { nodes: held, cap: limits.nodes })?;
+        holds(held <= (limits.nodes as usize), || CondBroken::NodeCap { nodes: held, cap: limits.nodes })?;
         match made {
             Ok((c, t)) => {
                 holds(table(&bdd, c, n) == t, || CondBroken::TableDiffers { op: "an operation under drawn limits" })?;
                 pool.push((c, t)).unwrap();
             }
-            Err(CondError::NodeCap { cap }) if cap == limits.nodes && held == idx(cap) => {
+            Err(CondError::NodeCap { cap }) if cap == limits.nodes && held == (cap as usize) => {
                 tape.reach(ArenaPoint::NodeCap);
                 return Ok(());
             }
@@ -516,13 +516,13 @@ fn eval_ops(ops: &[Op<'_>], n: usize, j: usize) -> bool {
                 stack.push(!x).unwrap();
             }
             Op::All(k) => {
-                let at = stack.len() - idx(k);
+                let at = stack.len() - (k as usize);
                 let v = stack[at..].iter().all(|x| *x);
                 stack.truncate(at);
                 stack.push(v).unwrap();
             }
             Op::Any(k) => {
-                let at = stack.len() - idx(k);
+                let at = stack.len() - (k as usize);
                 let v = stack[at..].iter().any(|x| *x);
                 stack.truncate(at);
                 stack.push(v).unwrap();

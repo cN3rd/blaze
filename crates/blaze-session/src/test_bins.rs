@@ -265,7 +265,7 @@ fn owned_text(s: &str, alloc: Alloc<'static>) -> String {
 
 fn owned_boot_err(why: crate::boot_image::BootImageError, alloc: Alloc<'static>) -> String {
     let s = format_covariant(alloc, format_args!("{why}"));
-    bstd::error::ignored(why, Ignore::BootImageReported);
+    drop(why);
     s
 }
 
@@ -363,13 +363,13 @@ fn remove_in_cleanup(path: &str, how: blaze_sys::posix::proc::Unlink, tables: Al
     use blaze_sys::posix::proc::unlink_at;
     let removed = with_cstr(path, tables, |c| {
         if let Err(errno) = unlink_at(CWD, blaze_sys::Path::new(c), how) {
-            bstd::error::ignored(errno, Ignore::CleanupUnlink);
+            drop(errno);
         }
         Ok(())
     });
     match removed {
         Ok(()) => {}
-        Err(why) => bstd::error::ignored(why, Ignore::CleanupPath),
+        Err(why) => drop(why),
     }
 }
 
@@ -2945,7 +2945,7 @@ use hashbrown::HashSet as Set;
             if upper <= 1 {
                 return 0;
             }
-            usize::try_from(self.next_u64() % bstd::int::Cast::<usize, u64>::widen(upper)).unwrap_or(0)
+            usize::try_from(self.next_u64() % (upper as u64)).unwrap_or(0)
         }
     }
 
@@ -3911,7 +3911,7 @@ use hashbrown::HashSet as Set;
         macho[c..c + 4].copy_from_slice(&0x19u32.to_le_bytes());
         macho[c + 4..c + 8].copy_from_slice(&72u32.to_le_bytes());
         macho[c + 8..c + 15].copy_from_slice(b"__TEXT\0");
-        macho[c + 48..c + 56].copy_from_slice(&bstd::int::Cast::<usize, u64>::widen(text_len).to_le_bytes());
+        macho[c + 48..c + 56].copy_from_slice(&(text_len as u64).to_le_bytes());
         c += 72;
 
         // LC_SEGMENT_64 __LINKEDIT at offset 104 (72 bytes).
@@ -3919,7 +3919,7 @@ use hashbrown::HashSet as Set;
         macho[c..c + 4].copy_from_slice(&0x19u32.to_le_bytes());
         macho[c + 4..c + 8].copy_from_slice(&72u32.to_le_bytes());
         macho[c + 8..c + 19].copy_from_slice(b"__LINKEDIT\0");
-        macho[c + 40..c + 48].copy_from_slice(&bstd::int::Cast::<usize, u64>::widen(linkedit_off).to_le_bytes());
+        macho[c + 40..c + 48].copy_from_slice(&(linkedit_off as u64).to_le_bytes());
         c += 72;
 
         // LC_CODE_SIGNATURE at offset 176 (16 bytes).
@@ -3931,11 +3931,11 @@ use hashbrown::HashSet as Set;
         // Put an unpatched slot at `slot_off`, then sign with `blaze_export::sign::sign`.
         macho[slot_off..slot_off + 16].copy_from_slice(STUB_SLOT_MAGIC);
         macho[slot_off + 16..slot_off + 32].copy_from_slice(STUB_SLOT_UNPATCHED);
-        let init_sig_len = usize::try_from(blaze_export::sign::len("blaze-launcher", bstd::int::Cast::<usize, u64>::widen(sig_off))).expect("len");
+        let init_sig_len = usize::try_from(blaze_export::sign::len("blaze-launcher", (sig_off as u64))).expect("len");
         macho[sig_cmd + 12..sig_cmd + 16].copy_from_slice(&u32::try_from(init_sig_len).expect("fixture length").to_le_bytes());
-        macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&bstd::int::Cast::<usize, u64>::widen(init_sig_len).to_le_bytes());
+        macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&(init_sig_len as u64).to_le_bytes());
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
-            .copy_from_slice(&blaze_mem::align::align_up_u64(bstd::int::Cast::<usize, u64>::widen(init_sig_len), 16 * 1024).to_le_bytes());
+            .copy_from_slice(&blaze_mem::align::align_up_u64((init_sig_len as u64), 16 * 1024).to_le_bytes());
         assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", bstd::int::Cast::<usize, u64>::widen(text_len), true));
 
         let verify_all_pages = |buf: &[u8]| {
@@ -3968,9 +3968,9 @@ use hashbrown::HashSet as Set;
         macho.resize(sig_off + cms_sig_len, 0xCC);
         macho[sig_off + 8..sig_off + 12].copy_from_slice(&2u32.to_be_bytes());
         macho[sig_cmd + 12..sig_cmd + 16].copy_from_slice(&u32::try_from(cms_sig_len).expect("fixture length").to_le_bytes());
-        macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&bstd::int::Cast::<usize, u64>::widen(cms_sig_len).to_le_bytes());
+        macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&(cms_sig_len as u64).to_le_bytes());
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
-            .copy_from_slice(&blaze_mem::align::align_up_u64(bstd::int::Cast::<usize, u64>::widen(cms_sig_len), 16 * 1024).to_le_bytes());
+            .copy_from_slice(&blaze_mem::align::align_up_u64((cms_sig_len as u64), 16 * 1024).to_le_bytes());
         patch_stub_slot(macho.as_mut_slice(), slot_off, b"mode=run\nowner=9:11\n").expect("patch general");
         ({ resign_macho_after_patch(&mut macho, slot_off, STUB_SLOT_SIZE) }).expect("general resign");
         verify_all_pages(macho.as_slice());
@@ -4272,10 +4272,10 @@ use hashbrown::HashSet as Set;
         use bstd::test::BUDGET;
 
         let alloc = blaze_own::testing::heap().alloc();
-        let frame = bstd::test::expect_ok(bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other));
-        let io: Io = bstd::test::expect_ok(bstd::test::native("/tmp".as_ref()));
-        let cx = bstd::test::expect_ok(io.cx(BUDGET, TASK_FRAME));
-        let fs = bstd::test::expect_ok(io.need_fs());
+        let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).unwrap();
+        let io: Io = bstd::test::native("/tmp".as_ref()).unwrap();
+        let cx = io.cx(BUDGET, TASK_FRAME).unwrap();
+        let fs = io.need_fs().unwrap();
 
         // 1. Build a synthetic validly signed thin 64-bit Mach-O `blaze-launcher` binary on disk.
         let text_len: usize = 32 * 1024;
@@ -4290,13 +4290,13 @@ use hashbrown::HashSet as Set;
         macho[c..c + 4].copy_from_slice(&0x19u32.to_le_bytes());
         macho[c + 4..c + 8].copy_from_slice(&72u32.to_le_bytes());
         macho[c + 8..c + 15].copy_from_slice(b"__TEXT\0");
-        macho[c + 48..c + 56].copy_from_slice(&bstd::int::Cast::<usize, u64>::widen(text_len).to_le_bytes());
+        macho[c + 48..c + 56].copy_from_slice(&(text_len as u64).to_le_bytes());
         c += 72;
         let linkedit_cmd = c;
         macho[c..c + 4].copy_from_slice(&0x19u32.to_le_bytes());
         macho[c + 4..c + 8].copy_from_slice(&72u32.to_le_bytes());
         macho[c + 8..c + 19].copy_from_slice(b"__LINKEDIT\0");
-        macho[c + 40..c + 48].copy_from_slice(&bstd::int::Cast::<usize, u64>::widen(sig_off).to_le_bytes());
+        macho[c + 40..c + 48].copy_from_slice(&(sig_off as u64).to_le_bytes());
         c += 72;
         let sig_cmd = c;
         macho[c..c + 4].copy_from_slice(&0x1Du32.to_le_bytes());
@@ -4304,15 +4304,15 @@ use hashbrown::HashSet as Set;
         macho[c + 8..c + 12].copy_from_slice(&u32::try_from(sig_off).expect("fixture length").to_le_bytes());
         macho[slot_off..slot_off + 16].copy_from_slice(STUB_SLOT_MAGIC);
         macho[slot_off + 16..slot_off + 32].copy_from_slice(STUB_SLOT_UNPATCHED);
-        let init_sig_len = usize::try_from(blaze_export::sign::len("blaze-launcher", bstd::int::Cast::<usize, u64>::widen(sig_off))).expect("len");
+        let init_sig_len = usize::try_from(blaze_export::sign::len("blaze-launcher", (sig_off as u64))).expect("len");
         macho[sig_cmd + 12..sig_cmd + 16].copy_from_slice(&u32::try_from(init_sig_len).expect("fixture length").to_le_bytes());
-        macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&bstd::int::Cast::<usize, u64>::widen(init_sig_len).to_le_bytes());
+        macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&(init_sig_len as u64).to_le_bytes());
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
-            .copy_from_slice(&blaze_mem::align::align_up_u64(bstd::int::Cast::<usize, u64>::widen(init_sig_len), 16 * 1024).to_le_bytes());
+            .copy_from_slice(&blaze_mem::align::align_up_u64((init_sig_len as u64), 16 * 1024).to_le_bytes());
         assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", bstd::int::Cast::<usize, u64>::widen(text_len), true));
 
         let mut nonce_bytes = [0u8; 8];
-        bstd::test::expect_ok(blaze_sys::posix::io::getentropy(&mut nonce_bytes));
+        blaze_sys::posix::io::getentropy(&mut nonce_bytes).unwrap();
         let nonce = u64::from_le_bytes(nonce_bytes);
         let tpl_dir_name = blaze_own::text::format(&frame, core::format_args!("bzb-{nonce:016x}-tpl"));
         let mut tpl_guard = ok_stub(create_private_bins_dir(tpl_dir_name.as_str(), alloc), "tpl dir");
@@ -4573,9 +4573,9 @@ use hashbrown::HashSet as Set;
                 rec.relocs.push(Reloc { at: 20, in_relro: false, kind: RelocKind::GotPage21, target: t_st, addend: 0 });
                 rec.relocs.push(Reloc { at: 24, in_relro: false, kind: RelocKind::GotPageOff12, target: t_st, addend: 0 });
             }
-            bstd::test::expect_ok(declare(&mut rec, &BasicDeclares));
+            declare(&mut rec, &BasicDeclares).unwrap();
         }
-        encoded(&bstd::test::expect_ok(seal(rec)), alloc)
+        encoded(&seal(rec).unwrap(), alloc)
     }
 
     fn ok_boot<T>(r: Result<T, crate::boot_image::BootImageError>, what: &str) -> T {
@@ -4607,7 +4607,7 @@ use hashbrown::HashSet as Set;
         let mut d = CodeDatum::new_in(DatumPlace::ReadOnly, 3, alloc);
         d.bytes.extend_from_slice(&99u64.to_le_bytes());
         let mut datum_bytes = { Scratch::new(alloc) };
-        bstd::test::expect_ok(d.seal()).encode(&mut (&mut *datum_bytes, alloc));
+        d.seal().unwrap().encode(&mut (&mut *datum_bytes, alloc));
 
         let datums = [DatumInput { symbol: static_sym, bytes: datum_bytes.as_slice() }];
         let groups = [

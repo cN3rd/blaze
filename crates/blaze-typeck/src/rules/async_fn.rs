@@ -22,12 +22,11 @@
 //!    corresponding point". A local moved before every suspension contributes no storage.
 //!    The flow layer computes this from the same saved locals it uses for the state layout.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 
 use crate::body::{Capture, Expr};
 use crate::diag::At;
-use crate::error::{CheckError, Limit, Stop, table_alloc};
+use crate::error::{CheckError, Limit, Stop};
 use crate::ids::{ExprId, ItemKey, LangItem, Mutbl, PatId};
 use crate::machine::{Lower, Machine};
 use crate::portable::{PNode, PTy, PTys};

@@ -2660,12 +2660,12 @@ impl<D: VirtualPageDriver> core::alloc::AllocatorNightly for VirtualStackAlloc<D
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    
 use core::alloc::{Allocator, Layout};
     use core::{mem::MaybeUninit, ptr::NonNull};
 
     use blaze_mem::Tag;
-    use blaze_own::{Vec as OwnVec, cap::Vec, with_alloc};
+    use blaze_own::{Vec as OwnVec, with_alloc};
 
     use super::{
         DualStackAlloc, MAX_SIZE_CLASS, SIZE_CLASS_BYTES, SIZE_CLASS_COUNT, SimVirtualConfig,

@@ -7,7 +7,7 @@ use core::cmp::Ordering;
 
 use blaze_own::cap::{CompactString, CompactVec};
 use blaze_own::planted::{NoPlant, Planted};
-use blaze_own::{Alloc, DropWith, LenIdx, LinearGuard};
+use blaze_own::{Alloc, LenIdx};
 
 use crate::Limits;
 use crate::path::RelPath;

@@ -99,7 +99,7 @@ use serde_json::Value;
 use crate::util::{read_text_lossy};
 use crate::util::json;
 use crate::util::json::Put;
-use blaze_core::temp::TempDir;
+use tempfile::TempDir;
 use crate::util::input::{self, Fields, Input, InputError};
 use crate::util::child::{self, Ended};
 use crate::util::process::run_within;
@@ -6423,7 +6423,7 @@ fn run_selftest_cases() {
     }
 
     // 2. JSONL checkpoint write + resume + malformed-line refusal.
-    let tmp = TempDir::new("blaze-corpus-selftest-")
+    let tmp = tempfile::Builder::new().prefix("blaze-corpus-selftest-").tempdir()
         .unwrap_or_else(|e| fail(SCRIPT, &format!("TempDir failed: {e}")));
     let binary = tmp.path().join("digest-fixture");
     let bytes = vec![42_u8; 32_769];
@@ -7125,7 +7125,7 @@ mod tests {
 
     #[test]
     fn checkpoint_resume_skips_completed_and_preserves_order() {
-        let tmp = must_ok(TempDir::new("blaze-corpus-unit-ckpt-"), "tempdir");
+        let tmp = must_ok(tempfile::Builder::new().prefix("blaze-corpus-unit-ckpt-").tempdir(), "tempdir");
         let ckpt = tmp.path().join("state.jsonl");
         let first = CrateResult {
             fail_kind: None,
@@ -7257,7 +7257,7 @@ mod tests {
         assert!(!semver_matches("^0.2.1", &v030));
         assert!(semver_matches(">=1.0.0, <2.0.0", &v120));
 
-        let tmp = must_ok(TempDir::new("blaze-corpus-unit-idx-"), "tempdir");
+        let tmp = must_ok(tempfile::Builder::new().prefix("blaze-corpus-unit-idx-").tempdir(), "tempdir");
         let idx_dir = tmp.path().join("sparse");
         must_ok(std::fs::create_dir_all(&idx_dir), "mkdir");
         must_ok(
@@ -7330,7 +7330,7 @@ cc = \"1\"
 
     #[test]
     fn remove_extra_target_files_cleans_dirs_and_custom_paths_without_touching_src() {
-        let tmp = must_ok(TempDir::new("blaze-corpus-unit-extra-"), "tempdir");
+        let tmp = must_ok(tempfile::Builder::new().prefix("blaze-corpus-unit-extra-").tempdir(), "tempdir");
         let root = tmp.path();
         must_ok(std::fs::create_dir_all(root.join("src")), "src dir");
         must_ok(std::fs::create_dir_all(root.join("tests")), "tests dir");
@@ -7423,7 +7423,7 @@ fn bare_unit_test() {}
 
     #[test]
     fn top_cache_txt_round_trips_and_skips_network_on_resume() {
-        let tmp = must_ok(TempDir::new("blaze-corpus-unit-topcache-"), "tempdir");
+        let tmp = must_ok(tempfile::Builder::new().prefix("blaze-corpus-unit-topcache-").tempdir(), "tempdir");
         let cache = default_top_cache_path(tmp.path(), 1000);
         assert_eq!(cache, tmp.path().join("top-1000.txt"));
 
@@ -7489,7 +7489,7 @@ fn bare_unit_test() {}
     #[cfg(unix)]
     #[test]
     fn copy_tree_safe_symlinks_preserves_clang_relative_symlinks_and_refuses_escapes() {
-        let tmp = must_ok(TempDir::new("blaze-corpus-unit-clang-sym-"), "tempdir");
+        let tmp = must_ok(tempfile::Builder::new().prefix("blaze-corpus-unit-clang-sym-").tempdir(), "tempdir");
         let src_tc = tmp.path().join("src-toolchain");
         let clang_bin = src_tc.join("clang/abc123/bin");
         let clang_lib = src_tc.join("clang/abc123/lib");

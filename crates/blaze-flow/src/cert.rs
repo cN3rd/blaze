@@ -15,12 +15,11 @@
 // #![blaze::sans_io]
 
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::{Alloc, DropWith};
 use core::alloc::Allocator;
 use core::fmt;
 
 use crate::bits::BitWorklist;
-use crate::guarded;
 use crate::flow::{
     BorrowKind, Flow, Loan, Local, Operand, Origin, Place, Proj, Stmt, StmtKind, Value,
 };

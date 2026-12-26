@@ -6,7 +6,6 @@
 // #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
 use blaze_own::Alloc;
 use core::fmt;
@@ -1330,7 +1329,7 @@ mod tests {
     use super::{
         AccessKind, AffineAccess, AffineConstraint, AffineExpr, Alloc, ByteAccess,
         Feasibility, LoopDomain, MAX_DIMS, MAX_PARAMS, PermutableBandProof,
-        PolyhedralError, Row, Solver, SolverBudget, SolverPolicy, Vec, affine_in_bounds, fmt,
+        PolyhedralError, Row, Solver, SolverBudget, SolverPolicy, affine_in_bounds, fmt,
         fusion_independent, prove_band, prove_bounds, prove_bounds_in_range, prove_level_independence,
         prove_levels, prove_loop_independence, prove_permutable_band,
     };

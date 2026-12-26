@@ -8,7 +8,7 @@ use core::{ptr, slice};
 use blaze_int::idx;
 
 use super::{
-    Alloc, AllocFailure, Arena, Bump, DropWith, PhantomData, RowId, RowIdIter, SOA_BIT_BLOCK,
+    Alloc, AllocFailure, PhantomData, RowId, RowIdIter, SOA_BIT_BLOCK,
     Soa, SoaBitCol, SoaBitColMut, SoaBitField, SoaColumnStorage, SoaField, SoaPushError,
     SoaSchema, SoaSlab, read_bit, type_schema_hash, write_bit,
 };

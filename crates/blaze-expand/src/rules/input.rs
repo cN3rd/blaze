@@ -1,11 +1,11 @@
 //! A borrowed view of the call. Delimiter validation indexes the groups once, and fragment
 //! parses build parser words only for the windows they read.
 
+use crate::guarded::{Guarded, guard};
 use crate::atoms::wide;
 use crate::frame::Frame;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec as CapVec;
-use crate::guarded::{Guarded, guard};
 use parser::{PrefixEntryPoint, Step, SyntaxKind, Tokens};
 
 use super::{At, CallError, Def, DefTok, Engine, First, Msg, SITE};

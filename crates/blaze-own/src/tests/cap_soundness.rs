@@ -1,6 +1,5 @@
 //! Exercise zero-byte ownership and alignment before and after storage moves.
 
-use crate::cap::VecCompat;
 use core::{
     cell::Cell,
     fmt::Debug,

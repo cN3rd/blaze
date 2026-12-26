@@ -6,7 +6,6 @@
 //! (`blaze_scope::left_reads::file_left_reads`), the one the item host files through.
 
 use blaze_own::cap::String;
-use crate::Guarded;
 use blaze_surface::{CallShape, Range};
 
 /// One body call whose expansion joined reads to the body's list.

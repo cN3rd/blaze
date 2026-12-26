@@ -58,9 +58,9 @@ impl bstd::error::Why for Ignore {
 /// with the write's own refusal: the background gc is skipped, by name.
 #[track_caller]
 fn warned<E>(error: E, said: Result<(), bstd::out::OutError>) {
-    bstd::error::ignored(error, Ignore::BackgroundGcWarned);
+    drop(error);
     if let Err(unsaid) = said {
-        bstd::error::ignored(unsaid, Ignore::BackgroundGcWarned);
+        drop(unsaid);
     }
 }
 
@@ -106,7 +106,7 @@ impl SessionLease {
         self.released = true;
         if let Ok(path) = Path::new(self.rel_path.as_str()) {
             if let Err(error) = blaze_dir.remove(cx, &path, bstd::fs::Durable::No) {
-                bstd::error::ignored(error, Ignore::SessionLeaseCleanup);
+                drop(error);
             }
         }
         self.host_path_nul = None;
@@ -128,7 +128,7 @@ impl Drop for SessionLease {
         if let Some(path) = self.host_path_nul.take() {
             let Ok(path) = std::ffi::CStr::from_bytes_with_nul(path.as_bytes()) else { return };
             if let Err(error) = rustix::fs::unlinkat(rustix::fs::CWD, path, rustix::fs::AtFlags::empty()) {
-                bstd::error::ignored(error, Ignore::SessionLeaseCleanup);
+                drop(error);
             }
         }
     }
@@ -276,7 +276,7 @@ pub(crate) fn scan_session_leases(
             PidState::Dead => {
                 if !dry_run {
                     if let Err(error) = blaze_dir.remove(cx, &path, bstd::fs::Durable::No) {
-                        bstd::error::ignored(error, Ignore::SessionLeaseCleanup);
+                        drop(error);
                         continue;
                     }
                 }

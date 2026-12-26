@@ -16,11 +16,10 @@
 //!   [`SchemaHash`] under [`SCHEMA_DOMAIN`].
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 
 use crate::error::{CheckError, Stop};
 use crate::ids::{FloatTy, IntTy, ItemKey, Mutbl, Name, UintTy};

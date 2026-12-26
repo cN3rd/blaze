@@ -369,7 +369,7 @@ fn scripts_linux_native_sysroot_id_moves_key_and_handles_missing_sysroot() {
 #[test]
 fn scripts_native_run_honors_blaze_home_and_skips_clang_shelf_for_verified_safe() {
 
-    let tmp = blaze_core::temp::TempDir::for_test("blaze-w26a-safe-native-");
+    let tmp = tempfile::Builder::new().prefix("blaze-w26a-safe-native-").tempdir().unwrap();
     let bhome = tmp.path().join("custom-bhome");
     let fake_sdk = tmp.path().join("fake-sysroot");
     let fake_exe = tmp.path().join("bin");
@@ -445,7 +445,7 @@ fn scripts_native_run_honors_blaze_home_and_skips_clang_shelf_for_verified_safe(
         .native_run_for_script(&cx, 2, true)
         .expect("VerifiedSafe script must open clang-free native runner in Offline mode");
     let setting = safe.setting();
-    bstd::test::assert_eq!(setting.shelf, "");
+    assert_eq!(setting.shelf, "");
     assert!(
         setting.work.starts_with(bhome_str),
         "native work folder `{}` must live under BLAZE_HOME `{bhome_str}`",

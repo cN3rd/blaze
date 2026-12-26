@@ -28,7 +28,7 @@
 use blaze_own::cap::VecCompat;
 use blaze_ids::ContentId;
 use blaze_int::Int;
-use blaze_own::{Alloc, AllocFailure, DropWith, cap::{CompactVec, Vec}};
+use blaze_own::{AllocFailure, DropWith, cap::{CompactVec, Vec}};
 
 use super::core::Placed;
 use crate::Key;

@@ -22,7 +22,6 @@ use blaze_own::{Alloc, Vec};
 use crate::error::{ParamHead, SolveError, Stop};
 use crate::facts::{AdtDef, Ask, AssocDef, FnSigDef, ImplHeader, ImplSet, OpaqueDef, Portable, Read, TraitDef, Facts};
 use crate::fold::{self, Inst, Scratch};
-use crate::guarded::{Guarded, guard};
 use crate::term::{Certainty, Def, GoalSource, Lang, List, Pred, Shape, Ty, TyKind, TypingMode, VarKind};
 use crate::tys::Tys;
 use crate::why_no::Reach;

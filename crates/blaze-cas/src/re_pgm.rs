@@ -15,9 +15,8 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use blaze_own::cap::VecCompat;
 use blaze_int::Int;
-use blaze_own::{Alloc, AllocFailure, DropWith, Erased, cap::Vec, replace_linear};
+use blaze_own::{AllocFailure, cap::Vec};
 use core::alloc::Allocator;
 use core::cmp::Ordering;
 use core::ops::Range;
@@ -255,7 +254,7 @@ impl Line {
         let at = i128::from(self.anchor_rank) + i128::from(epsilon)
             + (delta * i128::from(self.rise)).div_euclid(i128::from(self.run.max(1)));
         let at = at.saturate::<usize>();
-        let at = at.max(blaze_int::idx(self.rank)).min(end.saturating_sub(1));
+        let at = at.max(self.rank as usize).min(end.saturating_sub(1));
         // Between adjacent keys the monotone prediction is bounded by the
         // predictions at both keys. The predecessor contributes the extra
         // possible insertion rank at the exclusive end of the window.
@@ -407,7 +406,7 @@ impl<'a> RePgmView<'a> {
         if bytes.len() < HEADER || crate::prefix::<8>(bytes) != Some(MAGIC) {
             return Err(Error::InvalidHeader);
         }
-        let len = blaze_int::idx(read_u32(bytes, 8).ok_or(Error::InvalidHeader)?);
+        let len = (read_u32(bytes, 8).ok_or(Error::InvalidHeader)?) as usize;
         let epsilon = u16::from_le_bytes(*crate::prefix(bytes.get(12..).ok_or(Error::InvalidHeader)?).ok_or(Error::InvalidHeader)?);
         let layers = usize::from(u16::from_le_bytes(*crate::prefix(bytes.get(14..).ok_or(Error::InvalidHeader)?).ok_or(Error::InvalidHeader)?));
         let split = bytes.len().checked_sub(layers * DIRECTORY)
@@ -431,8 +430,8 @@ impl<'a> RePgmView<'a> {
         let mut child = Layer { records: &[] };
         let mut domain = view.len;
         for (i, entry) in view.directory.chunks_exact(DIRECTORY).enumerate() {
-            let count = blaze_int::idx(read_u32(entry, 0).ok_or(Error::InvalidLayout)?);
-            let step = blaze_int::idx(read_u32(entry, 4).ok_or(Error::InvalidLayout)?);
+            let count = (read_u32(entry, 0).ok_or(Error::InvalidLayout)?) as usize;
+            let step = (read_u32(entry, 4).ok_or(Error::InvalidLayout)?) as usize;
             if i == 0 {
                 if step != 1 {
                     return Err(Error::InvalidLayout);
@@ -454,15 +453,15 @@ impl<'a> RePgmView<'a> {
             let layer = Layer { records };
             for j in 0..count {
                 let line = layer.read_line(j).ok_or(Error::InvalidLayout)?;
-                let rank = blaze_int::idx(line.rank);
+                let rank = line.rank as usize;
                 let end = layer.end(j, domain);
                 if (j == 0 && rank != 0) || rank >= end || end > domain
                     || (j + 1 < count && line.key >= layer.key(j + 1).ok_or(Error::InvalidLayout)?)
                     || line.run == 0 || line.anchor < line.key
                     || (j + 1 < count && line.anchor >= layer.key(j + 1).ok_or(Error::InvalidLayout)?)
-                    || line.anchor_rank < line.rank || blaze_int::idx(line.anchor_rank) >= end
+                    || line.anchor_rank < line.rank || (line.anchor_rank as usize) >= end
                     || (i != 0 && (Some(line.key) != child.key(rank * step)
-                        || Some(line.anchor) != child.key(blaze_int::idx(line.anchor_rank) * step)))
+                        || Some(line.anchor) != child.key((line.anchor_rank as usize) * step)))
                 {
                     return Err(Error::InvalidLayout);
                 }
@@ -491,7 +490,7 @@ impl<'a> RePgmView<'a> {
         let mut rest = self.records;
         let mut parent: Option<(Layer<'_>, usize, usize)> = None;
         for entry in self.directory.rchunks_exact(DIRECTORY) {
-            let count = blaze_int::idx(read_u32(entry, 0).ok_or(Error::InvalidLayout)?);
+            let count = (read_u32(entry, 0).ok_or(Error::InvalidLayout)?) as usize;
             let size = count.checked_mul(SEGMENT).ok_or(Error::InvalidLayout)?;
             let start = rest.len().checked_sub(size).ok_or(Error::InvalidLayout)?;
             let (tail, records) = rest.split_at(start);
@@ -510,7 +509,7 @@ impl<'a> RePgmView<'a> {
             if start == 0 {
                 return Ok(line.window(key, layer.end(index, self.len), self.epsilon));
             }
-            let step = blaze_int::idx(read_u32(entry, 4).ok_or(Error::InvalidLayout)?);
+            let step = (read_u32(entry, 4).ok_or(Error::InvalidLayout)?) as usize;
             if step == 0 {
                 return Err(Error::InvalidLayout);
             }
@@ -568,7 +567,7 @@ impl Layer<'_> {
     }
 
     fn end(self, i: usize, domain: usize) -> usize {
-        self.read_line(i + 1).map_or(domain, |next| blaze_int::idx(next.rank))
+        self.read_line(i + 1).map_or(domain, |next| next.rank as usize)
     }
 
     fn bracket(self, key: u64, line: &Line, end: usize, step: usize, epsilon: u16) -> Range<usize> {
@@ -716,7 +715,7 @@ use super::{
         for (i, &left) in keys.iter().enumerate() {
             for (j, &right) in keys.iter().enumerate().skip(i + 1) {
                 let run = i128::from(right - left);
-                let rise = blaze_int::Cast::<usize, i128>::widen(j - i);
+                let rise = ((j - i) as i128);
                 let lower = Slope { rise: rise - width, run };
                 let upper = Slope { rise: rise + width, run };
                 if lower.cmp(min).is_gt() {
@@ -742,10 +741,10 @@ use super::{
             let epsilon = seed % 5;
             let index = must_ok(RePgm::build(&keys, epsilon, Kept(Tag::Store)), "fit keys");
             let view = must_ok(RePgmView::from_bytes(index.as_bytes()), "validate model");
-            let count = blaze_int::idx(u32_at(view.directory, 0));
+            let count = (u32_at(view.directory, 0) as usize);
             let layer = Layer { records: &view.records[..count * SEGMENT] };
             for i in 0..count {
-                let start = blaze_int::idx(layer.line(i).rank);
+                let start = (layer.line(i).rank as usize);
                 let end = layer.end(i, keys.len());
                 assert!(feasible(&keys[start..end], epsilon));
                 if end < keys.len() {
@@ -762,7 +761,7 @@ use super::{
         const EPSILON: u16 = 16;
         let mut metrics = [(0, 0); 3];
         { 
-            let count = blaze_int::Cast::<usize, u64>::widen(N);
+            let count = (N as u64);
             let mut uniform = Vec::with_capacity(N);
             uniform.extend((0..count).map(|i| 11 + i * 4096));
             let mut skewed = Vec::with_capacity(N);
@@ -785,9 +784,9 @@ use super::{
                     let index = must_ok(RePgm::build(keys, EPSILON, Kept(Tag::Store)), "fit keys");
                     let view = index.as_view();
                     for entries in view.directory.windows(2 * DIRECTORY).step_by(DIRECTORY) {
-                        let child = blaze_int::idx(u32_at(entries, 0));
-                        let parent = blaze_int::idx(u32_at(entries, DIRECTORY));
-                        let step = blaze_int::idx(u32_at(entries, DIRECTORY + 4));
+                        let child = (u32_at(entries, 0) as usize);
+                        let parent = (u32_at(entries, DIRECTORY) as usize);
+                        let step = (u32_at(entries, DIRECTORY + 4) as usize);
                         assert_eq!(step, stride(child));
                         assert!(step > 1 && parent <= crate::ceil_ratio(child, step));
                     }

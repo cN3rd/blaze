@@ -30,7 +30,6 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_pack::{Cut, Mode, PackRefused, PackView, SourceId, plan};

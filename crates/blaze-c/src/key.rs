@@ -25,7 +25,6 @@
 //! key: the declaration record is the same whatever bodies are asked for (the C compiler
 //! expands a `macro_fn`'s macro in the unit; the record needs only that the macro exists).
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_format_core::declared::Reflected;

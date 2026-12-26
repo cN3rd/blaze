@@ -48,7 +48,7 @@ use std::time::Instant;
 use blaze_ids::ContentId;
 use blaze_own::blaze_int::Cast;
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, DropWith, FixedVec, Heap, LinearGuard};
+use blaze_own::{Alloc, FixedVec, Heap};
 
 /// Receipt prefix for versioned pkg-config reply digests in the native fact log.
 pub const REPLY_V1: &str = "pkg-config-reply-v1\n";

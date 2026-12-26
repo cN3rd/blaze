@@ -28,7 +28,7 @@ use core::time::Duration;
 
 use blaze_core::wait::Deadline;
 use blaze_own::{
-    Alloc, DropWith, HostPath, LinearGuard, OsStr, RootedPath,
+    Alloc, HostPath, OsStr, RootedPath,
     cap::Vec,
     planted::{NoPlant, Planted, Plants},
 };

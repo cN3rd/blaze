@@ -12,7 +12,7 @@ use core::{
 
 use crate::{
     blaze_int::idx,
-    brand::{BrandedAlloc, DropWith},
+    brand::BrandedAlloc,
     error::{AllocFailure, fail_in},
     soa::{
         BIT_PACK_WORD_BITS, CloneColumns, Cols, ColumnAt, Columns, DebugColumns, Field, FieldKind,
@@ -20,7 +20,7 @@ use crate::{
         growth_capacity_fields, scratch_layout, shift, shift_columns, slab_layout, starts_in,
     },
     vec::out_of_bounds,
-    Alloc, Erased, LinearGuard, cap::CompactVec,
+    Alloc, Erased, cap::CompactVec,
 };
 
 /// Panic-safe compaction guard for [`RawSoa::retain_with_flags`].

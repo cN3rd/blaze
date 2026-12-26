@@ -4,7 +4,7 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, Arena, DropWith, FixedString, LinearGuard, String, cap};
+use blaze_own::{Alloc, Arena, DropWith, FixedString, String, cap};
 
 /// A sink of UTF-8 text. A writer never fails at the call: a sink that can run out
 /// ([`FixedString`]) remembers that it did and says so when it is read.

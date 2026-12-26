@@ -5,7 +5,7 @@ use core::alloc::Allocator;
 use core::fmt;
 
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, SharedAlloc, Vec as OwnVec};
+use blaze_own::{Alloc, AllocFailure, Erased, SharedAlloc, Vec as OwnVec};
 
 use super::{PortableBodyKey, ProjectedPortableWeights, StaleBodyQuery};
 

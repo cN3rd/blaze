@@ -28,7 +28,6 @@
 //! supertraits at the header's arguments, never the bounds of the self type; in an inherent
 //! impl there is none (E0223).
 
-use blaze_own::cap::VecCompat;
 use crate::body::Segment;
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Stop, table_alloc};

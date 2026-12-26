@@ -4,11 +4,10 @@
 //!
 //! Zero recursion, zero integer `as` casts, zero `.clone()`, zero panicking slice indexes.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, String, Vec, cap};
+use blaze_own::{Alloc, AllocFailure, Erased, String, Vec, cap};
 
 use super::tokenize::{split_lines, strip_lf};
 use super::{Algorithm, DiffError, DiffOpts, Op, ops};

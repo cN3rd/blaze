@@ -19,7 +19,6 @@
 //! different `ItemKey`s and field layouts) would type-check internally against its own signature
 //! while callers type-check against the trait signature, silently generating mismatched-layout code.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 
 use crate::diag::{About, At, DiagCode, PendingDiag, PendingGoal};

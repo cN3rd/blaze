@@ -27,7 +27,7 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use blaze_own::cap::{Arc, Vec as CapVec};
-use blaze_own::{Alloc, DropWith, Vec, replace_linear, swap_linear, take_option};
+use blaze_own::{Alloc, DropWith, Vec};
 
 use crate::DbspSolveStats;
 use crate::assembly::{AStep, Added, Cand, Clause, Cx, Done, EnvId, Goal, Langs, Merger, Rule as CandRule, Source, Step, Via};
@@ -36,7 +36,7 @@ use crate::congruence::{CanonTyId, CongruenceError, CongruencePlant, CongruenceT
 use crate::error::{Limit, Malformed, SolveError, Stop};
 use crate::facts::{Ask, Facts, ImplFlags, ImplPolarity, Question, Read, Source as FactSource, Stopping, TraitFlags};
 use crate::fold::{self, Scratch};
-use crate::guarded::{Guarded, guard};
+use crate::guarded::guard;
 use crate::readlog::{ReadLog, SegLog};
 use crate::search::{Ans, FIXPOINT_STEP_LIMIT, Heads, Inputs, MAX_DEPTH, PathKind, Prov};
 use crate::share::{self, Audit, GoalHit, GoalKey, NewGoal, Refuse, ShareError, ShareOpts, ShareRefused, SharedAns, SharedGoal, Taken};

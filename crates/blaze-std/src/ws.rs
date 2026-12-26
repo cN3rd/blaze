@@ -14,7 +14,7 @@ use base64::Engine as _;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{Alloc, AllocFailure, String, Vec, cap};
+use blaze_own::{AllocFailure, String, Vec, cap};
 
 const WS_ACCEPT_GUID: &[u8] = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
@@ -720,7 +720,7 @@ pub fn accept_key(client_key: &str) -> [u8; 28] {
 mod tests {
     use core::alloc::Allocator;
 
-    use blaze_own::{DropWith, Erased, LinearGuard, String as OwnString, Vec as OwnVec, cap, format_in, testing::heap};
+    use blaze_own::{Erased, String as OwnString, Vec as OwnVec, cap, format_in, testing::heap};
     use blaze_sim::{Broke, Config};
 
     use super::{

@@ -80,9 +80,9 @@
 // #![blaze::sans_io]
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{cap::Vec, replace_linear};
+use blaze_own::cap::Vec;
 
-use super::threads::{Woke, WORLD_ALLOC};
+use super::threads::Woke;
 use crate::atomic::Ordering;
 
 /// A thread: 0 the program alone, 1 and 2 a run's.

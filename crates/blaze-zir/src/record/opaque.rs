@@ -1,9 +1,8 @@
 //! Parser events hidden under an opaque macro or attribute instruction. The outer
 //! instruction owns the token span. The events keep only kinds and token counts.
 
-use blaze_own::cap::VecCompat;
 use crate::syntax::wide;
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::cap::Vec;
 use parser::{Step, SyntaxKind};
 
 pub(crate) const FLOAT_SPLIT: u64 = 1 << 16;

@@ -56,7 +56,7 @@ fn encode_failure(error: blaze_drive::record::EncodeError) -> Broke {
 
 fn put_failure(action: &str, error: CliError) -> Broke {
     let failure = Broke::Harness(format!("{action}: {error}"));
-    bstd::error::ignored(error, CheckedRefusal);
+    drop(error);
     failure
 }
 
@@ -134,7 +134,7 @@ fn visible(
         .ok_or_else(|| oracle("visible pointer is missing"))?
         .map_err(|why| {
             let failure = Broke::Oracle(format!("{name}: pointer unreadable: {why}"));
-            bstd::error::ignored(why, CheckedRefusal);
+            drop(why);
             failure
         })?;
     if pointer.root != expected {
@@ -171,7 +171,7 @@ fn visible(
         crate::engine_answer_rows::verify_page_record(lent, task, record, &mut owned)
             .map_err(|why| {
                 let failure = Broke::Oracle(format!("{name}: {why}"));
-                bstd::error::ignored(why, CheckedRefusal);
+                drop(why);
                 failure
             })?;
         if lent.tag_of(&blaze_cas::Key(record.0)).expect("probe payload").is_none() {
@@ -247,7 +247,7 @@ fn history(tape: &Tape, plant: Plant) -> Result<(), Broke> {
             if (*name, *record, *key) == (missing_head.tasks[1].0, head_key, head_key)));
         assert_eq!(writer.uncommitted_bytes(), before);
         assert!(!writer.has_pending_roots());
-        bstd::error::ignored(refusal, CheckedRefusal);
+        drop(refusal);
         let omit = match plant {
             Plant::OmitReach(kind) => stable.tasks.iter().find(|(name, _)| name.kind == kind).map(|(_, key)| *key),
             Plant::None | Plant::IgnoreMissingStoredHead | Plant::DeduplicateCurrentHead => None,
@@ -361,7 +361,7 @@ fn history(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let previous = IGNORE_STORED_HEAD_MISSING.replace(plant == Plant::IgnoreMissingStoredHead);
     let recovery = StoredRecovery::Normal.after_missing(&missing, Some((pointer.key, false)), true);
     IGNORE_STORED_HEAD_MISSING.set(previous);
-    bstd::error::ignored(missing, CheckedRefusal);
+    drop(missing);
     if !matches!(recovery, Some((StoredRecovery::SkipOwn { exclude }, Unreadable::Missing { key }))
         if exclude == pointer.key && key == head)
     {
@@ -375,7 +375,7 @@ fn history(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         HeadReadFault::Missing { key, snapshot_gen, source: HeadSource::Overlay }
     )) if *key == head && *snapshot_gen == reader.generation()));
     assert!(StoredRecovery::Normal.after_missing(&hard, None, false).is_none());
-    bstd::error::ignored(hard, CheckedRefusal);
+    drop(hard);
     drop(store);
 
     // Force the phase flip even in the plant where the equal head put staged no bytes.
@@ -384,7 +384,7 @@ fn history(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     assert!(heads_lent.generation() > snapshot.generation());
     if let Err(why) = RequestTable::probe_stored_member(&cx, &mut heads_store, &stored, overlay, signature, tools.0[signature.kind.index()]) {
         let failure = Broke::Oracle(format!("current Heads overlay lost its republished record: {why}"));
-        bstd::error::ignored(why, CheckedRefusal);
+        drop(why);
         return Err(failure);
     }
     tape.reach(GcPoint::CurrentHeadRead);
@@ -409,7 +409,7 @@ fn history(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     assert!(missing_carried_save_payload(&missing, true, |_| false));
     assert!(!missing_carried_save_payload(&missing, true, |name| name == scope));
     assert!(!missing_carried_save_payload(&missing, false, |_| false));
-    bstd::error::ignored(missing, CheckedRefusal);
+    drop(missing);
     tape.reach(GcPoint::CarriedScopeSaveSkipped);
 
     put(&reader, &old, false)?;
@@ -657,7 +657,7 @@ fn unit_graph_gc_history(tape: &Tape, plant: UnitGraphPlant) -> Result<(), Broke
     let first = StoredRecovery::Normal.after_missing(&start_err, Some((ptr_b_key, false)), true);
     let second = StoredRecovery::SkipOwn { exclude: ptr_b_key }.after_missing(&start_err, Some((ptr_b_key, false)), true);
     IGNORE_STORED_START_PAGE_MISSING.set(prev_flag);
-    bstd::error::ignored(start_err, CheckedRefusal);
+    drop(start_err);
     if !matches!(first, Some((StoredRecovery::SkipOwn { exclude }, Unreadable::Pages(PagesError::Missing { .. }))) if exclude == ptr_b_key) {
         return Err(Broke::Oracle(format!("StartPage missing page did not recover to SkipOwn: {first:?}")));
     }

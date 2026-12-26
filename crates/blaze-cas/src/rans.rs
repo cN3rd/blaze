@@ -4,7 +4,7 @@
 // #![deny(blaze::sans_io_core)]
 
 use blaze_int::{Int, Narrowed};
-use blaze_own::{Alloc, AllocFailure, cap::Vec};
+use blaze_own::{AllocFailure, cap::Vec};
 
 const SCALE: u32 = 12;
 const TOTAL: u32 = 1 << SCALE;
@@ -139,7 +139,7 @@ pub fn decode(input: &[u8], output: &mut [u8]) -> Result<(), Error> {
     }
     let (header_bytes, mut stream) = input.split_at(header);
     let mut frequencies = [0u32; 256];
-    let mut symbols = [0u8; blaze_int::idx(TOTAL)];
+    let mut symbols = [0u8; (TOTAL as usize)];
     let mut total = 0;
     let mut previous = None;
     let entries = header_bytes.get(2..header - LANES * 4).ok_or(Error::Length)?;
@@ -150,7 +150,7 @@ pub fn decode(input: &[u8], output: &mut [u8]) -> Result<(), Error> {
         }
         previous = Some(symbol);
         *frequencies.get_mut(usize::from(symbol)).ok_or(Error::Model)? = frequency;
-        symbols.get_mut(blaze_int::idx(total)..blaze_int::idx(total + frequency)).ok_or(Error::Model)?.fill(symbol);
+        symbols.get_mut((total as usize)..((total + frequency) as usize)).ok_or(Error::Model)?.fill(symbol);
         total += frequency;
     }
     if total != TOTAL {
@@ -170,7 +170,7 @@ pub fn decode(input: &[u8], output: &mut [u8]) -> Result<(), Error> {
     for group in output.chunks_mut(LANES) {
         for (lane, byte) in states.iter_mut().zip(group) {
             let slot = *lane & (TOTAL - 1);
-            *byte = *symbols.get(blaze_int::idx(slot)).ok_or(Error::Model)?;
+            *byte = *symbols.get(slot as usize).ok_or(Error::Model)?;
             let symbol = usize::from(*byte);
             let frequency = *frequencies.get(symbol).ok_or(Error::Model)?;
             let start = *starts.get(symbol).ok_or(Error::Model)?;

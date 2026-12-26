@@ -22,7 +22,7 @@ use blaze_id::{ContentId, ItemKey};
 use blaze_own::blaze_int::idx;
 use blaze_own::{Alloc, Bump};
 use blaze_own::cap::Vec;
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 use blaze_surface::{Edition, ItemIndex};
 
 use crate::resolve::At;

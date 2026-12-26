@@ -10,7 +10,6 @@
 //! What a freed range gives back is memory, not addresses: [`Area::free`] names each whole page
 //! that no live range overlaps any more and that the end has passed, once.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Erased, cap::Vec};

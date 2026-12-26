@@ -8,11 +8,11 @@ use blaze_own::cap::VecCompat;
 use blaze_manifest::layout::{DepKind, ExtraKind};
 use blaze_manifest::lock::{GitReference, Lock, LockId, LockSource, git_url, is_git_oid};
 use blaze_own::cap::{BTreeMap, CompactVec, Vec as CapVec};
-use blaze_own::{Alloc, BTreeSet, String, replace_linear, swap_linear};
+use blaze_own::{Alloc, BTreeSet, String};
 
 use crate::input::{Ask, Bin, CfgAtom, DepSource, FeatureValue, HostFeatureSide, HostUnitAsk, HostUnitKind, Lib, OutsidePatch, Package, Resolver, TargetDesc};
 use crate::extra::{Extra, has_test_cfg};
-use crate::{LeftOut, LeftOutKind, Pass, PartialGraph, Plant, Scoped, Scratch, Text, Unit, UnitDep, UnitError, UnitGraph, UnitId, UnitKind, scratch, scratch_capacity};
+use crate::{LeftOut, LeftOutKind, Pass, PartialGraph, Plant, Scratch, Text, Unit, UnitDep, UnitError, UnitGraph, UnitId, UnitKind, scratch, scratch_capacity};
 
 /// An answer to a [`Pass::Need`].
 pub(crate) enum Answer<'a> {

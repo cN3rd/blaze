@@ -978,7 +978,7 @@ mod tests {
     use core::cell::Cell;
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
-    use super::{BrandedAlloc, BrandedVecIdx, DropWith};
+    use super::{BrandedAlloc, BrandedVecIdx};
     use crate::testing::{Counting, TestHeap};
 
     #[test]

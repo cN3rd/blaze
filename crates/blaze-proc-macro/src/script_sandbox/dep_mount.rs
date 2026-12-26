@@ -40,7 +40,7 @@ use blaze_expand::seen::SeenRoot;
 use blaze_ids::{ContentId, Hasher};
 use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_own::{Alloc, cap::String as CapString};
-use crate::guarded::{Scratch, guard};
+use crate::guarded::Scratch;
 use crate::vfs::{Answer, Errno, Filestat, Filetype, Open, Stop};
 
 use super::{Node, Opened, Place, RealRoot, Refusal, ScriptRoot, ScriptSandbox, Tree, filestat};

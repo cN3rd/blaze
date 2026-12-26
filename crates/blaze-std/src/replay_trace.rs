@@ -17,7 +17,7 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard};
+use blaze_own::{Alloc, AllocFailure};
 
 use crate::digest::{Blake3, ct_eq};
 
@@ -615,10 +615,9 @@ impl<'a> CapabilityReplayer<'a> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
-use blaze_own::cap::Vec;
+    
     use blaze_own::testing::heap;
-    use blaze_own::{DropWith, LinearGuard};
+    use blaze_own::LinearGuard;
 
     use super::{
         CapabilityEventKind, CapabilityRecorder, CapabilityReplayer, ReplayError, TRACE_HEADER_LEN,

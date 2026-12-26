@@ -18,8 +18,6 @@
 //!   fallbacks) skip const-checking, matching rustc.
 
 use blaze_own::cap::VecCompat;
-use blaze_air::const_eval_seam::{ConstUsingCaps, evaluate_const_call_purity};
-use blaze_ty::effect_ty::EffectRow;
 
 use crate::body::Expr;
 use crate::diag::{About, At, ConstCallOp, DiagCode};

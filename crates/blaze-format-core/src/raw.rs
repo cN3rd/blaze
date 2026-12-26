@@ -10,7 +10,7 @@
 // #![blaze::sans_io]
 
 use core::mem::{MaybeUninit, size_of, size_of_val};
-use blaze_own::{Alloc, AllocFailure, cap::Vec as CapVec};
+use blaze_own::{AllocFailure, cap::Vec as CapVec};
 
 use crate::declared::{ByteEnum, FromByte, Layout};
 use crate::writer::Block;

@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn a_chain_entering_a_cycle_has_no_root() {
-        let frame = bstd::test::expect_ok(bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other));
+        let frame = bstd::mem::Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).unwrap();
         let alloc = frame.arena().alloc();
         let mut waits = { crate::guarded::Scratch::new(alloc) };
         let task = |n| Name::new(Kind::BodyCheck, ContentId([n; 32]));
@@ -210,7 +210,7 @@ mod tests {
             panic!("a cycle cannot have a root");
         };
         assert!(matches!(&error, crate::CliError::Text { .. }));
-        bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+        drop(error);
     }
 
     #[test]

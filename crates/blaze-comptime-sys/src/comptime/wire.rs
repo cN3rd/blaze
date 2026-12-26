@@ -11,7 +11,7 @@
 // #![blaze::sans_io]
 
 use minicbor::{Decoder, Encoder};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::cap::Vec;
 
 use crate::comptime::call::{Answer, Call, ClockKind, FileKind, Stream, SysError, Want, Words};
 use crate::comptime::{len64, wide};
@@ -797,7 +797,7 @@ pub fn read_answer(body: &[u8], limits: WireLimits) -> Result<Answer<'_>, WireEr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use blaze_own::{DropWith, LinearGuard};
+    
 
     #[test]
     fn minicbor_frames_keep_the_protocol_bytes() {

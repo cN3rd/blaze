@@ -1,11 +1,10 @@
 //! Unified diff hunk construction, formatting, strict bounded parsing, and forward/reverse
 //! patch application (zero panicking indexes, zero casts, zero clones).
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::{AllocFailure, DropWith, Erased, LinearGuard, String, Vec};
+use blaze_own::{AllocFailure, Erased, String, Vec};
 
 use super::tokenize::{split_lines, strip_lf};
 use super::{ApplyPatchError, DiffError, DiffPlant, Op, ParsePatchError, ParsePatchLimits, ParseWhy};

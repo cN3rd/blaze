@@ -11,7 +11,6 @@
 #![forbid(unsafe_code)]
 #![feature(macro_attr)]
 
-use blaze_own::cap::VecCompat;
 use core::{fmt::{self, Write}, num::{NonZeroU32, NonZeroUsize}};
 
 use hashbrown::HashMap as Map;
@@ -20,7 +19,7 @@ use blaze_lint::{
     Findings, ModuleBindings, Rule, RuleSet, Run, Scope, Span, TestBits, Unit, UnitPlan, Units, Variants,
     holes_in, lex_floor, lint_file_imports, lint_in, module_bindings_zir,
 };
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::{BTreeMap, String, Vec}, format_in, replace_linear};
+use blaze_own::{Alloc, AllocFailure, cap::{BTreeMap, String, Vec}, format_in};
 use blaze_zir::{Edition, Extensions, ItemKind, lower_file};
 use bstd::{
     Cx,

@@ -107,7 +107,7 @@ fn completion_indices_are_relative_to_the_entire_tag_base() {
 
 /// A record's bytes: some larger than a block, one empty.
 fn value(n: u32) -> Vec<u8> {
-    (0..(blaze_int::idx(n) * 37) % 300).map(|i| blaze_int::idx(n).wrapping_mul(13).wrapping_add(i).to_le_bytes()[0]).collect()
+    (0..((n as usize) * 37) % 300).map(|i| (n as usize).wrapping_mul(13).wrapping_add(i).to_le_bytes()[0]).collect()
 }
 
 fn answer_name() -> Key {
@@ -203,7 +203,7 @@ fn torn(early: bool, fresh: &Read) -> (u32, u32) {
                 Ok(home) => broken(&home, reached),
                 Err(error) => {
                     eprintln!("phase commit: a reopen after a cut at {at} (power {power}) refused a read: {error}");
-                    bstd::error::ignored(error, super::TestIgnore::CountedBroken);
+                    drop(error);
                     Some("a reopen refused a read")
                 }
             };
@@ -213,7 +213,7 @@ fn torn(early: bool, fresh: &Read) -> (u32, u32) {
                 Ok(_) => Some("the next request read other than a fresh build"),
                 Err(error) => {
                     eprintln!("phase commit: the next request after a cut at {at} (power {power}) was refused: {error}");
-                    bstd::error::ignored(error, super::TestIgnore::CountedBroken);
+                    drop(error);
                     Some("the next request was refused")
                 }
             });
@@ -574,7 +574,7 @@ fn foreground_commits_defer_tiered_fold_below_ceiling_and_housekeeping_folds_cle
                 must_ok(store.put(k, Namespace::LOCAL, TAG, &value(n)), "put");
                 must_ok(store.commit_with(&[]), "foreground commit");
                 keys.push((n, k));
-                let expected = blaze_int::idx(i + 1);
+                let expected = ((i + 1) as usize);
                 if store.core().segments().len() < expected {
                     sync_folded = true;
                 }
@@ -2981,9 +2981,9 @@ fn foreground_commit_is_constant_work_over_150_segment_indexed_store_and_bg_gc_c
 
     let root = test_root();
     { 
-        let mut leaf_keys = cap::Vec::with_capacity(blaze_int::idx(LEAF_SEGS));
-        let mut other_keys = cap::Vec::with_capacity(blaze_int::idx(OTHER_KEYS));
-        let mut ws_indexes = cap::Vec::with_capacity(blaze_int::idx(LEAF_SEGS));
+        let mut leaf_keys = cap::Vec::with_capacity((LEAF_SEGS as usize));
+        let mut other_keys = cap::Vec::with_capacity((OTHER_KEYS as usize));
+        let mut ws_indexes = cap::Vec::with_capacity((LEAF_SEGS as usize));
 
         // 1. Seed 150 unmerged segments under `Liveness::Reached` (148 leaf segments + 1 sibling
         //    `other.reach` indexed root segment + 1 `ws.reach` indexed root segment).
@@ -2996,7 +2996,7 @@ fn foreground_commit_is_constant_work_over_150_segment_indexed_store_and_bg_gc_c
                 must_ok(w.commit_with(&[]), "seed leaf commit");
                 leaf_keys.push((n, k));
             }
-            let mut other_indexes = cap::Vec::with_capacity(blaze_int::idx(OTHER_KEYS));
+            let mut other_indexes = cap::Vec::with_capacity((OTHER_KEYS as usize));
             for j in 0..OTHER_KEYS {
                 let n = 510_000 + j;
                 let k = record(n);
@@ -3412,7 +3412,7 @@ use hashbrown::HashSet as Set;
             let mut next_nonce = 1u64;
             // Keep expected payloads together so each row is a slice, never a nested linear owner.
             let total_seed = must_ok(u32::try_from(WINDOW), "window fits u32") + extra_segs;
-            let seed_rows = blaze_int::idx(total_seed);
+            let seed_rows = (total_seed as usize);
             let mut payloads = cap::Lists::with_capacity(seed_rows + 6, seed_rows * payload_len + 6 * 128, alloc);
             let mut durable_keys = cap::Vec::with_capacity(seed_rows + 6);
             let mut committed_roots = cap::Vec::with_capacity(7);
@@ -3426,7 +3426,7 @@ use hashbrown::HashSet as Set;
                 let id = 810_000 + i;
                 let k = record(id);
                 let row = payloads.push_row((0..payload_len).map(|b| {
-                    must_ok(u8::try_from(blaze_int::idx(id).wrapping_mul(31).wrapping_add(b) & 0xff), "masked to one byte")
+                    must_ok(u8::try_from((id as usize).wrapping_mul(31).wrapping_add(b) & 0xff), "masked to one byte")
                 }),
                 alloc);
                 w.put(k, Namespace::LOCAL, TAG, payloads.row(row)).map_err(|e| format!("seed put: {e}"))?;
@@ -3531,7 +3531,7 @@ use hashbrown::HashSet as Set;
                     let fg_id = 850_000 + round;
                     let fg_k = record(fg_id);
                     let row = payloads.push_row((0..128usize).map(|b| {
-                        must_ok(u8::try_from(blaze_int::idx(fg_id).wrapping_mul(17).wrapping_add(b) & 0xff), "masked to one byte")
+                        must_ok(u8::try_from((fg_id as usize).wrapping_mul(17).wrapping_add(b) & 0xff), "masked to one byte")
                     }),
                     alloc);
                     fg.put(fg_k, Namespace::LOCAL, TAG, payloads.row(row)).map_err(|e| format!("fg put: {e}"))?;

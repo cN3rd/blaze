@@ -217,7 +217,7 @@ impl Values {
             let mut bytes = [0u8; VALUES_ROW];
             bytes[..chunk.len()].copy_from_slice(chunk);
             // At most VALUES_ROW (95) bytes a chunk: fits in a byte.
-            Values { len: Cast::<usize, u8>::truncate(chunk.len()), bytes }
+            Values { len: (chunk.len() as u8), bytes }
         })
     }
 }
@@ -432,7 +432,7 @@ pub(crate) struct Rows {
 fn span(start: usize, end: usize) -> (u32, u32) {
     // The arenas hold at most MOST_ROWS rows' worth (`fits`, checked before each push): within
     // 32 bits.
-    (Cast::<usize, u32>::truncate(start), Cast::<usize, u32>::truncate(end))
+    ((start as u32), (end as u32))
 }
 
 impl<'a> Rows {
@@ -505,7 +505,7 @@ impl<'a> Rows {
 
     /// The groups, in the order pushed.
     pub(crate) fn groups(&self) -> impl ExactSizeIterator<Item = Group<'_>> + Clone + '_ {
-        let range = |(from, to): (u32, u32)| idx(from)..idx(to);
+        let range = |(from, to): (u32, u32)| (from as usize)..(to as usize);
         self.groups.iter().map(move |at| Group { data: &self.data[range(at.data)], named: &self.named[range(at.named)], values: &self.values[range(at.values)], code: at.code })
     }
 
@@ -605,7 +605,7 @@ fn put_head(certificate: &[u8; 32], head: StartHead, rows: usize, out: &mut impl
     out(&MAGIC);
     out(&VERSION.to_le_bytes());
     // At most MOST_ROWS (checked by the caller): fits in 32 bits.
-    out(&Cast::<usize, u32>::truncate(rows).to_le_bytes());
+    out(&(rows as u32).to_le_bytes());
     out(certificate);
     out(&form_word(entry.form).to_le_bytes());
     out(&entry.symbol.0);
@@ -725,10 +725,10 @@ pub(crate) fn read<'b>(bytes: &'b [u8], alloc: Alloc<'_>) -> Result<ListView<'b>
         return Err(ReadError::Version { found: version });
     }
     let count = word(12);
-    if idx(count) > MOST_ROWS {
+    if (count as usize) > MOST_ROWS {
         return Err(ReadError::TooMany { rows: count });
     }
-    let want = HEAD + idx(count) * ROW;
+    let want = HEAD + (count as usize) * ROW;
     if len != want {
         return Err(ReadError::Length { len, want });
     }
@@ -803,8 +803,8 @@ pub(crate) fn read<'b>(bytes: &'b [u8], alloc: Alloc<'_>) -> Result<ListView<'b>
     if open > 0 {
         return Err(ReadError::Dangling { rows: open });
     }
-    let mut seen: ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'_>> = ByHashSet::with_capacity_and_hasher_in(idx(count), foldhash::fast::FixedState::default(), alloc);
-    let mut data: ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'_>> = ByHashSet::with_capacity_and_hasher_in(idx(count), foldhash::fast::FixedState::default(), alloc);
+    let mut seen: ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'_>> = ByHashSet::with_capacity_and_hasher_in((count as usize), foldhash::fast::FixedState::default(), alloc);
+    let mut data: ByHashSet<[u8; 32], foldhash::fast::FixedState, Alloc<'_>> = ByHashSet::with_capacity_and_hasher_in((count as usize), foldhash::fast::FixedState::default(), alloc);
     for group in view.groups() {
         if !seen.insert(group.code().symbol.0) {
             return Err(ReadError::Twice { symbol: group.code().symbol });

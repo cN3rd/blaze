@@ -36,7 +36,6 @@
 //! `unstable_name_collisions` lint), and `self: Box<Self>`-style receivers beyond what
 //! autoderef reaches.
 
-use blaze_own::cap::VecCompat;
 
 use hashbrown::HashSet;
 use blaze_own::Alloc;
@@ -46,7 +45,7 @@ use blaze_own::Vec;
 use crate::body::Segment;
 use crate::columns::AdjustKind;
 use crate::diag::{About, At, DiagCode, PendingDiag, PendingGoal, PendingWhyStep, WhyReached};
-use crate::error::{CheckError, Malformed, Stop, table_alloc};
+use crate::error::{CheckError, Malformed, Stop};
 use crate::ids::{ExprId, ItemKey, List, Mutbl, Name, ScopeId};
 use crate::machine::{Expectation, Flow, Frame, Lower, Machine, NAME_HASH_THRESHOLD, Step, Then};
 use crate::ty::{Cause, Goal, Ty, TyList, TyView, TypeCtx};

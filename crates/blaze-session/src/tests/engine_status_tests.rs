@@ -106,7 +106,7 @@ fn a_planted_stop_stops_after_exactly_that_many_bodies() {
     // CONTROL: unplanted, the same check answers.
     let control = Io::simulated(SimWorld::new(11, Limits::USUAL));
     six_bodies(&control);
-    let _answered = bstd::test::expect_ok(checked(&control, Asking::NONE));
+    let _answered = checked(&control, Asking::NONE).unwrap();
     assert_eq!(on_stderr(&control, "stopped at "), 0);
 }
 
@@ -118,7 +118,7 @@ fn a_status_asked_mid_run_changes_nothing() {
     let run = |asking: Asking<'static>| {
         let io = Io::simulated(SimWorld::new(11, Limits::USUAL));
         six_bodies(&io);
-        let checked = bstd::test::expect_ok(checked(&io, asking));
+        let checked = checked(&io, asking).unwrap();
         (io, checked)
     };
     let (never, quiet) = run(Asking::NONE);

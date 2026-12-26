@@ -1,7 +1,6 @@
 //! Copy says nothing about which bit patterns are valid. Require evidence of
 //! reinterpretation as well as the bound: typed containers also build slices.
 
-use blaze_own::cap::VecCompat;
 use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::Vec};
 

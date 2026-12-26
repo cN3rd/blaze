@@ -19,7 +19,6 @@ use core::fmt;
 use blaze_own::Alloc;
 
 use blaze_own::cap::Vec;
-use crate::guarded::guard;
 
 use crate::ids::{Node, Region, Ty, ix};
 use crate::kind::Role;

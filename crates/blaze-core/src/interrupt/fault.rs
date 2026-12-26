@@ -10,7 +10,7 @@
 //! Strictly async-signal-safe: zero heap allocations, zero locks, `write(2)` only, `SA_SIGINFO | SA_RESETHAND`.
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::AtomicBool;
 
 /// Maximum frame-pointer return addresses printed per fatal signal report.
 pub const MAX_FAULT_FRAMES: usize = 12;

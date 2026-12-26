@@ -1286,7 +1286,7 @@ fn stage_digest_uses_the_manifests_that_resolved_the_edges() -> Result<(), Stage
         root_crates: &["app"],
         cli_driver_files: &[],
     }];
-    let temp = blaze_core::temp::TempDir::new("blaze-manifest-snapshot-")?;
+    let temp = tempfile::Builder::new().prefix("blaze-manifest-snapshot-").tempdir()?;
     let root = temp.path();
     fs::create_dir_all(root.join("app/src"))?;
     fs::create_dir_all(root.join("crates/blaze-session"))?;

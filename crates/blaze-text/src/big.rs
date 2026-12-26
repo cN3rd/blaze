@@ -2,7 +2,6 @@
 //! tables at compile time (powers of five and their inverses, the digits of `5^s`) and carries
 //! the rare exact paths: fixed-place floats past `u128`'s reach.
 
-use blaze_int::{Cast, idx};
 
 pub(crate) const LIMBS: usize = 18;
 
@@ -13,11 +12,11 @@ pub(crate) struct Big {
 }
 
 const fn wide(x: u64) -> u128 {
-    Cast::<u64, u128>::widen(x)
+    x as u128
 }
 
 const fn low(x: u128) -> u64 {
-    Cast::<u128, u64>::truncate(x)
+    x as u64
 }
 
 impl Big {
@@ -36,7 +35,7 @@ impl Big {
     /// When the result has more than 1152 bits.
     pub(crate) const fn from_u64_shl(m: u64, shift: u32) -> Big {
         let mut out = Big::ZERO;
-        let limb = idx(shift / 64);
+        let limb = (shift / 64) as usize;
         let s = shift % 64;
         assert!(limb < LIMBS, "blaze_text::big: a shift past 1152 bits");
         out.limbs[limb] = m << s;
@@ -104,7 +103,7 @@ impl Big {
         if used == 0 {
             return 0;
         }
-        Cast::<usize, u32>::truncate(used) * 64 - self.limbs[used - 1].leading_zeros()
+        (used as u32) * 64 - self.limbs[used - 1].leading_zeros()
     }
 
     const fn limb(&self, i: usize) -> u64 {
@@ -113,7 +112,7 @@ impl Big {
 
     /// The 128 bits from bit `start` up.
     pub(crate) const fn bits_at(&self, start: u32) -> u128 {
-        let limb = idx(start / 64);
+        let limb = (start / 64) as usize;
         let s = start % 64;
         let (l0, l1, l2) = (self.limb(limb), self.limb(limb + 1), self.limb(limb + 2));
         if s == 0 {
@@ -127,12 +126,12 @@ impl Big {
 
     /// Whether bit `bit` is set.
     pub(crate) const fn bit(&self, bit: u32) -> bool {
-        (self.limb(idx(bit / 64)) >> (bit % 64)) & 1 == 1
+        (self.limb((bit / 64) as usize) >> (bit % 64)) & 1 == 1
     }
 
     /// Clears every bit at `bit` and above.
     pub(crate) const fn truncate_bits(&mut self, bit: u32) {
-        let limb = idx(bit / 64);
+        let limb = (bit / 64) as usize;
         let s = bit % 64;
         let mut i = limb;
         while i < LIMBS {
@@ -147,7 +146,7 @@ impl Big {
 
     /// Whether every bit below `bit` is clear.
     pub(crate) const fn zero_below(&self, bit: u32) -> bool {
-        let limb = idx(bit / 64);
+        let limb = (bit / 64) as usize;
         let s = bit % 64;
         let mut i = 0;
         while i < limb && i < LIMBS {

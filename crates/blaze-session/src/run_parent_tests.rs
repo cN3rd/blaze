@@ -1921,7 +1921,7 @@ fn multi_demand_lazy_supports_concurrent_in_flight_pgo_ranking_and_held_speculat
         s.push_str(msg);
         CodeRefusal { at: None, cause: None, walk: s, instance: None, site: None, whole: true }
     };
-    match bstd::test::expect_ok(lazy.fail_pooled_demand(a_job.symbol, make_refusal("speculative failure"))) {
+    match lazy.fail_pooled_demand(a_job.symbol, make_refusal("speculative failure")).unwrap() {
         None => {}
         Some(err) => panic!("speculative refusal must be held, not surfaced immediately: {err:?}"),
     }
@@ -1941,7 +1941,7 @@ fn multi_demand_lazy_supports_concurrent_in_flight_pgo_ranking_and_held_speculat
     let PooledLookup::Begun(a_demand_job) = lazy.begin_pooled_demand(&symbol_of(A), shared).expect("re-begin A") else {
         panic!("expected Begun(A)");
     };
-    let surfaced = bstd::test::expect_ok(lazy.fail_pooled_demand(a_demand_job.symbol, make_refusal("demand failure")));
+    let surfaced = lazy.fail_pooled_demand(a_demand_job.symbol, make_refusal("demand failure")).unwrap();
     match surfaced {
         Some(ParentError::CodeRefused { symbol, .. }) => assert_eq!(symbol, a_demand_job.symbol, "demand refusal must surface immediately"),
         other => panic!("demand refusal must surface immediately, got {other:?}"),
@@ -2113,7 +2113,7 @@ fn needs_o1_symbol_slot_key_try_answer_settled_and_fail_overran() {
     let sym1 = Symbol([1; 32]);
     let sym9 = Symbol([9; 32]);
     assert_eq!(needs.decode_symbol(Needed::Symbol(sym1)).expect("decode"), sym1);
-    match bstd::test::expect_err(needs.decode_symbol(Needed::Slot(Slot(0)))) {
+    match needs.decode_symbol(Needed::Slot(Slot(0))).unwrap_err() {
         ParentError::UndeclaredSlot { slot: 0 } => {}
         other => panic!("expected UndeclaredSlot {{ slot: 0 }}, got {other:?}"),
     }
@@ -2310,7 +2310,7 @@ fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
             { 
                 if tabled.0 == FAN_ROOT {
                     for i in 0..FAN_COUNT {
-                        let callee = FAN_BASE + bstd::int::Cast::<usize, u128>::widen(i);
+                        let callee = FAN_BASE + (i as u128);
                         let n = fan_name(callee);
                         entry.extend_from_slice(&callee.to_le_bytes());
                         entry.extend_from_slice(&u32::try_from(n.len()).expect("fixture length").to_le_bytes());
@@ -2389,8 +2389,8 @@ fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
         let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         for i in 0..FAN_COUNT {
             pgo.insert(
-                fan_sym(FAN_BASE + bstd::int::Cast::<usize, u128>::widen(i)).0,
-                crate::pgo_store::PGO_OPT_PROMOTE_THRESHOLD + bstd::int::Cast::<usize, u64>::widen(i),
+                fan_sym(FAN_BASE + (i as u128)).0,
+                crate::pgo_store::PGO_OPT_PROMOTE_THRESHOLD + (i as u64),
             );
         }
         let mut callees = CapVec::new();
@@ -2439,7 +2439,7 @@ fn prewarm_pgo_frontier_and_prefetch_scale_past_16_with_spec_limit() {
         let mut pgo: ByHash<[u8; 32], u64, foldhash::fast::FixedState, Alloc<'_>> = ByHash::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
         pgo.insert(fan_sym(FAN_ROOT).0, 5000);
         for i in 0..FAN_COUNT {
-            pgo.insert(fan_sym(FAN_BASE + bstd::int::Cast::<usize, u128>::widen(i)).0, bstd::int::Cast::<usize, u64>::widen(i) + 10);
+            pgo.insert(fan_sym(FAN_BASE + (i as u128)).0, (i as u64) + 10);
         }
         let mut jobs = CapVec::new();
         let mut cached_ready = CapVec::new();
@@ -2804,7 +2804,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
             { 
                 if tabled.0 == ROOT {
                     for i in 0..TOTAL_CALLEES {
-                        let callee = BASE + bstd::int::Cast::<usize, u128>::widen(i);
+                        let callee = BASE + (i as u128);
                         let n = name_of(callee);
                         entry.extend_from_slice(&callee.to_le_bytes());
                         entry.extend_from_slice(&u32::try_from(n.len()).expect("fixture length").to_le_bytes());
@@ -2812,7 +2812,7 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
                     }
                 } else if tabled.0 == SECOND_ROOT {
                     for i in 0..4usize {
-                        let callee = SECOND_BASE + bstd::int::Cast::<usize, u128>::widen(i);
+                        let callee = SECOND_BASE + (i as u128);
                         let n = name_of(callee);
                         entry.extend_from_slice(&callee.to_le_bytes());
                         entry.extend_from_slice(&u32::try_from(n.len()).expect("fixture length").to_le_bytes());
@@ -2978,8 +2978,8 @@ fn cold_prefetch_caps_fanout_and_skips_giant_items_while_pgo_bypasses_size_gate(
         pgo.insert(symbol_of(BASE + 1).0, 100);
         for i in 2..TOTAL_CALLEES {
             pgo.insert(
-                symbol_of(BASE + bstd::int::Cast::<usize, u128>::widen(i)).0,
-                crate::pgo_store::PGO_OPT_PROMOTE_THRESHOLD + bstd::int::Cast::<usize, u64>::widen(i) * 100,
+                symbol_of(BASE + (i as u128)).0,
+                crate::pgo_store::PGO_OPT_PROMOTE_THRESHOLD + (i as u64) * 100,
             );
         }
 

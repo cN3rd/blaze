@@ -64,7 +64,7 @@ pub(super) fn refused(seed: u64, files: &[(&str, &str)]) -> std::string::String 
         Ok(checked) => panic!("the check answered (status {}) where it must stop:\n{}", checked.status.0, stdout(&io)),
         Err(error) => {
             let words = std::format!("{error}");
-            bstd::error::ignored(error, WordsReturned);
+            drop(error);
             words
         }
     }

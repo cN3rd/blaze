@@ -434,7 +434,7 @@ fn reads_and_writes_allocate_nothing() {
         for at in (0..1000).step_by(3) {
             a.insert(at);
             b.insert_growing(at + 1);
-            m.insert(blaze_int::idx(at) % 4, at);
+            m.insert((at as usize) % 4, at);
         }
         assert!(a.union_with(&b) && a.contains(1) && a.count() > 0);
         assert!(a.iter().sum::<u32>() > 0 && a.first_in(10..20).is_some());

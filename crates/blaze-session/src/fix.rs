@@ -63,12 +63,12 @@ impl Id {
             n = n << 8 | u128::from(byte);
         }
         let mut full = [0u8; FULL];
-        let radix = Cast::<usize, u128>::widen(ALPHABET.len());
+        let radix = (ALPHABET.len() as u128);
         for c in full.iter_mut() {
-            *c = ALPHABET[Cast::<u128, usize>::truncate(n % radix)];
+            *c = ALPHABET[((n % radix) as usize)];
             n /= radix;
         }
-        Ok(Id { full, shown: Cast::<usize, u8>::truncate(SHORT) })
+        Ok(Id { full, shown: (SHORT as u8) })
     }
 
     /// The id of a finding never drawn: one only counted under its cause (print.rs
@@ -111,7 +111,7 @@ impl Id {
     pub(crate) fn of_text(text: &str) -> Id {
         let mut full = [b'2'; FULL];
         full[..text.len()].copy_from_slice(text.as_bytes());
-        Id { full, shown: Cast::<usize, u8>::truncate(SHORT) }
+        Id { full, shown: (SHORT as u8) }
     }
 }
 
@@ -130,13 +130,13 @@ pub(crate) fn lengths(listed: &mut [Listed<'_>], frame: &Frame) {
     order.sort_unstable_by_key(|id| id.full);
     // Both neighbours constrain the whole run of identical ids.
     let mut rest = order.as_mut_slice();
-    let mut left = Cast::<usize, u8>::truncate(SHORT);
+    let mut left = (SHORT as u8);
     while let Some((first, tail)) = rest.split_first_mut() {
         let n = tail.iter().take_while(|id| first.same(id)).count();
         let (same, later) = tail.split_at_mut(n);
-        let right = later.first().map_or(Cast::<usize, u8>::truncate(SHORT), |next| {
+        let right = later.first().map_or((SHORT as u8), |next| {
             let shared = first.full.iter().zip(next.full.iter()).take_while(|(x, y)| x == y).count();
-            u8::try_from(shared + 1).unwrap_or(Cast::<usize, u8>::truncate(FULL))
+            u8::try_from(shared + 1).unwrap_or((FULL as u8))
         });
         let shown = same.iter().fold(first.shown.max(left).max(right), |len, id| len.max(id.shown));
         first.shown = shown;

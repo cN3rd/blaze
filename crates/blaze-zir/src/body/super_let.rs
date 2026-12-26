@@ -10,7 +10,7 @@
 //! schema stay as they are; [`super_lets`] reads the bits back as the sorted column
 //! `blaze_typeck::BodyView::super_lets`.
 
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::cap::Vec;
 
 use crate::body::form::{ExprId, StmtId};
 use crate::body::view::ZirBodyView;

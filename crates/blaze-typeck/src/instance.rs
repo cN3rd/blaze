@@ -22,7 +22,6 @@ use hashbrown::HashSet as Set;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec as Column;
 use crate::error::table_alloc;
-use crate::zir::Guarded;
 
 use crate::error::{CheckError, Limit, Malformed, RegionColumnWhy, Stop};
 use crate::ids::{ItemKey, List};

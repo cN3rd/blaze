@@ -10,12 +10,11 @@
 //!
 //! Positions in errors (`at`) are offsets in the file's bytes unless a variant says otherwise.
 
-use blaze_own::cap::VecCompat;
 use core::ops::Range;
 use ::object::Object as _;
 
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure, DropWith};
+use blaze_own::{Alloc, AllocFailure};
 
 /// The platform a native object is built for: it fixes the one object format accepted
 /// (Mach-O on macOS, ELF on Linux) and the architecture (arm64 or x86-64).
@@ -407,7 +406,7 @@ pub(crate) fn place_fits(offset: u64, kind: RelocKind, size: u64, at: usize, pla
 #[cfg(test)]
 pub(crate) mod tests {
     use super::{Platform, ReadError, RelocKind, offset, place_fits, read, slice};
-    use blaze_own::DropWith;
+    
 
     /// Allocation failure must never count as successful rejection of a malformed fixture.
     pub(crate) fn accepts(platform: Platform, bytes: &[u8]) -> bool {

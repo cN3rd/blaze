@@ -21,7 +21,6 @@
 //! - **Without the network** (blaze-cli built without `fetch`), a unit whose record the store
 //!   lacks is answered by [`cannot_fetch`]'s finding.
 
-use blaze_own::cap::VecCompat;
 use blaze_fetch::fetch::{Outcome, Why};
 use blaze_fetch::plan::Unit;
 use blaze_fetch::Failed;

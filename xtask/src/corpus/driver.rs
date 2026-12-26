@@ -856,7 +856,7 @@ pub(crate) fn run_repro_files(
             .map_err(|e| format!("read replay header {}: {e}", abs.display()))?;
         let mut temp_holder = None;
         let run_dir = if standalone {
-            let work = TempDir::new("blaze-corpus-repro-")
+            let work = tempfile::Builder::new().prefix("blaze-corpus-repro-").tempdir()
                 .map_err(|e| format!("create repro temp dir: {e}"))?;
             let src_dir = work.path().join("src");
             std::fs::create_dir_all(&src_dir)
@@ -1653,7 +1653,7 @@ impl BlazeShrinkOracle<'_> {
             .call_idx
             .checked_add(1)
             .ok_or_else(|| "shrink candidate counter overflow".to_owned())?;
-        let tmp = TempDir::new("blaze-perses-cand-")
+        let tmp = tempfile::Builder::new().prefix("blaze-perses-cand-").tempdir()
             .map_err(|e| format!("create shrink workspace: {e}"))?;
         let manifest = filter_manifest_deps(&self.manifest_template, active_deps);
         std::fs::write(tmp.path().join("Cargo.toml"), manifest)

@@ -21,9 +21,8 @@ use core::simd::cmp::SimdPartialEq;
 use core::simd::{Select, Simd};
 
 use blaze_int::Int;
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 
-use crate::guarded::guard;
 
 /// Slots a group holds.
 const SLOTS: usize = 24;

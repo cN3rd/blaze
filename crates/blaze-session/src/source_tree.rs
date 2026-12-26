@@ -85,7 +85,7 @@ const CONTRIBUTION_DOMAIN: &str = "blaze-source-tree contribution v1";
 pub(crate) fn file_contribution(path: &str, bytes: &[u8], rust: bool) -> Digest {
     let mut hash = blake3::Hasher::new_derive_key(CONTRIBUTION_DOMAIN);
     hash.update(&[u8::from(rust)]);
-    hash.update(&(bstd::int::Cast::<usize, u64>::widen(path.len())).to_le_bytes());
+    hash.update(&((path.len() as u64)).to_le_bytes());
     hash.update(path.as_bytes());
     hash.update(bytes);
     *hash.finalize().as_bytes()
@@ -330,7 +330,7 @@ impl WorkspaceOverlay {
             );
             self.stats.overlay_delta_hits += 1;
             self.stats.drained_files += 1;
-            self.stats.drained_items += bstd::int::Cast::<usize, u64>::widen(items.len());
+            self.stats.drained_items += (items.len() as u64);
             rows.push(DeltaRow {
                 #[cfg(test)]
                 path,
@@ -587,7 +587,7 @@ impl SourceTree {
         // A local tree answers only files supplied explicitly by a caller.
         match self.lookup_visible_file(&guard, norm) {
             Lookup::Hit(Some((bytes, meta))) => Lookup::Hit(Some(virtual_file_meta(
-                bstd::int::Cast::<usize, u64>::widen(bytes.len()),
+                (bytes.len() as u64),
                 &meta.content_id,
                 meta.stamp,
             ))),
@@ -783,7 +783,7 @@ impl SourceTree {
                             let id = crate::units::root_marks_gate_id(bytes);
                             Lookup::Hit((
                                 post_graph | root_marks,
-                                Some(meta.stamp.unwrap_or_else(|| virtual_stamp(bstd::int::Cast::<usize, u64>::widen(bytes.len()), &meta.content_id))),
+                                Some(meta.stamp.unwrap_or_else(|| virtual_stamp((bytes.len() as u64), &meta.content_id))),
                                 id,
                             ))
                         }
@@ -812,7 +812,7 @@ impl SourceTree {
                         .map(|(name, is_dir)| (name.as_str(), *is_dir));
                     let (flags, id) = sweep::listing_id(Some(filtered));
                     let stamp = if flags & sweep::ABSENT == 0 {
-                        Some(virtual_stamp(bstd::int::Cast::<usize, u64>::widen(entries.len()), &id))
+                        Some(virtual_stamp((entries.len() as u64), &id))
                     } else {
                         None
                     };
@@ -834,7 +834,7 @@ impl SourceTree {
             Lookup::Hit(Some((bytes, meta))) => {
                 let stamp = meta
                     .stamp
-                    .or_else(|| Some(virtual_stamp(bstd::int::Cast::<usize, u64>::widen(bytes.len()), &meta.content_id)));
+                    .or_else(|| Some(virtual_stamp((bytes.len() as u64), &meta.content_id)));
                 Lookup::Hit(Some((stamp, meta.content_id)))
             }
             Lookup::Hit(None) => Lookup::Hit(None),

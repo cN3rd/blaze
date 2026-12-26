@@ -26,8 +26,7 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 
 use super::object::{
     Bind, Def, Group, Names, Object, Platform, ReadError, Reloc, RelocKind, RelocTo, Section, SectionKind, Symbol, at32, finish_relocs, fits, index, offset,

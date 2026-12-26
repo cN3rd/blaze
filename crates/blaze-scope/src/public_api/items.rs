@@ -9,7 +9,7 @@ use blaze_surface::{BuildError, ImplFlags, ItemKind, WrittenVis};
 use core::fmt::Write;
 
 use super::{Declaration, MemberView, encode};
-use crate::guarded::{GuardedString, GuardedVec, guard};
+use crate::guarded::{GuardedString, GuardedVec};
 use crate::resolve::CrateNames;
 use crate::task::{item_attrs, unraw};
 

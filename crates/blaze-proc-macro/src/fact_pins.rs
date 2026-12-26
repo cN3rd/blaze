@@ -28,7 +28,7 @@ use blaze_own::Alloc;
 use blaze_record::Digest;
 
 use crate::{
-    guarded::{Guarded, Scratch, guard},
+    guarded::Scratch,
     script_sandbox::{Tree, answer_now},
     spawn_route::{FactPins, SpawnSetting, reply_digest},
 };

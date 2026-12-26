@@ -9,7 +9,7 @@ use core::fmt;
 
 use blaze_own::Alloc;
 use blaze_own::cap::String;
-use blaze_tool_rt::guarded::{Guarded, format_into, guard};
+use blaze_tool_rt::guarded::format_into;
 use blaze_tool_rt::home::HomeRoot;
 use bstd::mem::Frame;
 
@@ -451,7 +451,7 @@ impl LauncherGeometry {
         if reserved != 0 {
             return None;
         }
-        let slot_end = slot_off.checked_add(bstd::int::Cast::<usize, u64>::widen(STUB_SLOT_SIZE))?;
+        let slot_end = slot_off.checked_add(STUB_SLOT_SIZE as u64)?;
         if slot_end > size {
             return None;
         }
@@ -484,7 +484,7 @@ impl LauncherGeometry {
         #[cfg(target_os = "macos")]
         {
             self.page_hashes_off != 0
-                && self.codesig_off >= self.slot_off.saturating_add(bstd::int::Cast::<usize, u64>::widen(STUB_SLOT_SIZE))
+                && self.codesig_off >= self.slot_off.saturating_add((STUB_SLOT_SIZE as u64))
                 && self.page_size.is_power_of_two()
                 && (1024..=65536).contains(&self.page_size)
         }
@@ -704,7 +704,7 @@ fn remove_staged(path: &str) -> Result<(), ReadFileError> {
 #[cfg(unix)]
 fn cleanup(path: &str) {
     if let Err(error) = remove_staged(path) {
-        bstd::error::ignored(error, Ignore::CleanupAfterFailure);
+        drop(error);
     }
 }
 
@@ -761,7 +761,7 @@ pub fn write_geometry_sidecar(
     std::fs::write(tmp.as_str(), encoded).map_err(|_| ReadFileError::Os(rustix::io::Errno::IO))?;
     if std::fs::rename(tmp.as_str(), sidecar_path).is_err() {
         if let Err(error) = std::fs::remove_file(tmp.as_str()) {
-            bstd::error::ignored(error, Ignore::CleanupAfterFailure);
+            drop(error);
         }
         return Err(ReadFileError::Os(rustix::io::Errno::IO));
     }
@@ -863,10 +863,10 @@ fn write_macho_delta(
     if !page.is_power_of_two() || !(1024..=65536).contains(&page) {
         return Err(ClonePatchError::Slot("invalid Mach-O hash page size"));
     }
-    let end = geom.slot_off.checked_add(bstd::int::Cast::<usize, u64>::widen(STUB_SLOT_SIZE))
+    let end = geom.slot_off.checked_add((STUB_SLOT_SIZE as u64))
         .ok_or(ClonePatchError::Slot("slot end overflow"))?;
     let hash_offset = |index: u64| {
-        index.checked_mul(bstd::int::Cast::<usize, u64>::widen(blaze_export::sign::HASH))
+        index.checked_mul((blaze_export::sign::HASH as u64))
             .and_then(|delta| geom.page_hashes_off.checked_add(delta))
             .and_then(|off| usize::try_from(off).ok())
             .ok_or(ClonePatchError::Slot("hash table offset overflow"))
@@ -901,7 +901,7 @@ pub fn clone_and_patch_launcher(
     pid: u32,
     alloc: Alloc<'_>,
 ) -> Result<ClonePatchOutcome, ClonePatchError> {
-    use rustix::{fs::{self, Mode, OFlags}, io::Errno};
+    use rustix::fs::{self, Mode, OFlags};
 
     if !geom.supports_fast_resign() {
         return Ok(ClonePatchOutcome::NeedsFullWrite);
@@ -1438,7 +1438,7 @@ mod tests {
         let mut image = [0u8; STUB_SLOT_SIZE + 1];
         image[..16].copy_from_slice(STUB_SLOT_MAGIC);
         image[16..32].copy_from_slice(STUB_SLOT_UNPATCHED);
-        let cached = LauncherGeometry { slot_off: 0, size: bstd::int::Cast::<usize, u64>::widen(image.len()), ..geom };
+        let cached = LauncherGeometry { slot_off: 0, size: (image.len() as u64), ..geom };
         assert!(cached.matches(&geom.launcher_digest, &image));
         assert!(!cached.matches(&[0x5b; 32], &image));
         assert!(!cached.matches(&geom.launcher_digest, &image[..STUB_SLOT_SIZE]));
@@ -1479,7 +1479,7 @@ mod tests {
         let modified = file.metadata()?.modified()?;
         let expected = ExpectedLauncher::new(&image);
         let geom = LauncherGeometry {
-            size: bstd::int::Cast::<usize, u64>::widen(image.len()),
+            size: (image.len() as u64),
             slot_off: 0,
             codesig_off: 0,
             page_hashes_off: 0,
@@ -1492,7 +1492,7 @@ mod tests {
         let path_str = path.to_str().ok_or_else(|| std::io::Error::other("non-UTF-8 temp path"))?;
         let mut slot = [0u8; STUB_SLOT_SIZE];
         assert_eq!(expected.probe(path_str, 0, &mut slot), Ok(OutputProbe::Identical));
-        file.write_all_at(&[1], bstd::int::Cast::<usize, u64>::widen(image.len() - 1))?;
+        file.write_all_at(&[1], (image.len() - 1) as u64)?;
         file.set_modified(modified)?;
         assert_eq!(file.metadata()?.modified()?, modified);
         let edited = std::fs::read(&path)?;

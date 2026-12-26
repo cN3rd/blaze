@@ -18,7 +18,7 @@
 use blaze_own::cap::{String, Vec};
 use blaze_own::{Alloc, Bump};
 
-use crate::guarded::{Guarded, GuardedString, guard};
+use crate::guarded::GuardedString;
 
 /// A path relative to its crate's package directory: the only form of a file's path a record
 /// holds (see the module docs).

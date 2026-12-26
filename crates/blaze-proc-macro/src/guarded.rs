@@ -6,7 +6,7 @@ use core::fmt;
 use core::ops::{Deref, DerefMut};
 
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 
 // Accept any allocator borrow in the teardown callback so the guard stays covariant in `'a`,
 // and hide the higher-ranked function pointer behind a nominal struct so generic callers never

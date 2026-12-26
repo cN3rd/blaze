@@ -394,7 +394,7 @@ fn command_with_flags<'a>(
                 }
             }
 
-            bstd::error::ignored(finish_error, BuildAlreadyFailed);
+            drop(finish_error);
             return Err(error);
         }
     };
@@ -755,7 +755,7 @@ fn run_walk_and_completeness<'r, 'f, 'p, 'n, 's, 'a, 'm, D: blaze_core::Driver>(
         let walk_result = run_export_walk_phase(walk_inputs, walk_state);
         let task_error = |why| {
             let shown = error::ErrorText::show(show_with(|out| _ = out.put_display(&why)), cx.frame(), heap.alloc());
-            bstd::error::ignored(why, Ignore::KeptAsWords);
+            drop(why);
             completeness_error(shown)
         };
         let completeness = drain_task.join(cx).map_err(task_error);
@@ -764,7 +764,7 @@ fn run_walk_and_completeness<'r, 'f, 'p, 'n, 's, 'a, 'm, D: blaze_core::Driver>(
             (Ok(_), Err(why)) => Err(task_error(why)),
             (Err(why), settled) => {
                 if let Err(scope_why) = settled {
-                    bstd::error::ignored(scope_why, Ignore::AfterFailure);
+                    drop(scope_why);
                 }
                 Err(why)
             }
@@ -801,9 +801,9 @@ fn run_walk_and_completeness<'r, 'f, 'p, 'n, 's, 'a, 'm, D: blaze_core::Driver>(
         (Err(why), walk) => {
             if let Err(walk_why) = walk {
                 if let Err(write_err) = err.line(cx, show_with(|out| _ = out.put_display(&walk_why))) {
-                    bstd::error::ignored(write_err, Ignore::AfterFailure);
+                    drop(write_err);
                 }
-                bstd::error::ignored(walk_why, Ignore::AfterFailure);
+                drop(walk_why);
             }
             Err(why)
         }
@@ -933,7 +933,7 @@ fn export_program_core<'f>(
             if let Some(list) = found.list() {
                 crate::engine_start::validate_crate_list_invariants(list, bump.alloc()).map_err(|error| {
                     let shown = blaze_own::text::format(frame, core::format_args!("{error}")).as_str().into();
-                    bstd::error::ignored(error, Ignore::KeptAsWords);
+                    drop(error);
                     CliError::Start(StartError::BodyIds { shown })
                 })?;
             }
@@ -943,7 +943,7 @@ fn export_program_core<'f>(
             // non-system libraries).
             let native_export = crate::engine_native::export_native_for(cx, &mut standing, &closure, watch, &export_frame, export_bump).map_err(|error| {
                 let shown = owned_fmt(format_args!("{error}"), frame, heap.alloc());
-                bstd::error::ignored(error, Ignore::KeptAsWords);
+                drop(error);
                 box_err(ExportCliError::Native { shown }, heap)
             })?;
             phases.mark_cx(cx, "export_crates", frame);
@@ -963,7 +963,7 @@ fn export_program_core<'f>(
         Ok(front) => front,
         Err(front_err) => {
             if let Err(prefetch_err) = export_prefetch {
-                bstd::error::ignored(prefetch_err, Ignore::AfterFailure);
+                drop(prefetch_err);
             }
             return Err(front_err);
         }
@@ -1232,7 +1232,7 @@ fn export_program_core<'f>(
         let procs_res = end_procs(cx, &maker_procs, standing.err, "build");
         if let Err(report_err) = report_res {
             if let Err(procs_err) = procs_res {
-                bstd::error::ignored(procs_err, Ignore::AfterFailure);
+                drop(procs_err);
             }
             return Err(report_err);
         }
@@ -1518,7 +1518,7 @@ fn export_program_core<'f>(
             (Err(err), Ok(_)) => return Err(err),
             (Ok(()), Err(err)) => return Err(err),
             (Err(ckpt_err), Err(io_err)) => {
-                bstd::error::ignored(io_err, Ignore::AfterFailure);
+                drop(io_err);
                 return Err(ckpt_err);
             }
         }

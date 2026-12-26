@@ -39,11 +39,10 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use core::net::{IpAddr, SocketAddr};
 
 use blaze_ids::ContentId;
-use blaze_own::{Alloc, Box, FixedString, FixedVec, Inline, Int as _, String, Vec};
+use blaze_own::{Alloc, Box, FixedString, FixedVec, Int as _, String, Vec};
 use blaze_own::cap::{Vec as CapVec, VecDeque};
 use blaze_text::{Put, Show, Writes as _};
 

@@ -1,7 +1,7 @@
 //! Publication boundary between verification and execution. Unchanged executable bodies
 //! borrow both records. Compaction builds a new pair before replacing either original.
 
-use blaze_own::{Alloc, DropWith};
+use blaze_own::Alloc;
 use blaze_own::cap::{Box, Vec};
 use crate::zir::{Guarded, TypeckBody};
 use crate::{BodyView, CheckError, Checked, ExprId, FnMode, Malformed, PTys, PatId, StmtId};

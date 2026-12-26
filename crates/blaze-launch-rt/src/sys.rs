@@ -71,8 +71,6 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_own::perm_token::{Executable, TypedCodeWindow, WindowBoundsError, Writable};
 use rustix::io::Errno;
-#[cfg(unix)]
-use blaze_sys::posix::thread;
 
 #[cfg(test)]
 mod tests;

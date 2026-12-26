@@ -26,7 +26,7 @@ use blaze_drive::key::{Key, Name};
 use foldhash::fast::FixedState as DigestState;
 use hashbrown::HashMap as Map;
 use blaze_id::ContentId;
-use blaze_own::{Alloc, DropWith, LinearGuard, SharedAlloc, cap::Vec};
+use blaze_own::{Alloc, SharedAlloc, cap::Vec};
 use crate::last::{guard_column, guarded_column};
 
 use super::view::{self, PageDicts, VerifiedPage};

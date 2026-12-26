@@ -827,7 +827,7 @@ fn image_key(target: ImageTarget, producer: &ProducerId<Native>, crates: &[Crate
         }
         // Only the root crate's own build script has `rustc-link-arg` validated (natives.rs `link_line`).
         h.update(&[u8::from(idx == 0 && c.script.is_some())]);
-        h.update(&bstd::int::Cast::<usize, u64>::widen(c.package.len()).to_le_bytes()).update(c.package.as_bytes());
+        h.update(&(c.package.len() as u64).to_le_bytes()).update(c.package.as_bytes());
         h.update(&[c.links.kind.wire_byte()]).update(&c.links.subject.0).update(&native_links::table_digest(c.table).0);
         match c.script {
             None => {
@@ -2033,7 +2033,7 @@ mod tests {
     #[test]
     fn darwin_image_key_tracks_the_tree_under_an_unchanged_build() {
         use std::fs;
-        let base = blaze_core::temp::TempDir::for_test("darwin-image-key-");
+        let base = tempfile::Builder::new().prefix("darwin-image-key-").tempdir().unwrap();
         let producer = Producers::for_tests(b"Darwin SDK tree").get::<Native>();
         let settings = r#"{"Version":"27.2"}"#;
         let id = sdk_at("/sdk", settings, BUILD_26B118).identity();
@@ -2042,8 +2042,8 @@ mod tests {
             let tree = crate::sdk::darwin_tree_digest(folder.to_str().expect("SDK path")).expect("complete SDK");
             image_key(ImageTarget::Darwin { sdk: id, tree, stubs: ContentId([42; 32]) }, &producer, &[])
         };
-        let first = base.join("first");
-        let second = base.join("second");
+        let first = base.path().join("first");
+        let second = base.path().join("second");
         for folder in [&first, &second] {
             for dir in ["System/Library/CoreServices", "usr/include", "usr/lib"] {
                 fs::create_dir_all(folder.join(dir)).expect("SDK directories");
@@ -2095,13 +2095,13 @@ mod tests {
         put(&f.io, SDK_STUBS[1].0, "malformed");
         let Err(error) = try_image(&f, &mut store, &crates) else { panic!("accepted malformed stub") };
         assert!(matches!(&error, NativeError::Stub { why: StubWhy::Form(_), .. }), "{error}");
-        bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+        drop(error);
         let cx = f.io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME).expect("a root context");
         let path = bstd::path::Path::new(SDK_STUBS[1].0).expect("libz path");
         f.io.need_fs().expect("files").root().remove(&cx, &path, bstd::fs::Durable::No).expect("remove libz stub");
         let Err(error) = try_image(&f, &mut store, &crates) else { panic!("accepted missing stub") };
         assert!(matches!(&error, NativeError::Stub { why: StubWhy::Missing, .. }), "{error}");
-        bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+        drop(error);
         assert_eq!(store.gets, gets, "a bad stub must fail before lookup");
     }
 

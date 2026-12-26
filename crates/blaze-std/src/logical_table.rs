@@ -24,7 +24,6 @@
 #![forbid(unsafe_code)]
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use core::cmp::Ordering;
 use core::fmt;
 use core::hash::{Hash, Hasher};
@@ -34,7 +33,7 @@ use core::mem::{self, size_of};
 use core::ops::{Index, IndexMut};
 
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, AllocFailure, Arena, Bump, DropWith};
+use blaze_own::AllocFailure;
 use blaze_text::{Put, Show, Writes as _};
 
 use crate::keyof::FieldLens;
@@ -856,10 +855,10 @@ impl<'a, T, V: 'a> FusedIterator for LensProjMut<'a, T, V> {}
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    
 use core::mem::size_of;
 
-    use blaze_own::{DropWith as _, Erased, Inline};
+    use blaze_own::{Erased, Inline};
 
     use super::{
         RowId, Table, TableFieldProfile, TableLayoutChoice, choose_layout_from_pgo,

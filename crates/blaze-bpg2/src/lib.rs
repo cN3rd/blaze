@@ -28,7 +28,7 @@ use core::fmt;
 use blake3::Hasher;
 use blaze_code::record::Symbol;
 use blaze_lir::{Block, Op, View, body::BodyId};
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, DropWith, cap::Vec};
 
 /// Magic bytes for persisted `BPG2` branch-entropy & value-specialization profile records.
 pub const BPG2_MAGIC: [u8; 4] = *b"BPG2";

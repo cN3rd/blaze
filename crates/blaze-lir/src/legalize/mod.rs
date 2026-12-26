@@ -35,7 +35,6 @@ use crate::{
     func::{Block, Conv, Ext, MemAttrsRec, NONE, ParamKind, ParamRec, RefId, RefKind, RefRec, SigId, SigRec},
     op::{Field, Layout},
     ty::{Form, Scalar},
-    verify,
 };
 
 mod half;

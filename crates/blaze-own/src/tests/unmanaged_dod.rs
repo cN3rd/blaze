@@ -10,12 +10,7 @@
 //!   word boundaries, `and_with`, `blaze-sim` property tests)
 //! - Ordered removal and panic-safe teardown of nested capability vectors.
 
-use crate::cap::VecCompat;
-use core::str::FromStr;
-use core::{
-    mem::size_of,
-    sync::atomic::{AtomicUsize, Ordering::Relaxed},
-};
+use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::{
     format,
     panic::{AssertUnwindSafe, catch_unwind},
@@ -26,7 +21,7 @@ use blaze_sim::{Broke, Tape};
 
 use super::{cases, same};
 use crate::{
-    Arena, BindCol, BrandedAlloc, BucketBuilder, BucketCounts, DropWith, Erased,
+    Arena, BindCol, BrandedAlloc, BucketBuilder, BucketCounts, Erased,
     Inline, LenMismatch, cap,
     testing::{Counting, CountingBump, TestHeap},
     with_shared_len, with_soa_branded, with_soa_branded_mut,

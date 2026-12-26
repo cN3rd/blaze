@@ -11,12 +11,11 @@
 //! [`StencilDigest`] while keeping distinct [`RelocParams`], enabling one shared machine-code
 //! stencil in the code cache and zero-COW `.text` hygiene verification ([`is_clean_zero_cow_text`]).
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_code::record::{OWN_CODE, OWN_RELRO, PositionPart, Target};
 use blaze_ids::Hasher;
-use blaze_own::{Alloc, DropWith, LinearGuard, cap};
+use blaze_own::{Alloc, cap};
 
 use super::form::{FormError, RecordView, kind_byte};
 use super::{Reloc, RelocKind};

@@ -24,7 +24,6 @@
 
 #![cfg(target_os = "linux")]
 
-use blaze_own::cap::VecCompat;
 use blaze_sys::Errno;
 use blaze_sys::linux::fdctl::{MemfdFlags, memfd_create};
 use blaze_sys::posix::proc::{Elf64_Phdr, PF_R, PF_X, PT_LOAD};

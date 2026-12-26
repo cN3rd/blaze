@@ -1081,7 +1081,7 @@ fn serve(
             }
             Err(error) => {
                 if let Err(finish_error) = finished {
-                    bstd::error::ignored(finish_error, Ignore::AfterFailure);
+                    drop(finish_error);
                 }
                 return Err(error);
             }
@@ -3868,7 +3868,7 @@ pub(crate) fn open_pinned_standing<R>(
     let started = start(standing, phases, rng);
     if let Some(fault) = impl_shelf.fault() {
         if let Err(error) = started {
-            bstd::error::ignored(error, Ignore::AfterFailure);
+            drop(error);
         }
         return Err(EngineCheckError::StoredShelf(fault).into());
     }
@@ -3876,7 +3876,7 @@ pub(crate) fn open_pinned_standing<R>(
         // The refused page is the cause returned: the start ran without its input, so its own
         // failure came of the refusal (an early return here dropped it unread).
         if let Err(error) = started {
-            bstd::error::ignored(error, Ignore::AfterFailure);
+            drop(error);
         }
         return Err(EngineCheckError::StartPage { name, why }.into());
     }
@@ -3944,7 +3944,7 @@ impl<'a> SelectionProbe<'a> {
         let pointer = match pointer {
             Ok(pointer) => pointer,
             Err(why) => {
-                bstd::error::ignored(hole_is_an_error(name, why)?, Ignore::OptionalStartAnswer);
+                drop(hole_is_an_error(name, why)?);
                 return Ok(None);
             }
         };
@@ -3954,7 +3954,7 @@ impl<'a> SelectionProbe<'a> {
         let root_dir = match crate::engine_answer::open_root_from_lent(&opened.lent, pointer.root, alloc)? {
             Ok(root_dir) => root_dir,
             Err(why) => {
-                bstd::error::ignored(hole_is_an_error(name, why)?, Ignore::OptionalStartAnswer);
+                drop(hole_is_an_error(name, why)?);
                 return Ok(None);
             }
         };
@@ -3966,14 +3966,14 @@ impl<'a> SelectionProbe<'a> {
             return Err(EngineCheckError::MissingAnswerPayload { name: Name::unit_graph(), record: graph_key, key: graph_key }.into());
         };
         let Ok(blaze_drive::record::Stored::Whole(view)) = blaze_drive::record::open(held.bytes)
-            .map_err(|error| { bstd::error::ignored(&error, Ignore::OptionalStartAnswer); error }) else { return Ok(None) };
+            .map_err(|error| { drop(&error); error }) else { return Ok(None) };
         if view.name != Name::unit_graph() || view.out != header.facts.out {
             return Ok(None);
         }
         let Ok(sections) = crate::graph_payload::sections(view.payload)
-            .map_err(|error| { bstd::error::ignored(&error, Ignore::OptionalStartAnswer); error }) else { return Ok(None) };
+            .map_err(|error| { drop(&error); error }) else { return Ok(None) };
         let Ok(Some(list)) = sections.crates()
-            .map_err(|error| { bstd::error::ignored(&error, Ignore::OptionalStartAnswer); error }) else { return Ok(None) };
+            .map_err(|error| { drop(&error); error }) else { return Ok(None) };
         let mut members = GuardedVec::new_in(frame.arena().alloc());
         for at in 0..list.len() {
             if !list.member(at) {
@@ -4039,11 +4039,11 @@ impl<'a> SelectionProbe<'a> {
     fn excludes_defaults(&self, frame: &Frame) -> bool {
         let mut bytes = bstd::mem::Bytes::new_in(frame, "warm selection root Cargo.toml");
         if let Err(error) = sweep::read_checkout_file(self.cx, self.root, self.manifest, &mut bytes) {
-            bstd::error::ignored(error, Ignore::OptionalStartAnswer);
+            drop(error);
             return false;
         }
         let Ok(text) = core::str::from_utf8(bytes.as_slice())
-            .map_err(|error| { bstd::error::ignored(&error, Ignore::OptionalStartAnswer); error }) else { return false };
+            .map_err(|error| { drop(&error); error }) else { return false };
         matches!(toml::from_str::<toml::Value>(text)
             .map(|doc| doc.get("workspace").and_then(|w| w.get("default-members")).is_none())
             .map_err(|error| { bstd::error::ignored(&error, Ignore::OptionalStartAnswer); error }), Ok(true))
@@ -4321,7 +4321,7 @@ fn try_test_target_selection_from_stored<'f>(
         };
         let erased = blaze_own::Erased::new(frame);
         let Ok(units) = blaze_unit_graph::record::scan_units(graph, erased.handle())
-            .map_err(|error| { bstd::error::ignored(&error, Ignore::OptionalStartAnswer); error }) else {
+            .map_err(|error| { drop(&error); error }) else {
             continue;
         };
 
@@ -4612,7 +4612,7 @@ fn try_bin_selection_from_stored<'f>(
         };
         let erased = blaze_own::Erased::new(frame);
         let Ok(decoded) = blaze_unit_graph::record::decode(graph, erased.handle())
-            .map_err(|error| { bstd::error::ignored(&error, Ignore::OptionalStartAnswer); error }) else { continue };
+            .map_err(|error| { drop(&error); error }) else { continue };
         if decoded.graph.left_out.iter().any(|l| l.kind == blaze_unit_graph::LeftOutKind::Bin) {
             return Ok(None);
         }
@@ -5012,7 +5012,7 @@ fn check_and_open<R>(
                         None
                     }
                     Err(why) => {
-                        bstd::error::ignored(why, Ignore::OptionalStartAnswer);
+                        drop(why);
                         None
                     }
                 },
@@ -5073,7 +5073,7 @@ fn check_and_open<R>(
                     && shown.listed.is_empty();
                 if can_recover {
                     if let Some((next, unreadable)) = start_recovery.after_missing(&start_error, bad_pointer.map(|k| (k, false)), allow_stale_fallback) {
-                        bstd::error::ignored(start_error, Ignore::Recovered);
+                        drop(start_error);
                         drop(rows);
                         drop(impl_shelf);
                         drop(stored);
@@ -5186,14 +5186,14 @@ fn check_and_open<R>(
             let started = then(ci_ctx, phases, rng);
             if let Some(fault) = impl_shelf.as_ref().and_then(|s| s.fault()) {
                 if let Err(later) = started {
-                    bstd::error::ignored(later, Ignore::UnderStartPage);
+                    drop(later);
                 }
                 return Err(EngineCheckError::StoredShelf(fault).into());
             }
             if require_graph {
                 if let Some((name, why)) = refused.get() {
                     if let Err(later) = started {
-                        bstd::error::ignored(later, Ignore::UnderStartPage);
+                        drop(later);
                     }
                     return Err(EngineCheckError::StartPage { name, why }.into());
                 }
@@ -6081,7 +6081,7 @@ fn check_live_from<'f, 's: 'f>(
         // The attempt's error is the recovery's reason, counted on the profile's `base:` line
         // (`first_missing`): the check starts again, so it is ignored by name (looping dropped it).
         match attempt {
-            Ok(Err(error)) => bstd::error::ignored(error, Ignore::Recovered),
+            Ok(Err(error)) => drop(error),
             Ok(Ok(_)) | Err(work::Panicked) => {}
         }
         recoveries += 1;
@@ -6132,7 +6132,7 @@ fn check_live_from<'f, 's: 'f>(
         Err(core::fmt::Error) => Err(CliError::Text { what: "could not format the failed engine-check profile" }),
     };
     if let Err(also) = profiled {
-        bstd::error::ignored(also, Ignore::AfterFailure);
+        drop(also);
     }
     Err(error)
 }
@@ -6486,7 +6486,7 @@ fn checking<'f, 's: 'f>(
             match host.exe() {
                 Ok(path) => Some(path),
                 Err(error) => {
-                    bstd::error::ignored(error, Ignore::JournalExe);
+                    drop(error);
                     None
                 }
             }
@@ -8787,16 +8787,16 @@ fn checking<'f, 's: 'f>(
         (Ok(()), Ok(()), drove) => drove?,
         (Err(first), joined, drove) => {
             if let Err(also) = joined {
-                bstd::error::ignored(also, Ignore::AfterFailure);
+                drop(also);
             }
             if let Err(also) = drove {
-                bstd::error::ignored(also, Ignore::AfterFailure);
+                drop(also);
             }
             return Err(first);
         }
         (Ok(()), Err(first), drove) => {
             if let Err(also) = drove {
-                bstd::error::ignored(also, Ignore::AfterFailure);
+                drop(also);
             }
             return Err(first);
         }
@@ -9202,7 +9202,7 @@ fn checking<'f, 's: 'f>(
             Some(Err(error)) if jit.is_none() && missing_carried_save_payload(&error, stored.is_some(), |name| kept_answer.records.contains_key(&name)) =>
             {
                 let warning = blaze_own::text::format(frame, core::format_args!("stored answer save skipped: {error}\n"));
-                bstd::error::ignored(error, Ignore::SaveSkipped);
+                drop(error);
                 err.write_all(cx, warning.as_bytes())?;
                 (crate::engine_answer::Saved::default(), true)
             }
@@ -10511,7 +10511,7 @@ fn demand_source<'o, 's>(cx: &Cx, root: &Dir<ReadWrite>, one: &'o Outlined<'_>, 
     let path = match core::str::from_utf8(one.path.as_slice()) {
         Ok(path) => path,
         Err(error) => {
-            bstd::error::ignored(error, Ignore::DemandEvidence);
+            drop(error);
             return None;
         }
     };
@@ -10525,7 +10525,7 @@ fn demand_source<'o, 's>(cx: &Cx, root: &Dir<ReadWrite>, one: &'o Outlined<'_>, 
     }
     let mut raw = bstd::mem::Bytes::new_in(scratch, "demand-driven reachability file text");
     if let Err(error) = crate::sweep::read_checkout_file(cx, root, path, &mut raw) {
-        bstd::error::ignored(error, Ignore::DemandEvidence);
+        drop(error);
         return None;
     }
     let digest = blaze_ids::ContentId::of(crate::sweep::FILE_DOMAIN, raw.as_slice());
@@ -10535,7 +10535,7 @@ fn demand_source<'o, 's>(cx: &Cx, root: &Dir<ReadWrite>, one: &'o Outlined<'_>, 
     match core::str::from_utf8(raw.as_slice()) {
         Ok(text) => Some((path, scratch.alloc_str(text))),
         Err(error) => {
-            bstd::error::ignored(error, Ignore::DemandEvidence);
+            drop(error);
             None
         }
     }
@@ -10561,7 +10561,7 @@ fn prune_lazy_demand_heads(
     let scratch = match Frame::new(bstd::mem::Tag::Query) {
         Ok(frame) => frame,
         Err(error) => {
-            bstd::error::ignored(error, Ignore::DemandEvidence);
+            drop(error);
             return blaze_lazy_demand::LazyDemandCounts::default();
         }
     };
@@ -10694,7 +10694,7 @@ fn prune_lazy_demand_heads(
         let view = match crate::engine_tasks::outline_items(record) {
             Ok(view) => view,
             Err(error) => {
-                bstd::error::ignored(error, Ignore::DemandEvidence);
+                drop(error);
                 return blaze_lazy_demand::LazyDemandCounts::default();
             }
         };
@@ -10767,7 +10767,7 @@ fn entry_tasks<'f>(
     let scratch = match Frame::new(bstd::mem::Tag::Query) {
         Ok(frame) => frame,
         Err(error) => {
-            bstd::error::ignored(error, Ignore::DemandEvidence);
+            drop(error);
             return None;
         }
     };
@@ -10782,7 +10782,7 @@ fn entry_tasks<'f>(
         let view = match crate::engine_tasks::outline_items(record) {
             Ok(view) => view,
             Err(error) => {
-                bstd::error::ignored(error, Ignore::DemandEvidence);
+                drop(error);
                 return None;
             }
         };
@@ -10813,7 +10813,7 @@ fn entry_tasks<'f>(
         let cuts = match crate::engine_plan_cfg::file_cuts(one, heap.alloc()) {
             Ok(cuts) => cuts,
             Err(error) => {
-                bstd::error::ignored(error, Ignore::DemandEvidence);
+                drop(error);
                 return None;
             }
         };
@@ -10973,7 +10973,7 @@ impl ReadersByCrate {
         let mut offsets = { Scratch::new(alloc) };
         offsets.resize(crates.checked_add(1).ok_or_else(scope_overflow)?, 0usize);
         for &producer in rows.clone().flatten() {
-            let at = idx(producer);
+            let at = (producer as usize);
             if at >= crates {
                 return Err(CliError::Text { what: "invalid check schedule producer index" });
             }
@@ -10989,7 +10989,7 @@ impl ReadersByCrate {
         // Fill backwards from the exclusive ends, leaving the row starts in place.
         for (reader, row) in rows.enumerate() {
             for &producer in row {
-                let end = offsets.get_mut(idx(producer)).ok_or_else(scope_overflow)?;
+                let end = offsets.get_mut((producer as usize)).ok_or_else(scope_overflow)?;
                 *end = end.checked_sub(1).ok_or_else(scope_overflow)?;
                 *readers.get_mut(*end).ok_or_else(scope_overflow)? = reader;
             }
@@ -11100,7 +11100,7 @@ impl ScopeIndex {
                 Err(missing) => {
                     // A missing subtree could share any other unit's files.
                     // Leave early dispatch disabled until the producers settle.
-                    bstd::error::ignored(missing, Ignore::PipelinedHeldScan);
+                    drop(missing);
                     complete = false;
                     continue;
                 }
@@ -11240,10 +11240,10 @@ impl ScopeIndex {
             member_held_scanned.resize(crate_count, false);
             Ok(Self {
                 consumers: ReadersByCrate::new(crate_count, closure_off.windows(2).map(|pair| {
-                    &closure_crates[idx(pair[0])..idx(pair[1])]
+                    &closure_crates[(pair[0] as usize)..(pair[1] as usize)]
                 }), alloc)?,
                 files: ReadersByCrate::new(crate_count, file_members_index.iter().map(|&(_, start, len)| {
-                    &file_members_flat[idx(start)..idx(start) + idx(len)]
+                    &file_members_flat[(start as usize)..(start as usize) + (len as usize)]
                 }), alloc)?,
                 scope_names,
                 impl_names,
@@ -11269,8 +11269,8 @@ impl ScopeIndex {
     }
 
     fn closure_slice(&self, c: usize) -> &[u32] {
-        let from = idx(self.closure_off.get(c).copied().unwrap_or(0));
-        let to = idx(self.closure_off.get(c + 1).copied().unwrap_or(0));
+        let from = (self.closure_off.get(c).copied().unwrap_or(0) as usize);
+        let to = (self.closure_off.get(c + 1).copied().unwrap_or(0) as usize);
         self.closure_crates.get(from..to).unwrap_or(&[])
     }
 
@@ -11278,8 +11278,8 @@ impl ScopeIndex {
         let Some(&(_, off, len)) = self.file_members_index.get(fi) else {
             return &[];
         };
-        let from = idx(off);
-        let to = from.saturating_add(idx(len));
+        let from = (off as usize);
+        let to = from.saturating_add((len as usize));
         self.file_members_flat.get(from..to).unwrap_or(&[])
     }
 
@@ -11303,7 +11303,7 @@ impl ScopeIndex {
         }
         for one in fresh.iter().filter(|one| !one.read.is_empty() || !one.outlined.is_empty()) {
             if let Ok(at) = self.scope_by_name.binary_search_by_key(&one.unit, |&(name, _)| name) {
-                let unit = idx(self.scope_by_name[at].1);
+                let unit = (self.scope_by_name[at].1 as usize);
                 blocked[unit] = true;
                 if let Some(root) = self.checkout_roots[unit] {
                     roots.insert(root);
@@ -11322,7 +11322,7 @@ impl ScopeIndex {
             }
             if let Ok(at) = self.file_members_index.binary_search_by_key(&file, |&(name, _, _)| name) {
                 for &owner in self.file_members_at(at) {
-                    blocked[idx(owner)] = true;
+                    blocked[(owner as usize)] = true;
                 }
             }
             let old = outlined.binary_search_by_key(&file, |one| one.name).ok().map(|at| &outlined[at]);
@@ -11386,7 +11386,7 @@ impl ScopeIndex {
             match crate::store::Store::snapshot(store) {
                 Ok(Some(snap)) => *snap_cache = Some(snap),
                 Ok(None) => {}
-                Err(error) => bstd::error::ignored(error, Ignore::PipelinedHeldScan),
+                Err(error) => drop(error),
             }
         }
         if let Some(snapshot) = snap_cache.as_ref() {
@@ -11400,10 +11400,10 @@ impl ScopeIndex {
                         }
                     }
                     Ok(blaze_drive::record::Stored::Shape(_)) => {}
-                    Err(error) => bstd::error::ignored(error, Ignore::PipelinedHeldScan),
+                    Err(error) => drop(error),
                 },
                 Ok(None) => {}
-                Err(error) => bstd::error::ignored(error, Ignore::PipelinedHeldScan),
+                Err(error) => drop(error),
             }
         }
     }
@@ -11433,7 +11433,7 @@ impl ScopeIndex {
         // Stop probing a file once its first active signature is found.
         let file_has_active_sig = frame.alloc_slice_fill_with(file_count, |_| false);
         for &(sig_name, file_idx) in self.sig_to_file.iter() {
-            let fi = idx(file_idx);
+            let fi = (file_idx as usize);
             if fi < file_count && file_held[fi] && !file_has_active_sig[fi] && unsettled(sig_name) {
                 file_has_active_sig[fi] = true;
             }
@@ -11444,7 +11444,7 @@ impl ScopeIndex {
     fn ready_files<'f>(&self, held: &[bool], frame: &'f Frame, ready: impl Fn(usize) -> bool) -> &'f [bool] {
         frame.alloc_slice_fill_with(held.len(), |fi| {
             let reaching = self.file_members_at(fi);
-            held[fi] && !reaching.is_empty() && reaching.iter().all(|&m| ready(idx(m)))
+            held[fi] && !reaching.is_empty() && reaching.iter().all(|&m| ready((m as usize)))
         })
     }
 
@@ -11456,7 +11456,7 @@ impl ScopeIndex {
     ) -> HeadsReadiness<'f> {
         let crate_count = self.scope_names.len();
         let crate_names_settled = frame.alloc_slice_fill_with(crate_count, |c| {
-            self.closure_valid[c] && self.closure_slice(c).iter().all(|&dep| scope_unsettled.get(idx(dep)) == Some(&false))
+            self.closure_valid[c] && self.closure_slice(c).iter().all(|&dep| scope_unsettled.get((dep as usize)) == Some(&false))
         });
         let (file_held, file_has_active_sig) = self.signature_activity(unsettled, frame);
         let file_count = file_held.len();
@@ -11495,7 +11495,7 @@ impl ScopeIndex {
                 if active && !*tainted {
                     *tainted = true;
                     for &u in self.file_members_at(fi_idx).iter() {
-                        let u_idx = idx(u);
+                        let u_idx = (u as usize);
                         let Some((&member, flag)) = self.is_member.get(u_idx).zip(blocked.get_mut(u_idx)) else { return incomplete() };
                         if member && !*flag {
                             *flag = true;
@@ -11552,14 +11552,14 @@ impl ScopeIndex {
                 let Some(c_u32) = lookup_sorted_cursor(&self.impl_by_name, &mut snap.impl_cursor, name) else {
                     return false;
                 };
-                let c = idx(c_u32);
+                let c = (c_u32 as usize);
                 snap.crate_names_settled.get(c).copied().unwrap_or(false)
             }
             Kind::Signature => {
                 let Some(fi_u32) = lookup_sorted_cursor(&self.sig_to_file, &mut snap.sig_cursor, name) else {
                     return false;
                 };
-                snap.file_sig_ready.get(idx(fi_u32)).copied().unwrap_or(false)
+                snap.file_sig_ready.get((fi_u32 as usize)).copied().unwrap_or(false)
             }
             Kind::Units | Kind::UnitGraph | Kind::Fetch | Kind::FileItems | Kind::ModuleScope
             | Kind::Group | Kind::Expansion | Kind::BodyCheck | Kind::Code | Kind::Test
@@ -11586,7 +11586,7 @@ impl ScopeIndex {
                 continue;
             }
             for &m in self.file_members_at(fi).iter() {
-                let m_idx = idx(m);
+                let m_idx = (m as usize);
                 if m_idx < crate_count && self.is_member[m_idx] {
                     crate_self_heads_settled[m_idx] = false;
                 }
@@ -11597,7 +11597,7 @@ impl ScopeIndex {
                 && self
                     .closure_slice(c)
                     .iter()
-                    .all(|&u| crate_self_heads_settled.get(idx(u)).copied().unwrap_or(false))
+                    .all(|&u| crate_self_heads_settled.get((u as usize)).copied().unwrap_or(false))
         });
         let file_body_ready = self.ready_files(file_held, frame, |m| crate_heads_settled.get(m).copied().unwrap_or(false));
         BodiesReadiness { file_body_ready, body_cursor: 0 }
@@ -11621,7 +11621,7 @@ impl ScopeIndex {
         let Some(fi_u32) = lookup_sorted_cursor(&self.body_to_file, &mut snap.body_cursor, name) else {
             return false;
         };
-        snap.file_body_ready.get(idx(fi_u32)).copied().unwrap_or(false)
+        snap.file_body_ready.get((fi_u32 as usize)).copied().unwrap_or(false)
     }
 
     #[cfg(test)]
@@ -11788,8 +11788,8 @@ fn stop_point(rq: &Drive<'_, '_, '_, '_, '_>) -> Result<(), CliError> {
 fn consumer_slot(upstream: Option<usize>, width: u32, previous: Option<Stage>) -> Option<usize> {
     match upstream {
         None => Some(usize::MAX),
-        Some(runnable) if runnable > 0 && runnable < idx(width)
-            && matches!(previous, Some(Stage::Scripts | Stage::Names)) => Some(idx(width) - runnable),
+        Some(runnable) if runnable > 0 && runnable < (width as usize)
+            && matches!(previous, Some(Stage::Scripts | Stage::Names)) => Some((width as usize) - runnable),
         Some(_) => None,
     }
 }
@@ -12957,7 +12957,7 @@ fn lint_priors(
                 Ok(frame) => frame,
                 Err(error) => {
                     if first.is_some() {
-                        bstd::error::ignored(error, Ignore::AfterFailure);
+                        drop(error);
                         return Err(PriorError::Duplicate);
                     }
                     *first = Some(PriorOut::Frame(error));
@@ -13001,7 +13001,7 @@ fn lint_priors(
                 if frame_err.is_none() {
                     frame_err = Some(error);
                 } else {
-                    bstd::error::ignored(error, Ignore::AfterFailure);
+                    drop(error);
                 }
             }
             PriorOut::Decoded(name, prior) => {
@@ -14058,7 +14058,7 @@ fn read_needed<'h>(
                             *slot = Some(item);
                         } else {
                             match item {
-                                ReadOut::Err(error) => bstd::error::ignored(error, Ignore::AfterFailure),
+                                ReadOut::Err(error) => drop(error),
                                 ReadOut::Done { .. } | ReadOut::NeedStore { .. } | ReadOut::NeedOutline { .. } => {}
                             }
                         }
@@ -14073,7 +14073,7 @@ fn read_needed<'h>(
                     // Past the first stop the remaining items are not read; an error among them
                     // is a later one, ignored by name (a `break` here dropped them unread).
                     match item {
-                        ReadOut::Err(error) => bstd::error::ignored(error, Ignore::AfterFailure),
+                        ReadOut::Err(error) => drop(error),
                         ReadOut::Done { .. } | ReadOut::NeedStore { .. } | ReadOut::NeedOutline { .. } => {}
                     }
                     continue;
@@ -15478,12 +15478,12 @@ fn stopped(
     }
     let mut text = blaze_own::String::new_in(frame);
     if let Err(why) = crate::engine_status::write_status(board, crate::engine_status::Heading::Stopped { by, stuck: false }, now, &mut text) {
-        bstd::error::ignored(why, Ignore::AfterFailure);
+        drop(why);
     }
     crate::engine_memory::profile(ledger, names, &mut text);
     ledger.write(&mut text);
     if let Err(why) = trace.driver(&mut text).and_then(|()| write!(text, "{trace}{phases}")) {
-        bstd::error::ignored(why, Ignore::AfterFailure);
+        drop(why);
     }
     crate::engine_status::put(cx, root, err, text.as_bytes())?;
     Ok(error.into())
@@ -16777,7 +16777,7 @@ fn plan<'h, 'm>(
                     blaze_own::btree::Entry::Occupied(_) => {
                         keep_first(&mut stopped, CliError::Text { what: "duplicate speculative outline slot" });
                         if let Err(error) = result {
-                            bstd::error::ignored(error, Ignore::AfterFailure);
+                            drop(error);
                         }
                     }
                 }
@@ -16813,7 +16813,7 @@ fn plan<'h, 'm>(
         match (scope.join(cx), stopped) {
             (Err(pool), stopped) => {
                 if let Some(error) = stopped {
-                    bstd::error::ignored(error, Ignore::AfterFailure);
+                    drop(error);
                 }
                 return Err(CliError::Pool(pool));
             }
@@ -16824,7 +16824,7 @@ fn plan<'h, 'm>(
     }
     for (_, result) in prefetched {
         if let Err(error) = result {
-            bstd::error::ignored(error, Ignore::UnreachedOutline);
+            drop(error);
         }
     }
     outlined.sort_unstable_by(|a, b| a.name.cmp(&b.name));
@@ -16974,7 +16974,7 @@ impl RecordKeys<'_> {
         let refusal = self.base.and_then(StoredPages::refusal).map(crate::engine_answer::page_error);
         if let Some(error) = refusal {
             if let Err(also) = result {
-                bstd::error::ignored(also, Ignore::AfterFailure);
+                drop(also);
             }
             return Err(error);
         }
@@ -17162,7 +17162,7 @@ fn wants<'w>(
             return Err(EngineCheckError::NoPath { name: part.name }.into());
         };
         let invalid = EngineCheckError::NoPath { name: part.name };
-        let slot = path_bytes.get(idx(start)..idx(end)).ok_or(invalid)?;
+        let slot = path_bytes.get((start as usize)..(end as usize)).ok_or(invalid)?;
         let slot: &'w [u8] = scratch.alloc_slice_copy(slot);
         let want = Want {
             name: part.name, slot, module, edition, root: root.unwrap_or(part.name), found: 0, external,
@@ -17629,7 +17629,7 @@ fn try_resplit_outline<'h>(
     let header = match stored.header(job_name) {
         Ok(header) => header?,
         Err(error) => {
-            bstd::error::ignored(error, Ignore::ResplitSnapshot);
+            drop(error);
             return None;
         }
     };
@@ -17640,7 +17640,7 @@ fn try_resplit_outline<'h>(
     let read = |key| match stored.snapshot_record(key) {
         Ok(page) => page,
         Err(error) => {
-            bstd::error::ignored(error, Ignore::ResplitSnapshot);
+            drop(error);
             None
         }
     };
@@ -17649,7 +17649,7 @@ fn try_resplit_outline<'h>(
     let prev_record = match crate::engine_store::outline_from(job_name, prev_key, prev_rec_bytes, scratch) {
         Ok(record) => record,
         Err(error) => {
-            bstd::error::ignored(error, Ignore::ResplitSnapshot);
+            drop(error);
             return None;
         }
     };
@@ -17697,7 +17697,7 @@ fn splice_outline<'a, 'h, A: core::alloc::Allocator + Copy>(
     let prev_view = match crate::engine_tasks::outline_items(prev_record) {
         Ok(view) => view,
         Err(error) => {
-            bstd::error::ignored(error, Ignore::ResplitSnapshot);
+            drop(error);
             return None;
         }
     };
@@ -18077,7 +18077,7 @@ impl blaze_zir::OutlinePar for FileOutlinePool<'_, '_> {
             },
         ) {
             self.refusal.get_or_init(|| error.task);
-            bstd::error::ignored(error, Ignore::OutlineRefusal);
+            drop(error);
         }
     }
 }
@@ -18858,25 +18858,25 @@ mod r4_tests {
         assert!(matches!(bin_scope, CheckScope::Test { packages: &["pkg"], bin: Some("tool"), bin_roots: &["pkg/src/bin/tool.rs"] }));
 
         // Refused by name when target does not exist (Rule 3).
-        match bstd::test::expect_err(resolve_test_target_selection(
+        match resolve_test_target_selection(
             &cx,
             &root,
             pkg_select,
             TestTargetFilter { lib: false, doc: false, tests: &["nonexistent"], bins: &[] },
             &frame,
-        )) {
+        ).unwrap_err() {
             crate::CliError::Program(refused) => assert!(refused.why.contains("nonexistent"), "{refused}"),
             other => panic!("expected Program(ManifestRefused) containing nonexistent, got {other}"),
         }
 
         let binonly_select = crate::run_package::Select { test_packages: &["binonly"], ..crate::run_package::Select::NONE };
-        match bstd::test::expect_err(resolve_test_target_selection(
+        match resolve_test_target_selection(
             &cx,
             &root,
             binonly_select,
             TestTargetFilter { lib: true, doc: false, tests: &[], bins: &[] },
             &frame,
-        )) {
+        ).unwrap_err() {
             crate::CliError::Program(refused) => assert!(refused.why.contains("--lib"), "{refused}"),
             other => panic!("expected Program(ManifestRefused) containing --lib, got {other}"),
         }

@@ -171,7 +171,7 @@ mod macos {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use blaze_own::{Alloc, cap::Vec};
+    use blaze_own::cap::Vec;
     use blaze_sys::{
         Errno, Path,
         linux::{InotifyEvents, InotifyFlags, InotifyMask, OwnedFd, inotify_add_watch, inotify_init1, pidfd_open, read},

@@ -11,7 +11,7 @@ use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_machine::{Batch, BatchReady, Chain, Handler, Perform, Request};
-use blaze_own::{Alloc, Brand, DropWith, FixedVec, LinearGuard, Share, cap::Vec, replace_linear};
+use blaze_own::{Alloc, Brand, DropWith, FixedVec, Share, cap::Vec};
 
 use super::{DriverVec, FileOps, OpenFileEntry, fmt_into, resolve_path};
 use crate::handle::{

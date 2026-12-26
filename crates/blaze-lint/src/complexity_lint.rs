@@ -24,7 +24,7 @@
 use blaze_own::cap::VecCompat;
 use hashbrown::HashMap as Map;
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
-use blaze_own::{Alloc, cap::{BTreeMap, BTreeSet, Vec}, replace_linear, swap_linear};
+use blaze_own::{Alloc, cap::{BTreeMap, BTreeSet, Vec}};
 
 use crate::engine::{Cand, K, NO_MATCH_POS, Plan, Tok as EngineTok};
 use crate::loop_tokens::{

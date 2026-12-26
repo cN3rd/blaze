@@ -499,7 +499,7 @@ pub(crate) fn run_options(
                         Ok(located) => Some(located.at),
                         Err(why) => {
                             let said = out.line(cx, format_args!("cached answers for {checkout_rel:?} left rooted: its workspace root was not found: {why}"));
-                            bstd::error::ignored(why, Ignore::SaidAndCleanGoesOn);
+                            drop(why);
                             said?;
                             None
                         }
@@ -789,7 +789,7 @@ mod store_root_tests {
     /// silently skipping it via `fs.root().stat(HOME)`.
     #[test]
     fn clean_store_from_subdirectory_checkout_removes_home_store() {
-        let base = blaze_core::temp::TempDir::for_test("blaze-clean-store-subdir-");
+        let base = tempfile::Builder::new().prefix("blaze-clean-store-subdir-").tempdir().unwrap();
         let setup_io = bstd::test::native(base.path()).expect("native setup world over temp dir");
         let setup_cx = setup_io.cx(BUDGET, TASK_FRAME).expect("setup cx");
         let setup_root = setup_io.need_fs().expect("setup fs").root();
@@ -823,8 +823,8 @@ mod store_root_tests {
         write_file(tc_file.as_str(), b"toolchain");
         drop((setup_root, setup_cx, setup_io));
 
-        let checkout = base.join("nested").join("checkout");
-        let home = base.join("user_home");
+        let checkout = base.path().join("nested").join("checkout");
+        let home = base.path().join("user_home");
         let checkout_state = checkout.join(blaze_paths::checkout::STATE);
         let home_store = home.join(blaze_paths::home::STORE);
         let home_toolchain = home.join(blaze_paths::home::TOOLCHAIN).join("abc");
@@ -856,7 +856,7 @@ mod store_root_tests {
         assert!(home_toolchain.join("lib.rlib").exists(), "toolchain shelf must be kept");
 
         // A nonexistent HOME still succeeds cleanly as nothing to remove.
-        let missing_home = base.join("does_not_exist");
+        let missing_home = base.path().join("does_not_exist");
         let missing_str = missing_home.to_str().expect("UTF-8 missing home path");
         let status_missing = run_with(&cx, &fs, ["--store"].into_iter(), Some(missing_str), &out)
             .expect("blaze clean --store with nonexistent HOME");

@@ -5,10 +5,9 @@
 //! divide step via an explicit worklist stack (zero recursion, zero stack overflow risk, zero
 //! panicking indexes).
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, Vec, cap};
+use blaze_own::{Alloc, AllocFailure, Erased, Vec, cap};
 
 use super::{DiffError, Op};
 

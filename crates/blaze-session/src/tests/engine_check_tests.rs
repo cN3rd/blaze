@@ -2893,7 +2893,7 @@ fn cold_check_maps_all_segments_before_slow_plan_past_grace() {
         engine_check::with_skip_map_all_before_plan(|| run_check_result(WS, true))
     });
     // The planted control without Store::map_all must fail with LATE_MAP past GRACE_NS.
-    let err_msg = words_of(bstd::test::expect_err(planted_fresh));
+    let err_msg = words_of(planted_fresh.unwrap_err());
     assert!(
         err_msg.contains("more than the grace period after the open"),
         "expected LATE_MAP grace-period error, got: {err_msg}"
@@ -3515,7 +3515,7 @@ pub fn unsupported() -> u32 { "not-a-u32" }
         TargetTriple::Aarch64AppleDarwin
     };
     let cross_root = crate::engine_answer::root_name_for_target("ws", cross_target, &frame);
-    bstd::test::assert_ne!(host_root.as_str(), cross_root.as_str(), "cross-target root must be disjoint from host root");
+    assert_ne!(host_root.as_str(), cross_root.as_str(), "cross-target root must be disjoint from host root");
     assert!(
         crate::engine_answer::is_checkout_root(cross_root.as_str(), host_root.as_str()),
         "cross-target root must remain under is_checkout_root for blaze clean"
@@ -3706,7 +3706,7 @@ fn refused_scoped_widening_replaces_the_previous_profile() {
     next.scope = engine_check::CheckScope::Test { packages: &["app"], bin: None, bin_roots: &[] };
     next.driver = Some(Driver::Ready);
     let cx = io.cx(BUDGET, TASK_FRAME).expect("context");
-    match bstd::test::expect_err(try_engine_view(&cx, &io, next, View::Person)) {
+    match try_engine_view(&cx, &io, next, View::Person).unwrap_err() {
         CliError::EngineCheck(engine_check::EngineCheckError::ReadyRefused(
             ReadyRefused::Root(PhasesWhy::ScopedCoverage),
         )) => {}

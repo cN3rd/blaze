@@ -590,7 +590,7 @@ pub(crate) fn has_cached_toolchain_code_on_disk(store: &Path) -> [bool; 2] {
     let entries = match fs::read_dir(&dir) {
         Ok(entries) => entries,
         Err(err) => {
-            bstd::error::ignored(err, DiskCacheProbeIgnore::DirUnreadable);
+            drop(err);
             return [false, false];
         }
     };
@@ -599,7 +599,7 @@ pub(crate) fn has_cached_toolchain_code_on_disk(store: &Path) -> [bool; 2] {
         let entry = match entry {
             Ok(entry) => entry,
             Err(err) => {
-                bstd::error::ignored(err, DiskCacheProbeIgnore::EntryUnreadable);
+                drop(err);
                 continue;
             }
         };
@@ -3150,7 +3150,7 @@ fn native_builder(producers: &Producers) -> Result<Builder, SelfCompileError> {
         ))
         .map_err(|e| {
             let failure = SelfCompileError::Failed(std::format!("building native host code: {e}"));
-            bstd::error::ignored(e, crate::Ignore::ReturnedAsText);
+            drop(e);
             failure
         })
 }
@@ -8387,7 +8387,7 @@ use crate::own_process::TestValue;
     fn exact_script_flight_separates_build_dependencies() {
         use super::{CompiledNative, ensure_script_record, script_identity, sha256_hex};
 
-        let store = blaze_core::temp::TempDir::for_test("blaze-script-deps-");
+        let store = tempfile::Builder::new().prefix("blaze-script-deps-").tempdir().unwrap();
         let identity = |deps| script_identity("pkg", "1", &["feature"], super::ScriptRootSource::Checkout("files"), Some(deps), "compiler");
         let first = identity("a");
         let second = identity("b");
@@ -8609,7 +8609,7 @@ use crate::own_process::TestValue;
             let source = ids(first);
             let dest = ids(second);
             assert_eq!(lookup(&source), lookup(&dest));
-            let store = blaze_core::temp::TempDir::for_test("blaze-native-shared-");
+            let store = tempfile::Builder::new().prefix("blaze-native-shared-").tempdir().unwrap();
             let path = super::native_code_cache_path(store.path(), &source.producers_digest, &keys, &lang);
             assert_eq!(path, super::native_code_cache_path(store.path(), &dest.producers_digest, &keys, &lang));
             let wave = NativeWaveCache::new_in(heap.shared());
@@ -8809,18 +8809,18 @@ use crate::own_process::TestValue;
     fn compile_gate_serializes_warmup_leader_then_fans_out_without_oversubscription() {
         use super::CompileGate;
 
-        bstd::test::assert_eq!(super::steady_max_compiles(1), 1);
-        bstd::test::assert_eq!(super::steady_max_compiles(3), 1);
-        bstd::test::assert_eq!(super::steady_max_compiles(4), 2);
-        bstd::test::assert_eq!(super::steady_max_compiles(8), 4);
-        bstd::test::assert_eq!(super::steady_max_compiles(18), 6);
-        bstd::test::assert_eq!(super::steady_max_compiles(24), 6);
+        assert_eq!(super::steady_max_compiles(1), 1);
+        assert_eq!(super::steady_max_compiles(3), 1);
+        assert_eq!(super::steady_max_compiles(4), 2);
+        assert_eq!(super::steady_max_compiles(8), 4);
+        assert_eq!(super::steady_max_compiles(18), 6);
+        assert_eq!(super::steady_max_compiles(24), 6);
 
-        bstd::test::assert_eq!(super::steady_worker_budget(18), 3);
-        bstd::test::assert_eq!(super::steady_worker_budget(8), 2);
-        bstd::test::assert_eq!(super::steady_worker_budget(4), 2);
-        bstd::test::assert_eq!(super::steady_worker_budget(24), 4);
-        bstd::test::assert_eq!(super::steady_worker_budget(1), 1);
+        assert_eq!(super::steady_worker_budget(18), 3);
+        assert_eq!(super::steady_worker_budget(8), 2);
+        assert_eq!(super::steady_worker_budget(4), 2);
+        assert_eq!(super::steady_worker_budget(24), 4);
+        assert_eq!(super::steady_worker_budget(1), 1);
 
         let heap = blaze_own::testing::heap();
         let shared = heap.shared();
@@ -8853,7 +8853,7 @@ use crate::own_process::TestValue;
         drop(leader);
 
         let follower_budget = worker.join().must("follower joins");
-        bstd::test::assert_eq!(follower_budget, 3);
+        assert_eq!(follower_budget, 3);
 
         // Wave 26A causal proof: on 8 workers, 4 warmed wave-0 compiles acquire concurrently
         // (`4 * 2 == 8` workers, eliminating the previous `1.02x` serialization where `max == 1`).
@@ -8863,7 +8863,7 @@ use crate::own_process::TestValue;
         let g2 = gate8.acquire_capped(&cx, &clock, 8, None).must("slot 2/4");
         let g3 = gate8.acquire_capped(&cx, &clock, 8, None).must("slot 3/4");
         let g4 = gate8.acquire_capped(&cx, &clock, 8, None).must("slot 4/4");
-        bstd::test::assert_eq!([g1.worker_budget(), g2.worker_budget(), g3.worker_budget(), g4.worker_budget()], [2, 2, 2, 2]);
+        assert_eq!([g1.worker_budget(), g2.worker_budget(), g3.worker_budget(), g4.worker_budget()], [2, 2, 2, 2]);
         drop((g1, g2, g3, g4));
     }
 
@@ -9044,7 +9044,7 @@ use crate::own_process::TestValue;
 
         let heap = blaze_own::testing::heap();
         let shared = heap.shared();
-        let dir = blaze_core::temp::TempDir::for_test("blaze-native-code-cache-");
+        let dir = tempfile::Builder::new().prefix("blaze-native-code-cache-").tempdir().unwrap();
         let tmp = dir.path().join("shard.bin");
 
         let key = CodeKey(ContentId::of("test native code cache key", b"ptr"));
@@ -9210,7 +9210,7 @@ use crate::own_process::TestValue;
         use blaze_proc_macro::include_reads::{ReadSet, SIDECAR, Scope, verify_sidecar};
         use std::fs;
 
-        let store = blaze_core::temp::TempDir::for_test("blaze-script-includes-");
+        let store = tempfile::Builder::new().prefix("blaze-script-includes-").tempdir().unwrap();
         let root = store.path();
         let identity = "include test";
         let key = sha256_hex(identity.as_bytes());
@@ -9269,7 +9269,7 @@ use crate::own_process::TestValue;
         use blaze_proc_macro::module::{ModuleError, read_module_by_key};
         use std::fs;
 
-        let store = blaze_core::temp::TempDir::for_test("blaze-macro-includes-");
+        let store = tempfile::Builder::new().prefix("blaze-macro-includes-").tempdir().unwrap();
         let dir = store.path().canonicalize().must("canonical store");
         let key = super::sha256_hex(b"identity");
         let lookup = || read_module_by_key(&dir, key.clone(), "demo", "1");
@@ -9300,7 +9300,7 @@ use crate::own_process::TestValue;
     #[test]
     fn build_script_module_cache_isolates_distinct_scripts_producers() {
         use super::{probe_script, publish_build_script_module, script_identity, sha256_hex};
-        let store = blaze_core::temp::TempDir::for_test("blaze-script-producer-");
+        let store = tempfile::Builder::new().prefix("blaze-script-producer-").tempdir().unwrap();
         let producer = |seed| {
             crate::producers::proc_macro_compiler_id(
                 blaze_ids::producer::Producers::for_tests(seed).get::<blaze_ids::producer::Scripts>(),
@@ -9687,13 +9687,13 @@ use crate::own_process::TestValue;
         let serial_rows = run_serial(&serial_src).must("serial native assemble succeeds");
         let par_rows = run_interleaved_4(&par_src);
 
-        bstd::test::assert_eq!(serial_rows.len(), row_count);
-        bstd::test::assert_eq!(par_rows.len(), row_count);
+        assert_eq!(serial_rows.len(), row_count);
+        assert_eq!(par_rows.len(), row_count);
 
         // Causal check 1: serial opened 1 worker; 4-worker chunk stealing distributed work across
         // all 4 independent workers.
-        bstd::test::assert_eq!(serial_src.workers_opened.load(Ordering::Acquire), 1);
-        bstd::test::assert_eq!(par_src.workers_opened.load(Ordering::Acquire), 4);
+        assert_eq!(serial_src.workers_opened.load(Ordering::Acquire), 1);
+        assert_eq!(par_src.workers_opened.load(Ordering::Acquire), 4);
 
         // Causal check 2: L1 + 16-way sharded L2 cache deduplicated position lookups so every
         // unique `(ItemKey, site)` pair was resolved at most once across all 4 workers.
@@ -9746,36 +9746,36 @@ use crate::own_process::TestValue;
         for (idx, parallel_row) in par_rows.iter().enumerate().chain(scoped_rows.iter().enumerate()) {
             let s_row = serial_rows[idx].as_ref().must("serial row ok");
             let p_row = parallel_row.as_ref().must("par row ok");
-            bstd::test::assert_eq!(p_row.touches_tls, s_row.touches_tls);
-            bstd::test::assert_eq!(p_row.datums.len(), s_row.datums.len());
+            assert_eq!(p_row.touches_tls, s_row.touches_tls);
+            assert_eq!(p_row.datums.len(), s_row.datums.len());
             for (sd, pd) in s_row.datums.iter().zip(p_row.datums.iter()) {
-                bstd::test::assert_eq!(pd.target, sd.target);
-                bstd::test::assert_eq!(pd.bytes, sd.bytes);
-                bstd::test::assert_eq!(pd.align, sd.align);
-                bstd::test::assert_eq!(pd.words.as_slice(), sd.words.as_slice());
-                bstd::test::assert_eq!(pd.outside.as_slice(), sd.outside.as_slice());
-                bstd::test::assert_eq!(pd.place, sd.place);
+                assert_eq!(pd.target, sd.target);
+                assert_eq!(pd.bytes, sd.bytes);
+                assert_eq!(pd.align, sd.align);
+                assert_eq!(pd.words.as_slice(), sd.words.as_slice());
+                assert_eq!(pd.outside.as_slice(), sd.outside.as_slice());
+                assert_eq!(pd.place, sd.place);
             }
             match (&s_row.func, &p_row.func) {
                 (None, None) => {}
                 (Some((ss, sr)), Some((ps, pr))) => {
-                    bstd::test::assert_eq!(*ps, *ss);
+                    assert_eq!(*ps, *ss);
                     match (sr, pr) {
                         (
                             NativeAssembledRecord::Borrowed(sv),
                             NativeAssembledRecord::Borrowed(pv),
                         ) => {
-                            bstd::test::assert_eq!(pv.code(), sv.code());
-                            bstd::test::assert_eq!(pv.relro(), sv.relro());
-                            bstd::test::assert_eq!(pv.position_slots(), 0);
+                            assert_eq!(pv.code(), sv.code());
+                            assert_eq!(pv.relro(), sv.relro());
+                            assert_eq!(pv.position_slots(), 0);
                         }
                         (
                             NativeAssembledRecord::Materialized(sb),
                             NativeAssembledRecord::Materialized(pb),
                         ) => {
-                            bstd::test::assert_eq!(pb.as_slice(), sb.as_slice());
+                            assert_eq!(pb.as_slice(), sb.as_slice());
                             let pv = read_record(pb.as_slice()).must("read materialized");
-                            bstd::test::assert_eq!(pv.position_slots(), 0);
+                            assert_eq!(pv.position_slots(), 0);
                         }
                         (NativeAssembledRecord::Borrowed(_), NativeAssembledRecord::Materialized(_))
                         | (NativeAssembledRecord::Materialized(_), NativeAssembledRecord::Borrowed(_)) => {
@@ -9796,8 +9796,8 @@ use crate::own_process::TestValue;
         let err_rows_4 = run_interleaved_4(&err_src_4);
         let first_err_1 = err_rows_1.iter().position(Result::is_err);
         let first_err_4 = err_rows_4.iter().position(Result::is_err);
-        bstd::test::assert_eq!(first_err_1, Some(5));
-        bstd::test::assert_eq!(first_err_4, first_err_1);
+        assert_eq!(first_err_1, Some(5));
+        assert_eq!(first_err_4, first_err_1);
     }
 
     #[test]
@@ -9824,7 +9824,7 @@ use crate::own_process::TestValue;
             let is_spike = idx % 8 <= 1;
             let words = if is_spike { ROW_SPIKE_WORDS } else { WORDS_PER_ITEM };
             let res: Result<(usize, usize), (usize, usize)> = with_item_frame(&mut row_frame, |rf| {
-                let buf = rf.alloc_slice_fill_with(words, |j| bstd::int::Cast::<usize, u64>::widen(idx + j));
+                let buf = rf.alloc_slice_fill_with(words, |j| ((idx + j) as u64));
                 let stats = (rf.used(), rf.committed());
                 if idx % 2 == 1 {
                     // Simulate early `?` / error return — guard must still reset & trim.
@@ -9854,11 +9854,9 @@ use crate::own_process::TestValue;
             } else {
                 peak_steady_used = peak_steady_used.max(observed_used);
             }
-            bstd::test::assert_eq!(
-                row_frame.used(),
-                0,
-                "with_item_frame must reset frame to 0 after each iteration"
-            );
+            assert_eq!(row_frame.used(),
+            0,
+            "with_item_frame must reset frame to 0 after each iteration");
             assert!(
                 row_frame.committed() <= NATIVE_ASSEMBLE_ROW_KEEP,
                 "with_item_frame must trim committed bytes <= NATIVE_ASSEMBLE_ROW_KEEP (got {})",
@@ -9885,7 +9883,7 @@ use crate::own_process::TestValue;
             let words = if is_spike { WORKER_SPIKE_WORDS } else { WORDS_PER_ITEM };
             let res: Result<(), ()> = with_worker_frame_batch(worker_frame.as_mut(), |wf| {
                 let wf = wf.must("worker frame present");
-                let _ = wf.alloc_slice_fill_with(words, |j| bstd::int::Cast::<usize, u64>::widen(batch + j));
+                let _ = wf.alloc_slice_fill_with(words, |j| ((batch + j) as u64));
                 if is_spike {
                     assert!(
                         wf.committed() > NATIVE_ASSEMBLE_WORKER_KEEP,
@@ -9899,7 +9897,7 @@ use crate::own_process::TestValue;
                 }
                 Ok(())
             });
-            bstd::test::assert_eq!(res.is_err(), batch % 2 == 0);
+            assert_eq!(res.is_err(), batch % 2 == 0);
             if is_spike {
                 if res.is_err() {
                     saw_worker_spike_err = true;
@@ -9908,11 +9906,9 @@ use crate::own_process::TestValue;
                 }
             }
             let wf = worker_frame.as_ref().must("worker frame");
-            bstd::test::assert_eq!(
-                wf.used(),
-                0,
-                "with_worker_frame_batch must reset frame to 0 after each batch"
-            );
+            assert_eq!(wf.used(),
+            0,
+            "with_worker_frame_batch must reset frame to 0 after each batch");
             assert!(
                 wf.committed() <= NATIVE_ASSEMBLE_WORKER_KEEP,
                 "with_worker_frame_batch must trim committed bytes <= NATIVE_ASSEMBLE_WORKER_KEEP (got {})",
@@ -10021,7 +10017,7 @@ use crate::own_process::TestValue;
             return;
         }
         let heap = blaze_own::testing::heap();
-        let base = blaze_core::temp::TempDir::for_test("blaze-wave-linux-run-");
+        let base = tempfile::Builder::new().prefix("blaze-wave-linux-run-").tempdir().unwrap();
         let tmp = base.path();
         let tmp_str = tmp.to_str().must("utf8 tmp");
         let Ok(paths) = blaze_proc_macro::clang_shelf::resolve_shelf_paths(tmp_str, host) else {
@@ -10124,10 +10120,8 @@ use crate::own_process::TestValue;
             OwnArc::ptr_eq(&run1, &run2),
             "NativeWaveCache::linux_native_run must coalesce concurrent/repeat callers onto one instance"
         );
-        bstd::test::assert_eq!(
-            run1.setting().sysroot,
-            blaze_build_script::toolchain::Sysroot::LinuxHost
-        );
+        assert_eq!(run1.setting().sysroot,
+        blaze_build_script::toolchain::Sysroot::LinuxHost);
         assert!(!run1.setting().sdk_version.is_empty());
         wave.verify_linux_native_run_unchanged(host, heap.alloc())
             .must("unchanged Linux host sysroot passes live revalidation");
@@ -10382,7 +10376,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
 
         // Cross-command disk persistence: dep entries do NOT pollute the toolchain shard,
         // and DO persist cleanly in `<store>/native-code-v2/deps/<key>.bin` for fresh commands!
-        let tmp_dir = blaze_core::temp::TempDir::for_test("blaze-native-dep-shards-");
+        let tmp_dir = tempfile::Builder::new().prefix("blaze-native-dep-shards-").tempdir().unwrap();
         let tc_path = super::native_code_cache_path(
             tmp_dir.path(),
             &ids_a.producers_digest,
@@ -10607,7 +10601,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
         let frame = Frame::new(Tag::Other).must("frame");
         let erased = Erased::new(&frame);
         let alloc = erased.handle();
-        let tmp_dir = blaze_core::temp::TempDir::for_test("blaze-w26a-point-persist-");
+        let tmp_dir = tempfile::Builder::new().prefix("blaze-w26a-point-persist-").tempdir().unwrap();
 
         let producers = crate::producers::table(b"w26a-point-persist").must("producer table");
         let edition = edition::PackageEdition::of_manifest("2024").must("2024");
@@ -10662,14 +10656,14 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
         store2
             .point(CodeClass::Toolchain, call_site_key_2, content_key)
             .must("point to disk-loaded entry");
-        bstd::test::assert_eq!(cmd2.pointed(call_site_key_2), Some(content_key));
+        assert_eq!(cmd2.pointed(call_site_key_2), Some(content_key));
         cmd2.save_shard_to_disk_if_dirty(dep_shard, &dep_path).must("dep shard");
 
         // Command 3 reloads from disk and observes `call_site_key_2` immediately!
         let cmd3 = SharedNativeCodeCache::new_in(shared);
         assert!(cmd3.load_shard_from_disk_once(dep_shard, &dep_path).must("dep shard"));
-        bstd::test::assert_eq!(cmd3.pointed(call_site_key_1), Some(content_key));
-        bstd::test::assert_eq!(cmd3.pointed(call_site_key_2), Some(content_key));
+        assert_eq!(cmd3.pointed(call_site_key_1), Some(content_key));
+        assert_eq!(cmd3.pointed(call_site_key_2), Some(content_key));
 
         assert_eq!(super::has_cached_toolchain_code_on_disk(tmp_dir.path()), [false; 2]);
     }
@@ -10679,7 +10673,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
         use super::{NativeReads, ReadScope, ReadSet};
         use std::fs;
 
-        let temp = blaze_core::temp::TempDir::for_test("blaze-native-reads-");
+        let temp = tempfile::Builder::new().prefix("blaze-native-reads-").tempdir().unwrap();
         let base = temp.path().canonicalize().must("canonical temp");
         let ws = base.join("workspace");
         let pkg = ws.join("script");
@@ -10719,7 +10713,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
     fn native_reads_latch_conflicts_and_reject_edits_before_publication() {
         use super::{NativeReads, ReadSet, SelfCompileError};
 
-        let temp = blaze_core::temp::TempDir::for_test("blaze-native-conflict-");
+        let temp = tempfile::Builder::new().prefix("blaze-native-conflict-").tempdir().unwrap();
         let dir = temp.path().canonicalize().must("canonical temp");
         let capture = || NativeReads::new(None, dir.clone(), ReadSet::default()).must("roots");
         let conflict = capture();
@@ -10737,7 +10731,7 @@ checksum = \"0000000000000000000000000000000000000000000000000000000000000005\"\
     #[cfg(unix)]
     #[test]
     fn native_reads_reject_links_before_returning_bytes() {
-        let temp = blaze_core::temp::TempDir::for_test("blaze-native-links-");
+        let temp = tempfile::Builder::new().prefix("blaze-native-links-").tempdir().unwrap();
         let dir = temp.path().canonicalize().must("canonical temp");
         std::fs::write(dir.join("input"), b"content").must("write input");
         std::os::unix::fs::symlink("input", dir.join("leaf")).must("leaf link");

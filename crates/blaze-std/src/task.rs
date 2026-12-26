@@ -130,7 +130,7 @@ use core::{
 use blaze_core::wait::{Clock, Deadline};
 use blaze_int::Int as _;
 use blaze_mem::Frame;
-use blaze_own::{Alloc, Arc, DropWith, Erased, LinearGuard, cap};
+use blaze_own::{Alloc, Arc, Erased, cap};
 
 use crate::{
     Plant, Stopped,
@@ -735,7 +735,7 @@ impl<'p> Scope<'p> {
     /// A task's handle. `#[track_caller]` down from the spawn, so an unfinished task names the
     /// line that spawned it (`crate::unfinished`).
     #[track_caller]
-    fn handle<T>(name: &'static str, held: Held<T>) -> Task<'_, T> {
+    fn handle<T>(name: &'static str, held: Held<T>) -> Task<'static, T> {
         Task { name, held, scope: PhantomData, thread: PhantomData, unfinished: Unfinished::new("task::Task", "join(cx)") }
     }
 

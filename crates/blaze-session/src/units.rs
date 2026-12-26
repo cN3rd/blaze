@@ -2363,7 +2363,7 @@ use crate::own_process::TestValue;
         let mut rows = Rows::new_in(frame);
         let laid = lay(&cx, &root, &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), blaze_own::testing::heap(), frame, erased.handle()).map_err(|error| {
             let words = format!("{error:?}");
-            bstd::error::ignored(error, TestIgnore::AssertedByWords);
+            drop(error);
             words
         })?;
         let unit = blaze_manifest::rustflags::Unit { target_given: false, host_unit: true };
@@ -3647,7 +3647,7 @@ dev-dep = { path = \"../dev-dep\" }
         assert_eq!(lock_path_for("apps/sub", frame), "apps/sub/Cargo.lock");
 
         for bad in ["", "/abs/Cargo.toml", "../Cargo.toml", "apps/../Cargo.toml", "apps", "apps/Other.toml"] {
-            match bstd::test::expect_err(manifest_start_dir(bad, frame)) {
+            match manifest_start_dir(bad, frame).unwrap_err() {
                 CliError::Usage(_) => {}
                 other => panic!("expected Usage error for invalid --manifest-path `{bad}`, got {other:?}"),
             }
@@ -4135,15 +4135,15 @@ build-helper = { path = \"../build-helper\" }
             let mut rows = Rows::new_in(frame);
             let _guard = ActivePackagesGuard::enter(&["leaf"], heap.shared());
             let mut laid = lay(&cx, &root, &FromMeta { swept_at_ns: 0 }, &mut rows, blaze_toolchain::ToolchainId([0; 32]), heap, frame, erased.handle()).must("laid leaf");
-            bstd::test::assert_eq!(rows.of(sweep::LeafKind::MacroFiles).count(), 0, "leaf selection must scan 0 proc-macro crates");
-            bstd::test::assert_eq!(rows.of(sweep::LeafKind::MacroFile).count(), 0, "leaf selection must scan 0 macro/build-script files");
+            assert_eq!(rows.of(sweep::LeafKind::MacroFiles).count(), 0, "leaf selection must scan 0 proc-macro crates");
+            assert_eq!(rows.of(sweep::LeafKind::MacroFile).count(), 0, "leaf selection must scan 0 macro/build-script files");
             let source = sweep::units_source(rows.rows.iter().map(|leaf| (rows.path(leaf), leaf)), frame);
             let parts = laid.parts.take().must("parts");
             let lock = laid.lock.as_ref().must("lock");
             let graph = crate::graph::Graph::new(parts, lock, source, desc(heap), desc(heap), true, heap, frame);
-            bstd::test::assert_eq!(graph.inputs().ask.roots.len(), 1, "scoped Graph::new must have exactly 1 root for -p leaf");
+            assert_eq!(graph.inputs().ask.roots.len(), 1, "scoped Graph::new must have exactly 1 root for -p leaf");
             let root_id = graph.inputs().ask.roots[0];
-            bstd::test::assert_eq!(lock.lock.package(root_id).name.as_str(), "leaf");
+            assert_eq!(lock.lock.package(root_id).name.as_str(), "leaf");
         }
 
         // 2. Negative control (`-p macro-user`): scans crates/mac + crates/mac-dep, skips build-helper,
@@ -4167,13 +4167,13 @@ build-helper = { path = \"../build-helper\" }
             let parts = laid.parts.take().must("parts");
             let lock = laid.lock.as_ref().must("lock");
             let graph = crate::graph::Graph::new(parts, lock, source, desc(heap), desc(heap), true, heap, frame);
-            bstd::test::assert_eq!(graph.inputs().ask.roots.len(), 1);
-            bstd::test::assert_eq!(lock.lock.package(graph.inputs().ask.roots[0]).name.as_str(), "macro-user");
+            assert_eq!(graph.inputs().ask.roots.len(), 1);
+            assert_eq!(lock.lock.package(graph.inputs().ask.roots[0]).name.as_str(), "macro-user");
             source
         };
         let mac_src_a = run_macro_user("pub fn m1() {}");
         let mac_src_b = run_macro_user("pub fn m2() {}");
-        bstd::test::assert_ne!(mac_src_a, mac_src_b, "editing reachable proc-macro crate must invalidate units_source (Rule 21)");
+        assert_ne!(mac_src_a, mac_src_b, "editing reachable proc-macro crate must invalidate units_source (Rule 21)");
 
         // 3. Whole-workspace `script_closure_digests`: scans ONLY [build-dependencies] (`crates/build-helper`),
         //    never normal `[dependencies]` (`crates/normal-dep`).
@@ -4212,8 +4212,8 @@ build-helper = { path = \"../build-helper\" }
         let d_base = run_script_closure("pub fn bh1() {}", "pub fn nd1() {}");
         let d_normal_edit = run_script_closure("pub fn bh1() {}", "pub fn nd2_edited() {}");
         let d_build_edit = run_script_closure("pub fn bh2_edited() {}", "pub fn nd1() {}");
-        bstd::test::assert_eq!(d_base, d_normal_edit, "editing normal dep must NOT change build-script closure digest (Rule 60)");
-        bstd::test::assert_ne!(d_base, d_build_edit, "editing build-dep MUST change build-script closure digest (Rule 21)");
+        assert_eq!(d_base, d_normal_edit, "editing normal dep must NOT change build-script closure digest (Rule 60)");
+        assert_ne!(d_base, d_build_edit, "editing build-dep MUST change build-script closure digest (Rule 21)");
     }
 
     /// Wave 15A: transitive sibling `path = "../..."` packages without a top-level `[workspace]`
@@ -4372,10 +4372,10 @@ version = \"0.1.0\"
         // prefixes produce byte-identical units_source and UnitGraph records (Rule 25).
         let (src_a, rec_a, len_a) = run_case("checkout-alpha/grim", true);
         let (src_b, rec_b, len_b) = run_case("other-machine/nested/grim", true);
-        bstd::test::assert_eq!(src_a, src_b, "units_source must be machine-path independent (Rule 25)");
-        bstd::test::assert_eq!((rec_a, len_a), (rec_b, len_b), "UnitGraph record bytes must be machine-path independent (Rule 25)");
+        assert_eq!(src_a, src_b, "units_source must be machine-path independent (Rule 25)");
+        assert_eq!((rec_a, len_a), (rec_b, len_b), "UnitGraph record bytes must be machine-path independent (Rule 25)");
         let (src_nolock, _, len_nolock) = run_case("checkout-nolock/grim", false);
-        bstd::test::assert_ne!(src_nolock, ContentId([0; 32]));
+        assert_ne!(src_nolock, ContentId([0; 32]));
         assert!(len_nolock > 0);
 
         // Negative security control: escaping `path = "../../../../../../etc"` refuses loudly with PathOutsideAnchor.
@@ -4438,9 +4438,9 @@ version = \"0.1.0\"
             Err(blaze_drive::unit_graph_task::UnitGraphTaskError::Resolve(
                 blaze_unit_graph::UnitError::PathOutsideAnchor { package, dep, path },
             )) => {
-                bstd::test::assert_eq!(package.as_str(), "evil-worker");
-                bstd::test::assert_eq!(dep.as_str(), "etc");
-                bstd::test::assert_eq!(path.as_str(), "../../../../../../etc");
+                assert_eq!(package.as_str(), "evil-worker");
+                assert_eq!(dep.as_str(), "etc");
+                assert_eq!(path.as_str(), "../../../../../../etc");
             }
             Err(e) => panic!("expected PathOutsideAnchor for escaping path dep, got {e}"),
             Ok(_) => panic!("expected PathOutsideAnchor for escaping path dep, got Ok"),
@@ -4646,9 +4646,9 @@ dep_a = { path = \"../dep_a\", features = [\"opt_dep\"] }
 
         // 3. Whole workspace (`selected = &[]`, `include_tests = true`) has a distinct key (Rule 21).
         let (whole_key, _, _, _) = run_case(&[], true);
-        bstd::test::assert_ne!(build_key, test_key, "build -p app and test -p app must have distinct UnitGraph keys");
-        bstd::test::assert_ne!(test_key, whole_key, "test -p app and whole workspace must have distinct UnitGraph keys");
-        bstd::test::assert_ne!(build_key, whole_key, "build -p app and whole workspace must have distinct UnitGraph keys");
+        assert_ne!(build_key, test_key, "build -p app and test -p app must have distinct UnitGraph keys");
+        assert_ne!(test_key, whole_key, "test -p app and whole workspace must have distinct UnitGraph keys");
+        assert_ne!(build_key, whole_key, "build -p app and whole workspace must have distinct UnitGraph keys");
     }
 
     #[test]

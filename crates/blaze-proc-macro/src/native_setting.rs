@@ -35,7 +35,7 @@ use blaze_pins::{CLANG_JSON, CLANG_PATH};
 use blaze_own::Alloc;
 use blaze_own::cap::String as CapString;
 
-use crate::guarded::{Guarded, Scratch, guard, join_parts as text};
+use crate::guarded::{Scratch, join_parts as text};
 use crate::native_unit::{NativeSetting, Rpaths, sdk_version};
 
 const SHELF_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::TOOLCHAIN.join("clang");
@@ -1254,7 +1254,7 @@ pub fn probe_pinned_sysroot_sha256(path: &str, marker: &str, alloc: Alloc<'_>) -
     match pinned_digest(path, marker, alloc) {
         Ok(digest) => Some(digest),
         Err(err) => {
-            bstd::error::ignored(err, PinnedSysrootProbeIgnore::TreeHashFailed);
+            drop(err);
             None
         }
     }

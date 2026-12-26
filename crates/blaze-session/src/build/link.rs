@@ -714,7 +714,7 @@ impl<'a> PosixNativeSliceWriter<'a> {
         #[cfg(target_os = "linux")]
         {
             if let Some(len) = len {
-                NativeSliceWriter::prepare_file(fd.fd(), Cast::<usize, u64>::widen(len)).map_err(error)?;
+                NativeSliceWriter::prepare_file(fd.fd(), (len as u64)).map_err(error)?;
             }
             // Bound total pinned buffers to 4 MiB. A patch emitter runs sequentially.
             let lanes = len.map_or(1, |len| {
@@ -733,7 +733,7 @@ impl<'a> PosixNativeSliceWriter<'a> {
                 .map_err(|errno| executable_io(sink.output_path, "duplicate executable descriptor", errno, sink.shared))?;
             let mut writer = NativeSliceWriter::from_owned_fd(duplicate);
             if let Some(len) = len {
-                writer.prepare_output(Cast::<usize, u64>::widen(len)).map_err(error)?;
+                writer.prepare_output((len as u64)).map_err(error)?;
             }
             Ok(Self { fd, path: sink.output_path, shared: sink.shared, writer })
         }
@@ -766,8 +766,8 @@ impl BulkSliceWriter for PosixNativeSliceWriter<'_> {
             if bytes.is_empty() {
                 return Ok(());
             }
-            let stripe = offset / Cast::<usize, u64>::widen(LinuxSliceLane::SLOT_BYTES);
-            let lane = stripe.checked_rem(Cast::<usize, u64>::widen(self.lanes.len())).ok_or(OutputIoWorkerError::SliceRange)?;
+            let stripe = offset / (LinuxSliceLane::SLOT_BYTES as u64);
+            let lane = stripe.checked_rem((self.lanes.len() as u64)).ok_or(OutputIoWorkerError::SliceRange)?;
             let index = usize::try_from(lane).map_err(|_| OutputIoWorkerError::SliceRange)?;
             let ring = self.lanes.get(index).ok_or(OutputIoWorkerError::SliceRange)?;
             // A stripe is held for one write by one other worker, so this wait is bounded.
@@ -842,7 +842,7 @@ impl SliceOutputSink for HostSliceOutputSink<'_> {
             // Rename consumed the staging name. Never unlink it on a later stat failure.
             self.stamp = executable_stamp(output, shared)?;
         } else if let Err(why) = unlink_at(CWD, stage, Unlink::File) {
-            bstd::error::ignored(why, super::error::Ignore::StageCleanup);
+            drop(why);
         }
         result
     }
@@ -901,7 +901,7 @@ impl SliceOutputSink for HostSliceOutputSink<'_> {
         };
         let _backend_span = self.cx.span(writer.backend().name());
         let result = (move || {
-            writer.writer.prepare_output(Cast::<usize, u64>::widen(len)).map_err(error)?;
+            writer.writer.prepare_output((len as u64)).map_err(error)?;
             let result = emit(&writer);
             if result.is_ok() {
                 writer.writer.sync_full().map_err(error)?;
@@ -915,7 +915,7 @@ impl SliceOutputSink for HostSliceOutputSink<'_> {
         })();
         if !matches!(&result, Ok(Ok(_))) {
             if let Err(why) = std::fs::remove_file(stage) {
-                bstd::error::ignored(why, super::error::Ignore::StageCleanup);
+                drop(why);
             }
         }
         result
@@ -1537,9 +1537,9 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
                 .map_err(|e| box_err(ExportCliError::Export(e), heap))?,
         }
         seal()?;
-        let written = dir.reserve(cx, &path, Cast::<usize, u64>::widen(image_len), |buf| {
+        let written = dir.reserve(cx, &path, (image_len as u64), |buf| {
             buf.copy_from_slice(image.as_slice());
-            Ok::<_, core::convert::Infallible>(Cast::<usize, u64>::widen(image_len))
+            Ok::<_, core::convert::Infallible>((image_len as u64))
         })
         .map_err(|e| box_err(ExportCliError::WriteOutput(e), heap))?;
         match written {
@@ -1600,7 +1600,7 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
             (batch.link_times, batch.patched_atoms, batch.relocated_atoms, batch.rehashed_pages)
         }
     };
-    link_times.aot_in_place_patched_atoms = Cast::<usize, u64>::widen(patched_fns);
+    link_times.aot_in_place_patched_atoms = (patched_fns as u64);
     #[cfg(any(
         target_os = "macos",
         all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
@@ -1813,7 +1813,7 @@ fn patch_cloned_executable(
     })();
     if result.is_err() {
         if let Err(why) = unlink_at(CWD, dst, Unlink::File) {
-            bstd::error::ignored(why, super::error::Ignore::StageCleanup);
+            drop(why);
         }
     }
     let staged_stamp = result?;

@@ -25,7 +25,7 @@ use core::fmt;
 use blaze_own::{Alloc, Arena};
 use blaze_own::cap::Vec as CapVec;
 use crate::atoms::wide;
-use crate::guarded::{Guarded, GuardedVec, guard};
+use crate::guarded::GuardedVec;
 
 use blaze_format::zero_copy::align_up;
 use blaze_tokens::{OpenError, Tokens};

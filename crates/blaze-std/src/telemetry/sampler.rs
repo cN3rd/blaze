@@ -74,7 +74,7 @@ use core::{alloc::Allocator, fmt};
 
 use crate::cbor_wire::Writer;
 use crate::int::{Cast, idx};
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, Vec, cap, planted::Plants};
+use blaze_own::{Alloc, Erased, cap, planted::Plants};
 
 use super::{SpanPath, SpanRow, TelemetryError};
 

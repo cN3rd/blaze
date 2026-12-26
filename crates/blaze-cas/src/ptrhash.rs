@@ -2,10 +2,9 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use blaze_own::cap::VecCompat;
 use crate::splitmix64 as mix;
 use blaze_int::{Int, Narrowed};
-use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, cap::Vec, replace_linear};
+use blaze_own::{AllocFailure, Erased, cap::Vec};
 use core::alloc::Allocator;
 
 const HEADER: usize = 8;
@@ -44,7 +43,7 @@ fn sizes(n: u32) -> Option<(usize, usize, usize)> {
         Ok(count) => count,
         Err(Narrowed { .. }) => return None,
     };
-    let n = blaze_int::idx(n);
+    let n = n as usize;
     let slots = n.checked_add((n / 50).max(usize::from(n > 0)))?;
     Some((buckets, slots, remap_width(n)))
 }
@@ -290,7 +289,7 @@ impl<'a> PtrHashRef<'a> {
         let raw_seed = u32::from_le_bytes(*crate::prefix::<4>(bytes.get(4..)?)?);
         let seed = raw_seed.checked_sub(MIXER_TAG)?;
         let (buckets, slots, width) = sizes(count)?;
-        let n = blaze_int::idx(count);
+        let n = count as usize;
         if seed >= SEEDS || bytes.len() != HEADER + buckets + (slots - n) * width {
             return None;
         }
@@ -332,7 +331,7 @@ impl<'a> PtrHashRef<'a> {
 fn read_target(entry: &[u8]) -> Option<usize> {
     let mut bytes = [0; 4];
     bytes.get_mut(..entry.len())?.copy_from_slice(entry);
-    Some(blaze_int::idx(u32::from_le_bytes(bytes)))
+    Some(u32::from_le_bytes(bytes) as usize)
 }
 
 #[cfg(test)]

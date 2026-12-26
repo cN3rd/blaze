@@ -41,7 +41,7 @@ use std::path::PathBuf;
 
 use crate::hook::AtomicList;
 #[cfg(any(target_os = "linux", test))]
-use crate::guarded::{Guarded, Scratch, format_scratch};
+use crate::guarded::{Scratch, format_scratch};
 #[cfg(target_os = "linux")]
 use crate::guarded::guard;
 
@@ -1178,15 +1178,15 @@ impl TaskDirGuard<'_> {
 #[cfg(any(target_os = "linux", test))]
 impl Drop for TaskDirGuard<'_> {
     fn drop(&mut self) {
-        use crate::native_unit::UnitIgnore::WorkCleanup;
-        use bstd::error::ignored;
+        
+        
 
         if self.cleaned {
             return;
         }
         let cx = match self.io.cx(Duration::from_secs(5), bstd::mem::TASK_FRAME) {
             Ok(cx) => cx,
-            Err(error) => return ignored(error, WorkCleanup),
+            Err(error) => return drop(error),
         };
         let task_dir = self.work_root.subdir(&self.task_rel);
         match task_dir.own_entries(&cx) {
@@ -1195,17 +1195,17 @@ impl Drop for TaskDirGuard<'_> {
                     match entries.path(i) {
                         Ok(path) => {
                             if let Err(error) = task_dir.remove(&cx, &path, bstd::fs::Durable::No) {
-                                ignored(error, WorkCleanup);
+                                drop(error);
                             }
                         }
-                        Err(error) => ignored(error, WorkCleanup),
+                        Err(error) => drop(error),
                     }
                 }
             }
-            Err(error) => ignored(error, WorkCleanup),
+            Err(error) => drop(error),
         }
         if let Err(error) = self.work_root.remove_dir(&cx, &self.task_rel, bstd::fs::Durable::No) {
-            ignored(error, WorkCleanup);
+            drop(error);
         }
     }
 }

@@ -3,7 +3,7 @@
 //! The first byte of a chunk is lane zero. Comparisons produce all-one or
 //! all-zero bytes, so their results can be combined before extracting a mask.
 
-use blaze_int::{Cast, Int};
+use blaze_int::Int;
 
 /// Keep the full-width load proof in the reference passed to each backend.
 #[inline]
@@ -83,7 +83,7 @@ impl ByteMask {
     }
 
     pub const fn count_ones(self) -> usize {
-        Cast::<u32, usize>::widen(self.bits.count_ones())
+        self.bits.count_ones() as usize
     }
 
     /// Returns at most the first 32 lanes, packed from the least significant bit.

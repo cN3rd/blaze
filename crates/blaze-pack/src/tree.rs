@@ -7,7 +7,6 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_own::{Alloc, AllocFailure, BTreeMap, FixedString, String, Vec, btree::Entry, cap};

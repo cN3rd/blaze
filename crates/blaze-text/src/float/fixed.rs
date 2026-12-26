@@ -4,7 +4,7 @@
 //! The common case (`places <= 17` and `2^-127 <= |x| < 2^127`, or smaller) is one `u128`
 //! multiply and shift; the rest is exact in [`Big`].
 
-use blaze_int::{Int as _, idx};
+use blaze_int::Int as _;
 
 use crate::ascii::Ascii;
 use crate::big::Big;
@@ -105,7 +105,7 @@ fn exact<P: Put + ?Sized>(m: u64, e: i32, places: usize, out: &mut P) {
         false => (0, Big::from_u64(m)),
     };
     // The exact expansion of frac / 2^k has at most k digits.
-    let wanted = places.min(idx(k)).min(MOST_FRACTION);
+    let wanted = places.min(k as usize).min(MOST_FRACTION);
     let mut digits = [b'0'; MOST_FRACTION];
     for slot in digits.iter_mut().take(wanted) {
         frac.mul_small(10);

@@ -21,7 +21,7 @@
 
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, cap::Vec};
-use crate::scratch::{Guarded, vector};
+use crate::scratch::vector;
 use blaze_tokens::{TokenRange, Tokens};
 use parser::{
     Step,
@@ -56,7 +56,7 @@ pub struct TokenOutline {
     errors: Vec<u32>,
 }
 
-impl<'a> TokenOutline {
+impl TokenOutline {
     /// Every entry, in token order: an entry before the entries written inside it.
     pub fn entries(&self) -> &[TokenEntry] {
         &self.entries

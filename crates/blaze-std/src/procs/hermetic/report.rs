@@ -17,7 +17,7 @@
 
 use core::time::Duration;
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec, planted::Planted};
+use blaze_own::{Alloc, cap::Vec, planted::Planted};
 use blaze_roots::{Limits, RelPath, Unmounted};
 
 use super::{Event, Fault, HermeticMachine, HermeticPlant, HermeticSpec, MOST_REPORT, ReportSpec, RootFiles, mount_under};

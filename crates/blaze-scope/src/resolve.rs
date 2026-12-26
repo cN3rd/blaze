@@ -45,7 +45,7 @@ use hashbrown::HashSet as Set;
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
 use blaze_own::blaze_int::idx as u32_to_usize;
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, Arena, Bump, LinearGuard};
+use blaze_own::{Alloc, Arena, Bump};
 pub use blaze_own::found::{Found, Unread};
 use blaze_surface::{
     Binding, BindingState, BuildError, BuiltinFn, CallShape, CrateRootBuilder, CrateRootView,

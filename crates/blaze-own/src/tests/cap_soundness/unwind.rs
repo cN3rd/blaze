@@ -4,7 +4,7 @@
 use crate::cap::VecCompat;
 use super::require_success;
 use crate::{
-    BrandedAlloc, BucketCounts, DropWith, Erased, LinearGuard, cap,
+    BrandedAlloc, BucketCounts, Erased, cap,
     testing::{Counting, TestHeap},
     tests::{Token, panics, tokens},
 };

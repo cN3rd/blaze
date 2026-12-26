@@ -15,7 +15,6 @@
 
 use core::fmt;
 
-use blaze_int::Cast;
 
 use crate::ids::{FloatTy, IntTy, UintTy};
 
@@ -162,7 +161,7 @@ impl SubByteInt {
     /// Standalone ABI storage size in bytes (smallest power-of-two byte container: `1, 2, 4, 8, 16`).
     #[inline]
     pub const fn storage_bytes(self) -> u32 {
-        Cast::<u8, u32>::widen(self.storage_bits() / 8)
+        (self.storage_bits() / 8) as u32
     }
 
     /// Standalone ABI alignment in bytes on 64-bit targets (equals [`Self::storage_bytes`]).
@@ -615,7 +614,7 @@ impl NumericTy {
         match self {
             Self::SubByteInt(sb) => sb.storage_bytes(),
             Self::SmallFloat(sf) => sf.storage_bytes(),
-            Self::Int(_) | Self::Uint(_) | Self::Float(_) => Cast::<u8, u32>::widen(self.bit_width(ptr_bits)) / 8,
+            Self::Int(_) | Self::Uint(_) | Self::Float(_) => (self.bit_width(ptr_bits) as u32) / 8,
         }
     }
 
@@ -709,7 +708,7 @@ pub const fn classify_cast(src: NumericTy, dst: NumericTy, ptr_bits: u8) -> Cast
                 // `2^(sb-1) - 1` needs `sb - 1 <= p`.
                 let sig_bits = df.frac_bits + 1;
                 let needed_sig = if s_signed { sb - 1 } else { sb };
-                let needed_exp = Cast::<u8, i32>::widen(sb - 1);
+                let needed_exp = (sb - 1) as i32;
                 if needed_sig <= sig_bits && needed_exp <= df.max_exp {
                     CastKind::LosslessWiden
                 } else {

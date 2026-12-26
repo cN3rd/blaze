@@ -2,8 +2,6 @@
 //! Edits that overlap are refused, never merged or dropped: two fixes that touch one byte are a
 //! choice for a person.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::Alloc;
 use blaze_own::cap::{String, Vec};
 
 use crate::{Findings, Span};

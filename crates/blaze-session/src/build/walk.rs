@@ -504,7 +504,7 @@ use super::{CompileError, CompileSuccess, WALK_LOOKAHEAD, WalkCompletion, WalkSl
             let err = window.finish_row(next, &cx, heap).expect_err("stop behind slow row");
             let message = blaze_own::text::format(cx.frame(), core::format_args!("{err}"));
             assert!(message.as_str().contains(if cancelled { "cancelled" } else { "missing dependency" }));
-            bstd::error::ignored(err, crate::Ignore::AssertedFailure);
+            drop(err);
             let mut abandoned = [0; 3];
             window.cancel(|row| abandoned[row] += 1);
             assert_eq!(abandoned, [1; 3]);
@@ -599,7 +599,7 @@ use super::{CompileError, CompileSuccess, WALK_LOOKAHEAD, WalkCompletion, WalkSl
                 let error = window.finish_row(completed(row, entries[index]), &cx, heap).expect_err("duplicate completion");
                 let message = blaze_own::text::format(cx.frame(), core::format_args!("{error}"));
                 assert!(message.as_str().contains("duplicate or unknown worker completion"));
-                bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+                drop(error);
                 while let Some((key, done)) = window.take_ready(10) {
                     let Ok(CompileSuccess::Made(bytes)) = done.result else { panic!("expected emitted code") };
                     assert_eq!(key, keys[accepted]);
@@ -612,7 +612,7 @@ use super::{CompileError, CompileSuccess, WALK_LOOKAHEAD, WalkCompletion, WalkSl
             let error = window.finish_row(completed(7, entries[0]), &cx, heap).expect_err("retired completion");
             let message = blaze_own::text::format(cx.frame(), core::format_args!("{error}"));
             assert!(message.as_str().contains("duplicate or unknown worker completion"));
-            bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+            drop(error);
             assert!(window.slots.is_empty());
         }
     }
@@ -2333,8 +2333,8 @@ pub(super) fn walk_remaining_parallel<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
             (Ok(()), Err(error)) => Err(error),
             (Err(primary), Err(error)) => {
                 let failure = host.infra_error(format_args!("{primary}, additional barrier failure: {error}"));
-                bstd::error::ignored(primary, crate::Ignore::ReturnedAsText);
-                bstd::error::ignored(error, crate::Ignore::ReturnedAsText);
+                drop(primary);
+                drop(error);
                 Err(failure)
             }
         }
@@ -2355,7 +2355,7 @@ pub(super) fn walk_remaining_parallel<'a, 'f, 'p, 'n, D: blaze_core::Driver>(
             let mut error = walk_err;
             for why in failures {
                 let combined = host.infra_error(format_args!("{error}, abandoning pending row: {why}"));
-                bstd::error::ignored(error, crate::Ignore::ReturnedAsText);
+                drop(error);
                 error = combined;
             }
             return Err(error);

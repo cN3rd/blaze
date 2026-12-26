@@ -23,8 +23,7 @@
 use crate::unpack::Inflate;
 use blaze_ids::{ContentId, Hasher};
 use blaze_manifest::native::{Archive, TreePin};
-use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure, DropWith, Int as _, String};
+use blaze_own::{Alloc, AllocFailure, Int as _, String};
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 use alloc::string::ToString as _;
 use std::io::{Cursor, Read as _};

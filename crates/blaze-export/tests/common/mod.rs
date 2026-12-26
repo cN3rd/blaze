@@ -1,6 +1,6 @@
 //! Test fixtures needing explicit teardown use the test heap; exported bytes drop normally.
 
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::cap::Vec;
 
 extern crate alloc as test_alloc;
 

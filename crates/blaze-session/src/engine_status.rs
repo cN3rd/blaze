@@ -515,7 +515,7 @@ impl<'r> Board<'r> {
         counts.known.fetch_add(known, Ordering::AcqRel);
         counts.phase_from.store(now.saturating_add(1), Ordering::Release);
         const { assert!(STAGES <= 255) };
-        let index = bstd::int::Cast::<usize, u8>::truncate(stage.index());
+        let index = (stage.index() as u8);
         self.stage.store(index + 1, Ordering::Release);
         PhaseMark { stage, started: counts.started.load(Ordering::Acquire), done: counts.done.load(Ordering::Acquire), refused: counts.refused.load(Ordering::Acquire) }
     }
@@ -852,7 +852,7 @@ pub(crate) fn write_status(board: &Board<'_>, heading: Heading, now: u64, into: 
         for one in longest.iter().flatten() {
             writeln!(into, "did not stop: `{}` (running {} s)", one.label.as_str(), Secs(now.saturating_sub(one.from_ns)))?;
         }
-        let unnamed = count.saturating_sub(bstd::int::Cast::<usize, u64>::widen(longest.iter().flatten().count()));
+        let unnamed = count.saturating_sub((longest.iter().flatten().count() as u64));
         if unnamed > 0 {
             writeln!(into, "did not stop: {unnamed} more task(s) not named (past the {LONGEST} longest)")?;
         }
@@ -1357,7 +1357,7 @@ fn act_on(cx: &Cx, host: Option<&Host>, root: &Dir<ReadWrite>, err: &Out, board:
     if let Err(why) = put(cx, root, err, text.as_str().as_bytes()) {
         let mut said = FixedString::<512>::new();
         let _ = writeln!(said, "engine-check: the status was not written: {why}");
-        bstd::error::ignored(why, Ignore::SaidOnStderr);
+        drop(why);
         let _ = err.write_all(cx, said.as_str().as_bytes());
     }
     if let Heading::Stopped { .. } = heading {

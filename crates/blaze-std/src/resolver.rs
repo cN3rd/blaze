@@ -16,7 +16,7 @@ use alloc::{format, string::ToString};
 use core::{fmt, net::SocketAddr};
 
 use blaze_core::{Done, Effect};
-use blaze_own::{Alloc, cap::Vec};
+use blaze_own::cap::Vec;
 
 use crate::{
     cx::Cx,

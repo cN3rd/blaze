@@ -369,11 +369,11 @@ impl<'a> JitRootBudget {
         }
         // The profile pointer can move without changing the launcher slot.
         // Keep both it and the verified record target in this generation.
-        key.update(&Cast::<usize, u64>::widen(self.extra_keys.as_slice().len()).to_le_bytes());
+        key.update(&(self.extra_keys.as_slice().len() as u64).to_le_bytes());
         for record in self.extra_keys.as_slice() {
             key.id(&record.0);
         }
-        key.update(&Cast::<usize, u64>::widen(JIT_BUILD_PGO_WARMUP_BUDGET.max_frontier_steps).to_le_bytes());
+        key.update(&(JIT_BUILD_PGO_WARMUP_BUDGET.max_frontier_steps as u64).to_le_bytes());
         for candidate in candidates {
             key.update(&candidate.symbol);
         }
@@ -460,7 +460,7 @@ fn failed_or_cancelled_frontend_cannot_publish_a_jit_root() {
                     let message = blaze_own::text::format(cx.frame(), core::format_args!("{error}"));
                     assert!(message.as_str().contains("cancelled"));
                 }
-                bstd::error::ignored(error, crate::Ignore::AssertedFailure);
+                drop(error);
             }
         }
         lent.commit().expect("even a later commit cannot publish rejected roots");
@@ -808,7 +808,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         Ok(ns) => ns,
         Err(walk_err) => {
             if let Err(procs_err) = end_procs(cx, &maker_procs, standing.err, "build") {
-                bstd::error::ignored(procs_err, Ignore::AfterFailure);
+                drop(procs_err);
             }
             return Err(walk_err);
         }
@@ -830,7 +830,7 @@ fn run_parallel_stub_check_walk<'f, 'm, 'i>(
         let procs_res = end_procs(cx, &maker_procs, standing.err, "build");
         if let Err(report_err) = report_res {
             if let Err(procs_err) = procs_res {
-                bstd::error::ignored(procs_err, Ignore::AfterFailure);
+                drop(procs_err);
             }
             return Err(report_err);
         }
@@ -1170,7 +1170,7 @@ fn run_bounded_pgo_prewarm<'f, 'm, 'i>(
 
     if let Err(err) = loop_res {
         if let Err(procs_err) = end_procs(cx, &maker_procs, standing.err, "build") {
-            bstd::error::ignored(procs_err, Ignore::AfterFailure);
+            drop(procs_err);
         }
         return Err(err);
     }
@@ -1323,7 +1323,7 @@ fn prepare_jit_launcher_geometry(
         LauncherPrefetchError::jit(format_args!("current blaze executable path unavailable: {why}"), frame, shared)
     })?;
     let launcher_path = crate::own_process::launcher_beside(&blaze_exe, frame).map_err(|why| {
-        bstd::error::ignored(why, Ignore::RecomputeOnCoordinator);
+        drop(why);
         LauncherPrefetchError::RecomputeLauncherBeside(String::from_str_in(&blaze_exe, shared))
     })?;
     // Ensure `<blaze_home>/run` exists and compute the deterministic geometry sidecar path.
@@ -1350,7 +1350,7 @@ fn prepare_jit_launcher_geometry(
         LauncherPrefetchError::jit(format_args!("reading `{}` failed: {why}", launcher_path.as_str()), frame, shared)
     })?;
     let launcher_digest = crate::launcher_stub::template_digest(bytes.as_slice());
-    let size = Cast::<usize, u64>::widen(bytes.len());
+    let size = (bytes.len() as u64);
     let geom = if let Some(hit) = crate::launcher_stub::read_geometry_sidecar(sidecar_path.as_str())
         .filter(|g| g.matches(&launcher_digest, bytes.as_slice()))
     {
@@ -1497,7 +1497,7 @@ pub(super) fn build_jit_program<'f>(
                 let closure = program_found.closure_in(alloc);
                 let native = crate::engine_start::native_image_for_cached(cx, &mut standing, list, &closure, true, watch, frame).map_err(|error| {
                     let shown = blaze_own::text::format(frame, core::format_args!("{error}")).as_str().into();
-                    bstd::error::ignored(error, Ignore::KeptAsWords);
+                    drop(error);
                     CliError::Start(StartError::Native { shown })
                 })?;
                 let workspace_id = crate::engine_start::workspace_anchor_id(list, alloc);
@@ -1663,7 +1663,7 @@ pub(super) fn build_jit_program<'f>(
         let is_scoped = !matches!(standing.scope, crate::engine_check::CheckScope::Whole);
         let refused_ids = |error: crate::run_ids::RunIdsError<'_>| {
             let shown = blaze_own::text::format(frame, core::format_args!("{error}")).as_str().into();
-            bstd::error::ignored(error, Ignore::KeptAsWords);
+            drop(error);
             CliError::Start(StartError::BodyIds { shown })
         };
         let began_ids = phases.now();
@@ -1989,7 +1989,7 @@ pub(super) fn build_jit_program<'f>(
                         }
                         Ok(crate::launcher_stub::ClonePatchOutcome::NeedsFullWrite) => {
                             write_executable(cx, fs, output_path, launcher_bytes.as_slice(), heap)?;
-                            (Cast::<usize, u64>::widen(launcher_bytes.len()), false)
+                            ((launcher_bytes.len() as u64), false)
                         }
                         Err(why) => {
                             return Err(box_err(
@@ -2001,7 +2001,7 @@ pub(super) fn build_jit_program<'f>(
                         }
                     }
                 } else {
-                    (Cast::<usize, u64>::widen(launcher_bytes.len()), true)
+                    ((launcher_bytes.len() as u64), true)
                 }
             } else {
                 let blaze_exe = host.exe().map_err(|why| {
@@ -2066,7 +2066,7 @@ pub(super) fn build_jit_program<'f>(
                     )
                 })?;
                 write_executable(cx, fs, output_path, launcher_bytes.as_slice(), heap)?;
-                (Cast::<usize, u64>::widen(launcher_bytes.len()), false)
+                ((launcher_bytes.len() as u64), false)
             }
         }
     };

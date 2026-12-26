@@ -15,9 +15,9 @@
 //!   `Space::WeakOutside`), writable/zeroed statics, runtime fixup words, TLS, or an ELF magic
 //!   prefix (`\x7fELF`) with a typed [`FlatPicError`].
 
+use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 use blaze_code::a64;
 use blaze_code::record::{Space, Symbol};
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
 use blaze_text::adapt::PutDisplay;
 use blaze_text::{Put, Show, Writes};
 

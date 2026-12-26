@@ -43,7 +43,7 @@ use alloc::vec::Vec as StdVec;
 use alloc::string::ToString;
 
 use blaze_ids::LtHash16;
-use blaze_own::{Alloc, AllocFailure, Bump, DropWith, Int as _, Vec, cap, replace_linear};
+use blaze_own::{Alloc, AllocFailure, Bump, Int as _, Vec, cap};
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 use std::io::{self, Read};
 use zstd::zstd_safe;

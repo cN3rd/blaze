@@ -488,7 +488,7 @@ impl OsCcCache {
         };
         let mut payload = Vec::new();
         let actual = transfer(key, &mut record.take(payload_len), &mut payload)?;
-        if actual != checksum || bstd::int::Cast::<usize, u64>::widen(payload.len()) != payload_len {
+        if actual != checksum || (payload.len() as u64) != payload_len {
             return Err(bad_record());
         }
         HITS.fetch_add(1, Ordering::Relaxed);

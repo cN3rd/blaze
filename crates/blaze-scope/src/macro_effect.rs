@@ -26,7 +26,7 @@ use blaze_own::cap::Vec;
 use blaze_own::Alloc;
 use blaze_surface::{BindingState, Namespace};
 
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 use crate::task::{MacroBody, MacroSrc};
 
 /// The most definitions deep [`Effects::of`] follows `$crate` calls (rule 18): one reached

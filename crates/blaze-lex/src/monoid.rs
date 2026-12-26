@@ -1,6 +1,5 @@
 //! Ordered summaries of delimiters after cancelling matching open/close pairs.
 
-use blaze_int::{Cast, idx};
 
 use crate::lexer::{Cursor, Plant};
 use crate::{Cpu, TokenKind};
@@ -50,10 +49,10 @@ impl StackMonoid {
 
     /// A close reaches depth zero exactly when the result is Ok(None).
     pub const fn checked_apply_depth(self, depth: usize) -> Result<Option<usize>, StackOverflow> {
-        if depth <= idx(self.close) {
+        if depth <= (self.close as usize) {
             return Ok(None);
         }
-        match (depth - idx(self.close)).checked_add(idx(self.open)) {
+        match (depth - (self.close as usize)).checked_add(self.open as usize) {
             Some(after) => Ok(Some(after)),
             None => Err(StackOverflow),
         }
@@ -68,7 +67,7 @@ impl StackMonoid {
     }
 
     pub const fn net_delta(self) -> i64 {
-        Cast::<u32, i64>::widen(self.open) - Cast::<u32, i64>::widen(self.close)
+        (self.open as i64) - (self.close as i64)
     }
 }
 
@@ -199,9 +198,9 @@ pub fn reduce_braces_chunks(bytes: &[u8]) -> StackMonoid {
     let mut close = 0usize;
     for chunk in bytes.chunks(16) {
         let summary = fold_braces(chunk);
-        let closes = idx(summary.close);
+        let closes = summary.close as usize;
         close += closes.saturating_sub(open);
-        open = open.saturating_sub(closes) + idx(summary.open);
+        open = open.saturating_sub(closes) + (summary.open as usize);
     }
     StackMonoid {
         close: u32::try_from(close).unwrap_or(u32::MAX),
@@ -266,7 +265,7 @@ pub(crate) fn advance_brace_chunks(bytes: &[u8], boundary: &mut usize, depth: &m
             } else {
                 let Some(index) = prefix_scan_braces_16(chunk)
                     .iter()
-                    .position(|prefix| *depth <= idx(prefix.close))
+                    .position(|prefix| *depth <= (prefix.close as usize))
                 else {
                     // Leave this chunk for the exact scanner.
                     break;
@@ -368,14 +367,14 @@ impl Nesting {
             BracketKind::Bracket => (2, bracket, max_bracket),
         };
         if open {
-            let Some(slot) = self.stack.get_mut(idx(self.depth) / 4) else {
+            let Some(slot) = self.stack.get_mut((self.depth as usize) / 4) else {
                 scan.error = Some(BracketScanError::NestingLimit { at });
                 return;
             };
             let shift = (self.depth % 4) * 2;
             *slot = (*slot & !(3 << shift)) | (code << shift);
             *depth += 1;
-            *peak = (*peak).max(idx(*depth));
+            *peak = (*peak).max((*depth) as usize);
             self.depth += 1;
             return;
         }
@@ -383,7 +382,7 @@ impl Nesting {
         if self.depth != 0 {
             self.depth -= 1;
             let shift = (self.depth % 4) * 2;
-            if self.stack.get(idx(self.depth) / 4).is_some_and(|&slot| (slot >> shift) & 3 == code) {
+            if self.stack.get((self.depth as usize) / 4).is_some_and(|&slot| (slot >> shift) & 3 == code) {
                 result.matched += 1;
                 return;
             }
@@ -666,7 +665,7 @@ mod tests {
         let mut at = 0;
         for token in rustc_lexer::tokenize(text, ReferenceFrontmatter::No) {
             let offset = at;
-            at += idx(token.len);
+            at += (token.len as usize);
             let (index, open) = match &text[offset..at] {
                 "{" => (0, true),
                 "}" => (0, false),
@@ -680,7 +679,7 @@ mod tests {
                 stack[depth] = index;
                 depth += 1;
                 opens[index] += 1;
-                max_depths[index] = max_depths[index].max(idx(opens[index]));
+                max_depths[index] = max_depths[index].max((opens[index] as usize));
             } else {
                 let top = if depth == 0 {
                     None

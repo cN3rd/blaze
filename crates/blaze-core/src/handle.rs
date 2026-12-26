@@ -20,7 +20,7 @@ use core::{
 };
 
 use blaze_own::planted::{NoPlant, Planted, Plants};
-use blaze_own::{Alloc, Brand, DropWith, cap::Vec, replace_linear};
+use blaze_own::{Alloc, Brand, DropWith, cap::Vec};
 
 // ---------------------------------------------------------------------------
 // Handle kinds & 8-byte generational branded `Handle<'io, K>`

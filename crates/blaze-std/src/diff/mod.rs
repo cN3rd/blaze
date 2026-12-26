@@ -21,12 +21,11 @@
 //!   and every patch parser takes explicit [`ParsePatchLimits`]: adversarial inputs end in a typed
 //!   error rather than unbounded work or memory.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::fmt;
 use core::hash::Hash;
 
-use blaze_own::{Alloc, AllocFailure, DropWith, Erased, LinearGuard, String, Vec, cap};
+use blaze_own::{Alloc, AllocFailure, Erased, String, Vec, cap};
 
 mod merge;
 mod myers;

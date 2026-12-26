@@ -27,7 +27,7 @@ use hashbrown::HashSet as Set;
 use hashbrown::hash_map::Entry;
 use blaze_own::{Alloc, cap::{BTreeSet, Heap4}};
 
-use crate::guarded::{Guard, GuardedVec, guard};
+use crate::guarded::GuardedVec;
 use crate::postings::{Ask, Postings};
 use crate::{Nanos, TestId, UnifiedDispatch, UnifiedSimEvidence, UnifiedSimRejection, UnifiedSimRun};
 

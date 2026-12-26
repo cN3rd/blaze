@@ -2,7 +2,7 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
-use blaze_core::temp::TempDir;
+use tempfile::TempDir;
 
 use super::{
     BootstrapProvenance, BootstrapSelector, BootstrapTagError, BootstrapTagStore, PublishBootstrapRequest,
@@ -29,9 +29,9 @@ fn scratch(binary_path: &Path) -> PublishBootstrapRequest<'_> {
 #[test]
 fn latest_advances_and_prior_tags_survive_reopen() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
-    let base = TempDir::for_test("bootstrap-tags-");
+    let base = tempfile::Builder::new().prefix("bootstrap-tags-").tempdir().unwrap();
     let store = BootstrapTagStore::from_user_home(base.path());
-    let binary = base.join("blaze");
+    let binary = base.path().join("blaze");
     fs::write(&binary, b"first")?;
     let first = scratch(&binary);
     let old = store.publish(&first, alloc)?;
@@ -93,11 +93,11 @@ fn latest_advances_and_prior_tags_survive_reopen() -> TestResult {
 #[test]
 fn verifies_each_executable_and_refuses_to_reuse_corrupt_blobs() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
-    let base = TempDir::for_test("bootstrap-integrity-");
+    let base = tempfile::Builder::new().prefix("bootstrap-integrity-").tempdir().unwrap();
     let store = BootstrapTagStore::from_user_home(base.path());
-    let binary = base.join("blaze");
-    let launcher = base.join("launcher");
-    let shim = base.join("shim");
+    let binary = base.path().join("blaze");
+    let launcher = base.path().join("launcher");
+    let shim = base.path().join("shim");
     fs::write(&binary, b"compiler")?;
     fs::write(&launcher, b"launcher")?;
     fs::write(&shim, b"shim")?;
@@ -147,9 +147,9 @@ fn verifies_each_executable_and_refuses_to_reuse_corrupt_blobs() -> TestResult {
 #[test]
 fn invalid_publication_leaves_registry_empty() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
-    let base = TempDir::for_test("bootstrap-empty-");
+    let base = tempfile::Builder::new().prefix("bootstrap-empty-").tempdir().unwrap();
     let store = BootstrapTagStore::from_user_home(base.path());
-    let binary = base.join("blaze");
+    let binary = base.path().join("blaze");
     fs::write(&binary, b"compiler")?;
     let invalid = PublishBootstrapRequest { git_commit: "not-hex", ..scratch(&binary) };
     assert!(matches!(store.publish(&invalid, alloc), Err(BootstrapTagError::InvalidField { .. })));
@@ -168,9 +168,9 @@ fn invalid_publication_leaves_registry_empty() -> TestResult {
 #[test]
 fn normalizes_and_deduplicates_without_moving_latest() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
-    let base = TempDir::for_test("bootstrap-dedup-");
-    let store = BootstrapTagStore::from_store_dir(base.join("store"));
-    let binary = base.join("compiler");
+    let base = tempfile::Builder::new().prefix("bootstrap-dedup-").tempdir().unwrap();
+    let store = BootstrapTagStore::from_store_dir(base.path().join("store"));
+    let binary = base.path().join("compiler");
     fs::write(&binary, b"first")?;
     let hex = "ABCD".repeat(16);
     let request = PublishBootstrapRequest {
@@ -198,7 +198,7 @@ fn normalizes_and_deduplicates_without_moving_latest() -> TestResult {
 #[test]
 fn rejects_oversized_index_before_parsing() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
-    let base = TempDir::for_test("bootstrap-size-");
+    let base = tempfile::Builder::new().prefix("bootstrap-size-").tempdir().unwrap();
     let store = BootstrapTagStore::from_blaze_dir(base.path());
     fs::create_dir_all(store.tags_root())?;
     fs::File::create(store.tags_root().join(".lock"))?;
@@ -210,23 +210,23 @@ fn rejects_oversized_index_before_parsing() -> TestResult {
 
 #[test]
 fn rejects_symlink_before_creating_store_directories() -> TestResult {
-    let base = TempDir::for_test("bootstrap-parent-");
-    let link = base.join("link");
+    let base = tempfile::Builder::new().prefix("bootstrap-parent-").tempdir().unwrap();
+    let link = base.path().join("link");
     symlink(base.path(), &link)?;
     assert!(matches!(
         super::create_dir_durable(&link.join("missing/store")),
         Err(BootstrapTagError::InvalidIndex(..))
     ));
-    assert!(!base.join("missing").try_exists()?);
+    assert!(!base.path().join("missing").try_exists()?);
     Ok(())
 }
 
 #[test]
 fn rejects_empty_or_dangling_indexes_without_overwriting_them() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
-    let base = TempDir::for_test("bootstrap-index-");
+    let base = tempfile::Builder::new().prefix("bootstrap-index-").tempdir().unwrap();
     let store = BootstrapTagStore::from_blaze_dir(base.path());
-    let binary = base.join("compiler");
+    let binary = base.path().join("compiler");
     fs::write(&binary, b"compiler")?;
     let latest = BootstrapSelector::parse("latest")?;
     let installed = store.publish(&scratch(&binary), alloc)?;
@@ -251,9 +251,9 @@ fn rejects_empty_or_dangling_indexes_without_overwriting_them() -> TestResult {
 #[test]
 fn target_latest_breaks_timestamp_ties_by_publication_order() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
-    let base = TempDir::for_test("bootstrap-target-");
+    let base = tempfile::Builder::new().prefix("bootstrap-target-").tempdir().unwrap();
     let store = BootstrapTagStore::from_user_home(base.path());
-    let binary = base.join("blaze");
+    let binary = base.path().join("blaze");
     let mac = scratch(&binary);
     fs::write(&binary, b"first")?;
     let first = store.publish(&mac, alloc)?;
@@ -276,11 +276,11 @@ fn target_latest_breaks_timestamp_ties_by_publication_order() -> TestResult {
 #[test]
 fn registry_rejects_symlinks_even_when_their_contents_are_valid() -> TestResult {
     let alloc = blaze_own::testing::heap().alloc();
-    let base = TempDir::for_test("bootstrap-links-");
+    let base = tempfile::Builder::new().prefix("bootstrap-links-").tempdir().unwrap();
     let store = BootstrapTagStore::from_user_home(base.path());
-    let binary = base.join("compiler");
-    let launcher = base.join("launcher");
-    let shim = base.join("shim");
+    let binary = base.path().join("compiler");
+    let launcher = base.path().join("launcher");
+    let shim = base.path().join("shim");
     fs::write(&binary, b"compiler")?;
     fs::write(&launcher, b"launcher")?;
     fs::write(&shim, b"shim")?;
@@ -295,7 +295,7 @@ fn registry_rejects_symlinks_even_when_their_contents_are_valid() -> TestResult 
     let lock = root.join(".lock");
     let index = store.index_path();
     let bytes = fs::read(&index)?;
-    let moved = base.join("moved");
+    let moved = base.path().join("moved");
     for path in [
         store.store_dir().to_owned(),
         root.clone(),

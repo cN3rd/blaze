@@ -12,7 +12,7 @@ use blaze_ids::Hasher;
 use blaze_native::Platform as NativePlatform;
 #[cfg(feature = "native")]
 use blaze_native::image::{FixTo as NativeFixTo, Region as NativeRegion, TlsReloc as NativeTlsReloc};
-use blaze_own::{Alloc, BrandedAlloc, DropWith, LinearGuard};
+use blaze_own::{Alloc, BrandedAlloc, DropWith};
 use blaze_own::cap::{String, Vec};
 use blaze_tier::record::{
     Emitted, FormError, RecordView, Sealed, encoded, read as read_record, seal, seal_x86_64,

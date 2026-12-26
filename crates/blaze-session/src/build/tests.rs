@@ -95,7 +95,7 @@ fn must_ok<T, E: fmt::Debug>(
         Ok(value) => value,
         Err(error) => {
             let message = std::format!("{context}: {error:?}");
-            bstd::error::ignored(error, TestIgnore::UnexpectedResult);
+            drop(error);
             panic!("{message}");
         }
     }
@@ -110,7 +110,7 @@ fn must_err<T: fmt::Debug, E>(
         Err(error) => error,
         Ok(value) => {
             let message = std::format!("{context}: {value:?}");
-            bstd::error::ignored(value, TestIgnore::UnexpectedResult);
+            drop(value);
             panic!("{message}");
         }
     }
@@ -126,7 +126,7 @@ fn must_some<T>(value: Option<T>, context: &str) -> T {
 
 #[track_caller]
 fn usage_message<T: fmt::Debug>(result: Result<T, CliError>) -> &'static str {
-    let error = bstd::test::expect_err(result);
+    let error = result.unwrap_err();
     match error {
         CliError::Usage(message) => message,
         CliError::CpuSlots(_)
@@ -283,7 +283,7 @@ fn check_export_flags_rejects_opt_all_without_aot_experimental_and_accepts_with_
     let msg = usage_message(check_export_flags(&compile_all_opt_all));
     assert_eq!(msg, "--opt-all requires --aot-experimental");
     let aot_opt_all = crate::Flags { aot_experimental: true, opt_all: true, ..crate::Flags::empty() };
-    bstd::test::expect_ok(check_export_flags(&aot_opt_all));
+    check_export_flags(&aot_opt_all).unwrap();
 }
 
 #[test]
@@ -293,42 +293,36 @@ fn select_export_tier_policy_optimizes_all_when_no_pgo_and_gates_when_pgo_presen
     // Unprofiled `--aot-experimental` (no PGO, no `--opt-all`) defaults to `StaticLoopsOnly`
     // (heavy `Opt` for loop-bearing / `#[inline(always)]` functions, `EmitProfile::Fast` for
     // loop-free cold functions); explicit `--opt-all` always resolves to `OptAll`.
-    bstd::test::assert_eq!(
-        select_export_tier_policy(false, false, false),
-        AotTierPolicy::PgoGated {
-            min_pgo_weight: 100,
-            promote_unprofiled_loops: true,
-            without_pgo: NoPgoBehavior::StaticLoopsOnly,
-        }
-    );
-    bstd::test::assert_eq!(
-        select_export_tier_policy(false, true, false),
-        AotTierPolicy::PgoGated {
-            min_pgo_weight: 100,
-            promote_unprofiled_loops: false,
-            without_pgo: NoPgoBehavior::FastOnly,
-        }
-    );
-    bstd::test::assert_eq!(select_export_tier_policy(true, false, false), AotTierPolicy::OptAll);
-    bstd::test::assert_eq!(select_export_tier_policy(true, false, true), AotTierPolicy::OptAll);
+    assert_eq!(select_export_tier_policy(false, false, false),
+    AotTierPolicy::PgoGated {
+        min_pgo_weight: 100,
+        promote_unprofiled_loops: true,
+        without_pgo: NoPgoBehavior::StaticLoopsOnly,
+    });
+    assert_eq!(select_export_tier_policy(false, true, false),
+    AotTierPolicy::PgoGated {
+        min_pgo_weight: 100,
+        promote_unprofiled_loops: false,
+        without_pgo: NoPgoBehavior::FastOnly,
+    });
+    assert_eq!(select_export_tier_policy(true, false, false), AotTierPolicy::OptAll);
+    assert_eq!(select_export_tier_policy(true, false, true), AotTierPolicy::OptAll);
 
     // When a persisted `BPG1` PGO profile IS loaded without `--opt-all`, PGO-gated tiering stays active.
-    bstd::test::assert_eq!(
-        select_export_tier_policy(false, false, true),
-        AotTierPolicy::PgoGated {
-            min_pgo_weight: 100,
-            promote_unprofiled_loops: true,
-            without_pgo: NoPgoBehavior::StaticLoopsOnly,
-        }
-    );
+    assert_eq!(select_export_tier_policy(false, false, true),
+    AotTierPolicy::PgoGated {
+        min_pgo_weight: 100,
+        promote_unprofiled_loops: true,
+        without_pgo: NoPgoBehavior::StaticLoopsOnly,
+    });
 }
 
 #[test]
 fn check_export_flags_accepts_compile_all_for_jit_and_rejects_with_aot_experimental() {
     let default_compile_all = crate::Flags { compile_all: true, ..crate::Flags::empty() };
-    bstd::test::expect_ok(check_export_flags(&default_compile_all));
+    check_export_flags(&default_compile_all).unwrap();
     let jit_compile_all = crate::Flags { jit: true, compile_all: true, ..crate::Flags::empty() };
-    bstd::test::expect_ok(check_export_flags(&jit_compile_all));
+    check_export_flags(&jit_compile_all).unwrap();
     let aot_compile_all = crate::Flags { aot_experimental: true, compile_all: true, ..crate::Flags::empty() };
     let msg = usage_message(check_export_flags(&aot_compile_all));
     assert!(msg.contains("--compile-all") && msg.contains("--aot-experimental"), "got {msg:?}");
@@ -362,7 +356,7 @@ fn plan_jit_build_pgo_warmup_selects_hot_symbols_and_refuses_corrupt_bpg1() {
 
     // Corrupt BPG1 bytes must be refused cleanly (Rule 3).
     let truncated = &hot_bpg1.as_slice()[..hot_bpg1.len().saturating_sub(1)];
-    let error = bstd::test::expect_err(plan_jit_build_pgo_warmup(truncated, alloc));
+    let error = plan_jit_build_pgo_warmup(truncated, alloc).unwrap_err();
     use crate::pgo_store::PgoStoreError;
     match error {
         PgoStoreError::Decode(_) => {}
@@ -2161,7 +2155,7 @@ fn dst_result<T, E: fmt::Display>(
 ) -> Result<T, super::error::ErrorText> {
     result.map_err(|e| {
         let words = super::error::ErrorText::format(format_args!("{what}: {e}"), alloc);
-        bstd::error::ignored(e, DstIgnore::OracleWords);
+        drop(e);
         words
     })
 }
@@ -2612,7 +2606,7 @@ fn walk_edge_cache_persists_separates_exact_cert_vs_closed_and_refuses_corrupt()
     let tag = blaze_keyed::kind::ReservedTag::Drive.tag();
     must_ok(lent.put(&corrupt_rec, Namespace::LOCAL, tag, corrupt_bytes), "put corrupt");
     must_ok(lent.point(tag, &corrupt_ptr, &corrupt_rec), "point corrupt");
-    bstd::test::assert_err(WalkEdgeRecorder::load_in(
+    assert!((WalkEdgeRecorder::load_in(
         &lent,
         shape,
         [0x99u8; 32],
@@ -2623,7 +2617,7 @@ fn walk_edge_cache_persists_separates_exact_cert_vs_closed_and_refuses_corrupt()
         &frame,
         alloc,
         heap,
-    ));
+    )).is_err());
 }
 
 #[test]
@@ -2697,8 +2691,8 @@ fn read_existing_output_file_treats_only_not_found_as_absent_and_surfaces_io_err
         assert_eq!(present.as_slice(), b"macho-bytes");
 
         // Rule 3: reading a directory path (IsADirectory) or invalid path MUST return Err, not Ok(None).
-        bstd::test::assert_err(read_existing_output_file(cx, &fs, "out", &frame, "dir", heap));
-        bstd::test::assert_err(read_existing_output_file(cx, &fs, "", &frame, "bad", heap));
+        assert!((read_existing_output_file(cx, &fs, "out", &frame, "dir", heap)).is_err());
+        assert!((read_existing_output_file(cx, &fs, "", &frame, "bad", heap)).is_err());
     });
 }
 
@@ -3624,14 +3618,14 @@ fn export_target_completeness_reuses_typing_and_checks_dead_bodies() {
     #[cfg(unix)]
     {
         use bstd::procs::{ParentDeath, RunSpec, Streams};
-        let dir = blaze_core::temp::TempDir::for_test("blaze-completeness-");
+        let dir = tempfile::Builder::new().prefix("blaze-completeness-").tempdir().unwrap();
         let io = must_ok(bstd::test::native(dir.path()), "native executable test world");
         let cx = must_ok(io.cx(bstd::test::BUDGET, bstd::mem::TASK_FRAME), "execution cx");
         let fs = must_ok(io.need_fs(), "execution fs");
         let at = must_ok(Path::new("app"), "executable path");
         must_ok(fs.root().publish(&cx, &at, Content::bytes(&output), Durable::No), "write linked executable");
         must_ok(fs.root().set_mode(&cx, &at, bstd::fs::FileMode::EXECUTABLE, Durable::No), "mark executable");
-        let program = dir.join("app");
+        let program = dir.path().join("app");
         let host = must_ok(io.need_host(), "execution host");
         let spawner = must_ok(host.spawner(), "spawner");
         let spec = RunSpec {
@@ -3817,10 +3811,10 @@ fn export_completeness_fixture(
     } else {
         let why = must_err(result, "bad unreachable body must fail export");
         let text = blaze_own::text::format(heap.alloc(), format_args!("{why}"));
-        bstd::error::ignored(why, super::error::Ignore::KeptAsWords);
+        drop(why);
         assert!(text.contains("target completeness check failed"), "{}", text.as_str());
         let read_err = must_err(read, "failed export published a binary");
-        bstd::error::ignored(read_err, super::error::Ignore::KeptAsWords);
+        drop(read_err);
     }
     bstd::test::collect(bytes.as_slice().iter().copied())
 }

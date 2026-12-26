@@ -45,13 +45,12 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use hashbrown::HashSet as Set;
 use blaze_own::blaze_int::{Cast, idx};
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure, BrandedAlloc, DropWith, soa};
+use blaze_own::{Alloc, AllocFailure, BrandedAlloc, soa};
 
 use crate::guarded::GuardedVec;
 

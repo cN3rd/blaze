@@ -6,7 +6,6 @@
 //! iteration order.
 
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_own::{Alloc, Erased, Vec, cap};

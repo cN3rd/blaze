@@ -2,7 +2,6 @@
 //! Work from the discard back to its call, using the engine's delimiter table. A store
 //! call nested inside some other operation is no evidence about that operation's result.
 
-use blaze_own::cap::VecCompat;
 use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, path_end};
 use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::Vec};

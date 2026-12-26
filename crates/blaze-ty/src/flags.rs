@@ -6,7 +6,6 @@
 //! `outer_exclusive_binder`): the least `d` such that no bound variable inside escapes `d`
 //! binders above the node. It saturates at 15, which reads as "maybe any depth": a walk enters.
 
-use blaze_int::Cast;
 
 /// A node's flags.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -62,7 +61,7 @@ impl Flags {
     /// The outer exclusive binder (saturated at [`Flags::OUTER_ANY`]).
     #[inline(always)]
     pub const fn outer_binder(self) -> u32 {
-        Cast::<u16, u32>::widen(self.0 >> Flags::OUTER_SHIFT)
+        (self.0 >> Flags::OUTER_SHIFT) as u32
     }
 
     /// Whether a bound variable inside may escape `depth` binders above the node.
@@ -81,7 +80,7 @@ impl Flags {
 
     /// Flags with only `bits` and an outer binder of 0.
     pub(crate) const fn of(bits: u16) -> Flags {
-        Flags(Cast::<u32, u16>::truncate(Cast::<u16, u32>::widen(bits) & Cast::<u16, u32>::widen(Flags::BOOLS)))
+        Flags(((bits as u32) & (Flags::BOOLS as u32)) as u16)
     }
 
     /// Flags of a bound variable `debruijn` binders up.
@@ -93,16 +92,16 @@ impl Flags {
     fn with_outer(self, outer: u32) -> Flags {
         // `outer` is at most 15: it fits the top four bits.
         let top = outer.min(Flags::OUTER_ANY) << Flags::OUTER_SHIFT;
-        let low = Cast::<u16, u32>::widen(self.0) & Cast::<u16, u32>::widen(Flags::BOOLS);
-        Flags(Cast::<u32, u16>::truncate(low | top))
+        let low = (self.0 as u32) & (Flags::BOOLS as u32);
+        Flags((low | top) as u16)
     }
 
     /// `self` with a child's flags added; `binder`: the child is under one more binder than
     /// `self`'s node, so its outer binder counts one less here.
     #[inline]
     pub(crate) fn with_child(self, child: Flags, binder: bool) -> Flags {
-        let bools = (Cast::<u16, u32>::widen(self.0) | Cast::<u16, u32>::widen(child.0))
-            & Cast::<u16, u32>::widen(Flags::BOOLS);
+        let bools = ((self.0 as u32) | (child.0 as u32))
+            & (Flags::BOOLS as u32);
         let c = child.outer_binder();
         let c = if c == Flags::OUTER_ANY {
             Flags::OUTER_ANY
@@ -112,7 +111,7 @@ impl Flags {
             c
         };
         let top = self.outer_binder().max(c).min(Flags::OUTER_ANY) << Flags::OUTER_SHIFT;
-        Flags(Cast::<u32, u16>::truncate(bools | top))
+        Flags((bools | top) as u16)
     }
 }
 

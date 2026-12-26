@@ -18,7 +18,6 @@
 //! "this operation"); a `call` whose callee `bodies` does not give (an outside function), or
 //! that names no function.
 
-use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::alloc::Allocator;
 

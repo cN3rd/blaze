@@ -13,6 +13,7 @@
 //! parent's list, an abandoned node's children are its parent's, and the children of an
 //! abandoned entry are entries themselves, made from the nodes each kept below it.
 
+use crate::scratch::{Guarded, vector};
 use blaze_ids::ContentId;
 use blaze_own::{Alloc, cap::Vec};
 use blaze_surface::{
@@ -34,7 +35,6 @@ use parser::SyntaxKind::{
 use crate::file_items::digest::{self, By, Feed, Keyed, Lexed, digest};
 use crate::file_items::flags::Scan;
 use crate::file_items::{Bodies, Compress, Outline};
-use crate::scratch::{Guarded, vector};
 use crate::syntax::{edition_byte, wide};
 use crate::{RangeU32, ZirFile};
 use super::{

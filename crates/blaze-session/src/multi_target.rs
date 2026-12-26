@@ -131,7 +131,7 @@ impl Inputs {
         }
         let start = into.as_slice().len();
         let n = loader.read_source_bytes(cx, path, source.len, into)?;
-        let read = bstd::int::Cast::<usize, u64>::widen(n);
+        let read = (n as u64);
         if read != source.len || root.stat(cx, path)? != Some(source) {
             return Err(error(FsKind::Moved { stated: source.len, read }));
         }

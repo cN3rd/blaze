@@ -21,7 +21,7 @@ use crate::{
     error::{ExpandError, StreamError, Table},
     expand::Out,
     expansion::{Diagnostic, TokenOrigin},
-    guarded::{GuardedVec, guard},
+    guarded::GuardedVec,
     literal::{self, Buf},
     tokens::{Delim, Ident, LitKind, Raw, Spacing, TokenKind, TokenStream, Transparency, index},
 };

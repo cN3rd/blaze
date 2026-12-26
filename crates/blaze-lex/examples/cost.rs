@@ -39,7 +39,7 @@ fn widest() -> Cpu {
 
 fn float(n: usize) -> f64 {
     // Both halves are exact in f64. Only the final sum can round.
-    let [a, b, c, d, e, f, g, h] = Cast::<usize, u64>::widen(n).to_le_bytes();
+    let [a, b, c, d, e, f, g, h] = (n as u64).to_le_bytes();
     let low = u32::from_le_bytes([a, b, c, d]);
     let high = u32::from_le_bytes([e, f, g, h]);
     f64::from(high) * 4_294_967_296.0 + f64::from(low)
@@ -51,7 +51,7 @@ fn fn_bodies(text: &str) -> Vec<usize> {
     let mut at = 0usize;
     let mut after_fn = false;
     for token in rustc_lexer::tokenize(text, rustc_lexer::FrontmatterAllowed::No) {
-        let len = idx(token.len);
+        let len = (token.len as usize);
         if token.kind == TokenKind::Ident && &text[at..at + len] == "fn" {
             after_fn = true;
         } else if token.kind == TokenKind::OpenBrace && after_fn {
@@ -169,7 +169,7 @@ fn main() -> Result<(), String> {
                 let mut depth = 0usize;
                 let mut at = 0usize;
                 for token in rustc_lexer::tokenize(&f.text[body..], rustc_lexer::FrontmatterAllowed::No) {
-                    at += idx(token.len);
+                    at += (token.len as usize);
                     if token.kind == TokenKind::OpenBrace {
                         depth += 1;
                     } else if token.kind == TokenKind::CloseBrace {

@@ -3,7 +3,7 @@
 //! `core::fmt`'s `{:.N}`: the exact binary value rounded half to even. Reading them back is
 //! [`parse`].
 
-use blaze_int::{Int as _, idx};
+use blaze_int::Int as _;
 
 use crate::ascii::Ascii;
 use crate::int::{Decimal, u64_into};
@@ -221,7 +221,7 @@ pub(crate) fn display<F: Float, P: Put + ?Sized>(x: F, out: &mut P) {
                 out.put_str(text.as_str());
                 zeros(u32::from_ne_bytes(e10.to_ne_bytes()), out);
             } else if point > 0 {
-                let point = idx(u32::from_ne_bytes(point.to_ne_bytes()));
+                let point = u32::from_ne_bytes(point.to_ne_bytes()) as usize;
                 text.back_all(&digits[..point]);
                 text.back(b'.');
                 text.back_all(&digits[point..]);
@@ -242,7 +242,7 @@ pub(crate) fn display<F: Float, P: Put + ?Sized>(x: F, out: &mut P) {
 #[inline]
 fn zeros<P: Put + ?Sized>(n: u32, out: &mut P) {
     const BLOCK: &str = "0000000000000000000000000000000000000000000000000000000000000000";
-    let mut left = idx(n);
+    let mut left = n as usize;
     while left > 0 {
         let take = left.min(BLOCK.len());
         out.put_str(&BLOCK[..take]);
@@ -339,7 +339,7 @@ fn lay_out(digits: &[u8], e10: i32, scientific: bool, text: &mut Ascii<64>) {
         }
         text.back_all(b".0");
     } else if point > 0 {
-        let point = idx(u32::from_ne_bytes(point.to_ne_bytes()));
+        let point = u32::from_ne_bytes(point.to_ne_bytes()) as usize;
         text.back_all(&digits[..point]);
         text.back(b'.');
         text.back_all(&digits[point..]);

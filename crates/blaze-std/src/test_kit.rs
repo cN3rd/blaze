@@ -74,7 +74,6 @@ use core::{
 
 use blaze_own::{
     cap::{String, VecDeque},
-    replace_linear,
     testing::arena,
 };
 use blaze_text::{DebugForm, Put, PutDisplay as _, Show, Writes as _};

@@ -16,7 +16,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_int::{Int, idx};
+use blaze_int::Int;
 use alloc::vec::Vec;
 use blaze_own::planted::Planted;
 
@@ -76,7 +76,7 @@ pub fn import(
     let records = data.chunks_exact(ROW);
     let rows = records.len();
     let root = u32_at(header, 0).ok_or(bad_len)?;
-    if !records.remainder().is_empty() || idx(u32_at(header, 4).ok_or(bad_len)?) != rows {
+    if !records.remainder().is_empty() || ((u32_at(header, 4).ok_or(bad_len)?) as usize) != rows {
         return Err(bad_len);
     }
     let Ok(rows32) = u32::try_from(rows) else { return Err(ImportError::Length { len }) };
@@ -104,8 +104,8 @@ pub fn import(
             return Err(ImportError::Redundant { row: i });
         }
         let Some(var) = space.by_key(VarKey(key)) else { return Err(ImportError::UnknownVariable { row: i, key }) };
-        let &(lc, lv) = made.get(idx(low >> 1)).ok_or(ImportError::Bounds { row: i, refers: low >> 1 })?;
-        let &(hc, hv) = made.get(idx(high >> 1)).ok_or(ImportError::Bounds { row: i, refers: high >> 1 })?;
+        let &(lc, lv) = made.get((low >> 1) as usize).ok_or(ImportError::Bounds { row: i, refers: low >> 1 })?;
+        let &(hc, hv) = made.get((high >> 1) as usize).ok_or(ImportError::Bounds { row: i, refers: high >> 1 })?;
         if lv <= var.index() || hv <= var.index() {
             return Err(ImportError::Order { row: i });
         }

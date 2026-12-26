@@ -37,7 +37,7 @@ use blaze_surface::Edition;
 use blaze_unit_graph::{Implicit, ToolchainUnit};
 
 use crate::Name;
-use crate::guarded::{GuardedVec, guard};
+use crate::guarded::GuardedVec;
 
 /// The most crates one graph holds.
 pub const MAX_GRAPH_CRATES: usize = 1 << 14;

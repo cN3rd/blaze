@@ -530,10 +530,8 @@ fn native_runtime_load_refuses_missing_digest_mismatch_and_invalid_dylib() {
         wasm_sha256: sha256_hex(bogus),
         ..bad_digest_rec
     };
-    bstd::test::assert_eq!(
-        confined_rec.exec_tier().required("exec_tier"),
-        crate::module::ProcMacroExecTier::ConfinedWorker
-    );
+    assert_eq!(confined_rec.exec_tier().required("exec_tier"),
+    crate::module::ProcMacroExecTier::ConfinedWorker);
     assert!(
         runtime.load(&confined_rec).is_ok(),
         "missing safety marker must fail closed to lazy ConfinedWorker instead of in-process dlopen"
@@ -547,10 +545,8 @@ fn native_runtime_load_refuses_missing_digest_mismatch_and_invalid_dylib() {
     };
     let marker = format!("verified-safe {}\n", sha256_hex(bogus));
     write_bytes(dir.join(crate::module::SAFETY_MARKER_FILE), marker.as_bytes()).required("write verified-safe marker");
-    bstd::test::assert_eq!(
-        bad_dylib_rec.exec_tier().required("exec_tier"),
-        crate::module::ProcMacroExecTier::InProcVerifiedSafe
-    );
+    assert_eq!(bad_dylib_rec.exec_tier().required("exec_tier"),
+    crate::module::ProcMacroExecTier::InProcVerifiedSafe);
     let err = runtime.load(&bad_dylib_rec).err().required("dlopen must refuse invalid dylib");
     assert!(matches!(err, RuntimeError::Compile { ref module, ref why } if module == "demo 0.1.0" && why.contains("dlopen")), "{err:?}");
 

@@ -33,10 +33,10 @@
 //! Sans-IO, no recursion; everything allocated is in the caller's `alloc`.
 
 use blaze_id::{ContentId, CrateItemKey, ItemKey};
-use blaze_own::{Alloc, LinearGuard};
+use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 use crate::atoms::wide;
-use crate::guarded::{Guarded, GuardedVec, guard};
+use crate::guarded::GuardedVec;
 
 use crate::error::LexError;
 use crate::{DefSite, Edition, TokenOrigin, TokenStream, Transparency};

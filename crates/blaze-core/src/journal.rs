@@ -7,7 +7,7 @@
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_own::{Alloc, AllocFailure, LenIdx as _, cap};
+use blaze_own::{AllocFailure, LenIdx as _, cap};
 
 #[cfg(any(windows, test))]
 pub(crate) mod barrier;

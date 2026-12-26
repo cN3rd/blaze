@@ -3,7 +3,6 @@
 //!
 //! Pure, deterministic, `#![no_std]`, zero `unsafe`, explicit-allocator only.
 
-use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
 use blaze_own::Alloc;
 use blaze_own::cap::{BTreeSet, Vec};

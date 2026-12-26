@@ -452,7 +452,7 @@ fn run_enospc_commit_case(tape: &Tape, root_before_segment: bool, core_plant: Pl
                 let bytes = payload_of(id, sz);
                 model.entry(k.0.0).or_insert_with(|| (id, bytes.clone()));
                 if let Err(why) = s.put(k, Namespace::LOCAL, PAYLOAD_TAG, &bytes) {
-                    bstd::error::ignored(why, Ignore::FaultedCommit);
+                    drop(why);
                 }
             }
         };
@@ -462,30 +462,30 @@ fn run_enospc_commit_case(tape: &Tape, root_before_segment: bool, core_plant: Pl
             match (s.index(&[ans_v2]), s.index(&[f2, f3])) {
                 (Ok(idx_ans), Ok(idx_d)) => {
                     if let Err(why) = s.root_for(head, &[ptr_v2], ROOT_LIFE_NS) {
-                        bstd::error::ignored(why, Ignore::FaultedCommit);
+                        drop(why);
                     }
                     if let Err(why) = s.root_through(answer, &[idx_ans], ROOT_LIFE_NS) {
-                        bstd::error::ignored(why, Ignore::FaultedCommit);
+                        drop(why);
                     }
                     if let Err(why) = s.root_through(rdelta, &[idx_d], ROOT_LIFE_NS) {
-                        bstd::error::ignored(why, Ignore::FaultedCommit);
+                        drop(why);
                     }
                 }
-                (Err(e), Ok(_)) | (Ok(_), Err(e)) => bstd::error::ignored(e, Ignore::FaultedCommit),
+                (Err(e), Ok(_)) | (Ok(_), Err(e)) => drop(e),
                 (Err(e1), Err(e2)) => {
-                    bstd::error::ignored(e1, Ignore::FaultedCommit);
-                    bstd::error::ignored(e2, Ignore::FaultedCommit);
+                    drop(e1);
+                    drop(e2);
                 }
             }
             let mut effects = Vec::new_in(Global);
             let wall = sim.wall_ns();
             if let Err(why) = s.commit(&[], wall, &mut effects) {
-                bstd::error::ignored(why, Ignore::FaultedCommit);
+                drop(why);
             } else {
                 let ok = settle_cut(&mut sim, &mut s, &mut effects, None, "planted root-first commit")?;
                 if ok {
                     if let Some(Err(why)) = s.take_committed() {
-                        bstd::error::ignored(why, Ignore::FaultedCommit);
+                        drop(why);
                     }
                 }
             }
@@ -496,7 +496,7 @@ fn run_enospc_commit_case(tape: &Tape, root_before_segment: bool, core_plant: Pl
                 let mut effects = Vec::new_in(Global);
                 let wall = sim.wall_ns();
                 if let Err(why) = s.commit(&[], wall, &mut effects) {
-                    bstd::error::ignored(why, Ignore::FaultedCommit);
+                    drop(why);
                     tape.reached("enospc hit during commit");
                 } else {
                     let cut = if crash_mid_enospc { Some(cut_after) } else { None };
@@ -504,7 +504,7 @@ fn run_enospc_commit_case(tape: &Tape, root_before_segment: bool, core_plant: Pl
                     if !ok {
                         tape.reached("enospc hit during commit");
                     } else if let Some(Err(why)) = s.take_committed() {
-                        bstd::error::ignored(why, Ignore::FaultedCommit);
+                        drop(why);
                         tape.reached("enospc hit during commit");
                     }
                 }
@@ -516,26 +516,26 @@ fn run_enospc_commit_case(tape: &Tape, root_before_segment: bool, core_plant: Pl
             match (s.index(&[ans_v2]), s.index(&[f2, f3])) {
                 (Ok(idx_ans), Ok(idx_d)) => {
                     if let Err(why) = s.root_for(head, &[ptr_v2], ROOT_LIFE_NS) {
-                        bstd::error::ignored(why, Ignore::FaultedCommit);
+                        drop(why);
                     }
                     if let Err(why) = s.root_through(answer, &[idx_ans], ROOT_LIFE_NS) {
-                        bstd::error::ignored(why, Ignore::FaultedCommit);
+                        drop(why);
                     }
                     if let Err(why) = s.root_through(rdelta, &[idx_d], ROOT_LIFE_NS) {
-                        bstd::error::ignored(why, Ignore::FaultedCommit);
+                        drop(why);
                     }
                 }
-                (Err(e), Ok(_)) | (Ok(_), Err(e)) => bstd::error::ignored(e, Ignore::FaultedCommit),
+                (Err(e), Ok(_)) | (Ok(_), Err(e)) => drop(e),
                 (Err(e1), Err(e2)) => {
-                    bstd::error::ignored(e1, Ignore::FaultedCommit);
-                    bstd::error::ignored(e2, Ignore::FaultedCommit);
+                    drop(e1);
+                    drop(e2);
                 }
             }
             s.release_lease();
             let mut effects = Vec::new_in(Global);
             let wall = sim.wall_ns();
             if let Err(why) = s.commit(&[], wall, &mut effects) {
-                bstd::error::ignored(why, Ignore::FaultedCommit);
+                drop(why);
                 tape.reached("enospc hit during commit");
             } else {
                 let cut = if crash_mid_enospc { Some(cut_after) } else { None };
@@ -543,7 +543,7 @@ fn run_enospc_commit_case(tape: &Tape, root_before_segment: bool, core_plant: Pl
                 if !ok {
                     tape.reached("enospc hit during commit");
                 } else if let Some(Err(why)) = s.take_committed() {
-                    bstd::error::ignored(why, Ignore::FaultedCommit);
+                    drop(why);
                     tape.reached("enospc hit during commit");
                 }
             }
@@ -779,14 +779,14 @@ fn run_concurrent_and_cross_version_gc_case(
                 Ok(CommitRootMap::NeedAll) => true,
                 Err(why) => {
                     // Clean pre-commit refusal when a segment was unlinked past `GRACE_NS` is sound.
-                    bstd::error::ignored(why, Ignore::RefusedCommit);
+                    drop(why);
                     map_refused = true;
                     break;
                 }
             };
             if whole {
                 if let Err(why) = writer_a.map_all_for_maintenance(w, &mut effects) {
-                    bstd::error::ignored(why, Ignore::RefusedCommit);
+                    drop(why);
                     map_refused = true;
                     break;
                 }
@@ -803,7 +803,7 @@ fn run_concurrent_and_cross_version_gc_case(
     if !map_refused {
         if let Err(why) = commit_ok(&mut sim, &mut writer_a, "writer_a commit v2") {
             // A clean commit refusal (e.g. `SweptUnder` / `RootGone`) is sound; a dangling root is not.
-            bstd::error::ignored(why, Ignore::RefusedCommit);
+            drop(why);
         }
     }
     let _ = (k_r0_leaf, k_r1_leaf);

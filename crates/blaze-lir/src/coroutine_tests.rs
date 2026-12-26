@@ -23,7 +23,6 @@
 //! (Destructors) "When control flow leaves a drop scope all variables associated to that
 //! scope are dropped": the cancel path is the builder's, and the pass must run exactly it.
 
-use blaze_own::cap::VecCompat;
 use crate::tests::must_ok_msg;
 use core::alloc::Allocator;
 

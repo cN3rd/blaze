@@ -38,7 +38,6 @@
 //!      iterative pass. Cycles use a free `X16` or `X17` for GPRs, or `V30`, `V31`, or
 //!      `V29` for FP/NEON. If all candidates are live, allocation reports scratch exhaustion.
 
-use blaze_own::cap::VecCompat;
 #[path = "mra_fast.rs"]
 pub mod mra_fast;
 pub use mra_fast::allocate_mfunc_fast;
@@ -46,7 +45,7 @@ pub use super::mra_chordal::ChordalRaStats;
 
 use core::fmt;
 
-use blaze_own::{Alloc, BrandedAlloc, Int, LinearGuard, cap::{self, BrandedVec}};
+use blaze_own::{Alloc, BrandedAlloc, Int, cap::{self, BrandedVec}};
 use crate::{ScratchVecGuard, scratch_vec};
 use blaze_tier::{CallClobbers, Reg, RegSet};
 

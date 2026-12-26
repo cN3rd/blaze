@@ -11,7 +11,6 @@ use std::io;
 use std::path::Path;
 
 use blaze_manifest::layout::{DepKind, Entry, GitRef, Layout, LayoutError, Member, Need, Pass, Source, Units};
-use blaze_own::Alloc;
 
 type Json = serde_json::Value;
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;

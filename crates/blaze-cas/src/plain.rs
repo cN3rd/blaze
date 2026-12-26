@@ -294,7 +294,7 @@ impl bstd::error::Why for TestIgnore {
 #[track_caller]
 pub(crate) fn oracle_text<E: ::core::fmt::Display>(doing: &str,  error: E) -> String {
     let text = format!("{doing}: {error}");
-    bstd::error::ignored(error, TestIgnore::OracleText);
+    drop(error);
     text
 }
 

@@ -30,7 +30,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, DropWith, cap::Vec};
 
 use crate::engine::{K, token_kind};
 use crate::{Arg, Edit, Finding, Findings, Fix, LintError, Run, Span, Template, Unit, count};

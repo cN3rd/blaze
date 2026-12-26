@@ -28,7 +28,7 @@ use core::alloc::Allocator;
 
 use blaze_own::cap::Vec as CapVec;
 use blaze_own::planted::{NoPlant, Planted};
-use blaze_own::{Alloc, Brand, BrandedAlloc, DropWith, Erased, LinearGuard};
+use blaze_own::{Brand, BrandedAlloc, Erased};
 
 /// Target ABI, `.blzpgo` profile digest, and optimizer-tier epoch identifying a persisted warm image.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -511,7 +511,7 @@ mod tests {
 
     use blaze_own::testing::{Counting, heap};
     use crate::guarded::GuardedVec;
-    use blaze_own::{BrandedAlloc, LinearGuard};
+    use blaze_own::BrandedAlloc;
     use blaze_sim::{Broken, Config, Tape, controls, plants};
 
     use super::{

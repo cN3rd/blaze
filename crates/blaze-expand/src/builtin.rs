@@ -9,7 +9,6 @@
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 use crate::atoms::wide;
-use crate::guarded::{Guarded, guard};
 use crate::limit::reserve_table;
 
 use crate::{

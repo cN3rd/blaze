@@ -51,10 +51,9 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
-use blaze_own::cap::VecCompat;
 extern crate alloc;
 
-use blaze_own::{Alloc, cap, replace_linear};
+use blaze_own::{Alloc, cap};
 
 /// Zero-extend a LIR word to a host index.
 #[inline]

@@ -103,7 +103,7 @@ use core::fmt;
 use blaze_own::{AllocFailure, Share, cap};
 
 use super::host::Plant;
-use super::{Duration, Global, NameChange, Named, Op, Rng, SIM_ALLOC, Sim, SimFile, keep_ordered};
+use super::{Duration, Global, NameChange, Named, Op, Rng, Sim, SimFile, keep_ordered};
 use crate::world::disk::{SECTOR, mixed, sectors};
 use crate::{Completion, Done, Driver, Effect, FileName, Tag, wait::Deadline};
 

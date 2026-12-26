@@ -2,8 +2,6 @@
 #![forbid(unsafe_code)]
 // #![blaze::sans_io]
 
-use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::VecCompat;
 use core::num::NonZeroU8;
 use core::ops::Range;
 

@@ -11,7 +11,7 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 use crate::error::{CheckError, table_alloc};
 

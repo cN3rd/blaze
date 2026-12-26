@@ -785,7 +785,7 @@ impl LiveReloadSession {
                 }
                 let mut at = 0;
                 let chunk = usize::try_from(BYTES_PART_MOST).map_err(|_| WireError::Long { len: BYTES_PART_MOST })?;
-                let total = bstd::int::Cast::<usize, u64>::widen(cand.code_bytes.len());
+                let total = (cand.code_bytes.len() as u64);
                 for part in cand.code_bytes.chunks(chunk) {
                     Down::Bytes {
                         record: cand.record_id,
@@ -794,7 +794,7 @@ impl LiveReloadSession {
                         part,
                     }.encode(next, out)?;
                     next = next.wrapping_add(1);
-                    at += bstd::int::Cast::<usize, u64>::widen(part.len());
+                    at += (part.len() as u64);
                 }
             }
             Down::PatchSlot { txn, binds: List::of(binds.as_slice()), together: patched > 1 }

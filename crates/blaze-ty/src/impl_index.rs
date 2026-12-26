@@ -3,7 +3,7 @@
 
 use blaze_id::ItemKey;
 use blaze_int::{Int, len32};
-use blaze_own::{Alloc, AllocFailure, DropWith};
+use blaze_own::{Alloc, AllocFailure};
 use blaze_own::cap::{CompactVec, Soa, Vec};
 
 use crate::guarded::{Guard, guard};

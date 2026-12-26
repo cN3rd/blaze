@@ -24,7 +24,7 @@ use alloc::{string::{String as StdString, ToString}, vec::Vec as StdVec};
 use core::fmt;
 
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, AllocFailure, DropWith, String, Vec, replace_linear};
+use blaze_own::{Alloc, AllocFailure, String, Vec};
 use semver::Version;
 use serde::Deserialize;
 use toml_edit::{Document, Item};

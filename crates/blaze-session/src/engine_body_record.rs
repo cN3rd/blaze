@@ -491,7 +491,7 @@ impl StoreTyped<'_> {
     fn keep_persist_error(&mut self, why: blaze_cas::plain::LentError) {
         match self.persist_error {
             None => self.persist_error = Some(why),
-            Some(_) => bstd::error::ignored(why, Ignore::AfterTheFirst),
+            Some(_) => drop(why),
         }
     }
 }
@@ -523,7 +523,7 @@ fn decode_body_source<'s>(
     }
     let read = |why: TypedReadError| {
         let shown = blaze_own::text::format(alloc, core::format_args!("{why}"));
-        bstd::error::ignored(why, Ignore::BoxedAsWords);
+        drop(why);
         TypedGap::Read { key, why: Box::new(ShownTypedReadError(shown)) }
     };
     match grain {

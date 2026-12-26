@@ -92,7 +92,7 @@ fn key_of(domain: &'static str, id: u32) -> Key {
 fn payload_of(id: u32, len: usize) -> std::vec::Vec<u8> {
     let mut out = std::vec::Vec::with_capacity(len);
     for i in 0..len {
-        out.push((blaze_int::idx(id).wrapping_mul(37).wrapping_add(i).wrapping_mul(13) ^ 0xa5).to_le_bytes()[0]);
+        out.push(((id as usize).wrapping_mul(37).wrapping_add(i).wrapping_mul(13) ^ 0xa5).to_le_bytes()[0]);
     }
     out
 }
@@ -536,7 +536,7 @@ fn run_gc_recovery(tape: &Tape, control: GcRecoveryPlant) -> RecoveryResult<()> 
     warm.set_temperature(Temperature::Warm);
     let mut order = [4, 5, 6];
     for pos in 0..2 {
-        let offset = tape.below(blaze_int::Cast::<usize, u64>::widen(order.len() - pos), "put order");
+        let offset = tape.below(((order.len() - pos) as u64), "put order");
         let next = pos + must_ok(usize::try_from(offset), "put order offset fits usize");
         order.swap(pos, next);
     }
@@ -822,7 +822,7 @@ fn verify_all_segments_under_cap(
         if len > CAP {
             return Err(Broken::Oracle(CapBroken::SegmentOverCap { id: seg.id, len, cap: CAP }));
         }
-        let disk_len = blaze_int::Cast::<usize, u64>::widen(sim.contents(&seg_file(d, seg.id)).len());
+        let disk_len = (sim.contents(&seg_file(d, seg.id)).len() as u64);
         if disk_len > CAP {
             return Err(Broken::Oracle(CapBroken::SegmentOverCap { id: seg.id, len: disk_len, cap: CAP }));
         }
@@ -849,7 +849,7 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
     { 
         let mut s = open_capped(&mut sim, d, &mut next_id, boot, durable, plant, true, &root)?;
         let count = tape.int_in(18..=24u32, "streamed records");
-        let mut keys = cap::Vec::with_capacity(blaze_int::idx(count));
+        let mut keys = cap::Vec::with_capacity((count as usize));
         for i in 0..count {
             let k = key_of("cap streamed", i);
             let v = payload_of(i, 8 << 10);
@@ -879,7 +879,7 @@ fn run_cap_history(tape: &Tape, cap_plant: CapPlant) -> Result<(), Broken<CapBro
         let mut s = open_capped(&mut sim, d, &mut next_id, boot, durable, plant, false, &root)?;
         let mut batch = Batch::new(Namespace::LOCAL);
         let count = tape.int_in(16..=20u32, "laid records");
-        let mut keys = cap::Vec::with_capacity(blaze_int::idx(count));
+        let mut keys = cap::Vec::with_capacity((count as usize));
         for i in 1000..1000 + count {
             let k = key_of("cap laid", i);
             let v = payload_of(i, 8 << 10);
@@ -2082,15 +2082,15 @@ impl blaze_keyed::store::Source for MemSegmentSource {
         let Some(slice) = self.bytes.get(start..end) else {
             return Err(StoreError::Fetched {
                 segment: segment.digest(),
-                len: blaze_int::Cast::<usize, u64>::widen(self.bytes.len()),
+                len: (self.bytes.len() as u64),
                 wanted: range.end,
             });
         };
         if out.len() != slice.len() {
             return Err(StoreError::Fetched {
                 segment: segment.digest(),
-                len: blaze_int::Cast::<usize, u64>::widen(out.len()),
-                wanted: blaze_int::Cast::<usize, u64>::widen(slice.len()),
+                len: (out.len() as u64),
+                wanted: (slice.len() as u64),
             });
         }
         out.copy_from_slice(slice);
@@ -2242,7 +2242,7 @@ fn run_hostile_proof_and_fault_dst(
             &mut raw,
         )
         .map_err(|why| hostile_err("seal pull fixture", why))?;
-        let raw_len = blaze_int::Cast::<usize, u64>::widen(raw.len());
+        let raw_len = (raw.len() as u64);
         let seg_len = SegmentLen::new(raw_len)
             .map_err(|why| hostile_err("pull seg len", StoreError::Wire { what: "pull fixture", why }))?;
         let seg_ref = SegmentRef::new(SegmentId(described.digest), raw_len, described.index_at, described.count)

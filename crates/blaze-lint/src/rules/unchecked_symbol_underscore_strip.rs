@@ -1,7 +1,7 @@
 //! An ELF symbol's initial underscore is part of its identity.
 
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::{Alloc, cap::Vec};
 use super::{K, Kind, Module, Sink, View, find_fn_parts, find_loop_body_open, scope_track};
 use crate::allowed::{ALLOW_SYMBOL_STRIP, SYMBOL_CONTEXT};
 use crate::{Rule, Template, TestBits};

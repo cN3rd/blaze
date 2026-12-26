@@ -33,7 +33,7 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use blaze_own::blaze_int::idx;
 use blaze_own::cap::{BTreeMap, VecDeque};
-use blaze_own::{Alloc, AllocFailure, BrandedAlloc, DropWith, soa};
+use blaze_own::{Alloc, AllocFailure, BrandedAlloc, soa};
 
 use crate::guarded::GuardedVec;
 #[cfg(test)]

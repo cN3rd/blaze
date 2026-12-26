@@ -1,11 +1,10 @@
 //! Bind a capability container to its original allocator when it escapes a
 //! single call. Elements must have ordinary drop glue (including other guards).
-use blaze_own::cap::VecCompat;
 use core::fmt;
 use core::ops::{Deref, DerefMut};
 
 use blaze_own::cap::{String, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 
 // The callback accepts *any* allocator lifetime so the guard is covariant
 // in the allocator borrow. Only the original grant is ever installed.
@@ -162,7 +161,7 @@ impl<T> Iterator for IntoIter<T> {
     }
 }
 
-impl<'a, T> IntoIterator for GuardedVec<T> {
+impl<T> IntoIterator for GuardedVec<T> {
     type Item = T;
     type IntoIter = IntoIter<T>;
 
@@ -225,7 +224,7 @@ impl<'a> GuardedString {
     }
 }
 
-impl<'a, T> GuardedVec<T> {
+impl<T> GuardedVec<T> {
     pub fn reserve(&mut self, additional: usize) {
         {  self.0.reserve(additional) }
     }

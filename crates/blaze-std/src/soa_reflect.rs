@@ -6,7 +6,6 @@
 #![deny(unsafe_code)]
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 #[cfg(blaze)]
 mod extended;
 mod schema;
@@ -26,7 +25,7 @@ use core::mem::{align_of, size_of};
 
 use blaze_own::cap::{SoaSlab, Vec as CapVec};
 use blaze_own::soa::{Field, bit_words_for};
-use blaze_own::{Alloc, AllocFailure, Arena, Bump, DropWith};
+use blaze_own::{Alloc, AllocFailure};
 
 use crate::logical_table::{RowId, RowIdIter, TablePushError};
 use crate::reflect::{FieldDesc, TypeTag, type_schema_hash};

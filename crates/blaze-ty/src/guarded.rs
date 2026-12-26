@@ -1,8 +1,7 @@
 //! Keeps canonical buffers paired with their teardown capability behind ordinary Rust APIs.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::cap::Vec;
-use blaze_own::{Alloc, AllocFailure, DropWith};
+use blaze_own::{Alloc, AllocFailure};
 use core::fmt;
 use core::ops::{Deref, DerefMut};
 

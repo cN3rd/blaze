@@ -28,12 +28,11 @@
 //!
 //! [`tail_call_signatures`]: Machine::tail_call_signatures
 
-use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 
 use crate::body::Expr;
 use crate::diag::{About, At, DiagCode};
-use crate::error::{CheckError, Limit, Malformed, Stop, table_alloc};
+use crate::error::{CheckError, Limit, Malformed, Stop};
 use crate::ids::{Abi, ExprId, FnPtrHeader, ItemKey};
 use crate::machine::{Expectation, Flow, Frame, Machine, Then};
 use crate::ty::{Cause, Ty, TyList, TyView, TypeCtx};

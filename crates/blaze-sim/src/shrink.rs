@@ -11,11 +11,10 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::ops::Range;
 
-use blaze_own::{Alloc, DropWith, Erased, cap::Vec, replace_linear, swap_linear};
+use blaze_own::{Alloc, Erased, cap::Vec};
 use blaze_int::splitmix::{GAMMA, mix};
 
 use crate::{Root, cap_slice};

@@ -541,7 +541,7 @@ mod machine {
     // `std` is this module's (bstd is `no_std`: rt.rs is where Rust std is named).
     #[cfg(target_os = "linux")]
     use super::std::fs;
-    use super::std::{self, format, string::String, thread, vec::Vec as StdVec};
+    use super::std::{self, format, string::String, vec::Vec as StdVec};
 
     use alloc::{alloc::Global, string::ToString as _};
 

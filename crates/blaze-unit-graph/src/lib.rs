@@ -137,7 +137,7 @@ use core::fmt;
 
 use blaze_manifest::lock::LockId;
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{Alloc, DropWith, String, replace_linear};
+use blaze_own::{Alloc, String};
 use edition::PackageEdition;
 
 /// A package's `CARGO_PKG_*` metadata and `-Z bindeps` artifact specs: their home is blaze-manifest's layout.
@@ -160,7 +160,7 @@ use scoped::Scoped;
 // A partially constructed linear value must keep its grant through every
 // fallible operation. Only consuming the owner or dropping it empties the slot.
 mod scoped {
-    use blaze_own::{Alloc, DropWith, take_option};
+    use blaze_own::Alloc;
     use core::ops::{Deref, DerefMut};
 
     pub(super) struct Scoped<'a, T>(Option<T>, Alloc<'a>);

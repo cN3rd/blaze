@@ -1,7 +1,6 @@
 //! Both cause-loss rules share one token walk. Prefer lossy_map_err where
 //! it applies and honor explicit suppressions before reporting.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;

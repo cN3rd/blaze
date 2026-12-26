@@ -104,9 +104,7 @@ pub fn probe_dir_caps(dir_path: &str) -> Result<FsCaps, FsProbeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fs::opts::{
-        CopyPlan, CopyPolicy, DirScanPlan, FileLen, FsKind, SyncPlan,
-    };
+    
 
     #[test]
     fn probe_dir_caps_refuses_invalid_and_missing_paths() {

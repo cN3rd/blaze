@@ -120,7 +120,7 @@ impl Entry {
         Entry {
             base: u64::from_le_bytes(base),
             slope: u64::from_le_bytes(slope),
-            at: blaze_int::idx(u32::from_le_bytes(at)),
+            at: (u32::from_le_bytes(at) as usize),
             w: e[20],
             scheme: e[21],
             w2: e[22],
@@ -317,7 +317,7 @@ pub(crate) fn check(e: &Entry, bodies: &[u8], n: usize, at: usize) -> Result<usi
     if unused {
         return Err(corrupt("an entry field its scheme does not use, or a run count outside the block"));
     }
-    let runs = if scheme == Scheme::Rle { blaze_int::idx(e.slope.truncate_to::<u32>()) } else { 0 };
+    let runs = if scheme == Scheme::Rle { (e.slope.truncate_to::<u32>()) as usize } else { 0 };
     let size = body_len(scheme, n, e.w, e.w2, runs);
     // The packed values and the padding their last load reads.
     if size + bits::PAD > bodies.len().saturating_sub(e.at) {
@@ -353,7 +353,7 @@ fn get_searched(e: &Entry, bodies: &[u8], j: usize) -> u64 {
     match Scheme::of_id(e.scheme) {
         Some(Scheme::Rle) => {
             let (ws, wv) = (e.w, e.w2);
-            let runs = blaze_int::idx(e.slope.truncate_to::<u32>());
+            let runs = (e.slope.truncate_to::<u32>()) as usize;
             // The last run starting at or before `j`: run 0 starts at 0.
             let (mut lo, mut hi) = (0usize, runs);
             while hi - lo > 1 {
@@ -452,7 +452,7 @@ pub(crate) fn decode(e: &Entry, bodies: &[u8], out: &mut [u64], vector: bool) {
         }
         Some(Scheme::Rle) => {
             let (ws, wv) = (e.w, e.w2);
-            let runs = blaze_int::idx(e.slope.truncate_to::<u32>());
+            let runs = (e.slope.truncate_to::<u32>()) as usize;
             let values = &body[bits::packed_len(runs, ws)..];
             let mut from = 0usize;
             for r in 0..runs {

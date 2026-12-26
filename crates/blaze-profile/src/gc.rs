@@ -12,12 +12,11 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
-use blaze_own::{Brand, BrandedAlloc, DropWith, Erased, LinearGuard, cap::Vec};
+use blaze_own::{Brand, BrandedAlloc, Erased, cap::Vec};
 
 use crate::dedup::{AppHash, CodeRecordHash, ProfileError, SharedCodeRegistry};
 use crate::generation::{GenerationId, GenerationLog};

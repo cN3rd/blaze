@@ -15,7 +15,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use foldhash::fast::FixedState;
@@ -1283,7 +1282,7 @@ pub fn superopt_a64<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    
 use blaze_own::testing::TestHeap;
 
     use super::{EGraph, ENode, SuperoptOpts, superopt_a64};

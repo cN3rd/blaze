@@ -4,9 +4,8 @@
 //!
 //! `#![no_std]`, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-use blaze_own::cap::VecCompat;
 use blaze_lex::{Cpu, FrontmatterAllowed, TokenKind, tokenize};
-use blaze_own::{Alloc, DropWith, cap::Vec};
+use blaze_own::cap::Vec;
 
 /// The hit offsets and their referenced bytes share one lifetime and allocator.
 pub struct ScanColumns<T> {
@@ -90,7 +89,7 @@ pub(crate) fn test_attribute<'a>(
 /// Pure-syntax scanner for `core::fmt` usage outside `crates/blaze-text/src/adapt*`
 /// (replaces the standalone tokenizer formerly in `scripts/src/bin/fmts.rs`).
 pub mod core_fmt {
-    use blaze_own::cap::VecCompat;
+    
 use blaze_lex::{Cpu, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
     use blaze_own::{Alloc, cap::Vec};
 
@@ -723,7 +722,7 @@ use blaze_lex::{LiteralKind, TokenKind};
 /// Closed-vocabulary string literal scanner (`BLAZE_*`/`CARGO_*` env vars, `--flag-name` CLI
 /// flags, and Rust target triples) outside attributes and `extern "..."` ABIs.
 pub mod vocab {
-    use blaze_own::cap::VecCompat;
+    
 use blaze_lex::{LiteralKind, TokenKind};
     use blaze_own::{Alloc, cap::Vec};
 

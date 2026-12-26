@@ -242,7 +242,7 @@ const VARIADIC_FIELD: u32 = 1 << 9;
 const BOUND_VARS_SHIFT: u32 = 21;
 /// The most late-bound variables a header holds.
 const BOUND_VARS_MAX: u16 = 0x07ff;
-const BOUND_VARS_FIELD: u32 = Cast::<u16, u32>::widen(BOUND_VARS_MAX) << BOUND_VARS_SHIFT;
+const BOUND_VARS_FIELD: u32 = (BOUND_VARS_MAX as u32) << BOUND_VARS_SHIFT;
 
 // The fields are disjoint and cover the word: an extra effect word would run into the bound
 // variables and stop the build here, not shift them silently.
@@ -271,18 +271,18 @@ impl FnHeader {
         if bound_vars > BOUND_VARS_MAX {
             return Err(BoundVarsOverflow { bound_vars });
         }
-        let mut bits = Cast::<u8, u32>::widen(abi);
+        let mut bits = abi as u32;
         if is_unsafe {
             bits |= UNSAFE_FIELD;
         }
         if c_variadic {
             bits |= VARIADIC_FIELD;
         }
-        Ok(FnHeader(bits | Cast::<u16, u32>::widen(bound_vars) << BOUND_VARS_SHIFT))
+        Ok(FnHeader(bits | (bound_vars as u32) << BOUND_VARS_SHIFT))
     }
 
     pub const fn abi(self) -> u8 {
-        Cast::<u32, u8>::truncate(self.0 & ABI_FIELD)
+        (self.0 & ABI_FIELD) as u8
     }
 
     pub const fn is_unsafe(self) -> bool {
@@ -295,14 +295,14 @@ impl FnHeader {
 
     /// How many late-bound variables the signature's binder has.
     pub const fn bound_vars(self) -> u16 {
-        Cast::<u32, u16>::truncate(self.0 >> BOUND_VARS_SHIFT)
+        (self.0 >> BOUND_VARS_SHIFT) as u16
     }
 
     /// The header with `effects` as its declared row (`expect(..)`, `pure`): bit 10 set, bits
     /// 11..21 the ten words; a row declared before is replaced whole.
     pub const fn with_effects(self, effects: crate::effect_ty::EffectSet) -> FnHeader {
         let cleared = self.0 & !EFFECTS_FIELD;
-        let row = (Cast::<u16, u32>::widen(effects.bits()) & EFFECTS_MASK) << EFFECTS_SHIFT;
+        let row = ((effects.bits() as u32) & EFFECTS_MASK) << EFFECTS_SHIFT;
         FnHeader(cleared | EFFECTS_DECLARED | row)
     }
 
@@ -311,7 +311,7 @@ impl FnHeader {
         if self.0 & EFFECTS_DECLARED == 0 {
             None
         } else {
-            let bits = Cast::<u32, u16>::truncate((self.0 >> EFFECTS_SHIFT) & EFFECTS_MASK);
+            let bits = ((self.0 >> EFFECTS_SHIFT) & EFFECTS_MASK) as u16;
             Some(crate::effect_ty::EffectSet::from_bits(bits))
         }
     }

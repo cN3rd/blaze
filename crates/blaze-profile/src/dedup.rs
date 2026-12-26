@@ -25,8 +25,8 @@ use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
 use blaze_ids::extent::{ExtentEntry, ExtentGraphManifest, ExtentId, ExtentKind, ExtentRef, ManifestError, STORE_EXTENT_ALIGNMENT};
 use blaze_own::{
-    Alloc, AllocFailure, Brand, BrandedAlloc, DropWith, Erased, LinearGuard, Refused,
-    cap::{BitCol, CompactVec, Soa, String}, swap_linear,
+    Alloc, AllocFailure, Brand, BrandedAlloc, Erased, Refused,
+    cap::{BitCol, CompactVec, Soa, String},
 };
 
 use crate::generation::GenerationId;

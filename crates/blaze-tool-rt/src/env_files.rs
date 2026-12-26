@@ -85,7 +85,7 @@ pub fn read_opt_env<'e>(env: Option<&'e Env>, name: &str) -> Option<&'e str> {
     match env_var(env, name) {
         Ok(val) => val.filter(|s| !s.is_empty()),
         Err(err) => {
-            bstd::error::ignored(err, Ignore::OptionalEnvRead);
+            drop(err);
             None
         }
     }
@@ -95,14 +95,14 @@ pub fn open_blaze_home_dir(cx: &Cx, fs: &Fs, env: Option<&Env>) -> Option<Dir<Re
     let root = match HomeRoot::from_env(env) {
         Ok(root) => root?,
         Err(error) => {
-            bstd::error::ignored(error, Ignore::OptionalEnvRead);
+            drop(error);
             return None;
         }
     };
     match root.open_dir(cx, fs) {
         Ok(dir) => Some(dir),
         Err(error) => {
-            bstd::error::ignored(error, Ignore::OptionalFreshnessProbe);
+            drop(error);
             None
         }
     }

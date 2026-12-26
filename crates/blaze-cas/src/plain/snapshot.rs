@@ -67,7 +67,7 @@ use core::alloc::Allocator;
 use blaze_core::{Driver, FileName, Mapping};
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
-use blaze_own::{DropWith, Erased, Share, cap::Vec, replace_linear};
+use blaze_own::{DropWith, Share, cap::Vec};
 use blaze_ids::ContentId;
 use blaze_int::Int;
 use blaze_keyed::kind::{Namespace, ReservedTag, Tag};

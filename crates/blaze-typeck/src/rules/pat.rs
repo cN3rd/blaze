@@ -25,7 +25,6 @@
 
 use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
 
 use crate::body::{BindAnn, Lit, Pat};
 use crate::diag::{About, At, DiagCode};

@@ -31,7 +31,7 @@ use core::alloc::Allocator;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, BrandedAlloc, DropWith, Erased, LinearGuard};
+use blaze_own::{Alloc, BrandedAlloc, Erased};
 
 use super::{
     scratch_filled, scratch_vec,

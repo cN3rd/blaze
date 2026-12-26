@@ -4,7 +4,6 @@
 //! relative path's text or digest.
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
 use blaze_own::cap::String;
 
 /// What a relative path is under.

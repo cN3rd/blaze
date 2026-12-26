@@ -4720,7 +4720,7 @@ pub fn optimize_mach_egraph_hot<A: Allocator + Copy>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    
 use blaze_own::testing::TestHeap;
 
     use super::{

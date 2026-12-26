@@ -50,9 +50,8 @@
 //!   pointer if the table is missing. Callable slots return `Some(result)` or `None`
 //!   if the table or entry is missing. Only the header vouches for each entry's type.
 
-use blaze_own::cap::VecCompat;
 use hashbrown::HashSet as Set;
-use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
+use blaze_own::Alloc;
 use blaze_own::cap::{String, Vec};
 
 use crate::finding::Finding;

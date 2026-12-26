@@ -26,7 +26,7 @@ use blaze_lir::{
     func::{Conv, FnAttrs, Head, ParamKind, ParamRec, RefId, RefKind, Sig, SigId, SigRec, SlotId, SlotKind, SlotRec},
     op::{Layout, WalkError, Word, walk},
 };
-use blaze_own::{Alloc, BrandedAlloc, DropWith, Int, LinearGuard, cap::{self, BrandedVec}};
+use blaze_own::{Alloc, BrandedAlloc, DropWith, Int, cap::{self, BrandedVec}};
 use blaze_tier::{CallClobbers, Emitted, Machine, Names, Os, Outside, TierError, TierName};
 
 use crate::lower_shared::{A64Shuffle, vector_alu};

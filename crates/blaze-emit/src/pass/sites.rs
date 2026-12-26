@@ -22,7 +22,6 @@
 //! The pass keeps what it found as rows of reference places ([`Form`]); `crate::record` turns
 //! them into `blaze_code` targets by symbol.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 
 use blaze_code::record::{PositionField, PositionPart, PositionRow};

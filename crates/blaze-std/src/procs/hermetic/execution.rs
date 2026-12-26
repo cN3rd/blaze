@@ -12,7 +12,6 @@
 //!   request and answer records exist elsewhere in the tree as data only (blaze-build-script's
 //!   `SpawnRequest`, whose shape a backend here would take).
 
-use blaze_own::Alloc;
 
 use super::{HermeticError, HermeticRun, HermeticSpec, RootFiles};
 use crate::cx::Cx;

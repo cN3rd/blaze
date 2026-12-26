@@ -11,7 +11,7 @@
 //! Eisel-Lemire path `core` puts between the two is not written yet, so inputs of 17 to 19
 //! digits (the shortest form of most random floats) take it.
 
-use blaze_int::{Int as _, idx};
+use blaze_int::Int as _;
 
 use crate::float::Float;
 
@@ -91,7 +91,7 @@ static POW5_DIGITS: [([u8; 44], u8); MAX_SHIFT + 1] = {
             row[i] = digits[len - 1 - i];
             i += 1;
         }
-        out[s] = (row, blaze_int::Cast::<usize, u8>::truncate(len));
+        out[s] = (row, (len as u8));
         // digits *= 5
         let mut carry = 0u8;
         let mut j = 0;
@@ -134,7 +134,7 @@ impl Decimal {
         if self.decimal_point > 18 {
             return u64::MAX;
         }
-        let dp = idx(u32::from_ne_bytes(self.decimal_point.to_ne_bytes()));
+        let dp = u32::from_ne_bytes(self.decimal_point.to_ne_bytes()) as usize;
         let mut n = 0u64;
         for i in 0..dp {
             n *= 10;
@@ -301,11 +301,11 @@ fn slow<F: Float>(number: &Number<'_>) -> Option<u64> {
 
     let minimum_exponent = -F::BIAS;
     let infinite_power = (1i32 << F::EXPONENT_BITS) - 1;
-    let mantissa_bits = idx(F::MANTISSA_BITS);
+    let mantissa_bits = F::MANTISSA_BITS as usize;
     let mut exp2 = 0i32;
     // Shift right toward (1/2 .. 1].
     while d.decimal_point > 0 {
-        let shift = get_shift(idx(u32::from_ne_bytes(d.decimal_point.to_ne_bytes())));
+        let shift = get_shift(u32::from_ne_bytes(d.decimal_point.to_ne_bytes()) as usize);
         d.right_shift(shift);
         if d.decimal_point < -DECIMAL_POINT_RANGE {
             return Some(0);
@@ -332,7 +332,7 @@ fn slow<F: Float>(number: &Number<'_>) -> Option<u64> {
     // In [1/2, 1); the binary format wants [1, 2).
     exp2 -= 1;
     while minimum_exponent + 1 > exp2 {
-        let n = idx(u32::from_ne_bytes((minimum_exponent + 1 - exp2).to_ne_bytes())).min(MAX_SHIFT);
+        let n = (u32::from_ne_bytes((minimum_exponent + 1 - exp2).to_ne_bytes()) as usize).min(MAX_SHIFT);
         d.right_shift(n);
         exp2 += n.narrow_or_stop::<i32>();
     }

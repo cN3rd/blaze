@@ -12,7 +12,7 @@ use blaze_own::cap::VecCompat;
 use core::{convert::Infallible, fmt};
 
 use blaze_ids::b3;
-use blaze_own::{Alloc, AllocFailure, DropWith, LinearGuard, cap::{String, Vec}};
+use blaze_own::{Alloc, AllocFailure, cap::{String, Vec}};
 
 use crate::{
     cx::Cx,
@@ -757,7 +757,7 @@ impl<A: CacheCodec, B: CacheCodec, C: CacheCodec, D: CacheCodec, E: CacheCodec, 
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
+    
 use core::time::Duration;
 
     use blaze_own::testing::heap;

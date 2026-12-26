@@ -4,7 +4,7 @@
 
 use core::alloc::Allocator;
 
-use blaze_own::{Alloc, Erased, cap};
+use blaze_own::{Alloc, Erased};
 use crate::{GuardedVec, guard_vec};
 use super::{scratch_filled, scratch_vec};
 

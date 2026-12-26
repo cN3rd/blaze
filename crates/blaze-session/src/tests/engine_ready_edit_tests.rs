@@ -185,7 +185,7 @@ fn standing_control(crates: usize, phases: &StoredKeys) {
             assert_ne!(stored.root, phases.root, "{crates} crates: CONTROL: standing members without their head subjects must give another root, or the oracle does not see the members record");
         }
         // A typed refusal of the body's read (no head for a standing member): seen too.
-        Err(typed) => bstd::error::ignored(typed, TestIgnore::RefusalSeen),
+        Err(typed) => drop(typed),
     }
 }
 
@@ -532,7 +532,7 @@ fn a_graph_made_twice_under_one_key_is_one_record() {
         Err(error) => {
             let said = std::format!("{error}");
             assert!(said.contains("two values under one key"), "CONTROL: expected the two-values refusal, got: {said}");
-            bstd::error::ignored(error, TestIgnore::WordsAsserted);
+            drop(error);
         }
         Ok(_) => panic!("CONTROL: the old subject sealed two lists under one graph key and was not refused: the test does not reach the record"),
     }
@@ -895,7 +895,7 @@ fn a_file_two_units_hold_is_listed_under_the_unit_that_checks_its_body() {
             assert_ne!(stored.root, phases_keys.root, "CONTROL: a unit stood below its heads and never visited must give another root for a body only it holds, or the oracle does not see the decision");
         }
         // A typed refusal of the body nobody decided: seen too.
-        Err(typed) => bstd::error::ignored(typed, TestIgnore::RefusalSeen),
+        Err(typed) => drop(typed),
     }
 }
 

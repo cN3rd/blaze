@@ -48,7 +48,6 @@
 //! by.
 
 use blaze_own::cap::VecInCompat;
-use blaze_own::cap::VecCompat;
 mod extra;
 pub mod meta;
 #[cfg(test)]
@@ -62,7 +61,7 @@ mod tests;
 use core::fmt;
 
 use blaze_own::cap::{BrandedVec, Vec as CapVec};
-use blaze_own::{Alloc, BTreeMap, BrandedAlloc, DropWith, LinearGuard, String, Vec, replace_linear, take_option};
+use blaze_own::{Alloc, BTreeMap, BrandedAlloc, String, Vec};
 use edition::{NoEdition, PackageEdition};
 
 use raw::{Raw, RawBuild, RawDep, RawEdition, RawMeta, RawPackage, RawTarget, RawVersion, RawWorkspace};

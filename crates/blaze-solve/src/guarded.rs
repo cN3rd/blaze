@@ -1,4 +1,4 @@
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 
 // Keep the allocator lifetime covariant and the teardown callback out of caller signatures.
 pub(crate) type Guarded<'a, T> = (T, Alloc<'a>);

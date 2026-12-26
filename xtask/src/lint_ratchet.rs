@@ -59,7 +59,7 @@ use blaze_lint::{
 };
 use blaze_own::Alloc;
 use crate::util::{universal_newlines, read_text};
-use blaze_core::temp::TempDir;
+use tempfile::TempDir;
 use crate::util::finding::{self, Finding};
 use crate::util::{is_space, is_word, lstrip};
 use regex::Regex;
@@ -2290,7 +2290,7 @@ fn selftest(tests: &Tests, alloc: Alloc<'_>) {
         "`?` in place of `.ok()` is no site",
     );
 
-    let tmp = TempDir::new("lint-ratchet-selftest-").unwrap_or_else(|e| fail(&format!("{SCRIPT} selftest"), &e.to_string()));
+    let tmp = tempfile::Builder::new().prefix("lint-ratchet-selftest-").tempdir().unwrap_or_else(|e| fail(&format!("{SCRIPT} selftest"), &e.to_string()));
     let write_fixture = |root: &Path, path: &str, text: &str| {
         let full = root.join(path);
         let made = full.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&full, text));
@@ -2369,7 +2369,7 @@ fn selftest(tests: &Tests, alloc: Alloc<'_>) {
     expect(!is_fmt_bridge(&["crates".into(), "blaze-text".into(), "src".into(), "adapter.rs".into()]), "adapter.rs is not bridge");
 
     // 5. Magic cross-file collision detection (clean + planted duplicate).
-    let mtmp = TempDir::new("lint-ratchet-magic-").unwrap_or_else(|e| fail(&format!("{SCRIPT} selftest"), &e.to_string()));
+    let mtmp = tempfile::Builder::new().prefix("lint-ratchet-magic-").tempdir().unwrap_or_else(|e| fail(&format!("{SCRIPT} selftest"), &e.to_string()));
     let mroot = mtmp.path();
     write_fixture(mroot, "Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n");
     write_fixture(mroot, "crates/a/src/lib.rs", "pub const M: [u8; 4] = *b\"BZAA\";\n");

@@ -6,7 +6,7 @@
 use alloc::{
     rc::Rc as StdRc,
     sync::Arc as StdArc,
-    collections::{BTreeMap, BTreeSet, TryReserveError, TryReserveErrorKind, VecDeque, btree_map::VacantEntry},
+    collections::{BTreeMap, BTreeSet, TryReserveError, TryReserveErrorKind, VecDeque},
     string::String,
     vec::Vec,
 };
@@ -14,17 +14,16 @@ use core::{
     alloc::{Allocator, AllocatorClone},
     any::type_name,
     borrow::Borrow,
-    cmp::Ordering,
     mem::ManuallyDrop,
     ops::{Range, RangeBounds},
 };
 
 use crate::{
-    AllocFailure, DropWith, MayDangleDropWith,
+    AllocFailure,
     error::fail,
     make::CloneIn,
     spec::Find,
-    vec::{Refused, out_of_bounds, range_of},
+    vec::{out_of_bounds, range_of},
 };
 
 impl From<TryReserveError> for AllocFailure {

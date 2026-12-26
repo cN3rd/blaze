@@ -10609,21 +10609,17 @@ use super::{
         let k_opt_all_pgo = compute_scc_lto_keys(&nodes, &adj_offsets, &adj, &sccs, prod, &opts_opt_all_with_pgo, None, None, 0, alloc);
 
         for idx in 0..2 {
-            bstd::test::assert_eq!(
-                k_gated[idx], k_static_loops[idx],
-                "unprofiled pgo_gated_default defaults to NoPgoBehavior::StaticLoopsOnly and shares its SCC key"
-            );
-            bstd::test::assert_eq!(
-                k_opt_all_no_pgo[idx], k_opt_all[idx],
-                "explicit NoPgoBehavior::OptAll without PGO canonicalizes to OptAll and shares SCC keys"
-            );
-            bstd::test::assert_ne!(k_gated[idx], k_opt_all[idx], "default StaticLoopsOnly must isolate SCC key from OptAll (Rule 21)");
-            bstd::test::assert_ne!(k_gated[idx], k_fast_only[idx], "NoPgoBehavior::FastOnly must isolate SCC key (Rule 21)");
-            bstd::test::assert_ne!(k_static_loops[idx], k_fast_only[idx], "distinct NoPgoBehavior variants must isolate SCC key");
-            bstd::test::assert_ne!(k_gated[idx], k_pgo_flag[idx], "pgo_bytes presence bit must isolate SCC key");
-            bstd::test::assert_ne!(k_pgo_flag[idx], k_opt_all_pgo[idx], "PgoGated vs OptAll with PGO must isolate SCC key (Rule 21)");
-            bstd::test::assert_ne!(k_pgo_flag[idx], k_pgo_thresh[idx], "min_pgo_weight change must invalidate SCC key");
-            bstd::test::assert_ne!(k_pgo_flag[idx], k_pgo_no_loops[idx], "promote_unprofiled_loops change must invalidate SCC key");
+            assert_eq!(k_gated[idx], k_static_loops[idx],
+            "unprofiled pgo_gated_default defaults to NoPgoBehavior::StaticLoopsOnly and shares its SCC key");
+            assert_eq!(k_opt_all_no_pgo[idx], k_opt_all[idx],
+            "explicit NoPgoBehavior::OptAll without PGO canonicalizes to OptAll and shares SCC keys");
+            assert_ne!(k_gated[idx], k_opt_all[idx], "default StaticLoopsOnly must isolate SCC key from OptAll (Rule 21)");
+            assert_ne!(k_gated[idx], k_fast_only[idx], "NoPgoBehavior::FastOnly must isolate SCC key (Rule 21)");
+            assert_ne!(k_static_loops[idx], k_fast_only[idx], "distinct NoPgoBehavior variants must isolate SCC key");
+            assert_ne!(k_gated[idx], k_pgo_flag[idx], "pgo_bytes presence bit must isolate SCC key");
+            assert_ne!(k_pgo_flag[idx], k_opt_all_pgo[idx], "PgoGated vs OptAll with PGO must isolate SCC key (Rule 21)");
+            assert_ne!(k_pgo_flag[idx], k_pgo_thresh[idx], "min_pgo_weight change must invalidate SCC key");
+            assert_ne!(k_pgo_flag[idx], k_pgo_no_loops[idx], "promote_unprofiled_loops change must invalidate SCC key");
         }
     }
 
@@ -11010,16 +11006,12 @@ use super::{
             row_inlined(out_no_pgo.rows.as_slice(), r_cold_tiny).unwrap_or(0) >= 1,
             "zero-PGO default StaticLoopsOnly straight-line caller must inline tiny <=16-inst small_leaf"
         );
-        bstd::test::assert_eq!(
-            row_inlined(out_no_pgo.rows.as_slice(), r_cold_med),
-            Some(0),
-            "zero-PGO default StaticLoopsOnly loop-free caller must route to Fast and skip >16-inst medium_leaf (Rule 23)"
-        );
-        bstd::test::assert_eq!(
-            row_inlined(out_no_pgo.rows.as_slice(), r_hot),
-            Some(0),
-            "zero-PGO default StaticLoopsOnly loop-free caller without PGO must route to Fast (Rule 23)"
-        );
+        assert_eq!(row_inlined(out_no_pgo.rows.as_slice(), r_cold_med),
+        Some(0),
+        "zero-PGO default StaticLoopsOnly loop-free caller must route to Fast and skip >16-inst medium_leaf (Rule 23)");
+        assert_eq!(row_inlined(out_no_pgo.rows.as_slice(), r_hot),
+        Some(0),
+        "zero-PGO default StaticLoopsOnly loop-free caller without PGO must route to Fast (Rule 23)");
 
         // Case C: Explicit `--opt-all` (`AotTierPolicy::OptAll`) still promotes EVERY non-cold
         // caller (including straight-line `hot_caller` and `cold_med_caller`) to full ThinLTO +
@@ -11048,11 +11040,11 @@ use super::{
             &SequentialLtoRunner,
             &no_cache,
         ), "explicit OptAll without PGO must succeed");
-        bstd::test::assert_eq!(out_opt_all.optimized_bodies, 6);
-        bstd::test::assert_eq!(out_opt_all.times.hot_pgo_opt_bodies, 5, "explicit OptAll emits all 5 unique bodies via EmitProfile::Opt");
-        bstd::test::assert_eq!(out_opt_all.times.mid_opt_bodies, 0);
-        bstd::test::assert_eq!(out_opt_all.times.cold_fast_bodies, 0);
-        bstd::test::assert_eq!(out_opt_all.times.pre_emit_lir_dedup_folded, 1);
+        assert_eq!(out_opt_all.optimized_bodies, 6);
+        assert_eq!(out_opt_all.times.hot_pgo_opt_bodies, 5, "explicit OptAll emits all 5 unique bodies via EmitProfile::Opt");
+        assert_eq!(out_opt_all.times.mid_opt_bodies, 0);
+        assert_eq!(out_opt_all.times.cold_fast_bodies, 0);
+        assert_eq!(out_opt_all.times.pre_emit_lir_dedup_folded, 1);
         assert!(
             row_inlined(out_opt_all.rows.as_slice(), r_loop).unwrap_or(0) >= 1,
             "explicit OptAll loop caller must inline medium_leaf"
@@ -11992,8 +11984,8 @@ use super::{
             &SequentialLtoRunner,
             &cache1,
         ), "cold dead-strip run");
-        bstd::test::assert_eq!(out1.skipped_dead_emit, 1, "fully-inlined non-root helper MUST be dead-stripped (Rule 23)");
-        bstd::test::assert_eq!(out1.optimized_bodies, 3, "main, live callee, and addr-taken callee must emit");
+        assert_eq!(out1.skipped_dead_emit, 1, "fully-inlined non-root helper MUST be dead-stripped (Rule 23)");
+        assert_eq!(out1.optimized_bodies, 3, "main, live callee, and addr-taken callee must emit");
         assert!(cache1.snap.hits.load(Ordering::Relaxed) >= 4, "parallel sync_reader must serve BLZLIR03 reads");
         assert!(cache1.put_batches.load(Ordering::Relaxed) >= 1, "BLZOLT01 writes must flow through put_batch");
         assert!(
@@ -12039,9 +12031,9 @@ use super::{
             &SequentialLtoRunner,
             &cache2,
         ), "warm dead-strip run");
-        bstd::test::assert_eq!(out2.skipped_dead_emit, 1, "warm run must keep r_helper dead-stripped via InlineOnly cache");
-        bstd::test::assert_eq!(out2.times.lir_hits, 0, "warm run must not decode any BLZLIR03");
-        bstd::test::assert_eq!(out2.times.emit_misses, 0, "warm run must not re-emit any function");
+        assert_eq!(out2.skipped_dead_emit, 1, "warm run must keep r_helper dead-stripped via InlineOnly cache");
+        assert_eq!(out2.times.lir_hits, 0, "warm run must not decode any BLZLIR03");
+        assert_eq!(out2.times.emit_misses, 0, "warm run must not re-emit any function");
         assert!(
             out2.rows.iter().any(|r| matches!(r, LtoRowResult::DeadStripped { row, .. } if *row == r_helper)),
             "warm run must return LtoRowResult::DeadStripped for r_helper"
@@ -12550,20 +12542,16 @@ use super::{
         ), "LPT in-memory Kahn DAG must succeed");
 
         let dispatched = runner.dispatched.borrow();
-        bstd::test::assert_eq!(dispatched.len(), TOTAL, "all 51 SCCs must run in one continuous par_dag");
-        bstd::test::assert_eq!(
-            dispatched[0],
-            HEAVY_ROW_IDX,
-            "LPT critical-path scheduler MUST dispatch heavy straggler SCC FIRST ahead of all 50 tiny SCCs"
-        );
-        bstd::test::assert_eq!(
-            slab.hits(),
-            TOTAL,
-            "every single BuiltLir must flow through zero-decode InMemoryLirSlab handoff"
-        );
-        bstd::test::assert_eq!(out.optimized_bodies, TOTAL);
-        bstd::test::assert_eq!(out.times.lir_hits, TOTAL);
-        bstd::test::assert_eq!(out.times.lir_misses, 0);
+        assert_eq!(dispatched.len(), TOTAL, "all 51 SCCs must run in one continuous par_dag");
+        assert_eq!(dispatched[0],
+        HEAVY_ROW_IDX,
+        "LPT critical-path scheduler MUST dispatch heavy straggler SCC FIRST ahead of all 50 tiny SCCs");
+        assert_eq!(slab.hits(),
+        TOTAL,
+        "every single BuiltLir must flow through zero-decode InMemoryLirSlab handoff");
+        assert_eq!(out.optimized_bodies, TOTAL);
+        assert_eq!(out.times.lir_hits, TOTAL);
+        assert_eq!(out.times.lir_misses, 0);
     }
 
     // Real 2-thread atomic Kahn `par_dag` runner:
@@ -12808,11 +12796,9 @@ use super::{
             probe.caller_started_before_sibling_done.load(Ordering::Acquire),
             "dependent caller_a MUST wake and start IMMEDIATELY when leaf_a finishes without waiting for unrelated sibling_b!"
         );
-        bstd::test::assert_eq!(
-            probe.atomic_wakes.load(Ordering::Relaxed),
-            1,
-            "leaf_a completion must atomically wake caller_a via fetch_sub(1) == 1"
-        );
+        assert_eq!(probe.atomic_wakes.load(Ordering::Relaxed),
+        1,
+        "leaf_a completion must atomically wake caller_a via fetch_sub(1) == 1");
         let caller_inlined = crate::must_some(out
             .rows
             .iter()
@@ -12821,7 +12807,7 @@ use super::{
                 LtoRowResult::Cached { row, inlined_bodies, .. } if *row == r_caller_a => Some(*inlined_bodies),
                 LtoRowResult::Inline(_) | LtoRowResult::Cached { .. } | LtoRowResult::DeadStripped { .. } => None,
             }), "caller_a row");
-        bstd::test::assert_eq!(caller_inlined, 1, "caller_a must inline leaf_a directly from DagOutputs");
+        assert_eq!(caller_inlined, 1, "caller_a must inline leaf_a directly from DagOutputs");
     }
 
     /// Rule-23 causal proof (3/3 — bit-for-bit determinism `par == seq` AND `in_memory == BLZLIR03`):
@@ -13114,9 +13100,9 @@ use super::{
             &cache_mem,
         ), "in-memory par run");
 
-        bstd::test::assert_eq!(slab.hits(), 6, "in-memory slab must serve all 6 bodies");
-        bstd::test::assert_eq!(cache_mem.lir_reads.load(Ordering::Relaxed), 0, "in-memory run must decode 0 BLZLIR03 records");
-        bstd::test::assert_eq!(out_seq.skipped_dead_emit, 1, "r_helper must be dead-stripped");
+        assert_eq!(slab.hits(), 6, "in-memory slab must serve all 6 bodies");
+        assert_eq!(cache_mem.lir_reads.load(Ordering::Relaxed), 0, "in-memory run must decode 0 BLZLIR03 records");
+        assert_eq!(out_seq.skipped_dead_emit, 1, "r_helper must be dead-stripped");
 
         let summarize_rows = |rows: &[LtoRowResult]| -> std::vec::Vec<(usize, [u8; 32], Option<[u8; 32]>, usize, bool)> {
             rows.iter()
@@ -13134,18 +13120,16 @@ use super::{
             ("par_dag_blzlir02", &out_par, cache_par.puts.borrow()),
             ("par_dag_in_memory", &out_mem, cache_mem.puts.borrow()),
         ] {
-            bstd::test::assert_eq!(other.optimized_bodies, out_seq.optimized_bodies, "{label}: optimized_bodies");
-            bstd::test::assert_eq!(other.skipped_dead_emit, out_seq.skipped_dead_emit, "{label}: skipped_dead_emit");
-            bstd::test::assert_eq!(other.total_inlined, out_seq.total_inlined, "{label}: total_inlined");
-            bstd::test::assert_eq!(other.hot_symbols.as_slice(), out_seq.hot_symbols.as_slice(), "{label}: hot_symbols");
-            bstd::test::assert_eq!(other.profile_digest, out_seq.profile_digest, "{label}: profile_digest");
-            bstd::test::assert_eq!(
-                summarize_rows(other.rows.as_slice()),
-                summarize_rows(out_seq.rows.as_slice()),
-                "{label}: row summaries must match sequential bit-for-bit"
-            );
+            assert_eq!(other.optimized_bodies, out_seq.optimized_bodies, "{label}: optimized_bodies");
+            assert_eq!(other.skipped_dead_emit, out_seq.skipped_dead_emit, "{label}: skipped_dead_emit");
+            assert_eq!(other.total_inlined, out_seq.total_inlined, "{label}: total_inlined");
+            assert_eq!(other.hot_symbols.as_slice(), out_seq.hot_symbols.as_slice(), "{label}: hot_symbols");
+            assert_eq!(other.profile_digest, out_seq.profile_digest, "{label}: profile_digest");
+            assert_eq!(summarize_rows(other.rows.as_slice()),
+            summarize_rows(out_seq.rows.as_slice()),
+            "{label}: row summaries must match sequential bit-for-bit");
             let seq_puts = cache_seq.puts.borrow();
-            bstd::test::assert_eq!(other_puts.len(), seq_puts.len(), "{label}: BLZOLT01 put count");
+            assert_eq!(other_puts.len(), seq_puts.len(), "{label}: BLZOLT01 put count");
             for (k, v) in seq_puts.iter() {
                 let ov = crate::must_some(other_puts.get(k), "same BLZOLT01 key present");
                 assert_eq!(
@@ -13272,10 +13256,10 @@ use super::{
             &SequentialLtoRunner,
             &NoExportLtoCache,
         ), "unprofiled StaticLoopsOnly run");
-        bstd::test::assert_eq!(out_unprof.times.hot_pgo_opt_bodies, 0, "unprofiled build must emit 0 full Opt bodies");
-        bstd::test::assert_eq!(out_unprof.times.mid_opt_bodies, 1, "unprofiled loop must route to MidOpt");
-        bstd::test::assert_eq!(out_unprof.times.cold_fast_bodies, 3, "loop-free #[inline(always)] and 20KiB-stack bodies must stay ColdFast");
-        bstd::test::assert_eq!(out_unprof.times.pre_emit_lir_dedup_folded, 0);
+        assert_eq!(out_unprof.times.hot_pgo_opt_bodies, 0, "unprofiled build must emit 0 full Opt bodies");
+        assert_eq!(out_unprof.times.mid_opt_bodies, 1, "unprofiled loop must route to MidOpt");
+        assert_eq!(out_unprof.times.cold_fast_bodies, 3, "loop-free #[inline(always)] and 20KiB-stack bodies must stay ColdFast");
+        assert_eq!(out_unprof.times.pre_emit_lir_dedup_folded, 0);
 
         // 2. With `BPG1` PGO (`r_pgo_target` weight = 500):
         //    - ONLY `r_pgo_target` routes to `Opt` (`hot_pgo_opt_bodies == 1`)
@@ -13301,9 +13285,9 @@ use super::{
             &SequentialLtoRunner,
             &NoExportLtoCache,
         ), "BPG1 PGO run");
-        bstd::test::assert_eq!(out_pgo.times.hot_pgo_opt_bodies, 1, "BPG1 PGO-hot body must route to EmitProfile::Opt");
-        bstd::test::assert_eq!(out_pgo.times.mid_opt_bodies, 1, "unprofiled loop under BPG1 must stay EmitProfile::MidOpt");
-        bstd::test::assert_eq!(out_pgo.times.cold_fast_bodies, 2, "loop-free #[inline(always)] and large-stack stay ColdFast under BPG1");
+        assert_eq!(out_pgo.times.hot_pgo_opt_bodies, 1, "BPG1 PGO-hot body must route to EmitProfile::Opt");
+        assert_eq!(out_pgo.times.mid_opt_bodies, 1, "unprofiled loop under BPG1 must stay EmitProfile::MidOpt");
+        assert_eq!(out_pgo.times.cold_fast_bodies, 2, "loop-free #[inline(always)] and large-stack stay ColdFast under BPG1");
     }
 
     #[test]
@@ -13622,7 +13606,7 @@ use super::{
         let encoded_sample = crate::must_ok(try_encode_built_lir(&sample, &[], shared), "encode BLZLIR03");
         let h_mem = crate::must_some(hash_built_lir_for_dedup(&sample, sample_sym, true, true, &[], None, alloc), "in-memory hash");
         let h_wire = crate::must_some(hash_blzlir02_bytes_for_dedup(encoded_sample.as_slice(), sample_sym, true, true, &[], None, alloc), "BLZLIR03 zero-copy hash");
-        bstd::test::assert_eq!(h_mem, h_wire, "in-memory BuiltLir hash and zero-copy BLZLIR03 hash MUST be bit-identical");
+        assert_eq!(h_mem, h_wire, "in-memory BuiltLir hash and zero-copy BLZLIR03 hash MUST be bit-identical");
 
         // 2. End-to-end Pass 1 + Pass 2 mold-ICF dedup + self-recursion dedup:
         //    - `dup_leaf_a` and `dup_leaf_b`: identical leaves -> 1 Pass-1 fold!
@@ -13689,17 +13673,13 @@ use super::{
             &NoExportLtoCache,
         ), "pre-emit dedup run must succeed");
 
-        bstd::test::assert_eq!(out_fold.optimized_bodies, 6, "all 6 rows must resolve cleanly in export output");
-        bstd::test::assert_eq!(
-            out_fold.times.pre_emit_lir_dedup_folded,
-            3,
-            "leaf pair (Pass 1), self-rec pair (Pass 1), and caller pair (Pass 2) must fold 3 duplicates"
-        );
-        bstd::test::assert_eq!(
-            out_fold.times.emit_misses,
-            3,
-            "ONLY the 3 unique representatives must run emission (3 duplicates completely skipped emit!)"
-        );
+        assert_eq!(out_fold.optimized_bodies, 6, "all 6 rows must resolve cleanly in export output");
+        assert_eq!(out_fold.times.pre_emit_lir_dedup_folded,
+        3,
+        "leaf pair (Pass 1), self-rec pair (Pass 1), and caller pair (Pass 2) must fold 3 duplicates");
+        assert_eq!(out_fold.times.emit_misses,
+        3,
+        "ONLY the 3 unique representatives must run emission (3 duplicates completely skipped emit!)");
         // Verify both symbols in the leaf pair received identical valid sealed bzcode10 machine code!
         let rec_of = |target_row: usize| -> &[u8] {
             crate::must_some(out_fold
@@ -13805,12 +13785,10 @@ use super::{
             &NoExportLtoCache,
         ), "non-identical functions must succeed without folding");
 
-        bstd::test::assert_eq!(
-            out_diff.times.pre_emit_lir_dedup_folded,
-            0,
-            "functions differing in constant, FnAttrs, static, or callee MUST NEVER fold"
-        );
-        bstd::test::assert_eq!(out_diff.times.emit_misses, 6);
+        assert_eq!(out_diff.times.pre_emit_lir_dedup_folded,
+        0,
+        "functions differing in constant, FnAttrs, static, or callee MUST NEVER fold");
+        assert_eq!(out_diff.times.emit_misses, 6);
     }
 
     #[test]
@@ -13947,9 +13925,9 @@ use super::{
             &NoExportLtoCache,
         ), "cold AOT export must emit all three bodies");
 
-        bstd::test::assert_eq!(out.times.cold_fast_bodies, 3, "all bodies route to EmitProfile::Fast");
-        bstd::test::assert_eq!(out.times.direct_isel_hits, 2, "scalar and wide multiply must hit direct isel");
-        bstd::test::assert_eq!(out.times.direct_isel_unsupported, 1, "CRC32C must select misel_fast");
+        assert_eq!(out.times.cold_fast_bodies, 3, "all bodies route to EmitProfile::Fast");
+        assert_eq!(out.times.direct_isel_hits, 2, "scalar and wide multiply must hit direct isel");
+        assert_eq!(out.times.direct_isel_unsupported, 1, "CRC32C must select misel_fast");
 
         let code_record = |row| {
             let bytes = crate::must_some(out.rows.iter().find_map(|r| match r {

@@ -1,10 +1,9 @@
 //! Verify builder-generated LIR while its operations and operand words are borrowed.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::ops::Range;
 
-use blaze_own::{Alloc, Erased, cap::Vec};
+use blaze_own::{Erased, cap::Vec};
 
 use crate::func::{
     AsmOperandKind, AsmOperandRec, AsmPieceRec, AsmRec, CompoundRec, FnAttrs, Head, IntrinsicRec,

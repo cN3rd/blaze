@@ -2,13 +2,12 @@
 //! via longest increasing subsequence (`O(K log K)`), then diff the gaps between anchors with
 //! Myers using an explicit worklist stack (zero recursion, zero panicking indexes).
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use core::hash::Hash;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, DropWith, LinearGuard, Vec, cap};
+use blaze_own::{Alloc, Vec, cap};
 
 use super::myers::{common_prefix_len, common_suffix_len, diff_myers, push_op};
 use super::{DiffError, Op};

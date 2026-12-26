@@ -20,7 +20,6 @@ mod type_text;
 pub mod view;
 
 use blaze_own::{Alloc, cap::Vec};
-use crate::scratch::{Guarded, guard};
 pub use blaze_surface::{Edition, Range};
 pub(crate) use crate::parser_edition;
 pub use self::view::{

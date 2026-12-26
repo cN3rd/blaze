@@ -47,6 +47,7 @@
 
 // #![blaze::sans_io]
 
+use crate::guarded::{GuardedVec, dedup_sorted, guard};
 use core::marker::PhantomData;
 use core::sync::atomic::AtomicU64;
 
@@ -60,7 +61,6 @@ use blaze_surface::{
 
 use crate::crate_scope::RecordRead;
 use crate::facts::Name;
-use crate::guarded::{GuardedVec, dedup_sorted, guard};
 use crate::names::{VariantHit, variant_in};
 use crate::names_record::{VARIANT_ROW_WIDTH, Variants, VerifiedModules, find_row, key_at, le32, record_end, verify_module};
 use crate::resolve::ResolveOpts;

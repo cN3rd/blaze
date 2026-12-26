@@ -1,7 +1,6 @@
 //! Resolve one hop after the token walk so a helper can follow its caller.
 //! Only direct scans classify a helper. Calling another helper never does.
 
-use blaze_own::cap::VecCompat;
 use hashbrown::HashMap as Map;
 use blaze_own::{Alloc, cap::Vec};
 

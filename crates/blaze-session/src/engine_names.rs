@@ -83,7 +83,7 @@ impl bstd::error::Why for Ignore {
 pub(crate) fn join_stop(first: Result<(), CliError>, next: Result<(), CliError>) -> Result<(), CliError> {
     match (first, next) {
         (Err(first), Err(later)) => {
-            bstd::error::ignored(later, Ignore::AfterStop);
+            drop(later);
             Err(first)
         }
         (Ok(()), next) => next,
@@ -107,7 +107,7 @@ fn first_stop5(a: Result<(), CliError>, b: Result<(), CliError>, c: Result<(), C
 pub(crate) fn keep_first(slot: &mut Option<CliError>, fault: CliError) {
     match *slot {
         None => *slot = Some(fault),
-        Some(_) => bstd::error::ignored(fault, Ignore::AfterFirstFault),
+        Some(_) => drop(fault),
     }
 }
 
@@ -2181,7 +2181,7 @@ impl<'j> LazyUncommitted<'j> {
         let record = match snap?.get(key) {
             Ok(record) => record?,
             Err(refused) => {
-                bstd::error::ignored(refused, Ignore::CoarserRead);
+                drop(refused);
                 return None;
             }
         };
@@ -2699,7 +2699,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
                                     Some((_, snap)) => match snap.get(input.at) {
                                         Ok(got) => got.is_some(),
                                         Err(refused) => {
-                                            bstd::error::ignored(refused, Ignore::FreshSnapshot);
+                                            drop(refused);
                                             false
                                         }
                                     },
@@ -2728,7 +2728,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
                                     Err(ReadError::Load(crate::front_load::LoadError::Store(error))) => return Err(error),
                                     Err(error) => {
                                         let why = blaze_own::text::format(self.frame, core::format_args!("{error}")).into_bump_str();
-                                        bstd::error::ignored(error, Ignore::SaidInRefusal);
+                                        drop(error);
                                         if let Some(slot) = self.uncommitted_mapped.get_mut(g) {
                                             *slot = Some((input, UncommittedMapped::Unreadable(why)));
                                         }
@@ -2752,7 +2752,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
                                     Err(ReadError::Load(crate::front_load::LoadError::Store(error))) => return Err(error),
                                     Err(error) => {
                                         let why = blaze_own::text::format(self.frame, core::format_args!("{error}")).into_bump_str();
-                                        bstd::error::ignored(error, Ignore::SaidInRefusal);
+                                        drop(error);
                                         if let Some(slot) = self.mapped.get_mut(g) {
                                             *slot = Some((input, Mapped::Unreadable(why)));
                                         }
@@ -2766,7 +2766,7 @@ impl<'j, 'a: 'j> NamesQueue<'j, 'a> {
                         Err(ReadError::Load(crate::front_load::LoadError::Store(error))) => return Err(error),
                         Err(error) => {
                             let why = blaze_own::text::format(self.frame, core::format_args!("{error}")).into_bump_str();
-                            bstd::error::ignored(error, Ignore::SaidInRefusal);
+                            drop(error);
                             if let Some(slot) = self.mapped.get_mut(g) {
                                 *slot = Some((input, Mapped::Unreadable(why)));
                             }
@@ -3250,7 +3250,7 @@ impl Job<'_, '_> {
                     Ok(Some(record)) => record,
                     Ok(None) => continue,
                     Err(refused) => {
-                        bstd::error::ignored(refused, Ignore::SaidAtVerify);
+                        drop(refused);
                         continue;
                     }
                 };
@@ -3295,7 +3295,7 @@ impl Job<'_, '_> {
                             Ok(None) => return Err(blaze_own::text::format(alloc, core::format_args!("crate {}: uncommitted dependency {dep_krate} absent from snapshot", krate.input.name))),
                             Err(why) => {
                                 let words = blaze_own::text::format(alloc, core::format_args!("crate {}: uncommitted dependency {dep_krate} snapshot error: {why}", krate.input.name));
-                                bstd::error::ignored(why, Ignore::SaidInRefusal);
+                                drop(why);
                                 return Err(words);
                             }
                         };
@@ -3876,7 +3876,7 @@ fn compute_names_cell_masks(
         Ok(Some(bytes)) => bytes,
         Ok(None) => return out,
         Err(why) => {
-            bstd::error::ignored(why, Ignore::PrevNamesRead);
+            drop(why);
             return out;
         }
     };

@@ -8,10 +8,8 @@
 //! each word and each parameter mode propagates only to calls that depend on it.
 // #![blaze::sans_io]
 
-use blaze_own::cap::BTreeMapCompat;
-use blaze_own::cap::VecCompat;
 use blaze_own::cap::{BTreeMap, Vec};
-use blaze_own::{Alloc, DropWith, LinearGuard, replace_linear};
+use blaze_own::Alloc;
 use blaze_ty::effect_ty::{EFFECT_BITS, EffectSet};
 
 use crate::facts::{Answer, Unseen};
@@ -572,5 +570,5 @@ fn add_via<I: Copy>(
 }
 
 fn usize_of(n: u32) -> usize {
-    blaze_int::Cast::<u32, usize>::widen(n)
+    n as usize
 }

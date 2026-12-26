@@ -5,8 +5,7 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
-use blaze_own::{DropWith, cap::Vec, replace_linear};
+use blaze_own::cap::Vec;
 
 use crate::tape::Tape;
 

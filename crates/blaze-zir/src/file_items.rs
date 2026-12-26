@@ -16,10 +16,10 @@ mod names_digest;
 mod parallel;
 mod walk;
 
+use crate::scratch::{Guarded, guard};
 use core::fmt;
 
 use blaze_own::{Alloc, cap::Vec};
-use crate::scratch::{Guarded, guard};
 use blaze_surface::{
     Attr, AttrSpan, BuildError, Edition, FileItems, Item, ItemFlags, ItemIndex, RecordBytes,
     SyntaxError,

@@ -11,6 +11,7 @@
 
 // #![blaze::sans_io]
 
+use blaze_own::{Alloc, BrandedAlloc, DropWith, LinearGuard, TextHead};
 use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::BTreeSetCompat;
 use blaze_own::cap::VecCompat;
@@ -32,7 +33,6 @@ use blaze_comptime_sys::comptime::{
     synthesize_soa_columns, validate_lifetime,
 };
 use blaze_own::cap::{BTreeMap, BTreeSet, Box as CapBox, BrandedVecIdx, Vec as CapVec};
-use blaze_own::{Alloc, BrandedAlloc, DropWith, LinearGuard, TextHead};
 use blaze_zir::{
     ItemIdx, ItemKind, ZirSlab, ZirView, expand_impl_for_to_slab, extract_comptime_for_blocks,
     extract_comptime_for_template_items, extract_comptime_type_alias, extract_explicit_impl_items,

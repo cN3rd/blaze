@@ -31,7 +31,7 @@
 //!    `note_idx`) in lockstep with zero note remapping.
 
 use blaze_own::cap::VecCompat;
-use blaze_own::{Alloc, BrandedAlloc, LinearGuard, cap::{BrandedVec, Vec}};
+use blaze_own::{Alloc, BrandedAlloc, cap::{BrandedVec, Vec}};
 use crate::{ScratchVecGuard, guard_scratch, scratch_vec};
 use crate::scalar::{
     at, ceil_usize, set_at as set, to_idx, u8_or_max as u8_of, u32_or_max as u32_of,

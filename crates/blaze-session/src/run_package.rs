@@ -794,11 +794,11 @@ pub(crate) fn locate_with_manifest<'f>(
             return Err(match cause {
                 Ok(None) => refused,
                 Ok(Some(manifest)) => {
-                    bstd::error::ignored(refused, Ignore::Superseded);
+                    drop(refused);
                     picked(PickError::RootAboveStart { manifest, package: owned(shown_dir(package)) })
                 }
                 Err(probe) => {
-                    bstd::error::ignored(refused, Ignore::Superseded);
+                    drop(refused);
                     probe
                 }
             });
@@ -2689,7 +2689,7 @@ mod tests {
     #[track_caller]
     fn refused_as<T>(result: Result<T, CliError>, is: impl FnOnce(&CliError) -> bool, what: &str) {
         match result {
-            Err(error) if is(&error) => bstd::error::ignored(error, TestIgnore::Asked),
+            Err(error) if is(&error) => drop(error),
             Err(error) => panic!("{what}: refused otherwise: {error}"),
             Ok(_) => panic!("{what}: passed"),
         }
@@ -2699,7 +2699,7 @@ mod tests {
     #[track_caller]
     fn refused<T>(result: Result<T, CliError>, what: &str) {
         match result {
-            Err(error) => bstd::error::ignored(error, TestIgnore::Asked),
+            Err(error) => drop(error),
             Ok(_) => panic!("{what}: passed"),
         }
     }
@@ -3402,39 +3402,39 @@ inner = { path = \"../../../libs/inner\" }
         let (h0, m0) = pkg_index_counts();
         let sel1 = test_selection(&cx, &root, asked(&["alpha"]), cx.frame()).expect("cold -p alpha");
         let (h1, m1) = pkg_index_counts();
-        bstd::test::assert_eq!(sel1.packages, ["alpha"]);
-        bstd::test::assert_eq!(sel1.total_members, 2);
-        bstd::test::assert_eq!(h1 - h0, 0, "cold call must not hit");
-        bstd::test::assert_eq!(m1 - m0, 1, "cold call must miss once");
+        assert_eq!(sel1.packages, ["alpha"]);
+        assert_eq!(sel1.total_members, 2);
+        assert_eq!(h1 - h0, 0, "cold call must not hit");
+        assert_eq!(m1 - m0, 1, "cold call must miss once");
 
         // 2. Same-tick repeat (no clock advance): racy stamps must NOT be trusted as a hit.
         let sel_racy = test_selection(&cx, &root, asked(&["alpha"]), cx.frame()).expect("racy repeat");
         let (h2, m2) = pkg_index_counts();
-        bstd::test::assert_eq!(sel_racy.packages, ["alpha"]);
-        bstd::test::assert_eq!(h2 - h1, 0, "racy same-tick write must not hit");
-        bstd::test::assert_eq!(m2 - m1, 1, "racy repeat must miss");
+        assert_eq!(sel_racy.packages, ["alpha"]);
+        assert_eq!(h2 - h1, 0, "racy same-tick write must not hit");
+        assert_eq!(m2 - m1, 1, "racy repeat must miss");
 
         // 3. Advance clock past granularity (50 ms): first call settles stamps on disk, then repeat HITS!
         clock.sleep(&cx, core::time::Duration::from_millis(50)).expect("advance clock");
         let sel_settle = test_selection(&cx, &root, asked(&["beta"]), cx.frame()).expect("settle -p beta");
-        bstd::test::assert_eq!(sel_settle.packages, ["beta"]);
+        assert_eq!(sel_settle.packages, ["beta"]);
         let (h3, m3) = pkg_index_counts();
-        bstd::test::assert_eq!(h3 - h2, 0, "re-indexing after racy write misses once to write settled stamps");
-        bstd::test::assert_eq!(m3 - m2, 1);
+        assert_eq!(h3 - h2, 0, "re-indexing after racy write misses once to write settled stamps");
+        assert_eq!(m3 - m2, 1);
 
         let sel_hit = test_selection(&cx, &root, asked(&["alpha"]), cx.frame()).expect("warm hit -p alpha");
         let (h4, m4) = pkg_index_counts();
-        bstd::test::assert_eq!(sel_hit.packages, ["alpha"]);
-        bstd::test::assert_eq!(sel_hit.total_members, 2);
-        bstd::test::assert_eq!(h4 - h3, 1, "warm settled repeat MUST hit BPI1 index");
-        bstd::test::assert_eq!(m4 - m3, 0, "warm settled repeat must not miss");
+        assert_eq!(sel_hit.packages, ["alpha"]);
+        assert_eq!(sel_hit.total_members, 2);
+        assert_eq!(h4 - h3, 1, "warm settled repeat MUST hit BPI1 index");
+        assert_eq!(m4 - m3, 0, "warm settled repeat must not miss");
 
         // `pick` also shares the exact same validated BPI1 index and hits!
         let picked_hit = pick(&cx, &root, Select { package: Some("alpha"), ..Select::NONE }, cx.frame()).expect("warm hit pick");
         let (h5, m5) = pkg_index_counts();
-        bstd::test::assert_eq!((picked_hit.package, picked_hit.bin, picked_hit.root), ("alpha", "alpha", "crates/a/src/main.rs"));
-        bstd::test::assert_eq!(h5 - h4, 1, "warm pick MUST hit BPI1 index");
-        bstd::test::assert_eq!(m5 - m4, 0);
+        assert_eq!((picked_hit.package, picked_hit.bin, picked_hit.root), ("alpha", "alpha", "crates/a/src/main.rs"));
+        assert_eq!(h5 - h4, 1, "warm pick MUST hit BPI1 index");
+        assert_eq!(m5 - m4, 0);
 
         // 4. Negative control: edit member Cargo.toml (rename package) -> immediate invalidation!
         clock.sleep(&cx, core::time::Duration::from_millis(50)).expect("advance clock");
@@ -3443,16 +3443,16 @@ inner = { path = \"../../../libs/inner\" }
         clock.sleep(&cx, core::time::Duration::from_millis(50)).expect("settle rename");
         let sel_renamed = test_selection(&cx, &root, asked(&["alpha-renamed"]), cx.frame()).expect("renamed pkg");
         let (h6, m6) = pkg_index_counts();
-        bstd::test::assert_eq!(sel_renamed.packages, ["alpha-renamed"]);
-        bstd::test::assert_eq!(h6 - h5, 0, "manifest edit MUST invalidate BPI1 index");
-        bstd::test::assert_eq!(m6 - m5, 1);
+        assert_eq!(sel_renamed.packages, ["alpha-renamed"]);
+        assert_eq!(h6 - h5, 0, "manifest edit MUST invalidate BPI1 index");
+        assert_eq!(m6 - m5, 1);
 
         // Next call after settled refresh hits again.
         let sel_hit2 = test_selection(&cx, &root, asked(&["alpha-renamed"]), cx.frame()).expect("warm hit after rename");
         let (h7, m7) = pkg_index_counts();
-        bstd::test::assert_eq!(sel_hit2.packages, ["alpha-renamed"]);
-        bstd::test::assert_eq!(h7 - h6, 1);
-        bstd::test::assert_eq!(m7 - m6, 0);
+        assert_eq!(sel_hit2.packages, ["alpha-renamed"]);
+        assert_eq!(h7 - h6, 1);
+        assert_eq!(m7 - m6, 0);
 
         // 5. Negative control: add a new member directory under `crates/*` glob -> immediate invalidation!
         let c_toml = package("gamma");
@@ -3461,29 +3461,29 @@ inner = { path = \"../../../libs/inner\" }
         clock.sleep(&cx, core::time::Duration::from_millis(50)).expect("settle new crate");
         let sel_gamma = test_selection(&cx, &root, asked(&["gamma"]), cx.frame()).expect("new glob member");
         let (h8, m8) = pkg_index_counts();
-        bstd::test::assert_eq!(sel_gamma.packages, ["gamma"]);
-        bstd::test::assert_eq!(sel_gamma.total_members, 3);
-        bstd::test::assert_eq!(h8 - h7, 0, "new glob directory MUST invalidate BPI1 index");
-        bstd::test::assert_eq!(m8 - m7, 1);
+        assert_eq!(sel_gamma.packages, ["gamma"]);
+        assert_eq!(sel_gamma.total_members, 3);
+        assert_eq!(h8 - h7, 0, "new glob directory MUST invalidate BPI1 index");
+        assert_eq!(m8 - m7, 1);
 
         // 6. Negative control: edit root Cargo.toml `default-members` -> immediate invalidation!
         write("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\ndefault-members = [\"crates/b\"]\n");
         clock.sleep(&cx, core::time::Duration::from_millis(50)).expect("settle defaults edit");
         let sel_defaults = test_selection(&cx, &root, Select::NONE, cx.frame()).expect("default-members");
         let (h9, m9) = pkg_index_counts();
-        bstd::test::assert_eq!(sel_defaults.packages, ["beta"]);
-        bstd::test::assert_eq!(sel_defaults.total_members, 3);
-        bstd::test::assert_eq!(h9 - h8, 0, "root Cargo.toml edit MUST invalidate BPI1 index");
-        bstd::test::assert_eq!(m9 - m8, 1);
+        assert_eq!(sel_defaults.packages, ["beta"]);
+        assert_eq!(sel_defaults.total_members, 3);
+        assert_eq!(h9 - h8, 0, "root Cargo.toml edit MUST invalidate BPI1 index");
+        assert_eq!(m9 - m8, 1);
 
         // 7. Negative control: corrupt/older magic on disk -> cleanly misses and rebuilds!
         let idx_path = Path::new(PKG_INDEX_DEFAULT.as_str()).expect("index path");
         root.publish(&cx, &idx_path, Content::bytes(b"BPI0corrupt"), Durable::No).expect("corrupt index");
         let sel_rebuilt = test_selection(&cx, &root, asked(&["gamma"]), cx.frame()).expect("rebuilt after corrupt");
         let (h10, m10) = pkg_index_counts();
-        bstd::test::assert_eq!(sel_rebuilt.packages, ["gamma"]);
-        bstd::test::assert_eq!(h10 - h9, 0, "corrupt/older magic must miss and rebuild");
-        bstd::test::assert_eq!(m10 - m9, 1);
+        assert_eq!(sel_rebuilt.packages, ["gamma"]);
+        assert_eq!(h10 - h9, 0, "corrupt/older magic must miss and rebuild");
+        assert_eq!(m10 - m9, 1);
     }
 
     fn sim_above(toward: &str, files: &[(&str, &str)]) -> blaze_core::sim::SimAbove {
@@ -3558,10 +3558,8 @@ grimrply = { path = \"vendor/grimrply\" }
         started_above(&files, &[("verify-worker", above_files)], |cx, fs| {
             let plan = plan_enclosing_anchor(cx, fs, &fs.root(), "", "", Some(verify_toml.as_bytes()), cx.frame())
                 .expect("plan enclosing anchor");
-            bstd::test::assert_eq!(
-                plan,
-                Some(WidenedAnchor { up: 1, at: "..", root: "verify-worker", member: "" })
-            );
+            assert_eq!(plan,
+            Some(WidenedAnchor { up: 1, at: "..", root: "verify-worker", member: "" }));
         });
 
         // 2. 2-level sub-package (`storage/router` depending on `../dependencies` and `../../reencode/v5`).
@@ -3585,10 +3583,8 @@ grim-v5-storage = { path = \"../../reencode/v5\" }
         started_above(&router_files, &[("router", router_up1), ("storage", router_up2)], |cx, fs| {
             let plan = plan_enclosing_anchor(cx, fs, &fs.root(), "", "", Some(router_toml.as_bytes()), cx.frame())
                 .expect("plan 2-level enclosing anchor");
-            bstd::test::assert_eq!(
-                plan,
-                Some(WidenedAnchor { up: 2, at: "../..", root: "storage/router", member: "" })
-            );
+            assert_eq!(plan,
+            Some(WidenedAnchor { up: 2, at: "../..", root: "storage/router", member: "" }));
         });
 
         // 3. Intermediate dir (`storage/`) with `Checkout::Under("router")` climbing above `storage/`.
@@ -3601,10 +3597,8 @@ grim-v5-storage = { path = \"../../reencode/v5\" }
         started_above(&storage_files, &[("storage", router_up2)], |cx, fs| {
             let plan = plan_enclosing_anchor(cx, fs, &fs.root(), "router", "", Some(router_toml.as_bytes()), cx.frame())
                 .expect("plan intermediate enclosing anchor");
-            bstd::test::assert_eq!(
-                plan,
-                Some(WidenedAnchor { up: 1, at: "..", root: "storage/router", member: "" })
-            );
+            assert_eq!(plan,
+            Some(WidenedAnchor { up: 1, at: "..", root: "storage/router", member: "" }));
         });
 
         // 4. Standalone crate with NO `path = "../..."` in Cargo.toml, ONLY repo-internal `#[path = "../../..."]`.
@@ -3618,10 +3612,8 @@ grim-v5-storage = { path = \"../../reencode/v5\" }
         started_above(&solo_files, &[("solo-tool", solo_up)], |cx, fs| {
             let plan = plan_enclosing_anchor(cx, fs, &fs.root(), "", "", Some(solo_toml.as_bytes()), cx.frame())
                 .expect("plan #[path] enclosing anchor");
-            bstd::test::assert_eq!(
-                plan,
-                Some(WidenedAnchor { up: 1, at: "..", root: "solo-tool", member: "" })
-            );
+            assert_eq!(plan,
+            Some(WidenedAnchor { up: 1, at: "..", root: "solo-tool", member: "" }));
         });
 
         // 5. Same standalone `#[path]` crate invoked via `Checkout::Under("solo-tool")` from repo root.
@@ -3633,7 +3625,7 @@ grim-v5-storage = { path = \"../../reencode/v5\" }
         started_above(&repo_files, &[], |cx, fs| {
             let loc = locate(cx, fs, &Checkout::Under(Path::new("solo-tool").expect("path")), cx.frame())
                 .unwrap_or_else(|e| panic!("{e}"));
-            bstd::test::assert_eq!((loc.at, loc.member, loc.manifest), ("", "", Some("solo-tool/Cargo.toml")));
+            assert_eq!((loc.at, loc.member, loc.manifest), ("", "", Some("solo-tool/Cargo.toml")));
         });
     }
 
@@ -3672,7 +3664,7 @@ leaf = { path = \"../../leaf\" }
         started_above(&app_files, &[("app", up1_trans), ("b", up2_leaf), ("a", up3_unrel)], |cx, fs| {
             let plan = plan_enclosing_anchor(cx, fs, &fs.root(), "", "", Some(app_toml.as_bytes()), cx.frame())
                 .expect("plan non-git transitive");
-            bstd::test::assert_eq!(plan, Some(WidenedAnchor { up: 2, at: "../..", root: "b/app", member: "" }));
+            assert_eq!(plan, Some(WidenedAnchor { up: 2, at: "../..", root: "b/app", member: "" }));
         });
 
         // Control: 1-level sibling dep without transitive climb picks exact LCA `up = 1` (NOT `up = 2`).
@@ -3680,7 +3672,7 @@ leaf = { path = \"../../leaf\" }
         started_above(&app_files, &[("app", up1_solo), ("b", up2_leaf)], |cx, fs| {
             let plan = plan_enclosing_anchor(cx, fs, &fs.root(), "", "", Some(app_toml.as_bytes()), cx.frame())
                 .expect("plan non-git 1-level");
-            bstd::test::assert_eq!(plan, Some(WidenedAnchor { up: 1, at: "..", root: "app", member: "" }));
+            assert_eq!(plan, Some(WidenedAnchor { up: 1, at: "..", root: "app", member: "" }));
         });
     }
 
@@ -3737,7 +3729,7 @@ outside = { path = \"../outside-repo\" }
             |cx, fs| {
                 let plan = plan_enclosing_anchor(cx, fs, &fs.root(), "", "", Some(escape_toml.as_bytes()), cx.frame())
                     .expect("escape inside git");
-                bstd::test::assert_eq!(plan, None, "escaping path past .git must not widen");
+                assert_eq!(plan, None, "escaping path past .git must not widen");
             },
         );
 
@@ -3748,7 +3740,7 @@ outside = { path = \"../outside-repo\" }
             |cx, fs| {
                 let plan = plan_enclosing_anchor(cx, fs, &fs.root(), "", "", Some(sibling_toml.as_bytes()), cx.frame())
                     .expect("escape past local git root");
-                bstd::test::assert_eq!(plan, None, "must never widen above a checkout that already contains .git");
+                assert_eq!(plan, None, "must never widen above a checkout that already contains .git");
             },
         );
 
@@ -3761,7 +3753,7 @@ outside = { path = \"../outside-repo\" }
             |cx, fs| {
                 let plan = plan_enclosing_anchor(cx, fs, &fs.root(), "", "", Some(plain_toml.as_bytes()), cx.frame())
                     .expect("escape #[path] inside git");
-                bstd::test::assert_eq!(plan, None, "escaping #[path] past .git must not widen");
+                assert_eq!(plan, None, "escaping #[path] past .git must not widen");
             },
         );
 
@@ -3777,7 +3769,7 @@ outside = { path = \"../outside-repo\" }
                 |cx, fs| {
                     let plan = plan_enclosing_anchor(cx, fs, &fs.root(), "", "", Some(toml.as_bytes()), cx.frame())
                         .expect(label);
-                    bstd::test::assert_eq!(plan, None, "{label} must not widen");
+                    assert_eq!(plan, None, "{label} must not widen");
                 },
             );
         }

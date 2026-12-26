@@ -106,7 +106,7 @@ pub(super) struct Schedule {
 
 impl Tasks {
     fn record(&mut self, id: NodeId, name: Name, stage: Stage, bytes: u64) -> Result<(), CliError> {
-        if idx(id.0) != self.rows.len() {
+        if (id.0 as usize) != self.rows.len() {
             return Err(CliError::Text { what: "non-contiguous check schedule node" });
         }
         self.ids.insert(name, id);
@@ -191,7 +191,7 @@ impl Tasks {
                     let id = add(bytes, deps, root)?;
                     if kind == Kind::BodyCheck {
                         for dep in deps.iter() {
-                            let row = self.rows.get_mut(idx(dep.0)).ok_or_else(|| CliError::Text { what: "invalid schedule dependency" })?;
+                            let row = self.rows.get_mut((dep.0 as usize)).ok_or_else(|| CliError::Text { what: "invalid schedule dependency" })?;
                             row.longest_body = row.longest_body.max(bytes);
                         }
                     }
@@ -241,7 +241,7 @@ impl Schedule {
                 if let Ok(record) = &outlined[at].made {
                     let size = record.payload_bytes()?.len().widen_to::<u64>();
                     for &owner in index.file_members_at(fi) {
-                        let total = bytes.get_mut(idx(owner)).ok_or_else(|| CliError::Text { what: "invalid outline owner" })?;
+                        let total = bytes.get_mut((owner as usize)).ok_or_else(|| CliError::Text { what: "invalid outline owner" })?;
                         *total = total.checked_add(size).ok_or_else(|| CliError::Text { what: "outline payload size overflow" })?;
                     }
                 }
@@ -252,7 +252,7 @@ impl Schedule {
         let mut active = Vec::from_elem_in(false, count, frame);
         for task in planned.iter().filter(|p| p.phase.stage == Stage::Names) {
             if let Ok(at) = index.scope_by_name.binary_search_by_key(&task.name, |&(name, _)| name) {
-                *active.get_mut(idx(index.scope_by_name[at].1))
+                *active.get_mut((index.scope_by_name[at].1 as usize))
                     .ok_or_else(|| CliError::Text { what: "invalid active scope index" })? = true;
             }
         }
@@ -282,10 +282,10 @@ impl Schedule {
             // Target toolchain tables additionally read implicit sysroot scopes. For a
             // partial edit, a standing scope can cut the path to another planned producer.
             let closure = index.closure_slice(c);
-            if list.toolchain(c) || !is_active || closure.iter().any(|&dep| active.get(idx(dep)) != Some(&true)) {
+            if list.toolchain(c) || !is_active || closure.iter().any(|&dep| active.get((dep as usize)) != Some(&true)) {
                 for &dep in closure {
-                    if idx(dep) != c {
-                        let unit = units.get(idx(dep)).ok_or_else(|| CliError::Text { what: "invalid check schedule closure" })?;
+                    if (dep as usize) != c {
+                        let unit = units.get((dep as usize)).ok_or_else(|| CliError::Text { what: "invalid check schedule closure" })?;
                         builder.add_edge(unit.0, table).map_err(EngineCheckError::Schedule)?;
                     }
                 }
@@ -294,8 +294,8 @@ impl Schedule {
         for (fi, &(file, _, _)) in index.file_members_index.iter().enumerate() {
             let start = tasks.producers.len();
             for &c in index.file_members_at(fi) {
-                let &(scope, table) = units.get(idx(c)).ok_or_else(|| CliError::Text { what: "invalid schedule file member" })?;
-                {  tasks.producers.push((scope, table, idx(c))); }
+                let &(scope, table) = units.get((c as usize)).ok_or_else(|| CliError::Text { what: "invalid schedule file member" })?;
+                {  tasks.producers.push((scope, table, (c as usize))); }
             }
             tasks.owners.insert(file, start..tasks.producers.len());
         }
@@ -376,7 +376,7 @@ impl Schedule {
 
     fn poll(&mut self) -> Result<(), CliError> {
         while let Some(id) = self.scheduler.poll_ready() {
-            self.tasks.rows.get_mut(idx(id.0)).ok_or_else(|| CliError::Text { what: "invalid ready schedule node" })?.order = Some(self.next);
+            self.tasks.rows.get_mut((id.0 as usize)).ok_or_else(|| CliError::Text { what: "invalid ready schedule node" })?.order = Some(self.next);
             self.next = self.next.checked_add(1).ok_or_else(|| CliError::Text { what: "schedule order exceeds u32" })?;
             {  self.claimed.push(id); }
         }
@@ -393,7 +393,7 @@ impl Schedule {
             while read < self.claimed.len() {
                 let id = self.claimed[read];
                 read += 1;
-                let row = self.tasks.rows.get(idx(id.0)).ok_or_else(|| CliError::Text { what: "invalid claimed schedule node" })?;
+                let row = self.tasks.rows.get((id.0 as usize)).ok_or_else(|| CliError::Text { what: "invalid claimed schedule node" })?;
                 if unsettled(row.name) {
                     self.claimed[kept] = id;
                     kept += 1;
@@ -410,7 +410,7 @@ impl Schedule {
 
     pub(super) fn preferred(&self) -> Option<Stage> {
         self.claimed.iter().filter_map(|&id| {
-            let row = self.tasks.rows.get(idx(id.0))?;
+            let row = self.tasks.rows.get((id.0 as usize))?;
             (row.stage != Stage::Names).then_some((
                 self.scheduler.is_reachable(id),
                 row.bytes.saturating_add(row.longest_body),
@@ -422,7 +422,7 @@ impl Schedule {
 
     pub(super) fn ready(&self, name: Name) -> bool {
         // Made rows admitted during engine revalidation are absent from the input plan.
-        self.tasks.ids.get(&name).map_or(true, |id| self.tasks.rows.get(idx(id.0)).and_then(|row| row.order).is_some())
+        self.tasks.ids.get(&name).map_or(true, |id| self.tasks.rows.get((id.0 as usize)).and_then(|row| row.order).is_some())
     }
 
     pub(super) fn reachable(&self, name: Name) -> bool {
@@ -433,7 +433,7 @@ impl Schedule {
         let id = self.tasks.ids.get(&name)?;
         // The pipeline may settle standing names inside its first admit(). Delayed
         // scopes still get the demand bit and retain their measured preparse priority.
-        let priority = self.tasks.rows.get(idx(id.0))?.order.map_or(0, |order| u32::MAX - order);
+        let priority = self.tasks.rows.get((id.0 as usize))?.order.map_or(0, |order| u32::MAX - order);
         let reachable = self.selective && self.scheduler.is_reachable(*id);
         Some((u64::from(reachable) << 63) | u64::from(priority))
     }

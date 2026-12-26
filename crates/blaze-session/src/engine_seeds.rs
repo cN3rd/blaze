@@ -467,7 +467,7 @@ pub(crate) trait HeadRecords: Sync {
 impl<A: core::alloc::Allocator + Send + Sync> HeadRecords for Snapshot<A> {
     fn record(&self, key: Key) -> Result<Option<&[u8]>, Unreadable> {
         self.get(&blaze_cas::Key(key.0)).map_err(|why| {
-            bstd::error::ignored(why, Ignore::SaidAsUnreadable);
+            drop(why);
             Unreadable
         })
     }

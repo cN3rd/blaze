@@ -11,9 +11,8 @@
 use blaze_own::cap::VecCompat;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, DropWith, Vec, cap, replace_linear};
+use blaze_own::{Alloc, Vec, cap};
 use crate::fold::WorkBuffer;
-use crate::guarded::{Guarded, guard};
 
 use crate::assembly::{EnvId, Goal, Via};
 use crate::error::{Limit, Malformed, SolveError};

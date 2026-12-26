@@ -32,7 +32,6 @@
 use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_int::Cast;
 use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 
@@ -136,10 +135,10 @@ impl ValidByteRanges {
         let mut run_start: u8 = 0;
         let mut b: u16 = 0;
         while b < 256 {
-            let word = Cast::<u16, usize>::widen(b >> 6);
-            let bit = Cast::<u16, u32>::widen(b & 63);
+            let word = (b >> 6) as usize;
+            let bit = (b & 63) as u32;
             let present = ((mask[word] >> bit) & 1) != 0;
-            let b_u8 = Cast::<u16, u8>::truncate(b);
+            let b_u8 = b as u8;
             if present && !in_run {
                 in_run = true;
                 run_start = b_u8;
@@ -163,13 +162,13 @@ impl ValidByteRanges {
         if count == 0 {
             return None;
         }
-        Some(Self { ranges, len: Cast::<usize, u8>::truncate(count) })
+        Some(Self { ranges, len: (count as u8) })
     }
 
     /// Canonical slice of sorted, disjoint inclusive ranges.
     #[inline]
     pub fn as_slice(&self) -> &[ByteRange] {
-        let n = Cast::<u8, usize>::widen(self.len);
+        let n = self.len as usize;
         &self.ranges[..n]
     }
 
@@ -177,7 +176,7 @@ impl ValidByteRanges {
     #[inline]
     pub const fn bitmask(&self) -> [u64; 4] {
         let mut mask = [0u64; 4];
-        let n = Cast::<u8, usize>::widen(self.len);
+        let n = self.len as usize;
         let mut i = 0usize;
         while i < n {
             let r = self.ranges[i];
@@ -191,8 +190,8 @@ impl ValidByteRanges {
     #[inline]
     pub const fn contains(&self, byte: u8) -> bool {
         let mask = self.bitmask();
-        let word = Cast::<u8, usize>::widen(byte >> 6);
-        let bit = Cast::<u8, u32>::widen(byte & 63);
+        let word = (byte >> 6) as usize;
+        let bit = (byte & 63) as u32;
         ((mask[word] >> bit) & 1) != 0
     }
 
@@ -218,11 +217,11 @@ impl ValidByteRanges {
 
 #[inline]
 const fn add_range_to_mask(mask: &mut [u64; 4], lo: u8, hi: u8) {
-    let mut b = Cast::<u8, u16>::widen(lo);
-    let end = Cast::<u8, u16>::widen(hi);
+    let mut b = lo as u16;
+    let end = hi as u16;
     while b <= end {
-        let word = Cast::<u16, usize>::widen(b >> 6);
-        let bit = Cast::<u16, u32>::widen(b & 63);
+        let word = (b >> 6) as usize;
+        let bit = (b & 63) as u32;
         mask[word] |= 1u64 << bit;
         b += 1;
     }
@@ -506,7 +505,7 @@ impl<'a> LayoutByteMap<'a> {
         if size > MAX_LAYOUT_BYTES || !align.is_power_of_two() || size % align != 0 {
             return Err(PodViolation::LayoutOverflow);
         }
-        let n = Cast::<u32, usize>::widen(size);
+        let n = size as usize;
         let mut map = Self::zst(align, alloc);
         map.bytes.try_resize(n, BitValidity::AllBitsValid)?;
         if size > 0 {
@@ -612,7 +611,7 @@ impl<'a> LayoutByteMap<'a> {
         if size > MAX_LAYOUT_BYTES || !align.is_power_of_two() || size % align != 0 {
             return Err(PodViolation::LayoutOverflow);
         }
-        let n = Cast::<u32, usize>::widen(size);
+        let n = size as usize;
         let mut map = Self::zst(align, alloc);
         map.bytes.try_resize(n, BitValidity::InvalidPadding)?;
         map.flags.non_exhaustive_enum = true;
@@ -642,7 +641,7 @@ impl<'a> LayoutByteMap<'a> {
         if total > MAX_LAYOUT_BYTES {
             return Err(PodViolation::LayoutOverflow);
         }
-        let total_usize = Cast::<u32, usize>::widen(total);
+        let total_usize = total as usize;
         let mut map = Self::zst(align, alloc);
         // A nonempty array of ZSTs inherits the element flags exactly once.
         if count > 0 {
@@ -728,7 +727,7 @@ impl<'a> LayoutByteMap<'a> {
                 return Err(PodViolation::LayoutOverflow);
             }
             {
-                map.bytes.try_resize(Cast::<u32, usize>::widen(aligned), BitValidity::InvalidPadding)?;
+                map.bytes.try_resize(aligned as usize, BitValidity::InvalidPadding)?;
             }
             cursor = aligned;
 
@@ -749,7 +748,7 @@ impl<'a> LayoutByteMap<'a> {
             return Err(PodViolation::LayoutOverflow);
         }
         {
-            map.bytes.try_resize(Cast::<u32, usize>::widen(total), BitValidity::InvalidPadding)?;
+            map.bytes.try_resize(total as usize, BitValidity::InvalidPadding)?;
         }
 
         map.align = final_align;
@@ -841,7 +840,7 @@ impl<'a> LayoutByteMap<'a> {
     /// Its length therefore has no bits above the low 32.
     #[inline]
     pub fn size_u32(&self) -> u32 {
-        Cast::<usize, u32>::truncate(self.bytes.len())
+        self.bytes.len() as u32
     }
 
     /// Natural alignment in bytes (always `>= 1`).
@@ -888,8 +887,8 @@ impl<'a> LayoutByteMap<'a> {
                 while slice.get(i).is_some_and(|v| v.is_padding()) {
                     i += 1;
                 }
-                let off = Cast::<usize, u32>::truncate(start);
-                let len = Cast::<usize, u32>::truncate(i - start);
+                let off = start as u32;
+                let len = (i - start) as u32;
                 return Some((off, len));
             }
             i += 1;
@@ -1427,12 +1426,12 @@ pub fn check_safe_transmute(
             {
                 i += 1;
             }
-            let offset = Cast::<usize, u32>::truncate(start);
-            let len = Cast::<usize, u32>::truncate(i - start);
+            let offset = start as u32;
+            let len = (i - start) as u32;
             return Err(TransmuteViolation::PaddingLeak { offset, len });
         }
         if !sb.is_transmute_subset_of(db) {
-            let offset = Cast::<usize, u32>::truncate(i);
+            let offset = i as u32;
             return Err(TransmuteViolation::InvalidBitPattern { offset, src: sb, dst: db });
         }
         i += 1;
@@ -1477,8 +1476,8 @@ fn src_satisfies_constraint(src: &LayoutByteMap<'_>, dc: ScalarConstraint) -> bo
     // 2. For `NonZero`, if any single byte of `src` within `dc.offset..dc.offset + dc.len`
     //    forbids `0x00`, the multi-byte value can never be all-zero.
     if dc.kind == ScalarConstraintKind::NonZero {
-        let start = Cast::<u32, usize>::widen(dc.offset);
-        let end = start.saturating_add(Cast::<u32, usize>::widen(dc.len));
+        let start = dc.offset as usize;
+        let end = start.saturating_add(dc.len as usize);
         if let Some(span) = src.bytes.get(start..end) {
             for &b in span {
                 if !b.is_padding() && !b.is_zero_valid() {

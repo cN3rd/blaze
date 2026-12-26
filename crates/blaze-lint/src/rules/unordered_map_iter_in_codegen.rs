@@ -1,7 +1,6 @@
 //! Generated output must not depend on the order of a hash table. Require
 //! both an emission context and a concrete collection binding in that function.
 
-use blaze_own::cap::VecCompat;
 use hashbrown::HashSet as Set;
 use blaze_own::{Alloc, cap::Vec};
 

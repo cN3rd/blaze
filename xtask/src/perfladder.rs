@@ -70,7 +70,7 @@ mod lock {
     #[cfg(all(test, unix))]
     #[test]
     fn read_rejects_symlink_to_regular_file() -> Result<(), Box<dyn std::error::Error>> {
-        let temp = blaze_core::temp::TempDir::new("perfladder-nofollow-")?;
+        let temp = tempfile::Builder::new().prefix("perfladder-nofollow-").tempdir()?;
         let regular = temp.path().join("regular");
         let alias = temp.path().join("alias");
         std::fs::write(&regular, "content")?;
@@ -107,7 +107,7 @@ use std::{
 use serde_json::Value;
 use crate::util::{read_text_lossy};
 use crate::util::json;
-use blaze_core::temp::TempDir;
+use tempfile::TempDir;
 use crate::util::repo_root_from;
 
 use self::{
@@ -270,7 +270,7 @@ impl WorkSpace {
             }
             None => {
                 let temp =
-                    TempDir::new("perfladder-").map_err(|err| format!("create temp dir: {err}"))?;
+                    tempfile::Builder::new().prefix("perfladder-").tempdir().map_err(|err| format!("create temp dir: {err}"))?;
                 let root = fs::canonicalize(temp.path())
                     .map_err(|err| format!("resolve temp dir {}: {err}", temp.path().display()))?;
                 Ok(Self { _temp: Some(temp), root })
@@ -2498,7 +2498,7 @@ mod tests {
     fn linux_sample_requires_complete_proc_scan() -> Result<(), Box<dyn std::error::Error>> {
         use std::{fs, io::ErrorKind};
 
-        let temp = blaze_core::temp::TempDir::new("perfladder-proc-")?;
+        let temp = tempfile::Builder::new().prefix("perfladder-proc-").tempdir()?;
         let root = temp.path();
         let scan = || super::sample_linux_pgid_tree(root, 42);
         fs::create_dir(root.join("42"))?;
@@ -2706,7 +2706,7 @@ mod tests {
 
     #[test]
     fn reject_work_under_report_file_before_workspace_creation() -> Result<(), String> {
-        let temp = blaze_core::temp::TempDir::new("perfladder-work-").map_err(|e| e.to_string())?;
+        let temp = tempfile::Builder::new().prefix("perfladder-work-").tempdir().map_err(|e| e.to_string())?;
         let report = temp.path().join("outside/r");
         let file = report.join(super::report::REPORT_TAB);
         let result = super::ladder_command(&[
@@ -2725,7 +2725,7 @@ mod tests {
     #[test]
     fn reject_ladder_files_needed_as_directories_before_sampling() -> Result<(), String> {
         let temp =
-            blaze_core::temp::TempDir::new("perfladder-ancestors-").map_err(|e| e.to_string())?;
+            tempfile::Builder::new().prefix("perfladder-ancestors-").tempdir().map_err(|e| e.to_string())?;
         let root = temp.path();
         for (file, dir, flag) in [
             ("X", "X", "--report-dir"),
@@ -2755,7 +2755,7 @@ mod tests {
     #[test]
     fn reject_colliding_ladder_paths_before_sampling() -> Result<(), String> {
         let temp =
-            blaze_core::temp::TempDir::new("perfladder-collisions-").map_err(|e| e.to_string())?;
+            tempfile::Builder::new().prefix("perfladder-collisions-").tempdir().map_err(|e| e.to_string())?;
         let root = temp.path().canonicalize().map_err(|e| e.to_string())?;
         let (opts, ladder) = parse_ladder(&[
             "--report-dir".to_owned(),
@@ -2820,7 +2820,7 @@ mod tests {
 
     #[test]
     fn crate_destinations_are_checked_before_creation() -> Result<(), String> {
-        let temp = blaze_core::temp::TempDir::new("perfladder-paths-").map_err(|e| e.to_string())?;
+        let temp = tempfile::Builder::new().prefix("perfladder-paths-").tempdir().map_err(|e| e.to_string())?;
         let root = temp.path().join("checkout");
         std::fs::create_dir(&root).map_err(|e| e.to_string())?;
         let root = root.canonicalize().map_err(|e| e.to_string())?;

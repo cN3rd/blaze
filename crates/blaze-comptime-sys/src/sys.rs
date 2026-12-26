@@ -33,13 +33,12 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use crate::comptime::{
     Answer, Call, ClockKind, FileKind, Guest, GuestEffect, GuestError, GuestEvent, GuestOpts, Nanos, Stream, SysError, Want,
     WireLimits, Words,
 };
 use blaze_own::planted::{NoPlant, Planted};
-use blaze_own::{Alloc, DropWith, LinearGuard, cap::{BTreeMap, Vec}, replace_linear, swap_linear, take_option};
+use blaze_own::{Alloc, cap::{BTreeMap, Vec}};
 
 use crate::errno::{Errno, Os};
 use crate::plant::SysPlant;

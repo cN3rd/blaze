@@ -10,12 +10,12 @@
 //! the final excess and the minimum and maximum over all boundaries, relative to its start.
 //! The span length and final excess also give the open count used by rank and select.
 
+use crate::scratch::{Guarded, guard};
 use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, cap::Vec};
 use blaze_surface::Item;
 use core::{fmt, ops::RangeInclusive};
 
-use crate::scratch::{Guarded, guard};
 
 const MAGIC: [u8; 4] = *b"BPT1";
 const HEADER: usize = 8;

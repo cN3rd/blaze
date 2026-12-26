@@ -60,9 +60,9 @@ use super::{
 };
 use crate::{Key, must_err, must_ok, must_some};
 
-const HEADER_BYTES: u64 = blaze_int::Cast::<usize, u64>::widen(HEADER);
-const ENTRY_BYTES: u64 = blaze_int::Cast::<usize, u64>::widen(ENTRY);
-const FOOTER_BYTES: u64 = blaze_int::Cast::<usize, u64>::widen(FOOTER);
+const HEADER_BYTES: u64 = (HEADER as u64);
+const ENTRY_BYTES: u64 = (ENTRY as u64);
+const FOOTER_BYTES: u64 = (FOOTER as u64);
 
 /// A tag no store owns: the test's own asks (a clock, a listing).
 const OWN: u64 = 1 << 60;
@@ -91,7 +91,7 @@ fn reads() -> [Namespace; 3] {
 
 /// The namespace record `n` is put under: the three in turn.
 fn space(n: u32) -> Namespace {
-    writes()[blaze_int::idx(n) % 3]
+    writes()[(n as usize) % 3]
 }
 
 fn cfg(n: u64, boot: u64, durable: bool, root: &Frame) -> PlainConfig<&Frame> {
@@ -117,8 +117,8 @@ fn key(n: u32) -> Key {
 }
 
 fn value(n: u32) -> Vec<u8> {
-    let len = (blaze_int::idx(n) * 37) % 700;
-    (0..len).map(|i| blaze_int::idx(n).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]).collect()
+    let len = ((n as usize) * 37) % 700;
+    (0..len).map(|i| (n as usize).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]).collect()
 }
 
 struct Actor<'f> {
@@ -181,11 +181,11 @@ impl Meter {
         if !self.on || !segment {
             return;
         }
-        let piece = blaze_int::Cast::<u64, u32>::truncate(tag.0);
+        let piece = (tag.0 as u32);
         if piece >= 2 * INDEX_PIECE {
             return;
         }
-        let len = blaze_int::Cast::<usize, u64>::widen(bytes.len());
+        let len = (bytes.len() as u64);
         if piece >= INDEX_PIECE {
             self.flying.insert(tag.0, (len, true));
             self.index_alive += len;
@@ -1383,7 +1383,7 @@ fn caught_or_broke(seeds: u64, plants: [Plant; 3], durable: bool, cut: impl Fn(u
 /// .. failed: plain/manifests-..: no such file").
 #[test]
 fn the_oracle_catches_a_skipped_directory_sync() {
-    caught_or_broke(64, [Plant::SkipDirSync, Plant::SkipDirSync, Plant::None], true, |seed| Some(40 + (blaze_int::Cast::<u64, u32>::truncate(seed) * 7) % 200));
+    caught_or_broke(64, [Plant::SkipDirSync, Plant::SkipDirSync, Plant::None], true, |seed| Some(40 + ((seed as u32) * 7) % 200));
 }
 
 /// The control of the lost log: after a power cut took the log the newest slot names (no
@@ -1392,12 +1392,12 @@ fn the_oracle_catches_a_skipped_directory_sync() {
 #[test]
 fn the_oracle_catches_an_append_to_a_lost_log() {
     let plants = [Plant::AppendToLostLog, Plant::AppendToLostLog, Plant::AppendToLostLog];
-    caught_or_broke(64, plants, false, |seed| Some(40 + (blaze_int::Cast::<u64, u32>::truncate(seed) * 7) % 200));
+    caught_or_broke(64, plants, false, |seed| Some(40 + ((seed as u32) * 7) % 200));
 }
 
 #[test]
 fn the_oracle_catches_a_skipped_segment_sync() {
-    caught(64, [Plant::SkipDataSync, Plant::SkipDataSync, Plant::None], true, |seed| Some(40 + (blaze_int::Cast::<u64, u32>::truncate(seed) * 7) % 200));
+    caught(64, [Plant::SkipDataSync, Plant::SkipDataSync, Plant::None], true, |seed| Some(40 + ((seed as u32) * 7) % 200));
 }
 
 /// The control of the namespace rule: a reader whose lookup searches every namespace, not only
@@ -1407,7 +1407,7 @@ fn the_oracle_catches_a_skipped_segment_sync() {
 fn the_oracle_catches_a_lookup_that_ignores_the_namespace() {
     let plants = [Plant::None, Plant::None, Plant::IgnoresNamespace];
     caught(4, plants, false, |_| None);
-    caught(16, plants, false, |seed| Some(40 + (blaze_int::Cast::<u64, u32>::truncate(seed) * 13) % 300));
+    caught(16, plants, false, |seed| Some(40 + ((seed as u32) * 13) % 300));
 }
 
 /// The control of durable mode's order (the segment synced before the flip that names it). The
@@ -2338,8 +2338,8 @@ fn check_segment_accepts_exactly_what_seal_segment_sealed() {
 }
 
 fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
-    let count = blaze_int::idx(tape.int_in(0..=60u32, "records"));
-    let namespace = writes()[blaze_int::idx(tape.int_in(0..=2u32, "namespace"))];
+    let count = (tape.int_in(0..=60u32, "records") as usize);
+    let namespace = writes()[(tape.int_in(0..=2u32, "namespace") as usize)];
     { 
         let mut given = must_ok(<cap::SmallVec<_> as blaze_own::cap::TryAlloc>::try_reserved(count), "allocate record inputs");
         for _ in 0..count {
@@ -2364,9 +2364,9 @@ fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
             first.entry(record.key).or_insert((record.tag, *bytes));
         }
         assert_eq!((checked.namespace, blaze_int::idx(checked.count)), (namespace, first.len()));
-        let run = &out[must_ok(usize::try_from(checked.index_at), "value fits usize")..must_ok(usize::try_from(checked.index_at), "value fits usize") + blaze_int::idx(checked.count) * ENTRY];
+        let run = &out[must_ok(usize::try_from(checked.index_at), "value fits usize")..must_ok(usize::try_from(checked.index_at), "value fits usize") + (checked.count as usize) * ENTRY];
         let mut read = BTreeMap::new();
-        for i in 0..blaze_int::idx(checked.count) {
+        for i in 0..(checked.count as usize) {
             let entry = must_ok(Entry::decode(&run[i * ENTRY..(i + 1) * ENTRY]), "decode index entry");
             let payload = &out[must_ok(usize::try_from(entry.at), "value fits usize")..must_ok(usize::try_from(entry.at + u64::from(entry.len)), "value fits usize")];
             assert!(read.insert(entry.key, (entry.tag, payload)).is_none(), "a key twice in one index");
@@ -2569,8 +2569,8 @@ impl TierWorld {
             keys.extend_from_slice(&self.rows[i].keys);
             self.gone.insert(self.rows[i].id);
         }
-        let overhead = blaze_int::Cast::<usize, u64>::widen(HEADER + FOOTER);
-        let out = len.saturating_sub(dead).saturating_sub((blaze_int::Cast::<usize, u64>::widen(picked.len()) - 1) * overhead).max(overhead);
+        let overhead = ((HEADER + FOOTER) as u64);
+        let out = len.saturating_sub(dead).saturating_sub(((picked.len() as u64) - 1) * overhead).max(overhead);
         // THE CAP, where the store checks it (`copy_live`, before a byte of the copy is
         // written): a copy past it is refused.
         if out > most {
@@ -2614,7 +2614,7 @@ impl TierWorld {
             return Err(format!("after cleanup {}, {} segments of {bytes} bytes, past the bound {}", self.cleanups, self.rows.len(), tiers.segments_most(bytes)));
         }
         // Every committed record is readable, once, and nothing else is.
-        self.held.resize(blaze_int::idx(self.next_key), 0);
+        self.held.resize((self.next_key as usize), 0);
         self.held.fill(0);
         let mut held = 0;
         for key in self.rows.iter().flat_map(|it| it.keys.iter()) {
@@ -3610,7 +3610,7 @@ fn a_ranged_index_probe_finds_every_key_in_few_reads() {
 fn a_hundred_thousand_row_gets_use_a_small_probe_bound() {
     const ROWS: u32 = 100_000;
     let run = run_of(ROWS);
-    let count = blaze_int::idx(ROWS);
+    let count = (ROWS as usize);
     let prefix_at = |i: usize| blaze_format::rows::prefix(&run[i * ENTRY..i * ENTRY + 8]);
     // Exact-division control from 75ce877461: five guesses, a 16-row fence, then bisection.
     // The key's known rank gives the result of each comparison without another lookup.
@@ -3623,7 +3623,7 @@ fn a_hundred_thousand_row_gets_use_a_small_probe_bound() {
             let at = if guesses < 5 && most > least {
                 guesses += 1;
                 let span = u128::from(most - least) + 1;
-                lo + must_ok(usize::try_from((u128::from(want - least) * blaze_int::Cast::<usize, u128>::widen(hi - lo)) / span), "value fits usize")
+                lo + must_ok(usize::try_from((u128::from(want - least) * ((hi - lo) as u128)) / span), "value fits usize")
             } else if guesses == 5 && hi - lo > 32 {
                 guesses += 1;
                 if moved_lo { lo + 16 } else { hi - 1 - 16 }
@@ -3692,7 +3692,7 @@ impl Builder {
         let mut it = Statement {
             namespace,
             segment: SegmentId(described.digest),
-            len: must_ok(SegmentLen::new(blaze_int::Cast::<usize, u64>::widen(bytes.len())), "valid segment length"),
+            len: must_ok(SegmentLen::new((bytes.len() as u64)), "valid segment length"),
             toolchain: ContentId([7; 32]),
             records: described.count,
             tier: Tier::Top,
@@ -3765,7 +3765,7 @@ fn published(source: &LocalDir, builder: &Builder, root: &Frame) -> (Vec<u8>, Co
     let (seg, bytes) = must_some(ci.core().segment(committed.segments[0]), "committed segment present");
     let bytes = must_some(bytes, "segment mapped").to_vec();
     let values: Vec<Vec<u8>> = (0..8).map(value).collect();
-    let records: Vec<(RecordRef, &[u8])> = (0..8).map(|n| (RecordRef { tag: TAG, key: key(n).0 }, &values[blaze_int::idx(n)][..])).collect();
+    let records: Vec<(RecordRef, &[u8])> = (0..8).map(|n| (RecordRef { tag: TAG, key: key(n).0 }, &values[(n as usize)][..])).collect();
     let mut sealed = Vec::new_in(Global);
     must_ok(seal_segment(Namespace::PUBLIC, &records, &mut sealed), "seal segment");
     assert_eq!(sealed, bytes, "seal_segment and the commit wrote different bytes for the same records");
@@ -4157,7 +4157,7 @@ fn scrubbing(seed: u64, segments: u32, cut_after: Option<u32>, plant: Plant) -> 
     // never reaches it.
     let (row, bytes) = must_some(w[0].store.segment(rotted), "named");
     let index = row.run(must_some(bytes, "mapped here"));
-    let target = must_some((0..blaze_int::idx(row.count)).rev().map(|i| Entry::read(&index[i * ENTRY..(i + 1) * ENTRY])).find(|it| it.len > 0), "a record with a payload");
+    let target = must_some((0..(row.count as usize)).rev().map(|i| Entry::read(&index[i * ENTRY..(i + 1) * ENTRY])).find(|it| it.len > 0), "a record with a payload");
     let bad = must_some(keys_of[&rotted].clone().find(|&n| key(n).0 == target.key), "the record's key");
     drop(w);
     sim.crash();
@@ -4316,8 +4316,8 @@ fn lanes(seed: u64, workers: u32, rounds: u32, cut_at: Option<Cut>, plant: Plant
         for round in 0..rounds {
             put.clear();
             for turn in 0..workers {
-                let w = (turn + round + blaze_int::Cast::<u64, u32>::truncate(seed)) % workers;
-                let lane = ids[blaze_int::idx(w)];
+                let w = (turn + round + (seed as u32)) % workers;
+                let lane = ids[(w as usize)];
                 let keys = (0..3).map(|i| w * 10_000 + round * 10 + i);
                 for n in keys.chain([SHARED + round]) {
                     // Matched by variant: `matches!` left the must-handle `PutError` live on every
@@ -4390,7 +4390,7 @@ fn lanes(seed: u64, workers: u32, rounds: u32, cut_at: Option<Cut>, plant: Plant
         let Some(bytes) = bytes else { continue };
         let run = row.run(bytes);
         let mut seen = BTreeSet::new();
-        for i in 0..blaze_int::idx(row.count) {
+        for i in 0..(row.count as usize) {
             if !seen.insert(Entry::read(&run[i * ENTRY..(i + 1) * ENTRY]).key) {
                 return Err(format!("segment {id:016x} indexes one key twice"));
             }
@@ -4446,11 +4446,11 @@ fn two_builders_on_other_lanes_write_equal_segments() {
             keys.reverse();
         }
         for (i, n) in keys.into_iter().enumerate() {
-            let lane = ids[i % blaze_int::idx(workers)];
+            let lane = ids[i % (workers as usize)];
             must_ok(store.put_in(lane, key(n), Namespace::LOCAL, TAG, &value(n)), "a put");
             // A second worker puts some keys again, with equal bytes.
             if n % 7 == 0 {
-                must_ok(store.put_in(ids[(i + 1) % blaze_int::idx(workers)], key(n), Namespace::LOCAL, TAG, &value(n)), "a put");
+                must_ok(store.put_in(ids[(i + 1) % (workers as usize)], key(n), Namespace::LOCAL, TAG, &value(n)), "a put");
             }
         }
         must_ok(store.commit_lanes(), "a commit");
@@ -4487,7 +4487,7 @@ fn endpoint_find<'a>(n: usize, key: &ContentId, mut key_of: impl FnMut(usize) ->
             }
             match last - first {
                 0 => lo + (hi - lo) / 2,
-                span => lo + must_ok(usize::try_from((u128::from(want - first) * blaze_int::Cast::<usize, u128>::widen(hi - 1 - lo)) / u128::from(span)), "value fits usize"),
+                span => lo + must_ok(usize::try_from((u128::from(want - first) * ((hi - 1 - lo) as u128)) / u128::from(span)), "value fits usize"),
             }
         } else {
             lo + (hi - lo) / 2
@@ -4973,15 +4973,15 @@ fn run_commit_meter_case(seed: u64, plant: Plant) -> Result<(), String> {
     use blaze_keyed::exec::RecordRef;
 
     let piece_bytes = 2048usize;
-    let window_cap = u64::from(COMMIT_PIECES_IN_FLIGHT) * (blaze_int::Cast::<usize, u64>::widen(piece_bytes));
+    let window_cap = u64::from(COMMIT_PIECES_IN_FLIGHT) * ((piece_bytes as u64));
     let root = test_root();
-    let base = (blaze_int::Cast::<u64, u32>::truncate(seed)) * 100;
+    let base = ((seed as u32)) * 100;
 
     // All payloads live in the frame through both commit paths and the seal oracle.
     let mut expected = blaze_own::FixedVec::<(Key, &[u8]), 26>::new();
     for i in 0..12u32 {
         let k = key(1000 + base + i);
-        let v = root.alloc_slice_fill_with(700 + blaze_int::idx(i) * 53, |_| (i * 31 + blaze_int::Cast::<u64, u32>::truncate(seed)).to_le_bytes()[0]);
+        let v = root.alloc_slice_fill_with(700 + (i as usize) * 53, |_| (i * 31 + (seed as u32)).to_le_bytes()[0]);
         v[0] = must_ok(u8::try_from(i), "value fits u8");
         must_ok(expected.push((k, v)), "twelve store puts");
     }
@@ -4990,9 +4990,9 @@ fn run_commit_meter_case(seed: u64, plant: Plant) -> Result<(), String> {
     for i in 0..6u32 {
         let k = key(2000 + base + i);
         let v = if i == 0 {
-            root.alloc_slice_fill_with(10_333, |j| (j * 17 + blaze_int::Cast::<u64, usize>::truncate(seed)).to_le_bytes()[0])
+            root.alloc_slice_fill_with(10_333, |j| (j * 17 + (seed as usize)).to_le_bytes()[0])
         } else {
-            root.alloc_slice_fill_with(1_300 + blaze_int::idx(i) * 211, |j| (j * 13 + blaze_int::idx(i)).to_le_bytes()[0])
+            root.alloc_slice_fill_with(1_300 + (i as usize) * 211, |j| (j * 13 + (i as usize)).to_le_bytes()[0])
         };
         batch.put(k, TAG, v).map_err(|why| super::oracle_text("batch put", why))?;
         must_ok(expected.push((k, v)), "six batch puts");
@@ -5000,7 +5000,7 @@ fn run_commit_meter_case(seed: u64, plant: Plant) -> Result<(), String> {
     // Lent records share their immutable bytes with the expected values.
     let lent_recs: &[LentRecord<'_>] = root.alloc_slice_fill_with(8, |i| {
         let k = key(3000 + base + must_ok(u32::try_from(i), "value fits u32"));
-        let bytes: &[u8] = root.alloc_slice_fill_with(1_900 + i * 173, |j| (j * 7 + blaze_int::Cast::<u64, usize>::truncate(seed)).to_le_bytes()[0]);
+        let bytes: &[u8] = root.alloc_slice_fill_with(1_900 + i * 173, |j| (j * 7 + (seed as usize)).to_le_bytes()[0]);
         must_ok(expected.push((k, bytes)), "eight lent records");
         LentRecord { key: k, namespace: Namespace::LOCAL, tag: TAG, bytes, crc: record_crc(&k.0, TAG, bytes), refresh: false }
     });
@@ -5049,7 +5049,7 @@ fn run_commit_meter_case(seed: u64, plant: Plant) -> Result<(), String> {
     if meter.alive_most > window_cap {
         return Err("the commit meter: peak in-flight payload bytes exceeded cap".into());
     }
-    if meter.write_most > blaze_int::Cast::<usize, u64>::widen(piece_bytes) {
+    if meter.write_most > (piece_bytes as u64) {
         return Err("the commit meter: single WriteAt exceeded piece_bytes".into());
     }
     // Verify byte-for-byte equality with `seal_segment`!

@@ -34,7 +34,6 @@ use blaze_own::blaze_int::idx;
 use blaze_own::{Alloc, cap};
 
 use crate::drive::{Place, Records};
-use crate::guarded::{Guarded, guard};
 use crate::sys::Data;
 use crate::{tls, unwind, wide};
 

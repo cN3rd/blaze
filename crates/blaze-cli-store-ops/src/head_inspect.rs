@@ -22,7 +22,7 @@ impl plain::ManifestReader for ManifestLogs<'_> {
         if self.entries.kind(index) != EntryKind::File {
             return None;
         }
-        if at.checked_add(Cast::<usize, u64>::widen(len))? > self.entries.len_of(index) {
+        if at.checked_add((len as u64))? > self.entries.len_of(index) {
             return Some(&[]);
         }
         let path = self.entries.path(index).ok()?;
@@ -41,7 +41,7 @@ pub fn inspect_store_head(
     entries: &Entries,
     index: usize,
 ) -> Option<plain::HeadInspection> {
-    if entries.kind(index) != EntryKind::File || entries.len_of(index) > Cast::<usize, u64>::widen(plain::HEAD_LEN) {
+    if entries.kind(index) != EntryKind::File || entries.len_of(index) > (plain::HEAD_LEN as u64) {
         return None;
     }
     let path = entries.path(index).ok()?;

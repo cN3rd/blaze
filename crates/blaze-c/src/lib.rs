@@ -38,11 +38,10 @@
 // #![deny(blaze::process_static)]
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
 extern crate alloc;
 
 use blaze_format_core::{WriteBuffer, WriterIn};
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 
 pub mod canon;

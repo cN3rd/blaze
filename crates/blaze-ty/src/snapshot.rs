@@ -3,11 +3,9 @@
 //! gaps zeroed, and the trailing digest covers the entire preceding image.
 //! Canonical ids are local to this image. Solver markers are task-local caches.
 
-use blaze_own::cap::VecCompat;
 use blaze_id::{ContentId, ItemKey};
 
 use blaze_own::{Alloc, cap::Vec};
-use crate::guarded::guard;
 use crate::ids::{MOST_ROWS, PRESETS, TAG_CONST, TAG_LIST, TAG_REGION, TAG_TY, ix};
 use crate::kind::{self, Role, ct, re, ty};
 use crate::properties::{Facts, PLANES, Summary, derive, primitive};

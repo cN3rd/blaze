@@ -2090,7 +2090,7 @@ fn serde_type_mentions(ty: &str, name: &str) -> bool {
         .any(|token| token == name)
 }
 
-fn serde_borrowed_lifetimes<'a, 'alloc, 'scratch>(
+fn serde_borrowed_lifetimes<'a, 'scratch>(
     alloc: Alloc<'scratch>,
     adt: &'a ParsedAdt,
     field: &ParsedField,
@@ -2401,7 +2401,7 @@ fn emit_serde(plan: &SerdePlan, alloc: Alloc<'_>) -> Option<String> {
     out.finish()
 }
 
-fn gen_serde_serialize<'a>(
+fn gen_serde_serialize(
     alloc: Alloc<'_>,
     adt: &ParsedAdt,
     cattrs: &SerdeContainerAttrs,

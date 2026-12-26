@@ -1649,7 +1649,7 @@ fn place_rows<T: Send>(
     while let Some((result, duplicate)) = results.pop() {
         let why = if duplicate {
             if let Some(Err(previous)) = result {
-                bstd::error::ignored(previous, Ignore::DuplicateChunk);
+                drop(previous);
             }
             BootImageError::BadSection { what: "placement chunk ran twice" }
         } else {
@@ -1660,7 +1660,7 @@ fn place_rows<T: Send>(
             }
         };
         if let Err(later) = first {
-            bstd::error::ignored(later, Ignore::AfterEarlierChunk);
+            drop(later);
         }
         first = Err(why);
     }
@@ -1816,7 +1816,7 @@ impl BuildBinder<'_> {
         if self.refused.is_none() {
             self.refused = Some(why);
         } else {
-            bstd::error::ignored(why, Ignore::AfterFirstRefusal);
+            drop(why);
         }
         ImageError::Unbound { target }
     }
@@ -2288,7 +2288,7 @@ fn load_extent<D: Driver>(
     let Some(held) = lent.get(&keys.record).map_err(BootImageError::Cas)? else {
         return Ok(None);
     };
-    if held.tag != ReservedTag::Image.tag() || bstd::int::Cast::<usize, u64>::widen(held.bytes.len()) != extent.len
+    if held.tag != ReservedTag::Image.tag() || (held.bytes.len() as u64) != extent.len
         || blaze_launch_rt::bzex::record_id(held.bytes) != extent.id.0
     {
         return Err(BootImageError::DigestMismatch);
@@ -2479,11 +2479,11 @@ fn mapped_record(
     if meta.mode & 0o7777 != boot_mode()?.bits() || meta.look.len != len {
         return Ok(None);
     }
-    if len < bstd::int::Cast::<usize, u64>::widen(HEADER_LEN) || len > bstd::int::Cast::<usize, u64>::widen(MOST_IMAGE_BYTES) {
+    if len < (HEADER_LEN as u64) || len > (MOST_IMAGE_BYTES as u64) {
         return Err(BootImageError::BadSection { what: "invalid boot extent length" });
     }
     let mapping = dir.map_read(cx, path).map_err(BootImageError::Fs)?;
-    if bstd::int::Cast::<usize, u64>::widen(mapping.bytes().len()) != len {
+    if (mapping.bytes().len() as u64) != len {
         return Err(BootImageError::DigestMismatch);
     }
     Ok(Some(mapping))
@@ -2539,7 +2539,7 @@ pub(crate) fn materialize_record(
     bytes: &[u8],
 ) -> Result<(), BootImageError> {
     let path = record_path(record)?;
-    if let Some(mapping) = mapped_record(cx, records_dir, &path, bstd::int::Cast::<usize, u64>::widen(bytes.len()))? {
+    if let Some(mapping) = mapped_record(cx, records_dir, &path, (bytes.len() as u64))? {
         // An intact header does not certify the code pages under this name.
         if mapping.bytes() != bytes {
             return Err(BootImageError::DigestMismatch);
@@ -2829,7 +2829,7 @@ mod tests {
         };
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
         let mut image = { Scratch::new(alloc) };
-        match bstd::test::expect_err(build_image(head, &groups, geom, false, alloc, &mut image)) {
+        match build_image(head, &groups, geom, false, alloc, &mut image).unwrap_err() {
             BootImageError::DecodeDatum { symbol, .. } => assert_eq!(symbol, datums[0].symbol),
             other => panic!("expected a bad datum, got {other:?}"),
         }
@@ -2904,7 +2904,7 @@ mod tests {
                     *seen = true;
                     Err(BootImageError::MissingOutsideName { symbol: [u8::try_from(i).expect("row index"); 32] })
                 });
-                match bstd::test::expect_err(failed) {
+                match failed.unwrap_err() {
                     BootImageError::MissingOutsideName { symbol } => assert_eq!(symbol, [0; 32]),
                     other => panic!("unexpected placement failure: {other:?}"),
                 }
@@ -3071,7 +3071,7 @@ mod tests {
         let corrupt = corrupt.as_mut_slice();
         let last = corrupt.len() - 1;
         corrupt[last] ^= 0xff;
-        let error = bstd::test::expect_err(ImageView::verify(corrupt));
+        let error = ImageView::verify(corrupt).unwrap_err();
         match error {
             BootImageError::DigestMismatch => {}
             error => panic!("expected DigestMismatch, got {error:?}"),
@@ -3349,9 +3349,9 @@ mod tests {
             built: false, omitted: 0, first_omission: Some(BootImageMissReason::EmptyGroups),
         });
         let corrupt = Group::code(Row { key: live.key, ..stale });
-        match bstd::test::expect_err(build_from_groups_with_opt(
+        match build_from_groups_with_opt(
             head, [corrupt, good].into_iter(), &DummyFront, &store, None, None, geom, false, alloc, &mut refused,
-        )) {
+        ).unwrap_err() {
             BootImageError::Store(StoreError::Failed { .. }) => {}
             other => panic!("expected a store failure, got {other:?}"),
         }
@@ -3548,9 +3548,9 @@ mod tests {
         corrupt[0] ^= 1;
         records.publish(&cx, &path, Content::bytes(corrupt), Durable::No).expect("corrupt copy");
         records.set_mode(&cx, &path, READ_ONLY, Durable::No).expect("seal corrupt copy");
-        bstd::test::assert_err(materialize_record(&cx, &records, selected.record, &new_image));
+        assert!((materialize_record(&cx, &records, selected.record, &new_image)).is_err());
         let (_, bad) = find_and_materialize(&cx, &records, &lent, key).expect("lookup").expect("mapped file");
-        bstd::test::assert_err(ImageView::read(bad.bytes()));
+        assert!((ImageView::read(bad.bytes())).is_err());
         drop(bad);
         records.set_mode(&cx, &path, FileMode::FILE, Durable::No).expect("legacy writable mode");
         materialize_record(&cx, &records, selected.record, &new_image).expect("replace writable inode");
@@ -3578,7 +3578,7 @@ mod tests {
         assert_eq!(selected.record, shared.record);
         assert_ne!(selected.manifest, shared.manifest);
         lent.point(ReservedTag::Image.tag(), &shared.pointer, &selected.manifest).expect("swap manifest");
-        let error = bstd::test::expect_err(load_cas(&lent, other));
+        let error = load_cas(&lent, other).unwrap_err();
         match error {
             BootImageError::DigestMismatch => {}
             error => panic!("swapped manifest must fail authentication, got {error:?}"),

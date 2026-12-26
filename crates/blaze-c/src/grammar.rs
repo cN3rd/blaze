@@ -55,7 +55,6 @@
 //! with each token's byte range in the call's text: an error names its argument and that range,
 //! which is item-relative (rule 71).
 
-use blaze_own::cap::VecCompat;
 use blaze_own::Alloc;
 use blaze_own::cap::{BTreeSet, Vec};
 

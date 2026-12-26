@@ -13,12 +13,11 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::BTreeMapCompat;
 use blaze_own::cap::VecCompat;
 use alloc::string::ToString as _;
 use std::io::Read as _;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
-use blaze_own::{Alloc, AllocFailure, DropWith, Int as _, LinearGuard, Vec};
+use blaze_own::{Alloc, AllocFailure, Int as _, Vec};
 use blaze_text::{Put, PutDisplay as _, Show, Writes as _};
 
 use crate::pack::{self, Builder, Mode, PackRefused, Sink};

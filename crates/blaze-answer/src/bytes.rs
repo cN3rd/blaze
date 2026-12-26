@@ -2,7 +2,7 @@
 //! only code that touches a byte of a segment by hand. Every read here indexes a slice whose
 //! bounds the segment's open checked (segment.rs), so none of it fails on bytes that opened.
 
-use blaze_own::{Alloc, LenIdx, cap};
+use blaze_own::{LenIdx, cap};
 
 /// Widen a host length to the wire format's 64-bit length field.
 pub(crate) fn len64(len: usize) -> u64 {

@@ -171,7 +171,7 @@ mod tests {
         let (new_last, new_leaves) = draw(tape, "new");
         let harness = |e: SealError| {
             let words = std::format!("{e}");
-            bstd::error::ignored(e, TestIgnore::OracleWords);
+            drop(e);
             Broke::Harness(words)
         };
         let old = seal(&old_last, &old_leaves, frame).map_err(harness)?.as_slice().to_vec();

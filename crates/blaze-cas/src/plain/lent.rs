@@ -29,7 +29,7 @@ use blaze_int::Int;
 use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
 use blaze_keyed::store::{Holder, Put, StoreError, TwoValues};
 use blaze_mem::Kept;
-use blaze_own::{AllocFailure, Arc, DropWith, Erased, cap::Vec as CapVec, replace_linear};
+use blaze_own::{AllocFailure, Arc, DropWith, Erased, cap::Vec as CapVec};
 
 use super::arena::{Arena, ArenaCaps, ArenaMemError, ArenaView, RunEntry, Visibility};
 use super::core::{CommitDurability, CommitScope, Committed, GcPlan, LentRecord, Named, POINTER_LEN, PidCheck, Probes, PutPath, ReadProbeHit, Renewed, Report, Sliced};

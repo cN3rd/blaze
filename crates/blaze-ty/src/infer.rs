@@ -10,7 +10,7 @@
 //! an integer type), a const for const variables. Writes are logged only while a snapshot is
 //! open; with none open, `find` halves paths (writes nobody can roll back to before).
 
-use blaze_own::{Alloc, DropWith, replace_linear};
+use blaze_own::Alloc;
 
 use blaze_own::cap::Vec;
 

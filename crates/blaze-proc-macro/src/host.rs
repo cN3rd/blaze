@@ -32,7 +32,7 @@ use std::{
     ffi::{CStr, CString, c_void},
     fs,
     hash::{Hash as _, Hasher as _},
-    io::{self, Read as _},
+    io::Read as _,
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::{

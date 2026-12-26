@@ -224,7 +224,7 @@ fn crash_case<W: fix::Writer>(seed: u64, cut: usize, inner: W) -> Result<(), std
     let done = fix::apply(&cx, &root, &writer, &listed, &["all"], frame);
     // Matched, not `is_ok()` on it: the cut's refusal is a must-handle error, so each arm takes it.
     if cut >= 2 {
-        let _both_written = bstd::test::expect_ok(done);
+        let _both_written = done.unwrap();
         io.crash();
     } else {
         match done {

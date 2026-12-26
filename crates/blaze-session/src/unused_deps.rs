@@ -87,7 +87,7 @@ const MEMBER_DEPS_MAGIC: &[u8; 4] = b"BMD1";
 /// different prefix sets can never collide under one key across target/bin switches or edits).
 pub(crate) fn semantic_deps_key(bytes: &[u8]) -> Key {
     let mut h = blaze_ids::Hasher::new(SEMANTIC_DEPS_DOMAIN);
-    h.update(&(bstd::int::Cast::<usize, u64>::widen(bytes.len())).to_le_bytes());
+    h.update(&((bytes.len() as u64)).to_le_bytes());
     h.update(bytes);
     Key(h.finish())
 }
@@ -1734,7 +1734,7 @@ mod tests {
 
     #[test]
     fn member_deps_bmd1_round_trips_and_rejects_corrupt_bytes() {
-        let frame = bstd::test::expect_ok(Frame::with_reserve(1 << 20, bstd::mem::Tag::Other));
+        let frame = Frame::with_reserve(1 << 20, bstd::mem::Tag::Other).unwrap();
         let mut bin_roots = GuardedVec::new_in(frame.arena().alloc());
         bin_roots.push("app/src/main.rs");
         let mut dev_roots = GuardedVec::new_in(frame.arena().alloc());
@@ -2000,7 +2000,7 @@ mod tests {
         }
         match conflict {
             Err(e @ CliError::Store(crate::store::StoreFailure::TwoValues { .. })) => {
-                bstd::error::ignored(e, TestIgnore::ExpectedTwoValuesControl);
+                drop(e);
             }
             Err(error) => return Err(error),
             Ok(()) => return Err(CliError::Text { what: "the legacy key accepted conflicting BSD1 payloads" }),

@@ -88,7 +88,7 @@ use blaze_own::cap::Vec;
 use blaze_own::{Alloc, Bump};
 use blaze_unit_graph::{PackageMetaVars, UnitGraph, UnitKind};
 
-use crate::guarded::{GuardedString, GuardedVec, guard};
+use crate::guarded::{GuardedString, GuardedVec};
 use crate::units::{Origin, UnitCrates};
 
 /// Every name cargo sets for every crate it compiles (the cargo book's list for crates), sorted:

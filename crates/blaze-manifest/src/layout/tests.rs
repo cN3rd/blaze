@@ -7,7 +7,6 @@ use alloc::vec::Vec;
 use alloc::{format, vec};
 
 use blaze_own::cap::Vec as CapVec;
-use blaze_own::{DropWith, LinearGuard};
 
 use super::{DepKind, Entry, Layout, LayoutError, Need, Pass, Source, Units};
 

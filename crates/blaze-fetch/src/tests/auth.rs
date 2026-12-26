@@ -11,9 +11,9 @@
 
 use blaze_ids::ContentId;
 use blaze_manifest::lock::{Lock, LockId};
-use blaze_own::cap::{Vec as CapVec, VecDeque};
+use blaze_own::cap::VecDeque;
 use blaze_own::{
-    Alloc, BTreeMap, BrandedAlloc, DropWith, FixedString, Full, LinearGuard, String as OwnString,
+    Alloc, BTreeMap, BrandedAlloc, FixedString, Full, String as OwnString,
 };
 use blaze_sim::{Broke, Config, Tape};
 use blaze_text::{Writes as _, text_in};

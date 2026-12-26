@@ -7,27 +7,27 @@ use crate::util::checkout::git;
 
 /// The base's tree as files, for a ratchet to count it: `crates/`, the root manifest and
 /// `tools/` of the commit, from `git archive`, in a temporary directory removed when this is.
-pub struct BaseTree {
-    pub(super) dir: blaze_core::temp::TempDir,
+pub(crate) struct BaseTree {
+    pub(super) dir: tempfile::TempDir,
 }
 
 impl BaseTree {
     pub(super) fn new() -> std::io::Result<Self> {
-        let dir = blaze_core::temp::TempDir::new("blaze-ratchet-base-")?;
+        let dir = tempfile::Builder::new().prefix("blaze-ratchet-base-").tempdir()?;
         Ok(Self { dir })
     }
 
     /// The base's checkout root.
-    pub fn root(&self) -> PathBuf {
-        self.dir.join("tree")
+    pub(crate) fn root(&self) -> PathBuf {
+        self.dir.path().join("tree")
     }
 }
 
 /// [`BaseTree`] of the commit `base` of the checkout at `root`.
-pub fn base_tree(root: &Path, base: &str) -> Result<BaseTree, BaseError> {
+pub(crate) fn base_tree(root: &Path, base: &str) -> Result<BaseTree, BaseError> {
     let failed = |what: &'static str| move |why: String| BaseError::Git { base: base.to_owned(), what, why };
     let tree = BaseTree::new().map_err(|e| failed("make a directory for its tree")(e.to_string()))?;
-    let tar = tree.dir.join("base.tar");
+    let tar = tree.dir.path().join("base.tar");
     let tar_arg = tar.to_str().ok_or_else(|| failed("archive its tree")("non-UTF-8 archive path".to_owned()))?;
     let id = commit_id(root, base)?;
     let has_apps = !git(root, &["ls-tree", "--name-only", &id, "--", APPS_MANIFEST])

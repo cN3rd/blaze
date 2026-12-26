@@ -24,7 +24,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-use blaze_own::cap::VecCompat;
 use core::alloc::Allocator;
 use super::{
     SimplifyError,
@@ -1039,7 +1038,7 @@ mod tests {
     use super::{
         ParamProof, apply_semantic_proofs, to_idx,
     };
-    use crate::simplify::sound_tests::{must_ok, must_ok_msg, must_some_msg};
+    use crate::simplify::sound_tests::{must_ok, must_some_msg};
     use crate::{
         Block, Flags, Func, IntCond, Op, Ty, View,
         builder::{Builder, Full, Param, Variadic},

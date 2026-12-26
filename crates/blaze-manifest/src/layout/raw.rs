@@ -4,7 +4,7 @@
 //! range of its line. Nothing here knows another manifest or a file.
 
 use blaze_own::cap::{BrandedVec, Vec as CapVec};
-use blaze_own::{Alloc, BTreeMap, BrandedAlloc, DropWith, LinearGuard, String, Vec, replace_linear, take_option};
+use blaze_own::{Alloc, BTreeMap, BrandedAlloc, String, Vec};
 use semver::{Version, VersionReq};
 use toml_edit::{Document, Item, Value};
 use edition::PackageEdition;

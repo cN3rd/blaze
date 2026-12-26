@@ -1962,7 +1962,7 @@ impl Drop for TempDirGuard {
         if let Err(error) = fs::remove_dir_all(&self.0) {
             if error.kind() != std::io::ErrorKind::NotFound {
                 if let Err(report) = writeln!(std::io::stderr(), "cannot remove build-script work directory {}: {error}", self.0.display()) {
-                    bstd::error::ignored(report, crate::native_unit::UnitIgnore::WorkCleanup);
+                    drop(report);
                 }
             }
         }

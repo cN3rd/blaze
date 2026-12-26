@@ -675,7 +675,7 @@ impl<'h, 'd> Driver<'h, 'd> {
         let mut items = 0;
         self.last_delta_files = tree.drain_deltas(|file| items += file.items.len());
         self.last_delta_items = items;
-        self.overlay_delta_hits += bstd::int::Cast::<usize, u64>::widen(self.last_delta_files);
+        self.overlay_delta_hits += (self.last_delta_files as u64);
         self.last_lthash = tree.workspace_lthash();
         Ok(())
     }

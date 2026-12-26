@@ -1,6 +1,5 @@
 //! Target layout facts shared by type-system clients.
 
-use blaze_int::Cast;
 
 use crate::{IntTy, UintTy};
 
@@ -14,7 +13,7 @@ pub enum PtrBytes {
 
 impl PtrBytes {
     pub const fn from_bytes(bytes: u8) -> Option<Self> {
-        Self::from_u64(Cast::<u8, u64>::widen(bytes))
+        Self::from_u64(bytes as u64)
     }
 
     /// Decode the full width before any narrowing of layout metadata.
@@ -34,7 +33,7 @@ impl PtrBytes {
     }
 
     pub const fn bytes_u64(self) -> u64 {
-        Cast::<u32, u64>::widen(self.bytes())
+        self.bytes() as u64
     }
 
     pub const fn bits(self) -> u32 {

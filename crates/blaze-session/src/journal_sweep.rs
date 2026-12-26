@@ -892,7 +892,7 @@ impl<'t> Taken<'t> {
     /// ([`judge`]: the unit's stored place and `journal` must be one journal, in order).
     pub(crate) fn vouched(&mut self, stored: Stored<'_>, names: &'t [&'t str], journal: Cursor) {
         let arena = self.frame.arena();
-        let name_at = bstd::int::idx(self.names.push(&arena, ""));
+        let name_at = (self.names.push(&arena, "") as usize);
         let since = stored.cursor_of(Where::Checkout, "");
         let heard = Heard { replayed: None, asked: names };
         self.heard(Where::Checkout, "", name_at, since, journal, None, heard);
@@ -916,7 +916,7 @@ impl<'t> Taken<'t> {
     /// then calling [`Taken::pair_with_helper`], without opening a redundant OS journal stream.
     pub(crate) fn refused_with_helper_place(&mut self, journal: Cursor, helper: [u8; HELPER_PLACE]) {
         let arena = self.frame.arena();
-        let name_at = bstd::int::idx(self.names.push(&arena, ""));
+        let name_at = (self.names.push(&arena, "") as usize);
         self.refuse(Refused::NoCursor);
         {  self.units.push(Unit { at: Where::Checkout, name: name_at, cursor: Some(journal), since: None, heard: None }); }
         self.helper_place = Some(helper);
@@ -928,7 +928,7 @@ impl<'t> Taken<'t> {
     /// written; every leaf of the checkout is statted.
     pub(crate) fn refused_without_replay(&mut self) {
         let arena = self.frame.arena();
-        let name_at = bstd::int::idx(self.names.push(&arena, ""));
+        let name_at = (self.names.push(&arena, "") as usize);
         self.refuse(Refused::NoCursor);
         self.direct_sweep = true;
         {  self.units.push(Unit { at: Where::Checkout, name: name_at, cursor: None, since: None, heard: None }); }
@@ -1000,7 +1000,7 @@ impl<'t> Taken<'t> {
     fn replay(&mut self, cx: &Cx, clock: &Clock, dir: &Dir<ReadWrite>, at: Where, name: &str, stored: Stored<'_>) {
         let cx = cx.span("sweep: one folder's journal replayed");
         let arena = self.frame.arena();
-        let name_at = bstd::int::idx(self.names.push(&arena, name));
+        let name_at = (self.names.push(&arena, name) as usize);
         let since = stored.cursor_of(at, name);
         let started = clock.now();
         let asked = dir.changes_since(&cx, since.unwrap_or(Cursor::None));

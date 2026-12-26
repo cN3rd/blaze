@@ -13,7 +13,7 @@ use core::fmt;
 use blaze_code::record::{OWN_CODE, OWN_RELRO, Space, Target, TrapRow, TrapSource, Word};
 use blaze_lir::Verified;
 use blaze_lir::legalize::LegalizeError;
-use blaze_own::{Alloc, LinearGuard};
+use blaze_own::Alloc;
 use blaze_tier::{Emitted, Reloc, RelocKind};
 
 use crate::routines::{Called, RoutinePlaces};

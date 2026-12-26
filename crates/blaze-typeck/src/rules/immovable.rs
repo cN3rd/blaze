@@ -26,13 +26,12 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
 use blaze_own::{Alloc, Vec};
 
 use crate::body::{Expr, Pat, Stmt, UnOp};
 use crate::columns::{AdjustKind, CaptureKind};
 use crate::diag::{About, At, DiagCode};
-use crate::error::{CheckError, Limit, Stop, table_alloc};
+use crate::error::{CheckError, Limit, Stop};
 use crate::ids::{ExprId, ItemKey, LangItem, Mutbl, Name, PatId};
 use crate::machine::Machine;
 use crate::portable::{PNode, PTy, PTys};

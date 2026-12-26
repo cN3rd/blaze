@@ -1482,8 +1482,8 @@ fn waited_groups_lines<'f>(
             let mut h = blaze_ids::Hasher::new("blaze-cli rendered wait group 1");
             h.update(&[group.cause.kind.wire_byte()]).update(&group.cause.subject.0)
                 .opt_part(reason.map(str::as_bytes)).update(&group.tasks.to_le_bytes())
-                .update(&group.items.to_le_bytes()).update(&bstd::int::Cast::<usize, u64>::widen(group.files.len()).to_le_bytes())
-                .update(&bstd::int::Cast::<usize, u64>::widen(group.crates.len()).to_le_bytes());
+                .update(&group.items.to_le_bytes()).update(&(group.files.len() as u64).to_le_bytes())
+                .update(&(group.crates.len() as u64).to_le_bytes());
             for name in group.crates.iter().take(crate::not_checked::CRATES_SHOWN) {
                 h.part(name.as_bytes());
             }
@@ -2121,7 +2121,7 @@ fn next_entry_path<'m>(reader: &mut Reader<'m>) -> Result<Option<&'m str>, Lines
                                 } else {
                                     "a finding's place pieces are malformed"
                                 };
-                                bstd::error::ignored(why, Ignore::WordsCarried);
+                                drop(why);
                                 Err(LinesError::at(reader.at, what))
                             }
                         }
@@ -2213,7 +2213,7 @@ fn section_key(presentation: ContentId, path: &str, text: ContentId, findings: C
 /// `unplaced`, `finding`).
 fn findings_digest(prints: &[Print<'_>], wanted: &[print::Wanted<'_>]) -> ContentId {
     let mut h = blaze_ids::Hasher::new(FINDINGS_DOMAIN);
-    h.update(&bstd::int::Cast::<usize, u64>::widen(prints.len()).to_le_bytes());
+    h.update(&(prints.len() as u64).to_le_bytes());
     for (finding, wanted) in prints.iter().zip(wanted.iter()) {
         h.update(&[finding.name.kind.wire_byte()]).update(&finding.name.subject.0).update(&finding.rule.to_le_bytes())
             .update(&finding.start.to_le_bytes()).update(&finding.end.to_le_bytes());

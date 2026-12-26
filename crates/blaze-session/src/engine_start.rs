@@ -215,7 +215,7 @@ impl<'n> RunProcs<'n, '_> {
             Ok(None) => return Err(said(format_args!("no proc-macro runner: the unit graph's record is not in the store's snapshot (engine_start.rs `RunProcs`)"))),
             Err(why) => {
                 let refusal = said(format_args!("no proc-macro runner: the unit graph's record could not be read from the store's snapshot (engine_start.rs `RunProcs`): {why}"));
-                bstd::error::ignored(why, Ignore::SaidInRefusal);
+                drop(why);
                 return Err(refusal);
             }
         };
@@ -231,7 +231,7 @@ impl<'n> RunProcs<'n, '_> {
         let laid = crate::units::lay(cx, self.root, &stamps, &mut rows, env.toolchain, env.heap, frame, erased.handle())
             .map_err(|error| {
                 let refusal = said(format_args!("no proc-macro runner: the workspace's layout: {error}"));
-                bstd::error::ignored(error, Ignore::SaidInRefusal);
+                drop(error);
                 refusal
             })?;
         let Some(lockfile) = laid.lock.as_ref() else {
@@ -249,7 +249,7 @@ impl<'n> RunProcs<'n, '_> {
             crate::units::emit_proc_macro_lock_files(cx, self.root, &stamps, proc_macros, lockfile.lock, checkout_dirs, None, &mut rows, frame)
                 .map_err(|error| {
                     let refusal = said(format_args!("no proc-macro runner: macro files: {error}"));
-                    bstd::error::ignored(error, Ignore::SaidInRefusal);
+                    drop(error);
                     refusal
                 })?;
         }
@@ -307,9 +307,9 @@ pub(crate) fn end_procs<'n, F: Fn() -> crate::job_texts::MadeProcs<'n>>(cx: &Cx,
 fn first_of<T, E: fmt::Display>(cx: &Cx, err: &Out, command: &str, first: CliError, ran: Result<T, E>) -> CliError {
     if let Err(also) = ran {
         let told = err.line(cx, format_args!("blaze {command}: the run itself failed too: {also}"));
-        bstd::error::ignored(also, Ignore::SaidBeforeAnother);
+        drop(also);
         if let Err(unsaid) = told {
-            bstd::error::ignored(unsaid, Ignore::SaidBeforeAnother);
+            drop(unsaid);
         }
     }
     first
@@ -1118,7 +1118,7 @@ fn decode_root_from_store<'a, 'm>(
             Err(err) => {
                 match store_err {
                     None => store_err = Some(err),
-                    Some(_) => bstd::error::ignored(err, Ignore::AfterFirstRead),
+                    Some(_) => drop(err),
                 }
                 None
             }
@@ -1171,7 +1171,7 @@ fn decode_task_table_from_store<'m>(
                 Err(error) => {
                     match store_err {
                         None => store_err = Some(error),
-                        Some(_) => bstd::error::ignored(error, Ignore::AfterFirstRead),
+                        Some(_) => drop(error),
                     }
                     None
                 }
@@ -1530,7 +1530,7 @@ pub(crate) fn body_ids_with_root<'a, 'r: 'a, 'm: 'a>(
     let frame = standing.frame;
     let refused = |error: RunIdsError<'_>| {
         let shown = blaze_own::text::format(frame, core::format_args!("{error}")).as_str().into();
-        bstd::error::ignored(error, Ignore::KeptAsWords);
+        drop(error);
         CliError::Start(StartError::BodyIds { shown })
     };
     validate_crate_list_invariants(list, alloc).map_err(refused)?;
@@ -1692,7 +1692,7 @@ fn suite_item_delta<'a, 'r: 'a, 'm: 'a>(
     let frame = standing.frame;
     let refused = |error: RunIdsError<'_>| {
         let shown = blaze_own::text::format(frame, core::format_args!("{error}")).as_str().into();
-        bstd::error::ignored(error, Ignore::KeptAsWords);
+        drop(error);
         CliError::Start(StartError::BodyIds { shown })
     };
     let toolchain = standing.toolchain;
@@ -2435,7 +2435,7 @@ impl StartupPrefetchError {
             CliError::GrantSpec(e) => Self::GrantSpec(e),
             CliError::Usage(u) => Self::Usage(u),
             other => {
-                bstd::error::ignored(other, Ignore::RecomputeOnCoordinator);
+                drop(other);
                 Self::RecomputeOnCoordinator
             }
         }
@@ -2502,7 +2502,7 @@ fn mount_lazy_run_ids<'a, 'r: 'a>(
 ) -> Result<ReadableRunIds<'a>, crate::run_parent::ParentError> {
     let parsed = RunIds::read_with_snapshot(table_bytes, lazy_snapshot, bump).map_err(|why| {
         let shown = std::boxed::Box::from(blaze_own::text::format(frame, core::format_args!("{why}")).as_str());
-        bstd::error::ignored(why, Ignore::KeptAsWords);
+        drop(why);
         crate::run_parent::ParentError::BodyIds { shown }
     })?;
     if !parsed.matches_build(build.0, build.1) {
@@ -2513,7 +2513,7 @@ fn mount_lazy_run_ids<'a, 'r: 'a>(
     let from = crate::run_ids::ReadsFrom::new(lazy_rows, asked, crate::run_ids::Most::USUAL);
     parsed.reading::<crate::run_ids::Production>(from).map_err(|why| {
         let shown = std::boxed::Box::from(blaze_own::text::format(frame, core::format_args!("{why}")).as_str());
-        bstd::error::ignored(why, Ignore::KeptAsWords);
+        drop(why);
         crate::run_parent::ParentError::BodyIds { shown }
     })
 }
@@ -2603,7 +2603,7 @@ fn run_program_with(
     };
     let native = native_res.map_err(|error| {
         let shown = blaze_own::text::format(frame, core::format_args!("{error}")).as_str().into();
-        bstd::error::ignored(error, Ignore::KeptAsWords);
+        drop(error);
         CliError::Start(StartError::Native { shown })
     })?;
     phases.mark_cx(cx, "run_inventory", frame);
@@ -2740,13 +2740,13 @@ fn run_program_with(
         let crates = run_names::crates_of_by_need(cx, &found, owner, &mut *store, &mut *bodies, &mut *reads, &scope_records, env, dirs_ref, frame, heap)
             .map_err(|error| {
                 let shown = std::boxed::Box::from(blaze_own::text::format(frame, core::format_args!("{error}")).as_str());
-                bstd::error::ignored(error, Ignore::KeptAsWords);
+                drop(error);
                 crate::run_parent::ParentError::Names { shown }
             })?;
         let records = run_names::names_in(cx, root, crates, procs, seen_ref, impl_shelf, frame)
             .map_err(|error| {
                 let shown = std::boxed::Box::from(blaze_own::text::format(frame, core::format_args!("{error}")).as_str());
-                bstd::error::ignored(error, Ignore::KeptAsWords);
+                drop(error);
                 crate::run_parent::ParentError::Names { shown }
             })?;
         opened = Some((records, crates));
@@ -3554,7 +3554,7 @@ pub(crate) fn run_tests_status(
                         .map(|image| image.send)
                         .map_err(|error| {
                             let refusal = crate::work::held_str(blaze_own::text::format(frame, core::format_args!("{error}")).as_str(), frame);
-                            bstd::error::ignored(error, Ignore::SaidInRefusal);
+                            drop(error);
                             refusal
                         });
                     images.push(image);
@@ -3614,7 +3614,7 @@ pub(crate) fn run_tests_status(
                                     .as_str(),
                                     frame,
                                 );
-                                bstd::error::ignored(error, Ignore::SaidInRefusal);
+                                drop(error);
                                 if !bin_native_errors.contains_key(bin_unit.package) {
                                     bin_native_errors.insert(bin_unit.package, shown);
                                 }
@@ -3864,7 +3864,7 @@ mod tests {
         lent1.put(&blaze_cas::Key(table_a.0), Namespace::LOCAL, blaze_keyed::kind::ReservedTag::Drive.tag(), fake_bzri).expect("the fake body ids kept");
         super::save_last_body_ids_if_moved(&lent1, &ptr_wt_a, root_a, table_a).expect("the checkout anchor kept");
         super::save_last_body_ids_if_moved(&lent1, &ws_ptr, root_a, table_a).expect("the workspace anchor kept");
-        let _after = bstd::test::expect_ok(after_answer(&cx, &lent1, 0));
+        let _after = after_answer(&cx, &lent1, 0).unwrap();
 
         // Worktree B opens the shared store on its first edit: its checkout pointer misses, so it
         // adopts Worktree A's anchor through the workspace pointer and hits delta BZRI.
@@ -3911,7 +3911,7 @@ mod tests {
         // Repeat save with identical (root1, table_key1) must write nothing.
         super::save_last_body_ids_if_moved(&lent1, &ptr_whole, root1, table_key1).expect("the anchor kept again");
         assert_eq!(lent1.counts().puts, puts_after_first, "unchanged anchor must not perform redundant puts");
-        let _after = bstd::test::expect_ok(after_answer(&cx, &lent1, 0));
+        let _after = after_answer(&cx, &lent1, 0).unwrap();
 
         // Reload after restart: anchor must recover (root1, fake_bzri).
         let lent2 = open_lent(lent1.into_store().into_driver(), 102);
@@ -4011,7 +4011,7 @@ mod tests {
             loaded,
             Some(super::DecodedNativeMemo { key: c_img_key, send: Some((NativeLoadMode::Lazy, &words[..], &items[..])) })
         );
-        let _after = bstd::test::expect_ok(after_answer(&cx, &lent1, 0));
+        let _after = after_answer(&cx, &lent1, 0).unwrap();
 
         let lent2 = open_lent(lent1.into_store().into_driver(), 302);
         assert_eq!(
@@ -4079,7 +4079,7 @@ mod tests {
         assert!(super::load_test_inventory_cache(&lent1, graph_out, bump).expect("an empty store's inventory").is_none());
         super::save_test_inventory_cache(&lent1, graph_out, payload.as_slice()).expect("the inventory kept");
         assert_eq!(super::load_test_inventory_cache(&lent1, graph_out, bump).expect("the inventory read"), Some(payload.as_slice()));
-        let _after = bstd::test::expect_ok(after_answer(&cx, &lent1, 0));
+        let _after = after_answer(&cx, &lent1, 0).unwrap();
 
         let lent2 = open_lent(lent1.into_store().into_driver(), 402);
         let loaded = super::load_test_inventory_cache(&lent2, graph_out, bump).expect("the reopened inventory read").expect("reopened BZTI");
@@ -4331,8 +4331,8 @@ mod tests {
             let _guard = crate::units::ActiveManifestGuard::enter(Some("pkg/Cargo.toml"), heap.shared());
             crate::units::active_root_manifest(&frame)
         };
-        bstd::test::assert_eq!(root_manifest, "pkg/Cargo.toml");
-        bstd::test::assert_eq!(crate::units::active_manifest_path(&frame), None);
+        assert_eq!(root_manifest, "pkg/Cargo.toml");
+        assert_eq!(crate::units::active_manifest_path(&frame), None);
 
         let launch = crate::program::Launch {
             fs: &fs,
@@ -4365,14 +4365,14 @@ mod tests {
         let Ok(rel_prof) = rel_pref else {
             panic!("widened-anchor release prefetch must open pkg/Cargo.toml cleanly");
         };
-        bstd::test::assert_eq!(test_prof, (ProfilePanic::Abort, OverflowChecks::Off));
-        bstd::test::assert_eq!(run_prof, (ProfilePanic::Abort, OverflowChecks::Off));
-        bstd::test::assert_eq!(rel_prof, (ProfilePanic::Unwind, OverflowChecks::On));
+        assert_eq!(test_prof, (ProfilePanic::Abort, OverflowChecks::Off));
+        assert_eq!(run_prof, (ProfilePanic::Abort, OverflowChecks::Off));
+        assert_eq!(rel_prof, (ProfilePanic::Unwind, OverflowChecks::On));
 
         // Negative control: opening root `"Cargo.toml"` MUST fail with `NotFound`, proving
         // the widened checkout genuinely has no top-level manifest.
         match super::dev_profile_settings(&cx, &root, "Cargo.toml", &frame) {
-            Err(crate::CliError::Fs(fs_err)) => bstd::test::assert_eq!(fs_err.kind, bstd::fs::FsKind::NotFound),
+            Err(crate::CliError::Fs(fs_err)) => assert_eq!(fs_err.kind, bstd::fs::FsKind::NotFound),
             other => panic!("expected NotFound for absent root Cargo.toml, got {other:?}"),
         }
     }

@@ -27,7 +27,7 @@ use blaze_core::{Driver, Mapping, Native};
 use papaya::HashMap as SharedMap;
 use parking_lot::Mutex;
 use blaze_int::Int;
-use blaze_own::{CachePadded, Erased, Share, cap};
+use blaze_own::{CachePadded, Share, cap};
 use blaze_keyed::{
     kind::{Key as KeyOf, Kind, Namespace, Tag},
     store::{Compacted, ENTRY, Generation, HEADER, Holder, Put, Read, RootRef, SegmentId, Store, StoreError, TwoValues},

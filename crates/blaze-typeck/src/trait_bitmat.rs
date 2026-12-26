@@ -2,10 +2,9 @@
 //! Admit only heads for which equality of Shape implies equality of Self.
 //! A fingerprint is never evidence for a semantic verdict.
 
-use blaze_own::cap::VecCompat;
 use blaze_own::hash_tables::ReservedMap as _;
 use hashbrown::HashMap as Map;
-use blaze_own::{Alloc, DropWith, LinearGuard};
+use blaze_own::Alloc;
 use blaze_own::cap::Vec;
 use crate::error::table_alloc;
 use blaze_own::blaze_int::idx;

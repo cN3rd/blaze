@@ -159,7 +159,7 @@ impl<'a> Drain<'a> {
             Ok(names) => names,
             Err(why) => {
                 let text = ErrorText::show(show_with(|out| _ = out.str("opening names: ").put_display(&why)), frame, alloc);
-                bstd::error::ignored(why, Ignore::KeptAsWords);
+                drop(why);
                 return Err(text);
             }
         };
@@ -220,7 +220,7 @@ fn drain_records<'n>(
         for root in roots.iter() {
             if let Err(why) = crate::check_cancelled() {
                 let text = ErrorText::show(show_with(|out| _ = out.put_display(&why)), frame, alloc);
-                bstd::error::ignored(why, Ignore::KeptAsWords);
+                drop(why);
                 return Err(text);
             }
             let reached = world.each_from(core::slice::from_ref(root), alloc, |world, body| {
@@ -282,7 +282,7 @@ fn check_one_body<'n>(
 fn emit_line(cx: &Cx, err: &Out, message: impl Show, alloc: blaze_own::Alloc<'static>) -> Result<(), ErrorText> {
     if let Err(why) = err.line(cx, message) {
         let text = ErrorText::show(show_with(|out| _ = out.put_display(&why)), cx.frame(), alloc);
-        bstd::error::ignored(why, Ignore::KeptAsWords);
+        drop(why);
         return Err(text);
     }
     Ok(())

@@ -32,7 +32,7 @@ use core::alloc::Allocator;
 
 use blaze_core::planted::{NoPlant, Planted};
 use crc32fast::Hasher as Crc32;
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, cap::Vec};
+use blaze_own::{Alloc, Erased, cap::Vec};
 
 use super::io::{BlockIo, PAGE_BYTES, PageBuf, StoragePlant, core_error};
 use super::slab::{AppendSlab, SlabOffset};

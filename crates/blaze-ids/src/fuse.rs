@@ -16,8 +16,8 @@ use blaze_int::splitmix::SplitMixExt;
 use blaze_own::BoxSliceCompat;
 use core::alloc::Allocator;
 
-use blaze_int::{Int, idx};
-use blaze_own::{Alloc, DropWith, Erased, LinearGuard, Vec as OwnVec, cap::Vec as CapVec};
+use blaze_int::Int;
+use blaze_own::{Alloc, Erased, Vec as OwnVec, cap::Vec as CapVec};
 
 use rand_xoshiro::SplitMix64;
 use blaze_int::splitmix::mix;
@@ -126,7 +126,7 @@ impl<A: Allocator + Clone> Fuse8<A> {
                 segment_length,
                 first_slots,
                 // alloc: the filter's fingerprints, once per seed tried
-                fingerprints: crate::boxed_table(idx(total_slots), alloc.clone(), || 0),
+                fingerprints: crate::boxed_table(total_slots as usize, alloc.clone(), || 0),
             };
             let filled = { let alloc = cx; filter.fill(keys.as_slice(), alloc) };
             if filled {
@@ -159,7 +159,7 @@ impl<A: Allocator + Clone> Fuse8<A> {
         }
         let (first_slots, total_slots) =
             checked_slot_counts(segments, segment_length).ok_or(FuseError::SegmentCount)?;
-        if fingerprints.len() != idx(total_slots) {
+        if fingerprints.len() != (total_slots as usize) {
             return Err(FuseError::FingerprintLength);
         }
         // alloc: the decoded filter owns its fingerprints, once per filter received
@@ -209,9 +209,9 @@ impl<A: Allocator> Fuse8<A> {
         // The high product is below first_slots. XOR changes only the in-segment
         // offset, so all three indices fit the validated usize fingerprint length.
         [
-            idx(first),
-            idx((first + length) ^ ((hash >> 18).truncate_to::<u32>() & mask)),
-            idx((first + 2 * length) ^ (hash.truncate_to::<u32>() & mask)),
+            (first as usize),
+            (((first + length) ^ ((hash >> 18).truncate_to::<u32>() & mask)) as usize),
+            (((first + 2 * length) ^ (hash.truncate_to::<u32>() & mask)) as usize),
         ]
     }
 

@@ -32,7 +32,6 @@ use blaze_own::Alloc;
 use blaze_own::cap::{String as CapString, Vec as CapVec};
 
 use crate::{
-    guarded::{Guarded, guard},
     protocol::Method,
     record,
     wire::{Malformed, Reader, Writer},

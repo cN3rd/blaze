@@ -11,6 +11,7 @@
 // #![blaze::sans_io]
 // #![deny(blaze::sans_io_core)]
 
+use blaze_own::{AllocFailure, Erased, cap::Vec as CapVec};
 use blaze_own::cap::VecCompat;
 use std::alloc::Global;
 
@@ -19,7 +20,6 @@ use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
 use blaze_ids::{ContentId, crc32c};
 use blaze_int::{Cast, Int};
-use blaze_own::{AllocFailure, Erased, cap::Vec as CapVec};
 use blaze_keyed::{
     exec::RecordRef,
     kind::{Namespace, Tag},
@@ -113,7 +113,7 @@ impl PlaceName {
     /// The name, in a const too (blaze-cli joins it to the store's root at compile time).
     /// Non-UTF-8 form letters yield a sentinel rejected by `parse`.
     pub const fn as_str(&self) -> &str {
-        let Ok(name) = core::str::from_utf8(self.bytes.split_at(Cast::<u8, usize>::widen(self.len)).0) else { return "invalid" };
+        let Ok(name) = core::str::from_utf8(self.bytes.split_at(self.len as usize).0) else { return "invalid" };
         name
     }
 
@@ -170,7 +170,7 @@ const MANIFEST_HEADER: usize = 40;
 const SEGMENT_ROW: usize = 88;
 
 /// `at` rounded up to [`ALIGN`], or `u64::MAX` if the aligned end cannot fit.
-pub const fn aligned(at: u64) -> u64 {
+pub(super) const fn aligned(at: u64) -> u64 {
     crate::ceil_ratio_u64(at, ALIGN).saturating_mul(ALIGN)
 }
 
@@ -992,7 +992,7 @@ pub fn seal_segment<A: core::alloc::Allocator + Clone>(namespace: Namespace, rec
 }
 
 // Every u8 padding length passed to the streaming hasher fits this block.
-const ZEROS: [u8; Cast::<u8, usize>::widen(u8::MAX)] = [0; Cast::<u8, usize>::widen(u8::MAX)];
+const ZEROS: [u8; u8::MAX as usize] = [0; (u8::MAX as usize)];
 
 /// The entries a footer says its segment holds, or `None` when the bytes are not a footer.
 pub(crate) fn footer_count(bytes: &[u8]) -> Option<u32> {
@@ -1457,7 +1457,7 @@ pub(crate) fn find_ranged(
 }
 
 /// Entries one ranged read of a remote index takes: 64 KiB.
-pub(crate) const PROBE_WINDOW: u64 = (64 << 10) / Cast::<usize, u64>::widen(ENTRY);
+pub(crate) const PROBE_WINDOW: u64 = (64 << 10) / (ENTRY as u64);
 
 /// A file no generation names any more, kept until no process can still be about to open it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2142,7 +2142,7 @@ impl<K: Eq> Edits<K> {
     }
 }
 
-pub(crate) const APPEND: usize = Cast::<u32, usize>::widen(u32::MAX);
+pub(crate) const APPEND: usize = u32::MAX as usize;
 const DELTA_HEADER: usize = 60;
 
 /// The set rows use exactly the checkpoint row codec (including Row::new).

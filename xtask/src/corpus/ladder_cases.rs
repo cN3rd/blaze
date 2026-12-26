@@ -83,7 +83,7 @@ fn minimized_repros() -> Result<(), String> {
         project.reproduced_originally && project.active_deps == deps,
         "reference rejection prevents removing the last dependency",
     )?;
-    let tmp = blaze_core::temp::TempDir::new("corpus-repro-").map_err(|e| e.to_string())?;
+    let tmp = tempfile::Builder::new().prefix("corpus-repro-").tempdir().map_err(|e| e.to_string())?;
     let meta = ReproHeaderMeta {
         original_crate: "example".to_owned(),
         cluster_id: target.cluster_id,
@@ -688,7 +688,7 @@ pub(super) fn rerun_and_ratchet() -> Result<(), String> {
     let partial = plan_smart_rerun(&ids, &previous, "same", &profiles("partial"), target, &sizes);
     let mut frontier = super::ledger::CorpusLedger::new();
     frontier.upsert(pass.clone());
-    let tmp = blaze_core::temp::TempDir::new("corpus-history-").map_err(|e| e.to_string())?;
+    let tmp = tempfile::Builder::new().prefix("corpus-history-").tempdir().map_err(|e| e.to_string())?;
     let old = tmp.path().join("saved.rs");
     std::fs::write(&old, "fn main() {}").map_err(|e| e.to_string())?;
     frontier.upsert(LedgerEntry {

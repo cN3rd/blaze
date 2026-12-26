@@ -3,7 +3,6 @@
 
 use blaze_own::cap::VecInCompat;
 use blaze_own::hash_tables::ReservedMap as _;
-use blaze_own::cap::VecCompat;
 use blaze_own::blaze_int::idx;
 use hashbrown::HashMap;
 use blaze_own::{Alloc, Soa, Vec};

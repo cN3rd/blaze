@@ -14,7 +14,7 @@ use blaze_own::cap::VecCompat;
 use core::time::Duration;
 
 use blaze_core::wait::Deadline;
-use blaze_own::{Alloc, DropWith, cap::Vec, planted::Planted, replace_linear};
+use blaze_own::{Alloc, cap::Vec, planted::Planted};
 use blaze_roots::{Digest, Limits, ReadList, ReadListOpts, RelPath, RootId, RootsPlant, Seen};
 
 use super::{

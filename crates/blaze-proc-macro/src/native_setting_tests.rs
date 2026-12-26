@@ -803,10 +803,10 @@ fn pinned_sysroot_is_accepted_and_threads_target_sysroot_and_darwin_min_into_cla
 
     let owned = command_native_setting_for_pinned(home_s, &verified, "cross-darwin", linux_host, alloc)
         .required("command_native_setting_for_pinned must accept VerifiedPinnedSysroot");
-    bstd::test::assert_eq!(owned.sysroot, Sysroot::Pinned { sha256: digest });
-    bstd::test::assert_eq!(owned.sdk.as_str(), real_path.as_str());
+    assert_eq!(owned.sysroot, Sysroot::Pinned { sha256: digest });
+    assert_eq!(owned.sdk.as_str(), real_path.as_str());
     let digest_hex = const_hex::encode(&digest);
-    bstd::test::assert_eq!(owned.sdk_version.as_str(), digest_hex.as_str());
+    assert_eq!(owned.sdk_version.as_str(), digest_hex.as_str());
 
     // 2. Pin table specifying a 64-hex pinned sysroot directly is accepted by `native_setting_with_link_in` (never refused with `PinnedSysroot`).
     let custom_table = format!(
@@ -825,8 +825,8 @@ fn pinned_sysroot_is_accepted_and_threads_target_sysroot_and_darwin_min_into_cla
         alloc,
     )
     .required("Sysroot::Pinned in clang table must be accepted");
-    bstd::test::assert_eq!(from_table.sysroot, Sysroot::Pinned { sha256: digest });
-    bstd::test::assert_eq!(from_table.sdk_version.as_str(), digest_hex.as_str());
+    assert_eq!(from_table.sysroot, Sysroot::Pinned { sha256: digest });
+    assert_eq!(from_table.sdk_version.as_str(), digest_hex.as_str());
     fs::write(darwin_sdk.join("changed.h"), b"#define VERSION 2\n").required("add cross header");
     let (_, updated, _) = resolve_verified_pinned_sysroot("aarch64-apple-darwin", Some(darwin_s), Some(home_s), alloc)
         .required("resolve changed sysroot");
@@ -851,17 +851,15 @@ fn pinned_sysroot_is_accepted_and_threads_target_sysroot_and_darwin_min_into_cla
         push_pinned_sysroot_flags("aarch64-apple-darwin", real_path.as_str(), &["-O2"], &mut flags, alloc);
         flags
     };
-    bstd::test::assert_eq!(darwin_flags.len(), 4);
+    assert_eq!(darwin_flags.len(), 4);
     let darwin_strs: [&str; 4] = core::array::from_fn(|i| darwin_flags[i].as_str());
-    bstd::test::assert_eq!(
-        darwin_strs,
-        [
-            "--target=aarch64-apple-darwin",
-            "--sysroot",
-            real_path.as_str(),
-            "-mmacosx-version-min=13.0",
-        ]
-    );
+    assert_eq!(darwin_strs,
+    [
+        "--target=aarch64-apple-darwin",
+        "--sysroot",
+        real_path.as_str(),
+        "-mmacosx-version-min=13.0",
+    ]);
 
     // 5. Linux cross target emits `--target`, `--sysroot <root>`, and `-idirafter <root>/include` WITHOUT `-mmacosx-version-min`.
     let linux_flags = {
@@ -869,18 +867,16 @@ fn pinned_sysroot_is_accepted_and_threads_target_sysroot_and_darwin_min_into_cla
         push_pinned_sysroot_flags("aarch64-unknown-linux-gnu", "/opt/sysroots/linux-arm64", &["-O2"], &mut flags, alloc);
         flags
     };
-    bstd::test::assert_eq!(linux_flags.len(), 5);
+    assert_eq!(linux_flags.len(), 5);
     let linux_strs: [&str; 5] = core::array::from_fn(|i| linux_flags[i].as_str());
-    bstd::test::assert_eq!(
-        linux_strs,
-        [
-            "--target=aarch64-unknown-linux-gnu",
-            "--sysroot",
-            "/opt/sysroots/linux-arm64",
-            "-idirafter",
-            "/opt/sysroots/linux-arm64/include",
-        ]
-    );
+    assert_eq!(linux_strs,
+    [
+        "--target=aarch64-unknown-linux-gnu",
+        "--sysroot",
+        "/opt/sysroots/linux-arm64",
+        "-idirafter",
+        "/opt/sysroots/linux-arm64/include",
+    ]);
 
     let _ = fs::remove_dir_all(&home);
 }

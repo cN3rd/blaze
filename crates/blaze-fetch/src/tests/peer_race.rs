@@ -11,7 +11,6 @@
 //!    rejected before any HTTP request is emitted.
 //! Network failures are also exercised through a local HTTP server.
 
-use blaze_own::cap::VecCompat;
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use blaze_ids::ContentId;
