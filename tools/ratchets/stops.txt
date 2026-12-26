@@ -43,7 +43,6 @@ blaze-comptime/rungs/derive-hello	2
 blaze-cond	116
 blaze-consteval	209
 blaze-core	928
-blaze-ctx	68
 blaze-deflate	228
 blaze-diag-parse	33
 blaze-drive	91
@@ -183,10 +182,7 @@ harness/harness-native-ui-view	36
 harness/harness-proto	8
 harness/harness-video	6
 harness/harness-vt	7
-intern	41
 parser	390
 rustc_lexer	7
-syntax	161
-syntax-tree	112
 target-features	37
 test-utils	78

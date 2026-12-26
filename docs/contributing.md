@@ -5,7 +5,6 @@ Blaze is a Rust compiler, builder, runner and tester written in standard Rust (e
 ## Where changes go
 
 - `crates/` contains the compiler, CLI, build planner, cache and launcher.
-- `apps/` is a second Cargo workspace containing `blaze-ctx`, `intern`, `syntax` and `syntax-tree`.
 - `toolchain/UPSTREAM` and `toolchain/library-overlay/` describe pinned upstream rust-src plus local changes; `crates/blaze-toolchain/PINNED` pins the cut shelf.
 - `.github/workflows/rustc.yaml` is the active CI workflow.
 - `xtask/` holds the development scripts, run as `cargo xtask <name>` (see [building with Cargo](rust-build.md#development-scripts)). `docs/plan/` holds design history, not current rules.

@@ -9,7 +9,6 @@ Install a Rust nightly named `nightly` for the local commands below. CI pins `ni
 ```sh
 cargo +nightly check --workspace --all-targets
 cargo +nightly test --workspace --lib --bins
-(cd apps && cargo +nightly test --workspace)
 cargo +nightly build --release -p blaze-cli -p blaze-launcher
 ```
 
@@ -18,7 +17,6 @@ The last command produces `target/release/blaze` and `target/release/blaze-launc
 ## Map
 
 - `crates/`: compiler front end, build orchestration, code generation, store, runtime, CLI and launcher.
-- `apps/`: separate Cargo workspace for `blaze-ctx`, `intern`, `syntax`, `syntax-tree`.
 - `toolchain/UPSTREAM`, `toolchain/library-overlay/`, `crates/blaze-toolchain/PINNED`: pinned nightly rust-src, local changes and cut-shelf digest. The complete standard library is not vendored here.
 - `xtask/`: development scripts (`cargo xtask --help`). `docs/plan/` is historical design material, not a feature list.
 - `.github/workflows/rustc.yaml`: the active CI workflow.

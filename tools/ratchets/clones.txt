@@ -95,7 +95,5 @@ harness/harness-proto	105
 harness/harness-video	1
 parser	14
 rustc_lexer	3
-syntax	246
-syntax-tree	29
 target-features	5
 test-utils	3

@@ -9,7 +9,6 @@ blaze-cli	6081
 blaze-cli-spec	343
 blaze-cond	35
 blaze-consteval	460
-blaze-ctx	87
 blaze-ladder	3930
 blaze-launcher	10
 blaze-lint	674
@@ -27,4 +26,3 @@ harness-native-flecs	5
 harness-native-kip	11
 harness-proto	20
 harness-video	2
-syntax	1416

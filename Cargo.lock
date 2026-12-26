@@ -1263,16 +1263,6 @@ name = "blaze-pins"
 version = "0.0.0"
 
 [[package]]
-name = "blaze-portable-pgo"
-version = "0.0.0"
-dependencies = [
- "blaze-ids",
- "blaze-lir",
- "blaze-own",
- "blaze-sim",
-]
-
-[[package]]
 name = "blaze-proc-macro"
 version = "0.0.0"
 dependencies = [

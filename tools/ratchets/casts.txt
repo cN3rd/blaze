@@ -35,7 +35,6 @@ blaze-comptime-sys	186
 blaze-cond	13
 blaze-consteval	369
 blaze-core	723
-blaze-ctx	27
 blaze-deflate	152
 blaze-drive	41
 blaze-dust	5
@@ -159,10 +158,7 @@ harness/vendor/hyperion-api-layouts	5
 harness/vendor/hyperion-layout	10
 harness/vendor/hyperion-manifest-types	2
 harness/vendor/hyperion-wyhash	13
-intern	21
 parser	197
 rustc_lexer	3
-syntax	43
-syntax-tree	132
 target-features	22
 test-utils	13

@@ -38,7 +38,6 @@ blaze-compute-quic	1
 blaze-cond	3
 blaze-consteval	53
 blaze-core	311
-blaze-ctx	8
 blaze-deflate	3
 blaze-diag-parse	1
 blaze-drive	6
@@ -154,10 +153,7 @@ harness/harness-native-ui-view	2
 harness/harness-proto	2
 harness/harness-video	2
 harness/harness-vt	8
-intern	1
 parser	21
 rustc_lexer	2
-syntax	15
-syntax-tree	5
 target-features	1
 test-utils	2

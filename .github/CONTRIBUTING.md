@@ -5,7 +5,6 @@ Blaze is written in standard Rust 2024 with nightly features. Use an installed `
 ```sh
 cargo +nightly check --workspace --all-targets
 cargo +nightly test --workspace --lib --bins
-(cd apps && cargo +nightly test --workspace)
 cargo +nightly xtask layouts
 cargo +nightly xtask domains
 cargo +nightly xtask lint_table

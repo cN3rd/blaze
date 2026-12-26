@@ -3,14 +3,6 @@ members = [
     "crates/*",
     "xtask",
 ]
-exclude = [
-    # Workspace 2 (`apps/Cargo.toml`): harness, shell, UI, CAD, SQL, site, astlog, and standalone apps.
-    "apps",
-    "crates/blaze-ctx",
-    "crates/intern",
-    "crates/syntax",
-    "crates/syntax-tree",
-]
 resolver = "2"
 
 [workspace.metadata.blaze]
@@ -139,7 +131,6 @@ blaze-borrow.opt-level = 2
 blaze-consteval.opt-level = 2
 blaze-build.opt-level = 2
 blaze-lir.opt-level = 2
-blaze-portable-pgo.opt-level = 2
 blaze-abi.opt-level = 2
 blaze-cfg-layout.opt-level = 2
 blaze-emit.opt-level = 2
@@ -270,10 +261,6 @@ blaze-api = { path = "crates/blaze-api" }
 blaze-apple-sdk = { path = "crates/blaze-apple-sdk" }
 object = { version = "0.37.3", default-features = false, features = ["archive", "read_core", "elf", "macho", "unaligned"] }
 gimli = { version = "0.34.1", default-features = false, features = ["read"] }
-arrow-ipc = { version = "60.2.0", default-features = false }
-arrow-array = { version = "60.2.0", default-features = false }
-arrow-schema = { version = "60.2.0", default-features = false }
-bytes = { version = "1.11.1", default-features = false }
 blaze-ask = { path = "crates/blaze-ask" }
 blaze-borrow = { path = "crates/blaze-borrow" }
 blaze-bpg2 = { path = "crates/blaze-bpg2" }
@@ -284,7 +271,6 @@ blaze-c = { path = "crates/blaze-c" }
 blaze-cas = { path = "crates/blaze-cas" }
 blaze-cfg-layout = { path = "crates/blaze-cfg-layout" }
 blaze-check = { path = "crates/blaze-check" }
-blaze-cli = { path = "crates/blaze-cli" }
 blaze-cli-fault = { path = "crates/blaze-cli-fault" }
 blaze-cli-inputs = { path = "crates/blaze-cli-inputs" }
 blaze-cli-journal = { path = "crates/blaze-cli-journal" }
@@ -293,9 +279,6 @@ blaze-cli-pgo = { path = "crates/blaze-cli-pgo" }
 blaze-cli-records = { path = "crates/blaze-cli-records" }
 blaze-cli-source = { path = "crates/blaze-cli-source", default-features = false }
 clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions", "derive", "string"] }
-clap_complete = "4.6.12"
-clap_complete_nushell = "4.6.3"
-clap_mangen = "0.3.4"
 crossterm = { version = "0.29", default-features = false }
 blaze-cli-store-ops = { path = "crates/blaze-cli-store-ops", default-features = false }
 blaze-code = { path = "crates/blaze-code" }
@@ -338,7 +321,6 @@ blaze-keyed = { path = "crates/blaze-keyed" }
 blaze-ladder = { path = "crates/blaze-ladder" }
 blaze-launch = { path = "crates/blaze-launch" }
 blaze-launch-rt = { path = "crates/blaze-launch-rt" }
-blaze-launcher = { path = "crates/blaze-launcher" }
 blaze-lazy-demand = { path = "crates/blaze-lazy-demand" }
 leb128 = "0.2.7"
 blaze-lex = { path = "crates/blaze-lex" }
@@ -355,11 +337,9 @@ blaze-native = { path = "crates/blaze-native" }
 blaze-native-object = { path = "crates/blaze-native-object" }
 blaze-own = { path = "crates/blaze-own" }
 blaze-pack = { path = "crates/blaze-pack" }
-parquet = { version = "60.2.0", default-features = false, features = ["arrow"] }
 blaze-paths = { path = "crates/blaze-paths" }
 phf = { version = "0.14.0", default-features = false, features = ["macros"] }
 blaze-pins = { path = "crates/blaze-pins" }
-blaze-portable-pgo = { path = "crates/blaze-portable-pgo" }
 blaze-proc-macro = { path = "crates/blaze-proc-macro", default-features = false }
 blaze-profile = { path = "crates/blaze-profile" }
 blaze-query = { path = "crates/blaze-query" }
@@ -387,7 +367,6 @@ blaze-ty = { path = "crates/blaze-ty" }
 blaze-typeck = { path = "crates/blaze-typeck", features = ["machine-check", "typed-lints", "regex"] }
 unicode-ident = "1.0.27"
 unicode-properties = { version = "0.1.5", default-features = false, features = ["emoji"] }
-unicode-general-category = "1.1.0"
 unicode-width = "0.2.3"
 unicode-segmentation = "1.14.0"
 unicode-normalization = "0.1.26"
@@ -399,7 +378,6 @@ base64 = { version = "0.22.1", default-features = false, features = ["alloc"] }
 bzip2 = "0.6.1"
 crossbeam-queue = "0.3.14"
 tempfile = "3"
-crossbeam-utils = "0.8"
 edition = { path = "crates/edition", version = "0.0.0" }
 foldhash = "0.2.0"
 blaze-fnv = { path = "crates/blaze-fnv" }
@@ -412,11 +390,6 @@ memmap2 = "0.9.12"
 rustix = { version = "1.1.7", default-features = false, features = ["event", "fs", "mm", "mount", "net", "param", "pipe", "process", "rand", "std", "stdio", "system", "thread", "time"] }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 memchr = { version = "2.7", default-features = false }
-miniz_oxide = { version = "0.9.1", default-features = false }
-objc2-core-foundation = "0.3.2"
-objc2-core-media = { version = "0.3.2", default-features = false, features = ["std", "objc2", "CMBase", "CMTime", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "objc2-core-audio-types"] }
-objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "objc2", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferPool", "CVReturn"] }
-objc2-video-toolbox = { version = "0.3.2", default-features = false, features = ["std", "objc2", "VTBase", "VTErrors", "VTSession", "VTCompressionSession", "VTCompressionProperties", "objc2-core-media", "objc2-core-video"] }
 parser = { path = "crates/parser", version = "0.0.0", features = ["trace", "mem"] }
 regex = "1.12.3"
 regex-automata = { version = "0.4.19", default-features = false, features = ["alloc", "syntax", "dfa-build"] }
@@ -424,17 +397,13 @@ regex-syntax = "0.8.12"
 rustc_lexer = { path = "crates/rustc_lexer" }
 semver = "1.0.27"
 serde = { version = "1.0.229", default-features = false, features = ["alloc", "derive"] }
-serde_path_to_error = { version = "0.1", default-features = false }
-serde-value = { version = "0.7.0", default-features = false }
 serde_json = { version = "1.0.154", features = ["preserve_order", "arbitrary_precision", "raw_value"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "preserve_order"] }
 toml_edit = { version = "0.25.22", default-features = false, features = ["parse", "display", "serde"] }
 minicbor = { version = "2.3.1", default-features = false, features = ["alloc", "half"] }
-half = { version = "2.7", default-features = false }
 sha1 = { version = "0.10.6", default-features = false }
 sha2 = { version = "0.10.9", default-features = false }
 ed25519-dalek = { version = "2", default-features = false, features = ["alloc", "zeroize"] }
-zeroize = { version = "1", default-features = false }
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 tar = { version = "0.4.46", default-features = false }
 lzma-rs = "0.3.0"

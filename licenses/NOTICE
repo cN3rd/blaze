@@ -3,11 +3,9 @@ Copyright (c) 2026 Indexable, Inc. and the blaze contributors
 Licensed under MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE).
 
 crates derived from rust-analyzer (MIT OR Apache-2.0): the front end's crates in crates/
-(hir-ty, hir-def, hir-expand, syntax, parser, base-db, syntax-tree and the rest), copyright the
+(hir-ty, hir-def, hir-expand, parser, base-db and the rest), copyright the
 rust-analyzer developers; their license texts are licenses/rust-analyzer-LICENSE-MIT and
 licenses/rust-analyzer-LICENSE-APACHE.
-
-syntax-tree started as rowan 0.17.0 (MIT/Apache-2.0); its license texts are in crates/syntax-tree.
 
 The parser's specification clauses (crates/parser/src/grammar/verify.rs) follow Verus's syntax
 (MIT, copyright the Verus contributors) as verus-analyzer's grammar has it (MIT OR Apache-2.0,

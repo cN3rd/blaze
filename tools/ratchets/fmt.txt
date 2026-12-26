@@ -43,7 +43,6 @@ blaze-compute-quic	5	0	26	29	17
 blaze-cond	4	0	16	44	23
 blaze-consteval	2	1	64	69	10
 blaze-core	84	29	413	840	408
-blaze-ctx	5	3	13	31	30
 blaze-deflate	4	0	17	32	14
 blaze-diag-parse	0	0	3	0	0
 blaze-drive	8	0	43	31	31
@@ -209,10 +208,7 @@ harness/vendor/hyperion-api-layouts	0	0	3	0	0
 harness/vendor/hyperion-layout	0	0	7	0	0
 harness/vendor/hyperion-manifest-types	0	0	0	5	0
 harness/vendor/hyperion-panic	0	0	0	3	5
-intern	3	5	3	6	21
 parser	3	0	28	43	12
 rustc_lexer	0	0	7	0	0
-syntax	430	396	89	18	2921
-syntax-tree	9	10	29	23	79
 target-features	2	2	6	7	15
 test-utils	1	0	9	20	7
