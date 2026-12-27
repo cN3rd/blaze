@@ -1,7 +1,6 @@
 //! The driver's view of the type tables and solver. [`crate::InferCtx`] implements
 //! [`TypeCtx`] over the blaze-ty arena and blaze-solve.
 
-use blaze_own::cap::VecCompat;
 use crate::error::{CheckError, Stop};
 use crate::ids::{ExprId, FloatTy, FnPtrHeader, IntTy, ItemKey, Mutbl, Name, PatId, RecordSchema, UintTy};
 use crate::world::{Reads, World};
@@ -224,8 +223,8 @@ pub trait TypeCtx {
 
     /// Plan all (expression, success type, source error) sites for one destination.
     /// Each input has one result in order, including incompatible conversions.
-    fn union_try_adjustments<'s>(
-        &mut self, target: TyList, sites: &[(ExprId, Ty, Ty)], alloc: blaze_own::Alloc<'s>,
+    fn union_try_adjustments(
+        &mut self, target: TyList, sites: &[(ExprId, Ty, Ty)],
     ) -> Result<alloc::vec::Vec<Result<Option<crate::AdjustKind>, blaze_ty::union_ty::UnionError>>, CheckError>;
 
     /// The interned type of `v`.
@@ -310,7 +309,7 @@ pub trait TypeCtx {
     #[doc(hidden)]
     fn select_writeback_impl<W: World>(
         &mut self,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
         own: crate::OwnClosures<'_>,
         trait_: ItemKey,
         args: &[crate::portable::PTy],
@@ -322,12 +321,12 @@ pub trait TypeCtx {
     /// Proves what can be proved now; failures go to `next_error`, ambiguous ones stay.
     fn select_where_possible<W: World>(
         &mut self,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
     ) -> Result<(), Stop>;
     /// As `select_where_possible`, then every obligation left is an `Ambiguous` error.
     fn select_all<W: World>(
         &mut self,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
     ) -> Result<(), Stop>;
     /// The next failed obligation, in the order they failed.
     fn next_error(&mut self) -> Option<FulfillError>;
@@ -341,7 +340,7 @@ pub trait TypeCtx {
     fn may_hold<W: World>(
         &mut self,
         goal: Goal,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
     ) -> Result<bool, Stop>;
     /// Why `goal` has no solution (blaze-solve `Solver::why_no`), in a probe: nothing is bound.
     /// The steps from `goal` down to the first goal under it that fails by itself are appended
@@ -353,7 +352,7 @@ pub trait TypeCtx {
         &mut self,
         goal: Goal,
         steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, '_, W>
+        reads: &mut Reads<'_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop>;
     /// Why `goal` is still undecided (blaze-solve `Solver::why_maybe`), in a probe: nothing is
     /// bound. The steps from `goal` down to the first goal under it that is undecided by itself
@@ -365,7 +364,7 @@ pub trait TypeCtx {
         &mut self,
         goal: Goal,
         steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, '_, W>
+        reads: &mut Reads<'_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop>;
     /// The typed cause of an undecided `goal` that stalled on an opaque type: the first opaque
     /// its evaluation read whose hidden type the world does not give this body, `skip`'s aside
@@ -377,7 +376,7 @@ pub trait TypeCtx {
         &mut self,
         goal: Goal,
         skip: &dyn Fn(ItemKey) -> bool,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
     ) -> Result<Option<ItemKey>, Stop> {
         Ok(self.probe_answer(goal, skip, reads)?.1)
     }
@@ -386,7 +385,7 @@ pub trait TypeCtx {
         &mut self,
         goal: Goal,
         skip: &dyn Fn(ItemKey) -> bool,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
     ) -> Result<(blaze_solve::Answer, Option<ItemKey>), Stop>;
     /// The goal [`TypeCtx::why_chain`] ends at, where the chain has a step under `goal` and that
     /// step's goal is kept: the where-clause a person fixes (`Rc<u8>: Send` under
@@ -394,7 +393,7 @@ pub trait TypeCtx {
     fn why_leaf<W: World>(
         &mut self,
         goal: Goal,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
     ) -> Result<Option<(ItemKey, TyList)>, Stop>;
     /// `<args[0] as trait_<args[1..]>>::name` normalized now, if one impl or bound selects it
     /// ([`Normalized::Certain`]), or selects it with a nested goal still undecided and the type
@@ -405,7 +404,7 @@ pub trait TypeCtx {
         trait_: ItemKey,
         args: TyList,
         name: Name,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
     ) -> Result<Option<Normalized>, Stop>;
 
     /// The closure-signature hint of `var` from pending obligations
@@ -459,10 +458,10 @@ pub trait TypeCtx {
         &mut self,
         shape: crate::world::Shape,
         name: Name,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
         out: &mut alloc::vec::Vec<crate::world::AssocItem>
     ) -> Result<(), Stop> {
-        out.try_extend_from_slice(reads.inherent(shape, name)?).map_err(crate::error::table_alloc)?;
+        crate::error::extend(&mut *out, reads.inherent(shape, name)?).map_err(crate::error::table_alloc)?;
         Ok(())
     }
 }
@@ -482,7 +481,7 @@ mod tests {
 
     #[test]
     fn deep_concrete_type_has_empty_flags() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = InferCtx::new_in();
         let mut ty = cx.mk(TyView::Bool)?;
         for _ in 0..256 {
             let pair = cx.mk_list(&[ty, ty])?;
@@ -496,7 +495,7 @@ mod tests {
 
     #[test]
     fn projection_three_levels_deep_sets_alias_flag() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = InferCtx::new_in();
         let param = cx.mk(TyView::Param(0))?;
         let args = cx.mk_list(&[param])?;
         assert!(cx.list_flags(args).has(TyFlags::HAS_PARAM));
@@ -514,7 +513,7 @@ mod tests {
 
     #[test]
     fn type_and_const_variables_each_set_the_infer_flag() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = InferCtx::new_in();
         for kind in [VarKind::Ty, VarKind::Int, VarKind::Float, VarKind::Const] {
             let var = cx.fresh(kind)?;
             let args = cx.mk_list(&[var])?;

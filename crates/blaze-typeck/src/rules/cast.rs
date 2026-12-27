@@ -39,7 +39,7 @@ use crate::world::{AdtKind, CtorKind, Reads, TypeAttrs, World};
 /// Arena properties omit the body's where-clauses. Only a definite proof
 /// permits a one-word pointer to a generic tail.
 pub(super) fn proves_sized<W: World, C: TypeCtx>(
-    cx: &mut C, tail: Ty, reads: &mut Reads<'_, '_, W>,
+    cx: &mut C, tail: Ty, reads: &mut Reads<'_, W>,
 ) -> Result<bool, Stop> {
     let Some(sized) = reads.lang_item(LangItem::Sized)? else { return Ok(false) };
     let args = cx.mk_list(&[tail])?;
@@ -71,7 +71,7 @@ enum Metadata {
     UnknownUnsized(Ty),
 }
 
-impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     pub(crate) fn expr_cast(&mut self, mut f: Frame, e: ExprId, operand: ExprId, ty: PTy) -> Result<Flow, Stop> {
         if f.state == 0 {
             let to = self.lower_body_ty(ty, At::Expr(e))?;
@@ -299,7 +299,7 @@ mod tests {
         let mut b = Bb::new();
         let casts: [_; N] = core::array::from_fn(|index| {
             let (_, dst, valid) = cases[index];
-            let mut name = blaze_own::FixedString::<24>::new();
+            let mut name = arrayvec::ArrayString::<24>::new();
             crate::tests::success(write!(name, "x{index}"));
             let param = b.param(&name);
             let operand = b.local(param);

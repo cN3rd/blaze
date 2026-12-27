@@ -12,7 +12,6 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use blaze_air::const_eval_seam::ConstUsingCaps;
-use blaze_own::Alloc;
 use blaze_ty::effect_ty::EffectRow;
 use blaze_ty::{ImplId, SelfShapeKey, TraitId, TraitImplIndex, TraitImplIndexBuilder};
 
@@ -96,7 +95,7 @@ struct ImplRow {
 /// A hand-written world (see the module).
 pub struct Fx {
     #[cfg(test)]
-    pub(crate) obligation_cache: Option<crate::SharedObligationCache<'static>>,
+    pub(crate) obligation_cache: Option<crate::SharedObligationCache>,
     #[cfg(test)]
     pub(crate) impl_scope: Option<u128>,
     pub t: PortableTys<'static>,
@@ -315,7 +314,7 @@ fn impl_index_keeps_exact_heads_and_numeric_families_before_blankets() {
     let opaque = add("opaque", PNode::Opaque(owner, List::EMPTY));
     let out = add("out", PNode::OutRef(unit));
     fx.finish();
-    let mut reads = crate::world::Reads::new_in(&fx, blaze_own::testing::heap().alloc());
+    let mut reads = crate::world::Reads::new_in(&fx);
     let mut lookup = |s| match reads.impls_of(tr, s) {
         Ok(items) => items,
         Err(error) => panic!("incomplete fixture for {s:?}: {error:?}"),
@@ -332,13 +331,12 @@ fn impl_index_keeps_exact_heads_and_numeric_families_before_blankets() {
 
 impl Fx {
     pub fn new() -> Fx {
-        let alloc = blaze_own::testing::heap().alloc();
         Fx {
             #[cfg(test)]
             obligation_cache: None,
             #[cfg(test)]
             impl_scope: None,
-            t: PortableTys::new_in(alloc),
+            t: PortableTys::new_in(),
             next: 0x5157_0000,
             names: Vec::new(),
             withheld: Vec::new(),
@@ -697,7 +695,6 @@ impl Fx {
 
     /// A closed structural record `{ a: A, b: B }` (fields sorted canonically by name bytes).
     pub fn record(&mut self, fields: &[(&str, PTy)]) -> PTy {
-        let alloc = self.t.alloc();
         let mut sorted = alloc::vec::Vec::with_capacity(fields.len());
         sorted.extend_from_slice(fields);
         sorted.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
@@ -716,7 +713,6 @@ impl Fx {
     /// An open row-polymorphic record `{ a: A, b: B, ..tail }` (explicit fields sorted canonically,
     /// `tail` stored as the final element of the field list).
     pub fn open_record(&mut self, fields: &[(&str, PTy)], tail: PTy) -> PTy {
-        let alloc = self.t.alloc();
         let mut sorted = alloc::vec::Vec::with_capacity(fields.len());
         sorted.extend_from_slice(fields);
         sorted.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
@@ -1431,7 +1427,7 @@ impl Fx {
         }
         rows.sort_by_key(|r| r.0);
         // Sorted row ordinals make each index slice follow item-key order.
-        let mut builder = TraitImplIndexBuilder::new_in(blaze_own::testing::heap().alloc());
+        let mut builder = TraitImplIndexBuilder::new();
         let mut traits = HashMap::new();
         for (i, &(k, tr, shape)) in rows.iter().enumerate() {
             match (tr, shape) {
@@ -1457,7 +1453,7 @@ impl Fx {
         }
         // World borrows a single ItemKey slice. Materialize it once, including query-only
         // families supplied by the index, and discard the temporary ordinal index.
-        let index: TraitImplIndex<'_> = builder.build();
+        let index: TraitImplIndex = builder.build();
         let key = |id: &ImplId| rows[crate::u32_to_usize(id.0)].0;
         for (&(tr, s), keys) in &mut self.buckets {
             let hits = index.lookup(traits[&tr], index_key(s));
@@ -1512,7 +1508,7 @@ impl World for Fx {
     }
 
     #[cfg(test)]
-    fn obligation_cache(&self) -> Option<&crate::SharedObligationCache<'_>> {
+    fn obligation_cache(&self) -> Option<&crate::SharedObligationCache> {
         self.obligation_cache.as_ref()
     }
 
@@ -1888,7 +1884,7 @@ impl Bb {
             region_stmts: Vec::new(),
             with_stmts: Vec::new(),
             pat_regions: Vec::new(),
-            t: PortableTys::new_in(blaze_own::testing::heap().alloc()),
+            t: PortableTys::new_in(),
         }
     }
 
@@ -1916,14 +1912,13 @@ impl Bb {
 
     /// A structural record pattern `{ a: pat, .. }`.
     pub fn record_pat(&mut self, fields: &[(&str, PatId)], rest: bool) -> PatId {
-        use blaze_own::blaze_int::Int;
         // Fixture body builders hold far fewer than `u32::MAX` patterns and field patterns.
-        let start: u32 = self.field_pats.len().narrow_or_stop();
+        let start: u32 = u32::try_from(self.field_pats.len()).expect("fixture index fits in u32");
         for &(name, pat) in fields {
             self.field_pats.push(crate::body::FieldPat { name: Name::of(name), pat });
         }
-        let list = List { start, len: fields.len().narrow_or_stop() };
-        let at: u32 = self.pats.len().narrow_or_stop();
+        let list = List { start, len: u32::try_from(fields.len()).expect("fixture index fits in u32") };
+        let at: u32 = u32::try_from(self.pats.len()).expect("fixture index fits in u32");
         self.pats.push(Pat::Record { fields: list, rest });
         self.pat_ranges.push(Range { start: 1000 + at, end: 1001 + at });
         PatId(at)

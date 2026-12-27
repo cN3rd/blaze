@@ -22,10 +22,8 @@
 //!      entries in debug/DST builds (`BuildProfile::DebugOrDst`) or refuses undischarged
 //!      obligations under `BuildProfile::ReleaseStrict`.
 
-use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_ty::pat_ty::{LenRefinedIdx, proves_in_bounds};
 use blaze_ty::unsafe_cap::{
@@ -63,9 +61,9 @@ pub(crate) enum UnsafeContractError {
     Cap(UnsafeCapError),
 }
 
-blaze_own::enum_from!(UnsafeContractError {
-    Cap(UnsafeCapError),
-});
+impl From<UnsafeCapError> for UnsafeContractError {
+    fn from(value: UnsafeCapError) -> Self { Self::Cap(value) }
+}
 
 impl fmt::Display for UnsafeContractError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -175,11 +173,10 @@ pub(crate) struct ScopedUnsafeOutcome {
 ///
 /// Refuses every privilege-escalation attempt with [`UnsafeContractError::CapabilityDenied`].
 /// The passing fast path allocates nothing. The outer error indicates incomplete collection.
-pub(crate) fn check_scoped_unsafe_block<'a>(
+pub(crate) fn check_scoped_unsafe_block(
     block: &ScopedUnsafeBlock<'_>,
-    alloc: Alloc<'a>,
 ) -> Result<Result<ScopedUnsafeOutcome, Vec<UnsafeContractError>>, crate::AllocationCause> {
-    let mut errors = crate::scratch_vec::<UnsafeContractError>(alloc);
+    let mut errors = alloc::vec::Vec::<UnsafeContractError>::new();
     let mut used = UnsafeCapSet::NONE;
     let mut zero_unsafe_elided: u32 = 0;
 
@@ -490,18 +487,17 @@ pub(crate) fn discharge_predicate(
 /// 4. Any undischarged Tier-4 obligation produces explicit [`RuntimeAssertSite`] entries under
 ///    [`BuildProfile::DebugOrDst`] (with [`ContractVerdict::NeedsRuntimeAssert`]), or returns
 ///    [`UnsafeContractError::UndischargedObligation`] under [`BuildProfile::ReleaseStrict`].
-pub(crate) fn discharge_safety_contract<'a, A: Allocator>(
+pub(crate) fn discharge_safety_contract(
     expr: ExprId,
-    contract: &SafetyContract<A>,
+    contract: &SafetyContract,
     granted: UnsafeCapSet,
     proofs: &ContractProofEnv<'_>,
     profile: BuildProfile,
-    alloc: Alloc<'a>,
 ) -> Result<ContractDischargeReport, UnsafeContractError> {
     let obligations = contract.obligations();
-    let mut discharges = crate::scratch_vec::<ObligationDischarge>(alloc);
+    let mut discharges = alloc::vec::Vec::<ObligationDischarge>::new();
     discharges.try_reserve(obligations.len().min(64))
-        .map_err(|cause| UnsafeContractError::Allocation(blaze_own::AllocFailure::from(cause).into()))?;
+        .map_err(|cause| UnsafeContractError::Allocation(crate::AllocationCause::from(cause).into()))?;
     let mut tier1_caps = UnsafeCapSet::NONE;
     let mut non_tier1_caps = UnsafeCapSet::NONE;
     let mut overall_tier = DischargeTier::TypeSystem;
@@ -552,7 +548,7 @@ pub(crate) fn discharge_safety_contract<'a, A: Allocator>(
                 });
             }
             BuildProfile::DebugOrDst => {
-                let mut runtime_asserts = crate::scratch_vec::<RuntimeAssertSite>(alloc);
+                let mut runtime_asserts = alloc::vec::Vec::<RuntimeAssertSite>::new();
                 for entry in discharges.as_slice() {
                     if entry.tier == DischargeTier::RuntimeAssert {
                         runtime_asserts.push(RuntimeAssertSite {
@@ -639,8 +635,6 @@ fn runtime_assert_tag(expr: ExprId, predicate: SafetyPredicate) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::DropWith;
-    use blaze_own::testing::heap;
     use blaze_ty::effect_ty::EffectSet;
     use blaze_ty::pat_ty::{LenRefinedIdx, SymLen};
     use blaze_ty::unsafe_cap::{
@@ -661,8 +655,6 @@ mod tests {
 
     #[test]
     fn scoped_unsafe_block_enforces_least_privilege_and_refuses_escalation() {
-        let h = heap();
-        let alloc = h.alloc();
 
         let ffi_fn = ItemKey(0xF1F1_0001);
         let bounds_fn = ItemKey(0xB0B0_0001);
@@ -682,7 +674,7 @@ mod tests {
             ops: &ops,
         };
 
-        let result = { check_scoped_unsafe_block(&block, alloc) };
+        let result = { check_scoped_unsafe_block(&block) };
         let Ok(Err(errs)) = result else {
             panic!("unsafe(bounds) must refuse FFI, TRANSMUTE, and ASM privilege escalation");
         };
@@ -721,7 +713,7 @@ mod tests {
             granted: UnsafeCapSet::BOUNDS.union(UnsafeCapSet::INIT),
             ops: &valid_ops,
         };
-        let result = { check_scoped_unsafe_block(&ok_block, alloc) };
+        let result = { check_scoped_unsafe_block(&ok_block) };
         let Ok(Ok(outcome)) = result.map(|verdict| verdict.map_err(|v| drop(v))) else {
             panic!("scoped block covering all exercised capabilities must pass");
         };
@@ -747,8 +739,6 @@ mod tests {
 
     #[test]
     fn tier1_type_proofs_discharge_automatically_with_zero_unsafe_needed() {
-        let h = heap();
-        let alloc = h.alloc();
 
         let idx_place = SafetyPlace::new(1);
         let init_slot = SafetyPlace::new(2);
@@ -769,13 +759,12 @@ mod tests {
                 capability_params: &[],
                 inline_asm_exprs: &[],
                 callees: &[],
-            },
-            alloc) };
+            }) };
         let Ok(Ok(pure_proof)) = result.map(|verdict| verdict.map_err(|v| drop(v))) else {
             panic!("pure item must mint PureProof");
         };
 
-        let contract = SafetyContract::with_obligations_in(
+        let contract = SafetyContract::with_obligations(
             UnsafeCapSet::BOUNDS
                 .union(UnsafeCapSet::TRANSMUTE)
                 .union(UnsafeCapSet::INIT)
@@ -791,7 +780,6 @@ mod tests {
                 SafetyPredicate::WxState { page: jit_page, required: WxPerm::ReadExec },
                 SafetyPredicate::CustomTheorem { lean_id: pure_proof.witness_digest() },
             ],
-            alloc,
         );
 
         let len_refined = [RefinedIdxProof {
@@ -835,13 +823,12 @@ mod tests {
                 UnsafeCapSet::NONE,
                 &proofs,
                 BuildProfile::ReleaseStrict,
-                alloc,
             )
         };
         let Ok(report) = result else {
             panic!("Tier-1 proof discharge must succeed in safe code even under ReleaseStrict");
         };
-        let report = crate::zir::Guarded::new(report, alloc);
+        let report = report;
 
         assert_eq!(
             report.verdict,
@@ -856,8 +843,6 @@ mod tests {
 
     #[test]
     fn tier2_smt_and_tier3_lean_witnesses_discharge_with_strict_priority() {
-        let h = heap();
-        let alloc = h.alloc();
 
         let idx_place = SafetyPlace::new(10);
         let ptr_a = SafetyPlace::new(11);
@@ -871,10 +856,9 @@ mod tests {
 
         // Contract requiring BOUNDS + ALIAS with an SMT witness for `p_bounds` and Lean witnesses
         // for `p_bounds` (lower priority!), `p_disjoint`, and `p_custom`.
-        let contract = SafetyContract::with_obligations_in(
+        let contract = SafetyContract::with_obligations(
             UnsafeCapSet::BOUNDS.union(UnsafeCapSet::ALIAS),
             &[p_bounds, p_disjoint, p_custom],
-            alloc,
         );
         let smt = [SmtWitness { predicate: p_bounds, proof_digest: 0xAAA1 }];
         let lean = [
@@ -896,13 +880,12 @@ mod tests {
                 UnsafeCapSet::BOUNDS,
                 &proofs,
                 BuildProfile::ReleaseStrict,
-                alloc,
             )
         };
         let Ok(denied) = result else {
             panic!("capability denial is returned as ContractVerdict::CapabilityDenied");
         };
-        let denied = crate::zir::Guarded::new(denied, alloc);
+        let denied = denied;
         assert_eq!(
             denied.verdict,
             ContractVerdict::CapabilityDenied {
@@ -923,13 +906,12 @@ mod tests {
                 UnsafeCapSet::BOUNDS.union(UnsafeCapSet::ALIAS),
                 &proofs,
                 BuildProfile::ReleaseStrict,
-                alloc,
             )
         };
         let Ok(ok) = result else {
             panic!("Tier-2 and Tier-3 witnesses must statically discharge under granted caps");
         };
-        let ok = crate::zir::Guarded::new(ok, alloc);
+        let ok = ok;
         assert_eq!(
             ok.verdict,
             ContractVerdict::DischargedStatically {
@@ -956,18 +938,15 @@ mod tests {
 
     #[test]
     fn undischarged_obligations_emit_debug_dst_runtime_asserts_and_fail_release_strict() {
-        let h = heap();
-        let alloc = h.alloc();
 
         let idx_place = SafetyPlace::new(20);
         let ptr = SafetyPlace::new(21);
         let p_bounds = SafetyPredicate::InBounds { idx: idx_place, len: SymLen(4) };
         let p_aligned = SafetyPredicate::Aligned { ptr, align: 16 };
 
-        let contract = SafetyContract::with_obligations_in(
+        let contract = SafetyContract::with_obligations(
             UnsafeCapSet::BOUNDS.union(UnsafeCapSet::RAW_PTR),
             &[p_bounds, p_aligned],
-            alloc,
         );
         let granted = UnsafeCapSet::BOUNDS.union(UnsafeCapSet::RAW_PTR);
 
@@ -980,13 +959,12 @@ mod tests {
                 granted,
                 &ContractProofEnv::EMPTY,
                 BuildProfile::DebugOrDst,
-                alloc,
             )
         };
         let Ok(debug_report_a) = result else {
             panic!("DebugOrDst must emit RuntimeAssertSite entries rather than hard-failing");
         };
-        let debug_report_a = crate::zir::Guarded::new(debug_report_a, alloc);
+        let debug_report_a = debug_report_a;
         let result = {
             discharge_safety_contract(
                 ExprId(77),
@@ -994,14 +972,13 @@ mod tests {
                 granted,
                 &ContractProofEnv::EMPTY,
                 BuildProfile::DebugOrDst,
-                alloc,
             )
         };
         let Ok(debug_report_b) = result else {
             panic!("repeat DebugOrDst discharge must succeed");
         };
-        let debug_report_b = crate::zir::Guarded::new(debug_report_b, alloc);
-        assert_eq!(*debug_report_a, *debug_report_b, "runtime assert tags must be deterministic");
+        let debug_report_b = debug_report_b;
+        assert_eq!(debug_report_a, debug_report_b, "runtime assert tags must be deterministic");
         assert_eq!(
             debug_report_a.verdict,
             ContractVerdict::NeedsRuntimeAssert { predicate: p_bounds }
@@ -1025,7 +1002,6 @@ mod tests {
                 granted,
                 &ContractProofEnv::EMPTY,
                 BuildProfile::ReleaseStrict,
-                alloc,
             )
         }.map(|report| drop(report));
         assert_eq!(

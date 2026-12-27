@@ -15,7 +15,7 @@
 
 use core::fmt::{self, Write};
 
-use blaze_own::FixedVec;
+use arrayvec::ArrayVec;
 
 use super::At;
 use crate::body::{BinOp, BodyView, Expr, Lit, Pat, UnOp};
@@ -258,8 +258,8 @@ impl Sketch<'_, '_, '_, '_> {
     }
 
     fn run(&mut self, first: SketchTask) -> fmt::Result {
-        let mut stack: FixedVec<SketchTask, 64> = FixedVec::new();
-        let _ = stack.push(first);
+        let mut stack: ArrayVec<SketchTask, 64> = ArrayVec::new();
+        let _ = stack.try_push(first);
         while let Some(task) = stack.pop() {
             match task {
                 SketchTask::Str(s) => self.out.write_str(s)?,
@@ -273,11 +273,11 @@ impl Sketch<'_, '_, '_, '_> {
                     if let Some(&e) = items.get(next) {
                         // At the limit one ellipsis covers the entire remaining list.
                         if depth > 0 && self.left > 0 && next + 1 < items.len() {
-                            let _ = stack.push(SketchTask::ExprList { list, next: next + 1, depth });
+                            let _ = stack.try_push(SketchTask::ExprList { list, next: next + 1, depth });
                         }
-                        let _ = stack.push(SketchTask::Expr(e, depth));
+                        let _ = stack.try_push(SketchTask::Expr(e, depth));
                         if next > 0 {
-                            let _ = stack.push(SketchTask::Str(", "));
+                            let _ = stack.try_push(SketchTask::Str(", "));
                         }
                     }
                 }
@@ -288,11 +288,11 @@ impl Sketch<'_, '_, '_, '_> {
                     };
                     if let Some(&p) = items.get(next) {
                         if depth > 0 && self.left > 0 && next + 1 < items.len() {
-                            let _ = stack.push(SketchTask::PatList { list, next: next + 1, sep, depth });
+                            let _ = stack.try_push(SketchTask::PatList { list, next: next + 1, sep, depth });
                         }
-                        let _ = stack.push(SketchTask::Pat(p, depth));
+                        let _ = stack.try_push(SketchTask::Pat(p, depth));
                         if next > 0 {
-                            let _ = stack.push(SketchTask::Str(sep));
+                            let _ = stack.try_push(SketchTask::Str(sep));
                         }
                     }
                 }
@@ -314,95 +314,95 @@ impl Sketch<'_, '_, '_, '_> {
                         },
                         Expr::Path(p) => self.path(p)?,
                         Expr::Paren(inner) => {
-                            let _ = stack.push(SketchTask::Str(")"));
-                            let _ = stack.push(SketchTask::Expr(inner, d));
+                            let _ = stack.try_push(SketchTask::Str(")"));
+                            let _ = stack.try_push(SketchTask::Expr(inner, d));
                             self.out.write_str("(")?;
                         }
                         Expr::Binary { op, lhs, rhs } => {
-                            let _ = stack.push(SketchTask::Expr(rhs, d));
-                            let _ = stack.push(SketchTask::Str(" "));
-                            let _ = stack.push(SketchTask::Str(bin_op(op)));
-                            let _ = stack.push(SketchTask::Str(" "));
-                            let _ = stack.push(SketchTask::Expr(lhs, d));
+                            let _ = stack.try_push(SketchTask::Expr(rhs, d));
+                            let _ = stack.try_push(SketchTask::Str(" "));
+                            let _ = stack.try_push(SketchTask::Str(bin_op(op)));
+                            let _ = stack.try_push(SketchTask::Str(" "));
+                            let _ = stack.try_push(SketchTask::Expr(lhs, d));
                         }
                         Expr::AssignOp { op, lhs, rhs } => {
-                            let _ = stack.push(SketchTask::Expr(rhs, d));
-                            let _ = stack.push(SketchTask::Str("= "));
-                            let _ = stack.push(SketchTask::Str(bin_op(op)));
-                            let _ = stack.push(SketchTask::Str(" "));
-                            let _ = stack.push(SketchTask::Expr(lhs, d));
+                            let _ = stack.try_push(SketchTask::Expr(rhs, d));
+                            let _ = stack.try_push(SketchTask::Str("= "));
+                            let _ = stack.try_push(SketchTask::Str(bin_op(op)));
+                            let _ = stack.try_push(SketchTask::Str(" "));
+                            let _ = stack.try_push(SketchTask::Expr(lhs, d));
                         }
                         Expr::Assign { lhs, rhs } => {
-                            let _ = stack.push(SketchTask::Expr(rhs, d));
-                            let _ = stack.push(SketchTask::Str(" = "));
-                            let _ = stack.push(SketchTask::Expr(lhs, d));
+                            let _ = stack.try_push(SketchTask::Expr(rhs, d));
+                            let _ = stack.try_push(SketchTask::Str(" = "));
+                            let _ = stack.try_push(SketchTask::Expr(lhs, d));
                         }
                         Expr::Unary { op, operand } => {
                             self.out.write_str(un_op(op))?;
-                            let _ = stack.push(SketchTask::Expr(operand, d));
+                            let _ = stack.try_push(SketchTask::Expr(operand, d));
                         }
                         Expr::Ref { mutbl, operand } => {
                             self.out.write_str(ref_words(mutbl))?;
-                            let _ = stack.push(SketchTask::Expr(operand, d));
+                            let _ = stack.try_push(SketchTask::Expr(operand, d));
                         }
                         Expr::RawRef { mutbl, operand } => {
                             self.out.write_str(match mutbl {
                                 Mutbl::Not => "&raw const ",
                                 Mutbl::Mut => "&raw mut ",
                             })?;
-                            let _ = stack.push(SketchTask::Expr(operand, d));
+                            let _ = stack.try_push(SketchTask::Expr(operand, d));
                         }
                         Expr::Cast { operand, ty } => {
                             let suffix = match self.view.types.node(ty) {
                                 Ok(PNode::Infer) => " as _",
                                 Ok(_) | Err(_) => " as {type}",
                             };
-                            let _ = stack.push(SketchTask::Str(suffix));
-                            let _ = stack.push(SketchTask::Expr(operand, d));
+                            let _ = stack.try_push(SketchTask::Str(suffix));
+                            let _ = stack.try_push(SketchTask::Expr(operand, d));
                         }
                         Expr::Call { callee, args } => {
-                            let _ = stack.push(SketchTask::Str(")"));
-                            let _ = stack.push(SketchTask::ExprList { list: args, next: 0, depth: d });
-                            let _ = stack.push(SketchTask::Str("("));
-                            let _ = stack.push(SketchTask::Expr(callee, d));
+                            let _ = stack.try_push(SketchTask::Str(")"));
+                            let _ = stack.try_push(SketchTask::ExprList { list: args, next: 0, depth: d });
+                            let _ = stack.try_push(SketchTask::Str("("));
+                            let _ = stack.try_push(SketchTask::Expr(callee, d));
                         }
                         Expr::MethodCall { receiver, name, args, .. } => {
-                            let _ = stack.push(SketchTask::Str(")"));
-                            let _ = stack.push(SketchTask::ExprList { list: args, next: 0, depth: d });
-                            let _ = stack.push(SketchTask::Str("("));
-                            let _ = stack.push(SketchTask::Name(name));
-                            let _ = stack.push(SketchTask::Str("."));
-                            let _ = stack.push(SketchTask::Expr(receiver, d));
+                            let _ = stack.try_push(SketchTask::Str(")"));
+                            let _ = stack.try_push(SketchTask::ExprList { list: args, next: 0, depth: d });
+                            let _ = stack.try_push(SketchTask::Str("("));
+                            let _ = stack.try_push(SketchTask::Name(name));
+                            let _ = stack.try_push(SketchTask::Str("."));
+                            let _ = stack.try_push(SketchTask::Expr(receiver, d));
                         }
                         Expr::Field { base, name } => {
-                            let _ = stack.push(SketchTask::Name(name));
-                            let _ = stack.push(SketchTask::Str("."));
-                            let _ = stack.push(SketchTask::Expr(base, d));
+                            let _ = stack.try_push(SketchTask::Name(name));
+                            let _ = stack.try_push(SketchTask::Str("."));
+                            let _ = stack.try_push(SketchTask::Expr(base, d));
                         }
                         Expr::TupleField { base, index } => {
-                            let _ = stack.push(SketchTask::TupleIndex(index));
-                            let _ = stack.push(SketchTask::Expr(base, d));
+                            let _ = stack.try_push(SketchTask::TupleIndex(index));
+                            let _ = stack.try_push(SketchTask::Expr(base, d));
                         }
                         Expr::Index { base, index } => {
-                            let _ = stack.push(SketchTask::Str("]"));
-                            let _ = stack.push(SketchTask::Expr(index, d));
-                            let _ = stack.push(SketchTask::Str("["));
-                            let _ = stack.push(SketchTask::Expr(base, d));
+                            let _ = stack.try_push(SketchTask::Str("]"));
+                            let _ = stack.try_push(SketchTask::Expr(index, d));
+                            let _ = stack.try_push(SketchTask::Str("["));
+                            let _ = stack.try_push(SketchTask::Expr(base, d));
                         }
                         Expr::Tuple { elems } => {
                             self.out.write_str("(")?;
-                            let _ = stack.push(SketchTask::Str(")"));
-                            let _ = stack.push(SketchTask::ExprList { list: elems, next: 0, depth: d });
+                            let _ = stack.try_push(SketchTask::Str(")"));
+                            let _ = stack.try_push(SketchTask::ExprList { list: elems, next: 0, depth: d });
                         }
                         Expr::Array { elems } => {
                             self.out.write_str("[")?;
-                            let _ = stack.push(SketchTask::Str("]"));
-                            let _ = stack.push(SketchTask::ExprList { list: elems, next: 0, depth: d });
+                            let _ = stack.try_push(SketchTask::Str("]"));
+                            let _ = stack.try_push(SketchTask::ExprList { list: elems, next: 0, depth: d });
                         }
                         Expr::Repeat { elem, .. } => {
                             self.out.write_str("[")?;
-                            let _ = stack.push(SketchTask::Str("; ..]"));
-                            let _ = stack.push(SketchTask::Expr(elem, d));
+                            let _ = stack.try_push(SketchTask::Str("; ..]"));
+                            let _ = stack.try_push(SketchTask::Expr(elem, d));
                         }
                         Expr::Struct { path, .. } => {
                             self.path(path)?;
@@ -410,45 +410,45 @@ impl Sketch<'_, '_, '_, '_> {
                         }
                         Expr::Closure { params, body, .. } => {
                             self.out.write_str("|")?;
-                            let _ = stack.push(SketchTask::Expr(body, d));
-                            let _ = stack.push(SketchTask::Str("| "));
-                            let _ = stack.push(SketchTask::PatList { list: params, next: 0, sep: ", ", depth: d });
+                            let _ = stack.try_push(SketchTask::Expr(body, d));
+                            let _ = stack.try_push(SketchTask::Str("| "));
+                            let _ = stack.try_push(SketchTask::PatList { list: params, next: 0, sep: ", ", depth: d });
                         }
                         Expr::Match { scrutinee, .. } => {
                             self.out.write_str("match ")?;
-                            let _ = stack.push(SketchTask::Str(" { .. }"));
-                            let _ = stack.push(SketchTask::Expr(scrutinee, d));
+                            let _ = stack.try_push(SketchTask::Str(" { .. }"));
+                            let _ = stack.try_push(SketchTask::Expr(scrutinee, d));
                         }
                         Expr::If { cond, .. } => {
                             self.out.write_str("if ")?;
-                            let _ = stack.push(SketchTask::Str(" { .. }"));
-                            let _ = stack.push(SketchTask::Expr(cond, d));
+                            let _ = stack.try_push(SketchTask::Str(" { .. }"));
+                            let _ = stack.try_push(SketchTask::Expr(cond, d));
                         }
                         Expr::Let { pat, init } => {
                             self.out.write_str("let ")?;
-                            let _ = stack.push(SketchTask::Expr(init, d));
-                            let _ = stack.push(SketchTask::Str(" = "));
-                            let _ = stack.push(SketchTask::Pat(pat, d));
+                            let _ = stack.try_push(SketchTask::Expr(init, d));
+                            let _ = stack.try_push(SketchTask::Str(" = "));
+                            let _ = stack.try_push(SketchTask::Pat(pat, d));
                         }
                         Expr::Await(inner) => {
-                            let _ = stack.push(SketchTask::Str(".await"));
-                            let _ = stack.push(SketchTask::Expr(inner, d));
+                            let _ = stack.try_push(SketchTask::Str(".await"));
+                            let _ = stack.try_push(SketchTask::Expr(inner, d));
                         }
                         Expr::Do(inner) => {
-                            let _ = stack.push(SketchTask::Str(".do"));
-                            let _ = stack.push(SketchTask::Expr(inner, d));
+                            let _ = stack.try_push(SketchTask::Str(".do"));
+                            let _ = stack.try_push(SketchTask::Expr(inner, d));
                         }
                         Expr::Return { value: Some(v) } => {
                             self.out.write_str("return ")?;
-                            let _ = stack.push(SketchTask::Expr(v, d));
+                            let _ = stack.try_push(SketchTask::Expr(v, d));
                         }
                         Expr::Become { value: v } => {
                             self.out.write_str("become ")?;
-                            let _ = stack.push(SketchTask::Expr(v, d));
+                            let _ = stack.try_push(SketchTask::Expr(v, d));
                         }
                         Expr::Break { value: Some(v), .. } => {
                             self.out.write_str("break ")?;
-                            let _ = stack.push(SketchTask::Expr(v, d));
+                            let _ = stack.try_push(SketchTask::Expr(v, d));
                         }
                         Expr::Return { value: None } => self.out.write_str("return")?,
                         Expr::Break { value: None, .. } => self.out.write_str("break")?,
@@ -481,18 +481,18 @@ impl Sketch<'_, '_, '_, '_> {
                         Pat::Bind { name, sub, .. } => {
                             self.name(name)?;
                             if let Some(s) = sub {
-                                let _ = stack.push(SketchTask::Pat(s, d));
+                                let _ = stack.try_push(SketchTask::Pat(s, d));
                                 self.out.write_str(" @ ")?;
                             }
                         }
                         Pat::Tuple { elems, .. } => {
                             self.out.write_str("(")?;
-                            let _ = stack.push(SketchTask::Str(")"));
-                            let _ = stack.push(SketchTask::PatList { list: elems, next: 0, sep: ", ", depth: d });
+                            let _ = stack.try_push(SketchTask::Str(")"));
+                            let _ = stack.try_push(SketchTask::PatList { list: elems, next: 0, sep: ", ", depth: d });
                         }
                         Pat::Ref { mutbl, inner } => {
                             self.out.write_str(ref_words(mutbl))?;
-                            let _ = stack.push(SketchTask::Pat(inner, d));
+                            let _ = stack.try_push(SketchTask::Pat(inner, d));
                         }
                         Pat::Lit(l) => self.out.write_str(lit_words(l))?,
                         Pat::NegLit(l) => {
@@ -503,8 +503,8 @@ impl Sketch<'_, '_, '_, '_> {
                         Pat::TupleStruct { path, elems, .. } => {
                             self.path(path)?;
                             self.out.write_str("(")?;
-                            let _ = stack.push(SketchTask::Str(")"));
-                            let _ = stack.push(SketchTask::PatList { list: elems, next: 0, sep: ", ", depth: d });
+                            let _ = stack.try_push(SketchTask::Str(")"));
+                            let _ = stack.try_push(SketchTask::PatList { list: elems, next: 0, sep: ", ", depth: d });
                         }
                         Pat::Struct { path, .. } => {
                             self.path(path)?;
@@ -512,20 +512,20 @@ impl Sketch<'_, '_, '_, '_> {
                         }
                         Pat::Record { .. } => self.out.write_str("{ .. }")?,
                         Pat::Or { alts } => {
-                            let _ = stack.push(SketchTask::PatList { list: alts, next: 0, sep: " | ", depth: d });
+                            let _ = stack.try_push(SketchTask::PatList { list: alts, next: 0, sep: " | ", depth: d });
                         }
                         Pat::Slice { elems, .. } => {
                             self.out.write_str("[")?;
-                            let _ = stack.push(SketchTask::Str("]"));
-                            let _ = stack.push(SketchTask::PatList { list: elems, next: 0, sep: ", ", depth: d });
+                            let _ = stack.try_push(SketchTask::Str("]"));
+                            let _ = stack.try_push(SketchTask::PatList { list: elems, next: 0, sep: ", ", depth: d });
                         }
                         Pat::Range { lo, hi, inclusive } => {
                             if let Some(hi) = hi {
-                                let _ = stack.push(SketchTask::Pat(hi, d));
+                                let _ = stack.try_push(SketchTask::Pat(hi, d));
                             }
-                            let _ = stack.push(SketchTask::Str(if inclusive { "..=" } else { ".." }));
+                            let _ = stack.try_push(SketchTask::Str(if inclusive { "..=" } else { ".." }));
                             if let Some(lo) = lo {
-                                let _ = stack.push(SketchTask::Pat(lo, d));
+                                let _ = stack.try_push(SketchTask::Pat(lo, d));
                             }
                         }
                         Pat::Regex { .. } => self.out.write_str("re\"..\"")?,

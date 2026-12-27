@@ -24,7 +24,7 @@ use crate::machine::Machine;
 use crate::ty::{Cause, TypeCtx};
 use crate::world::World;
 
-impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Whether the projection `<_ as trait_<..>>::name<..>`, written with `written` arguments
     /// in all (`Self`, the trait's, the associated type's own), has the count its declaration
     /// says. A wrong count is reported at `cause` as E0107 naming the associated type, with

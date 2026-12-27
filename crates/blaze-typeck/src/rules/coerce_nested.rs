@@ -31,7 +31,7 @@ use crate::world::World;
 /// only spares a question, it never decides one.
 const MAX_WALK: u32 = 256;
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Whether the target's arguments `lb` reach a `dyn` or a slice through ADT arguments,
     /// `&`/`&mut` and raw pointers: `Box<dyn Tr>` (one level), `Pin<Box<dyn Tr>>`,
     /// `Pin<&mut dyn Tr>`, a user `Wrap<Rc<[u8]>>`. A work list, no recursion.
@@ -39,7 +39,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // Charge before enqueueing. A wide argument list must not allocate and
         // copy its entire contents before the walk gets to inspect its budget.
         let mut remaining = MAX_WALK;
-        let mut work = crate::scratch_vec::<Ty>(self.alloc);
+        let mut work = alloc::vec::Vec::<Ty>::new();
         let n = self.ty.list_len(lb);
         if n > remaining {
             return Ok(true);
@@ -83,13 +83,12 @@ fn unsizing_filter_defers_to_the_solver_past_its_budget() {
     use crate::tests::success;
     use crate::world::Reads;
 
-    let alloc = blaze_own::testing::heap().alloc();
     let world = Fx::new();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in(alloc);
-    let reads = Reads::new_in(&world, alloc);
-    let mut m = success(Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None, alloc));
+    let mut cx = crate::InferCtx::new_in();
+    let reads = Reads::new_in(&world);
+    let mut m = success(Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None));
     let wide = [m.common.u8_; crate::u32_to_usize(MAX_WALK) + 1];
     let exact = success(m.mk_list(&wide[1..]));
     assert_eq!(m.target_reaches_unsized(exact), Ok(false));

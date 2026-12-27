@@ -43,7 +43,6 @@
 //! raw pointer, a union) is unknown at an error type, and the errors are the program's to fix
 //! first.
 
-use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use blaze_ty::unsafe_cap::UnsafeCapSet;
 use blaze_zir::UnsafeHazards;
@@ -343,7 +342,7 @@ struct Visit {
     assigned: bool,
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     fn unsafe_grant(&mut self, hazards: UnsafeHazards, at: At, forbid: bool) -> UnsafeHazardSet {
         let about = if forbid {
             let owner = matches!(at, At::Body).then_some(self.body.owner);
@@ -379,7 +378,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let forbid_unsafe = policy.forbids_non_blessed() && !is_blessed;
         let body = self.body;
-        let alloc = self.alloc;
         // The owner's context: an `unsafe fn`'s body ("Unsafe functions"). A const, a static,
         // or a fn with no signature in the world is a safe context.
         let owner = match self.reads.fn_sig(body.owner)? {
@@ -408,11 +406,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
         };
         // The settled facts, each sorted by expression for a binary search.
-        let mut union_fields = crate::scratch_vec::<ExprId>(alloc);
-        ({  union_fields.try_extend_from_slice(&self.union_fields) }).map_err(table_alloc)?;
+        let mut union_fields = alloc::vec::Vec::<ExprId>::new();
+        ({  crate::error::extend(&mut union_fields, &self.union_fields) }).map_err(table_alloc)?;
         union_fields.sort_unstable();
         union_fields.dedup();
-        let mut statics = crate::scratch_vec::<(ExprId, ItemKey, Mutbl)>(alloc);
+        let mut statics = alloc::vec::Vec::<(ExprId, ItemKey, Mutbl)>::new();
         for &(at, def) in self.defs.iter() {
             if let (At::Expr(e), Def::Static(k, m)) = (at, def) {
                 statics.push((e, k, m));
@@ -421,7 +419,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         statics.sort_unstable_by_key(|s| s.0);
         // The places under `&raw` whose operation is no read (the module doc): a deref of a
         // raw pointer, a static, a union field of the chain.
-        let mut raw_places = crate::scratch_vec::<ExprId>(alloc);
+        let mut raw_places = alloc::vec::Vec::<ExprId>::new();
         for &x in body.exprs {
             if let Expr::RawRef { operand, .. } = x {
                 self.raw_place(operand, &union_fields, &mut raw_places)?;
@@ -429,9 +427,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         raw_places.sort_unstable();
         // The walk, from the root and the fn's parameters, each node once.
-        let mut stack = crate::scratch_vec::<Visit>(alloc);
-        let mut pats = crate::scratch_vec::<PatId>(alloc);
-        let mut kids = crate::scratch_vec::<ExprId>(alloc);
+        let mut stack = alloc::vec::Vec::<Visit>::new();
+        let mut pats = alloc::vec::Vec::<PatId>::new();
+        let mut kids = alloc::vec::Vec::<ExprId>::new();
         for &p in body.params {
             self.union_pats(p, owner, &mut pats)?;
         }
@@ -710,7 +708,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if children.len() > available {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
-                    ({  stack.try_extend_from_slice(children) }).map_err(table_alloc)?;
+                    ({  crate::error::extend(&mut *stack, children) }).map_err(table_alloc)?;
                 }
                 Pat::Struct { fields, .. } => {
                     let fields = body.field_pat_list(fields)?;
@@ -834,8 +832,7 @@ mod tests {
             kind: UnsafeDisallowedKind::UnsafeBlock,
             at: Range { start: 0, end: 10 },
         };
-        let alloc = blaze_own::testing::heap().alloc();
-        let rendered = blaze_own::format_in!(alloc, "{diag}");
+        let rendered = alloc::format!("{diag}");
         assert!(rendered.as_str().contains("--allow-unsafe"));
     }
 
@@ -916,7 +913,6 @@ mod tests {
             }
         }
 
-        let alloc = blaze_own::testing::heap().alloc();
         let safe_block = Expr::Block { stmts: List::EMPTY, tail: None, scope: ScopeId(0) };
         let inline_asm = Expr::Asm {
             pieces: List::EMPTY,
@@ -937,7 +933,7 @@ mod tests {
         let clean_exprs = [safe_block];
         let clean_ranges = [Range { start: 0, end: 2 }];
         let clean_body = body_with(&clean_exprs, &clean_ranges, &[]);
-        let mut out = crate::scratch_vec(alloc);
+        let mut out = alloc::vec::Vec::new();
         assert!({ check_body_unsafe_policy(&clean_body, false, UnsafePolicy::ForbidNonBlessed, false, &mut out) }.is_ok());
         assert!(out.is_empty());
         assert_eq!(

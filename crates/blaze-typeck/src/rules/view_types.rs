@@ -21,11 +21,7 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::Alloc;
-use blaze_own::DropWith;
 use alloc::vec::Vec;
-use blaze_own::cap;
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use hashbrown::HashMap;
@@ -192,14 +188,14 @@ pub(crate) struct ScopedCallArg {
 /// multi-argument partial-borrow calls.
 #[derive(Debug)]
 pub(crate) struct ViewScope {
-    bindings: cap::Vec<ViewBinding>,
+    bindings: Vec<ViewBinding>,
 }
 
 impl ViewScope {
     /// Creates an empty view scope.
     #[inline]
     pub(crate) const fn new() -> Self {
-        Self { bindings: cap::Vec::new() }
+        Self { bindings: Vec::new() }
     }
 
     /// Opens a nested lexical scope checkpoint.
@@ -295,7 +291,7 @@ impl ViewScope {
             });
         };
         // Reserve both bindings before publishing either half of the split.
-        self.bindings.try_extend_from_slice(&[
+        crate::error::extend(&mut self.bindings, &[
             ViewBinding { place: left_place, view: left },
             ViewBinding { place: right_place, view: right },
         ]).map_err(|cause| ViewCheckError::Allocation(cause.into()))?;
@@ -307,9 +303,8 @@ impl ViewScope {
     pub(crate) fn check_call(
         &self,
         call_args: &[ScopedCallArg],
-        scratch: Alloc<'_>,
     ) -> Result<(), ViewCheckError> {
-        let mut staged = crate::scratch_vec::<ViewCallArg>(scratch);
+        let mut staged = alloc::vec::Vec::<ViewCallArg>::new();
         for &arg in call_args {
             let caller_view = self
                 .lookup(arg.base_place)
@@ -398,7 +393,7 @@ fn local_alias(
 
 /// Find the field name of `field_idx` on ADT `adt_key` (falling back to `Name::of_index`).
 fn adt_field_name<W: World, C: TypeCtx>(
-    machine: &mut Machine<'_, '_, '_, '_, W, C>,
+    machine: &mut Machine<'_, '_, '_, W, C>,
     adt_key: ItemKey,
     field_idx: u16,
 ) -> Result<Name, Stop> {
@@ -413,17 +408,17 @@ fn adt_field_name<W: World, C: TypeCtx>(
 }
 
 /// Look up the resolved callee `ItemKey` for a call or method-call expression inside `Machine`.
-fn machine_callee<'a, W: World, C: TypeCtx>(
-    machine: &Machine<'_, '_, '_, 'a, W, C>,
+fn machine_callee<W: World, C: TypeCtx>(
+    machine: &Machine<'_, '_, '_, W, C>,
     call: ExprId,
-    defs: &mut Option<HashMap<ExprId, Def, foldhash::fast::FixedState, Alloc<'a>>>,
+    defs: &mut Option<HashMap<ExprId, Def, foldhash::fast::FixedState>>,
 ) -> Option<ItemKey> {
     if let Some((k, _)) = machine.last_callee(call) {
         return Some(k);
     }
     let Expr::Call { callee, .. } = machine.body.exprs.get(call.ix()).copied()? else { return None };
     let index = defs.get_or_insert_with(|| {
-        let mut index = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), machine.alloc);
+        let mut index = HashMap::with_hasher(foldhash::fast::FixedState::default());
         for &(at, def) in &machine.defs {
             if let At::Expr(e) = at {
                 index.insert(e, def);
@@ -435,7 +430,7 @@ fn machine_callee<'a, W: World, C: TypeCtx>(
     Some(k)
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Enforce declared partial-borrow view boundaries (`&self.{a, mut b}`, `&T.{a, mut b}`,
     /// `&self.{.. - b}`, `&self.{}`) inside the current body and at view-typed call sites
     /// (`rules/fallback.rs` `end_sequence`).
@@ -449,7 +444,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         };
 
         // Build active `(PatId, FieldView, Option<ItemKey>, Ty)` bindings for view-typed parameters.
-        let mut bindings = HashMap::with_capacity_and_hasher_in(param_views.len().min(super::MAX_INITIAL_CAPACITY), foldhash::fast::FixedState::default(), self.alloc);
+        let mut bindings = HashMap::with_capacity_and_hasher(param_views.len().min(super::MAX_INITIAL_CAPACITY), foldhash::fast::FixedState::default());
         for &(param_idx, view) in param_views {
             if view.is_whole() {
                 continue;
@@ -499,7 +494,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         // Track simple local alias roots `(lhs_pat, root_pat)` across `let y = x;` / `let y = &*x;`
         // so pairwise call-site conflict checks see through local reborrows/aliases.
-        let mut alias_roots = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut alias_roots = HashMap::with_hasher(foldhash::fast::FixedState::default());
         for stmt in self.body.stmts {
             if let Some((lhs_pat, src_pat, _, forced_shared)) = local_alias(&self.body, stmt, None) {
                 let root = alias_roots.get(&src_pat).copied().unwrap_or(src_pat);
@@ -516,9 +511,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
 
         let n = self.body.exprs.len();
-        let mut consumed_local_use = crate::scratch_vec::<bool>(self.alloc);
+        let mut consumed_local_use = alloc::vec::Vec::<bool>::new();
         if !bindings.is_empty() {
-            ({  consumed_local_use.try_resize(n, false) }).map_err(table_alloc)?;
+            ({  crate::error::resize(&mut consumed_local_use, n, false) }).map_err(table_alloc)?;
         }
         let mark_chain = |body: &BodyView<'_>, start: ExprId, flags: &mut [bool]| {
             if flags.is_empty() {
@@ -537,9 +532,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         if !bindings.is_empty() {
             // Compute mutable-place expressions using `mut_places::mutable_roots`.
-            let mut mutable = crate::scratch_vec::<u8>(self.alloc);
-            ({  mutable.try_resize(n, MUT_UNUSED) }).map_err(table_alloc)?;
-            let mut roots = crate::scratch_vec::<ExprId>(self.alloc);
+            let mut mutable = alloc::vec::Vec::<u8>::new();
+            ({  crate::error::resize(&mut mutable, n, MUT_UNUSED) }).map_err(table_alloc)?;
+            let mut roots = alloc::vec::Vec::<ExprId>::new();
             self.mutable_roots(&mut roots)?;
             while let Some(root) = roots.pop() {
                 let mut x = root;
@@ -582,7 +577,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
 
             // Pass 1: keep the last projection per expression.
-            let mut field_indices = HashMap::with_capacity_and_hasher_in(self.fields.len().min(super::MAX_INITIAL_CAPACITY), foldhash::fast::FixedState::default(), self.alloc);
+            let mut field_indices = HashMap::with_capacity_and_hasher(self.fields.len().min(super::MAX_INITIAL_CAPACITY), foldhash::fast::FixedState::default());
             for &(e, _, index) in &self.fields {
                 field_indices.insert(e, index);
             }
@@ -661,8 +656,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             };
 
             // Copy callee's param views & formal mutabilities before mutating `self`.
-            let mut want_views = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
-            let mut formal_mut = crate::scratch_vec::<bool>(self.alloc);
+            let mut want_views = HashMap::with_hasher(foldhash::fast::FixedState::default());
+            let mut formal_mut = alloc::vec::Vec::<bool>::new();
             if let Some(sig) = callee_sig {
                 for &(idx, view) in sig.param_views {
                     want_views.entry(idx).or_insert(view);
@@ -677,7 +672,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
 
             let arg_exprs = self.body.expr_list(args_list)?;
-            let mut call_views = crate::scratch_vec::<(PatId, ExprId, FieldView, Option<ItemKey>, Ty)>(self.alloc);
+            let mut call_views = alloc::vec::Vec::<(PatId, ExprId, FieldView, Option<ItemKey>, Ty)>::new();
             let offset = usize::from(recv_opt.is_some());
             for (i, arg_expr) in recv_opt.into_iter().chain(arg_exprs.iter().copied()).enumerate() {
                 let formal = match i.checked_sub(offset) {
@@ -809,7 +804,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
 /// Result of analyzing one private inherent method's body for automatic `FieldView` inference.
 #[derive(Debug)]
-pub struct InferredMethodView<'a> {
+pub struct InferredMethodView {
     /// Minimal `FieldView` directly read/mutated on `self` in this body.
     pub direct: FieldView,
     /// Same-receiver calls `(callee_key, param_idx)` passing `self` directly (resolved in fixed-point).
@@ -825,22 +820,20 @@ pub struct InferredMethodView<'a> {
 /// Soundness: every occurrence of `Expr::Local(self_pat)` that is NOT a direct struct field
 /// access or a direct call argument recorded in `callee_uses` sets `escapes_whole = true`, so
 /// inference never under-approximates borrowed fields.
-pub fn infer_private_method_view<'a>(
+pub fn infer_private_method_view(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
-    alloc: Alloc<'a>,
-) -> InferredMethodView<'a> {
-    infer_private_method_view_with_bindings(body, checked, &[], alloc)
+) -> InferredMethodView {
+    infer_private_method_view_with_bindings(body, checked, &[])
 }
 
 /// Pass `&report.bindings` from this body's `check_with_named_args` or
 /// `check_with_extras` so each use of `self` contributes its formal's view.
-pub fn infer_private_method_view_with_bindings<'a>(
+pub fn infer_private_method_view_with_bindings(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     bindings: &[crate::CallArgBinding],
-    alloc: Alloc<'a>,
-) -> InferredMethodView<'a> {
+) -> InferredMethodView {
     let mut callee_uses: Vec<(ItemKey, u16)> = Vec::new();
     let Some(&param0) = body.params.first() else {
         return InferredMethodView { direct: FieldView::EMPTY, callee_uses, escapes_whole: true };
@@ -856,7 +849,7 @@ pub fn infer_private_method_view_with_bindings<'a>(
 
     // Track `self_pat` and simple local aliases (`let s = self;`).
     let mut escapes_whole = false;
-    let mut self_pats = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut self_pats = HashSet::with_hasher(foldhash::fast::FixedState::default());
     self_pats.insert(self_pat);
     for stmt in body.stmts {
         let Some((lhs, src, _, _)) = local_alias(body, stmt, Some(&mut escapes_whole)) else { continue };
@@ -892,7 +885,7 @@ pub fn infer_private_method_view_with_bindings<'a>(
     for _ in 0..n {
         consumed.push(false);
     }
-    let mut seen_lhs = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut seen_lhs = HashSet::with_hasher(foldhash::fast::FixedState::default());
     while let Some((l, leaving)) = lhs_work.pop() {
         let Some(active) = consumed.get_mut(l.ix()) else {
             return InferredMethodView { direct: FieldView::EMPTY, callee_uses, escapes_whole: true };
@@ -1045,7 +1038,7 @@ pub fn infer_private_method_view_with_bindings<'a>(
     }
 
     // 2. Method calls and free calls passing `self`.
-    let mut seen_uses: HashSet<(ItemKey, u16), foldhash::fast::FixedState, Alloc<'a>> = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut seen_uses: HashSet<(ItemKey, u16), foldhash::fast::FixedState> = HashSet::with_hasher(foldhash::fast::FixedState::default());
     for (ix, &node) in body.exprs.iter().enumerate() {
         let Ok(index) = u32::try_from(ix) else {
             return InferredMethodView { direct: FieldView::EMPTY, callee_uses, escapes_whole: true };
@@ -1105,13 +1098,12 @@ pub fn infer_private_method_view_with_bindings<'a>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::heap;
     use blaze_ty::view_ty::{FieldSet, PlaceViewTy, ViewMut};
 
     use super::{
-        BasePlaceId, CheckError, Checked, DiagCode, DropWith, Expr, ExprId, FieldView, ItemKey,
+        BasePlaceId, CheckError, Checked, DiagCode, Expr, ExprId, FieldView, ItemKey,
         Malformed, Mutbl, Name, PNode, PatId, ScopedCallArg, ViewCheckError, ViewScope,
-        infer_private_method_view, infer_private_method_view_with_bindings,
+        infer_private_method_view,
     };
 
     // ExportState fields mirroring the CachedHitSink split scenario:
@@ -1125,8 +1117,6 @@ mod tests {
 
     #[test]
     fn cached_hit_sink_scenario_splits_export_state_with_zero_conflict_and_auto_narrows() {
-        let h = heap();
-        let alloc = h.alloc();
         let mut scope = ViewScope::new();
 
         // Caller holds `&mut ExportState` (`FieldSet::ALL`).
@@ -1153,7 +1143,6 @@ mod tests {
                     ScopedCallArg { param_idx: 1, base_place: state, target_view: view_ro_walk },
                     ScopedCallArg { param_idx: 2, base_place: state, target_view: view_ro_opts },
                 ],
-                alloc,
             ),
             Ok(())
         );
@@ -1190,8 +1179,6 @@ mod tests {
 
     #[test]
     fn rejects_overlapping_mut_borrows_and_invalid_narrowing() {
-        let h = heap();
-        let alloc = h.alloc();
         let mut scope = ViewScope::new();
 
         let state_a = BasePlaceId::of_pat(PatId(1));
@@ -1219,7 +1206,6 @@ mod tests {
                     ScopedCallArg { param_idx: 0, base_place: state_a, target_view: v_clobbers_heat },
                     ScopedCallArg { param_idx: 1, base_place: state_a, target_view: v_heat_flags },
                 ],
-                alloc,
             ),
             Err(ViewCheckError::ViewConflict {
                 param_a: 0,
@@ -1235,7 +1221,6 @@ mod tests {
                     ScopedCallArg { param_idx: 0, base_place: state_a, target_view: v_clobbers_heat },
                     ScopedCallArg { param_idx: 1, base_place: state_a, target_view: v_heat_shared },
                 ],
-                alloc,
             ),
             Err(ViewCheckError::ViewConflict {
                 param_a: 0,
@@ -1251,7 +1236,6 @@ mod tests {
                     ScopedCallArg { param_idx: 0, base_place: state_a, target_view: v_clobbers_heat },
                     ScopedCallArg { param_idx: 1, base_place: state_b, target_view: v_heat_flags },
                 ],
-                alloc,
             ),
             Ok(())
         );
@@ -1264,7 +1248,6 @@ mod tests {
                     base_place: ro_state,
                     target_view: v_clobbers_heat,
                 }],
-                alloc,
             ),
             Err(ViewCheckError::InvalidNarrowing {
                 have: PlaceViewTy::whole_shared(EXPORT_STATE),
@@ -1337,15 +1320,13 @@ mod tests {
         fx.finish();
 
         let run = |b: &crate::fixture::Bb, owner: ItemKey, root: ExprId| -> Result<Checked<'static>, CheckError> {
-            let a = heap().alloc();
-            let mut tc = crate::infer::InferCtx::new_in(a);
+            let mut tc = crate::infer::InferCtx::new_in();
             match crate::check_with(
                 &b.view(owner, root),
                 &fx,
                 &mut tc,
-                &crate::world::Needs::new_in(a),
+                &crate::world::Needs::new_in(),
                 crate::machine::Plant::None,
-                a,
             )? {
                 crate::Outcome::Done(c) => Ok(c),
                 crate::Outcome::Need(_) => Err(CheckError::Malformed(Malformed::HoleInAnswer)),
@@ -1438,8 +1419,7 @@ mod tests {
             let root = b.block(&[st0], Some(f_a));
             let c = run(&b, priv_helper, root)?;
             assert!(c.diags.is_empty(), "priv_helper body must check clean: {:?}", c.diags);
-            let h = heap();
-            let inferred = infer_private_method_view(&b.view(priv_helper, root), &c, h.alloc());
+            let inferred = infer_private_method_view(&b.view(priv_helper, root), &c);
             assert!(!inferred.escapes_whole);
             assert_eq!(inferred.direct.readable, FieldSet::from_fields(&[0, 1]));
             assert_eq!(inferred.direct.writable, FieldSet::singleton(1));

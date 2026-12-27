@@ -13,7 +13,6 @@
 //! A region of a head that cannot be read is a typed [`RegionsUnread`] naming the item and why
 //! (rule 19): never a guess, never a fresh origin in place of a declared one (rule 3).
 
-use core::alloc::Allocator;
 
 use alloc::vec::Vec;
 
@@ -23,23 +22,23 @@ use crate::regions::{LifetimeParams, Region, RegionCol, RegionError};
 
 /// What one head's lowering produced (pieces L1a, L1b fill it; L2 stores it).
 #[derive(Debug)]
-pub struct HeadRegions<A: Allocator> {
-    pub params: LifetimeParams<A>,
+pub struct HeadRegions {
+    pub params: LifetimeParams,
     /// A fn: laid over `FnPtr(inputs.., output)`; `child(k)` is input k, the last child the output.
-    pub sig: Option<RegionCol<A>>,
+    pub sig: Option<RegionCol>,
     /// An async fn's WRITTEN return type (the future's output).
-    pub written_output: Option<RegionCol<A>>,
+    pub written_output: Option<RegionCol>,
     /// One per where-clause or bound, in the head's clause order (`nth`).
-    pub clauses: Vec<ClauseRegions<A>, A>,
-    pub outlives: Vec<Outlives, A>,
+    pub clauses: Vec<ClauseRegions>,
+    pub outlives: Vec<Outlives>,
     /// An ADT: (variant, field, the field type's column).
-    pub fields: Vec<(u32, u32, RegionCol<A>), A>,
+    pub fields: Vec<(u32, u32, RegionCol)>,
     /// An impl: its self type's column and its trait reference's.
-    pub impl_header: Option<(RegionCol<A>, Option<RegionCol<A>>)>,
+    pub impl_header: Option<(RegionCol, Option<RegionCol>)>,
     /// An impl: each `type Name = U;` member's value, U's column in the impl's numbering
     /// (`Param(i)` its lifetimes), in strict name order (each name once; the head record
     /// refuses another order) ([`RegionFacts::impl_assoc`]).
-    pub impl_assoc: Vec<(crate::ids::Name, RegionCol<A>), A>,
+    pub impl_assoc: Vec<(crate::ids::Name, RegionCol)>,
     /// An opaque type: how many lifetimes it captures (edition rules and `use<..>` applied).
     pub opaque_captures: Option<u32>,
 }
@@ -47,10 +46,10 @@ pub struct HeadRegions<A: Allocator> {
 /// One where-clause's or bound's column: `nth` its place in the head's clause order, `binders`
 /// how many lifetimes its own `for<..>` binds (0 when it has none).
 #[derive(Debug)]
-pub struct ClauseRegions<A: Allocator> {
+pub struct ClauseRegions {
     pub nth: u32,
     pub binders: u32,
-    pub col: RegionCol<A>,
+    pub col: RegionCol,
 }
 
 /// A declared outlives clause: `T: 'r` (the head's clause `clause`, whose subject is the type)
@@ -149,7 +148,7 @@ trait ColRead {
     fn child(&self, k: u32) -> Option<&[Region]>;
 }
 
-impl<A: Allocator> ColRead for RegionCol<A> {
+impl ColRead for RegionCol {
     fn len(&self) -> u32 {
         RegionCol::len(self)
     }
@@ -178,7 +177,7 @@ pub struct ColView<'a> {
 
 impl<'a> ColView<'a> {
     /// The view of `col`.
-    pub fn of<A: Allocator + 'a>(col: &'a RegionCol<A>) -> ColView<'a> {
+    pub fn of(col: &'a RegionCol) -> ColView<'a> {
         ColView { col }
     }
 
@@ -204,7 +203,7 @@ impl<'a> ColView<'a> {
 
     /// The slot `i`; `None` past the column.
     pub fn slot(&self, i: u32) -> Option<Region> {
-        self.as_slice().get((i as usize)).copied()
+        self.as_slice().get(i as usize).copied()
     }
 
     /// The root node's own slots (before any child's).
@@ -248,7 +247,7 @@ trait ParamsRead {
     fn outlives(&self) -> &[(Region, Region)];
 }
 
-impl<A: Allocator> ParamsRead for LifetimeParams<A> {
+impl ParamsRead for LifetimeParams {
     fn count(&self) -> u32 {
         LifetimeParams::count(self)
     }
@@ -268,7 +267,7 @@ pub struct ParamsView<'a> {
 
 impl<'a> ParamsView<'a> {
     /// The view of `params`.
-    pub fn of<A: Allocator + 'a>(params: &'a LifetimeParams<A>) -> ParamsView<'a> {
+    pub fn of(params: &'a LifetimeParams) -> ParamsView<'a> {
         ParamsView { params }
     }
 
@@ -313,12 +312,12 @@ pub struct ClauseView<'a> {
 
 impl<'a> ClauseView<'a> {
     /// The view of `clause`.
-    pub fn of<A: Allocator + 'a>(clause: &'a ClauseRegions<A>) -> ClauseView<'a> {
+    pub fn of(clause: &'a ClauseRegions) -> ClauseView<'a> {
         ClauseView { nth: clause.nth, binders: clause.binders, col: ColView::of(&clause.col), outlives: None }
     }
 
     /// The view of `clause`, pairing any matching `Outlives::Type` entry from `outlives`.
-    pub fn of_in<A: Allocator + 'a>(clause: &'a ClauseRegions<A>, outlives: &[Outlives]) -> ClauseView<'a> {
+    pub fn of_in(clause: &'a ClauseRegions, outlives: &[Outlives]) -> ClauseView<'a> {
         let rhs = outlives.iter().find_map(|o| match *o {
             Outlives::Type { clause: c, region } if c == clause.nth => Some(region),
             Outlives::Type { .. } | Outlives::Region { .. } => None,
@@ -327,24 +326,24 @@ impl<'a> ClauseView<'a> {
     }
 }
 
-impl<A: Allocator + Clone> HeadRegions<A> {
+impl HeadRegions {
     /// A head with `params` and no other part: what a producer starts from and fills.
-    pub fn new_in(params: LifetimeParams<A>, alloc: A) -> HeadRegions<A> {
+    pub fn new_in(params: LifetimeParams) -> HeadRegions {
         HeadRegions {
             params,
             sig: None,
             written_output: None,
-            clauses: Vec::new_in(alloc.clone()),
-            outlives: Vec::new_in(alloc.clone()),
-            fields: Vec::new_in(alloc.clone()),
+            clauses: Vec::new(),
+            outlives: Vec::new(),
+            fields: Vec::new(),
             impl_header: None,
-            impl_assoc: Vec::new_in(alloc),
+            impl_assoc: Vec::new(),
             opaque_captures: None,
         }
     }
 }
 
-impl<A: Allocator> HeadRegions<A> {
+impl HeadRegions {
     /// A fn's signature regions as a reader reads them; `None` when the head has no `sig`.
     pub fn sig_view(&self) -> Option<SigRegions<'_>> {
         let col = self.sig.as_ref()?;
@@ -352,9 +351,9 @@ impl<A: Allocator> HeadRegions<A> {
     }
 
     /// Whether two heads' regions are one, part by part (both in one type table).
-    pub fn same<B: Allocator>(&self, other: &HeadRegions<B>) -> bool {
-        let col = |a: &RegionCol<A>, b: &RegionCol<B>| ColView::of(a).same(&ColView::of(b));
-        let opt = |a: Option<&RegionCol<A>>, b: Option<&RegionCol<B>>| match (a, b) {
+    pub fn same(&self, other: &HeadRegions) -> bool {
+        let col = |a: &RegionCol, b: &RegionCol| ColView::of(a).same(&ColView::of(b));
+        let opt = |a: Option<&RegionCol>, b: Option<&RegionCol>| match (a, b) {
             (None, None) => true,
             (Some(a), Some(b)) => col(a, b),
             (Some(_), None) | (None, Some(_)) => false,
@@ -385,7 +384,6 @@ mod tests {
     use crate::portable::{PNode, PortableTys};
     use crate::regions::{Arity, Count, LifetimeParams, Region, RegionCol, RegionError};
     use crate::tests::{present, success};
-    use blaze_own::Alloc;
 
     /// No ADT, opaque or alias is in the toy types.
     struct NoNominal;
@@ -406,19 +404,19 @@ mod tests {
     }
 
     /// `fn(&'b u8, &'a u8) -> &'a u8` of `fn f<'a, 'b>`: [Param(1), Param(0), Param(0)].
-    fn sig_of(t: &mut PortableTys<'static>, slots: &[Region]) -> RegionCol<Alloc<'static>> {
+    fn sig_of(t: &mut PortableTys<'static>, slots: &[Region]) -> RegionCol {
         let u = success(t.intern(PNode::Uint(UintTy::U8)));
         let r = success(t.intern(PNode::Ref(Mutbl::Not, u)));
         let io = success(t.intern_list(&[r, r, r]));
         let f = success(t.intern(PNode::FnPtr(io, FnPtrHeader::RUST)));
-        success(RegionCol::lay(&t.view(), f, &NoNominal, slots, blaze_own::testing::heap().alloc()))
+        success(RegionCol::lay(&t.view(), f, &NoNominal, slots))
     }
 
     /// A view reads what the owned column and parameters read; two columns that differ in one
     /// slot are not the same (the planted control).
     #[test]
     fn views_read_what_the_owned_types_read() {
-        let mut t = PortableTys::new_in(blaze_own::testing::heap().alloc());
+        let mut t = PortableTys::new_in();
         let (a, b) = (Region::Param(0), Region::Param(1));
         let col = sig_of(&mut t, &[b, a, a]);
         // The same column laid again: the head below owns one, the view reads the other.
@@ -435,7 +433,7 @@ mod tests {
         assert_eq!(v.slot(0), Some(b));
         assert_eq!(v.slot(3), None);
 
-        let mut params = LifetimeParams::new_in(2, blaze_own::testing::heap().alloc());
+        let mut params = LifetimeParams::new_in(2);
         success(params.set_late(1));
         success(params.add_outlives(b, a));
         let p = ParamsView::of(&params);
@@ -445,7 +443,7 @@ mod tests {
         assert_eq!(p.is_late(2), Err(RegionError::LifetimePast { index: 2, count: 2 }));
         assert_eq!(p.outlives(), [(b, a)]);
 
-        let mut head = HeadRegions::new_in(params, blaze_own::testing::heap().alloc());
+        let mut head = HeadRegions::new_in(params);
         head.sig = Some(filed);
         let sig = present(head.sig_view());
         assert!(sig.col.same(&v));
@@ -459,10 +457,10 @@ mod tests {
     /// Two heads are the same part by part; one outlives clause more is not (the control).
     #[test]
     fn heads_compare_part_by_part() {
-        let mut t = PortableTys::new_in(blaze_own::testing::heap().alloc());
+        let mut t = PortableTys::new_in();
         let a = Region::Param(0);
         let make = |t: &mut PortableTys<'static>| {
-            let mut h = HeadRegions::new_in(LifetimeParams::new_in(1, blaze_own::testing::heap().alloc()), blaze_own::testing::heap().alloc());
+            let mut h = HeadRegions::new_in(LifetimeParams::new_in(1));
             h.sig = Some(sig_of(t, &[a, a, a]));
             h.outlives.push(Outlives::Type { clause: 0, region: Region::Static });
             h
@@ -479,7 +477,7 @@ mod tests {
     fn unread_names_the_item() -> core::fmt::Result {
         use core::fmt::Write;
         let u = RegionsUnread { item: ItemKey(0xab), why: UnreadWhy::RecordForm { found: 21 } };
-        let mut text = blaze_own::FixedString::<256>::new();
+        let mut text = arrayvec::ArrayString::<256>::new();
         write!(text, "{u}")?;
         assert!(text.contains("0x000000000000000000000000000000ab"), "{text}");
         assert!(text.contains("form 21"), "{text}");

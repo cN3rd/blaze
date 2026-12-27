@@ -9,16 +9,14 @@
 //! imported, and nothing is selected by the solver (a closure among them would need its owner's
 //! checked record, which the run path's world need not hold).
 
-use blaze_own::cap::VecCompat;
 use crate::ids::ItemKey;
 use crate::instance::ResolveError;
 use crate::portable::PNode;
 use crate::world::{ImplHeader, ImplPolarity, Question, Reads, Shape, World};
-use blaze_own::Alloc;
 
 /// A header can be present even when its trait's arity check met a hole.
 pub(crate) fn checked_header<'w, W: World>(
-    reads: &mut Reads<'w, '_, W>, imp: ItemKey,
+    reads: &mut Reads<'w, W>, imp: ItemKey,
 ) -> Result<ImplHeader<'w>, ResolveError> {
     let header = reads.impl_header(imp)?;
     if let Some(q) = reads.first_hole() {
@@ -37,8 +35,8 @@ pub(crate) fn matches_drop(h: &ImplHeader<'_>, tr: ItemKey, adt: ItemKey) -> Res
 /// ADT has none. Two such impls are a malformed library (coherence refuses the second):
 /// [`ResolveError::Overlap`] naming both. An impl the world lists but cannot describe is
 /// [`ResolveError::Missing`] naming its header.
-pub fn adt_drop_impl<W: World>(world: &W, drop_trait: ItemKey, adt: ItemKey, alloc: Alloc<'_>) -> Result<Option<ItemKey>, ResolveError> {
-    let mut reads = Reads::new_in(world, alloc);
+pub fn adt_drop_impl<W: World>(world: &W, drop_trait: ItemKey, adt: ItemKey) -> Result<Option<ItemKey>, ResolveError> {
+    let mut reads = Reads::new_in(world);
     // An unmade bucket is a hole whose stand-in lists no impl: "no `Drop`" is no answer then.
     let impls = reads.impls_of(drop_trait, Shape::Adt(adt))?;
     if let Some(q) = reads.first_hole() {
@@ -66,13 +64,12 @@ pub fn adt_drop_impl<W: World>(world: &W, drop_trait: ItemKey, adt: ItemKey, all
 /// Returns all positive impl keys of `drop_with_trait` (`#[blaze::drop_with]`) matching `shape`,
 /// ensuring every impl's header and predicates are loaded (returning `Err(ResolveError::Missing)`
 /// if any bucket, header, or predicate set is not yet made so the driver can fulfill it).
-pub fn drop_with_impls<'a, W: World>(
+pub fn drop_with_impls<W: World>(
     world: &W,
     drop_with_trait: ItemKey,
     shape: Shape,
-    alloc: Alloc<'a>,
 ) -> Result<alloc::vec::Vec<ItemKey>, ResolveError> {
-    let mut reads = Reads::new_in(world, alloc);
+    let mut reads = Reads::new_in(world);
     let impls = reads.impls_of(drop_with_trait, shape)?;
     if let Some(q) = reads.first_hole() {
         return Err(ResolveError::Missing(q));

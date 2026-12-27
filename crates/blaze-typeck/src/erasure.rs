@@ -1,10 +1,9 @@
 //! Publication boundary between verification and execution. Unchanged executable bodies
 //! borrow both records. Compaction builds a new pair before replacing either original.
 
-use blaze_own::Alloc;
-use blaze_own::cap::{Box, Vec};
-use crate::zir::{Guarded, TypeckBody};
-use crate::{BodyView, CheckError, Checked, ExprId, FnMode, Malformed, PTys, PatId, StmtId};
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+use crate::zir::{TypeckBody};use crate::{BodyView, CheckError, Checked, ExprId, FnMode, Malformed, PTys, PatId, StmtId};
 
 mod metadata;
 mod nodes;
@@ -42,15 +41,15 @@ pub struct VerificationBody<'a> {
 }
 
 struct Compact<'a> {
-    body: Guarded<'a, TypeckBody>,
+    body: TypeckBody,
     checked: Checked<'a>,
-    ids: Guarded<'a, Remap>,
+    ids: Remap,
 }
 
 /// Evidence that both columns have crossed the execution boundary together.
 pub struct CheckedExecBody<'a> {
     source: VerificationBody<'a>,
-    compact: Option<Guarded<'a, Box<Compact<'a>>>>,
+    compact: Option<Box<Compact<'a>>>,
 }
 
 fn valid_source(body: &BodyView<'_>) -> bool {
@@ -82,7 +81,7 @@ impl<'a> CheckedExecBody<'a> {
         let source = self.source.body;
         match &self.compact {
             Some(rows) => {
-                let mut view = rows.body.view(source.types);
+                let view = rows.body.view(source.types);
                 view
             }
             None => source,
@@ -109,7 +108,6 @@ fn compact<'a>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     original: Option<&TypeckBody>,
-    alloc: Alloc<'a>,
 ) -> Result<Option<Compact<'a>>, CheckError>
 {
     if body.fn_mode != FnMode::Exec {
@@ -121,8 +119,8 @@ fn compact<'a>(
     if !body.needs_erasure() {
         return Ok(None);
     }
-    let (runtime, ids) = nodes::compact(body, original, alloc)?;
-    let checked = metadata::compact(body, checked, &ids, alloc)?;
+    let (runtime, ids) = nodes::compact(body, original)?;
+    let checked = metadata::compact(body, checked, &ids)?;
     Ok(Some(Compact { body: runtime, checked, ids }))
 }
 
@@ -130,16 +128,15 @@ fn compact<'a>(
 pub fn project_exec<'a>(
     body: &BodyView<'a>,
     checked: &'a Checked<'a>,
-    alloc: Alloc<'a>,
 ) -> Result<Option<CheckedExecBody<'a>>, CheckError> {
     if body.fn_mode != FnMode::Exec {
         return Ok(None);
     }
-    let rows = compact(body, checked, None, alloc)?;
+    let rows = compact(body, checked, None)?;
     Ok(Some(CheckedExecBody {
         source: VerificationBody { body: *body, checked },
         compact: match rows {
-            Some(pair) => Some(Guarded::new(Box::try_new(pair, alloc).map_err(|r| crate::error::table_alloc(r.why))?, alloc)),
+            Some(pair) => Some(crate::error::boxed(pair).map_err(crate::error::table_alloc)?),
             None => None,
         },
     }))
@@ -148,12 +145,11 @@ pub fn project_exec<'a>(
 /// Publish in storage that outlives the checking round. Call after verification consumers
 /// have read the original pair. A false result excludes the owner from executable tables.
 pub fn project_owned<'a>(
-    body: &mut Guarded<'a, TypeckBody>,
+    body: &mut TypeckBody,
     types: PTys<'_>,
     checked: &mut Checked<'a>,
-    alloc: Alloc<'a>,
 ) -> Result<bool, CheckError> {
-    let rows = { compact(&body.view(types), checked, Some(body), alloc) };
+    let rows = { compact(&body.view(types), checked, Some(body)) };
     let rows = rows?;
     if let Some(pair) = rows {
         *body = pair.body;
@@ -163,7 +159,7 @@ pub fn project_owned<'a>(
 }
 
 /// Recreate the body side of a cached executable record with the same deterministic walk.
-pub fn project_owned_body<'a>(body: &mut Guarded<'a, TypeckBody>, alloc: Alloc<'a>) -> bool {
+pub fn project_owned_body(body: &mut TypeckBody) -> bool {
     if body.fn_mode != FnMode::Exec {
         return false;
     }
@@ -172,7 +168,7 @@ pub fn project_owned_body<'a>(body: &mut Guarded<'a, TypeckBody>, alloc: Alloc<'
         return false;
     }
     if view.needs_erasure() {
-        let projected = { nodes::compact(&view, Some(body), alloc) };
+        let projected = { nodes::compact(&view, Some(body)) };
         let Ok((runtime, _)) = projected else { return false };
         *body = runtime;
     }

@@ -26,7 +26,6 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::body::{Expr, Pat, Stmt, UnOp};
@@ -105,9 +104,9 @@ enum AstTask {
 }
 
 /// Memoized immovability queries for one checked body.
-struct ImmovableCache<'a> {
-    ty_memo: hashbrown::HashMap<Ty, bool, foldhash::fast::FixedState, Alloc<'a>>,
-    adt_no_args_memo: hashbrown::HashMap<ItemKey, bool, foldhash::fast::FixedState, Alloc<'a>>,
+struct ImmovableCache {
+    ty_memo: hashbrown::HashMap<Ty, bool, foldhash::fast::FixedState>,
+    adt_no_args_memo: hashbrown::HashMap<ItemKey, bool, foldhash::fast::FixedState>,
     checked_copy_adts: indexmap::IndexSet<ItemKey, foldhash::fast::FixedState>,
     phantom_data: Option<ItemKey>,
     owned_box: Option<ItemKey>,
@@ -115,11 +114,11 @@ struct ImmovableCache<'a> {
     langs_loaded: bool,
 }
 
-impl<'a> ImmovableCache<'a> {
-    fn new_in(alloc: Alloc<'a>) -> Self {
+impl ImmovableCache {
+    fn new_in() -> Self {
         Self {
-            ty_memo: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            adt_no_args_memo: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            ty_memo: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            adt_no_args_memo: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()),
             checked_copy_adts: indexmap::IndexSet::with_hasher(foldhash::fast::FixedState::default()),
             phantom_data: None,
             owned_box: None,
@@ -140,7 +139,7 @@ impl<'a> ImmovableCache<'a> {
         &mut self,
         root_ty: Ty,
         no_args: Option<ItemKey>,
-        visited_no_args: &hashbrown::HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'a>>,
+        visited_no_args: &hashbrown::HashSet<ItemKey, foldhash::fast::FixedState>,
         _: ExhaustedWorklist,
     ) {
         if let Some(root_k) = no_args {
@@ -153,7 +152,7 @@ impl<'a> ImmovableCache<'a> {
     }
 }
 
-impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
+impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
     /// Place scrutinees can be destructured in situ even through nested parentheses.
     fn immovable_place_expr(&self, e: ExprId) -> Result<bool, Stop> {
         Ok(matches!(
@@ -182,7 +181,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
     /// 2. No `&mut T` of an immovable `T` is passed to `mem::swap` / `mem::replace` / `mem::take`.
     /// 3. No immovable ADT used in this body carries a positive `Copy` impl.
     pub(crate) fn check_immovable(&mut self) -> Result<(), Stop> {
-        let mut cache = ImmovableCache::new_in(self.alloc);
+        let mut cache = ImmovableCache::new_in();
 
         // Fast gate: check whether ANY type in this body could mention an ADT. Bodies that only
         // touch primitives / references / pointers pay one linear scan and zero `World` queries.
@@ -495,7 +494,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
     fn check_place_move(
         &mut self,
         e: ExprId,
-        cache: &mut ImmovableCache<'a>,
+        cache: &mut ImmovableCache,
     ) -> Result<(), Stop> {
         let raw_ty = self.checked_expr_ty(e)?;
         let ty = self.ty.shallow_resolve(raw_ty);
@@ -516,7 +515,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         pat: PatId,
         scrutinee: ExprId,
         top_level: bool,
-        cache: &mut ImmovableCache<'a>,
+        cache: &mut ImmovableCache,
         tasks: &mut Vec<AstTask>,
     ) -> Result<(), Stop> {
         let node = self.body.pat(pat)?;
@@ -591,7 +590,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         call_expr: ExprId,
         callee: ExprId,
         arg_ids: &[ExprId],
-        cache: &mut ImmovableCache<'a>,
+        cache: &mut ImmovableCache,
     ) -> Result<(), Stop> {
         let mut moves_mut = self.is_mem_swap_or_replace_path(callee)?;
         let mut fn_args = None;
@@ -636,7 +635,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
 
     /// Backstop check: for every ADT that was found immovable in this body, verify it carries no
     /// positive `Copy` impl.
-    fn check_immovable_copy_impls(&mut self, cache: &mut ImmovableCache<'a>) -> Result<(), Stop> {
+    fn check_immovable_copy_impls(&mut self, cache: &mut ImmovableCache) -> Result<(), Stop> {
         if cache.checked_copy_adts.is_empty() {
             return Ok(());
         }
@@ -651,7 +650,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                 if self.reads.impl_header(imp)?.is_some_and(|h| matches!(h.polarity, ImplPolarity::Positive)) {
                     // Build once on the diagnostic path, keeping the first expression for each ADT.
                     if anchors.is_none() {
-                        let mut index = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+                        let mut index = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
                         for (ix, &raw) in self.expr_ty.iter().enumerate() {
                             let t = self.ty.shallow_resolve(raw);
                             if let TyView::Adt(k, _) = self.ty.view(t) {
@@ -674,7 +673,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         Ok(())
     }
 
-    fn ensure_immovable_langs(&mut self, cache: &mut ImmovableCache<'a>) -> Result<(), Stop> {
+    fn ensure_immovable_langs(&mut self, cache: &mut ImmovableCache) -> Result<(), Stop> {
         if !cache.langs_loaded {
             cache.phantom_data = self.reads.lang_item(LangItem::PhantomData)?;
             cache.owned_box = self.reads.lang_item(LangItem::OwnedBox)?;
@@ -691,7 +690,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
     fn is_ty_immovable(
         &mut self,
         root_ty: Ty,
-        cache: &mut ImmovableCache<'a>,
+        cache: &mut ImmovableCache,
     ) -> Result<bool, Stop> {
         let root_ty = self.ty.shallow_resolve(root_ty);
         if let Some(&cached) = cache.ty_memo.get(&root_ty) {
@@ -745,12 +744,12 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         let phantom_data = cache.phantom_data;
         let owned_box = cache.owned_box;
 
-        let mut envs = crate::scratch_vec::<EnvEntry<'w>>(self.alloc);
-        let mut env_ranges = crate::scratch_vec::<(u32, u32)>(self.alloc);
-        let mut visited_no_args: hashbrown::HashSet<ItemKey, foldhash::fast::FixedState, Alloc<'a>> = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
-        let mut visited_live: hashbrown::HashSet<Ty, foldhash::fast::FixedState, Alloc<'a>> = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
-        let mut visited_portable: hashbrown::HashSet<(ItemKey, PTy, Option<u32>), foldhash::fast::FixedState, Alloc<'a>> =
-            hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut envs = alloc::vec::Vec::<EnvEntry<'w>>::new();
+        let mut env_ranges = alloc::vec::Vec::<(u32, u32)>::new();
+        let mut visited_no_args: hashbrown::HashSet<ItemKey, foldhash::fast::FixedState> = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+        let mut visited_live: hashbrown::HashSet<Ty, foldhash::fast::FixedState> = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+        let mut visited_portable: hashbrown::HashSet<(ItemKey, PTy, Option<u32>), foldhash::fast::FixedState> =
+            hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
 
         let mut steps = 0usize;
 
@@ -997,7 +996,6 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::heap;
 
     use crate::body::{Expr, IntSuffix, Lit, UnOp};
     use crate::diag::DiagCode;
@@ -1009,8 +1007,8 @@ mod tests {
     use crate::{CheckError, Limit, Outcome, check};
 
     fn check_diags(fx: &Fx, bv: &crate::body::BodyView<'_>) -> alloc::vec::Vec<DiagCode> {
-        let mut cx = InferCtx::new_in(heap().alloc());
-        match check(bv, fx, &mut cx, &Needs::new_in(heap().alloc()), heap().alloc()) {
+        let mut cx = InferCtx::new_in();
+        match check(bv, fx, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(ck)) => ck.diags.iter().map(|d| d.code).collect(),
             Ok(Outcome::Need(n)) => panic!("unexpected world miss: {:?}", n.questions),
             Err(e) => panic!("unexpected check error: {e:?}"),
@@ -1234,7 +1232,6 @@ mod tests {
 
     #[test]
     fn moving_wrapper_at_immovable_depth_limit_fails_closed() {
-        let alloc = heap().alloc();
         let mut fx = Fx::new();
         let doc = fx.strukt("Doc", 0, &[]);
         fx.set_attrs(doc, TypeAttrs(TypeAttrs::IMMOVABLE));
@@ -1242,7 +1239,7 @@ mod tests {
         let mut outer = fx.ty(PNode::Adt(doc, List::EMPTY));
         // The outermost wrapper starts at depth zero, placing Doc exactly at the limit.
         for i in 0..32 {
-            let name = blaze_own::format_in!(alloc, "Wrapper{i}");
+            let name = alloc::format!("Wrapper{i}");
             let wrapper = fx.strukt(&name, 0, &[("inner", outer)]);
             outer_key = wrapper;
             outer = fx.ty(PNode::Adt(wrapper, List::EMPTY));
@@ -1253,24 +1250,23 @@ mod tests {
         let mut b = Bb::new();
         let x = b.param("x");
         let root = b.local(x);
-        let mut cx = InferCtx::new_in(alloc);
-        let result = check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(alloc), alloc);
+        let mut cx = InferCtx::new_in();
+        let result = check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in());
         assert!(matches!(result, Err(CheckError::Limit(Limit::Steps))));
 
         // Also verify directly that a depth-exhausted query fails closed without poisoning
         // `ty_memo` or `adt_no_args_memo` with `false`.
-        let mut cx2 = InferCtx::new_in(alloc);
-        let reads = crate::world::Reads::new_in(&fx, alloc);
+        let mut cx2 = InferCtx::new_in();
+        let reads = crate::world::Reads::new_in(&fx);
         let mut m = crate::tests::success(crate::machine::Machine::new_in(
             b.view(owner, root),
             reads,
             &mut cx2,
             crate::machine::Plant::None,
-            alloc,
         ));
         let empty = m.common.empty;
         let outer_ty = crate::tests::success(m.mk(crate::ty::TyView::Adt(outer_key, empty)));
-        let mut cache = super::ImmovableCache::new_in(alloc);
+        let mut cache = super::ImmovableCache::new_in();
         assert_eq!(
             m.is_ty_immovable(outer_ty, &mut cache),
             Err(crate::error::Stop::Error(CheckError::Limit(Limit::Steps))),

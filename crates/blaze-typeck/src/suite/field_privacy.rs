@@ -107,7 +107,7 @@ fn invalid_variant_ranges_cannot_look_like_empty_constructors() {
     let byte = fx.u8();
     let key = fx.strukt("S", 0, &[("x", byte)]);
     fx.finish();
-    let mut reads = crate::world::Reads::new_in(&fx, blaze_own::testing::heap().alloc());
+    let mut reads = crate::world::Reads::new_in(&fx);
     let adt = reads.adt(key).expect("read S").expect("struct S");
     let mut variant = adt.variants[0];
     assert_eq!(adt.checked_fields(&variant).expect("one field").len(), 1);

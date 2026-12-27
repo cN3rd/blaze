@@ -29,7 +29,6 @@
 //! error: it is kept apart from the diagnostics ([`crate::Checked::findings`]), the body still
 //! lowers and builds, and its level is the configuration's, decided when printed (rule 81).
 
-use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 
 use crate::body::{Expr, Pat};
@@ -194,7 +193,7 @@ impl TypedFinding {
             TypedFinding::LocalBorrowAcrossDo { at, .. } => (at.start, at.end, 4, 0),
             TypedFinding::SuspendInSansIo { at, .. } => (at.start, at.end, 5, 0),
             TypedFinding::CoarseKeyInItemQuery { param_index, at, .. } => {
-                let sub = blaze_own::blaze_int::Cast::<u32, u8>::saturate(param_index);
+                let sub = if param_index > u8::MAX as u32 { u8::MAX } else { param_index as u8 };
                 (at.start, at.end, 6, sub)
             }
             TypedFinding::PodInvariant { kind, at, .. } => (at.start, at.end, 7, match kind {
@@ -206,24 +205,23 @@ impl TypedFinding {
     }
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The `args-inline` pass, after the end sequence; `output` is the body's result type as
     /// `start_body` made it.
     pub(crate) fn args_inline(&mut self, output: Ty) -> Result<(), Stop> {
         let body = self.body;
-        let alloc = self.alloc;
         // Which expressions are directly an argument of a call or method call, and which
         // patterns are parameters (the fn's, and each closure's).
-        let mut is_arg = crate::scratch_vec::<bool>(alloc);
-        ({ is_arg.try_resize(body.exprs.len(), false) }).map_err(table_alloc)?;
-        let mut is_param = crate::scratch_vec::<bool>(alloc);
-        ({ is_param.try_resize(body.pats.len(), false) }).map_err(table_alloc)?;
+        let mut is_arg = alloc::vec::Vec::<bool>::new();
+        ({ crate::error::resize(&mut is_arg, body.exprs.len(), false) }).map_err(table_alloc)?;
+        let mut is_param = alloc::vec::Vec::<bool>::new();
+        ({ crate::error::resize(&mut is_param, body.pats.len(), false) }).map_err(table_alloc)?;
         for &p in body.params {
             *is_param.get_mut(p.ix()).ok_or(CheckError::Malformed(crate::error::Malformed::Pat(p)))? = true;
         }
         use crate::expr_buckets::ExprArchetype;
-        let mut args = crate::scratch_vec::<ExprId>(alloc);
-        let mut candidates = crate::scratch_vec::<ExprId>(alloc);
+        let mut args = alloc::vec::Vec::<ExprId>::new();
+        let mut candidates = alloc::vec::Vec::<ExprId>::new();
         self.expr_buckets.try_for_each_pair_sorted(
             ExprArchetype::Call,
             ExprArchetype::MethodCall,
@@ -249,7 +247,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
         }
         // Each ADT's mark, asked once; sweep only `Struct` and `Record` archetypes in ascending `ExprId` order.
-        let mut marks = crate::scratch_vec::<(ItemKey, bool)>(alloc);
+        let mut marks = alloc::vec::Vec::<(ItemKey, bool)>::new();
         candidates.clear();
         self.expr_buckets.try_for_each_pair_sorted(
             ExprArchetype::Struct,

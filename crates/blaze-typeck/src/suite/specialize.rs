@@ -68,11 +68,10 @@ fn world() -> World {
 #[test]
 fn the_most_specific_impl_wins() {
     let w = world();
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let str_g = ground.intern(PNode::Str).expect("intern");
     let args = ground.intern_list(&[str_g]).expect("intern");
-    let r = crate::resolve_instance(&w.fx, w.to_string, args, &mut ground, alloc)
+    let r = crate::resolve_instance(&w.fx, w.to_string, args, &mut ground)
         .unwrap_or_else(|e| panic!("resolving an instance: {e}"));
     assert_eq!(r.item, w.str_fn, "`<str as ToString>::to_string` is the str impl's");
     assert!(ground.view().list(r.args).expect("the impl's arguments").is_empty(), "the str impl has no parameters");
@@ -83,12 +82,11 @@ fn the_most_specific_impl_wins() {
 #[test]
 fn the_blanket_impl_serves_a_display_type() {
     let w = world();
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let no_args = ground.intern_list(&[]).expect("intern");
     let d_g = ground.intern(PNode::Adt(w.d, no_args)).expect("intern");
     let args = ground.intern_list(&[d_g]).expect("intern");
-    let r = crate::resolve_instance(&w.fx, w.to_string, args, &mut ground, alloc)
+    let r = crate::resolve_instance(&w.fx, w.to_string, args, &mut ground)
         .unwrap_or_else(|e| panic!("resolving an instance: {e}"));
     assert_eq!(r.item, w.blanket_fn, "`<D as ToString>::to_string` is the blanket impl's");
     let got = ground.view().list(r.args).expect("the impl's arguments");
@@ -121,11 +119,10 @@ fn unrelated_holding_impls_stay_an_overlap() {
     fx.use_trait(show);
     fx.finish();
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let u8_g = ground.intern(PNode::Uint(crate::ids::UintTy::U8)).expect("intern");
     let args = ground.intern_list(&[u8_g]).expect("intern");
-    match crate::resolve_instance(&fx, show_fn, args, &mut ground, alloc) {
+    match crate::resolve_instance(&fx, show_fn, args, &mut ground) {
         Err(ResolveError::Overlap { trait_, first, second }) => {
             assert_eq!(trait_, show);
             assert_eq!([first, second], [via_a, via_b], "the two holding impls, in selection order");

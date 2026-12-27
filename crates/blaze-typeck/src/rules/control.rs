@@ -17,10 +17,7 @@
 //! with the site's expected type as a hint, push it (or a forced `()`) into the site, and are
 //! `!`.
 
-use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
 use blaze_air::const_eval_seam::ConstTryDischarge;
-use blaze_own::Alloc;
-use blaze_own::blaze_int::idx;
 
 use crate::body::{CoroutineKind, Pat};
 use crate::columns::UnionPat;
@@ -48,16 +45,15 @@ impl crate::BodyView<'_> {
         &self,
         signature: &blaze_zir::ZirBodyView<'_>,
         world: &W,
-        hints: &crate::Needs<'_>,
-        alloc: Alloc<'a>,
+        hints: &crate::Needs,
     ) -> Result<crate::Outcome<'a>, crate::zir::ZirTypeckError> {
         use crate::zir::{Refused, ZirTypeckError, check_lowering};
         check_lowering(signature)?;
         let verified_private_sig = self.check_result_signature(signature).map_err(ZirTypeckError::Typeck)?;
-        crate::infer::with_worker(alloc, |cx| {
+        crate::infer::with_worker(|cx| {
             crate::run_with_reports(
-                self, crate::Reads::new_in(world, alloc), cx, hints, crate::Plant::None,
-                crate::stalled::Interior::Gap, None, crate::CheckExtras::default(), None, verified_private_sig, alloc,
+                self, crate::Reads::new_in(world), cx, hints, crate::Plant::None,
+                crate::stalled::Interior::Gap, None, crate::CheckExtras::default(), None, verified_private_sig,
             ).map(|(outcome, _)| outcome)
         }).map_err(|e| ZirTypeckError::Typeck(Refused::Check(e)))
     }
@@ -94,14 +90,14 @@ impl crate::BodyView<'_> {
     }
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Parameters have already been substituted by lower_node. Flatten
     /// direct union edges only, keeping the first occurrence's source tag.
     /// A handle can also come from outside this lowering (a generic argument).
     pub(crate) fn lower_union_members(&mut self, members: crate::TyList) -> Result<Ty, Stop> {
-        let mut stack = crate::scratch_vec(self.alloc);
-        let mut flat = crate::scratch_vec(self.alloc);
-        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut stack = alloc::vec::Vec::new();
+        let mut flat = alloc::vec::Vec::new();
+        let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         let mut fuel = crate::machine::MAX_TYPE_STEPS;
         stack.push((members, 0u32));
         while let Some((list, index)) = stack.last_mut() {
@@ -117,7 +113,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if ty == self.common.never || seen.contains(&ty) {
                 continue;
             }
-            seen.reserve_or_insert_with(&ty, |&key| key).map_err(table_alloc)?;
+            if !seen.contains(&ty) {
+                seen.try_reserve(1).map_err(table_alloc)?;
+                seen.insert(ty);
+            }
             if let TyView::Union(nested) = self.view(ty) {
                 stack.push((nested, 0));
             } else {
@@ -192,7 +191,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let n_inputs = sig.inputs.len();
                 for (k, &t) in sig.inputs.iter().chain(core::iter::once(&sig.output)).enumerate() {
                     // Whether `t` mentions an alias: a work list over its nodes, bounded (rule 18).
-                    let mut todo = TypeStack::new(&[t], self.alloc)?;
+                    let mut todo = TypeStack::new(&[t])?;
                     let mut alias = false;
                     while let Some(current) = todo.pop() {
                         let n = sig.types.node(current)?;
@@ -213,8 +212,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     let w = self.lower(sig.types, t, Lower::Assumed, cause)?;
                     self.ty.register(crate::ty::Obligation { goal: Goal::WellFormed(w), cause })?;
                 }
-                let mut inputs = crate::scratch_vec::<Ty>(self.alloc);
-                ({  inputs.try_reserve(n_inputs.min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+                let mut inputs = alloc::vec::Vec::<Ty>::new();
+                ({  inputs.try_reserve(n_inputs.min(MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
                 // The signature's projections are rows at the body's root while it is lowered
                 // (machine.rs `sig_rows`); an early return stops the whole check.
                 self.sig_rows = true;
@@ -222,7 +221,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     let cause = self.sig_place(k, n_inputs);
                     inputs.push(self.lower_sig_ty(sig.types, t, cause)?);
                 }
-                let has_output_infer = Self::ptys_has_infer(sig.types, sig.output, self.alloc)?;
+                let has_output_infer = Self::ptys_has_infer(sig.types, sig.output)?;
                 let output_kind = sig.types.node(sig.output)?;
                 let is_result_err_infer = if let crate::PNode::Adt(k, args) = output_kind {
                     matches!(sig.types.list(args)?, [_, err] if matches!(sig.types.node(*err)?, crate::PNode::Infer))
@@ -290,7 +289,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 (inputs, output, sig.header.abi == crate::ids::Abi::RustCall)
             }
-            None => (crate::scratch_vec::<Ty>(self.alloc), self.fresh()?, false),
+            None => (alloc::vec::Vec::<Ty>::new(), self.fresh()?, false),
         };
         // `extern "rust-call"` (the `unboxed_closures` feature; core's `Fn*::call*` are the
         // form: `extern "rust-call" fn call(&self, args: Args)` with `Args: Tuple`): the
@@ -411,8 +410,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     }
 
     /// Whether any node reachable from `root` in `types` is `PNode::Infer`.
-    pub(crate) fn ptys_has_infer(types: crate::portable::PTys<'_>, root: crate::PTy, alloc: Alloc<'a>) -> Result<bool, Stop> {
-        let mut todo = TypeStack::new(&[root], alloc)?;
+    pub(crate) fn ptys_has_infer(types: crate::portable::PTys<'_>, root: crate::PTy) -> Result<bool, Stop> {
+        let mut todo = TypeStack::new(&[root])?;
         while let Some(current) = todo.pop() {
             let n = types.node(current)?;
             if matches!(n, crate::PNode::Infer) {
@@ -494,8 +493,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if inferred.is_none() && self.deferred.try_obs.is_empty() {
             return Ok(());
         }
-        let mut coercions = crate::scratch_vec(self.alloc);
-        core::mem::swap(&mut coercions, &mut self.deferred.value_mut().inferred_err_coercions);
+        let mut coercions = alloc::vec::Vec::new();
+        core::mem::swap(&mut coercions, &mut self.deferred.inferred_err_coercions);
         self.select()?;
         if let Some(ev) = inferred {
             self.finalize_error_type(ev, &coercions)?;
@@ -514,15 +513,18 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 use hashbrown::HashSet;
         use blaze_ty::union_ty::UnionError;
 
-        let mut batches = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut batches = HashMap::with_hasher(foldhash::fast::FixedState::default());
         let mut order = alloc::vec::Vec::new();
         for i in 0..self.deferred.try_obs.len() {
             let &(_, args, cause, site) = self.deferred.try_obs.get(i).ok_or(CheckError::Limit(Limit::Table))?;
             let Some(pending) = site else { continue };
             let Some((members, dst, src)) = self.try_error_types(pending, args)? else { continue };
-            let (sites, _) = batches.reserve_or_insert_with(&members, |&key| {
-                (key, (alloc::vec::Vec::new(), None))
-            }).map_err(table_alloc)?;
+            let (sites, _) = {
+                if !batches.contains_key(&members) {
+                    batches.try_reserve(1).map_err(table_alloc)?;
+                }
+                batches.entry(members).or_insert_with(|| (alloc::vec::Vec::new(), None))
+            };
             let ok = self.checked_expr_ty(pending.expr)?;
             order.push((members, sites.len(), dst, At::of(cause), i));
             sites.push((pending.expr, ok, src));
@@ -530,16 +532,19 @@ use hashbrown::HashSet;
         if order.is_empty() {
             return Ok(());
         }
-        let mut unsatisfied = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut unsatisfied = HashSet::with_hasher(foldhash::fast::FixedState::default());
         for diag in self.diags.iter().filter(|diag| diag.code == DiagCode::Unsatisfied) {
-            unsatisfied.reserve_or_insert_with(&diag.at, |&at| at).map_err(table_alloc)?;
+            if !unsatisfied.contains(&diag.at) {
+                unsatisfied.try_reserve(1).map_err(table_alloc)?;
+                unsatisfied.insert(diag.at);
+            }
         }
         // Compute each destination once, replaying interleaved sites in obligation order.
         for &(members, index, dst, callee, obligation) in order.iter() {
             let (sites, batch) = batches.get_mut(&members).ok_or(CheckError::Limit(Limit::Table))?;
             let results = match batch {
                 Some(results) => results,
-                None => batch.insert(self.ty.union_try_adjustments(members, sites.as_slice(), self.alloc)?),
+                None => batch.insert(self.ty.union_try_adjustments(members, sites.as_slice())?),
             };
             let &(expr, _, src) = sites.get(index).ok_or(CheckError::Limit(Limit::Table))?;
             match *results.get(index).ok_or(CheckError::Limit(Limit::Table))? {
@@ -617,7 +622,7 @@ use hashbrown::HashSet;
     fn finalize_error_type(&mut self, ev: Ty, coercions: &[(Option<ExprId>, Ty)]) -> Result<(), Stop> {
         let ev_res = self.ty.shallow_resolve(ev);
         let final_err_ty = if self.is_ty_var(ev_res) {
-            let mut members = crate::scratch_vec::<Ty>(self.alloc);
+            let mut members = alloc::vec::Vec::<Ty>::new();
             for &(_, src_ty) in coercions.iter() {
                 self.collect_inferred_err_members(src_ty, &mut members)?;
             }
@@ -749,7 +754,6 @@ use hashbrown::HashSet;
         let member = |ty: blaze_ty::Ty| Ty(ty.node().bits());
         let rule = |rule, says| Because::Reference { rule, says };
         let (expected, found, because) = match error {
-            UnionError::AllocationRefused(cause) => return Err(table_alloc(cause).into()),
             UnionError::StepLimitExceeded => return Err(CheckError::Limit(Limit::Steps).into()),
             UnionError::TooManyMembers { count } => (
                 dst, src, Because::Count { expected: u32::from(u16::MAX) + 1, got: crate::table_index(count)? },
@@ -787,7 +791,7 @@ use hashbrown::HashSet;
     }
 
     fn collect_inferred_err_members(&mut self, root: Ty, out: &mut alloc::vec::Vec<Ty>) -> Result<(), Stop> {
-        let mut stack = crate::scratch_vec::<Ty>(self.alloc);
+        let mut stack = alloc::vec::Vec::<Ty>::new();
         stack.push(root);
         let mut steps = 0u32;
         while let Some(cur) = stack.pop() {
@@ -808,7 +812,7 @@ use hashbrown::HashSet;
                 TyView::Never | TyView::Error | TyView::Infer(_) | TyView::ConstInfer(_) => {}
                 TyView::Union(list) => {
                     let n = self.ty.list_len(list);
-                    if stack.len().saturating_add((n as usize)) > ((1024 - steps) as usize) {
+                    if stack.len().saturating_add(n as usize) > ((1024 - steps) as usize) {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
                     for i in (0..n).rev() {
@@ -840,8 +844,8 @@ use hashbrown::HashSet;
 
     fn lower_body_list(&mut self, types: crate::portable::PTys<'_>, l: List) -> Result<crate::ty::TyList, Stop> {
         let src = types.list(l)?;
-        let mut v = crate::scratch_vec::<Ty>(self.alloc);
-        ({  v.try_reserve(src.len().min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut v = alloc::vec::Vec::<Ty>::new();
+        ({  v.try_reserve(src.len().min(MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         for &t in src {
             v.push(self.lower(types, t, Lower::Assumed, Cause::Body)?);
         }
@@ -894,7 +898,7 @@ use hashbrown::HashSet;
             }
             2 => {
                 if let Some(soa_scope) = self.soa_if_scopes.pop() {
-                    self.soa_len_env.value_mut().pop_scope(soa_scope);
+                    self.soa_len_env.pop_scope(soa_scope);
                 }
                 let then_ty = self.ret;
                 let then_div = self.diverges;
@@ -942,7 +946,7 @@ use hashbrown::HashSet;
         if !matches {
             self.diag(DiagCode::IfWithoutElse, At::Expr(e), About::types(merged, unit));
         }
-        let entry = self.coerce_many.get_mut((site as usize)).ok_or(CheckError::Malformed(Malformed::List {
+        let entry = self.coerce_many.get_mut(site as usize).ok_or(CheckError::Malformed(Malformed::List {
             column: "coerce_many", start: site, len: 1,
         }))?;
         if matches {
@@ -1034,7 +1038,7 @@ use hashbrown::HashSet;
             }
             2 => {
                 if f.c & 4 != 0 {
-                    let prev_arm = f.a.checked_sub(1).and_then(|i| arm_list.get((i as usize)))
+                    let prev_arm = f.a.checked_sub(1).and_then(|i| arm_list.get(i as usize))
                         .ok_or(CheckError::Malformed(Malformed::List { column: "arms", start: arms.start, len: arms.len }))?;
                     let mut narrow = self.match_narrow.pop().ok_or(CheckError::Malformed(Malformed::Pat(prev_arm.pat)))?;
                     // An untyped binding preserves the union column. Once only one
@@ -1083,9 +1087,12 @@ use hashbrown::HashSet;
                             {
                                 // Alternatives and separate arms contribute rows to the same
                                 // member's matrix. A guard can fail even for a matching row.
-                                let (roots, coverage) = narrow.payloads.reserve_or_insert_with(&tag, |&key| {
-                                    (key, (alloc::vec::Vec::new(), super::match_exhaust::PayloadCoverage::new(self.alloc)))
-                                }).map_err(table_alloc)?;
+                                let (roots, coverage) = {
+                                    if !narrow.payloads.contains_key(&tag) {
+                                        narrow.payloads.try_reserve(1).map_err(table_alloc)?;
+                                    }
+                                    narrow.payloads.entry(tag).or_insert_with(|| (alloc::vec::Vec::new(), super::match_exhaust::PayloadCoverage::new()))
+                                };
                                 roots.push(sub);
                                 let member = self.ty.list_get(narrow.orig_members, tag);
                                 if !self.payloads_may_cover(sub, member, coverage, roots.len())?
@@ -1115,7 +1122,7 @@ use hashbrown::HashSet;
             }
             3 => {
                 // The arm's guard is done (or there was none): its body.
-                let &arm = arm_list.get((f.a as usize)).ok_or(CheckError::Malformed(Malformed::List {
+                let &arm = arm_list.get(f.a as usize).ok_or(CheckError::Malformed(Malformed::List {
                     column: "arms", start: arms.start, len: arms.len,
                 }))?;
                 self.diverges = false;
@@ -1163,8 +1170,8 @@ use hashbrown::HashSet;
                     if n > u32::from(u16::MAX) + 1 {
                         return Err(CheckError::Limit(Limit::Table).into());
                     }
-                    let remaining = super::union_try::UnionRemaining::new(n, self.alloc).map_err(table_alloc)?;
-                    let payloads = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+                    let remaining = super::union_try::UnionRemaining::new(n).map_err(table_alloc)?;
+                    let payloads = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
                     self.match_narrow.push(MatchNarrow { orig_members, remaining, payloads, steps: 0, peeled_mode });
                     return Ok(true);
                 }
@@ -1183,7 +1190,7 @@ use hashbrown::HashSet;
 
     /// The patterns of every arm, in order, then the first arm.
     fn match_pats(&mut self, mut f: Frame, _e: ExprId, arms: &[crate::body::Arm]) -> Result<Flow, Stop> {
-        if let Some(arm) = arms.get((f.a as usize)) {
+        if let Some(arm) = arms.get(f.a as usize) {
             f.a += 1;
             self.resume(f, 2)?;
             let narrowing = f.c & 4 != 0 && matches!(self.body.pat(arm.pat)?, Pat::Wild | Pat::Bind { ty: None, .. });
@@ -1197,8 +1204,8 @@ use hashbrown::HashSet;
                         None => self.common.never,
                         Some(UnionPat::Variant(tag)) => self.ty.list_get(orig_members, tag),
                         Some(UnionPat::Residual) => {
-                            let mut rem_tys = crate::scratch_vec::<Ty>(self.alloc);
-                            ({  rem_tys.try_reserve(rem_len.min(MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+                            let mut rem_tys = alloc::vec::Vec::<Ty>::new();
+                            ({  rem_tys.try_reserve(rem_len.min(MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
                             for tag in narrow.remaining.tags() {
                                 rem_tys.push(self.ty.list_get(orig_members, tag));
                             }
@@ -1232,7 +1239,7 @@ use hashbrown::HashSet;
 
     /// Arm `f.a`'s guard, or the end of the match.
     fn match_arm(&mut self, f: Frame, arms: &[crate::body::Arm]) -> Result<Flow, Stop> {
-        let Some(arm) = arms.get((f.a as usize)) else {
+        let Some(arm) = arms.get(f.a as usize) else {
             if self.in_device_body {
                 self.uniformity.leave_scope();
             }
@@ -1300,7 +1307,7 @@ use hashbrown::HashSet;
             self.uniformity.taint_enclosing_on_early_exit(e, false);
         }
         if !self.diverges {
-            let context = self.breaks.get_mut((f.a as usize)).ok_or(CheckError::Malformed(Malformed::BreakTarget(target)))?;
+            let context = self.breaks.get_mut(f.a as usize).ok_or(CheckError::Malformed(Malformed::BreakTarget(target)))?;
             context.may_break = true;
         }
         Ok(Flow::Done(self.common.never))
@@ -1361,10 +1368,9 @@ fn ok_or_and_option_require_their_own_try_impl_in_either_result_order() -> Resul
             fx.finish();
             let mut b = Bb::new();
             let root = b.block(&[], None);
-            let alloc = blaze_own::testing::heap().alloc();
-            let mut ctx = InferCtx::new_in(alloc);
-            let reads = Reads::new_in(&*fx, alloc);
-            let mut machine = crate::machine_boxed(b.view(branch, root), reads, &mut ctx, Plant::None, alloc)?;
+            let mut ctx = InferCtx::new_in();
+            let reads = Reads::new_in(&*fx);
+            let mut machine = crate::machine_boxed(b.view(branch, root), reads, &mut ctx, Plant::None)?;
             let carriers = (machine.try_kind(result)?, machine.try_kind(option)?);
             if result_has_try {
                 assert!(matches!(carriers, (Some(TryFamily::CoreResult), None)));
@@ -1410,10 +1416,9 @@ fn const_try_distinguishes_registered_types_from_variant_lookalikes() -> Result<
             let mut b = Bb::new();
             let empty = b.block(&[], None);
             let root = b.loop_(empty);
-            let alloc = blaze_own::testing::heap().alloc();
-            let mut ctx = InferCtx::new_in(alloc);
-            let reads = Reads::new_in(&*fx, alloc);
-            let mut machine = crate::machine_boxed(b.view(owner, root), reads, &mut ctx, Plant::None, alloc)?;
+            let mut ctx = InferCtx::new_in();
+            let reads = Reads::new_in(&*fx);
+            let mut machine = crate::machine_boxed(b.view(owner, root), reads, &mut ctx, Plant::None)?;
             crate::walk(&mut *machine, None)?;
             assert_eq!(machine.owner_discharges_const_try()?, discharge, "{item:?} {name}");
         }
@@ -1463,7 +1468,6 @@ mod union_tests {
     fn check_result_holes(
         signatures: &[(&str, Legacy)],
     ) -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
         let (mut fx, items) = rung_7c();
         let i = fx.ty(PNode::Int(IntTy::I32));
         let a_key = fx.tuple_strukt("ErrA", 0, &[i]);
@@ -1492,15 +1496,15 @@ mod union_tests {
         let tail = builder.call(ok, &[second_site]);
         let root = builder.block(&[stmt], Some(tail));
         let body = builder.view(owner, root);
-        let hints = Needs::new_in(alloc);
+        let hints = Needs::new_in();
         for (source, legacy) in signatures {
             let signature = lower_signature_with_extensions(
                 source, blaze_surface::Edition::E2024, edition::Extensions::NONE,
-                &mut Config, alloc,
+                &mut Config,
             ).map_err(|_| "signature lowering")?;
             let view = signature.view();
             if matches!(legacy, Legacy::RefuseSignature) {
-                match body.check_with_zir_signature(&view, &fx, &hints, alloc) {
+                match body.check_with_zir_signature(&view, &fx, &hints) {
                     Err(crate::zir::ZirTypeckError::Typeck(crate::zir::Refused::Form { .. })) => {}
                     Err(crate::zir::ZirTypeckError::Typeck(crate::zir::Refused::Check(
                         crate::CheckError::DiagWithoutPlace { code: crate::diag::DiagCode::AnnotationsNeeded, .. }
@@ -1510,7 +1514,7 @@ mod union_tests {
                 }
                 continue;
             }
-            let Outcome::Done(checked) = body.check_with_zir_signature(&view, &fx, &hints, alloc)
+            let Outcome::Done(checked) = body.check_with_zir_signature(&view, &fx, &hints)
                 .map_err(|_| "signature check")? else { return Err("missing facts") };
             assert!(checked.diags.is_empty(), "{:?}", checked.diags);
             let types = checked.types.view();
@@ -1537,15 +1541,14 @@ mod union_tests {
     fn machine_flattens_substituted_error_parameters() -> Result<(), crate::Stop> {
         use crate::machine::{Lower, Plant};
         use crate::{Cause, ItemKey, Reads, TyView};
-        let alloc = blaze_own::testing::heap().alloc();
         let fx = Fx::new();
         let mut builder = Bb::new();
         let root = builder.bool();
-        let mut cx = crate::InferCtx::new_in(alloc);
+        let mut cx = crate::InferCtx::new_in();
         let mut machine = crate::machine_boxed(
-            builder.view(ItemKey(42), root), Reads::new_in(&fx, alloc), &mut cx, Plant::None, alloc,
+            builder.view(ItemKey(42), root), Reads::new_in(&fx), &mut cx, Plant::None,
         )?;
-        let mut types = crate::PortableTys::new_in(alloc);
+        let mut types = crate::PortableTys::new_in();
         let e = types.intern(PNode::Param(0))?;
         let c = types.intern(PNode::Char)?;
         let list = types.intern_list(&[e, c])?;
@@ -1572,7 +1575,6 @@ mod union_tests {
 
     #[test]
     fn union_local_field_and_return_share_one_value_type() -> Result<(), crate::CheckError> {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut fx = Fx::new();
         let a = fx.ty(PNode::Bool);
         let b = fx.ty(PNode::Char);
@@ -1595,7 +1597,7 @@ mod union_tests {
         let holder = builder.struct_lit(&["Holder"], &[("value", value)], None);
         let field = builder.field_expr(holder, "value");
         let root = builder.block(&[stmt], Some(field));
-        let checked = crate::check_body(&builder.view(owner, root), &fx, &Needs::new_in(alloc), alloc)?;
+        let checked = crate::check_body(&builder.view(owner, root), &fx, &Needs::new_in())?;
         let Outcome::Done(checked) = checked else { panic!("missing fixture facts") };
         assert!(checked.diags.is_empty(), "{:?}", checked.diags);
         assert!(checked.inferred_output.is_none());

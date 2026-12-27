@@ -57,7 +57,7 @@ use crate::machine::{Expectation, Machine};
 use crate::ty::{Ty, TyFlags, TyList, TyView, TypeCtx};
 use crate::world::World;
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Binds each formal input of a callee (`inputs`, `output`: its instantiated signature) to
     /// the type the call's expected type gives it, before any argument is typed. Nothing is
     /// bound when the call has no expected type, when `output` cannot be the expected type
@@ -104,8 +104,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let output_has_infer = self.ty.ty_flags(output).has(TyFlags::HAS_INFER);
         // Per input: `HasType(t)` binds the formal to `t`; `RvalueLikeUnsized(t)` is the
         // argument's hint only (`rvalue_hint`: `str`, a slice, a trait object, or an unsized tail).
-        let mut hints = crate::scratch_vec::<Option<Expectation>>(self.alloc);
-        ({  hints.try_reserve(crate::u32_to_usize(n).min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut hints = alloc::vec::Vec::<Option<Expectation>>::new();
+        ({  hints.try_reserve(crate::u32_to_usize(n).min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         let outer_ev = self.active_inferred_err_var();
         let mut probe_has_error = false;
         let fits = self.probe(|m| -> Result<bool, Stop> {

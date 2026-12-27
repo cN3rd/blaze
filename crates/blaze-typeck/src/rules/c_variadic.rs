@@ -66,7 +66,7 @@ pub(crate) fn promotion_refusal(t: TyView) -> Option<Promote> {
     }
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The formal inputs of a call of fn item `k` with `n` arguments whose declared inputs are
     /// `inputs`: for a C-variadic `k` called with more, `inputs` then one fresh variable per
     /// extra argument (each extra argument is checked with no expectation and coerced to its
@@ -91,8 +91,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(inputs);
         }
         crate::table_index(n)?;
-        let mut all = crate::scratch_vec::<Ty>(self.alloc);
-        ({  all.try_reserve(n.min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut all = alloc::vec::Vec::<Ty>::new();
+        ({  all.try_reserve(n.min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         for i in 0..self.ty.list_len(inputs) {
             all.push(self.ty.list_get(inputs, i));
         }

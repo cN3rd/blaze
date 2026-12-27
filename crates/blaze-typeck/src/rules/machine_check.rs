@@ -20,8 +20,9 @@
 
 // #![blaze::sans_io]
 
+use arrayvec::{ArrayVec, CapacityError};
 use blaze_machine::{
-    BuchiError, EdgeKind, FairnessRule, FixedVec, GraphEdge, GraphError, HandleOp, HandleSlot,
+    BuchiError, EdgeKind, FairnessRule, GraphEdge, GraphError, HandleOp, HandleSlot,
     LivenessProof, LivenessSpec, MAX_GRAPH_STATES, MAX_MINIMIZE_EDGES, MachineGraph,
     MinimalityProof, MinimizeError, StateId, StateNode, minimize_graph_with_terminals,
     verify_buchi_liveness_with_terminals, verify_graph_with_terminals,
@@ -121,7 +122,7 @@ pub enum MachineCheckError {
     EmptyMachine,
     /// Machine declared more states than [`MAX_GRAPH_STATES`].
     TooManyStates { count: usize, max: usize },
-    StateNumberOverflow(blaze_own::blaze_int::Narrowed),
+    StateNumberOverflow(core::num::TryFromIntError),
     /// Machine declared more transitions than [`MAX_MINIMIZE_EDGES`].
     TooManyTransitions { count: usize, max: usize },
     /// Machine declared more distinct event labels than [`MAX_MACHINE_EVENTS`].
@@ -251,12 +252,9 @@ pub fn check_machine_spec(spec: &MachineSpec<'_>) -> Result<VerifiedMachine, Mac
         count: spec.states.len(),
         max: MAX_GRAPH_STATES,
     };
-    let state_number = |n: usize| blaze_own::blaze_int::Cast::<usize, u16>::narrow(n)
+    let state_number = |n: usize| u16::try_from(n)
         .map_err(MachineCheckError::StateNumberOverflow);
-    let state_capacity = |full: blaze_machine::Full<StateId>| MachineCheckError::TooManyStates {
-        count: spec.states.len(),
-        max: full.cap,
-    };
+    let state_capacity = |_: CapacityError<StateId>| too_many_states();
     // Sort name/index pairs so duplicate errors still follow source order,
     // and every transition and fairness edge reuses the same lookup table.
     let mut order = [(spec.name, StateId(0)); MAX_GRAPH_STATES];
@@ -275,10 +273,10 @@ pub fn check_machine_spec(spec: &MachineSpec<'_>) -> Result<VerifiedMachine, Mac
         let Ok(pos) = order.binary_search_by_key(&name, |&(key, _)| key) else { return None };
         order.get(pos).map(|&(_, id)| id)
     };
-    let mut nodes: FixedVec<StateNode, MAX_GRAPH_STATES> = FixedVec::new();
-    let mut terminal_states: FixedVec<StateId, MAX_GRAPH_STATES> = FixedVec::new();
-    let mut accepting_states: FixedVec<StateId, MAX_GRAPH_STATES> = FixedVec::new();
-    let mut request_states: FixedVec<StateId, MAX_GRAPH_STATES> = FixedVec::new();
+    let mut nodes: ArrayVec<StateNode, MAX_GRAPH_STATES> = ArrayVec::new();
+    let mut terminal_states: ArrayVec<StateId, MAX_GRAPH_STATES> = ArrayVec::new();
+    let mut accepting_states: ArrayVec<StateId, MAX_GRAPH_STATES> = ArrayVec::new();
+    let mut request_states: ArrayVec<StateId, MAX_GRAPH_STATES> = ArrayVec::new();
     let mut entry_state: Option<(StateId, Name)> = None;
 
     for (idx, st) in spec.states.iter().enumerate() {
@@ -293,23 +291,23 @@ pub fn check_machine_spec(spec: &MachineSpec<'_>) -> Result<VerifiedMachine, Mac
             entry_state = Some((sid, st.name));
         }
         if st.is_terminal {
-            terminal_states.push(sid).map_err(state_capacity)?;
+            terminal_states.try_push(sid).map_err(state_capacity)?;
             if !st.transitions.is_empty() {
                 return Err(MachineCheckError::TransitionLeavingTerminalState { state: st.name });
             }
         }
         if st.is_accepting || st.is_loop {
-            accepting_states.push(sid).map_err(state_capacity)?;
+            accepting_states.try_push(sid).map_err(state_capacity)?;
         }
         if !st.is_terminal && !st.is_accepting && !st.is_loop {
-            request_states.push(sid).map_err(state_capacity)?;
+            request_states.try_push(sid).map_err(state_capacity)?;
         }
-        nodes.push(StateNode {
+        nodes.try_push(StateNode {
             id: sid,
             name: "State",
             loop_state: st.is_loop,
             initial_handles: st.initial_handles,
-        }).map_err(|full| MachineCheckError::TooManyStates { count: spec.states.len(), max: full.cap })?;
+        }).map_err(|_| too_many_states())?;
     }
 
     let entry_id = match entry_state {
@@ -320,7 +318,7 @@ pub fn check_machine_spec(spec: &MachineSpec<'_>) -> Result<VerifiedMachine, Mac
     const { assert!(MAX_MACHINE_EVENTS <= 64); }
     let mut events = EventIndex { slots: [None; EVENT_SLOTS], count: 0 };
     let mut outgoing = [0u64; MAX_GRAPH_STATES];
-    let mut edges: FixedVec<GraphEdge, MAX_MINIMIZE_EDGES> = FixedVec::new();
+    let mut edges: ArrayVec<GraphEdge, MAX_MINIMIZE_EDGES> = ArrayVec::new();
 
     for ((node, st), mask) in nodes.as_slice().iter().zip(spec.states).zip(&mut outgoing) {
         let from_id = node.id;
@@ -370,8 +368,7 @@ pub fn check_machine_spec(spec: &MachineSpec<'_>) -> Result<VerifiedMachine, Mac
                 }
             };
 
-            if edges
-                .push(GraphEdge { from: from_id, kind, handle_op: tr.handle_op, label })
+            if edges.try_push(GraphEdge { from: from_id, kind, handle_op: tr.handle_op, label })
                 .is_err()
             {
                 return Err(MachineCheckError::TooManyTransitions {
@@ -382,7 +379,7 @@ pub fn check_machine_spec(spec: &MachineSpec<'_>) -> Result<VerifiedMachine, Mac
         }
     }
 
-    let mut fairness_rules: FixedVec<FairnessRule, MAX_GRAPH_STATES> = FixedVec::new();
+    let mut fairness_rules: ArrayVec<FairnessRule, MAX_GRAPH_STATES> = ArrayVec::new();
     for &rule in spec.fairness {
         let converted = match rule {
             MachineFairnessSpec::StrongEdge { from, event } => {
@@ -402,7 +399,7 @@ pub fn check_machine_spec(spec: &MachineSpec<'_>) -> Result<VerifiedMachine, Mac
                 FairnessRule::WeakState { state: sid }
             }
         };
-        fairness_rules.push(converted).map_err(|blaze_machine::Full { .. }| MachineCheckError::Buchi(BuchiError::SpecCountOverflow {
+        fairness_rules.try_push(converted).map_err(|_| MachineCheckError::Buchi(BuchiError::SpecCountOverflow {
             accepting: accepting_states.len(),
             fairness: spec.fairness.len(),
         }))?;

@@ -11,8 +11,6 @@
 //!
 //! The log is a measurement, not an input: no answer and no record depends on it.
 
-use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::world::{Question, RecordKind};
@@ -330,8 +328,8 @@ pub const R_THRESHOLD: f64 = 0.10;
 /// costs the work up to that ask. A real run goes on past a missing answer (world.rs `Hole`)
 /// and fetches every hole in one round, so under `Pull` this is an upper bound on its entries. The questions that run asked (the hints) and the one it
 /// missed are fetched before the next run. Each restart repeats the work before its stop.
-pub fn restarts(log: &AskLog, order: Order, alloc: Alloc<'_>) -> Restarts {
-    let mut have = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+pub fn restarts(log: &AskLog, order: Order) -> Restarts {
+    let mut have = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
     let missable = |a: &Ask| match order {
         Order::Pull => true,
         Order::Kind | Order::KindWithGoals => a.kind == RecordKind::Body,

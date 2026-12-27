@@ -12,8 +12,6 @@
 //!    movable across worker threads. Violations emit `TypedFinding::LocalBorrowAcrossDo`
 //!    (lint `"local-borrow-across-do"`).
 
-use blaze_own::cap::VecCompat;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::body::{Expr, Pat, RhsEvaluation, Stmt, UnOp, rhs_evaluation};
@@ -116,7 +114,7 @@ enum Step {
     BlockExitDefers { defer_idx: usize },
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `operand.do`: one-shot lexical algebraic effect suspension.
     pub(crate) fn expr_do(&mut self, f: Frame, e: ExprId, operand: ExprId) -> Result<Flow, Stop> {
         if f.state == 0 {
@@ -186,15 +184,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if !self.expr_buckets.has(ExprArchetype::Do) {
             return Ok(());
         }
-        let alloc = self.alloc;
-        let mut local_names = crate::scratch_vec::<Option<Name>>(alloc);
+        let mut local_names = alloc::vec::Vec::<Option<Name>>::new();
         for &pat in self.body.pats.iter() {
             local_names.push(if let Pat::Bind { name, .. } = pat { Some(name) } else { None });
         }
 
         // Check the root body and any nested closure/async bodies that contain `.do` independently
         // (each closure/async block is its own suspension scope).
-        let mut roots = crate::scratch_vec::<ExprId>(alloc);
+        let mut roots = alloc::vec::Vec::<ExprId>::new();
         roots.push(self.body.root);
         self.expr_buckets.try_for_each_pair_sorted(
             ExprArchetype::Closure,
@@ -207,7 +204,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             },
         )?;
 
-        let mut emitted = crate::scratch_vec::<(Name, Range)>(alloc);
+        let mut emitted = alloc::vec::Vec::<(Name, Range)>::new();
         for &root in roots.iter() {
             self.check_scope_borrows_across_do(root, &local_names, &mut emitted)?;
         }
@@ -220,16 +217,15 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         local_names: &[Option<Name>],
         emitted: &mut Vec<(Name, Range)>,
     ) -> Result<(), Stop> {
-        let alloc = self.alloc;
         let step_limit = 16usize
             .saturating_mul(self.body.exprs.len().saturating_add(self.body.stmts.len()).saturating_add(self.body.pats.len()))
             .saturating_add(128);
 
-        let mut steps = crate::scratch_vec::<Step>(alloc);
-        let mut state = crate::scratch_vec::<BorrowEdge>(alloc);
-        let mut val_pool = crate::scratch_vec::<PatId>(alloc);
-        let mut val_marks = crate::scratch_vec::<usize>(alloc);
-        let mut joins = crate::guard_nested_vec(Vec::<BranchJoinState>::new(), alloc);
+        let mut steps = alloc::vec::Vec::<Step>::new();
+        let mut state = alloc::vec::Vec::<BorrowEdge>::new();
+        let mut val_pool = alloc::vec::Vec::<PatId>::new();
+        let mut val_marks = alloc::vec::Vec::<usize>::new();
+        let mut joins = Vec::<BranchJoinState>::new();
         let mut loop_saves = Vec::<Vec<BorrowEdge>>::new();
         let mut defer_scopes = Vec::<Vec<ExprId>>::new();
         let mut ticks: usize = 0;
@@ -294,11 +290,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                 }
                 Step::FinishLet { pat, init } => {
-                    let mut init_locals = crate::scratch_vec::<PatId>(alloc);
+                    let mut init_locals = alloc::vec::Vec::<PatId>::new();
                     if init.is_some() {
                         if let Some(mark) = val_marks.pop() {
                             if let Some(slice) = val_pool.get(mark..) {
-                                ({ init_locals.try_extend_from_slice(slice) }).map_err(table_alloc)?;
+                                ({ crate::error::extend(&mut init_locals, slice) }).map_err(table_alloc)?;
                             }
                             val_pool.truncate(mark);
                         }
@@ -340,12 +336,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 Step::BranchSnapshot { join_idx, capture_scrutinee } => {
                     if let Some(j) = joins.get_mut(join_idx) {
                         j.before.clear();
-                        ({ j.before.try_extend_from_slice(&state) }).map_err(table_alloc)?;
+                        ({ crate::error::extend(&mut j.before, &state) }).map_err(table_alloc)?;
                         if capture_scrutinee {
                             j.scrutinee_locals.clear();
                             if let Some(mark) = val_marks.pop() {
                                 if let Some(slice) = val_pool.get(mark..) {
-                                    ({ j.scrutinee_locals.try_extend_from_slice(slice) }).map_err(table_alloc)?;
+                                    ({ crate::error::extend(&mut j.scrutinee_locals, slice) }).map_err(table_alloc)?;
                                 }
                                 val_pool.truncate(mark);
                             }
@@ -360,7 +356,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 Step::BranchStart { join_idx } => {
                     state.clear();
                     if let Some(j) = joins.get(join_idx) {
-                        ({ state.try_extend_from_slice(&j.before) }).map_err(table_alloc)?;
+                        ({ crate::error::extend(&mut state, &j.before) }).map_err(table_alloc)?;
                     }
                 }
                 Step::BranchEnd { join_idx } => {
@@ -375,7 +371,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         }
                         if !j.any_done {
                             j.joined.clear();
-                            ({ j.joined.try_extend_from_slice(&state) }).map_err(table_alloc)?;
+                            ({ crate::error::extend(&mut j.joined, &state) }).map_err(table_alloc)?;
                             j.any_done = true;
                         } else {
                             merge_states(&mut j.joined, &state)?;
@@ -389,10 +385,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         return Err(CheckError::Malformed(crate::error::Malformed::Expr(root)).into());
                     }
                     state.clear();
-                    ({ state.try_extend_from_slice(&j.before) }).map_err(table_alloc)?;
+                    ({ crate::error::extend(&mut state, &j.before) }).map_err(table_alloc)?;
                     if restore_scrutinee {
                         val_marks.push(val_pool.len());
-                        ({ val_pool.try_extend_from_slice(&j.scrutinee_locals) }).map_err(table_alloc)?;
+                        ({ crate::error::extend(&mut val_pool, &j.scrutinee_locals) }).map_err(table_alloc)?;
                     }
                 }
                 Step::BranchFinish { expr, join_idx } => {
@@ -403,14 +399,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                     state.clear();
                     if j.any_done {
-                        ({ state.try_extend_from_slice(&j.joined) }).map_err(table_alloc)?;
+                        ({ crate::error::extend(&mut state, &j.joined) }).map_err(table_alloc)?;
                     } else {
-                        ({ state.try_extend_from_slice(&j.before) }).map_err(table_alloc)?;
+                        ({ crate::error::extend(&mut state, &j.before) }).map_err(table_alloc)?;
                     }
                     let base = val_pool.len();
                     val_marks.push(base);
                     if self.ty_may_borrow(self.checked_expr_ty(expr)?)? {
-                        ({ val_pool.try_extend_from_slice(&j.result_locals) }).map_err(table_alloc)?;
+                        ({ crate::error::extend(&mut val_pool, &j.result_locals) }).map_err(table_alloc)?;
                     }
                 }
                 Step::LoopAfter { body, saved_idx, remaining } => {
@@ -426,7 +422,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     merge_states(pre, &state)?;
                     let after = (pre.len(), pre.iter().filter(|edge| edge.crossed_do).count());
                     state.clear();
-                    ({ state.try_extend_from_slice(pre) }).map_err(table_alloc)?;
+                    ({ crate::error::extend(&mut state, pre) }).map_err(table_alloc)?;
                     if before != after {
                         let remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
                         steps.push(Step::LoopAfter { body, saved_idx, remaining });
@@ -484,7 +480,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         defer_scopes: &mut Vec<Vec<ExprId>>,
         emitted: &mut Vec<(Name, Range)>,
     ) -> Result<(), Stop> {
-        let alloc = self.alloc;
         let mut schedule = |step| steps.push(step);
         let mut node = self.body.expr(e)?;
         // Both lazy operators join the RHS exit with the skipped path after the LHS.
@@ -623,8 +618,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             Expr::Loop { body } => {
                 let saved_idx = loop_saves.len();
-                let mut saved = crate::scratch_vec::<BorrowEdge>(alloc);
-                ({ saved.try_extend_from_slice(state) }).map_err(table_alloc)?;
+                let mut saved = alloc::vec::Vec::<BorrowEdge>::new();
+                ({ crate::error::extend(&mut saved, state) }).map_err(table_alloc)?;
                 crate::push_linear(loop_saves, saved)?;
                 schedule(Step::LoopAfter { body, saved_idx, remaining: MOST_LOOP_REWALKS });
                 schedule(Step::Eval { expr: body, as_place_write: false });
@@ -771,8 +766,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         init_root: Option<PatId>,
         state: &mut Vec<BorrowEdge>,
     ) -> Result<(), Stop> {
-        let alloc = self.alloc;
-        let mut work = crate::scratch_vec::<PatId>(alloc);
+        let mut work = alloc::vec::Vec::<PatId>::new();
         work.push(root_pat);
         let mut seen = 0usize;
         while let Some(p) = work.pop() {
@@ -876,9 +870,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// Returns `false` for pure scalars (`u32`, `bool`, `()`, fn items/ptrs) and ADTs whose fields
     /// are all pure scalars, preventing false positives on `let y = *r;` or `let n = x.len();`.
     fn ty_may_borrow(&mut self, ty: Ty) -> Result<bool, Stop> {
-        let alloc = self.alloc;
-        let mut work = crate::scratch_vec::<Ty>(alloc);
-        let mut seen_adts = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut work = alloc::vec::Vec::<Ty>::new();
+        let mut seen_adts = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         work.push(ty);
         let mut steps = 0usize;
         while let Some(cur) = work.pop() {
@@ -939,7 +932,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         continue;
                     }
                     let Some(def) = self.reads.adt(adt)? else { return Ok(true) };
-                    if adt_fields_may_borrow(def.types, def.fields, alloc)? {
+                    if adt_fields_may_borrow(def.types, def.fields)? {
                         return Ok(true);
                     }
                 }
@@ -971,12 +964,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 fn adt_fields_may_borrow(
     types: crate::portable::PTys<'_>,
     fields: &[crate::world::Field],
-    alloc: Alloc<'_>,
 ) -> Result<bool, CheckError> {
     if fields.len() > MOST_TY_NODES {
         return Ok(true);
     }
-    let mut work = crate::scratch_vec::<crate::portable::PTy>(alloc);
+    let mut work = alloc::vec::Vec::<crate::portable::PTy>::new();
     for f in fields {
         work.push(f.ty);
     }
@@ -1003,7 +995,7 @@ fn adt_fields_may_borrow(
                 if elems.len() > (MOST_TY_NODES - steps).saturating_sub(work.len()) {
                     return Ok(true);
                 }
-                ({ work.try_extend_from_slice(elems) }).map_err(table_alloc)?;
+                ({ crate::error::extend(&mut work, elems) }).map_err(table_alloc)?;
             }
             PNode::Array(elem, _) | PNode::Slice(elem) | PNode::Pat(elem, _) => {
                 work.push(elem);

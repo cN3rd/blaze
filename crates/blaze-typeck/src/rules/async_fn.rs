@@ -22,7 +22,6 @@
 //!    corresponding point". A local moved before every suspension contributes no storage.
 //!    The flow layer computes this from the same saved locals it uses for the state layout.
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::body::{Capture, Expr};
@@ -86,13 +85,12 @@ pub(crate) enum SupersetFrom<'w> {
 /// (rule 18); each distinct node is walked once. Every type walked is of a world
 /// record's table, so a bare block id (`PNode::Future`) is malformed there.
 pub(crate) fn superset_record<'w, W: World>(
-    reads: &mut crate::world::Reads<'w, '_, W>,
+    reads: &mut crate::world::Reads<'w, W>,
     from: SupersetFrom<'w>,
-    alloc: Alloc<'_>,
 ) -> Result<Option<(ItemKey, u32)>, Stop> {
-    let mut work = crate::scratch_vec(alloc);
-    let mut kids = crate::scratch_vec::<PTy>(alloc);
-    let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut work = alloc::vec::Vec::new();
+    let mut kids = alloc::vec::Vec::<PTy>::new();
+    let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
     let importing = matches!(from, SupersetFrom::Import(_));
     match from {
         SupersetFrom::Type(t, types) => work.push((t, types)),
@@ -165,7 +163,7 @@ pub(crate) fn superset_record<'w, W: World>(
     Ok(None)
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// A direct auto-trait goal can stay ambiguous after the opaque's definition was
     /// supplied. For a returned future, the type that still needs revealing can be the
     /// future of another async fn stored while an await is pending. Follow the actual
@@ -176,7 +174,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let Some(hidden) = self.reads.opaque_record(opaque)? else { return Ok(gap) };
         let at = if matches!(at, At::Body) { At::Expr(self.body.root) } else { at };
         let range = self.range_of(at);
-        if let Some((item, ordinal)) = superset_record(&mut self.reads, SupersetFrom::Import(hidden), self.alloc)? {
+        if let Some((item, ordinal)) = superset_record(&mut self.reads, SupersetFrom::Import(hidden))? {
             return Ok(CheckError::ForeignWitness { gap: EXTERNAL_WITNESS_GAP, item, ordinal: Some(ordinal), at: range });
         }
         let Goal::Trait { args, .. } = obligation.goal else { return Ok(gap) };
@@ -192,8 +190,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         self.probe(|m| {
             let first = m.lower(hidden.types, hidden.ty, Lower::Args(subst), obligation.cause)?;
-            let mut work = crate::scratch_vec(m.alloc);
-            let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), m.alloc);
+            let mut work = alloc::vec::Vec::new();
+            let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
             let mut unresolved = None;
             work.push((first, trait_));
             while let Some((ty, required)) = work.pop() {
@@ -212,7 +210,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         let Some(h) = m.reads.opaque_record(child)? else {
                             return Ok(CheckError::OpaqueHiddenUnknown { opaque: child, trait_: required });
                         };
-                        if let Some((item, ordinal)) = superset_record(&mut m.reads, SupersetFrom::Import(h), m.alloc)? {
+                        if let Some((item, ordinal)) = superset_record(&mut m.reads, SupersetFrom::Import(h))? {
                             return Ok(CheckError::ForeignWitness { gap: EXTERNAL_WITNESS_GAP, item, ordinal: Some(ordinal), at: range });
                         }
                         work.push((m.lower(h.types, h.ty, Lower::Args(args), obligation.cause)?, required));
@@ -273,7 +271,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// Record what the future holds before its first poll. Capture analysis has
     /// already combined the enclosing and nested owners' uses.
     pub(crate) fn analyze_coroutine_captures(&mut self) -> Result<(), Stop> {
-        let mut held = crate::scratch_vec(self.alloc);
+        let mut held = alloc::vec::Vec::new();
         for i in 0..self.futures.len() {
             let f = *self.futures.get(i).ok_or(CheckError::Limit(Limit::Table))?;
             let malformed = CheckError::Malformed(crate::error::Malformed::Expr(f.expr));
@@ -408,7 +406,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     /// Whether `t` is, or holds anywhere inside, an async block's future.
     fn reaches_future(&mut self, t: Ty) -> Result<bool, Stop> {
-        let mut work = crate::scratch_vec(self.alloc);
+        let mut work = alloc::vec::Vec::new();
         work.push(t);
         let mut steps = 0usize;
         while let Some(x) = work.pop() {
@@ -447,9 +445,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     }
 
     fn stored_witness_source(&mut self, source: Ty) -> Result<Witness, Stop> {
-        let mut work = crate::scratch_vec(self.alloc);
-        let mut children = crate::scratch_vec(self.alloc);
-        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut work = alloc::vec::Vec::new();
+        let mut children = alloc::vec::Vec::new();
+        let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         let mut witness = Witness::Fixed;
         work.push((source, false));
         while let Some((t, may_project)) = work.pop() {
@@ -484,7 +482,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     // use the opaque's declared bounds.
                     match self.reads.opaque_record(key)? {
                         Some(hidden) => {
-                            if let Some((owner, ordinal)) = superset_record(&mut self.reads, SupersetFrom::Type(hidden.ty, hidden.types), self.alloc)? {
+                            if let Some((owner, ordinal)) = superset_record(&mut self.reads, SupersetFrom::Type(hidden.ty, hidden.types))? {
                                 if !matches!(witness, Witness::ForeignSuperset(..)) {
                                     witness = Witness::ForeignSuperset(owner, ordinal);
                                 }

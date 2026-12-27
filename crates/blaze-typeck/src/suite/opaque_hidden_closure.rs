@@ -39,7 +39,6 @@
 
 use alloc::vec::Vec;
 
-use blaze_own::Alloc;
 
 use crate::fixture::Fx;
 use crate::ids::{Abi, FnPtrHeader, ItemKey, LangItem, List, Mutbl, Safety, UintTy};
@@ -149,11 +148,10 @@ fn flat_ground(w: &World, ground: &mut PortableTys<'_>) -> PTy {
 #[test]
 fn an_opaque_output_with_a_nested_closure_reveals_at_an_instance() {
     let w = world();
-    let alloc: Alloc<'static> = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let flat_g = flat_ground(&w, &mut ground);
     let args = ground.intern_list(&[flat_g]).expect("intern");
-    let r = crate::resolve_instance(&w.fx, w.next, args, &mut ground, alloc)
+    let r = crate::resolve_instance(&w.fx, w.next, args, &mut ground)
         .unwrap_or_else(|e| panic!("resolving next at Flat<Map<..>, fn mk>: an opaque output did not reveal to its hidden type: {e}"));
     assert_eq!(r.item, w.flat_next, "`<Flat<Map<Wrap, {{closure#0 of mk}}>, fn mk> as Iterator>::next` is `Flat`'s impl's `next`");
 }
@@ -165,11 +163,10 @@ fn an_opaque_output_with_a_nested_closure_reveals_at_an_instance() {
 #[test]
 fn the_same_where_clause_is_unmet_in_analysis() {
     let w = world();
-    let alloc: Alloc<'static> = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let flat_g = flat_ground(&w, &mut ground);
-    let mut reads = crate::world::Reads::new_in(&w.fx, alloc);
-    let mut cx = crate::InferCtx::analysis_in(alloc);
+    let mut reads = crate::world::Reads::new_in(&w.fx);
+    let mut cx = crate::InferCtx::analysis_in();
     let flat = {
         let mut src = crate::instance::Asked { reads: &mut reads };
         crate::instance::import(&mut cx, &mut src, ground.view(), flat_g, &[], 0).expect("the ground self type imports")
@@ -269,8 +266,7 @@ fn tuple_impl_of_imported_closure_with_opaque_owner_arg_adopts() {
     fx.use_trait(tuple_tr);
     fx.finish();
 
-    let alloc: Alloc<'static> = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let u8_g = ground.intern(PNode::Uint(UintTy::U8)).expect("intern");
     let u8_list = ground.intern_list(&[u8_g]).expect("intern");
     let leaf_cl_g = ground.intern(PNode::Closure { owner: leaf, ordinal: 0, args: u8_list }).expect("intern");
@@ -282,7 +278,7 @@ fn tuple_impl_of_imported_closure_with_opaque_owner_arg_adopts() {
     let self_elems = ground.intern_list(&[leaf_cl_g, all_cl_g]).expect("intern");
     let self_ty = ground.intern(PNode::Tuple(self_elems)).expect("intern");
     let call_args = ground.intern_list(&[self_ty, u8_g]).expect("intern");
-    let r = crate::resolve_instance(&fx, serialize, call_args, &mut ground, alloc)
+    let r = crate::resolve_instance(&fx, serialize, call_args, &mut ground)
         .unwrap_or_else(|e| panic!("resolving Tuple::serialize with opaque in imported closure's args failed: {e}"));
     assert_eq!(r.item, pair_serialize);
     let expected_all_args = ground.intern_list(&[leaf_cl_g, u8_g]).expect("intern");
@@ -299,7 +295,7 @@ fn tuple_impl_of_imported_closure_with_opaque_owner_arg_adopts() {
     let self_elems = ground.intern_list(&[leaf_cl_g, nested_cl_g]).expect("intern");
     let self_ty = ground.intern(PNode::Tuple(self_elems)).expect("intern");
     let call_args = ground.intern_list(&[self_ty, u8_g]).expect("intern");
-    let r = crate::resolve_instance(&fx, serialize, call_args, &mut ground, alloc)
+    let r = crate::resolve_instance(&fx, serialize, call_args, &mut ground)
         .unwrap_or_else(|e| panic!("resolving Tuple::serialize with opaque nested in tuple arg failed: {e}"));
     assert_eq!(r.item, pair_serialize);
     let one_cl = ground.intern_list(&[leaf_cl_g]).expect("intern");

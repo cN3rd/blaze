@@ -14,12 +14,9 @@
 //! type (rustc resolves instances in its post-analysis typing mode). A body's own selection at
 //! ground arguments (writeback's `select_owning`) brings its analysis context instead.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::blaze_int::idx;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::Alloc;
 use alloc::vec::Vec as Column;
 use crate::error::table_alloc;
 
@@ -101,17 +98,17 @@ pub(crate) trait ClosureSource {
     type Error: From<CheckError>;
 
     /// `Question::Closure(owner, ordinal)`'s answer imported at `args`: `TyView::ClosureOf`.
-    fn closure_of(&mut self, cx: &mut InferCtxIn<'_, '_>, owner: ItemKey, ordinal: u32, args: crate::ty::TyList, depth: u32) -> Result<Ty, Self::Error>;
+    fn closure_of(&mut self, cx: &mut InferCtxIn<'_>, owner: ItemKey, ordinal: u32, args: crate::ty::TyList, depth: u32) -> Result<Ty, Self::Error>;
 
     /// A named coroutine is read from its defining body's checked facts.
-    fn coroutine_of(&mut self, _: &mut InferCtxIn<'_, '_>, owner: ItemKey, ordinal: u32, _: crate::ty::TyList, _: u32) -> Result<Ty, Self::Error> {
+    fn coroutine_of(&mut self, _: &mut InferCtxIn<'_>, owner: ItemKey, ordinal: u32, _: crate::ty::TyList, _: u32) -> Result<Ty, Self::Error> {
         Err(CheckError::Malformed(Malformed::BodyTypeInRecord(Question::Coroutine(owner, ordinal))).into())
     }
 
     /// A body-local future can only be imported by the source for its defining body.
     fn future_of(
         &mut self,
-        _cx: &mut InferCtxIn<'_, '_>,
+        _cx: &mut InferCtxIn<'_>,
         _types: PTys<'_>,
         e: crate::ids::ExprId,
         _output: PTy,
@@ -129,19 +126,19 @@ pub(crate) struct NoClosures;
 impl ClosureSource for NoClosures {
     type Error = CheckError;
 
-    fn closure_of(&mut self, _: &mut InferCtxIn<'_, '_>, owner: ItemKey, ordinal: u32, _: crate::ty::TyList, _: u32) -> Result<Ty, CheckError> {
+    fn closure_of(&mut self, _: &mut InferCtxIn<'_>, owner: ItemKey, ordinal: u32, _: crate::ty::TyList, _: u32) -> Result<Ty, CheckError> {
         Err(CheckError::Malformed(crate::error::Malformed::BodyTypeInRecord(Question::Closure(owner, ordinal))))
     }
 }
 
 /// Copy arguments before recursively importing a signature mutates the type context.
 fn copy_substitution(
-    cx: &InferCtxIn<'_, '_>,
+    cx: &InferCtxIn<'_>,
     args: crate::ty::TyList,
     subst: &mut alloc::vec::Vec<Ty>
 ) -> Result<(), CheckError> {
     let n = cx.list_len(args);
-    subst.try_reserve_exact((n as usize).min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+    subst.try_reserve_exact((n as usize).min(INITIAL_CAPACITY_LIMIT)).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
     for i in 0..n {
         subst.push(cx.list_get(args, i));
     }
@@ -149,25 +146,25 @@ fn copy_substitution(
 }
 
 /// The world, through the read seam. A missing closure propagates as the read's `Stop::Need`.
-pub(crate) struct Asked<'r, 'w, 'a, W: World> {
-    pub reads: &'r mut Reads<'w, 'a, W>,
+pub(crate) struct Asked<'r, 'w, W: World> {
+    pub reads: &'r mut Reads<'w, W>,
 }
 
-impl<W: World> ClosureSource for Asked<'_, '_, '_, W> {
+impl<W: World> ClosureSource for Asked<'_, '_, W> {
     type Error = Stop;
 
-    fn closure_of(&mut self, cx: &mut InferCtxIn<'_, '_>, owner: ItemKey, ordinal: u32, args: crate::ty::TyList, depth: u32) -> Result<Ty, Stop> {
+    fn closure_of(&mut self, cx: &mut InferCtxIn<'_>, owner: ItemKey, ordinal: u32, args: crate::ty::TyList, depth: u32) -> Result<Ty, Stop> {
         let Some((facts, env)) = self.reads.closure(owner, ordinal)? else {
             return Err(CheckError::Malformed(Malformed::BodyTypeInRecord(Question::Closure(owner, ordinal))).into());
         };
-        let mut subst = crate::scratch_vec(cx.alloc());
+        let mut subst = alloc::vec::Vec::new();
         {  copy_substitution(cx, args, &mut subst)?; }
         let sig = import(cx, self, facts.types, facts.sig, &subst, depth)?;
         let env = env.map(|p| import(cx, self, facts.types, p, &subst, depth)).transpose()?;
         Ok(cx.imported_closure(owner, ordinal, args, sig, facts.kind, env)?)
     }
 
-    fn coroutine_of(&mut self, cx: &mut InferCtxIn<'_, '_>, owner: ItemKey, ordinal: u32, args: crate::ty::TyList, depth: u32) -> Result<Ty, Stop> {
+    fn coroutine_of(&mut self, cx: &mut InferCtxIn<'_>, owner: ItemKey, ordinal: u32, args: crate::ty::TyList, depth: u32) -> Result<Ty, Stop> {
         self.import_coroutine(cx, owner, ordinal, args, depth)
     }
 }
@@ -191,24 +188,24 @@ pub struct OwnClosures<'s> {
 }
 
 /// A closure of `own.owner` from `own` (its signature in `types`); any other from the world.
-struct OwnFirst<'o, 'p, 'r, 'w, 'a, W: World> {
+struct OwnFirst<'o, 'p, 'r, 'w, W: World> {
     own: Option<OwnClosures<'o>>,
     types: PTys<'p>,
-    asked: Asked<'r, 'w, 'a, W>,
+    asked: Asked<'r, 'w, W>,
 }
 
-impl<W: World> ClosureSource for OwnFirst<'_, '_, '_, '_, '_, W> {
+impl<W: World> ClosureSource for OwnFirst<'_, '_, '_, '_, W> {
     type Error = Stop;
 
-    fn closure_of(&mut self, cx: &mut InferCtxIn<'_, '_>, owner: ItemKey, ordinal: u32, args: crate::ty::TyList, depth: u32) -> Result<Ty, Stop> {
+    fn closure_of(&mut self, cx: &mut InferCtxIn<'_>, owner: ItemKey, ordinal: u32, args: crate::ty::TyList, depth: u32) -> Result<Ty, Stop> {
         let Some(own) = self.own.filter(|o| o.owner == owner) else {
             return self.asked.closure_of(cx, owner, ordinal, args, depth);
         };
-        let i = (ordinal as usize);
+        let i = ordinal as usize;
         let (Some(&kind), Some(&sig), Some(&env)) = (own.kinds.get(i), own.sigs.get(i), own.upvars.get(i)) else {
             return Err(CheckError::Malformed(Malformed::BodyTypeInRecord(Question::Closure(owner, ordinal))).into());
         };
-        let mut subst = crate::scratch_vec(cx.alloc());
+        let mut subst = alloc::vec::Vec::new();
         {  copy_substitution(cx, args, &mut subst)?; }
         // A signature may name another closure of the same body (`|| |y| y`): this source.
         let types = self.types;
@@ -218,7 +215,7 @@ impl<W: World> ClosureSource for OwnFirst<'_, '_, '_, '_, '_, W> {
     }
 
     fn future_of(
-        &mut self, cx: &mut InferCtxIn<'_, '_>, types: PTys<'_>, e: crate::ids::ExprId,
+        &mut self, cx: &mut InferCtxIn<'_>, types: PTys<'_>, e: crate::ids::ExprId,
         output: PTy, interior: PTy, subst: &[Ty], depth: u32,
     ) -> Result<Ty, Stop> {
         let Some(own) = self.own else {
@@ -228,7 +225,7 @@ impl<W: World> ClosureSource for OwnFirst<'_, '_, '_, '_, '_, W> {
         cx.import_instance_future(self, &own.body, e, args, types, output, interior, subst, depth)
     }
 
-    fn coroutine_of(&mut self, cx: &mut InferCtxIn<'_, '_>, owner: ItemKey, ordinal: u32, args: crate::ty::TyList, depth: u32) -> Result<Ty, Stop> {
+    fn coroutine_of(&mut self, cx: &mut InferCtxIn<'_>, owner: ItemKey, ordinal: u32, args: crate::ty::TyList, depth: u32) -> Result<Ty, Stop> {
         let Some(own) = self.own.filter(|o| o.owner == owner) else {
             return self.asked.coroutine_of(cx, owner, ordinal, args, depth);
         };
@@ -268,7 +265,7 @@ impl<W: World> ClosureSource for OwnFirst<'_, '_, '_, '_, '_, W> {
         let Some(PNode::Future(_, output, interior)) = node else {
             return self.asked.coroutine_of(cx, owner, ordinal, args, depth);
         };
-        let mut subst = crate::scratch_vec(cx.alloc());
+        let mut subst = alloc::vec::Vec::new();
         {  copy_substitution(cx, args, &mut subst)?; }
         let output = import(cx, self, types, output, &subst, depth)?;
         let interior = import(cx, self, types, interior, &subst, depth)?;
@@ -277,26 +274,26 @@ impl<W: World> ClosureSource for OwnFirst<'_, '_, '_, '_, '_, W> {
 }
 
 /// Imports portable type `t` of `types` into `cx`, `Param(i)` becoming `subst[i]`.
-pub(crate) fn import<S: ClosureSource>(cx: &mut InferCtxIn<'_, '_>, src: &mut S, types: PTys<'_>, t: PTy, subst: &[Ty], depth: u32) -> Result<Ty, S::Error> {
+pub(crate) fn import<S: ClosureSource>(cx: &mut InferCtxIn<'_>, src: &mut S, types: PTys<'_>, t: PTy, subst: &[Ty], depth: u32) -> Result<Ty, S::Error> {
     import_iter(cx, src, types, t, subst, depth, None)
 }
 
 /// The same impl lifetime can occur across the header and several clauses. A
 /// first use under a clause binder must still belong to the header's universe.
-pub(crate) struct FreshRegions<'a> {
+pub(crate) struct FreshRegions {
     universe: blaze_ty::Universe,
-    vars: Map<u32, blaze_ty::Region, FixedState, Alloc<'a>>,
+    vars: Map<u32, blaze_ty::Region, FixedState>,
 }
 
-impl<'a> FreshRegions<'a> {
-    fn new(cx: &InferCtxIn<'a, '_>) -> Self {
+impl<'a> FreshRegions {
+    fn new(cx: &InferCtxIn<'a>) -> Self {
         Self {
             universe: cx.terms.cx.vars.universe(),
-            vars: Map::with_hasher_in(FixedState::default(), cx.alloc()),
+            vars: Map::with_hasher(FixedState::default()),
         }
     }
 
-    fn param(&mut self, cx: &mut InferCtxIn<'_, '_>, i: u32) -> blaze_ty::Region {
+    fn param(&mut self, cx: &mut InferCtxIn<'_>, i: u32) -> blaze_ty::Region {
         if let Some(&r) = self.vars.get(&i) {
             return r;
         }
@@ -308,9 +305,9 @@ impl<'a> FreshRegions<'a> {
 
 /// A column is in pre-order. Consume each node's own slots before descending,
 /// carrying the resulting reference lifetime on its reconstruction frame.
-struct RegionWalk<'a, 'm> {
+struct RegionWalk<'a> {
     path: &'a mut BinderPath,
-    params: Option<&'a mut FreshRegions<'m>>,
+    params: Option<&'a mut FreshRegions>,
     root: PTy,
     slots: &'a [Region],
     pos: usize,
@@ -320,14 +317,14 @@ struct RegionWalk<'a, 'm> {
     universe: Option<blaze_ty::Universe>,
 }
 
-impl RegionWalk<'_, '_> {
+impl RegionWalk<'_> {
     fn malformed(&self, why: RegionColumnWhy) -> CheckError {
         CheckError::Malformed(Malformed::RegionColumn { root: self.root, why })
     }
 
     fn visit(
         &mut self,
-        cx: &mut InferCtxIn<'_, '_>,
+        cx: &mut InferCtxIn<'_>,
         t: PTy,
         node: PNode,
         in_const: bool,
@@ -343,7 +340,7 @@ impl RegionWalk<'_, '_> {
         }
         let own = region_arity(t, node, self.arity).map_err(|n| self.malformed(RegionColumnWhy::NotKnown(n)))?;
         let overflow = || self.malformed(RegionColumnWhy::Overflow { node: t });
-        let end = self.pos.checked_add((own as usize)).ok_or_else(overflow)?;
+        let end = self.pos.checked_add(own as usize).ok_or_else(overflow)?;
         let Some(slots) = self.slots.get(self.pos..end) else {
             return Err(self.malformed(RegionColumnWhy::Short {
                 node: t, pos: u32::try_from(self.pos).unwrap_or(u32::MAX), len: u32::try_from(self.slots.len()).unwrap_or(u32::MAX),
@@ -370,7 +367,7 @@ impl RegionWalk<'_, '_> {
         self.resolve(cx, r, depth)
     }
 
-    fn resolve(&mut self, cx: &mut InferCtxIn<'_, '_>, r: Region, depth: u32) -> Result<blaze_ty::Region, CheckError> {
+    fn resolve(&mut self, cx: &mut InferCtxIn<'_>, r: Region, depth: u32) -> Result<blaze_ty::Region, CheckError> {
         Ok(match r {
             Region::Static => blaze_ty::Region::STATIC,
             Region::Late { binder: 0, var } if self.binders > 0 && var < self.binders => match self.universe {
@@ -391,8 +388,8 @@ impl RegionWalk<'_, '_> {
     }
 }
 
-fn import_with_regions<'m>(
-    cx: &mut InferCtxIn<'_, '_>,
+fn import_with_regions(
+    cx: &mut InferCtxIn<'_>,
     types: PTys<'_>,
     root: PTy,
     subst: &[Ty],
@@ -401,7 +398,7 @@ fn import_with_regions<'m>(
     binders: u32,
     universe: Option<blaze_ty::Universe>,
     path: &mut BinderPath,
-    params: Option<&mut FreshRegions<'m>>,
+    params: Option<&mut FreshRegions>,
 ) -> Result<Ty, CheckError> {
     let mut walk = RegionWalk { path, params, root, slots, pos: 0, budget: MOST_REGION_STEPS, arity, binders, universe };
     let ty = import_iter(cx, &mut NoClosures, types, root, subst, 0, Some(&mut walk))?;
@@ -414,13 +411,13 @@ fn import_with_regions<'m>(
 }
 
 fn import_iter<S: ClosureSource>(
-    cx: &mut InferCtxIn<'_, '_>,
+    cx: &mut InferCtxIn<'_>,
     src: &mut S,
     types: PTys<'_>,
     t: PTy,
     subst: &[Ty],
     depth: u32,
-    mut regions: Option<&mut RegionWalk<'_, '_>>,
+    mut regions: Option<&mut RegionWalk<'_>>,
 ) -> Result<Ty, S::Error> {
     enum Kind {
         Tuple,
@@ -451,7 +448,7 @@ fn import_iter<S: ClosureSource>(
         list: Option<(List, usize)>,
         extra: Option<PTy>,
     }
-    fn finish<S: ClosureSource>(cx: &mut InferCtxIn<'_, '_>, src: &mut S, kind: Kind, slice: &[Ty], depth: u32) -> Result<Ty, S::Error> {
+    fn finish<S: ClosureSource>(cx: &mut InferCtxIn<'_>, src: &mut S, kind: Kind, slice: &[Ty], depth: u32) -> Result<Ty, S::Error> {
         if let Kind::Record(s, d) = kind {
             let l = cx.mk_list(slice)?;
             return Ok(cx.mk_record_with_defaults(s, d, l)?);
@@ -521,9 +518,8 @@ fn import_iter<S: ClosureSource>(
         cx.mk(v).map_err(Into::into)
     }
 
-    let alloc = cx.alloc();
-    let mut frames = crate::scratch_vec::<Frame>(alloc);
-    let mut values = crate::scratch_vec::<Ty>(alloc);
+    let mut frames = alloc::vec::Vec::<Frame>::new();
+    let mut values = alloc::vec::Vec::<Ty>::new();
     let push = |frames: &mut Column<Frame>, frame| frames.push(frame);
     let mut cur_t = t;
     let mut cur_d = depth;
@@ -564,12 +560,12 @@ fn import_iter<S: ClosureSource>(
             PNode::Error => cx.mk(TyView::Error)?,
             PNode::ExAuto(k) => cx.mk(TyView::ExAuto(k))?,
             PNode::Foreign(k) => cx.mk(TyView::Foreign(k))?,
-            PNode::Param(i) => match subst.get((i as usize)) {
+            PNode::Param(i) => match subst.get(i as usize) {
                 Some(&s) if cx.terms.cx.tys.node_at(s.0).and_then(|n| n.as_ty()).is_some() => s,
                 Some(&s) => return Err(CheckError::Malformed(Malformed::Sort { node: s.0 }).into()),
                 None => cx.mk(TyView::Param(i))?,
             },
-            PNode::ConstParam(i) => match subst.get((i as usize)) {
+            PNode::ConstParam(i) => match subst.get(i as usize) {
                 Some(&s) if cx.terms.cx.tys.node_at(s.0).and_then(|n| n.as_const()).is_some() => s,
                 Some(&s) => return Err(CheckError::Malformed(Malformed::Sort { node: s.0 }).into()),
                 None => cx.mk(TyView::ConstParam(i))?,
@@ -723,7 +719,7 @@ fn import_iter<S: ClosureSource>(
 }
 
 pub(crate) fn import_list<S: ClosureSource>(
-    cx: &mut InferCtxIn<'_, '_>,
+    cx: &mut InferCtxIn<'_>,
     src: &mut S,
     types: PTys<'_>,
     l: List,
@@ -734,16 +730,16 @@ pub(crate) fn import_list<S: ClosureSource>(
 }
 
 fn import_arguments<S: ClosureSource>(
-    cx: &mut InferCtxIn<'_, '_>,
+    cx: &mut InferCtxIn<'_>,
     src: &mut S,
     types: PTys<'_>,
     items: &[PTy],
     subst: &[Ty],
     depth: u32,
 ) -> Result<crate::ty::TyList, S::Error> {
-    let mut v = crate::scratch_vec(cx.alloc());
+    let mut v = alloc::vec::Vec::new();
     { 
-        v.try_reserve_exact(items.len().min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+        v.try_reserve_exact(items.len().min(INITIAL_CAPACITY_LIMIT)).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
         for &p in items {
             v.push(import(cx, src, types, p, subst, depth)?);
         }
@@ -767,12 +763,12 @@ pub(crate) enum Keep {
 /// Exports `t`, fully resolved, into the ground table; `None` when it is not ground. Over an
 /// [`Exporter`] (`InferCtx::exporter`, or the solver's pull mid-step: infer `fill_const_holds`),
 /// the parts of the context an export reads, so it can run while the solver holds the rest.
-pub(crate) fn export(cx: &mut Exporter<'_, '_, '_>, t: Ty, ground: &mut PortableTys<'_>, depth: u32) -> Result<Option<PTy>, CheckError> {
+pub(crate) fn export(cx: &mut Exporter<'_>, t: Ty, ground: &mut PortableTys<'_>, depth: u32) -> Result<Option<PTy>, CheckError> {
     export_as(cx, t, ground, Keep::Ground, depth)
 }
 
 /// [`export`] keeping the types `keep` names.
-pub(crate) fn export_as(cx: &mut Exporter<'_, '_, '_>, t: Ty, ground: &mut PortableTys<'_>, keep: Keep, depth: u32) -> Result<Option<PTy>, CheckError> {
+pub(crate) fn export_as(cx: &mut Exporter<'_>, t: Ty, ground: &mut PortableTys<'_>, keep: Keep, depth: u32) -> Result<Option<PTy>, CheckError> {
     enum Kind {
         Future(crate::ids::ExprId),
         Tuple,
@@ -804,7 +800,7 @@ pub(crate) fn export_as(cx: &mut Exporter<'_, '_, '_>, t: Ty, ground: &mut Porta
         extra: Option<Ty>,
     }
     fn finish(
-        cx: &Exporter<'_, '_, '_>,
+        cx: &Exporter<'_>,
         ground: &mut PortableTys<'_>,
         kind: Kind,
         slice: &[PTy],
@@ -869,9 +865,8 @@ pub(crate) fn export_as(cx: &mut Exporter<'_, '_, '_>, t: Ty, ground: &mut Porta
         Ok(Some(ground.intern(n)?))
     }
 
-    let alloc = cx.alloc();
-    let mut frames = crate::scratch_vec::<Frame>(alloc);
-    let mut values = crate::scratch_vec::<PTy>(alloc);
+    let mut frames = alloc::vec::Vec::<Frame>::new();
+    let mut values = alloc::vec::Vec::<PTy>::new();
     let push = |frames: &mut Column<Frame>, frame| frames.push(frame);
     let mut cur_t = t;
     let mut cur_d = depth;
@@ -1022,7 +1017,7 @@ pub(crate) fn export_as(cx: &mut Exporter<'_, '_, '_>, t: Ty, ground: &mut Porta
 }
 
 fn export_list(
-    cx: &mut Exporter<'_, '_, '_>,
+    cx: &mut Exporter<'_>,
     l: crate::ty::TyList,
     ground: &mut PortableTys<'_>,
     depth: u32,
@@ -1032,16 +1027,16 @@ fn export_list(
 
 /// [`export_list`] keeping the types `keep` names ([`export_as`]).
 pub(crate) fn export_list_as(
-    cx: &mut Exporter<'_, '_, '_>,
+    cx: &mut Exporter<'_>,
     l: crate::ty::TyList,
     ground: &mut PortableTys<'_>,
     keep: Keep,
     depth: u32,
 ) -> Result<Option<List>, CheckError> {
     let n = cx.list_len(l);
-    let mut v = crate::scratch_vec(cx.alloc());
+    let mut v = alloc::vec::Vec::new();
     { 
-        v.try_reserve_exact((n as usize).min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+        v.try_reserve_exact((n as usize).min(INITIAL_CAPACITY_LIMIT)).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
         for i in 0..n {
             let t = cx.list_get(l, i);
             let Some(p) = export_as(cx, t, ground, keep, depth)? else { return Ok(None) };
@@ -1056,11 +1051,10 @@ pub(crate) fn export_list_as(
 pub(crate) fn unique_impls<'a>(
     items: &'a [ItemKey],
     earlier: &'a [ItemKey],
-    alloc: Alloc<'a>,
 ) -> impl Iterator<Item = ItemKey> + 'a {
     let len = earlier.len().saturating_add(items.len());
     let mut seen = (!items.is_empty() && len > crate::machine::NAME_HASH_THRESHOLD).then(|| {
-        let mut set = Set::with_capacity_and_hasher_in(len.min(INITIAL_CAPACITY_LIMIT), FixedState::default(), alloc);
+        let mut set = Set::with_capacity_and_hasher(len.min(INITIAL_CAPACITY_LIMIT), FixedState::default());
         for &imp in earlier {
             set.insert(imp);
         }
@@ -1078,17 +1072,17 @@ pub(crate) fn unique_impls<'a>(
 /// Read both sides of specialization with the same region column walk.
 /// A missing substitution leaves the candidate's parameters rigid.
 pub(crate) fn header_args<'a>(
-    cx: &mut InferCtxIn<'a, '_>,
+    cx: &mut InferCtxIn<'a>,
     h: &ImplHeader<'_>,
     subst: &[Ty],
-    mut params: Option<&mut FreshRegions<'a>>,
+    mut params: Option<&mut FreshRegions>,
 ) -> Result<Column<Ty>, CheckError> {
     let rest = h.types.list(h.trait_args.list())?;
     let mut args = Column::<Ty>::new();
     { 
-        args.try_reserve_exact(rest.len().min(INITIAL_CAPACITY_LIMIT) + 1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        args.try_reserve_exact(rest.len().min(INITIAL_CAPACITY_LIMIT) + 1).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
     }
-    let mut path = BinderPath::new(0, cx.alloc());
+    let mut path = BinderPath::new(0);
     let columns = crate::regions::HeaderRegions::read(h)?;
     for (i, p) in core::iter::once(h.self_ty).chain(rest.iter().copied()).enumerate() {
         let i = crate::table_index(i)?;
@@ -1110,20 +1104,19 @@ pub(crate) fn header_args<'a>(
 /// arguments to the goal's `args` (self first); the fresh arguments when all unify. On `None`
 /// the unifications made are left for the caller's snapshot to roll back.
 pub(crate) fn unify_header<'a>(
-    cx: &mut InferCtxIn<'a, '_>,
+    cx: &mut InferCtxIn<'a>,
     h: &ImplHeader<'_>,
     args: crate::ty::TyList,
-) -> Result<Option<(Column<Ty>, FreshRegions<'a>)>, CheckError> {
+) -> Result<Option<(Column<Ty>, FreshRegions)>, CheckError> {
     let rest = h.types.list(h.trait_args.list())?;
     if cx.list_len(args).checked_sub(1) != Some(crate::table_index(rest.len())?) {
         return Ok(None);
     }
-    let alloc = cx.alloc();
     // A const parameter's argument is a const (the Reference, "Generic parameters"): each
     // generic gets a variable of the kind its header uses it as (walk AJ P1).
-    let kinds = crate::impl_kinds::impl_var_kinds(h, alloc)?;
+    let kinds = crate::impl_kinds::impl_var_kinds(h)?;
     let mut fresh = Column::<Ty>::new();
-    fresh.try_reserve_exact(kinds.len().min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+    fresh.try_reserve_exact(kinds.len().min(INITIAL_CAPACITY_LIMIT)).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
     for &k in kinds.iter() {
         fresh.push(cx.fresh(k)?);
     }
@@ -1140,18 +1133,18 @@ pub(crate) fn unify_header<'a>(
 
 /// Assumptions are universally quantified for later instantiation. To prove a
 /// clause, substitute the impl arguments and skolemize its own lifetimes.
-pub(crate) enum ClauseRole<'s, 'a> {
+pub(crate) enum ClauseRole<'s> {
     Assume,
-    Prove(&'s [Ty], &'s mut FreshRegions<'a>),
+    Prove(&'s [Ty], &'s mut FreshRegions),
 }
 
 /// Keep one universe for all references to the same clause binder, including
 /// those in a projection term.
 pub(crate) fn register_impl_clauses<'a>(
-    cx: &mut InferCtxIn<'a, '_>,
+    cx: &mut InferCtxIn<'a>,
     imp: ItemKey,
     wc: &crate::world::Predicates<'_>,
-    role: ClauseRole<'_, 'a>,
+    role: ClauseRole<'_>,
 ) -> Result<(), ResolveError> {
     let (subst, mut params): (&[Ty], _) = match role {
         ClauseRole::Assume => (&[], None),
@@ -1186,15 +1179,15 @@ pub(crate) fn register_impl_clauses<'a>(
                 Some(_) => (binders > 0).then(|| cx.terms.cx.vars.create_next_universe()),
             };
             // Binder zero is the clause. Number nested binders across all arguments and the projection term.
-            let mut path = BinderPath::new(1, cx.alloc());
-            let mut child = |cx: &mut InferCtxIn<'_, '_>, k: u32, p: PTy| {
+            let mut path = BinderPath::new(1);
+            let mut child = |cx: &mut InferCtxIn<'_>, k: u32, p: PTy| {
                 let slots = col.child(k).ok_or_else(unbalanced)?;
                 import_with_regions(cx, wc.types, p, subst, slots, arity, binders, universe, &mut path, params.as_deref_mut())
             };
             let items = wc.types.list(args)?;
-            let mut tys = crate::scratch_vec(cx.alloc());
+            let mut tys = alloc::vec::Vec::new();
             { 
-                tys.try_reserve_exact(items.len().min(INITIAL_CAPACITY_LIMIT)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+                tys.try_reserve_exact(items.len().min(INITIAL_CAPACITY_LIMIT)).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
                 for (k, &p) in items.iter().enumerate() {
                     let ty = child(cx, crate::table_index(k)?, p)?;
                     tys.push(ty);
@@ -1229,8 +1222,8 @@ pub(crate) fn register_impl_clauses<'a>(
 
 /// Whether impl `imp` holds for the goal `args` (in `cx`); its arguments, in `cx`, if so.
 fn try_impl<W: World>(
-    cx: &mut InferCtxIn<'_, '_>,
-    reads: &mut Reads<'_, '_, W>,
+    cx: &mut InferCtxIn<'_>,
+    reads: &mut Reads<'_, W>,
     imp: ItemKey,
     trait_: ItemKey,
     args: crate::ty::TyList,
@@ -1268,9 +1261,8 @@ pub(crate) fn select_impl<W: World>(
     trait_: ItemKey,
     args: &[PTy],
     ground: &mut PortableTys<'_>,
-    alloc: Alloc<'_>,
 ) -> Result<Option<(ItemKey, List)>, ResolveError> {
-    let mut reads = Reads::new_in(world, alloc);
+    let mut reads = Reads::new_in(world);
     // Probe before allocating the one-shot inference context. Without a
     // shared table this context cannot get a second request.
     let proof = if let (Some(cache), Some(_)) = (reads.obligation_cache(), reads.impl_scope_fingerprint()) {
@@ -1284,7 +1276,7 @@ pub(crate) fn select_impl<W: World>(
     } else {
         None
     };
-    let mut cx = InferCtx::post_analysis_in(alloc);
+    let mut cx = InferCtx::post_analysis_in();
     let out = select_in(&mut cx, &mut reads, None, trait_, args, ground, proof);
     unholed(&reads, out)
 }
@@ -1295,7 +1287,7 @@ pub(crate) fn select_impl<W: World>(
 /// `IsWhitespace` was "no impl", so a projection over it was a mismatch. So the answer is
 /// [`ResolveError::Missing`] naming the first hole, as a body's run with a hole makes no result
 /// (lib.rs `check`, world.rs `Hole`); the module's rule, never a guess.
-fn unholed<W: World, T>(reads: &Reads<'_, '_, W>, out: Result<T, ResolveError>) -> Result<T, ResolveError> {
+fn unholed<W: World, T>(reads: &Reads<'_, W>, out: Result<T, ResolveError>) -> Result<T, ResolveError> {
     match reads.first_hole() {
         Some(q) => Err(ResolveError::Missing(q)),
         None => out,
@@ -1305,8 +1297,8 @@ fn unholed<W: World, T>(reads: &Reads<'_, '_, W>, out: Result<T, ResolveError>) 
 /// [`select_in`] at a call of a body whose check is being written back: a closure of that body
 /// among the arguments takes its facts from `own` (its signature a type of `ground`).
 pub(crate) fn select_owning<W: World>(
-    cx: &mut InferCtxIn<'_, '_>,
-    reads: &mut Reads<'_, '_, W>,
+    cx: &mut InferCtxIn<'_>,
+    reads: &mut Reads<'_, W>,
     own: Option<OwnClosures<'_>>,
     trait_: ItemKey,
     args: &[PTy],
@@ -1326,8 +1318,8 @@ pub(crate) fn select_owning<W: World>(
 }
 
 fn select_in<W: World>(
-    cx: &mut InferCtxIn<'_, '_>,
-    reads: &mut Reads<'_, '_, W>,
+    cx: &mut InferCtxIn<'_>,
+    reads: &mut Reads<'_, W>,
     own: Option<OwnClosures<'_>>,
     trait_: ItemKey,
     args: &[PTy],
@@ -1346,8 +1338,8 @@ fn select_in<W: World>(
 /// for projections whose self type is a concrete constructor carrying the body's parameters
 /// (e.g. `<Windows<'a, T> as Iterator>::Item`), assuming `owner`'s where-clauses.
 pub(crate) fn select_owning_owner<W: World>(
-    cx: &mut InferCtxIn<'_, '_>,
-    reads: &mut Reads<'_, '_, W>,
+    cx: &mut InferCtxIn<'_>,
+    reads: &mut Reads<'_, W>,
     owner: ItemKey,
     own: Option<OwnClosures<'_>>,
     trait_: ItemKey,
@@ -1393,8 +1385,8 @@ impl Holding {
 /// [`Holding`] at `args` (self first, in `ground`); `None` when no impl holds. When
 /// `allow_param` is true, parameters and unresolved aliases search only blanket impls.
 fn holding_owning<'x, W: World>(
-    cx: &mut InferCtxIn<'x, '_>,
-    reads: &mut Reads<'_, '_, W>,
+    cx: &mut InferCtxIn<'x>,
+    reads: &mut Reads<'_, W>,
     own: Option<OwnClosures<'_>>,
     trait_: ItemKey,
     args: &[PTy],
@@ -1421,7 +1413,7 @@ fn holding_owning<'x, W: World>(
     // beside `impl ToString for str`, both hold at `str`).
     let mut holding = Column::<ItemKey>::new();
     let mut holding_args = Column::<crate::ty::TyList>::new();
-    let mut candidates = crate::scratch_vec::<ItemKey>(cx.alloc());
+    let mut candidates = alloc::vec::Vec::<ItemKey>::new();
     let mut empty = true;
     for b in impl_buckets(shape) {
         let bucket = reads.impls_of(trait_, b)?;
@@ -1433,7 +1425,7 @@ fn holding_owning<'x, W: World>(
         }
         cx.prefilter_impls(trait_, b, bucket, goal_args, reads, &mut candidates)?;
     }
-    for imp in unique_impls(&candidates, &[], cx.alloc()) {
+    for imp in unique_impls(&candidates, &[]) {
         if let Some(impl_args) = try_impl(cx, reads, imp, trait_, goal_args, &mut proof)? {
             { 
                 holding.push(imp);
@@ -1467,25 +1459,23 @@ pub fn normalize_projection<W: World>(
     name: crate::ids::Name,
     args: &[PTy],
     ground: &mut PortableTys<'_>,
-    alloc: Alloc<'_>,
 ) -> Result<Option<PTy>, ResolveError> {
-    let mut reads = Reads::new_in(world, alloc);
-    let out = normalize_in(&mut reads, trait_, name, args, ground, alloc);
+    let mut reads = Reads::new_in(world);
+    let out = normalize_in(&mut reads, trait_, name, args, ground);
     unholed(&reads, out)
 }
 
 fn normalize_in<W: World>(
-    reads: &mut Reads<'_, '_, W>,
+    reads: &mut Reads<'_, W>,
     trait_: ItemKey,
     name: crate::ids::Name,
     args: &[PTy],
     ground: &mut PortableTys<'_>,
-    alloc: Alloc<'_>,
 ) -> Result<Option<PTy>, ResolveError> {
     if args.is_empty() {
         return Err(ResolveError::NotGround { item: trait_ });
     }
-    let mut cx = InferCtx::post_analysis_in(alloc);
+    let mut cx = InferCtx::post_analysis_in();
     let goal_args = import_arguments(&mut cx, &mut Asked { reads }, ground.view(), args, &[], 0)?;
     let term = cx.fresh(crate::ty::VarKind::Ty)?;
     cx.register(Obligation { goal: Goal::Projection { trait_, args: goal_args, name, term }, cause: Cause::Body })?;
@@ -1504,21 +1494,21 @@ fn normalize_in<W: World>(
 /// `Sized`), where [`select_impl`] finds only written impls. The code builder's question at an
 /// instance (blaze-ladder `FrontEnd::holds`: a `Copy` tuple's builtin `clone` copies its bytes).
 /// A goal still ambiguous at ground arguments is no answer: `NotGround`, never a guessed `false`.
-pub fn holds<W: World>(world: &W, trait_: ItemKey, args: &[PTy], ground: &PortableTys<'_>, alloc: Alloc<'_>) -> Result<bool, ResolveError> {
-    let mut reads = Reads::new_in(world, alloc);
+pub fn holds<W: World>(world: &W, trait_: ItemKey, args: &[PTy], ground: &PortableTys<'_>) -> Result<bool, ResolveError> {
+    let mut reads = Reads::new_in(world);
     let out = if let Some(cache) = world.obligation_cache() {
-        cache.holds(&mut reads, trait_, ground.view(), args, alloc, |r| holds_in(r, trait_, args, ground, alloc))
+        cache.holds(&mut reads, trait_, ground.view(), args, |r| holds_in(r, trait_, args, ground))
     } else {
-        holds_in(&mut reads, trait_, args, ground, alloc)
+        holds_in(&mut reads, trait_, args, ground)
     };
     unholed(&reads, out)
 }
 
-fn holds_in<W: World>(reads: &mut Reads<'_, '_, W>, trait_: ItemKey, args: &[PTy], ground: &PortableTys<'_>, alloc: Alloc<'_>) -> Result<bool, ResolveError> {
+fn holds_in<W: World>(reads: &mut Reads<'_, W>, trait_: ItemKey, args: &[PTy], ground: &PortableTys<'_>) -> Result<bool, ResolveError> {
     if args.is_empty() {
         return Err(ResolveError::NotGround { item: trait_ });
     }
-    let mut cx = InferCtx::post_analysis_in(alloc);
+    let mut cx = InferCtx::post_analysis_in();
     let goal_args = import_arguments(&mut cx, &mut Asked { reads }, ground.view(), args, &[], 0)?;
     cx.register(Obligation { goal: Goal::Trait { trait_, args: goal_args }, cause: Cause::Body })?;
     cx.select_all(reads)?;
@@ -1537,29 +1527,27 @@ pub fn resolve_instance<W: World>(
     item: ItemKey,
     args: List,
     ground: &mut PortableTys<'_>,
-    alloc: Alloc<'_>,
 ) -> Result<Resolved, ResolveError> {
-    let mut reads = Reads::new_in(world, alloc);
-    let out = resolve_in(&mut reads, item, args, ground, alloc);
+    let mut reads = Reads::new_in(world);
+    let out = resolve_in(&mut reads, item, args, ground);
     unholed(&reads, out)
 }
 
 fn resolve_in<W: World>(
-    reads: &mut Reads<'_, '_, W>,
+    reads: &mut Reads<'_, W>,
     item: ItemKey,
     args: List,
     ground: &mut PortableTys<'_>,
-    alloc: Alloc<'_>,
 ) -> Result<Resolved, ResolveError> {
     let Some(parent) = reads.assoc_parent(item)? else { return Ok(Resolved { item, args }) };
     let Some(t) = reads.trait_def(parent.container)? else { return Ok(Resolved { item, args }) };
     let trait_ = parent.container;
-    let n = (t.generics as usize);
+    let n = t.generics as usize;
     if n == 0 {
         return Err(ResolveError::NotGround { item });
     }
     let trait_args = ground.view().list(args)?.get(..n).ok_or(ResolveError::NotGround { item })?;
-    let mut cx = InferCtx::post_analysis_in(alloc);
+    let mut cx = InferCtx::post_analysis_in();
     let Some(h) = holding_owning(&mut cx, reads, None, trait_, trait_args, ground, false, None)? else {
         return Err(ResolveError::NoImpl { trait_, item });
     };
@@ -1574,8 +1562,8 @@ fn resolve_in<W: World>(
     // `ZipImpl::fold`). Every holding impl but the selected one is its ancestor, and ancestors
     // are a chain, so the nearest that defines the item is the most specific of those; its
     // arguments are its own match at the goal (the translation, ground).
-    let mut defining = crate::scratch_vec(alloc);
-    let mut keys = crate::scratch_vec(alloc);
+    let mut defining = alloc::vec::Vec::new();
+    let mut keys = alloc::vec::Vec::new();
     for (i, &imp) in h.impls.iter().enumerate() {
         if let Some(a) = reads.assoc_item(imp, parent.name)? {
             if i == h.chosen {
@@ -1607,9 +1595,9 @@ fn resolve_in<W: World>(
     if method_args.is_empty() {
         return Ok(Resolved { item: member, args: impl_args });
     }
-    let mut v = crate::scratch_vec(alloc);
-    v.try_extend_from_slice(ground.view().list(impl_args)?).map_err(crate::error::table_alloc)?;
-    v.try_extend_from_slice(method_args).map_err(crate::error::table_alloc)?;
+    let mut v = alloc::vec::Vec::new();
+    crate::error::extend(&mut v, ground.view().list(impl_args)?).map_err(crate::error::table_alloc)?;
+    crate::error::extend(&mut v, method_args).map_err(crate::error::table_alloc)?;
     Ok(Resolved { item: member, args: ground.intern_list(&v)? })
 }
 
@@ -1633,14 +1621,13 @@ mod tests {
 
     #[test]
     fn region_import_refuses_short_long_and_unknown_columns() -> Result<(), ResolveError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut table = PortableTys::new_in(alloc);
+        let mut table = PortableTys::new_in();
         let scalar = table.intern(PNode::Bool)?;
         let out = table.intern(PNode::OutRef(scalar))?;
         let adt = table.intern(PNode::Adt(ItemKey(7), List::EMPTY))?;
-        let mut cx = InferCtx::post_analysis_in(alloc);
+        let mut cx = InferCtx::post_analysis_in();
         let mut read = |ty, slots: &[Region]| {
-            import_with_regions(&mut cx, table.view(), ty, &[], slots, &Unknown, 0, None, &mut BinderPath::new(1, alloc), None)
+            import_with_regions(&mut cx, table.view(), ty, &[], slots, &Unknown, 0, None, &mut BinderPath::new(1), None)
         };
         assert!(matches!(read(out, &[]), Err(CheckError::Malformed(
             Malformed::RegionColumn { why: RegionColumnWhy::Short { .. }, .. }
@@ -1659,20 +1646,19 @@ mod tests {
 
     #[test]
     fn impl_regions_share_the_header_universe_across_clauses() -> Result<(), CheckError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut table = PortableTys::new_in(alloc);
+        let mut table = PortableTys::new_in();
         let object = table.intern(PNode::Dynamic(List::EMPTY))?;
-        let mut cx = InferCtx::post_analysis_in(alloc);
+        let mut cx = InferCtx::post_analysis_in();
         let mut params = FreshRegions::new(&cx);
         let header = import_with_regions(
             &mut cx, table.view(), object, &[], &[Region::Param(0)], &Unknown, 0, None,
-            &mut BinderPath::new(0, alloc), Some(&mut params),
+            &mut BinderPath::new(0), Some(&mut params),
         )?;
         let universe = cx.terms.cx.vars.create_next_universe();
         let mut clause = |r| {
             import_with_regions(
                 &mut cx, table.view(), object, &[], &[r], &Unknown, 1, Some(universe),
-                &mut BinderPath::new(1, alloc), Some(&mut params),
+                &mut BinderPath::new(1), Some(&mut params),
             )
         };
         assert_eq!(header, clause(Region::Param(0))?);
@@ -1696,18 +1682,17 @@ mod tests {
             fn alias_lifetimes(&self, _: ItemKey, _: Name) -> Count { Count::Known(2) }
         }
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut t = PortableTys::new_in(alloc);
+        let mut t = PortableTys::new_in();
         let scalar = t.intern(PNode::Bool)?;
         let trait_ = ItemKey(7);
         let principal = t.intern(PNode::ExTrait(trait_, List::EMPTY))?;
         let projection = t.intern(PNode::ExProj { trait_, name: Name(1), args: List::EMPTY, term: scalar })?;
         let preds = t.intern_list(&[principal, projection])?;
         let object = t.intern(PNode::Dynamic(preds))?;
-        let mut cx = InferCtx::post_analysis_in(alloc);
+        let mut cx = InferCtx::post_analysis_in();
         let mut read = |r, gat| import_with_regions(
             &mut cx, t.view(), object, &[], &[Region::Static, r, r, gat], &Object, 0, None,
-            &mut BinderPath::new(0, alloc), None,
+            &mut BinderPath::new(0), None,
         );
         let local = Region::Late { binder: 0, var: 0 };
         let a = read(local, Region::Param(0))?;
@@ -1744,15 +1729,14 @@ mod tests {
         use crate::ids::FnPtrHeader;
         use blaze_ty::{RegionKind, TyKind};
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut table = PortableTys::new_in(alloc);
+        let mut table = PortableTys::new_in();
         let object = table.intern(PNode::Dynamic(List::EMPTY))?;
         let inner_io = table.intern_list(&[object, object, object])?;
         let inner = table.intern(PNode::FnPtr(inner_io, FnPtrHeader::RUST))?;
         let outer_io = table.intern_list(&[inner])?;
         let outer = table.intern(PNode::FnPtr(outer_io, FnPtrHeader::RUST))?;
-        let mut cx = InferCtx::post_analysis_in(alloc);
-        let mut path = BinderPath::new(1, alloc);
+        let mut cx = InferCtx::post_analysis_in();
+        let mut path = BinderPath::new(1);
         let slots = [Region::Late { binder: 1, var: 0 }, Region::Late { binder: 2, var: 0 }, Region::Param(7)];
         let result = import_with_regions(&mut cx, table.view(), outer, &[], &slots, &Unknown, 0, None, &mut path, None)?;
         let arena = &cx.terms.cx.tys;
@@ -1783,7 +1767,6 @@ mod tests {
     /// and empty state at every N, but its type belongs to the instantiation of `make`.
     #[test]
     fn coroutine_instances_keep_const_arguments_absent_from_their_fields() -> Result<(), ResolveError> {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut world = crate::fixture::Fx::new();
         let unit = world.unit();
         let byte = world.u8();
@@ -1796,14 +1779,14 @@ mod tests {
             world.ty(PNode::Coroutine { owner, ordinal: 0, args })
         });
         world.finish();
-        let mut reads = Reads::new_in(&world, alloc);
+        let mut reads = Reads::new_in(&world);
         let mut source = Asked { reads: &mut reads };
-        let mut cx = InferCtx::post_analysis_in(alloc);
+        let mut cx = InferCtx::post_analysis_in();
         let [first, second] = roots.map(|root| import(&mut cx, &mut source, world.t.view(), root, &[], 0));
         let instances = [first?, second?];
         assert!(!cx.unify(instances[0], instances[1])?, "make::<1> and make::<2> have distinct futures");
 
-        let mut ground = world.t.fork_in(alloc)?;
+        let mut ground = world.t.fork_in()?;
         for (instance, root) in instances.into_iter().zip(roots) {
             assert_eq!(export(&mut cx.exporter(), instance, &mut ground, 0), Ok(Some(root)), "write back this instance's own const argument");
         }
@@ -1815,15 +1798,14 @@ mod tests {
     /// import depth boundary may masquerade as failure to export the enclosing tuple.
     #[test]
     fn instance_import_distinguishes_an_unresolved_child_from_depth() -> Result<(), CheckError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut table = PortableTys::new_in(alloc);
+        let mut table = PortableTys::new_in();
         let boolean = table.intern(PNode::Bool)?;
         let elements = table.intern_list(&[boolean])?;
         let tuple = table.intern(PNode::Tuple(elements))?;
         let hole = table.intern(PNode::Infer)?;
         let elements = table.intern_list(&[hole])?;
         let unfilled = table.intern(PNode::Tuple(elements))?;
-        let mut cx = InferCtx::post_analysis_in(alloc);
+        let mut cx = InferCtx::post_analysis_in();
 
         let value = import(&mut cx, &mut NoClosures, table.view(), tuple, &[], MAX_DEPTH - 1)?;
         assert_eq!(export(&mut cx.exporter(), value, &mut table, 0), Ok(Some(tuple)));
@@ -1848,17 +1830,16 @@ mod tests {
     fn ground_export_carries_record_names_into_a_fresh_table() -> Result<(), CheckError> {
         use crate::ids::{Name, RecordSchema};
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut source = PortableTys::new_in(alloc);
+        let mut source = PortableTys::new_in();
         let names = [Name::of("field")];
         let schema = RecordSchema::of_sorted_names(&names);
         assert_eq!(source.register_record_schema(schema, &names), Ok(()));
         let boolean = source.intern(PNode::Bool)?;
         let fields = source.intern_list(&[boolean])?;
         let record = source.intern_record_with_defaults(schema, fields, 7)?;
-        let mut cx = InferCtx::post_analysis_in(alloc);
+        let mut cx = InferCtx::post_analysis_in();
         let value = import(&mut cx, &mut NoClosures, source.view(), record, &[], 0)?;
-        let mut ground = PortableTys::new_in(alloc);
+        let mut ground = PortableTys::new_in();
         let Some(exported) = export(&mut cx.exporter(), value, &mut ground, 0)? else { panic!("ground record") };
         assert_eq!(ground.view().record_names(schema), Some(&names[..]));
         assert_eq!(ground.view().record_defaults_tag(exported), 7);
@@ -1872,7 +1853,6 @@ mod tests {
         const TAG_A: u64 = 0xAAAA_1111_2222_3333;
         const TAG_B: u64 = 0xBBBB_4444_5555_6666;
 
-        let alloc = blaze_own::testing::heap().alloc();
         let mut world = crate::fixture::Fx::new();
         let u8_t = world.u8();
         let usize_t = world.usize();
@@ -1919,7 +1899,7 @@ mod tests {
 
         world.finish();
 
-        let mut ground = world.t.fork_in(alloc)?;
+        let mut ground = world.t.fork_in()?;
         let c4 = ground.intern(PNode::ConstValue { ty: usize_t, bits: 4 })?;
         let c4_list = ground.intern_list(&[c4])?;
         let arg_a = ground.intern(PNode::Adt(carrier_a, c4_list))?;
@@ -1927,11 +1907,11 @@ mod tests {
         let arg_plain = ground.intern(PNode::Adt(carrier_plain, c4_list))?;
 
         // 1) `normalize_projection` preserves distinct tags and keeps plain records untagged (0).
-        let Some(out_a) = normalize_projection(&world, assoc_tr, Name::of("Out"), &[arg_a], &mut ground, alloc)?
+        let Some(out_a) = normalize_projection(&world, assoc_tr, Name::of("Out"), &[arg_a], &mut ground)?
         else { panic!("ground Out A") };
-        let Some(out_b) = normalize_projection(&world, assoc_tr, Name::of("Out"), &[arg_b], &mut ground, alloc)?
+        let Some(out_b) = normalize_projection(&world, assoc_tr, Name::of("Out"), &[arg_b], &mut ground)?
         else { panic!("ground Out B") };
-        let Some(out_plain) = normalize_projection(&world, assoc_tr, Name::of("Out"), &[arg_plain], &mut ground, alloc)?
+        let Some(out_plain) = normalize_projection(&world, assoc_tr, Name::of("Out"), &[arg_plain], &mut ground)?
         else { panic!("ground Out plain") };
 
         assert_eq!(ground.view().record_defaults_tag(out_a), TAG_A, "normalize_projection must preserve TAG_A");
@@ -1945,7 +1925,7 @@ mod tests {
             let wrap_args = ground.intern_list(&[rec_ty])?;
             let wrap_rec = ground.intern(PNode::Adt(wrap, wrap_args))?;
             let call_args = ground.intern_list(&[wrap_rec])?;
-            let resolved = resolve_instance(&world, trait_take, call_args, &mut ground, alloc)?;
+            let resolved = resolve_instance(&world, trait_take, call_args, &mut ground)?;
             assert_eq!(resolved.item, impl_take, "{label}: resolved impl method");
             let impl_arg = ground.view().list(resolved.args)?[0];
             assert_eq!(ground.view().record_defaults_tag(impl_arg), expected_tag, "resolve_instance must preserve {label}");

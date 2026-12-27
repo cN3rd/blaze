@@ -10,12 +10,9 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
-use blaze_own::hash_tables::ReservedSet as _;
 use core::fmt;
 
 use blaze_air::checked_arith::TargetPtrBits;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_ty::{PtrBytes, TargetLayout};
 use blaze_ty::pod_ty::{
@@ -64,17 +61,13 @@ pub enum PodCheckError {
 
 impl From<PodViolation> for PodCheckError {
     fn from(violation: PodViolation) -> Self {
-        if let PodViolation::Allocation(cause) = violation {
-            Self::Allocation(cause)
-        } else {
-            Self::Pod(violation)
-        }
+        Self::Pod(violation)
     }
 }
 
-blaze_own::enum_from!(PodCheckError {
-    Transmute(TransmuteViolation),
-});
+impl From<TransmuteViolation> for PodCheckError {
+    fn from(value: TransmuteViolation) -> Self { Self::Transmute(value) }
+}
 
 impl fmt::Display for PodCheckError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -108,14 +101,13 @@ impl core::error::Error for PodCheckError {}
 ///
 /// Queries `world` strictly through [`Reads`] so all `Question::Adt` / `Question::Attrs` /
 /// `Question::Lang` / `Question::ImplsOf` dependencies are recorded cleanly.
-pub fn check_pod_adt<'a, W: World>(
+pub fn check_pod_adt<W: World>(
     world: &W,
     adt: ItemKey,
     target: TargetLayout,
-    alloc: Alloc<'a>,
 ) -> Result<Result<PodProof, PodCheckError>, CheckError> {
-    let mut reads = Reads::new_in(world, alloc);
-    match check_pod_adt_in(&mut reads, adt, target, alloc) {
+    let mut reads = Reads::new_in(world);
+    match check_pod_adt_in(&mut reads, adt, target) {
         Ok(verdict) => Ok(verdict),
         Err(Stop::Error(e)) => Err(e),
         Err(Stop::Need(_)) => Ok(Err(PodCheckError::MissingWorldData { adt: Some(adt) })),
@@ -123,13 +115,12 @@ pub fn check_pod_adt<'a, W: World>(
 }
 
 /// Shared sans-IO core for [`check_pod_adt`] driven over a sealed [`Reads`] recorder.
-pub fn check_pod_adt_in<'a, 'w, W: World>(
-    reads: &mut Reads<'w, 'a, W>,
+pub fn check_pod_adt_in<'w, W: World>(
+    reads: &mut Reads<'w, W>,
     adt: ItemKey,
     target: TargetLayout,
-    alloc: Alloc<'a>,
 ) -> Result<Result<PodProof, PodCheckError>, Stop> {
-    let layout = match build_adt_layout_in(reads, adt, target, alloc)? {
+    let layout = match build_adt_layout_in(reads, adt, target)? {
         Ok(map) => map,
         Err(err) => return Ok(Err(err)),
     };
@@ -148,14 +139,13 @@ impl AdtZeroableProof {
 }
 
 /// Verifies that concrete ADT `adt` is `Zeroable`.
-pub fn check_zeroable_adt<'a, W: World>(
+pub fn check_zeroable_adt<W: World>(
     world: &W,
     adt: ItemKey,
     target: TargetLayout,
-    alloc: Alloc<'a>,
 ) -> Result<Result<AdtZeroableProof, PodCheckError>, CheckError> {
-    let mut reads = Reads::new_in(world, alloc);
-    match check_zeroable_adt_in(&mut reads, adt, target, alloc) {
+    let mut reads = Reads::new_in(world);
+    match check_zeroable_adt_in(&mut reads, adt, target) {
         Ok(verdict) => Ok(verdict),
         Err(Stop::Error(e)) => Err(e),
         Err(Stop::Need(_)) => Ok(Err(PodCheckError::MissingWorldData { adt: Some(adt) })),
@@ -163,14 +153,13 @@ pub fn check_zeroable_adt<'a, W: World>(
 }
 
 /// Shared sans-IO core for [`check_zeroable_adt`] driven over a sealed [`Reads`] recorder.
-pub fn check_zeroable_adt_in<'a, 'w, W: World>(
-    reads: &mut Reads<'w, 'a, W>,
+pub fn check_zeroable_adt_in<'w, W: World>(
+    reads: &mut Reads<'w, W>,
     adt: ItemKey,
     target: TargetLayout,
-    alloc: Alloc<'a>,
 ) -> Result<Result<AdtZeroableProof, PodCheckError>, Stop> {
     let mut mode = LayoutMode::Zeroable { exact: true };
-    let layout = match build_layout_iter(reads, Seed::Adt(adt), target, alloc, &mut mode, &mut |_, _| Ok(false))? {
+    let layout = match build_layout_iter(reads, Seed::Adt(adt), target, &mut mode, &mut |_, _| Ok(false))? {
         Ok(map) => map,
         Err(err) => return Ok(Err(err)),
     };
@@ -181,14 +170,13 @@ pub fn check_zeroable_adt_in<'a, 'w, W: World>(
 
 /// Verifies that concrete ADT `adt` has zero uninitialized padding holes (`NoUninit`) and emits a
 /// sealed [`NoPaddingProof`] witness.
-pub fn check_no_padding_adt<'a, W: World>(
+pub fn check_no_padding_adt<W: World>(
     world: &W,
     adt: ItemKey,
     target: TargetLayout,
-    alloc: Alloc<'a>,
 ) -> Result<Result<NoPaddingProof, PodCheckError>, CheckError> {
-    let mut reads = Reads::new_in(world, alloc);
-    match check_no_padding_adt_in(&mut reads, adt, target, alloc) {
+    let mut reads = Reads::new_in(world);
+    match check_no_padding_adt_in(&mut reads, adt, target) {
         Ok(verdict) => Ok(verdict),
         Err(Stop::Error(e)) => Err(e),
         Err(Stop::Need(_)) => Ok(Err(PodCheckError::MissingWorldData { adt: Some(adt) })),
@@ -196,13 +184,12 @@ pub fn check_no_padding_adt<'a, W: World>(
 }
 
 /// Shared sans-IO core for [`check_no_padding_adt`] driven over a sealed [`Reads`] recorder.
-pub fn check_no_padding_adt_in<'a, 'w, W: World>(
-    reads: &mut Reads<'w, 'a, W>,
+pub fn check_no_padding_adt_in<'w, W: World>(
+    reads: &mut Reads<'w, W>,
     adt: ItemKey,
     target: TargetLayout,
-    alloc: Alloc<'a>,
 ) -> Result<Result<NoPaddingProof, PodCheckError>, Stop> {
-    let layout = match build_adt_layout_in(reads, adt, target, alloc)? {
+    let layout = match build_adt_layout_in(reads, adt, target)? {
         Ok(map) => map,
         Err(err) => return Ok(Err(err)),
     };
@@ -213,16 +200,15 @@ pub fn check_no_padding_adt_in<'a, 'w, W: World>(
 /// returning a sealed [`SafeTransmuteProof`] iff `src.size == dst.size`, `src.valid_bits ⊆
 /// dst.valid_bits`, zero padding leaks into initialized `dst`, and neither type carries pointers,
 /// references, `Drop` glue, or `#[non_exhaustive]` enums.
-pub fn check_safe_transmute_call<'a, 'w, W: World>(
+pub fn check_safe_transmute_call<'w, W: World>(
     world: &'w W,
     types: PTys<'w>,
     src: PTy,
     dst: PTy,
     target: TargetLayout,
-    alloc: Alloc<'a>,
 ) -> Result<Result<SafeTransmuteProof, PodCheckError>, CheckError> {
-    let mut reads = Reads::new_in(world, alloc);
-    match check_safe_transmute_call_in(&mut reads, types, src, dst, target, alloc) {
+    let mut reads = Reads::new_in(world);
+    match check_safe_transmute_call_in(&mut reads, types, src, dst, target) {
         Ok(verdict) => Ok(verdict),
         Err(Stop::Error(e)) => Err(e),
         Err(Stop::Need(_)) => Ok(Err(PodCheckError::MissingWorldData { adt: None })),
@@ -230,15 +216,14 @@ pub fn check_safe_transmute_call<'a, 'w, W: World>(
 }
 
 /// Shared sans-IO core for [`check_safe_transmute_call`] driven over a sealed [`Reads`] recorder.
-pub fn check_safe_transmute_call_in<'a, 'w, W: World>(
-    reads: &mut Reads<'w, 'a, W>,
+pub fn check_safe_transmute_call_in<'w, W: World>(
+    reads: &mut Reads<'w, W>,
     types: PTys<'w>,
     src: PTy,
     dst: PTy,
     target: TargetLayout,
-    alloc: Alloc<'a>,
 ) -> Result<Result<SafeTransmuteProof, PodCheckError>, Stop> {
-    let src_map = match build_pty_layout_in(reads, types, src, target, alloc)? {
+    let src_map = match build_pty_layout_in(reads, types, src, target)? {
         Ok(m) => m,
         Err(err) => return Ok(Err(err)),
     };
@@ -246,7 +231,7 @@ pub fn check_safe_transmute_call_in<'a, 'w, W: World>(
         // Reuse the exact constraints while retaining the layout and validity checks.
         return Ok(check_safe_transmute(&src_map, &src_map).map_err(PodCheckError::Transmute));
     }
-    let dst_map = match build_pty_layout_in(reads, types, dst, target, alloc)? {
+    let dst_map = match build_pty_layout_in(reads, types, dst, target)? {
         Ok(m) => m,
         Err(err) => return Ok(Err(err)),
     };
@@ -361,73 +346,68 @@ impl LayoutMode {
         matches!(self, Self::Full | Self::Zeroable { exact: true })
     }
 
-    fn integer_map<'a>(
+    fn integer_map(
         &mut self,
         layout: Option<(u32, u32, blaze_ty::Ty)>,
-        alloc: Alloc<'a>,
-    ) -> Result<Option<LayoutByteMap<'a>>, PodCheckError> {
+    ) -> Result<Option<LayoutByteMap>, PodCheckError> {
         let map = if let Some((size, align, ty)) = layout {
-            LayoutByteMap::all_bits_valid(size, align, ty, alloc)
+            LayoutByteMap::all_bits_valid(size, align, ty)
         } else {
             // Packed fields can share storage even when their width is a multiple of eight.
             let Self::Zeroable { exact } = self else {
-                return Ok(Some(LayoutByteMap::unsized_or_opaque(alloc)));
+                return Ok(Some(LayoutByteMap::unsized_or_opaque()));
             };
             *exact = false;
             // A single constrained byte carries only the fact that zero is valid.
-            LayoutByteMap::restricted_scalar(1, 1, true, blaze_ty::Ty::ERROR, alloc)
+            LayoutByteMap::restricted_scalar(1, 1, true, blaze_ty::Ty::ERROR)
         };
         map.map(Some).map_err(PodCheckError::from)
     }
 }
 
-fn build_adt_layout_in<'a, 'w, W: World>(
-    reads: &mut Reads<'w, 'a, W>,
+fn build_adt_layout_in<'w, W: World>(
+    reads: &mut Reads<'w, W>,
     adt: ItemKey,
     target: TargetLayout,
-    alloc: Alloc<'a>,
-) -> Result<Result<LayoutByteMap<'a>, PodCheckError>, Stop> {
-    build_layout_iter(reads, Seed::Adt(adt), target, alloc, &mut LayoutMode::Full, &mut |_, _| Ok(false))
+) -> Result<Result<LayoutByteMap, PodCheckError>, Stop> {
+    build_layout_iter(reads, Seed::Adt(adt), target, &mut LayoutMode::Full, &mut |_, _| Ok(false))
 }
 
 /// Compute a portable type's byte map for an explicit target without a checker session.
 #[cfg(test)]
-fn layout_for_target<'a, 'w, W: World>(
+fn layout_for_target<'w, W: World>(
     world: &'w W,
     types: PTys<'w>,
     ty: PTy,
     target: TargetLayout,
-    alloc: Alloc<'a>,
-) -> Result<Result<LayoutByteMap<'a>, PodCheckError>, Stop> {
-    build_pty_layout_in(&mut Reads::new_in(world, alloc), types, ty, target, alloc)
+) -> Result<Result<LayoutByteMap, PodCheckError>, Stop> {
+    build_pty_layout_in(&mut Reads::new_in(world), types, ty, target)
 }
 
-fn build_pty_layout_in<'a, 'w, 'world: 'w, W: World>(
-    reads: &mut Reads<'world, 'a, W>,
+fn build_pty_layout_in<'w, 'world: 'w, W: World>(
+    reads: &mut Reads<'world, W>,
     types: PTys<'w>,
     ty: PTy,
     target: TargetLayout,
-    alloc: Alloc<'a>,
-) -> Result<Result<LayoutByteMap<'a>, PodCheckError>, Stop> {
-    build_layout_iter(reads, Seed::Pty(types, ty), target, alloc, &mut LayoutMode::Full, &mut |_, _| Ok(false))
+) -> Result<Result<LayoutByteMap, PodCheckError>, Stop> {
+    build_layout_iter(reads, Seed::Pty(types, ty), target, &mut LayoutMode::Full, &mut |_, _| Ok(false))
 }
 
-fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
-    reads: &mut Reads<'world, 'a, W>,
+fn build_layout_iter<'w, 'world: 'w, W: World>(
+    reads: &mut Reads<'world, W>,
     seed: Seed<'w>,
     target: TargetLayout,
-    alloc: Alloc<'a>,
     mode: &mut LayoutMode,
-    sized_param: &mut dyn FnMut(u32, &mut Reads<'world, 'a, W>) -> Result<bool, Stop>,
-) -> Result<Result<LayoutByteMap<'a>, PodCheckError>, Stop> {
-    let mut stack = crate::scratch_vec::<BuildFrame<'w>>(alloc);
-    let mut substs = crate::scratch_vec::<SubstNode<'w>>(alloc);
+    sized_param: &mut dyn FnMut(u32, &mut Reads<'world, W>) -> Result<bool, Stop>,
+) -> Result<Result<LayoutByteMap, PodCheckError>, Stop> {
+    let mut stack = alloc::vec::Vec::<BuildFrame<'w>>::new();
+    let mut substs = alloc::vec::Vec::<SubstNode<'w>>::new();
     // Postorder traversal leaves each aggregate's completed children at the
     // end of one shared stack. Ancestors retain their earlier siblings.
-    let mut built = crate::scratch_vec::<LayoutByteMap<'a>>(alloc);
+    let mut built = alloc::vec::Vec::<LayoutByteMap>::new();
     let mut steps: usize = 0;
 
-    let mut completed: Option<LayoutByteMap<'a>> = match seed {
+    let mut completed: Option<LayoutByteMap> = match seed {
         Seed::Adt(adt) => {
             match open_adt_node(
                 reads,
@@ -440,7 +420,6 @@ fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
                 &mut substs,
                 &mut steps,
                 target,
-                alloc,
             )? {
                 Ok(maybe_leaf) => maybe_leaf,
                 Err(err) => return Ok(Err(err)),
@@ -458,7 +437,6 @@ fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
                 &mut substs,
                 &mut steps,
                 target,
-                alloc,
             )? {
                 Ok(maybe_leaf) => maybe_leaf,
                 Err(err) => return Ok(Err(err)),
@@ -501,7 +479,7 @@ fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
                 if let (Some(frame), Some(child_map)) = (stack.pop(), completed.take()) {
                     match frame {
                         BuildFrame::Array { count } => {
-                            let arr = match LayoutByteMap::array_of(&child_map, count, alloc) {
+                            let arr = match LayoutByteMap::array_of(&child_map, count) {
                                 Ok(m) => m,
                                 Err(v) => return Ok(Err(v.into())),
                             };
@@ -518,7 +496,6 @@ fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
                                 child_map,
                                 &mut steps,
                                 target,
-                                alloc,
                             ) {
                                 Ok(m) => m,
                                 Err(e) => return Ok(Err(e)),
@@ -566,7 +543,6 @@ fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
                 &mut substs,
                 &mut steps,
                 target,
-                alloc,
             )? {
                 Ok(maybe_leaf) => {
                     completed = maybe_leaf;
@@ -583,7 +559,7 @@ fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
         let child_count = match &done {
             BuildFrame::EnumAlignment { align, .. } => {
                 let _ = substs.pop();
-                completed = Some(LayoutByteMap::zst(*align, alloc));
+                completed = Some(LayoutByteMap::zst(*align));
                 continue;
             }
             BuildFrame::Struct { fields, .. } => fields.len(),
@@ -602,7 +578,7 @@ fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
         let Some(start) = built.len().checked_sub(child_count) else {
             return Ok(Err(PodCheckError::MissingWorldData { adt: None }));
         };
-        let mut refs = crate::scratch_vec(alloc);
+        let mut refs = alloc::vec::Vec::new();
         refs.extend(built.iter().skip(start));
         let assembled = match done {
             BuildFrame::Struct {
@@ -620,7 +596,6 @@ fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
                     packed_max_align,
                     min_align,
                     has_drop,
-                    alloc,
                 ) {
                     Ok(m) => m,
                     Err(v) => return Ok(Err(v.into())),
@@ -656,12 +631,12 @@ fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
                         }))
                 });
                 if !uniform && matches!(mode, LayoutMode::Full) {
-                    LayoutByteMap::unsized_or_opaque(alloc)
+                    LayoutByteMap::unsized_or_opaque()
                 } else {
                     if !uniform && let LayoutMode::Zeroable { exact } = mode {
                         *exact = false;
                     }
-                    match LayoutByteMap::from_fields(refs.as_slice(), false, false, alloc) {
+                    match LayoutByteMap::from_fields(refs.as_slice(), false, false) {
                         Ok(m) => m,
                         Err(v) => return Ok(Err(v.into())),
                     }
@@ -682,10 +657,10 @@ fn build_layout_iter<'a, 'w, 'world: 'w, W: World>(
     }
 }
 
-fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
-    reads: &mut Reads<'world, 'a, W>,
+fn dispatch_pty<'w, 'world: 'w, W: World>(
+    reads: &mut Reads<'world, W>,
     mode: &mut LayoutMode,
-    sized_param: &mut dyn FnMut(u32, &mut Reads<'world, 'a, W>) -> Result<bool, Stop>,
+    sized_param: &mut dyn FnMut(u32, &mut Reads<'world, W>) -> Result<bool, Stop>,
     mut types: PTys<'w>,
     mut ty: PTy,
     mut subst: Option<usize>,
@@ -693,8 +668,7 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
     substs: &mut Vec<SubstNode<'w>>,
     steps: &mut usize,
     target: TargetLayout,
-    alloc: Alloc<'a>,
-) -> Result<Result<Option<LayoutByteMap<'a>>, PodCheckError>, Stop> {
+) -> Result<Result<Option<LayoutByteMap>, PodCheckError>, Stop> {
     // Iteratively resolve chains of generic type parameter substitutions `PNode::Param(ix)`.
     let mut param_hops: usize = 0;
     loop {
@@ -703,7 +677,7 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
             return Ok(Err(PodCheckError::StepLimitExceeded));
         }
         let Ok(node) = types.node(ty) else {
-            return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque(alloc))));
+            return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque())));
         };
         match node {
             PNode::Param(ix) => {
@@ -712,34 +686,33 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
                     return Ok(Err(PodCheckError::DepthLimitExceeded { adt: None }));
                 }
                 let Some(s_idx) = subst else {
-                    return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque(alloc))));
+                    return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque())));
                 };
                 let Some(arg) = substs.get(s_idx).and_then(|s| s.argument(ix)) else {
-                    return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque(alloc))));
+                    return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque())));
                 };
                 (types, ty, subst) = arg;
             }
-            PNode::Uint(u) => return Ok(mode.integer_map(uint_layout(target, u), alloc)),
-            PNode::Int(i) => return Ok(mode.integer_map(int_layout(target, i), alloc)),
+            PNode::Uint(u) => return Ok(mode.integer_map(uint_layout(target, u))),
+            PNode::Int(i) => return Ok(mode.integer_map(int_layout(target, i))),
             PNode::Float(f) => {
                 let (sz, al) = float_size_align(f);
-                let map = match LayoutByteMap::all_bits_valid(sz, al, map_float_ty(f), alloc) {
+                let map = match LayoutByteMap::all_bits_valid(sz, al, map_float_ty(f)) {
                     Ok(m) => m,
                     Err(v) => return Ok(Err(v.into())),
                 };
                 return Ok(Ok(Some(map)));
             }
             PNode::Bool => {
-                return Ok(LayoutByteMap::bool_layout(alloc).map(Some).map_err(PodCheckError::from));
+                return Ok(LayoutByteMap::bool_layout().map(Some).map_err(PodCheckError::from));
             }
             PNode::Char => {
-                return Ok(LayoutByteMap::char_layout(alloc).map(Some).map_err(PodCheckError::from));
+                return Ok(LayoutByteMap::char_layout().map(Some).map_err(PodCheckError::from));
             }
             PNode::FnPtr(_, _) => {
                 let map = match LayoutByteMap::reference_layout(
                     target.ptr_bytes.bytes(),
                     blaze_ty::Ty::ERROR,
-                    alloc,
                 ) {
                     Ok(m) => m,
                     Err(v) => return Ok(Err(v.into())),
@@ -756,31 +729,31 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
                 };
                 let bytes = target.ptr_bytes.bytes();
                 let word = if matches!(node, PNode::Ptr(_, _)) {
-                    LayoutByteMap::raw_ptr_layout(bytes, blaze_ty::Ty::ERROR, alloc)
+                    LayoutByteMap::raw_ptr_layout(bytes, blaze_ty::Ty::ERROR)
                 } else {
-                    LayoutByteMap::reference_layout(bytes, blaze_ty::Ty::ERROR, alloc)
+                    LayoutByteMap::reference_layout(bytes, blaze_ty::Ty::ERROR)
                 };
                 // A dyn vtable must be non-null even if the data address is nullable.
                 let map = word.and_then(|address| {
                     let metadata = match width {
                         PointerWidth::Thin => return Ok(address),
                         PointerWidth::SliceWide => LayoutByteMap::all_bits_valid(
-                            bytes, bytes, blaze_ty::Ty::uint(blaze_ty::UintTy::Usize), alloc,
+                            bytes, bytes, blaze_ty::Ty::uint(blaze_ty::UintTy::Usize),
                         )?,
                         PointerWidth::DynWide => LayoutByteMap::reference_layout(
-                            bytes, blaze_ty::Ty::ERROR, alloc,
+                            bytes, blaze_ty::Ty::ERROR,
                         )?,
                     };
-                    LayoutByteMap::from_fields(&[&address, &metadata], false, false, alloc)
+                    LayoutByteMap::from_fields(&[&address, &metadata], false, false)
                 });
                 return Ok(map.map(Some).map_err(PodCheckError::from));
             }
             PNode::Tuple(list) => {
                 let Ok(elems) = types.list(list) else {
-                    return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque(alloc))));
+                    return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque())));
                 };
                 if elems.is_empty() {
-                    return Ok(Ok(Some(LayoutByteMap::zst(1, alloc))));
+                    return Ok(Ok(Some(LayoutByteMap::zst(1))));
                 }
                 if stack.len() >= MAX_WALK_DEPTH {
                     return Ok(Err(PodCheckError::DepthLimitExceeded { adt: None }));
@@ -792,7 +765,7 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
             PNode::Array(elem_ty, len_ty) => {
                 let bits = match const_bits(types, len_ty, subst, substs.as_slice(), steps) {
                     Ok(Some(bits)) => bits,
-                    Ok(None) => return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque(alloc)))),
+                    Ok(None) => return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque()))),
                     Err(err) => return Ok(Err(err)),
                 };
                 // The length must be known, but only a materialized layout needs its magnitude.
@@ -812,7 +785,7 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
             }
             PNode::Pat(base_ty, ranges) => {
                 let Ok(base_node) = types.node(base_ty) else {
-                    return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque(alloc))));
+                    return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque())));
                 };
                 if stack.len() >= MAX_WALK_DEPTH {
                     return Ok(Err(PodCheckError::DepthLimitExceeded { adt: None }));
@@ -834,11 +807,10 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
                     substs,
                     steps,
                     target,
-                    alloc,
                 );
             }
             PNode::FnDef(_, _) => {
-                return Ok(Ok(Some(LayoutByteMap::zst(1, alloc))));
+                return Ok(Ok(Some(LayoutByteMap::zst(1))));
             }
             PNode::Never
             | PNode::Str
@@ -859,7 +831,7 @@ fn dispatch_pty<'a, 'w, 'world: 'w, W: World>(
             | PNode::ExProj { .. }
             | PNode::ExAuto(_)
             | PNode::Foreign(_) => {
-                return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque(alloc))));
+                return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque())));
             }
         }
     }
@@ -873,9 +845,9 @@ enum PointerWidth {
 
 /// Portable counterpart of `Machine::struct_tail`. Follow only the last field,
 /// substituting each struct's arguments without laying out the pointee itself.
-fn pointer_width<'a, 'w, 'world: 'w, W: World>(
-    reads: &mut Reads<'world, 'a, W>,
-    sized_param: &mut dyn FnMut(u32, &mut Reads<'world, 'a, W>) -> Result<bool, Stop>,
+fn pointer_width<'w, 'world: 'w, W: World>(
+    reads: &mut Reads<'world, W>,
+    sized_param: &mut dyn FnMut(u32, &mut Reads<'world, W>) -> Result<bool, Stop>,
     mut types: PTys<'w>,
     mut ty: PTy,
     mut subst: Option<usize>,
@@ -937,8 +909,8 @@ fn pointer_width<'a, 'w, 'world: 'w, W: World>(
     Ok(Err(PodCheckError::DepthLimitExceeded { adt: None }))
 }
 
-fn open_adt_node<'a, 'w, 'world: 'w, W: World>(
-    reads: &mut Reads<'world, 'a, W>,
+fn open_adt_node<'w, 'world: 'w, W: World>(
+    reads: &mut Reads<'world, W>,
     mode: &mut LayoutMode,
     adt: ItemKey,
     caller_types: PTys<'w>,
@@ -948,11 +920,10 @@ fn open_adt_node<'a, 'w, 'world: 'w, W: World>(
     substs: &mut Vec<SubstNode<'w>>,
     steps: &mut usize,
     target: TargetLayout,
-    alloc: Alloc<'a>,
-) -> Result<Result<Option<LayoutByteMap<'a>>, PodCheckError>, Stop> {
+) -> Result<Result<Option<LayoutByteMap>, PodCheckError>, Stop> {
     // Check `PhantomData<T>` lang item: always ZST align 1 with no runtime fields.
     if reads.lang_item(LangItem::PhantomData)? == Some(adt) {
-        return Ok(Ok(Some(LayoutByteMap::zst(1, alloc))));
+        return Ok(Ok(Some(LayoutByteMap::zst(1))));
     }
 
     let attrs = reads.attrs(adt)?;
@@ -1004,7 +975,7 @@ fn open_adt_node<'a, 'w, 'world: 'w, W: World>(
                 return Ok(Err(PodCheckError::DepthLimitExceeded { adt: Some(adt) }));
             }
             let Some(variant) = def.variants.first() else {
-                let mut z = LayoutByteMap::zst(min_align, alloc);
+                let mut z = LayoutByteMap::zst(min_align);
                 if invalid_repr {
                     z.mark_invalid_repr();
                 }
@@ -1018,7 +989,7 @@ fn open_adt_node<'a, 'w, 'world: 'w, W: World>(
             };
             let fields = def.checked_fields(variant)?;
             if fields.is_empty() {
-                let mut z = LayoutByteMap::zst(min_align, alloc);
+                let mut z = LayoutByteMap::zst(min_align);
                 if invalid_repr {
                     z.mark_invalid_repr();
                 }
@@ -1071,11 +1042,11 @@ fn open_adt_node<'a, 'w, 'world: 'w, W: World>(
                 // A zero-length array needs no valid element, but its offsets are unknown.
                 if min_align > 1 {
                     let LayoutMode::Zeroable { exact } = mode else {
-                        return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque(alloc))));
+                        return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque())));
                     };
                     *exact = false;
                 }
-                return Ok(Ok(Some(LayoutByteMap::zst(1, alloc))));
+                return Ok(Ok(Some(LayoutByteMap::zst(1))));
             }
             let layout = match discr {
                 // Zero has the same encoding at every width. Keep a single
@@ -1085,10 +1056,10 @@ fn open_adt_node<'a, 'w, 'world: 'w, W: World>(
                     *mode = LayoutMode::Zeroable { exact: false };
                     if alignment_only {
                         // An empty array stores no discriminant and its alignment remains unknown.
-                        return Ok(Ok(Some(LayoutByteMap::zst(min_align, alloc))));
+                        return Ok(Ok(Some(LayoutByteMap::zst(min_align))));
                     }
                     // Logical isize supplies neither a physical tag width nor a known zero variant.
-                    let mut map = match LayoutByteMap::restricted_scalar(1, 1, false, blaze_ty::Ty::ERROR, alloc) {
+                    let mut map = match LayoutByteMap::restricted_scalar(1, 1, false, blaze_ty::Ty::ERROR) {
                         Ok(map) => map,
                         Err(v) => return Ok(Err(v.into())),
                     };
@@ -1100,7 +1071,7 @@ fn open_adt_node<'a, 'w, 'world: 'w, W: World>(
                 // The world also encodes an absent integer repr as logical isize.
                 // Even explicit repr(isize) is indistinguishable here.
                 DiscrRepr::Unread | DiscrRepr::Int(IntTy::Isize) => {
-                    let mut map = LayoutByteMap::unsized_or_opaque(alloc);
+                    let mut map = LayoutByteMap::unsized_or_opaque();
                     if has_drop {
                         map.mark_drop_glue(0);
                     }
@@ -1110,7 +1081,7 @@ fn open_adt_node<'a, 'w, 'world: 'w, W: World>(
                 DiscrRepr::Int(i) => int_layout(target, i),
             };
             let Some((size, align, _)) = layout else {
-                return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque(alloc))));
+                return Ok(Ok(Some(LayoutByteMap::unsized_or_opaque())));
             };
             if alignment_only {
                 // Charge each validation on every visit, including repeated instantiations.
@@ -1124,7 +1095,7 @@ fn open_adt_node<'a, 'w, 'world: 'w, W: World>(
                     has_payload |= !def.checked_fields(variant)?.is_empty();
                 }
                 if !has_payload {
-                    return Ok(Ok(Some(LayoutByteMap::zst(min_align.max(align), alloc))));
+                    return Ok(Ok(Some(LayoutByteMap::zst(min_align.max(align)))));
                 }
                 if non_exhaustive {
                     return Ok(Err(PodCheckError::Pod(PodViolation::NonExhaustiveEnum)));
@@ -1142,13 +1113,13 @@ fn open_adt_node<'a, 'w, 'world: 'w, W: World>(
             }
             // AdtInfo carries no verified discriminant values. Even 256 byte-sized
             // variants may repeat a tag and omit zero.
-            let mut map = match LayoutByteMap::restricted_scalar(size, align, false, blaze_ty::Ty::ERROR, alloc) {
+            let mut map = match LayoutByteMap::restricted_scalar(size, align, false, blaze_ty::Ty::ERROR) {
                 Ok(m) => m,
                 Err(v) => return Ok(Err(v.into())),
             };
             if min_align > align {
                 // Keep the constraint on the tag alone and pad to the enum's alignment.
-                map = match LayoutByteMap::from_fields_with_repr(&[&map], None, min_align, false, alloc) {
+                map = match LayoutByteMap::from_fields_with_repr(&[&map], None, min_align, false) {
                     Ok(m) => m,
                     Err(v) => return Ok(Err(v.into())),
                 };
@@ -1163,7 +1134,7 @@ fn open_adt_node<'a, 'w, 'world: 'w, W: World>(
         }
         AdtKind::Union => {
             // Unions may contain uninitialized inactive-variant bytes unless proven otherwise.
-            let mut map = LayoutByteMap::unsized_or_opaque(alloc);
+            let mut map = LayoutByteMap::unsized_or_opaque();
             if has_drop {
                 map.mark_drop_glue(0);
             }
@@ -1180,17 +1151,16 @@ fn open_adt_node<'a, 'w, 'world: 'w, W: World>(
 }
 
 /// Applies canonical `PNode::Pat(base, ranges)` restrictions onto `base_map`.
-fn apply_pat_ranges<'a, 'w>(
+fn apply_pat_ranges<'w>(
     types: PTys<'w>,
     ranges_list: List,
     base_node: PNode,
     subst: Option<usize>,
     substs: &[SubstNode<'w>],
-    base_map: LayoutByteMap<'a>,
+    base_map: LayoutByteMap,
     steps: &mut usize,
     target: TargetLayout,
-    alloc: Alloc<'a>,
-) -> Result<LayoutByteMap<'a>, PodCheckError> {
+) -> Result<LayoutByteMap, PodCheckError> {
     let invalid = || PodCheckError::Pod(PodViolation::UnsizedOrOpaque { field: 0 });
     // Replacing the layout with a restricted scalar loses structural flags
     // and marks every byte initialized. Neither is valid for e.g. a refined
@@ -1222,7 +1192,6 @@ fn apply_pat_ranges<'a, 'w>(
             base_map.align(),
             false,
             blaze_ty::Ty::ERROR,
-            alloc,
         )
         .map_err(PodCheckError::from);
     }
@@ -1235,7 +1204,7 @@ fn apply_pat_ranges<'a, 'w>(
         const_bits(types, item, subst, substs, steps)?.ok_or_else(invalid)
     };
     if matches!(base_node, PNode::Uint(UintTy::U8)) {
-        let mut parsed = crate::scratch_vec::<ByteRange>(alloc);
+        let mut parsed = alloc::vec::Vec::<ByteRange>::new();
         let mut idx = 0usize;
         while let (Some(&lo_item), Some(&hi_item)) = (items.get(idx), items.get(idx + 1)) {
             let lo = endpoint(lo_item, steps)?;
@@ -1248,12 +1217,12 @@ fn apply_pat_ranges<'a, 'w>(
             if let Some(br) = ByteRange::new(lo8, hi8) {
                 Ok(parsed.push(br))
             } else {
-                parsed.try_extend_from_slice(&[ByteRange { lo: lo8, hi: u8::MAX }, ByteRange { lo: 0, hi: hi8 }])
+                crate::error::extend(&mut parsed, &[ByteRange { lo: lo8, hi: u8::MAX }, ByteRange { lo: 0, hi: hi8 }])
             }.map_err(|cause| PodCheckError::Allocation(cause.into()))?;
             idx += 2;
         }
         if let Some(vr) = ValidByteRanges::from_ranges(parsed.as_slice()) {
-            return LayoutByteMap::restricted_byte(vr, blaze_ty::Ty::uint(blaze_ty::UintTy::U8), alloc)
+            return LayoutByteMap::restricted_byte(vr, blaze_ty::Ty::uint(blaze_ty::UintTy::U8))
                 .map_err(PodCheckError::from);
         }
         // A fragmented byte domain needs another pass for the scalar summary.
@@ -1309,10 +1278,10 @@ fn apply_pat_ranges<'a, 'w>(
             return Ok(base_map);
         }
         if exact_nonzero {
-            return LayoutByteMap::non_zero_int(sz, al, ty, alloc)
+            return LayoutByteMap::non_zero_int(sz, al, ty)
                 .map_err(PodCheckError::from);
         }
-        return LayoutByteMap::restricted_scalar(sz, al, covers_zero, ty, alloc)
+        return LayoutByteMap::restricted_scalar(sz, al, covers_zero, ty)
             .map_err(PodCheckError::from);
     }
 
@@ -1321,22 +1290,21 @@ fn apply_pat_ranges<'a, 'w>(
     if sz == 0 {
         return Ok(base_map);
     }
-    LayoutByteMap::restricted_scalar(sz, base_map.align(), false, blaze_ty::Ty::ERROR, alloc)
+    LayoutByteMap::restricted_scalar(sz, base_map.align(), false, blaze_ty::Ty::ERROR)
         .map_err(PodCheckError::from)
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Walk each root breadth first, checking each concrete instantiation once
     /// across the body. Pattern spans take precedence over expression uses.
     pub(crate) fn pod_zeroable_adts(
         &mut self, base: &PortableTys<'_>, expr_ty: &[PTy], pat_ty: &[PTy],
     ) -> Result<(), Stop> {
-        let alloc = self.alloc;
         // Intern fields over the body so a back edge to Rec<T> recovers the
         // original PTy, while Rec<U> remains a distinct obligation.
-        let mut instantiated = PortableTys::over(base, alloc)?;
-        let mut checked = crate::zir::Guarded::new(hashbrown::HashSet::<PTy, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
-        let mut queue = crate::scratch_vec::<PTy>(alloc);
+        let mut instantiated = PortableTys::over(base)?;
+        let mut checked = hashbrown::HashSet::<PTy, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut queue = alloc::vec::Vec::<PTy>::new();
         let patterns = pat_ty.iter().enumerate().map(|(i, &ty)| {
             Ok::<_, CheckError>((At::Pat(PatId(crate::table_index(i)?)), ty))
         });
@@ -1355,8 +1323,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let end = queue.len();
                 for cursor in start..end {
                     let ty = *queue.get(cursor).ok_or(CheckError::Limit(crate::error::Limit::Steps))?;
-                    let fresh = { checked.value_mut().reserve_and_insert(ty) }
-                        .map_err(|r| crate::error::table_alloc(r.why))?;
+                    let fresh = { { let table = &mut checked; let key = ty; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key)) } }.map_err(crate::error::table_alloc)?;
                     if !fresh {
                         continue;
                     }
@@ -1440,7 +1407,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             LayoutMode::Full
         };
         let layout = build_layout_iter(
-            &mut self.reads, Seed::Pty(types, ty), target, self.alloc, &mut mode,
+            &mut self.reads, Seed::Pty(types, ty), target, &mut mode,
             &mut |ix, reads| {
                 let param = cx.mk(crate::ty::TyView::Param(ix))?;
                 super::cast::proves_sized(cx, param, reads)
@@ -1461,7 +1428,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     column: "types.lists", start: list.start, len: list.len,
                 }).into());
             }
-            Err(PodCheckError::Allocation(cause)) => return Err(crate::error::table_alloc(cause.into()).into()),
+            Err(PodCheckError::Allocation(cause)) => return Err(crate::error::table_alloc(cause).into()),
             Err(PodCheckError::Transmute(_)) => {
                 return Err(CheckError::Unported("ADT layout returned a transmute violation").into());
             }
@@ -1582,8 +1549,7 @@ mod tests {
         let empty = caller.adt(buf, &[zero]);
         let nested = caller.adt(outer, &[four]);
         let invalid = caller.adt(bad_buf, &[four]);
-        let alloc = blaze_own::testing::heap().alloc();
-        let layout = |ty| success(success(layout_for_target(&fx, caller.t.view(), ty, TARGET64, alloc)));
+        let layout = |ty| success(success(layout_for_target(&fx, caller.t.view(), ty, TARGET64)));
         for (ty, size) in [(full, 4), (empty, 0), (nested, 4)] {
             let proof = success(check_pod_layout(&layout(ty)));
             assert_eq!((proof.size(), proof.align()), (size, 1));
@@ -1606,8 +1572,7 @@ mod tests {
         fx.set_attrs(wrapper, TypeAttrs(TypeAttrs::REPR_TRANSPARENT));
         let wrapped = fx.adt(wrapper, &[void_ty]);
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
-        let layout = |ty| success(layout_for_target(&fx, fx.t.view(), ty, TARGET64, alloc));
+        let layout = |ty| success(layout_for_target(&fx, fx.t.view(), ty, TARGET64));
         let zst = success(layout(empty));
         assert_eq!((zst.size(), zst.align()), (0, 1));
         assert!(check_zeroable_layout(&zst).is_ok());
@@ -1637,11 +1602,10 @@ mod tests {
         fx.set_attrs(wrapper, TypeAttrs(TypeAttrs::REPR_C));
         let w = fx.adt(wrapper, &[]);
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         let opaque = PodCheckError::Pod(PodViolation::UnsizedOrOpaque { field: 0 });
-        assert_eq!(success(check_pod_adt(&fx, wrapper, TARGET64, alloc)), Err(opaque));
-        assert_eq!(success(check_safe_transmute_call(&fx, fx.t.view(), bytes, w, TARGET64, alloc)), Err(opaque));
-        let proof = success(success(check_zeroable_adt(&fx, wrapper, TARGET64, alloc)));
+        assert_eq!(success(check_pod_adt(&fx, wrapper, TARGET64)), Err(opaque));
+        assert_eq!(success(check_safe_transmute_call(&fx, fx.t.view(), bytes, w, TARGET64)), Err(opaque));
+        let proof = success(success(check_zeroable_adt(&fx, wrapper, TARGET64)));
         assert_eq!(proof.layout(), None);
     }
 
@@ -1675,39 +1639,38 @@ mod tests {
         fx.lang(LangItem::Drop, drop_tr);
         fx.imp("DropForEnum", 0, drop_ty, Some((drop_tr, &[])), &[], Default::default());
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         for target in [TargetLayout::new(PtrBytes::B4), TARGET64] {
             for key in [adt, wrapper, array_wrapper, record] {
                 assert!(matches!(
-                    success(check_zeroable_adt(&fx, key, target, alloc)),
+                    success(check_zeroable_adt(&fx, key, target)),
                     Err(PodCheckError::Pod(PodViolation::RestrictedBitPattern { .. }))
                 ));
-                assert!(success(check_pod_adt(&fx, key, target, alloc)).is_err());
-                assert!(success(check_no_padding_adt(&fx, key, target, alloc)).is_err());
+                assert!(success(check_pod_adt(&fx, key, target)).is_err());
+                assert!(success(check_no_padding_adt(&fx, key, target)).is_err());
             }
             for ty in [e, wrapped, array, s] {
                 assert!(matches!(
-                    success(check_safe_transmute_call(&fx, fx.t.view(), ty, ty, target, alloc)),
+                    success(check_safe_transmute_call(&fx, fx.t.view(), ty, ty, target)),
                     Err(PodCheckError::Transmute(TransmuteViolation::UnsizedOrOpaque)
                         | PodCheckError::Pod(PodViolation::UnsizedOrOpaque { .. }))
                 ));
             }
             for key in [nonzero, invalid_array] {
                 assert!(matches!(
-                    success(check_zeroable_adt(&fx, key, target, alloc)),
+                    success(check_zeroable_adt(&fx, key, target)),
                     Err(PodCheckError::Pod(PodViolation::RestrictedBitPattern { field: 0, .. }))
                 ));
             }
             assert_eq!(
-                success(check_zeroable_adt(&fx, drop_enum, target, alloc)),
+                success(check_zeroable_adt(&fx, drop_enum, target)),
                 Err(PodCheckError::Pod(PodViolation::DropGlue { field: 0 }))
             );
         }
         let mut body = crate::fixture::Bb::new();
         let root = body.bool();
-        let mut cx = crate::InferCtx::new_in(alloc);
+        let mut cx = crate::InferCtx::new_in();
         let mut machine = success(Machine::new_in(
-            body.view(ItemKey(42), root), Reads::new_in(&fx, alloc), &mut cx, crate::machine::Plant::None, alloc,
+            body.view(ItemKey(42), root), Reads::new_in(&fx), &mut cx, crate::machine::Plant::None,
         ));
         success(machine.check_marked_pod_zeroable_adt(fx.t.view(), e, adt, Range::default()));
         success(machine.check_marked_pod_zeroable_adt(fx.t.view(), wrapped, wrapper, Range::default()));
@@ -1725,13 +1688,12 @@ mod tests {
             let wrapper = fx.tuple_strukt("W", 0, &[empty]);
             fx.set_attrs(wrapper, TypeAttrs(TypeAttrs::REPR_C));
             fx.finish();
-            let alloc = blaze_own::testing::heap().alloc();
             for target in [TargetLayout::new(PtrBytes::B4), TARGET64] {
-                let proof = success(success(check_zeroable_adt(&fx, wrapper, target, alloc)));
+                let proof = success(success(check_zeroable_adt(&fx, wrapper, target)));
                 assert_eq!(proof.layout(), None);
                 let opaque = PodCheckError::Pod(PodViolation::UnsizedOrOpaque { field: 0 });
-                assert_eq!(success(check_pod_adt(&fx, wrapper, target, alloc)), Err(opaque));
-                assert_eq!(success(check_no_padding_adt(&fx, wrapper, target, alloc)), Err(opaque));
+                assert_eq!(success(check_pod_adt(&fx, wrapper, target)), Err(opaque));
+                assert_eq!(success(check_no_padding_adt(&fx, wrapper, target)), Err(opaque));
             }
         }
     }
@@ -1745,18 +1707,17 @@ mod tests {
         let e = fx.adt(adt, &[]);
         let empty = fx.array(e, 0);
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         let target = TargetLayout::new(PtrBytes::B4);
-        let layout = success(success(layout_for_target(&fx, fx.t.view(), e, target, alloc)));
+        let layout = success(success(layout_for_target(&fx, fx.t.view(), e, target)));
         assert_eq!(layout.flags().first_unsized_or_opaque, Some(0));
         assert_ne!(layout.size(), 4);
         assert!(matches!(
-            success(layout_for_target(&fx, fx.t.view(), empty, target, alloc)),
+            success(layout_for_target(&fx, fx.t.view(), empty, target)),
             Err(PodCheckError::Pod(PodViolation::UnsizedOrOpaque { field: 0 }))
         ));
         for dst in [word, e] {
             assert_eq!(
-                success(check_safe_transmute_call(&fx, fx.t.view(), e, dst, target, alloc)),
+                success(check_safe_transmute_call(&fx, fx.t.view(), e, dst, target)),
                 Err(PodCheckError::Transmute(TransmuteViolation::UnsizedOrOpaque))
             );
         }
@@ -1775,13 +1736,12 @@ mod tests {
         let inner = fx.adt(wrapper, &[e]);
         let outer = fx.adt(wrapper, &[inner]);
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         for src in [e, outer] {
-            let layout = success(success(layout_for_target(&fx, fx.t.view(), src, TARGET64, alloc)));
+            let layout = success(success(layout_for_target(&fx, fx.t.view(), src, TARGET64)));
             assert_eq!((layout.size(), layout.align()), (8, 8));
             assert_eq!(layout.first_padding_hole(), Some((1, 7)));
             assert_eq!(
-                success(check_safe_transmute_call(&fx, fx.t.view(), src, byte, TARGET64, alloc)),
+                success(check_safe_transmute_call(&fx, fx.t.view(), src, byte, TARGET64)),
                 Err(PodCheckError::Transmute(TransmuteViolation::SizeMismatch { src_size: 8, dst_size: 1 }))
             );
         }
@@ -1794,12 +1754,11 @@ mod tests {
         let (adt, _) = fx.enum_("E", 0, &[("A", &[]), ("B", &[])]);
         fx.set_attrs(adt, TypeAttrs(0).with_discr(DiscrRepr::Uint(UintTy::U8)));
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         assert!(matches!(
-            success(check_zeroable_adt(&fx, adt, TARGET64, alloc)),
+            success(check_zeroable_adt(&fx, adt, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::RestrictedBitPattern { field: 0, .. }))
         ));
-        assert!(success(check_pod_adt(&fx, adt, TARGET64, alloc)).is_err());
+        assert!(success(check_pod_adt(&fx, adt, TARGET64)).is_err());
     }
 
     #[test]
@@ -1822,19 +1781,18 @@ mod tests {
         let repeated = fx.tuple(&[unsigned_ty; super::MAX_WALK_STEPS / 256 + 1]);
         fx.finish();
 
-        let alloc = blaze_own::testing::heap().alloc();
         assert!(matches!(
-            success(layout_for_target(&fx, fx.t.view(), repeated, TARGET64, alloc)),
+            success(layout_for_target(&fx, fx.t.view(), repeated, TARGET64)),
             Err(PodCheckError::StepLimitExceeded)
         ));
-        let check = |src, dst| success(check_safe_transmute_call(&fx, fx.t.view(), src, dst, TARGET64, alloc));
+        let check = |src, dst| success(check_safe_transmute_call(&fx, fx.t.view(), src, dst, TARGET64));
         for (adt, ty) in [(unsigned, unsigned_ty), (signed, signed_ty), (partial, partial_ty)] {
             assert!(matches!(
-                success(check_pod_adt(&fx, adt, TARGET64, alloc)),
+                success(check_pod_adt(&fx, adt, TARGET64)),
                 Err(PodCheckError::Pod(PodViolation::RestrictedBitPattern { field: 0, .. }))
             ));
             assert!(matches!(
-                success(check_zeroable_adt(&fx, adt, TARGET64, alloc)),
+                success(check_zeroable_adt(&fx, adt, TARGET64)),
                 Err(PodCheckError::Pod(PodViolation::RestrictedBitPattern { field: 0, .. }))
             ));
             assert_eq!(
@@ -1859,9 +1817,8 @@ mod tests {
         let inner = fx.adt(wrapper, &[e]);
         let outer = fx.adt(wrapper, &[inner]);
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         assert_eq!(
-            success(check_safe_transmute_call(&fx, fx.t.view(), boolean, outer, TARGET64, alloc)),
+            success(check_safe_transmute_call(&fx, fx.t.view(), boolean, outer, TARGET64)),
             Err(PodCheckError::Transmute(TransmuteViolation::ScalarConstraintMismatch { offset: 0, len: 1 }))
         );
     }
@@ -1880,11 +1837,10 @@ mod tests {
         fx.set_attrs(wrapper, TypeAttrs(TypeAttrs::REPR_C));
         fx.finish();
 
-        let alloc = blaze_own::testing::heap().alloc();
         let invalid = PodCheckError::Pod(PodViolation::UnsizedOrOpaque { field: 0 });
         for key in [vector, wrapper] {
-            assert_eq!(success(check_pod_adt(&fx, key, TARGET64, alloc)), Err(invalid));
-            assert_eq!(success(check_no_padding_adt(&fx, key, TARGET64, alloc)), Err(invalid));
+            assert_eq!(success(check_pod_adt(&fx, key, TARGET64)), Err(invalid));
+            assert_eq!(success(check_no_padding_adt(&fx, key, TARGET64)), Err(invalid));
         }
     }
 
@@ -1911,17 +1867,16 @@ mod tests {
             fx.set_attrs(wrapper, TypeAttrs(TypeAttrs::REPR_C));
         }
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         for key in [empty_wrapper, nested_wrapper, outer_wrapper] {
-            let proof = success(success(check_pod_adt(&fx, key, TARGET64, alloc)));
+            let proof = success(success(check_pod_adt(&fx, key, TARGET64)));
             assert_eq!((proof.size(), proof.align()), (0, 8));
-            assert!(success(check_zeroable_adt(&fx, key, TARGET64, alloc)).is_ok());
+            assert!(success(check_zeroable_adt(&fx, key, TARGET64)).is_ok());
         }
         let invalid = PodCheckError::Pod(PodViolation::UnsizedOrOpaque { field: 0 });
         for key in [adt, outer_adt, one_wrapper] {
-            assert_eq!(success(check_pod_adt(&fx, key, TARGET64, alloc)), Err(invalid));
-            assert_eq!(success(check_zeroable_adt(&fx, key, TARGET64, alloc)), Err(invalid));
-            assert_eq!(success(check_no_padding_adt(&fx, key, TARGET64, alloc)), Err(invalid));
+            assert_eq!(success(check_pod_adt(&fx, key, TARGET64)), Err(invalid));
+            assert_eq!(success(check_zeroable_adt(&fx, key, TARGET64)), Err(invalid));
+            assert_eq!(success(check_no_padding_adt(&fx, key, TARGET64)), Err(invalid));
         }
     }
 
@@ -1945,15 +1900,14 @@ mod tests {
             fx.array(ty, 0)
         });
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
-        let layout = |ty| success(layout_for_target(&fx, fx.t.view(), ty, TARGET64, alloc));
+        let layout = |ty| success(layout_for_target(&fx, fx.t.view(), ty, TARGET64));
         let map = success(layout(empty));
         assert_eq!((map.size(), map.align()), (0, 1));
         assert!(check_pod_layout(&map).is_ok());
         assert!(check_zeroable_layout(&map).is_ok());
         let invalid = PodCheckError::Pod(PodViolation::NonExhaustiveEnum);
-        assert_eq!(success(check_pod_adt(&fx, unit, TARGET64, alloc)), Err(invalid));
-        assert_eq!(success(check_zeroable_adt(&fx, unit, TARGET64, alloc)), Err(invalid));
+        assert_eq!(success(check_pod_adt(&fx, unit, TARGET64)), Err(invalid));
+        assert_eq!(success(check_zeroable_adt(&fx, unit, TARGET64)), Err(invalid));
         for ty in [unknown, unread, logical] {
             assert!(matches!(layout(ty), Err(error) if error == invalid));
         }
@@ -1969,8 +1923,7 @@ mod tests {
         let e = fx.adt(adt, &[]);
         let empty = fx.array(e, 0);
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
-        let map = success(success(layout_for_target(&fx, fx.t.view(), empty, TARGET64, alloc)));
+        let map = success(success(layout_for_target(&fx, fx.t.view(), empty, TARGET64)));
         assert_eq!((map.size(), map.align()), (0, 1));
         assert!(check_pod_layout(&map).is_ok());
         assert!(check_zeroable_layout(&map).is_ok());
@@ -1989,8 +1942,7 @@ mod tests {
             fx.array(e, 0)
         });
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
-        let layout = |ty| success(layout_for_target(&fx, fx.t.view(), ty, TARGET64, alloc));
+        let layout = |ty| success(layout_for_target(&fx, fx.t.view(), ty, TARGET64));
         let aligned = success(layout(empty));
         assert_eq!((aligned.size(), aligned.align()), (0, 8));
         assert!(matches!(layout(opaque), Err(PodCheckError::Pod(PodViolation::UnsizedOrOpaque { .. }))));
@@ -2004,13 +1956,12 @@ mod tests {
         fx.set_attrs(adt, TypeAttrs(0).with_discr(DiscrRepr::Uint(UintTy::U8)));
         let ty = fx.adt(adt, &[]);
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         assert!(matches!(
-            success(layout_for_target(&fx, fx.t.view(), ty, TARGET64, alloc)),
+            success(layout_for_target(&fx, fx.t.view(), ty, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::UnsizedOrOpaque { field: 0 }))
         ));
         assert_eq!(
-            success(check_no_padding_adt(&fx, adt, TARGET64, alloc)),
+            success(check_no_padding_adt(&fx, adt, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::UnsizedOrOpaque { field: 0 }))
         );
     }
@@ -2024,8 +1975,7 @@ mod tests {
         let inner = fx.adt(wrapper, &[byte]);
         let outer = fx.adt(wrapper, &[inner]);
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
-        let layout = success(success(layout_for_target(&fx, fx.t.view(), outer, TARGET64, alloc)));
+        let layout = success(success(layout_for_target(&fx, fx.t.view(), outer, TARGET64)));
         assert_eq!(success(check_zeroable_layout(&layout)).size(), 1);
     }
 
@@ -2039,26 +1989,25 @@ mod tests {
         let pair_ty = fx.adt(pair, &[]);
         fx.set_attrs(pair, TypeAttrs(TypeAttrs::REPR_C | TypeAttrs::POD));
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         let mut body = crate::fixture::Bb::new();
         let root = body.bool();
         for (bits, findings) in [(Some(TargetPtrBits::Bits32), 0), (Some(TargetPtrBits::Bits64), 1), (None, 1)] {
-            let mut cx = crate::InferCtx::new_in(alloc);
+            let mut cx = crate::InferCtx::new_in();
             let mut machine = success(Machine::new_in(
-                body.view(ItemKey(42), root), Reads::new_in(&fx, alloc), &mut cx, crate::machine::Plant::None, alloc,
+                body.view(ItemKey(42), root), Reads::new_in(&fx), &mut cx, crate::machine::Plant::None,
             ));
             machine.target_ptr_bits = bits;
             success(machine.check_marked_pod_zeroable_adt(fx.t.view(), pair_ty, pair, Range::default()));
             assert_eq!(machine.typed_findings.len(), findings);
         }
         let target = TargetLayout::new(PtrBytes::B4);
-        let proof = success(success(check_no_padding_adt(&fx, pair, target, alloc)));
+        let proof = success(success(check_no_padding_adt(&fx, pair, target)));
         assert_eq!((proof.size(), proof.align()), (8, 4));
         assert_eq!(
-            success(check_safe_transmute_call(&fx, fx.t.view(), index, wide, target, alloc)),
+            success(check_safe_transmute_call(&fx, fx.t.view(), index, wide, target)),
             Err(PodCheckError::Transmute(TransmuteViolation::SizeMismatch { src_size: 4, dst_size: 8 }))
         );
-        assert!(success(check_safe_transmute_call(&fx, fx.t.view(), index, wide, TARGET64, alloc)).is_ok());
+        assert!(success(check_safe_transmute_call(&fx, fx.t.view(), index, wide, TARGET64)).is_ok());
     }
 
     #[test]
@@ -2080,8 +2029,7 @@ mod tests {
             let full = fx.adt(bounded, &[zero, upper]);
             let nonzero = fx.adt(bounded, &[one, upper]);
             fx.finish();
-            let alloc = blaze_own::testing::heap().alloc();
-            let layout = |ty| success(success(layout_for_target(&fx, fx.t.view(), ty, TARGET64, alloc)));
+            let layout = |ty| success(success(layout_for_target(&fx, fx.t.view(), ty, TARGET64)));
             assert!(check_zeroable_layout(&layout(full)).is_ok());
             assert!(check_zeroable_layout(&layout(nonzero)).is_err());
         }
@@ -2095,9 +2043,8 @@ mod tests {
         let ranges = fx.list(&[endpoint; super::MAX_WALK_STEPS + 2]);
         let pattern = fx.ty(PNode::Pat(base, ranges));
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         assert!(matches!(
-            success(layout_for_target(&fx, fx.t.view(), pattern, TARGET64, alloc)),
+            success(layout_for_target(&fx, fx.t.view(), pattern, TARGET64)),
             Err(PodCheckError::StepLimitExceeded)
         ));
     }
@@ -2123,12 +2070,11 @@ mod tests {
         let expanding = fx.adt(growing, &[byte]);
         fx.finish();
 
-        let alloc = blaze_own::testing::heap().alloc();
         let mut body = crate::fixture::Bb::new();
         let root = body.bool();
-        let mut cx = crate::InferCtx::new_in(alloc);
+        let mut cx = crate::InferCtx::new_in();
         let mut machine = success(Machine::new_in(
-            body.view(ItemKey(42), root), Reads::new_in(&fx, alloc), &mut cx, crate::machine::Plant::None, alloc,
+            body.view(ItemKey(42), root), Reads::new_in(&fx), &mut cx, crate::machine::Plant::None,
         ));
         for ty in [deep, wide] {
             success(machine.pod_zeroable_adts(&fx.t, &[ty], &[]));
@@ -2359,16 +2305,15 @@ mod tests {
             [slice, string, tail_slice, object, tail_object].map(|ty| fx.ty(PNode::Ptr(mutbl, ty)))
         });
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         for width in [PtrBytes::B4, PtrBytes::B8] {
             let target = TargetLayout::new(width);
             for [slice, string, tail_slice, object, tail_object] in cases {
                 for ty in [slice, string, tail_slice] {
-                    let map = success(success(layout_for_target(&fx, fx.t.view(), ty, target, alloc)));
+                    let map = success(success(layout_for_target(&fx, fx.t.view(), ty, target)));
                     assert!(check_zeroable_layout(&map).is_ok());
                 }
                 for ty in [object, tail_object] {
-                    let map = success(success(layout_for_target(&fx, fx.t.view(), ty, target, alloc)));
+                    let map = success(success(layout_for_target(&fx, fx.t.view(), ty, target)));
                     assert_eq!((map.size_u32(), map.align()), (2 * width.bytes(), width.bytes()));
                     assert!(check_zeroable_layout(&map).is_err());
                 }
@@ -2402,19 +2347,18 @@ mod tests {
         fx.set_attrs(pair, TypeAttrs(TypeAttrs::REPR_C));
         fx.finish();
 
-        let alloc = blaze_own::testing::heap().alloc();
         for (width, bytes) in [(PtrBytes::B4, 4), (PtrBytes::B8, 8)] {
             let target = TargetLayout::new(width);
-            let mut reads = Reads::new_in(&fx, alloc);
+            let mut reads = Reads::new_in(&fx);
             for ty in [pointer, reference, unsigned, signed, thin] {
-                let map = success(success(layout_for_target(&fx, fx.t.view(), ty, target, alloc)));
+                let map = success(success(layout_for_target(&fx, fx.t.view(), ty, target)));
                 assert_eq!((map.size_u32(), map.align()), (bytes, bytes));
             }
             for ty in [string_ref, slice_ptr, tail_ref, object_ref] {
-                let map = success(success(layout_for_target(&fx, fx.t.view(), ty, target, alloc)));
+                let map = success(success(layout_for_target(&fx, fx.t.view(), ty, target)));
                 assert_eq!((map.size_u32(), map.align()), (2 * bytes, bytes));
             }
-            let proof = success(success(check_pod_adt_in(&mut reads, pair, target, alloc)));
+            let proof = success(success(check_pod_adt_in(&mut reads, pair, target)));
             assert_eq!((proof.size(), proof.align()), (2 * bytes, bytes));
         }
     }
@@ -2453,32 +2397,31 @@ mod tests {
         fx.set_attrs(two_u32s, TypeAttrs(TypeAttrs::REPR_C));
 
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
 
-        let p_hdr = success(success(check_pod_adt(&fx, header, TARGET64, alloc)));
+        let p_hdr = success(success(check_pod_adt(&fx, header, TARGET64)));
         assert_eq!(p_hdr.size(), 8);
         assert_eq!(p_hdr.align(), 4);
 
-        let p_pkt = success(success(check_pod_adt(&fx, packet, TARGET64, alloc)));
+        let p_pkt = success(success(check_pod_adt(&fx, packet, TARGET64)));
         assert_eq!(p_pkt.size(), 24);
         assert_eq!(p_pkt.align(), 4);
 
-        let p_packed = success(success(check_pod_adt(&fx, packed, TARGET64, alloc)));
+        let p_packed = success(success(check_pod_adt(&fx, packed, TARGET64)));
         assert_eq!(p_packed.size(), 5);
         assert_eq!(p_packed.align(), 1);
 
-        let p_trans = success(success(check_pod_adt(&fx, transparent_u32, TARGET64, alloc)));
+        let p_trans = success(success(check_pod_adt(&fx, transparent_u32, TARGET64)));
         assert_eq!(p_trans.size(), 4);
         assert_eq!(p_trans.align(), 4);
 
-        let p_gen = success(success(check_pod_adt(&fx, two_u32s, TARGET64, alloc)));
+        let p_gen = success(success(check_pod_adt(&fx, two_u32s, TARGET64)));
         assert_eq!(p_gen.size(), 8);
         assert_eq!(p_gen.align(), 4);
 
         // Verify `Reads` records `Question::Adt` and `Question::Attrs`.
-        let mut reads = Reads::new_in(&fx, alloc);
-        let _ = success(check_pod_adt_in(&mut reads, packet, TARGET64, alloc));
-        let (read_list, _) = reads.finish(alloc);
+        let mut reads = Reads::new_in(&fx);
+        let _ = success(check_pod_adt_in(&mut reads, packet, TARGET64));
+        let (read_list, _) = reads.finish();
         assert!(read_list.holds(&Question::Adt(packet)));
         assert!(read_list.holds(&Question::Attrs(packet)));
         assert!(read_list.holds(&Question::Adt(header)));
@@ -2582,7 +2525,7 @@ mod tests {
         let mut cur_ty = u32_;
         let mut deep_adt = padded;
         for i in 0..35u32 {
-            let name = blaze_own::format_in!(blaze_own::testing::heap().alloc(), "Deep{i}");
+            let name = alloc::format!("Deep{i}");
             let s = fx.strukt(&name, 0, &[("inner", cur_ty)]);
             fx.set_attrs(s, TypeAttrs(TypeAttrs::REPR_C));
             cur_ty = Fx::adt(&mut fx, s, &[]);
@@ -2590,42 +2533,41 @@ mod tests {
         }
         fx.set_attrs(deep_adt, TypeAttrs(TypeAttrs::REPR_C | TypeAttrs::POD | TypeAttrs::ZEROABLE));
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
 
         assert_eq!(
-            success(check_pod_adt(&fx, rust_repr, TARGET64, alloc)),
+            success(check_pod_adt(&fx, rust_repr, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::InvalidRepr { field: None }))
         );
-        assert!(success(check_zeroable_adt(&fx, rust_repr, TARGET64, alloc)).is_ok());
+        assert!(success(check_zeroable_adt(&fx, rust_repr, TARGET64)).is_ok());
 
         assert_eq!(
-            success(check_pod_adt(&fx, nested_rust_repr, TARGET64, alloc)),
+            success(check_pod_adt(&fx, nested_rust_repr, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::InvalidRepr { field: Some(1) }))
         );
 
-        let pad_err = failure(success(check_pod_adt(&fx, padded, TARGET64, alloc)));
+        let pad_err = failure(success(check_pod_adt(&fx, padded, TARGET64)));
         assert_eq!(pad_err, PodCheckError::Pod(PodViolation::PaddingHole { offset: 1, len: 3 }));
-        let pad_msg = blaze_own::format_in!(alloc, "{pad_err}");
+        let pad_msg = alloc::format!("{pad_err}");
         assert!(pad_msg.contains("3-byte") && pad_msg.contains("offset 1") && pad_msg.contains("_pad: [u8; 3]"), "pad msg: {pad_msg}");
         // Padded struct is still Zeroable!
-        assert!(success(check_zeroable_adt(&fx, padded, TARGET64, alloc)).is_ok());
+        assert!(success(check_zeroable_adt(&fx, padded, TARGET64)).is_ok());
 
         assert_eq!(
-            success(check_pod_adt(&fx, over_aligned, TARGET64, alloc)),
+            success(check_pod_adt(&fx, over_aligned, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::PaddingHole { offset: 4, len: 12 }))
         );
 
         assert_eq!(
-            success(check_pod_adt(&fx, with_bool, TARGET64, alloc)),
+            success(check_pod_adt(&fx, with_bool, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::RestrictedBitPattern {
                 field: 0,
                 ty: blaze_ty::Ty::BOOL,
             }))
         );
-        assert!(success(check_zeroable_adt(&fx, with_bool, TARGET64, alloc)).is_ok());
+        assert!(success(check_zeroable_adt(&fx, with_bool, TARGET64)).is_ok());
 
         assert_eq!(
-            success(check_pod_adt(&fx, with_char, TARGET64, alloc)),
+            success(check_pod_adt(&fx, with_char, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::RestrictedBitPattern {
                 field: 0,
                 ty: blaze_ty::Ty::CHAR,
@@ -2633,69 +2575,69 @@ mod tests {
         );
 
         assert!(matches!(
-            success(check_pod_adt(&fx, with_nz, TARGET64, alloc)),
+            success(check_pod_adt(&fx, with_nz, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::RestrictedBitPattern { field: 0, .. }))
         ));
         assert!(matches!(
-            success(check_zeroable_adt(&fx, with_nz, TARGET64, alloc)),
+            success(check_zeroable_adt(&fx, with_nz, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::RestrictedBitPattern { field: 0, .. }))
         ));
 
         assert!(matches!(
-            success(check_pod_adt(&fx, non_null, TARGET64, alloc)),
+            success(check_pod_adt(&fx, non_null, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::PointerOrRef { field: 0 }))
         ));
         assert!(matches!(
-            success(check_zeroable_adt(&fx, non_null, TARGET64, alloc)),
+            success(check_zeroable_adt(&fx, non_null, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::RestrictedBitPattern { field: 0, .. }))
         ));
 
         assert_eq!(
-            success(check_pod_adt(&fx, with_cell, TARGET64, alloc)),
+            success(check_pod_adt(&fx, with_cell, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::InteriorMutability { field: 0 }))
         );
 
         assert_eq!(
-            success(check_pod_adt(&fx, with_ref, TARGET64, alloc)),
+            success(check_pod_adt(&fx, with_ref, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::PointerOrRef { field: 0 }))
         );
         assert_eq!(
-            success(check_zeroable_adt(&fx, with_ref, TARGET64, alloc)),
+            success(check_zeroable_adt(&fx, with_ref, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::PointerOrRef { field: 0 }))
         );
 
         assert_eq!(
-            success(check_pod_adt(&fx, with_ptr, TARGET64, alloc)),
+            success(check_pod_adt(&fx, with_ptr, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::PointerOrRef { field: 0 }))
         );
-        assert!(success(check_zeroable_adt(&fx, with_ptr, TARGET64, alloc)).is_ok());
+        assert!(success(check_zeroable_adt(&fx, with_ptr, TARGET64)).is_ok());
 
         assert_eq!(
-            success(check_pod_adt(&fx, droppable, TARGET64, alloc)),
+            success(check_pod_adt(&fx, droppable, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::DropGlue { field: 0 }))
         );
 
         assert_eq!(
-            success(check_pod_adt(&fx, non_ex, TARGET64, alloc)),
+            success(check_pod_adt(&fx, non_ex, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::NonExhaustiveEnum))
         );
 
-        assert!(success(check_pod_adt(&fx, nonzero_enum, TARGET64, alloc)).is_err());
+        assert!(success(check_pod_adt(&fx, nonzero_enum, TARGET64)).is_err());
         assert!(matches!(
-            success(check_zeroable_adt(&fx, nonzero_enum, TARGET64, alloc)),
+            success(check_zeroable_adt(&fx, nonzero_enum, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::RestrictedBitPattern { field: 0, .. }))
         ));
 
         assert!(matches!(
-            success(check_pod_adt(&fx, deep_adt, TARGET64, alloc)),
+            success(check_pod_adt(&fx, deep_adt, TARGET64)),
             Err(PodCheckError::DepthLimitExceeded { .. })
         ));
 
         let mut body = crate::fixture::Bb::new();
         let root = body.bool();
-        let mut cx = crate::InferCtx::new_in(alloc);
+        let mut cx = crate::InferCtx::new_in();
         let mut machine = success(Machine::new_in(
-            body.view(ItemKey(42), root), Reads::new_in(&fx, alloc), &mut cx, crate::machine::Plant::None, alloc,
+            body.view(ItemKey(42), root), Reads::new_in(&fx), &mut cx, crate::machine::Plant::None,
         ));
         assert_eq!(
             machine.check_marked_pod_zeroable_adt(fx.t.view(), cur_ty, deep_adt, Range::default()),
@@ -2716,20 +2658,19 @@ mod tests {
         let wide = fx.usize();
         let refined_ptr = success(fx.t.pattern(ptr, wide, 64, &[(1, 3)]));
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         let view = fx.t.view();
         assert!(matches!(
-            success(check_safe_transmute_call(&fx, view, refined_ptr, wide, TARGET64, alloc)),
+            success(check_safe_transmute_call(&fx, view, refined_ptr, wide, TARGET64)),
             Err(PodCheckError::Pod(PodViolation::UnsizedOrOpaque { .. }))
         ));
-        assert!(success(check_safe_transmute_call(&fx, view, a, a, TARGET64, alloc)).is_ok());
+        assert!(success(check_safe_transmute_call(&fx, view, a, a, TARGET64)).is_ok());
         assert!(matches!(
-            success(check_safe_transmute_call(&fx, view, a, b, TARGET64, alloc)),
+            success(check_safe_transmute_call(&fx, view, a, b, TARGET64)),
             Err(PodCheckError::Transmute(TransmuteViolation::ScalarConstraintMismatch { .. }))
         ));
-        assert!(success(check_safe_transmute_call(&fx, view, middle, wrapping, TARGET64, alloc)).is_ok());
+        assert!(success(check_safe_transmute_call(&fx, view, middle, wrapping, TARGET64)).is_ok());
         assert!(matches!(
-            success(check_safe_transmute_call(&fx, view, wrapping, middle, TARGET64, alloc)),
+            success(check_safe_transmute_call(&fx, view, wrapping, middle, TARGET64)),
             Err(PodCheckError::Transmute(TransmuteViolation::InvalidBitPattern { .. }))
         ));
     }
@@ -2756,9 +2697,8 @@ mod tests {
         let from_two = success(fx.t.pattern(index, index, 32, &[(2, max)]));
         let bounded = success(fx.t.pattern(index, index, 32, &[(1, max - 1)]));
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         let target = TargetLayout::new(PtrBytes::B4);
-        let check = |a, b| success(check_safe_transmute_call(&fx, fx.t.view(), a, b, target, alloc));
+        let check = |a, b| success(check_safe_transmute_call(&fx, fx.t.view(), a, b, target));
         assert!(check(src, src).is_ok());
         assert!(check(src, index).is_ok());
         for (a, b) in [(src, dst), (nonzero, dst), (nonzero, from_two), (nonzero, bounded)] {
@@ -2790,14 +2730,13 @@ mod tests {
             let byte = fx.u8();
             let bytes = fx.array(byte, byte_count);
             fx.finish();
-            let alloc = blaze_own::testing::heap().alloc();
             assert_eq!(
-                success(check_safe_transmute_call(&fx, fx.t.view(), outer, bytes, TARGET64, alloc)),
+                success(check_safe_transmute_call(&fx, fx.t.view(), outer, bytes, TARGET64)),
                 Err(PodCheckError::Transmute(TransmuteViolation::UnsizedOrOpaque))
             );
-            assert!(success(check_pod_adt(&fx, pair, TARGET64, alloc)).is_err());
-            assert!(success(check_no_padding_adt(&fx, pair, TARGET64, alloc)).is_err());
-            assert_eq!(success(success(check_zeroable_adt(&fx, pair, TARGET64, alloc))).layout(), None);
+            assert!(success(check_pod_adt(&fx, pair, TARGET64)).is_err());
+            assert!(success(check_no_padding_adt(&fx, pair, TARGET64)).is_err());
+            assert_eq!(success(success(check_zeroable_adt(&fx, pair, TARGET64))).layout(), None);
         }
         Ok(())
     }
@@ -2819,10 +2758,9 @@ mod tests {
                 fx.set_attrs(adt, TypeAttrs(TypeAttrs::REPR_C));
             }
             fx.finish();
-            let alloc = blaze_own::testing::heap().alloc();
-            assert_eq!(success(success(check_zeroable_adt(&fx, valid, TARGET64, alloc))).layout(), None);
+            assert_eq!(success(success(check_zeroable_adt(&fx, valid, TARGET64))).layout(), None);
             assert!(matches!(
-                success(check_zeroable_adt(&fx, invalid, TARGET64, alloc)),
+                success(check_zeroable_adt(&fx, invalid, TARGET64)),
                 Err(PodCheckError::Pod(PodViolation::RestrictedBitPattern { field: 0, .. }))
             ));
         }
@@ -2841,8 +2779,7 @@ mod tests {
         let outer = fx.adt(wrapper, &[inner]);
         let adt = fx.tuple_strukt("S", 0, &[byte, outer, byte]);
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
-        let proof = success(success(check_zeroable_adt(&fx, adt, TARGET64, alloc)));
+        let proof = success(success(check_zeroable_adt(&fx, adt, TARGET64)));
         assert_eq!(proof.layout(), None);
     }
 
@@ -2864,16 +2801,15 @@ mod tests {
             let wrapper = fx.tuple_strukt("Wrapper", 0, &[tuple]);
             fx.set_attrs(wrapper, TypeAttrs(TypeAttrs::REPR_TRANSPARENT));
             fx.finish();
-            let alloc = blaze_own::testing::heap().alloc();
             for (src, dst) in [(tuple, ordered), (ordered, tuple)] {
-                let result = success(check_safe_transmute_call(&fx, fx.t.view(), src, dst, TARGET64, alloc));
+                let result = success(check_safe_transmute_call(&fx, fx.t.view(), src, dst, TARGET64));
                 if invariant {
                     assert_eq!(success(result).size(), 2);
                 } else {
                     assert_eq!(result, Err(PodCheckError::Transmute(TransmuteViolation::UnsizedOrOpaque)));
                 }
             }
-            let proof = success(success(check_zeroable_adt(&fx, wrapper, TARGET64, alloc)));
+            let proof = success(success(check_zeroable_adt(&fx, wrapper, TARGET64)));
             assert_eq!(proof.layout().is_some(), invariant);
         }
     }
@@ -2889,10 +2825,9 @@ mod tests {
         fx.set_attrs(pair, TypeAttrs(TypeAttrs::REPR_C));
         let ordered = fx.adt(pair, &[]);
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         for (src, dst) in [(ordered, tuple), (tuple, ordered)] {
             assert_eq!(
-                check_safe_transmute_call(&fx, fx.t.view(), src, dst, TARGET64, alloc)?,
+                check_safe_transmute_call(&fx, fx.t.view(), src, dst, TARGET64)?,
                 Err(PodCheckError::Transmute(TransmuteViolation::UnsizedOrOpaque))
             );
         }
@@ -2915,20 +2850,19 @@ mod tests {
         let bad = fx.tuple_strukt("Invalid", 0, &[invalid]);
         fx.set_attrs(wrapper, TypeAttrs(TypeAttrs::REPR_C));
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         let view = fx.t.view();
         for target in [TargetLayout::new(PtrBytes::B4), TARGET64] {
             assert_eq!(
-                success(check_safe_transmute_call(&fx, view, bytes12, mixed, target, alloc)),
+                success(check_safe_transmute_call(&fx, view, bytes12, mixed, target)),
                 Err(PodCheckError::Transmute(TransmuteViolation::UnsizedOrOpaque))
             );
-            let proof = success(success(check_safe_transmute_call(&fx, view, bytes8, pair, target, alloc)));
+            let proof = success(success(check_safe_transmute_call(&fx, view, bytes8, pair, target)));
             assert_eq!(proof.size(), 8);
-            assert!(success(check_pod_adt(&fx, wrapper, target, alloc)).is_err());
-            assert!(success(check_no_padding_adt(&fx, wrapper, target, alloc)).is_err());
-            assert_eq!(success(success(check_zeroable_adt(&fx, wrapper, target, alloc))).layout(), None);
+            assert!(success(check_pod_adt(&fx, wrapper, target)).is_err());
+            assert!(success(check_no_padding_adt(&fx, wrapper, target)).is_err());
+            assert_eq!(success(success(check_zeroable_adt(&fx, wrapper, target))).layout(), None);
             assert!(matches!(
-                success(check_zeroable_adt(&fx, bad, target, alloc)),
+                success(check_zeroable_adt(&fx, bad, target)),
                 Err(PodCheckError::Pod(PodViolation::PointerOrRef { .. }))
             ));
         }
@@ -2959,36 +2893,35 @@ mod tests {
         let nz_u32 = fx.ty(PNode::Pat(u32_, nz_ranges));
 
         fx.finish();
-        let alloc = blaze_own::testing::heap().alloc();
         let view = fx.t.view();
 
         // `bool -> u8` allowed; `u8 -> bool` refused!
-        let p_bool_u8 = success(success(check_safe_transmute_call(&fx, view, bool_, u8_, TARGET64, alloc)));
+        let p_bool_u8 = success(success(check_safe_transmute_call(&fx, view, bool_, u8_, TARGET64)));
         assert_eq!(p_bool_u8.size(), 1);
         assert!(matches!(
-            success(check_safe_transmute_call(&fx, view, u8_, bool_, TARGET64, alloc)),
+            success(check_safe_transmute_call(&fx, view, u8_, bool_, TARGET64)),
             Err(PodCheckError::Transmute(TransmuteViolation::InvalidBitPattern { offset: 0, .. }))
         ));
 
-        let identity = success(success(check_safe_transmute_call(&fx, view, color_ty, color_ty, TARGET64, alloc)));
+        let identity = success(success(check_safe_transmute_call(&fx, view, color_ty, color_ty, TARGET64)));
         assert_eq!(identity.size(), 1);
         // `Color -> u8` allowed; `u8 -> Color` refused!
         assert!(
-            success(check_safe_transmute_call(&fx, view, color_ty, u8_, TARGET64, alloc))
+            success(check_safe_transmute_call(&fx, view, color_ty, u8_, TARGET64))
                 .is_ok()
         );
         assert!(matches!(
-            success(check_safe_transmute_call(&fx, view, u8_, color_ty, TARGET64, alloc)),
+            success(check_safe_transmute_call(&fx, view, u8_, color_ty, TARGET64)),
             Err(PodCheckError::Transmute(TransmuteViolation::ScalarConstraintMismatch { offset: 0, len: 1 }))
         ));
 
         // `NonZeroU32 (u32 is 1..=MAX) -> u32` allowed; `u32 -> NonZeroU32` refused!
         assert!(
-            success(check_safe_transmute_call(&fx, view, nz_u32, u32_, TARGET64, alloc))
+            success(check_safe_transmute_call(&fx, view, nz_u32, u32_, TARGET64))
                 .is_ok()
         );
         assert_eq!(
-            success(check_safe_transmute_call(&fx, view, u32_, nz_u32, TARGET64, alloc)),
+            success(check_safe_transmute_call(&fx, view, u32_, nz_u32, TARGET64)),
             Err(PodCheckError::Transmute(TransmuteViolation::ScalarConstraintMismatch {
                 offset: 0,
                 len: 4,
@@ -2996,25 +2929,25 @@ mod tests {
         );
 
         // `[u8; 4] <-> u32` allowed both ways!
-        let p_b4 = success(success(check_safe_transmute_call(&fx, view, bytes4, u32_, TARGET64, alloc)));
+        let p_b4 = success(success(check_safe_transmute_call(&fx, view, bytes4, u32_, TARGET64)));
         assert_eq!(p_b4.size(), 4);
         assert!(!p_b4.is_ref_cast_aligned());
-        let p_u32_b4 = success(success(check_safe_transmute_call(&fx, view, u32_, bytes4, TARGET64, alloc)));
+        let p_u32_b4 = success(success(check_safe_transmute_call(&fx, view, u32_, bytes4, TARGET64)));
         assert!(p_u32_b4.is_ref_cast_aligned());
 
         // A repr(C) struct has a known padding hole that may be written but never read.
         assert_eq!(
-            success(check_safe_transmute_call(&fx, view, padded_ty, bytes8, TARGET64, alloc)),
+            success(check_safe_transmute_call(&fx, view, padded_ty, bytes8, TARGET64)),
             Err(PodCheckError::Transmute(TransmuteViolation::PaddingLeak { offset: 1, len: 3 }))
         );
         assert!(
-            success(check_safe_transmute_call(&fx, view, bytes8, padded_ty, TARGET64, alloc))
+            success(check_safe_transmute_call(&fx, view, bytes8, padded_ty, TARGET64))
                 .is_ok()
         );
 
         // Size mismatch `u16 -> u32` refused!
         assert_eq!(
-            success(check_safe_transmute_call(&fx, view, u16_, u32_, TARGET64, alloc)),
+            success(check_safe_transmute_call(&fx, view, u16_, u32_, TARGET64)),
             Err(PodCheckError::Transmute(TransmuteViolation::SizeMismatch {
                 src_size: 2,
                 dst_size: 4,
@@ -3040,8 +2973,7 @@ mod tests {
         let empty = fx.array(repeated, 0);
         fx.finish();
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let layout = |ty| success(layout_for_target(&fx, fx.t.view(), ty, TARGET64, alloc));
+        let layout = |ty| success(layout_for_target(&fx, fx.t.view(), ty, TARGET64));
         assert!(layout(single).is_ok());
         assert!(matches!(
             layout(empty),

@@ -20,7 +20,6 @@
 //! lowered from text are blaze-ladder front2/types.rs `with_defaults`, the same rule over the
 //! same `TraitHead::defaults` the world hands as `TraitDef::defaults`.
 
-use blaze_own::blaze_int::idx;
 
 use crate::error::{CheckError, Malformed, Stop};
 use crate::ids::ItemKey;
@@ -28,7 +27,7 @@ use crate::machine::{Lower, Machine};
 use crate::ty::{Cause, Ty, TyList, TypeCtx, VarKind};
 use crate::world::{TraitDef, TraitDefaults, World};
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `[self_ty, A1..An]` for the trait `tr` (head `def`) of a qualified value path whose
     /// trait path writes no arguments: `Ai` is parameter `i`'s default lowered at the
     /// arguments before it (a default names only `Self` and earlier parameters: the language
@@ -53,8 +52,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Err(CheckError::Malformed(Malformed::List { column: "trait defaults", start: 0, len }).into());
         }
         let consts = self.reads.const_params(tr)?;
-        let mut args = crate::scratch_vec::<Ty>(self.alloc);
-        ({  args.try_reserve_exact((def.generics as usize)) }).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+        let mut args = alloc::vec::Vec::<Ty>::new();
+        ({  args.try_reserve_exact(def.generics as usize) }).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
         {  args.push(self_ty) };
         for (i, default) in (1..def.generics).zip(defaults.iter()) {
             let t = match *default {

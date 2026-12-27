@@ -5,9 +5,7 @@
 //! never reads a header, changes a read witness or outlives those columns.
 
 use crate::error::{CheckError, table_alloc};
-use blaze_own::blaze_int::idx;
 use alloc::vec::Vec;
-use blaze_own::Alloc;
 use blaze_solve::prefilter::{self, Columns, Fingerprint};
 
 use crate::{
@@ -23,7 +21,6 @@ pub fn select_impl<W: World>(
     trait_: ItemKey,
     args: &[PTy],
     ground: &mut PortableTys<'_>,
-    alloc: Alloc<'_>,
 ) -> Result<Option<(ItemKey, List)>, ResolveError> {
     if let [arg] = args {
         if world.obligation_cache().is_none() {
@@ -31,7 +28,7 @@ pub fn select_impl<W: World>(
             // Only a single written winner can short-circuit selection.
             // Leave holes, malformed input and error precedence to the
             // original query. A semantic absence proof cannot select a body.
-            if let Ok(Some(row)) = ImplTree::ground_row(world, trait_, node, alloc) {
+            if let Ok(Some(row)) = ImplTree::ground_row(world, trait_, node) {
                 match row.verdict(0) {
                     BitMatVerdict::ProvenUnconditional(i) => {
                         if let Some(imp) = row.impl_key(i) {
@@ -43,7 +40,7 @@ pub fn select_impl<W: World>(
             }
         }
     }
-    crate::instance::select_impl(world, trait_, args, ground, alloc)
+    crate::instance::select_impl(world, trait_, args, ground)
 }
 
 /// The principal trait of a trait object's rows `l` (its first row, if an `ExTrait`).
@@ -109,9 +106,9 @@ const DEEP: usize = prefilter::WIDTH - 4;
 type Entry = u32;
 const POSTING: Entry = 1 << 31;
 
-/// Four flat u32 buffers share one allocator. The tagged entry is either
-/// the ordinal itself or the word offset of [count, ordinal, ...].
-pub(crate) struct ImplTree<'a> {
+/// The tagged entry is either the ordinal itself or the word offset of
+/// [count, ordinal, ...].
+pub(crate) struct ImplTree {
     keys: Vec<u32>,
     entries: Vec<Entry>,
     postings: Vec<u32>,
@@ -120,25 +117,11 @@ pub(crate) struct ImplTree<'a> {
     // presence bit can exclude an exact run, never prove an impl.
     present_mask: [u64; 2],
     lane: usize,
-    alloc: Alloc<'a>,
 }
 
 const _: () = assert!(core::mem::size_of::<Entry>() == 4);
-const _: () = assert!(
-    core::mem::size_of::<ImplTree<'static>>()
-        == 4 * core::mem::size_of::<Vec<u32>>() + 2 * core::mem::size_of::<usize>() + 16
-);
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<ImplTree<'static>>() == 128);
-
-impl Drop for ImplTree<'_> {
-    fn drop(&mut self) {
-        self.keys.clear(); self.keys.shrink_to_fit();
-        self.entries.clear(); self.entries.shrink_to_fit();
-        self.postings.clear(); self.postings.shrink_to_fit();
-        self.wildcards.clear(); self.wildcards.shrink_to_fit();
-    }
-}
+const _: () = assert!(core::mem::size_of::<ImplTree>() <= 128);
 
 /// Merge disjoint posting lists in original row order. An inline hit
 /// borrows one word directly from entries.
@@ -163,18 +146,15 @@ impl Iterator for Candidates<'_> {
     }
 }
 
-impl<'a> ImplTree<'a> {
-    pub(crate) fn alloc(&self) -> Alloc<'a> {
-        self.alloc
-    }
+impl ImplTree {
 
     /// First branch. The returned row borrows the world's exact bucket.
     /// A second-branch fingerprint tree cannot see the other bucket.
     fn ground_row<'w, W: World>(
-        world: &'w W, key: ItemKey, node: PNode, alloc: Alloc<'a>,
+        world: &'w W, key: ItemKey, node: PNode,
     ) -> Result<Option<TraitBitRow<'w>>, ResolveError> {
         let Some(shape) = crate::trait_bitmat::head(node) else { return Ok(None) };
-        let mut reads = Reads::new_in(world, alloc);
+        let mut reads = Reads::new_in(world);
         let exact = reads.impls_of(key, shape)?;
         let blankets = reads.impls_of(key, Shape::Param)?;
         if reads.holed() || !blankets.is_empty() || exact.len() > 1 {
@@ -190,7 +170,7 @@ impl<'a> ImplTree<'a> {
         (((slot >> 6) as usize), 1u64 << (slot & 63))
     }
 
-    fn from_sorted(rows: &[(u32, u32)], lane: usize, alloc: Alloc<'a>) -> Result<Self, CheckError> {
+    fn from_sorted(rows: &[(u32, u32)], lane: usize) -> Result<Self, CheckError> {
         let (blankets, rigid) = rows.split_at(rows.partition_point(|row| row.0 == 0));
         // Count first so no allocation grows or retains spare capacity.
         let runs = || {
@@ -221,7 +201,6 @@ impl<'a> ImplTree<'a> {
             wildcards: Vec::new(),
             present_mask: [0; 2],
             lane,
-            alloc,
         };
         let mut tree = empty();
         // An empty index delegates to the full scan. Never truncate a tagged offset.
@@ -229,10 +208,10 @@ impl<'a> ImplTree<'a> {
             return Ok(tree);
         }
         {
-            tree.keys.try_reserve_exact(keys).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-            tree.entries.try_reserve_exact(keys).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-            tree.postings.try_reserve_exact(words).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-            tree.wildcards.try_reserve_exact(blankets.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+            tree.keys.try_reserve_exact(keys).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+            tree.entries.try_reserve_exact(keys).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+            tree.postings.try_reserve_exact(words).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+            tree.wildcards.try_reserve_exact(blankets.len()).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
             for &(_, row) in blankets {
                 tree.wildcards.push(row);
             }
@@ -259,15 +238,15 @@ impl<'a> ImplTree<'a> {
         }
     }
 
-    pub(crate) fn compile(cols: Columns<'_>, alloc: Alloc<'a>) -> Result<Self, CheckError> {
+    pub(crate) fn compile(cols: Columns<'_>) -> Result<Self, CheckError> {
         // The index is optional. Above one million rows use the streaming
         // filter instead of reserving proportional scratch and posting buffers.
         const MAX_INDEX_ROWS: u32 = 1 << 20;
         if !cols.valid_layout() || cols.len > MAX_INDEX_ROWS {
-            return Self::from_sorted(&[], DEEP, alloc);
+            return Self::from_sorted(&[], DEEP);
         }
-        let stride = (cols.stride as usize);
-        let len = (cols.len as usize);
+        let stride = cols.stride as usize;
+        let len = cols.len as usize;
         // Rank lanes by the largest rigid posting list plus its wildcards.
         // Counting distinct bytes alone favors mostly-wildcard columns.
         // Any deep byte bounds the full deep posting list, even when its low
@@ -277,13 +256,13 @@ impl<'a> ImplTree<'a> {
         for p in (0..prefilter::WIDTH).rev() {
             let start = p * stride;
             let Some(values) = cols.bytes.get(start..start + len) else {
-                return Self::from_sorted(&[], DEEP, alloc);
+                return Self::from_sorted(&[], DEEP);
             };
             let mut counts = [0u32; 256];
             let mut largest = 0;
             for &v in values {
                 let Some(count) = counts.get_mut(usize::from(v)) else {
-                    return Self::from_sorted(&[], DEEP, alloc);
+                    return Self::from_sorted(&[], DEEP);
                 };
                 *count += 1;
                 if v != 0 {
@@ -304,21 +283,21 @@ impl<'a> ImplTree<'a> {
         }
         // No selective lane: keep the vectorized scan, with no index allocation.
         if best == cols.len {
-            return Self::from_sorted(&[], lane, alloc);
+            return Self::from_sorted(&[], lane);
         }
-        let mut rows = crate::scratch_vec(alloc);
-        ({ rows.try_reserve_exact(len) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut rows = alloc::vec::Vec::new();
+        ({ rows.try_reserve_exact(len) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         for i in 0..cols.len {
             let at = lane * stride + (i as usize);
             let Some(bytes @ [first, ..]) = cols.bytes.get(at..) else {
-                return Self::from_sorted(&[], DEEP, alloc);
+                return Self::from_sorted(&[], DEEP);
             };
             let key = if lane == DEEP { deep_key(bytes, stride) } else { u32::from(*first) };
             rows.push((key, i));
         }
         // Ordinal is the tie-breaker, including within the wildcard run.
         rows.sort_unstable();
-        Self::from_sorted(&rows, lane, alloc)
+        Self::from_sorted(&rows, lane)
     }
 
     fn exact(&self, key: u32) -> &[u32] {
@@ -333,7 +312,7 @@ impl<'a> ImplTree<'a> {
         if *entry < POSTING {
             return core::slice::from_ref(entry);
         }
-        let at = ((*entry & !POSTING) as usize);
+        let at = (*entry & !POSTING) as usize;
         let Some((count, rows)) = self.postings.as_slice().get(at..).and_then(|words| words.split_first()) else {
             return &[];
         };
@@ -352,7 +331,7 @@ impl<'a> ImplTree<'a> {
     pub(crate) fn filter(&self, goal: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32>) -> Result<(), CheckError> {
         let Some(rows) = cols.valid_layout().then(|| self.candidates(goal)).flatten() else {
             // The external SIMD filter appends each ordinal at most once.
-            out.try_reserve((cols.len as usize)).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+            out.try_reserve(cols.len as usize).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
             prefilter::filter(goal, cols, out);
             return Ok(());
         };
@@ -378,11 +357,9 @@ mod tests;
 #[cfg(test)]
 mod packed_tests {
     use super::{Columns, DEEP, ImplTree, POSTING, Vec, prefilter};
-    use blaze_own::testing::heap;
 
     #[test]
     fn packed_candidates_match_source_order() -> Result<(), crate::CheckError> {
-        let alloc = heap().alloc();
         for &heads in &[&[][..], &[0, 0], &[7], &[7, 7], &[0, 7, 9, 0, 7, 2, 0, 7, 0]] {
             let mut fps = Vec::new();
             for &head in heads {
@@ -393,7 +370,7 @@ mod packed_tests {
             let mut bytes = Vec::new();
             let stride = prefilter::columns_of(&fps, &mut bytes);
             let cols = Columns { bytes: &bytes, stride, len: crate::table_index(heads.len())? };
-            let tree = ImplTree::compile(cols, alloc)?;
+            let tree = ImplTree::compile(cols)?;
             for key in [0, 2, 7, 9, 11] {
                 let mut goal = [0; prefilter::WIDTH];
                 goal[DEEP..].fill(key);
@@ -413,7 +390,6 @@ mod packed_tests {
         let tree = ImplTree::from_sorted(
             &[(0, 1), (2, POSTING - 1), (3, POSTING), (4, 0), (4, u32::MAX)],
             0,
-            heap().alloc(),
         )?;
         assert_eq!(tree.keys.as_slice(), &[2, 3, 4]);
         assert_eq!(tree.entries.as_slice(), &[POSTING - 1, POSTING, POSTING | 2]);

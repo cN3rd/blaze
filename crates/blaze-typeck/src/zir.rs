@@ -13,13 +13,8 @@
 
 // #![deny(blaze::std_use)]
 
-use blaze_own::cap::VecCompat;
-use blaze_own::cap::{String, Vec};
-use blaze_own::Alloc;
-use blaze_own::CloneIn;
-use blaze_own::DropWith;
-use blaze_own::blaze_int::{Cast, idx};
-use blaze_ty::GuardedVec;
+use alloc::string::String;
+use alloc::vec::Vec;
 use crate as tc;
 use crate::portable::BodyMetadata;
 use crate::{CheckError, ItemKey, Name, PTy, PTys, PortableTys};
@@ -122,7 +117,7 @@ pub(crate) fn verification_signature<'a>(
 }
 
 /// Lowers one ZIR item's body and converts it with the caller's written-type adapter.
-pub fn lower_zir_item_to_typeck<'a>(
+pub fn lower_zir_item_to_typeck(
     zir: blaze_zir::ZirView<'_>,
     item: usize,
     owner: ItemKey,
@@ -130,17 +125,16 @@ pub fn lower_zir_item_to_typeck<'a>(
     values: &mut dyn blaze_zir::body::ValueNames,
     tys: &mut PortableTys<'_>,
     types: &mut dyn Types,
-    alloc: Alloc<'a>,
-) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError> {
+) -> Result<TypeckBody, ZirTypeckError> {
     if zir.item_source_range(item).is_none() {
         return Err(ZirTypeckError::NoItem(item));
     }
-    let body = zir.lower_item_body(item, cfg, values, alloc).map_err(ZirTypeckError::Lower)?;
-    typeck_item(zir, item, body.view(), cfg, owner, tys, types, alloc)
+    let body = zir.lower_item_body(item, cfg, values).map_err(ZirTypeckError::Lower)?;
+    typeck_item(zir, item, body.view(), cfg, owner, tys, types)
 }
 
 /// As [`lower_zir_item_to_typeck`], expanding body macros through `expand`.
-pub fn lower_zir_item_to_typeck_expanding<'a>(
+pub fn lower_zir_item_to_typeck_expanding(
     zir: blaze_zir::ZirView<'_>,
     item: usize,
     owner: ItemKey,
@@ -149,16 +143,15 @@ pub fn lower_zir_item_to_typeck_expanding<'a>(
     expand: &mut dyn blaze_zir::body::Expand,
     tys: &mut PortableTys<'_>,
     types: &mut dyn Types,
-    alloc: Alloc<'a>,
-) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError> {
+) -> Result<TypeckBody, ZirTypeckError> {
     if zir.item_source_range(item).is_none() {
         return Err(ZirTypeckError::NoItem(item));
     }
-    let body = zir.lower_item_body_expanding(item, cfg, values, expand, alloc).map_err(ZirTypeckError::Lower)?;
-    typeck_item(zir, item, body.view(), cfg, owner, tys, types, alloc)
+    let body = zir.lower_item_body_expanding(item, cfg, values, expand).map_err(ZirTypeckError::Lower)?;
+    typeck_item(zir, item, body.view(), cfg, owner, tys, types)
 }
 
-fn typeck_item<'a>(
+fn typeck_item(
     zir: blaze_zir::ZirView<'_>,
     item: usize,
     view: ZirBodyView<'_>,
@@ -166,16 +159,15 @@ fn typeck_item<'a>(
     owner: ItemKey,
     tys: &mut PortableTys<'_>,
     types: &mut dyn Types,
-    alloc: Alloc<'a>,
-) -> Result<Guarded<'a, TypeckBody>, ZirTypeckError> {
+) -> Result<TypeckBody, ZirTypeckError> {
     check_lowering(&view)?;
-    let mut body = to_typeck(&view, owner, tys, types, alloc).map_err(ZirTypeckError::Typeck)?;
+    let mut body = to_typeck(&view, owner, tys, types).map_err(ZirTypeckError::Typeck)?;
     // Body replay skips root parameter types. Read the signature's own type
     // IDs and row binders, then carry only the positional contracts across.
     if !zir.extensions.is_none() && !body.params.is_empty()
         && zir.item_kind.get(item) == Some(&blaze_zir::ItemKind::Fn.byte())
     {
-        let lowered = zir.lower_item_signature(item, cfg, alloc).map_err(ZirTypeckError::Lower)?;
+        let lowered = zir.lower_item_signature(item, cfg).map_err(ZirTypeckError::Lower)?;
         let signature = lowered.view();
         check_lowering(&signature)?;
         record_param_callables(&signature, &mut tys.body.param_callables)
@@ -185,7 +177,7 @@ fn typeck_item<'a>(
         }
     }
     if let Some((mode, _)) = verification_signature(zir, item) {
-        body.value_mut().fn_mode = mode;
+        body.fn_mode = mode;
     }
     Ok(body)
 }
@@ -534,7 +526,7 @@ impl GapText {
 
     /// `text`, its first [`GapText::MOST`] bytes at most, cut at a char boundary.
     pub fn of(text: &str) -> GapText {
-        const { assert!(GapText::MOST <= Cast::<u8, usize>::widen(u8::MAX)); }
+        const { assert!(GapText::MOST <= u8::MAX as usize); }
         let mut end = text.len().min(GapText::MOST);
         while !text.is_char_boundary(end) {
             end -= 1;
@@ -680,35 +672,11 @@ pub enum PathNs {
     Value,
 }
 
-/// An owned conversion result paired with one teardown capability for all its columns.
-pub struct Guarded<'a, T> {
-    inner: (T, Alloc<'a>),
-    // Cache replay can reconstruct syntax without borrowing the original type table.
-    pub(crate) projected: Option<alloc::boxed::Box<BodyMetadata<'a>>>,
-}
-
-impl<'a, T> Guarded<'a, T> {
-    pub(crate) fn new( value: T, alloc: Alloc<'a>) -> Self {
-        let release: fn((T, Alloc<'a>)) = |(value, alloc)| drop(value);
-        Self { inner: (value, alloc), projected: None }
-    }
-
-    // A public mutable reference would let callers swap storage independently of its allocator.
-    pub(crate) fn value_mut( &mut self) -> &mut T {
-        &mut self.inner.0
-    }
-}
-
-impl<'a, T> core::ops::Deref for Guarded<'a, T> {
-    type Target = T;
-
-    fn deref(&self) -> &T {
-        &self.inner.0
-    }
-}
-
 /// A body in blaze-typeck's form: the columns [`TypeckBody::view`] lends.
+#[derive(Clone)]
 pub struct TypeckBody {
+    // Cache replay can reconstruct syntax without borrowing the original type table.
+    pub(crate) projected: Option<alloc::boxed::Box<BodyMetadata>>,
     pub owner: ItemKey,
     pub fn_mode: blaze_zir::FnMode,
     pub edition: tc::Edition,
@@ -843,46 +811,28 @@ pub struct InlineForSite {
     pub kind: InlineForKind,
 }
 
-impl Guarded<'_, TypeckBody> {
-    /// A projection borrows the original type IDs with its own dense occurrence IDs.
-    pub fn view<'b>(&'b self, types: PTys<'b>) -> tc::BodyView<'b> {
-        TypeckBody::view(self, self.projected.as_ref().map_or(types, |rows| rows.view(types)))
-    }
-
-    /// Preserve a projection's occurrence IDs when changing arenas.
-    pub fn copy_in<'a>(&self, alloc: Alloc<'a>) -> Guarded<'a, TypeckBody> {
-        self.clone()
-    }
-
-    fn retain_occurrences(&mut self, rows: &BodyMetadata<'_>) -> Result<(), CheckError> {
-        let alloc = self.inner.1;
+impl TypeckBody {
+    fn retain_occurrences(&mut self, rows: &BodyMetadata) -> Result<(), CheckError> {
         if let Some(saved) = &mut self.projected {
             // Signature lowering supplies parameter contracts after body lowering.
-            saved.param_callables.try_extend_from_slice(&rows.param_callables).map_err(tc::error::table_alloc)?;
+            saved.param_callables.try_reserve(rows.param_callables.len()).map_err(tc::error::table_alloc)?;
+            saved.param_callables.extend_from_slice(&rows.param_callables);
         } else if rows.fn_hazards.is_some() || !rows.block_hazards.is_empty() || !rows.is_patterns.is_empty()
             || !rows.callables.is_empty() || !rows.param_callables.is_empty()
         {
-            let saved = rows.try_clone_in(alloc).map_err(tc::error::table_alloc)?;
-            self.projected = Some(blaze_own::try_box_in(saved, alloc).map_err(|r| tc::error::table_alloc(r.why))?);
+            let saved = rows.try_clone().map_err(tc::error::table_alloc)?;
+            self.projected = Some(tc::error::boxed(saved).map_err(tc::error::table_alloc)?);
         }
         Ok(())
     }
 }
 
-impl<'a> CloneIn<Alloc<'a>> for Guarded<'_, TypeckBody> {
-    type In = Guarded<'a, TypeckBody>;
-
-    fn try_clone_in(&self, alloc: Alloc<'a>) -> Result<Self::In, blaze_own::AllocFailure> {
-        let mut copy = TypeckBody::try_clone_in(self, alloc)?;
-        copy.projected = self.projected.as_ref().map(|rows| blaze_own::BoxCompat::try_clone_in(rows, alloc)).transpose()?;
-        Ok(copy)
-    }
-}
 
 impl TypeckBody {
     /// Begin an execution body or a conversion from ZIR with empty side columns.
     pub(crate) fn empty(owner: ItemKey, edition: tc::Edition, root: ExprId) -> Self {
         Self {
+            projected: None,
             owner,
             fn_mode: blaze_zir::FnMode::Exec,
             edition,
@@ -946,83 +896,13 @@ impl TypeckBody {
         }
     }
 
-    /// Keep the converted columns after releasing the conversion arena.
-    /// Type indices still refer to the caller's portable type table.
-    pub fn copy_in<'a>(&self, alloc: Alloc<'a>) -> Guarded<'a, TypeckBody> {
-        self.clone()
-    }
 }
 
-impl<'a> CloneIn<Alloc<'a>> for TypeckBody {
-    type In = Guarded<'a, TypeckBody>;
-
-    fn try_clone_in(&self, alloc: Alloc<'a>) -> Result<Self::In, blaze_own::AllocFailure> {
-        let mut copy = Guarded::new(Self::empty(self.owner, self.edition, self.root), alloc);
-        let out = copy.value_mut();
-        out.fn_mode = self.fn_mode;
-        out.coroutine = self.coroutine;
-        out.ensures_ret = self.ensures_ret;
-        out.params.try_extend_from_slice(&self.params)?;
-        out.exprs.try_extend_from_slice(&self.exprs)?;
-        out.source_exprs.try_extend_from_slice(&self.source_exprs)?;
-        out.source_pats.try_extend_from_slice(&self.source_pats)?;
-        out.expr_ranges.try_extend_from_slice(&self.expr_ranges)?;
-        out.pats.try_extend_from_slice(&self.pats)?;
-        out.pat_ranges.try_extend_from_slice(&self.pat_ranges)?;
-        out.stmts.try_extend_from_slice(&self.stmts)?;
-        out.expr_lists.try_extend_from_slice(&self.expr_lists)?;
-        out.pat_lists.try_extend_from_slice(&self.pat_lists)?;
-        out.stmt_lists.try_extend_from_slice(&self.stmt_lists)?;
-        out.arms.try_extend_from_slice(&self.arms)?;
-        out.field_inits.try_extend_from_slice(&self.field_inits)?;
-        out.field_pats.try_extend_from_slice(&self.field_pats)?;
-        out.paths.try_extend_from_slice(&self.paths)?;
-        out.path_marks.try_extend_from_slice(&self.path_marks)?;
-        out.path_ns.try_extend_from_slice(&self.path_ns)?;
-        out.segments.try_extend_from_slice(&self.segments)?;
-        out.segment_ranges.try_extend_from_slice(&self.segment_ranges)?;
-        out.type_lists.try_extend_from_slice(&self.type_lists)?;
-        out.type_list_ranges.try_extend_from_slice(&self.type_list_ranges)?;
-        out.method_name_ranges.try_extend_from_slice(&self.method_name_ranges)?;
-        out.opt_types.try_extend_from_slice(&self.opt_types)?;
-        out.fmt_uses.try_extend_from_slice(&self.fmt_uses)?;
-        out.asm_pieces.try_extend_from_slice(&self.asm_pieces)?;
-        out.asm_operands.try_extend_from_slice(&self.asm_operands)?;
-        out.asm_clobbers.try_extend_from_slice(&self.asm_clobbers)?;
-        out.call_arg_ints.try_extend_from_slice(&self.call_arg_ints)?;
-        out.legacy_args.try_extend_from_slice(&self.legacy_args)?;
-        out.unsafe_blocks.try_extend_from_slice(&self.unsafe_blocks)?;
-        out.synthetic_matches.try_extend_from_slice(&self.synthetic_matches)?;
-        out.expr_editions.try_extend_from_slice(&self.expr_editions)?;
-        out.pat_editions.try_extend_from_slice(&self.pat_editions)?;
-        out.super_lets.try_extend_from_slice(&self.super_lets)?;
-        out.ghost_lets.try_extend_from_slice(&self.ghost_lets)?;
-        out.ghost_blocks.try_extend_from_slice(&self.ghost_blocks)?;
-        out.proof_blocks.try_extend_from_slice(&self.proof_blocks)?;
-        out.region_stmts.try_extend_from_slice(&self.region_stmts)?;
-        out.with_stmts.try_extend_from_slice(&self.with_stmts)?;
-        out.with_blocks.try_extend_from_slice(&self.with_blocks)?;
-        out.pat_regions.try_extend_from_slice(&self.pat_regions)?;
-        out.expr_regions.try_extend_from_slice(&self.expr_regions)?;
-        out.const_gaps.try_extend_from_slice(&self.const_gaps)?;
-        out.record_expr_schemas.try_extend_from_slice(&self.record_expr_schemas)?;
-        out.closure_param_regions.try_extend_from_slice(&self.closure_param_regions)?;
-        out.loop_marks.try_extend_from_slice(&self.loop_marks)?;
-        out.for_indices_loops.try_extend_from_slice(&self.for_indices_loops)?;
-        out.mut_method_bases.try_extend_from_slice(&self.mut_method_bases)?;
-        out.inline_fors.try_extend_from_slice(&self.inline_fors)?;
-        out.requires.try_extend_from_slice(&self.requires)?;
-        out.decreases.try_extend_from_slice(&self.decreases)?;
-        out.recommends.try_extend_from_slice(&self.recommends)?;
-        out.ensures.try_extend_from_slice(&self.ensures)?;
-        Ok::<_, blaze_own::AllocFailure>(out.asm_text.push_str(self.asm_text.as_str()))?;
-        Ok(copy)
-    }
-}
 
 impl TypeckBody {
     /// The body as blaze-typeck reads it, its types in `types` (the table [`to_typeck`] filled).
     pub fn view<'b>(&'b self, types: PTys<'b>) -> tc::BodyView<'b> {
+        let types = self.projected.as_ref().map_or(types, |rows| rows.view(types));
         tc::BodyView {
             owner: self.owner,
             fn_mode: self.fn_mode,
@@ -1301,11 +1181,11 @@ const INITIAL_ROWS: usize = 4096;
 
 /// Scratch rows are ordinary values. Release their buffer on refusal as well as success.
 #[inline]
-fn scratch_vec<'a, T>(capacity: usize, alloc: Alloc<'a>) -> GuardedVec<'a, T> {
-    GuardedVec::with_capacity_in(capacity.min(INITIAL_ROWS), alloc)
+fn scratch_vec<T>(capacity: usize) -> Vec<T> {
+    Vec::with_capacity(capacity.min(INITIAL_ROWS))
 }
 
-struct Conv<'v, 't, 'x, 'y, 'a> {
+struct Conv<'v, 't, 'x, 'y> {
     v: &'v ZirBodyView<'v>,
     tys: &'x mut PortableTys<'y>,
     types: &'t mut dyn Types,
@@ -1318,10 +1198,10 @@ struct Conv<'v, 't, 'x, 'y, 'a> {
     has_reflected_field: bool,
     /// Synthetic `Expr::Tuple` nodes queued for multi-spread record literals (`.{ ..a, ..b }`),
     /// appended immediately after `0..view.exprs.len()` so ZIR `ExprId` numbering stays 1-to-1.
-    synth_spread_tuples: GuardedVec<'a, (ExprId, List, tc::Range, tc::Edition)>,
+    synth_spread_tuples: Vec<(ExprId, List, tc::Range, tc::Edition)>,
 }
 
-impl Conv<'_, '_, '_, '_, '_> {
+impl Conv<'_, '_, '_, '_> {
     fn refuse<T>(&self, what: &'static str, r: BodyRange) -> Result<T, Refused> {
         Err(Refused::Form { what, range: self.v.site(r)? })
     }
@@ -1565,11 +1445,11 @@ impl Conv<'_, '_, '_, '_, '_> {
     /// and a list of lifetimes alone leaves the types to inference, as `Cow::<'a>::from`
     /// does in Rust (lifetimes may be written without the types after them). The path
     /// segment or method scope places each written constant in its enclosing block.
-    fn type_args(&mut self, l: List, r: BodyRange, on: ArgList, alloc: Alloc<'_>) -> Result<(List, bool), Refused> {
+    fn type_args(&mut self, l: List, r: BodyRange, on: ArgList) -> Result<(List, bool), Refused> {
         let rows = self.v.rows(l)?;
-        let mut at = scratch_vec::<PTy>(0, alloc);
+        let mut at = scratch_vec::<PTy>(0);
         // Where each argument in `at` is written (BodyView::type_list_ranges), index for index.
-        let mut ranges = scratch_vec::<tc::Range>(0, alloc);
+        let mut ranges = scratch_vec::<tc::Range>(0);
         let mut has_const = false;
         for &n in rows {
             // The argument's place among the segment's type and const arguments: `at` holds
@@ -1615,7 +1495,7 @@ impl Conv<'_, '_, '_, '_, '_> {
             }
         }
         // Pad over lists pushed with no ranges (a type alias's expansion), then align.
-        self.out.type_list_ranges.resize((args.start as usize), tc::Range::default());
+        self.out.type_list_ranges.resize(args.start as usize, tc::Range::default());
         self.out.type_list_ranges.extend_from_slice(&ranges);
         Ok((args, !at.is_empty()))
     }
@@ -1680,7 +1560,7 @@ impl Conv<'_, '_, '_, '_, '_> {
 
     /// A body path; `anchors` admits a qualified path (`<T as Tr>::x`, `<T>::x`), which names a
     /// value only. `ns` is the namespace its site resolves it in ([`PathNs`]).
-    fn path(&mut self, p: PathIdx, anchors: bool, ns: PathNs, alloc: Alloc<'_>) -> Result<PathIdx, Refused> {
+    fn path(&mut self, p: PathIdx, anchors: bool, ns: PathNs) -> Result<PathIdx, Refused> {
         let r = self.v.path_range(p)?;
         let path = self.v.path(p)?;
         if let Some(l) = path.lang {
@@ -1692,12 +1572,12 @@ impl Conv<'_, '_, '_, '_, '_> {
             return Ok(at);
         }
         let Some(scope) = path.scope else { return self.refuse("a path with no scope", r) };
-        let mut segs = scratch_vec::<tc::Segment>(0, alloc);
+        let mut segs = scratch_vec::<tc::Segment>(0);
         // `::x` (the Reference, "Paths": a global path) starts at the root rustc names
         // `{{root}}`: the crate root in edition 2015, the extern prelude from 2018. The world's
         // resolution reads it as its first segment, as it reads `crate` and `super`.
         // Where each of `segs` is written (BodyView::segment_ranges); `{{root}}` is no text.
-        let mut seg_ranges = scratch_vec::<tc::Range>(0, alloc);
+        let mut seg_ranges = scratch_vec::<tc::Range>(0);
         if path.absolute {
             segs.push(tc::Segment { name: Name::of("{{root}}"), generic_args: List::EMPTY, has_args: false });
             seg_ranges.push(tc::Range::default());
@@ -1726,21 +1606,21 @@ impl Conv<'_, '_, '_, '_, '_> {
                     let TypeRef::Path(tp) = self.v.ty(tt)? else {
                         return self.refuse("a path anchor whose trait is not a path", r);
                     };
-                    Some(self.trait_path(tp, scope, alloc)?)
+                    Some(self.trait_path(tp, scope)?)
                 }
             };
             let ty_range = range(self.v.site(self.v.type_range(t)?)?);
             anchor = Some(tc::Anchor { ty, trait_, ty_range });
             rest = after;
         }
-        self.push_segments(p, rest, r, &mut segs, &mut seg_ranges, alloc)?;
+        self.push_segments(p, rest, r, &mut segs, &mut seg_ranges)?;
         // A segment naming a type alias whose aliased type fixes arguments takes the aliased
         // type's arguments ([`Types::alias_args`]: the alias expanded at the path).
         if anchor.is_none() {
             let lead = segs.len().checked_sub(rest.len()).ok_or(CheckError::Limit(tc::Limit::Table))?;
-            let mut expanded = scratch_vec::<PTy>(0, alloc);
+            let mut expanded = scratch_vec::<PTy>(0);
             let named = {
-                let mut written = scratch_vec::<&[PTy]>(0, alloc);
+                let mut written = scratch_vec::<&[PTy]>(0);
                 for s in segs.iter().skip(lead) {
                     let args = tc::body::slice("type_lists", &self.out.type_lists, s.generic_args)?;
                     written.push(args);
@@ -1748,7 +1628,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                 self.types.alias_args(self.v, p, ns, &written, self.tys, &mut |t| expanded.push(t))?
             };
             if let Some(i) = named {
-                let Some(seg) = lead.checked_add((i as usize)).and_then(|at| segs.get_mut(at)) else {
+                let Some(seg) = lead.checked_add(i as usize).and_then(|at| segs.get_mut(at)) else {
                     return self.refuse("a type alias's segment past its path", r);
                 };
                 let new = list_span(self.out.type_lists.len(), len(expanded.len())?)?;
@@ -1760,7 +1640,7 @@ impl Conv<'_, '_, '_, '_, '_> {
         }
         let segments = list_span(self.out.segments.len(), len(segs.len())?)?;
         self.out.segments.extend_from_slice(&segs);
-        self.out.segment_ranges.resize((segments.start as usize), tc::Range::default());
+        self.out.segment_ranges.resize(segments.start as usize, tc::Range::default());
         self.out.segment_ranges.extend_from_slice(&seg_ranges);
         let at = PathIdx(len(self.out.paths.len())?);
         let mark = self.v.mark_of_path(p)?;
@@ -1771,23 +1651,23 @@ impl Conv<'_, '_, '_, '_, '_> {
     }
 
     /// The trait of a path anchor, `Tr` of `<T as Tr>::x`, as a path with no anchor of its own.
-    fn trait_path(&mut self, p: PathIdx, scope: ScopeId, alloc: Alloc<'_>) -> Result<PathIdx, Refused> {
+    fn trait_path(&mut self, p: PathIdx, scope: ScopeId) -> Result<PathIdx, Refused> {
         let r = self.v.path_range(p)?;
         let path = self.v.path(p)?;
         if path.lang.is_some() {
             return self.refuse("a lang item's path as an anchor's trait", r);
         }
-        let mut segs = scratch_vec::<tc::Segment>(0, alloc);
-        let mut seg_ranges = scratch_vec::<tc::Range>(0, alloc);
+        let mut segs = scratch_vec::<tc::Segment>(0);
+        let mut seg_ranges = scratch_vec::<tc::Range>(0);
         if path.absolute {
             segs.push(tc::Segment { name: Name::of("{{root}}"), generic_args: List::EMPTY, has_args: false });
             seg_ranges.push(tc::Range::default());
         }
         let rows = self.v.segments(path)?;
-        self.push_segments(p, rows, r, &mut segs, &mut seg_ranges, alloc)?;
+        self.push_segments(p, rows, r, &mut segs, &mut seg_ranges)?;
         let segments = list_span(self.out.segments.len(), len(segs.len())?)?;
         self.out.segments.extend_from_slice(&segs);
-        self.out.segment_ranges.resize((segments.start as usize), tc::Range::default());
+        self.out.segment_ranges.resize(segments.start as usize, tc::Range::default());
         self.out.segment_ranges.extend_from_slice(&seg_ranges);
         let at = PathIdx(len(self.out.paths.len())?);
         let mark = self.v.mark_of_path(p)?;
@@ -1810,7 +1690,7 @@ impl Conv<'_, '_, '_, '_, '_> {
             generic_args: List::EMPTY,
             has_args: false,
         });
-        self.out.segment_ranges.resize((segments.start as usize), tc::Range::default());
+        self.out.segment_ranges.resize(segments.start as usize, tc::Range::default());
         self.out.segment_ranges.push(written);
         let at = PathIdx(len(self.out.paths.len())?);
         self.out.paths.push(tc::BodyPath {
@@ -1833,9 +1713,8 @@ impl Conv<'_, '_, '_, '_, '_> {
         p: PathIdx,
         rows: &[Node],
         r: BodyRange,
-        segs: &mut GuardedVec<'_, tc::Segment>,
-        ranges: &mut GuardedVec<'_, tc::Range>,
-        alloc: Alloc<'_>,
+        segs: &mut Vec<tc::Segment>,
+        ranges: &mut Vec<tc::Range>,
     ) -> Result<(), Refused> {
         // Each row's index among ALL of `p`'s segment rows ([`ArgAt::segment`]): `rows` is a
         // suffix of them.
@@ -1862,7 +1741,7 @@ impl Conv<'_, '_, '_, '_, '_> {
             if s.parenthesized || s.return_notation {
                 return self.refuse("parenthesized arguments in a body path", r);
             }
-            let (generic_args, has_args) = if s.has_args { self.type_args(s.args, r, ArgList::Path { path: p, segment }, alloc)? } else { (List::EMPTY, false) };
+            let (generic_args, has_args) = if s.has_args { self.type_args(s.args, r, ArgList::Path { path: p, segment })? } else { (List::EMPTY, false) };
             segs.push(tc::Segment { name, generic_args, has_args });
             ranges.push(written);
         }
@@ -1887,7 +1766,7 @@ impl Conv<'_, '_, '_, '_, '_> {
         })
     }
 
-    fn expr(&mut self, e: ExprId, macro_written: bool, alloc: Alloc<'_>) -> Result<tc::Expr, Refused> {
+    fn expr(&mut self, e: ExprId, macro_written: bool) -> Result<tc::Expr, Refused> {
         let r = self.v.expr_range(e)?;
         Ok(match self.v.expr(e)? {
             Expr::Missing => tc::Expr::Missing,
@@ -1902,7 +1781,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                 tc::Expr::Lit(self.lit(l, r)?)
             }
             Expr::Local { pat, .. } => tc::Expr::Local(pat),
-            Expr::Path(p) => tc::Expr::Path(self.path(p, true, PathNs::Value, alloc)?),
+            Expr::Path(p) => tc::Expr::Path(self.path(p, true, PathNs::Value)?),
             Expr::Paren(i) => tc::Expr::Paren(i),
             Expr::Block { stmts, tail, scope, kind } => {
                 let stmts = self.stmts(stmts)?;
@@ -1957,7 +1836,7 @@ impl Conv<'_, '_, '_, '_, '_> {
             }
             Expr::MethodCall { row, scope } => {
                 let m = MethodCall::decode(self.v.row(row)?)?;
-                let generic_args = if m.has_args { self.type_args(m.generic_args, r, ArgList::Method(scope), alloc)?.0 } else { List::EMPTY };
+                let generic_args = if m.has_args { self.type_args(m.generic_args, r, ArgList::Method(scope))?.0 } else { List::EMPTY };
                 if m.has_args {
                     let rows = self.v.rows(m.generic_args)?;
                     let mut only_ty: Option<TypeId> = None;
@@ -2037,7 +1916,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                         return self.refuse("multiple spread bases are only supported on structural record literals", r);
                     }
                 };
-                let path = self.path(path, false, PathNs::Type, alloc)?;
+                let path = self.path(path, false, PathNs::Type)?;
                 let list = list_span(self.out.field_inits.len(), fields.len)?;
                 for &n in self.v.rows(fields)? {
                     let f = FieldInit::decode(n)?;
@@ -2072,8 +1951,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                 };
                 let list = list_span(self.out.field_inits.len(), fields.len)?;
                 let rows = self.v.rows(fields)?;
-                let scratch = self.tys.alloc();
-                let mut named = { let alloc = scratch; scratch_vec::<(&str, usize, Name)>(rows.len(), alloc) };
+                let mut named = scratch_vec::<(&str, usize, Name)>(rows.len());
                 for (i, &n) in rows.iter().enumerate() {
                     let f = FieldInit::decode(n)?;
                     let text = self.v.name_text(f.name)?;
@@ -2093,7 +1971,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                     self.out.record_expr_schemas.push((e, MULTI_SPREAD_RECORD_SCHEMA));
                 } else if matches!(base, tc::StructBase::None) {
                     named.sort_unstable_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
-                    let mut sorted_names = { let alloc = scratch; scratch_vec::<Name>(named.len(), alloc) };
+                    let mut sorted_names = scratch_vec::<Name>(named.len());
                     for &(_, _, nm) in named.iter() {
                         sorted_names.push(nm);
                     }
@@ -2235,7 +2113,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                     // does not keep: refused by name, never guessed.
                     Count::Star => {
                         let template = self.v.text_at(f.template)?;
-                        let colon = (spec_r.raw().start.saturating_sub(f.template.raw().start).saturating_sub(1) as usize);
+                        let colon = spec_r.raw().start.saturating_sub(f.template.raw().start).saturating_sub(1) as usize;
                         let open = template.get(..colon).and_then(|t| t.rfind('{'));
                         let implicit = open.and_then(|o| template.get(o + 1..colon)).is_some_and(|a| a.trim().is_empty());
                         if !implicit {
@@ -2268,7 +2146,7 @@ impl Conv<'_, '_, '_, '_, '_> {
         Ok(None)
     }
 
-    fn pat(&mut self, p: PatId, alloc: Alloc<'_>) -> Result<tc::Pat, Refused> {
+    fn pat(&mut self, p: PatId) -> Result<tc::Pat, Refused> {
         let r = self.v.pat_range(p)?;
         let pat = self.v.pat(p)?;
         if matches!(pat, Pat::Lit(Lit::Int(_) | Lit::Byte | Lit::Char) | Pat::NegLit(Lit::Int(_))) {
@@ -2290,12 +2168,12 @@ impl Conv<'_, '_, '_, '_, '_> {
             Pat::Ref { mutbl, inner } => tc::Pat::Ref { mutbl, inner },
             Pat::Lit(l) => tc::Pat::Lit(self.lit(l, r)?),
             Pat::NegLit(l) => tc::Pat::NegLit(self.lit(l, r)?),
-            Pat::Path(x) => tc::Pat::Path(self.path(x, true, PathNs::Value, alloc)?),
+            Pat::Path(x) => tc::Pat::Path(self.path(x, true, PathNs::Value)?),
             Pat::TupleStruct { path, elems, rest } => {
-                tc::Pat::TupleStruct { path: self.path(path, true, PathNs::Value, alloc)?, elems: self.pats(elems)?, rest }
+                tc::Pat::TupleStruct { path: self.path(path, true, PathNs::Value)?, elems: self.pats(elems)?, rest }
             }
             Pat::Struct { path, fields, rest } => {
-                let path = self.path(path, true, PathNs::Type, alloc)?;
+                let path = self.path(path, true, PathNs::Type)?;
                 let list = list_span(self.out.field_pats.len(), fields.len)?;
                 for &n in self.v.rows(fields)? {
                     let f = FieldPat::decode(n)?;
@@ -2365,13 +2243,13 @@ impl Conv<'_, '_, '_, '_, '_> {
     /// layers, `match` and `if` are followed (an array's or tuple's written elements are not
     /// spelled there), and a closure under anything else records nothing, so its signature is
     /// laid by the stricter reading.
-    fn record_let_fn_ptr_regions(&mut self, root_ty: TypeId, root_expr: ExprId, alloc: Alloc<'_>) -> Result<(), Refused> {
+    fn record_let_fn_ptr_regions(&mut self, root_ty: TypeId, root_expr: ExprId) -> Result<(), Refused> {
         type Pending = (TypeId, ExprId, LetPeel);
-        let mut stack = scratch_vec::<Pending>(0, alloc);
+        let mut stack = scratch_vec::<Pending>(0);
         // A well-formed initializer is a tree. Charge on enqueue so a malformed
         // cycle cannot grow the stack faster than the traversal spends fuel.
         let mut remaining = self.v.exprs.len();
-        let mut push = |stack: &mut GuardedVec<'_, Pending>, next: Pending| -> Result<(), CheckError> {
+        let mut push = |stack: &mut Vec<Pending>, next: Pending| -> Result<(), CheckError> {
             remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(tc::Limit::Steps))?;
             stack.push(next);
             Ok(())
@@ -2486,7 +2364,7 @@ impl Conv<'_, '_, '_, '_, '_> {
             (2, ["Box", "new", ..]) | (4, ["std" | "alloc", "boxed", "Box", "new"])))
     }
 
-    fn stmt(&mut self, s: StmtId, alloc: Alloc<'_>) -> Result<tc::Stmt, Refused> {
+    fn stmt(&mut self, s: StmtId) -> Result<tc::Stmt, Refused> {
         Ok(match self.v.stmt(s)? {
             Stmt::Let { pat, ty, init, else_ } => {
                 let lowered_ty = self.opt_ty(ty)?;
@@ -2495,7 +2373,7 @@ impl Conv<'_, '_, '_, '_, '_> {
                 }
                 if let (Some(tid), Some(init_e)) = (ty, init) {
                     self.record_callable(init_e, tid)?;
-                    self.record_let_fn_ptr_regions(tid, init_e, alloc)?;
+                    self.record_let_fn_ptr_regions(tid, init_e)?;
                     self.record_callable_type_regions(init_e, tid)?;
                 }
                 tc::Stmt::Let { pat, ty: lowered_ty, init, else_ }
@@ -2751,13 +2629,12 @@ pub fn collect_type_regions<const N: usize>(v: &ZirBodyView<'_>, root: TypeId, o
 /// Each expression's and pattern's range is item-relative (rule 71): a node an expansion made
 /// is at the macro call it came from ([`ZirBodyView::site`]). Callers read the spelling of an
 /// expanded literal through the original ZIR body view.
-pub fn to_typeck<'a>(
+pub fn to_typeck(
     view: &ZirBodyView<'_>,
     owner: ItemKey,
     tys: &mut PortableTys<'_>,
     types: &mut dyn Types,
-    alloc: Alloc<'a>,
-) -> Result<Guarded<'a, TypeckBody>, Refused> {
+) -> Result<TypeckBody, Refused> {
     let header = |word: usize| view.head.get(word).copied().ok_or(BadRow { column: "body header", tag: u16::MAX });
     if header(head::MODE)? == 0 {
         return Err(Refused::NoBody);
@@ -2777,7 +2654,7 @@ pub fn to_typeck<'a>(
             && view.head_opt(head::FLAGS).is_some_and(|flags| flags & sig::UNSAFE != 0))
             .then_some(blaze_zir::UnsafeHazards::Invalid)
     });
-    let mut out = Guarded::new(TypeckBody {
+    let mut out = TypeckBody {
         fn_mode: view.fn_mode(),
         exprs: Vec::with_capacity(view.exprs.len().min(INITIAL_ROWS)),
         expr_ranges: Vec::with_capacity(view.exprs.len().min(INITIAL_ROWS)),
@@ -2791,18 +2668,18 @@ pub fn to_typeck<'a>(
         with_blocks: blaze_zir::body::super_let::with_blocks(view),
         ensures_ret: view.ensures_ret(),
         ..TypeckBody::empty(owner, edition(ed), root)
-    }, alloc);
+    };
     for i in 0..view.exprs.len() {
-        out.value_mut().expr_ranges.push(range(view.site(view.expr_range(ExprId(len(i)?))?)?));
+        out.expr_ranges.push(range(view.site(view.expr_range(ExprId(len(i)?))?)?));
     }
     for i in 0..view.pats.len() {
-        out.value_mut().pat_ranges.push(range(view.site(view.pat_range(PatId(len(i)?))?)?));
+        out.pat_ranges.push(range(view.site(view.pat_range(PatId(len(i)?))?)?));
     }
-    let mut slice_rest = scratch_vec::<bool>(view.pats.len(), alloc);
+    let mut slice_rest = scratch_vec::<bool>(view.pats.len());
     slice_rest.resize(view.pats.len(), false);
     for i in 0..view.pats.len() {
         let Pat::Slice { elems, rest: Some(at) } = view.pat(PatId(len(i)?))? else { continue };
-        let Some(&id) = view.ids(elems)?.get((at as usize)) else {
+        let Some(&id) = view.ids(elems)?.get(at as usize) else {
             return Err(Refused::Form { what: "a slice pattern's `..` past its list", range: view.site(view.pat_range(PatId(len(i)?))?)? });
         };
         let under = if let Pat::Bind { sub: Some(s), .. } = view.pat(PatId(id))? {
@@ -2818,10 +2695,10 @@ pub fn to_typeck<'a>(
         v: view,
         tys,
         types,
-        out: out.value_mut(),
+        out: &mut out,
         slice_rest: &slice_rest,
         has_reflected_field: false,
-        synth_spread_tuples: GuardedVec::with_capacity_in(0, alloc),
+        synth_spread_tuples: Vec::with_capacity(0),
     };
     // An async fn's body: checked against its written return type, `()` when none is written.
     if header(head::FLAGS)? & blaze_zir::body::machine::sig::ASYNC != 0 {
@@ -2864,7 +2741,7 @@ pub fn to_typeck<'a>(
         if let Some(origin) = view.is_pattern_expr(id) {
             c.tys.body.is_patterns.push((id, origin));
         }
-        let e = c.expr(id, mark.is_some(), alloc)?;
+        let e = c.expr(id, mark.is_some())?;
         c.out.exprs.push(e);
     }
     for &(synth_id, elems, synth_range, synth_ed) in c.synth_spread_tuples.iter() {
@@ -2894,11 +2771,11 @@ pub fn to_typeck<'a>(
         let id = PatId(len(i)?);
         let ed = view.mark_of_pat(id)?.map_or(body_edition, |m| edition(m.edition));
         push_run(&mut c.out.pat_editions, id, ed, body_edition);
-        let p = c.pat(id, alloc)?;
+        let p = c.pat(id)?;
         c.out.pats.push(p);
     }
     for i in 0..view.stmts.len() {
-        let s = c.stmt(StmtId(len(i)?), alloc)?;
+        let s = c.stmt(StmtId(len(i)?))?;
         c.out.stmts.push(s);
     }
     c.tys.body.callables.sort_unstable_by_key(|row| row.0);
@@ -2906,7 +2783,7 @@ pub fn to_typeck<'a>(
     sort_regions(&mut c.out.pat_regions);
     sort_regions(&mut c.out.expr_regions);
     if !c.out.inline_fors.is_empty() {
-        wire_inline_fors(c.out, alloc)?;
+        wire_inline_fors(c.out)?;
     }
     if c.out.exprs.len() > (crate::body::PAT_INT_BASE as usize) {
         return Err(CheckError::Limit(crate::Limit::Table).into());
@@ -3079,7 +2956,7 @@ fn fields_call(v: &ZirBodyView<'_>, iter: ExprId) -> Result<Option<TypeId>, Refu
 /// `variants::<T>()` site with `{}` (blanking the synthetic `variants::<T>()` call and callee),
 /// and blanks every unreachable expression and pattern inside `body` and `pat` to `Missing` so
 /// writeback never reports `Unreached`.
-fn wire_inline_fors(out: &mut TypeckBody, alloc: Alloc<'_>) -> Result<(), Refused> {
+fn wire_inline_fors(out: &mut TypeckBody) -> Result<(), Refused> {
     enum Work {
         Expr(ExprId),
         Pat(PatId),
@@ -3130,7 +3007,7 @@ fn wire_inline_fors(out: &mut TypeckBody, alloc: Alloc<'_>) -> Result<(), Refuse
             tc::Expr::Block { stmts, tail, scope: ScopeId(0) };
     }
 
-    let mut work = scratch_vec::<Work>(out.inline_fors.len().saturating_mul(2), alloc);
+    let mut work = scratch_vec::<Work>(out.inline_fors.len().saturating_mul(2));
     for site in out.inline_fors.iter() {
         work.push(Work::Expr(site.body));
         work.push(Work::Pat(site.pat));
@@ -3719,9 +3596,8 @@ fn visit_lacks_fields<'a>(
 
 /// Extracts every `Lacks<field>` row-disjointness predicate declared on `view`'s generic
 /// parameters (`fn f<R: Lacks<"hp">>`) and `where` clauses (`where R: Lacks<"hp">`).
-pub fn extract_lacks_bounds<'a, 'v>(
+pub fn extract_lacks_bounds<'v>(
     view: &ZirBodyView<'v>,
-    alloc: Alloc<'a>,
 ) -> Result<Vec<LoweredLacks<'v>>, Refused> {
     let mut out = Vec::<LoweredLacks<'v>>::new();
     let mut append = |row_name: &'v str, bounds: List| -> Result<(), Refused> {
@@ -3762,7 +3638,7 @@ pub fn lower_record_type_ref(
     types: &mut dyn Types,
     tys: &mut PortableTys<'_>,
 ) -> Result<PTy, Refused> {
-    { let alloc = tys.alloc(); lower_record_type_in(view, fields, range, types, tys, alloc) }
+    lower_record_type_in(view, fields, range, types, tys)
 }
 
 fn lower_record_type_in(
@@ -3771,7 +3647,6 @@ fn lower_record_type_in(
     range: blaze_surface::Range,
     types: &mut dyn Types,
     tys: &mut PortableTys<'_>,
-    alloc: Alloc<'_>,
 ) -> Result<PTy, Refused> {
     let rows = view.rows(fields)?;
     use hashbrown::HashMap as Map;
@@ -3863,7 +3738,7 @@ fn lower_record_type_in(
     // Resolve every spread field's real UTF-8 text before sorting so `{ ..A, ..B, c: C }`,
     // `{ c: C, ..B, ..A }`, and `{ a: ..., b: ..., c: C }` ALWAYS produce the exact same
     // canonical UTF-8 field layout and `RecordSchema` hash.
-    let mut resolved = scratch_vec::<(&str, Name, PTy)>(merged.len(), alloc);
+    let mut resolved = scratch_vec::<(&str, Name, PTy)>(merged.len());
     for (&nm, &(opt_text, fty)) in merged.iter() {
         let text = match opt_text {
             Some(t) => t,
@@ -3884,8 +3759,8 @@ fn lower_record_type_in(
     }
 
     resolved.sort_unstable_by(|a, b| a.0.cmp(b.0).then_with(|| a.1.cmp(&b.1)));
-    let mut sorted_names = scratch_vec::<Name>(resolved.len(), alloc);
-    let mut sorted_tys = scratch_vec::<PTy>(resolved.len() + usize::from(row_tail.is_some()), alloc);
+    let mut sorted_names = scratch_vec::<Name>(resolved.len());
+    let mut sorted_tys = scratch_vec::<PTy>(resolved.len() + usize::from(row_tail.is_some()));
     for &(_, nm, fty) in resolved.iter() {
         sorted_names.push(nm);
         sorted_tys.push(fty);
@@ -3906,13 +3781,13 @@ fn lower_record_type_in(
 #[cfg(test)]
 mod record_ops_tests {
     use super::{
-        Alloc, BadRow, ConstIdx, DropWith, ExprId, FnMode, IntTy, Name, PTy, PatEnd, PatRange,
+        BadRow, ConstIdx, ExprId, FnMode, IntTy, Name, PTy, PatEnd, PatRange,
         PortableTys, Refused, TypeId, TypeRef, Types, UintTy, ZirBodyView, collect_type_regions,
         head, lower_record_type_ref, parse_pattern_type, pat_end, pattern_alternatives, scratch_vec, tc,
         to_typeck, verification_mode,
     };
     use crate::tests::{present, success};
-    use blaze_own::cap;
+    use alloc::{string::String, vec::Vec};
     use blaze_zir::body::form::FloatTy;
 
     #[test]
@@ -3953,16 +3828,15 @@ mod record_ops_tests {
     #[test]
     fn byte_arithmetic_keeps_exact_operand_magnitudes() -> Result<(), &'static str> {
         use blaze_zir::body::{NoModule, lower_body_with_extensions};
-        let alloc = blaze_own::testing::heap().alloc();
         let lowered = success(lower_body_with_extensions(
             r"fn f() { b'A' + 1u8; b'\xff' - 1u8; }",
-            blaze_surface::Edition::E2024, blaze_zir::Extensions::ALL_BLAZE, &mut TestCfg, &mut NoModule, alloc,
+            blaze_surface::Edition::E2024, blaze_zir::Extensions::ALL_BLAZE, &mut TestCfg, &mut NoModule,
         ));
         let source = lowered.view();
         assert!(source.diags.is_empty(), "{:?}", source.diags);
-        let mut tys = PortableTys::new_in(alloc);
-        let mut env = RecordTestTypes::new(alloc);
-        let body = success({ to_typeck(&source, tc::ItemKey(1), &mut tys, &mut env, alloc) });
+        let mut tys = PortableTys::new_in();
+        let mut env = RecordTestTypes::new();
+        let body = success({ to_typeck(&source, tc::ItemKey(1), &mut tys, &mut env) });
         let input = body.view(tys.view());
         let operands = input.exprs.iter().filter_map(|expr| {
             let tc::Expr::Binary { lhs, rhs, .. } = expr else { return None };
@@ -3984,18 +3858,17 @@ mod record_ops_tests {
                 blaze_zir::VerificationEnabled::Enabled
             }
         }
-        let alloc = blaze_own::testing::heap().alloc();
         let lowered = success(lower_body_with_extensions(
             "unsafe(ptr) fn f(cb: fn[&](u8) -> bool / e) { proof { true; } unsafe(bounds) { if x is Some(v) { v; } x is Some(y) } }",
-            blaze_surface::Edition::E2024, blaze_zir::Extensions::ALL_BLAZE, &mut VerifyCfg, &mut NoModule, alloc,
+            blaze_surface::Edition::E2024, blaze_zir::Extensions::ALL_BLAZE, &mut VerifyCfg, &mut NoModule,
         ));
         let source = lowered.view();
         assert!(source.diags.is_empty(), "{:?}", source.diags);
-        let mut tys = PortableTys::new_in(alloc);
-        let mut env = RecordTestTypes::new(alloc);
-        let body = success({ to_typeck(&source, tc::ItemKey(1), &mut tys, &mut env, alloc) });
-        let mut copy = success(blaze_own::CloneIn::try_clone_in(&body, alloc));
-        let fork = success(tys.fork_in(alloc));
+        let mut tys = PortableTys::new_in();
+        let mut env = RecordTestTypes::new();
+        let body = success({ to_typeck(&source, tc::ItemKey(1), &mut tys, &mut env) });
+        let mut copy = body.clone();
+        let fork = success(tys.fork_in());
         tys.clear();
         assert_eq!(tys.view().fn_hazards, None);
         let input = copy.view(fork.view());
@@ -4016,7 +3889,7 @@ mod record_ops_tests {
             }
         }
         assert_eq!((chains, matches), (1, 1));
-        assert!(tc::project_owned_body(&mut copy, alloc));
+        assert!(tc::project_owned_body(&mut copy));
         let cached = copy.view(tc::PTys::EMPTY);
         assert_eq!(cached.fn_hazards(), source.fn_hazards());
         let &[runtime] = cached.unsafe_blocks else { return Err("missing projected unsafe block") };
@@ -4028,27 +3901,24 @@ mod record_ops_tests {
 
     #[test]
     fn copied_item_keeps_callback_contract_from_signature() -> Result<(), &'static str> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let file = super::Guarded::new(success({
+        let file = success({
             blaze_zir::lower_file(
                 b"fn run(x: u8, cb: fn[&](u8) -> bool / e) / e { cb(x); }",
                 blaze_zir::Edition::Edition2024,
                 blaze_zir::Extensions::ALL_BLAZE,
-                alloc,
             )
-        }), alloc);
+        });
         let view = file.view();
         let item = (0..view.item_kind.len()).find(|&i| view.item_name_text(i) == "run").ok_or("missing run")?;
-        let mut tys = PortableTys::new_in(alloc);
-        let mut env = RecordTestTypes::new(alloc);
+        let mut tys = PortableTys::new_in();
+        let mut env = RecordTestTypes::new();
         let body = success({
             super::lower_zir_item_to_typeck(
                 view, item, tc::ItemKey(1), &mut TestCfg, &mut blaze_zir::body::NoModule, &mut tys, &mut env,
-                alloc,
             )
         });
-        let copy = { body.copy_in(alloc) };
-        let kept = success(tys.keep_in(alloc));
+        let copy = { body.clone() };
+        let kept = success(tys.keep_in());
         tys.clear();
         let input = copy.view(success(kept.view(&tys)));
         let &[(1, (capture, row))] = input.types.param_callables else { return Err("missing callback") };
@@ -4063,7 +3933,6 @@ mod record_ops_tests {
             blaze_surface::Edition::E2024,
             blaze_zir::Extensions::ALL_BLAZE,
             &mut TestCfg,
-            blaze_own::testing::heap().alloc(),
         ));
         let view = lowered.view();
         assert!(view.diags.is_empty(), "{:?}", view.diags);
@@ -4081,11 +3950,10 @@ mod record_ops_tests {
 
     #[test]
     fn region_walk_requires_space_and_fuel_for_the_last_child() {
-        let alloc = blaze_own::testing::heap().alloc();
         // Each nested tuple costs 31 steps. The last pair straddles 512
         // visited types while keeping fewer than 64 pending at every step.
         for (nested, leaves, complete) in [(0, 64, true), (0, 65, false), (16, 15, true), (16, 16, false)] {
-            let mut src = cap::String::new();
+            let mut src = String::new();
             src.push_str("type A = (");
             for _ in 0..nested {
                 src.push_str("(");
@@ -4104,20 +3972,18 @@ mod record_ops_tests {
         }
     }
 
-    struct RecordTestTypes<'a> {
-        aliases: cap::Vec<(Name, PTy)>,
-        field_names: cap::Vec<(Name, usize, usize)>,
-        text: cap::String,
-        alloc: Alloc<'a>,
+    struct RecordTestTypes {
+        aliases: Vec<(Name, PTy)>,
+        field_names: Vec<(Name, usize, usize)>,
+        text: String,
     }
 
-    impl<'a> RecordTestTypes<'a> {
-        fn new(alloc: Alloc<'a>) -> Self {
+    impl RecordTestTypes {
+        fn new() -> Self {
             Self {
-                aliases: cap::Vec::new(),
-                field_names: cap::Vec::new(),
-                text: cap::String::new(),
-                alloc,
+                aliases: Vec::new(),
+                field_names: Vec::new(),
+                text: String::new(),
             }
         }
 
@@ -4131,7 +3997,6 @@ mod record_ops_tests {
                 blaze_surface::Edition::E2024,
                 blaze_zir::Extensions::ALL_BLAZE,
                 &mut TestCfg,
-                self.alloc,
             ));
             let view = lowered.view();
             assert!(view.diags.is_empty(), "diags: {:?}", view.diags);
@@ -4140,15 +4005,15 @@ mod record_ops_tests {
         }
     }
 
-    impl Types for RecordTestTypes<'_> {
+    impl Types for RecordTestTypes {
         fn ty(&mut self, view: &ZirBodyView<'_>, t: TypeId, tys: &mut PortableTys<'_>) -> Result<PTy, Refused> {
             let range = view.site(view.type_range(t)?)?;
             match view.ty(t)? {
                 TypeRef::Record(fields) => lower_record_type_ref(view, fields, range, self, tys),
                 TypeRef::Union(members) => {
                     let ids = view.ids(members)?;
-                    { let alloc = self.alloc;
-                        let mut out = scratch_vec::<PTy>(ids.len(), alloc);
+                    {
+                        let mut out = scratch_vec::<PTy>(ids.len());
                         for &id in ids {
                             out.push(self.ty(view, TypeId(id), tys)?);
                         }
@@ -4254,30 +4119,28 @@ mod record_ops_tests {
         fx.impl_fn(imp, "observe", true, &[boolean], boolean);
         fx.finish();
 
-        let alloc = blaze_own::testing::heap().alloc();
         let lowered = success(blaze_zir::body::lower_body_with_extensions(
             src,
             blaze_surface::Edition::E2024,
             blaze_zir::Extensions::ALL_BLAZE,
             &mut VerifyCfg,
             &mut blaze_zir::body::NoModule,
-            alloc,
         ));
         let view = lowered.view();
         assert!(view.diags.is_empty(), "{src}: {:?}", view.diags);
-        let mut tys = PortableTys::new_in(alloc);
-        let mut env = RecordTestTypes::new(alloc);
-        let body = success({ to_typeck(&view, owner, &mut tys, &mut env, alloc) });
-        let body = { body.copy_in(alloc) };
+        let mut tys = PortableTys::new_in();
+        let mut env = RecordTestTypes::new();
+        let body = success({ to_typeck(&view, owner, &mut tys, &mut env) });
+        let body = { body.clone() };
         assert_eq!(body.fn_mode, mode, "{src}");
-        let mut cx = tc::InferCtx::new_in(alloc);
+        let mut cx = tc::InferCtx::new_in();
         let input = body.view(tys.view());
-        let checked = match success(tc::check(&input, &fx, &mut cx, &tc::Needs::new_in(alloc), alloc)) {
+        let checked = match success(tc::check(&input, &fx, &mut cx, &tc::Needs::new_in())) {
             tc::Outcome::Done(checked) => checked,
             tc::Outcome::Need(_) => return Err("unexpected verification dependency"),
         };
         {
-            let projection = { tc::project_exec(&input, &checked, alloc) };
+            let projection = { tc::project_exec(&input, &checked) };
             match mode {
                 FnMode::Spec | FnMode::Proof => assert!(matches!(projection, Ok(None)), "{src}"),
                 FnMode::Exec if checked.diags.is_empty() => {
@@ -4311,31 +4174,29 @@ mod record_ops_tests {
         let owner = fx.func("f", 0, &[union], unit, Default::default());
         fx.finish();
 
-        let alloc = blaze_own::testing::heap().alloc();
         let lowered = success(blaze_zir::body::lower_body_with_extensions(
             r"fn f(x: u8 | bool) { match x { byte @ b'\x00'..=b'\xff' => (), rest => () } }",
             blaze_surface::Edition::E2024,
             blaze_zir::Extensions::ALL_BLAZE,
             &mut TestCfg,
             &mut blaze_zir::body::NoModule,
-            alloc,
         ));
         let view = lowered.view();
         assert!(view.diags.is_empty(), "{:?}", view.diags);
-        let mut tys = PortableTys::new_in(alloc);
-        let mut env = RecordTestTypes::new(alloc);
-        let mut body = success({ to_typeck(&view, owner, &mut tys, &mut env, alloc) });
+        let mut tys = PortableTys::new_in();
+        let mut env = RecordTestTypes::new();
+        let mut body = success({ to_typeck(&view, owner, &mut tys, &mut env) });
         let [first, rest] = body.arms.as_slice() else { return Err("expected two match arms") };
         let (first, rest) = (first.pat, rest.pat);
         // The parser accepts either a type annotation or an @ payload. Supply only the
         // union member annotation here, keeping the parsed payload and its evidence intact.
-        let Some(tc::Pat::Bind { sub: Some(_), ty, .. }) = body.value_mut().pats.get_mut(first.ix()) else {
+        let Some(tc::Pat::Bind { sub: Some(_), ty, .. }) = body.pats.get_mut(first.ix()) else {
             return Err("expected a byte binding with a range payload");
         };
         *ty = Some(success(tys.intern(tc::PNode::Uint(UintTy::U8))));
         let input = body.view(tys.view());
-        let mut cx = tc::InferCtx::new_in(alloc);
-        let tc::Outcome::Done(checked) = success(tc::check(&input, &fx, &mut cx, &tc::Needs::new_in(alloc), alloc)) else {
+        let mut cx = tc::InferCtx::new_in();
+        let tc::Outcome::Done(checked) = success(tc::check(&input, &fx, &mut cx, &tc::Needs::new_in())) else {
             return Err("unexpected union dependency");
         };
         assert!(checked.diags.is_empty(), "{:?}", checked.diags);
@@ -4461,9 +4322,8 @@ mod record_ops_tests {
 
     #[test]
     fn record_spread_canonical_utf8_order_matches_explicit_record() -> Result<(), Refused> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut tys = PortableTys::new_in(alloc);
-        let mut env = RecordTestTypes::new(alloc);
+        let mut tys = PortableTys::new_in();
+        let mut env = RecordTestTypes::new();
 
         // Deliberately spread fields whose UTF-8 names span both sides of `c` (`a` < `c` < `z`),
         // which previously broke when spreads pushed `""` as their sort key (zir.rs:3299).
@@ -4497,9 +4357,8 @@ mod record_ops_tests {
 
     #[test]
     fn record_type_omission_removes_fields_and_rejects_missing_field() -> Result<(), Refused> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut tys = PortableTys::new_in(alloc);
-        let mut env = RecordTestTypes::new(alloc);
+        let mut tys = PortableTys::new_in();
+        let mut env = RecordTestTypes::new();
 
         let a_ty = env.lower_alias_sig("type A = { a: i32, b: u8, x: f32 };", &mut tys)?;
         env.define_alias("A", a_ty);
@@ -4525,9 +4384,8 @@ mod record_ops_tests {
 
     #[test]
     fn record_merge_and_omission_inside_structural_union_type() -> Result<(), Refused> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut tys = PortableTys::new_in(alloc);
-        let mut env = RecordTestTypes::new(alloc);
+        let mut tys = PortableTys::new_in();
+        let mut env = RecordTestTypes::new();
 
         let a_ty = env.lower_alias_sig("type A = { a: i32, b: u8 };", &mut tys)?;
         env.define_alias("A", a_ty);

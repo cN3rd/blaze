@@ -14,9 +14,6 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::hash_tables::ReservedSet as _;
-use blaze_own::blaze_int::{idx, len32};
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_ty::product_row::{RowPlanError, RowSide, plan_row_unify};
 
@@ -56,7 +53,7 @@ pub(crate) struct FlattenedRow {
     pub hops: u32,
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Returns `true` iff `t` resolves shallowly to an open structural record (`list.len == names.len + 1`).
     pub(crate) fn is_open_record(&mut self, t: Ty) -> bool {
         let TyView::Record(schema, list) = self.view(t) else { return false };
@@ -171,8 +168,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         fields.clear();
         let root = self.ty.shallow_resolve(root);
         let TyView::Record(mut schema, mut list) = self.ty.view(root) else { return Ok(None) };
-        let mut tails = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
-        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut tails = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+        let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         let mut duplicate: Option<Name> = None;
         let tail: Option<Ty>;
         let mut hops = 0u32;
@@ -192,7 +189,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             for (i, &nm) in names.iter().enumerate() {
                 let field_idx = crate::table_index(i)?;
                 let fty = self.ty.list_get(list, field_idx);
-                if seen.reserve_and_replace(nm).map_err(|r| table_alloc(r.why))?.is_some() {
+                if { let table = &mut seen; let key = nm; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.replace(key)) }.map_err(table_alloc)?.is_some() {
                     if duplicate.is_none() {
                         duplicate = Some(nm);
                     }
@@ -212,7 +209,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         tail = Some(cur);
                         break;
                     };
-                    if cur == root || tails.reserve_and_replace(cur).map_err(|r| table_alloc(r.why))?.is_some() {
+                    if cur == root || { let table = &mut tails; let key = cur; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.replace(key)) }.map_err(table_alloc)?.is_some() {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
                     schema = next_schema;
@@ -230,7 +227,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// identically (open or closed according to `open`), returning `(schema, canonical_names)`.
     fn find_matching_registered_schema(
         &self,
-        by_name: &hashbrown::HashMap<Name, Ty, foldhash::fast::FixedState, Alloc<'a>>,
+        by_name: &hashbrown::HashMap<Name, Ty, foldhash::fast::FixedState>,
         want_len: usize,
         open: bool,
     ) -> Option<(RecordSchema, Vec<Name>)> {
@@ -275,7 +272,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         preserve_order: bool,
     ) -> Result<Ty, Stop> {
         let open = tail.is_some();
-        let mut by_name = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut by_name = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
         for &(nm, fty) in fields {
             by_name.entry(nm).or_insert(fty);
         }
@@ -341,7 +338,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return;
         }
         let n = self.required_row_lacks.len();
-        let mut target_fields = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut target_fields = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         for &(row, field, _) in self.required_row_lacks.iter() {
             if row == to_root {
                 target_fields.insert(field);
@@ -592,7 +589,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let plan = match plan_row_unify(
             RowSide { slots: &lhs_sorted, open: fa.tail.is_some(), lacks: &lhs_lacks },
             RowSide { slots: &rhs_sorted, open: fb.tail.is_some(), lacks: &rhs_lacks },
-            self.alloc,
         ) {
             Ok(plan) => plan,
             Err(err) => {
@@ -684,7 +680,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         for (i, &(nm, fty)) in fields.iter().enumerate() {
             if nm == want {
-                let Ok(field_idx) = len32(i) else { return Ok(None) };
+                let Ok(field_idx) = u32::try_from(i) else { return Ok(None) };
                 return Ok(Some((fty, field_idx)));
             }
         }
@@ -779,17 +775,16 @@ fn row_expansion_cannot_erase_object_lifetimes() {
     use crate::machine::Plant;
     use crate::world::Reads;
 
-    let alloc = blaze_own::testing::heap().alloc();
     let world = Fx::new();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in(alloc);
+    let mut cx = crate::InferCtx::new_in();
     let tys = &mut cx.terms.cx.tys;
     let param = tys.re_early_param(0);
     let a = Ty(tys.dynamic(blaze_ty::List::EMPTY, param).node().bits());
     let b = Ty(tys.dynamic(blaze_ty::List::EMPTY, blaze_ty::Region::STATIC).node().bits());
-    let reads = Reads::new_in(&world, alloc);
-    let mut m = success(Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None, alloc));
+    let reads = Reads::new_in(&world);
+    let mut m = success(Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None));
     assert_eq!(m.unify_at(a, b, Cause::Expr(root)), Ok(false));
 }
 
@@ -802,13 +797,12 @@ fn primitive_mismatch_preserves_row_error_and_nested_rows_bind_children() {
     use crate::machine::Plant;
     use crate::world::Reads;
 
-    let alloc = blaze_own::testing::heap().alloc();
     let world = Fx::new();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in(alloc);
-    let reads = Reads::new_in(&world, alloc);
-    let mut m = success(Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None, alloc));
+    let mut cx = crate::InferCtx::new_in();
+    let reads = Reads::new_in(&world);
+    let mut m = success(Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None));
     let cause = Cause::Expr(root);
     let (x, y) = (Name::of("x"), Name::of("y"));
     let (boolean, byte) = (m.common.bool_, m.common.u8_);

@@ -96,7 +96,7 @@ enum Side {
     Closure(crate::ty::TyList),
 }
 
-impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The fn-item case of the lub of `merged` (the site's type so far) and `ty` (source `e`'s
     /// type) at site `site`; the module doc says the order.
     pub(crate) fn fn_lub(&mut self, site: u32, e: ExprId, merged: Ty, ty: Ty) -> Result<FnLub, Stop> {
@@ -386,7 +386,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             Ok::<_, Stop>(Some(()))
         })?;
         if got.is_none() {
-            self.deferred.value_mut().adj_scratch.clear();
+            self.deferred.adj_scratch.clear();
             return Ok(None);
         }
         let mut cur = self.checked_coerce_site(site)?.first_source;
@@ -409,7 +409,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             }
             cur = next;
         }
-        self.deferred.value_mut().adj_scratch.clear();
+        self.deferred.adj_scratch.clear();
         Ok(Some(ty))
     }
 
@@ -464,7 +464,6 @@ mod tests {
         use crate::world::Reads;
         use blaze_ty::effect_ty::{EffectRow, EffectSet};
 
-        let alloc = blaze_own::testing::heap().alloc();
         let mut fx = Fx::new();
         let unit = fx.unit();
         let noop = fx.func("noop", 0, &[], unit, [].into());
@@ -477,7 +476,7 @@ mod tests {
         let mut body = Bb::new();
         let arms = [body.bool(), body.bool(), body.bool()];
         let root = body.bool();
-        let mut cx = InferCtx::new_in(alloc);
+        let mut cx = InferCtx::new_in();
         let tys = &mut cx.terms.cx.tys;
         let io = tys.mk_ty_list(&[blaze_ty::Ty::UNIT]);
         let mut ptr = |effects| Ty(tys.fn_ptr(io, blaze_ty::FnHeader::RUST.with_effects(effects)).node().bits());
@@ -485,7 +484,7 @@ mod tests {
         let block = ptr(EffectSet::BLOCK);
         let suspend = ptr(EffectSet::SUSPEND);
         let expected = ptr(EffectSet::BLOCK.union(EffectSet::SUSPEND));
-        let mut m = Machine::new_in(body.view(noop, root), Reads::new_in(&fx, alloc), &mut cx, Plant::None, alloc)?;
+        let mut m = Machine::new_in(body.view(noop, root), Reads::new_in(&fx), &mut cx, Plant::None)?;
         let args = m.mk_list(&[])?;
         let f = m.mk(TyView::FnDef(noop, args))?;
         let g = m.mk(TyView::FnDef(read, args))?;
@@ -506,9 +505,8 @@ mod tests {
     fn run_check(
         fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId,
     ) -> Result<crate::Checked<'static>, crate::error::CheckError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = InferCtx::new_in(alloc);
-        match crate::check_with(&b.view(owner, root), fx, &mut cx, &crate::world::Needs::new_in(alloc), crate::machine::Plant::None, alloc)? {
+        let mut cx = InferCtx::new_in();
+        match crate::check_with(&b.view(owner, root), fx, &mut cx, &crate::world::Needs::new_in(), crate::machine::Plant::None)? {
             crate::Outcome::Done(c) => Ok(c),
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
         }

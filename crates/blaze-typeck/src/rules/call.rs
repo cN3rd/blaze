@@ -32,7 +32,7 @@ fn missing_row(column: &'static str, row: usize) -> CheckError {
     }
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Calls, including implicit calls, are checked at their use site. A pointer
     /// or closure has no logical signature and can only be invoked at runtime.
     pub(super) fn check_call_mode(&mut self, call: ExprId, target: FnMode) {
@@ -143,8 +143,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn fn_def_sig(&mut self, k: ItemKey, args: TyList, cause: Cause) -> Result<Option<(TyList, Ty)>, Stop> {
         let Some(sig) = self.reads.fn_sig(k)? else { return Ok(None) };
         let first_row = self.projected.len();
-        let mut inputs = crate::scratch_vec::<Ty>(self.alloc);
-        ({  inputs.try_reserve(sig.inputs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut inputs = alloc::vec::Vec::<Ty>::new();
+        ({  inputs.try_reserve(sig.inputs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         for &t in sig.inputs {
             let value = self.lower(sig.types, t, Lower::Args(args), cause)?;
             inputs.push(value);
@@ -277,9 +277,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// `Fn` while the closure's own kind inference variable is still unconstrained.
     fn overloaded_call_min_kind(&mut self, root: Ty) -> Result<Option<crate::ty::ClosureKind>, Stop> {
         const MAX_EDGES: u32 = 65_536;
-        let mut stack = crate::scratch_vec::<Ty>(self.alloc);
+        let mut stack = alloc::vec::Vec::<Ty>::new();
         stack.push(root);
-        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         let mut min_kind: Option<crate::ty::ClosureKind> = None;
         let mut remaining = MAX_EDGES;
         while let Some(ty) = stack.pop() {
@@ -548,9 +548,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 mod tests {
     use crate::fixture::{Bb, Fx};
     use crate::ids::FnPtrHeader;
-    use crate::portable::PNode;
-    use crate::{BodyView, Def, DiagCode, Edition, InferCtx, LangItem, Needs, Outcome, check};
-    use edition::PackageEdition;
+
+    use crate::InferCtx;
+
 
     #[test]
     fn callable_kind_reaches_the_first_field_of_a_wide_tuple() -> Result<(), crate::Stop> {
@@ -560,14 +560,13 @@ mod tests {
         use crate::ty::{ClosureKind, TyView, TypeCtx};
         use crate::world::Reads;
 
-        let alloc = blaze_own::testing::heap().alloc();
         let mut body = Bb::new();
         let result = body.bool();
         let expr = body.closure(&[], result);
         let world = Fx::new();
-        let mut cx = InferCtx::new_in(alloc);
-        let reads = Reads::new_in(&world, alloc);
-        let mut m = Machine::new_in(body.view(ItemKey(42), expr), reads, &mut cx, Plant::None, alloc)?;
+        let mut cx = InferCtx::new_in();
+        let reads = Reads::new_in(&world);
+        let mut m = Machine::new_in(body.view(ItemKey(42), expr), reads, &mut cx, Plant::None)?;
         m.record_closure(PendingClosure {
             expr,
             return_site: None,

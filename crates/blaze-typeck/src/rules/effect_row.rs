@@ -83,7 +83,7 @@ pub enum EffectRowDecodeError {
     UnknownEffect(NameIdx),
     RepeatedEffect(NameIdx),
     InvalidVariable(NameIdx),
-    VariableIndex { name: NameIdx, cause: blaze_own::blaze_int::Narrowed },
+    VariableIndex { name: NameIdx, cause: core::num::TryFromIntError },
     MissingVariable,
     Row(EffectPolyError),
 }
@@ -125,7 +125,7 @@ fn binder_var(
         let key = view.name(var)?;
         if key == wanted {
             let slot = distinct + usize::from(owner.is_some());
-            return blaze_own::blaze_int::len32(slot).map(EffectVar)
+            return u32::try_from(slot).map(EffectVar)
                 .map_err(|cause| EffectRowDecodeError::VariableIndex { name, cause });
         }
         let [a, b, c, d] = seen;
@@ -234,7 +234,7 @@ pub(crate) fn contract<K: Copy + Ord>(slots: &[(K, Callable)], key: K) -> Option
     slots.get(index).map(|slot| slot.1)
 }
 
-impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     pub(super) fn captures_fit(&self, closure: crate::ExprId, allowed: CallableCapture) -> bool {
         use crate::columns::CaptureKind;
         let first = self.captures.partition_point(|row| row.0 < closure);
@@ -317,7 +317,7 @@ mod tests {
         ] {
             let lowered = blaze_zir::body::lower_signature_with_extensions(
                 src, blaze_surface::Edition::E2024, blaze_zir::Extensions::ALL_BLAZE,
-                &mut Cfg, blaze_own::testing::heap().alloc(),
+                &mut Cfg,
             ).map_err(|_| "signature lowering")?;
             let view = lowered.view();
             let id = TypeId(view.head_opt(head::TY).ok_or("missing alias")?);
@@ -337,7 +337,7 @@ mod tests {
         let lowered = blaze_zir::body::lower_signature_with_extensions(
             "fn run(a: fn() / x, b: fn() / x, c: fn() / y, d: fn() / e) / e {}",
             blaze_surface::Edition::E2024, blaze_zir::Extensions::ALL_BLAZE,
-            &mut Cfg, blaze_own::testing::heap().alloc(),
+            &mut Cfg,
         ).map_err(|_| "signature lowering")?;
         let view = lowered.view();
         let params = view.rows(view.fn_param_rows().ok_or("parameters")?).map_err(|_| "parameter rows")?;
@@ -355,7 +355,7 @@ mod tests {
         use blaze_zir::body::{TypeId, head};
         let lowered = blaze_zir::body::lower_signature_with_extensions(
             "type F = &fn();", blaze_surface::Edition::E2024, blaze_zir::Extensions::ALL_BLAZE,
-            &mut Cfg, blaze_own::testing::heap().alloc(),
+            &mut Cfg,
         ).map_err(|_| "signature lowering")?;
         let view = lowered.view();
         let id = TypeId(view.head_opt(head::TY).ok_or("missing alias")?);
@@ -372,7 +372,6 @@ mod tests {
                 blaze_surface::Edition::E2024,
                 blaze_zir::Extensions::ALL_BLAZE,
                 &mut Cfg,
-                blaze_own::testing::heap().alloc(),
             ) {
                 Ok(lowered) => lowered,
                 Err(need) => panic!("cannot lower fixture {source}: {need:?}"),

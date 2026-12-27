@@ -8,9 +8,6 @@
 
 // #![deny(blaze::std_use)]
 
-use blaze_own::cap::VecCompat;
-use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
 use crate::error::table_alloc;
 
 use crate::error::{CheckError, Malformed};
@@ -58,10 +55,9 @@ pub(crate) const fn rhs_evaluation(op: BinOp) -> RhsEvaluation {
 pub fn check_body<'a, W: crate::World>(
     body: &BodyView<'_>,
     world: &W,
-    hints: &crate::Needs<'_>,
-    alloc: Alloc<'a>,
+    hints: &crate::Needs,
 ) -> Result<crate::Outcome<'a>, CheckError> {
-    crate::infer::with_worker(alloc, |cx| crate::check(body, world, cx, hints, alloc))
+    crate::infer::with_worker(|cx| crate::check(body, world, cx, hints))
 }
 
 /// Like [`check_body`], with storage the caller can reuse across checks.
@@ -70,11 +66,10 @@ pub fn check_body<'a, W: crate::World>(
 pub fn check_body_with_scratch<'a, W: crate::World>(
     body: &BodyView<'_>,
     world: &W,
-    hints: &crate::Needs<'_>,
-    alloc: Alloc<'a>,
+    hints: &crate::Needs,
     scratch: &mut crate::infer::InferScratch<'a>,
 ) -> Result<crate::Outcome<'a>, CheckError> {
-    scratch.check_body_in(body, world, hints, alloc, alloc)
+    scratch.check_body_in(body, world, hints)
 }
 
 /// A literal.
@@ -749,12 +744,12 @@ impl<'b> BodyView<'b> {
 
     /// Where `type_lists[i]` is written, when known (not empty).
     pub(crate) fn type_arg_range(&self, i: u32) -> Option<Range> {
-        self.type_list_ranges.get((i as usize)).copied().filter(|r| r.end > r.start)
+        self.type_list_ranges.get(i as usize).copied().filter(|r| r.end > r.start)
     }
 
     /// Where `segments[i]` is written, when known (not empty).
     pub(crate) fn segment_range(&self, i: u32) -> Option<Range> {
-        self.segment_ranges.get((i as usize)).copied().filter(|r| r.end > r.start)
+        self.segment_ranges.get(i as usize).copied().filter(|r| r.end > r.start)
     }
 
     /// Where the method call `e`'s name is written, when known (not empty).
@@ -905,18 +900,18 @@ impl<'b> BodyView<'b> {
             Expr::Become { value } => out.push(value),
             Expr::Call { callee, args } => {
                 out.push(callee);
-                out.try_extend_from_slice(self.expr_list(args)?).map_err(table_alloc)?;
+                crate::error::extend(&mut *out, self.expr_list(args)?).map_err(table_alloc)?;
             }
             Expr::MethodCall { receiver, args, .. } => {
                 out.push(receiver);
-                out.try_extend_from_slice(self.expr_list(args)?).map_err(table_alloc)?;
+                crate::error::extend(&mut *out, self.expr_list(args)?).map_err(table_alloc)?;
             }
             Expr::Binary { lhs, rhs, .. } | Expr::Assign { lhs, rhs } | Expr::AssignOp { lhs, rhs, .. } => {
                 out.extend([lhs, rhs]);
             }
             Expr::Index { base, index } => out.extend([base, index]),
             Expr::Tuple { elems } | Expr::Array { elems } | Expr::FormatArgs { args: elems, .. } => {
-                out.try_extend_from_slice(self.expr_list(elems)?).map_err(table_alloc)?;
+                crate::error::extend(&mut *out, self.expr_list(elems)?).map_err(table_alloc)?;
             }
             Expr::Asm { operands, .. } => {
                 for o in self.asm_operand_list(operands)? {

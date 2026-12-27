@@ -2,12 +2,9 @@
 //! Admit only heads for which equality of Shape implies equality of Self.
 //! A fingerprint is never evidence for a semantic verdict.
 
-use blaze_own::hash_tables::ReservedMap as _;
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use crate::error::table_alloc;
-use blaze_own::blaze_int::idx;
 
 use crate::{
     ImplPolarity, IntTy, ItemKey, LangItem, PNode, Question, Reads, ResolveError, Shape,
@@ -99,7 +96,7 @@ impl TraitBitRow<'_> {
     }
 
     pub fn impl_key(&self, ordinal: u32) -> Option<ItemKey> {
-        self.impls.get((ordinal as usize)).copied()
+        self.impls.get(ordinal as usize).copied()
     }
 
     #[inline]
@@ -176,7 +173,7 @@ impl Masks {
     /// Callers have already excluded blankets. Even an unusable candidate
     /// blocks an absence proof. Never deduplicate a competing exact row.
     fn record<W: World>(
-        &mut self, reads: &mut Reads<'_, '_, W>, key: ItemKey, shape: Shape, bucket: &[ItemKey], slot: usize,
+        &mut self, reads: &mut Reads<'_, W>, key: ItemKey, shape: Shape, bucket: &[ItemKey], slot: usize,
     ) -> Result<Option<ItemKey>, ResolveError> {
         let (word, flag) = bit(slot);
         if !bucket.is_empty() {
@@ -216,11 +213,11 @@ pub struct TraitBitMatrix {
 impl TraitBitMatrix {
     /// Supply non-lang traits in priority order (e.g. Default, Iterator,
     /// AsRef and Into have no dedicated LangItem). Never enumerate the world.
-    pub fn compile<'a, W: World>(
-        world: &W, traits: &[ItemKey], selves: &[PNode], alloc: Alloc<'a>,
-    ) -> Result<crate::zir::Guarded<'a, Self>, ResolveError> {
-        let mut reads = Reads::new_in(world, alloc);
-        let mut heads = crate::scratch_vec(alloc);
+    pub fn compile<W: World>(
+        world: &W, traits: &[ItemKey], selves: &[PNode],
+    ) -> Result<Self, ResolveError> {
+        let mut reads = Reads::new_in(world);
+        let mut heads = alloc::vec::Vec::new();
         for &node in selves {
             if let Some(shape) = head(node) {
                 heads.push(shape);
@@ -237,7 +234,7 @@ impl TraitBitMatrix {
             reads.lang_item(LangItem::FmtDebug)?,
         ];
         // Three stable buckets preserve caller order within each priority.
-        let mut definitions = core::array::from_fn::<_, 3, _>(|_| crate::scratch_vec::<(ItemKey, bool)>(alloc));
+        let mut definitions = core::array::from_fn::<_, 3, _>(|_| alloc::vec::Vec::<(ItemKey, bool)>::new());
         for &key in traits {
             if let Some(def) = reads.trait_def(key)? {
                 let builtin = builtins.contains(&Some(key));
@@ -247,7 +244,7 @@ impl TraitBitMatrix {
             }
         }
         let mut slots = Map::<ItemKey, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
-        let mut columns = crate::scratch_vec::<Column>(alloc);
+        let mut columns = alloc::vec::Vec::<Column>::new();
         let mut tracked = [0; 2];
         let mut blanket_or_wildcard_mask = [0; 2];
         for &(key, ordinary) in definitions.iter().flat_map(|group| group.iter()) {
@@ -264,12 +261,12 @@ impl TraitBitMatrix {
             if !eligible {
                 *blanket_or_wildcard_mask.get_mut(word).ok_or(crate::CheckError::Limit(crate::Limit::Table))? |= flag;
             }
-            let _previous = { slots.reserve_and_insert(key, slot) }.map_err(|r| table_alloc(r.why))?;
+            let _previous = { { let table = &mut slots; let key = key; let value = slot; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) } }.map_err(table_alloc)?;
             columns.push(Column { key, eligible });
         }
-        let mut rows = crate::scratch_vec(alloc);
-        let mut bases = crate::scratch_vec(alloc);
-        let mut impls = crate::scratch_vec(alloc);
+        let mut rows = alloc::vec::Vec::new();
+        let mut bases = alloc::vec::Vec::new();
+        let mut impls = alloc::vec::Vec::new();
         for &shape in heads.iter() {
             bases.push(crate::table_index(impls.len())?);
             let mut masks = Masks::default();
@@ -290,7 +287,7 @@ impl TraitBitMatrix {
         if let Some(q) = reads.first_hole() {
             return Err(ResolveError::Missing(q));
         }
-        Ok(crate::zir::Guarded::new(Self {
+        Ok(Self {
             slots: slots,
             heads: heads,
             rows: rows,
@@ -298,7 +295,7 @@ impl TraitBitMatrix {
             impls: impls,
             tracked,
             blanket_or_wildcard_mask,
-        }, alloc))
+        })
     }
 
     pub fn slot(&self, key: ItemKey) -> Option<usize> {
@@ -330,7 +327,7 @@ impl TraitBitMatrix {
     /// rules out blankets. Leave absence disabled. A semantic proof for
     /// `holds` would require extra world reads that can enqueue fills or gaps.
     pub(crate) fn single<'w, W: World>(
-        reads: &mut Reads<'w, '_, W>, key: ItemKey, shape: Shape, bucket: &'w [ItemKey],
+        reads: &mut Reads<'w, W>, key: ItemKey, shape: Shape, bucket: &'w [ItemKey],
     ) -> Result<Option<TraitBitRow<'w>>, ResolveError> {
         let mut masks = Masks::default();
         if masks.record(reads, key, shape, bucket, 0)?.is_none() {
@@ -350,17 +347,15 @@ impl TraitBitMatrix {
 mod tests {
     use super::{
         ImplPolarity, ItemKey, LangItem, ObligationFilter, PNode, Question, ResolveError, Shape,
-        TraitBitMatrix, idx,
+        TraitBitMatrix,
     };
     use alloc::vec::Vec;
     use super::BitMatVerdict::{NeedFullSolver, ProvenUnconditional, ProvenUnsat};
     use crate::fixture::Fx;
     use crate::{List, Name, PortableTys};
-    use blaze_own::testing::heap;
 
     #[test]
     fn compare_with_unaccelerated_selection() -> Result<(), ResolveError> {
-        let alloc = heap().alloc();
         let mut fx = Fx::new();
         let b = fx.ty(PNode::Bool);
         let c = fx.ty(PNode::Char);
@@ -392,25 +387,25 @@ mod tests {
         fx.finish();
 
         let nodes = [PNode::Bool, PNode::Char, PNode::Adt(owner, List::EMPTY)];
-        let matrix = TraitBitMatrix::compile(&fx, &traits, &nodes, alloc)?;
-        let mut ground = PortableTys::new_in(alloc);
+        let matrix = TraitBitMatrix::compile(&fx, &traits, &nodes)?;
+        let mut ground = PortableTys::new_in();
         for node in nodes {
             let arg = ground.intern(node)?;
             let row = matrix.row(node);
             for tr in traits {
-                let full = crate::instance::select_impl(&fx, tr, &[arg], &mut ground, alloc);
-                assert_eq!(crate::select_impl(&fx, tr, &[arg], &mut ground, alloc), full);
+                let full = crate::instance::select_impl(&fx, tr, &[arg], &mut ground);
+                assert_eq!(crate::select_impl(&fx, tr, &[arg], &mut ground), full);
                 let verdict = matrix.verdict(tr, &[node]);
                 match verdict {
                     ProvenUnconditional(i) => {
                         let Some(key) = row.impl_key(i) else { panic!("missing impl at ordinal {i}") };
                         assert_eq!(full, Ok(Some((key, List::EMPTY))));
                         assert_eq!(key, if node == PNode::Bool { plain_b } else { plain_unit });
-                        assert!(crate::holds(&fx, tr, &[arg], &ground, alloc)?);
+                        assert!(crate::holds(&fx, tr, &[arg], &ground)?);
                     }
                     ProvenUnsat => {
                         assert_eq!(full, Ok(None));
-                        assert!(!crate::holds(&fx, tr, &[arg], &ground, alloc)?);
+                        assert!(!crate::holds(&fx, tr, &[arg], &ground)?);
                     }
                     NeedFullSolver => assert!(tr == blanket || (node == PNode::Bool && tr != plain && tr != absent)),
                 }
@@ -426,7 +421,6 @@ mod tests {
 
     #[test]
     fn unknowns_synthesis_and_parameters_are_residual() -> Result<(), ResolveError> {
-        let alloc = heap().alloc();
         let mut fx = Fx::new();
         let plain = fx.tr("Plain", 1, Default::default(), &[]);
         let auto = fx.tr("Auto", 1, Default::default(), &[]);
@@ -448,7 +442,7 @@ mod tests {
         let mut nodes = Vec::new();
         nodes.extend_from_slice(&unknown);
         nodes.push(PNode::Bool);
-        let matrix = TraitBitMatrix::compile(&fx, &traits, &nodes, alloc)?;
+        let matrix = TraitBitMatrix::compile(&fx, &traits, &nodes)?;
         assert_eq!(matrix.heads.as_slice(), &[Shape::Bool]);
         assert_eq!(matrix.slot(plain), Some(2));
         for node in unknown {
@@ -468,7 +462,6 @@ mod tests {
 
     #[test]
     fn wide_bucket_needs_the_inner_type() -> Result<(), ResolveError> {
-        let alloc = heap().alloc();
         let mut fx = Fx::new();
         let tr = fx.tr("Wide", 1, Default::default(), &[]);
         let mut keys = Vec::new();
@@ -480,23 +473,22 @@ mod tests {
             keys.push((slice, imp));
         }
         fx.finish();
-        let mut ground = PortableTys::new_in(alloc);
+        let mut ground = PortableTys::new_in();
         for i in [0, 47, 95] {
             let (ty, imp) = keys[i];
             let arg = ground.copy_from(fx.t.view(), ty, None)?;
             let node = ground.view().node(arg)?;
-            let matrix = TraitBitMatrix::compile(&fx, &[tr], &[node], alloc)?;
+            let matrix = TraitBitMatrix::compile(&fx, &[tr], &[node])?;
             assert_eq!(matrix.verdict(tr, &[node]), NeedFullSolver);
-            let full = crate::instance::select_impl(&fx, tr, &[arg], &mut ground, alloc);
+            let full = crate::instance::select_impl(&fx, tr, &[arg], &mut ground);
             assert_eq!(full, Ok(Some((imp, List::EMPTY))));
-            assert_eq!(crate::select_impl(&fx, tr, &[arg], &mut ground, alloc), full);
+            assert_eq!(crate::select_impl(&fx, tr, &[arg], &mut ground), full);
         }
         Ok(())
     }
 
     #[test]
     fn synthesized_traits_keep_hot_slots_without_negative_proofs() -> Result<(), ResolveError> {
-        let alloc = heap().alloc();
         let mut fx = Fx::new();
         let mut traits = Vec::new();
         for _ in 0..130 {
@@ -510,7 +502,7 @@ mod tests {
             traits.push(key);
         }
         fx.finish();
-        let matrix = TraitBitMatrix::compile(&fx, &traits, &[PNode::Bool], alloc)?;
+        let matrix = TraitBitMatrix::compile(&fx, &traits, &[PNode::Bool])?;
         for (slot, &key) in traits[130..].iter().enumerate() {
             assert_eq!(matrix.slot(key), Some(slot));
             assert_eq!(matrix.verdict(key, &[PNode::Bool]), NeedFullSolver);
@@ -522,7 +514,6 @@ mod tests {
 
     #[test]
     fn dense_words_rank_and_overflow() -> Result<(), ResolveError> {
-        let alloc = heap().alloc();
         let mut fx = Fx::new();
         let b = fx.ty(PNode::Bool);
         let c = fx.ty(PNode::Char);
@@ -541,13 +532,13 @@ mod tests {
             }
         }
         fx.finish();
-        let matrix = TraitBitMatrix::compile(&fx, &traits, &[PNode::Char, PNode::Bool, PNode::Bool], alloc)?;
+        let matrix = TraitBitMatrix::compile(&fx, &traits, &[PNode::Char, PNode::Bool, PNode::Bool])?;
         let all = matrix.row(PNode::Bool);
         assert_eq!(all.filter_obligations_mask(!0), ObligationFilter { unsat: 0, residual: 0 });
         assert_eq!(all.filter_obligations_mask128([!0; 2]),
             ObligationFilter { unsat: [0; 2], residual: [0; 2] });
         for ordinal in 0u32..128 {
-            let i = (ordinal as usize);
+            let i = ordinal as usize;
             assert_eq!(matrix.slot(traits[i]), Some(i));
             assert_eq!(all.verdict(i), ProvenUnconditional(ordinal));
             assert_eq!(all.impl_key(ordinal), Some(winners[i]));
@@ -569,7 +560,6 @@ mod tests {
 
     #[test]
     fn unread_predicates_cannot_prove_a_candidate() {
-        let alloc = heap().alloc();
         let mut fx = Fx::new();
         let tr = fx.tr("Missing", 1, Default::default(), &[]);
         let b = fx.ty(PNode::Bool);
@@ -577,10 +567,10 @@ mod tests {
         fx.finish();
         let question = Question::Predicates(imp);
         fx.withhold(question);
-        assert!(matches!(TraitBitMatrix::compile(&fx, &[tr], &[PNode::Bool], alloc),
+        assert!(matches!(TraitBitMatrix::compile(&fx, &[tr], &[PNode::Bool]),
             Err(ResolveError::Missing(q)) if q == question));
-        let mut ground = PortableTys::new_in(alloc);
+        let mut ground = PortableTys::new_in();
         let arg = crate::tests::success(ground.intern(PNode::Bool));
-        assert_eq!(crate::select_impl(&fx, tr, &[arg], &mut ground, alloc), Err(ResolveError::Missing(question)));
+        assert_eq!(crate::select_impl(&fx, tr, &[arg], &mut ground), Err(ResolveError::Missing(question)));
     }
 }

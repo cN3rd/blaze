@@ -7,11 +7,8 @@
 //! table's type, read in place ... ids the shared table gains later are never visible to that
 //! body (its own ids occupy that range)".
 
-use blaze_own::Erased;
 use alloc::vec::Vec;
-use blaze_own::testing::Counting;
 use blaze_sim::{Broke, Config, Tape};
-use blaze_own::testing::TestHeap;
 use std::format;
 
 use crate::error::{CheckError, Malformed};
@@ -48,8 +45,8 @@ fn draw_node(tape: &Tape, len: u32, lists: &[List], body: bool) -> PNode {
 }
 
 /// Interns `n` random nodes and lists into `t`, returning what was interned in order.
-fn grow(tape: &Tape, t: &mut PortableTys<'_>, n: usize, body: bool, ops: &mut Vec<Op, TestHeap>) -> Result<(), CheckError> {
-    let mut lists: Vec<List, TestHeap> = Vec::new();
+fn grow(tape: &Tape, t: &mut PortableTys<'_>, n: usize, body: bool, ops: &mut Vec<Op>) -> Result<(), CheckError> {
+    let mut lists: Vec<List> = Vec::new();
     for _ in 0..n {
         let len = crate::table_index(t.len())?;
         if len > 0 && tape.one_in(3, "a list") {
@@ -103,7 +100,7 @@ enum Read {
     Untruncated,
 }
 
-fn kept_view<'s>(own: &'s OwnTys<'_>, base: &'s PortableTys<'_>, read: Read) -> Result<PTys<'s>, CheckError> {
+fn kept_view<'s>(own: &'s OwnTys, base: &'s PortableTys<'_>, read: Read) -> Result<PTys<'s>, CheckError> {
     match read {
         Read::Truncated => own.view(base),
         Read::Untruncated => own.view_untruncated(base),
@@ -112,20 +109,20 @@ fn kept_view<'s>(own: &'s OwnTys<'_>, base: &'s PortableTys<'_>, read: Read) -> 
 
 fn overlay_property(tape: &Tape, read: Read) -> Result<(), Broke> {
     let harness = |e: CheckError| Broke::Harness(format!("{e:?}"));
-    let mut base = PortableTys::new_in(blaze_own::testing::heap().alloc());
-    let mut scratch: Vec<Op, TestHeap> = Vec::new();
+    let mut base = PortableTys::new_in();
+    let mut scratch: Vec<Op> = Vec::new();
     grow(tape, &mut base, tape.index(40, "base size"), false, &mut scratch).map_err(harness)?;
     let base_len = base.len();
-    let mut fork = base.fork_in(blaze_own::testing::heap().alloc()).map_err(harness)?;
+    let mut fork = base.fork_in().map_err(harness)?;
     let (kept, body_ids) = {
-        let mut over = PortableTys::over(&base, blaze_own::testing::heap().alloc()).map_err(harness)?;
+        let mut over = PortableTys::over(&base).map_err(harness)?;
         // A body's own type first, so every case has one.
-        let mut ops: Vec<Op, TestHeap> = Vec::new();
+        let mut ops: Vec<Op> = Vec::new();
         let first = over.intern(PNode::Infer).map_err(harness)?;
         ops.push(Op::Node(PNode::Infer));
         grow(tape, &mut over, tape.index(30, "body size"), true, &mut ops).map_err(harness)?;
         // The same interns into the copy: each answer equal.
-        let mut replay = PortableTys::over(&base, blaze_own::testing::heap().alloc()).map_err(harness)?;
+        let mut replay = PortableTys::over(&base).map_err(harness)?;
         for op in ops.iter() {
             let (a, b) = match *op {
                 Op::Node(n) => (replay.intern(n).map(|t| t.0), fork.intern(n).map(|t| t.0)),
@@ -144,10 +141,10 @@ fn overlay_property(tape: &Tape, read: Read) -> Result<(), Broke> {
             return Err(Broke::Oracle("a body's own type was read from the records' table".into()));
         }
         // No overlay of an overlay.
-        if !matches!(PortableTys::over(&over, blaze_own::testing::heap().alloc()), Err(CheckError::Malformed(Malformed::Overlay { .. }))) {
+        if !matches!(PortableTys::over(&over), Err(CheckError::Malformed(Malformed::Overlay { .. }))) {
             return Err(Broke::Oracle("an overlay over an overlay was made".into()));
         }
-        (over.keep_in(blaze_own::testing::heap().alloc()).map_err(harness)?, over.len() - base_len)
+        (over.keep_in().map_err(harness)?, over.len() - base_len)
     };
     if base.len() != base_len {
         return Err(Broke::Oracle(format!("the records' table grew from {base_len} to {} under a body", base.len())));
@@ -172,52 +169,42 @@ fn an_overlay_reads_as_the_copy() {
 /// The planted bug: the kept part read over the base at its current length.
 #[test]
 fn the_oracle_catches_a_later_base_id() {
-    blaze_sim::control(Config::cases(400), Read::Truncated, Read::Untruncated, "over a grown base differs", overlay_property);
+    crate::tests::control(Config::cases(400), Read::Truncated, Read::Untruncated, "over a grown base differs", overlay_property);
 }
 
 /// A kept body read over a base shorter than the one it was made over is refused by name.
 #[test]
 fn a_kept_body_over_a_shorter_base_is_refused() {
-    let mut base = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    let mut base = PortableTys::new_in();
     base.intern(PNode::Bool).unwrap();
     let kept = {
-        let mut over = PortableTys::over(&base, blaze_own::testing::heap().alloc()).unwrap();
+        let mut over = PortableTys::over(&base).unwrap();
         over.intern(PNode::Infer).unwrap();
-        over.keep_in(blaze_own::testing::heap().alloc()).unwrap()
+        over.keep_in().unwrap()
     };
-    let shorter = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    let shorter = PortableTys::new_in();
     let got = kept.view(&shorter).map(|v| v.len());
     assert!(matches!(got, Err(CheckError::Malformed(Malformed::Overlay { base: 1, have: 0 }))), "{got:?}");
 }
 
-/// Making an overlay allocates nothing, and its own types cost the same over a base of ten
-/// nodes as over one of twenty thousand: nothing of the base is copied or hashed again.
+/// Both a small and a large base are borrowed in place, not copied into the overlay.
 #[test]
-fn an_overlay_costs_nothing_of_its_base() {
-    let own_cost = |base_size: u32| -> (usize, usize, usize) {
-        let mut base = PortableTys::new_in(blaze_own::testing::heap().alloc());
+fn an_overlay_borrows_its_base() {
+    for base_size in [10, 20_000] {
+        let mut base = PortableTys::new_in();
         for i in 0..base_size {
             base.intern(PNode::Param(i)).unwrap();
         }
-        let counting = Erased::new(Counting::new(TestHeap));
-        let made;
-        {
-            let mut over = PortableTys::over(&base, counting.handle()).unwrap();
-            made = counting.inner().allocations();
-            // In the base: found there, nothing added.
-            assert_eq!(over.intern(PNode::Param(3)).unwrap(), PTy(3));
-            let infer = over.intern(PNode::Infer).unwrap();
-            assert_eq!(infer, PTy(base_size));
-            over.intern(PNode::Slice(infer)).unwrap();
-            over.intern_list(&[infer, PTy(1)]).unwrap();
-            let bytes = counting.inner().live_bytes();
-            drop(over);
-            (made, bytes, counting.inner().live())
-        }
-    };
-    let (made_small, bytes_small, live_small) = own_cost(10);
-    let (made_big, bytes_big, live_big) = own_cost(20_000);
-    assert_eq!((made_small, made_big), (0, 0), "making an overlay allocated");
-    assert_eq!(bytes_small, bytes_big, "an overlay's own types cost more over a bigger base");
-    assert_eq!((live_small, live_big), (0, 0), "an overlay left blocks live");
+        let mut over = PortableTys::over(&base).unwrap();
+        assert_eq!(over.intern(PNode::Param(3)).unwrap(), PTy(3));
+        let infer = over.intern(PNode::Infer).unwrap();
+        assert_eq!(infer, PTy(base_size));
+        over.intern(PNode::Slice(infer)).unwrap();
+        over.intern_list(&[infer, PTy(1)]).unwrap();
+        assert!(core::ptr::eq(
+            over.view().get(PTy(3)).unwrap(),
+            base.view().get(PTy(3)).unwrap(),
+        ));
+        assert_eq!(over.keep_in().unwrap().own_len(), 2);
+    }
 }

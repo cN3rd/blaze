@@ -115,7 +115,7 @@ impl crate::stalled::Stalled {
     }
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Whether a `No` to `args[0]: tr<args[1]>` (`tr` the `Unsize` or `CoerceUnsized` lang
     /// trait) may rest only on an auto trait of a superset interior (the module doc).
     pub(crate) fn unsize_no_may_rest_on_interior(&mut self, tr: ItemKey, args: TyList) -> Result<bool, Stop> {
@@ -171,7 +171,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// async block's `Future`, another body's `CoroutineOf`, or an opaque type (its hidden type
     /// is read by the solver, not here, and may be either).
     fn holds_fixed_interior(&mut self, t: Ty) -> Result<bool, Stop> {
-        let mut work = crate::scratch_vec::<Ty>(self.alloc);
+        let mut work = alloc::vec::Vec::<Ty>::new();
         work.push(t);
         let mut remaining = crate::u32_to_usize(MOST_NODES);
         while let Some(x) = work.pop() {
@@ -203,8 +203,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// the object); `None` when no object there names an auto trait. A post-order rebuild on
     /// an explicit stack, no recursion.
     fn without_auto_traits(&mut self, t: Ty) -> Result<Option<Ty>, Stop> {
-        let mut work = crate::scratch_vec::<Step>(self.alloc);
-        let mut done = crate::scratch_vec::<Ty>(self.alloc);
+        let mut work = alloc::vec::Vec::<Step>::new();
+        let mut done = alloc::vec::Vec::<Ty>::new();
         work.push(Step::Enter(t));
         let mut dropped = false;
         // Reserve each entry before pushing it, including exits and object predicates.
@@ -217,7 +217,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         TyView::Dynamic(preds) => {
                             let n = self.ty.list_len(preds);
                             remaining = remaining.checked_sub(n).ok_or(CheckError::Limit(Limit::Steps))?;
-                            let mut kept = crate::scratch_vec::<Ty>(self.alloc);
+                            let mut kept = alloc::vec::Vec::<Ty>::new();
                             for i in 0..n {
                                 let row = self.ty.list_get(preds, i);
                                 if !matches!(self.view(row), TyView::ExAuto(_)) {

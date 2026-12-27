@@ -3,7 +3,6 @@
 //! (`/Volumes/Projects/ref-relax/relax/libs/relax/types/src`). This file dispatches a frame to
 //! its rule and holds what several rules share: argument checking and the `rvalue_hint`.
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_zir::FnMode;
 
@@ -122,7 +121,7 @@ enum HeaderPolicy {
 /// A by-value capture must keep the receiver of either destructor intact. Use
 /// the conservative nominal lookup, including blanket contextual destructors.
 pub(crate) fn has_capture_destructor<W: World>(
-    reads: &mut Reads<'_, '_, W>,
+    reads: &mut Reads<'_, W>,
     adt: ItemKey,
     tr: ItemKey,
 ) -> Result<bool, Stop> {
@@ -134,7 +133,7 @@ pub(crate) fn has_capture_destructor<W: World>(
 /// self types. Exact requires a nominal match and propagates malformed self types.
 /// Pod counts only readable, exact nominal matches. All propagate cold reads.
 fn has_adt_marker<W: World>(
-    reads: &mut Reads<'_, '_, W>,
+    reads: &mut Reads<'_, W>,
     adt: ItemKey,
     marker: AdtMarker,
     policy: HeaderPolicy,
@@ -163,7 +162,7 @@ fn has_adt_marker<W: World>(
     Ok(false)
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// One step of `e`'s rule (`check_expr_kind`).
     pub(crate) fn expr_rule(&mut self, mut f: Frame, e: ExprId, expr: Expr) -> Result<Flow, Stop> {
         // These three rules reserve f.c for the enclosing const depth. A deferred
@@ -352,7 +351,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let formals = self.ty.list_len(f.l);
         // Two passes over the arguments at most.
         for _ in 0..2 {
-            while let Some(&arg) = args.get((f.a as usize)) {
+            while let Some(&arg) = args.get(f.a as usize) {
                 let i = f.a;
                 f.a = i.checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
                 let is_closure = matches!(self.body.expr(arg)?, Expr::Closure { .. });

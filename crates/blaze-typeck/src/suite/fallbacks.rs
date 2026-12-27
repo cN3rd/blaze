@@ -47,8 +47,8 @@ fn record_case(file_schema: bool) -> (Result<Outcome<'static>, CheckError>, Expr
     let r = b.bind("r");
     let s = b.let_(r, None, lit);
     let root = b.block(&[s], None);
-    let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
-    let got = check_with(&b.view(h, root), &fx, &mut cx, &Needs::new_in(blaze_own::testing::heap().alloc()), Plant::None, blaze_own::testing::heap().alloc());
+    let mut cx = InferCtx::new_in();
+    let got = check_with(&b.view(h, root), &fx, &mut cx, &Needs::new_in(), Plant::None);
     (got, lit)
 }
 
@@ -112,8 +112,8 @@ fn defaults_case(at: DefaultsAt) -> (Result<alloc::vec::Vec<(DiagCode, u32)>, Ch
         }
     };
     let root = b.block(&[s], None);
-    let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
-    let got = check_with(&b.view(h, root), &fx, &mut cx, &Needs::new_in(blaze_own::testing::heap().alloc()), Plant::None, blaze_own::testing::heap().alloc());
+    let mut cx = InferCtx::new_in();
+    let got = check_with(&b.view(h, root), &fx, &mut cx, &Needs::new_in(), Plant::None);
     let got = got.map(|o| match o {
         Outcome::Done(c) => {
             let mut v: alloc::vec::Vec<(DiagCode, u32)> = c.diags.iter().map(|d| (d.code, d.at.start)).collect();
@@ -191,10 +191,9 @@ fn a_withheld_fact_is_a_need_not_no_findings() {
         (fx, top, mid)
     };
     let (fx, top, _) = world(false);
-    let alloc = blaze_own::testing::heap().alloc();
     let check = |fx: &Fx, top| {
-        check_adt_capabilities(fx, top, alloc)
-            .map(|v| crate::guard_nested_vec(v, alloc))
+        check_adt_capabilities(fx, top)
+            .map(|v| v)
     };
     let found = check(&fx, top).expect("the answered world");
     assert_eq!(found.len(), 1, "the control finds `inner.cap`");

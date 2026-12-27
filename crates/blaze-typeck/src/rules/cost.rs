@@ -158,7 +158,7 @@ fn clamp_u8(v: u32) -> u8 {
     u8::try_from(v).unwrap_or(u8::MAX)
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Checked complexity cost-contract pass (`#[blaze::cost(..)]`), after the end sequence.
     pub(crate) fn cost_contract(&mut self) -> Result<(), Stop> {
         if self.errors > 0 {
@@ -204,17 +204,16 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let space_budget = owner_cost.space();
         let sync_budget = owner_cost.sync();
 
-        let alloc = self.alloc;
-        let mut callees = crate::scratch_vec::<(ExprId, ItemKey)>(alloc);
-        ({ callees.try_reserve(self.callees.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut callees = alloc::vec::Vec::<(ExprId, ItemKey)>::new();
+        ({ callees.try_reserve(self.callees.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         for &(e, k, _) in &self.callees {
             callees.push((e, k));
         }
         callees.sort_unstable_by_key(|&pair| pair);
 
-        let mut cache = crate::scratch_vec::<(ItemKey, CostContract)>(alloc);
-        let mut stack = crate::scratch_vec::<Visit>(alloc);
-        let mut kids = crate::scratch_vec::<ExprId>(alloc);
+        let mut cache = alloc::vec::Vec::<(ItemKey, CostContract)>::new();
+        let mut stack = alloc::vec::Vec::<Visit>::new();
+        let mut kids = alloc::vec::Vec::<ExprId>::new();
 
         stack.push(Visit { e: body.root, time_depth: 0, space_depth: 0 });
         let mut remaining = body.exprs.len().saturating_mul(4).saturating_add(64);
@@ -357,7 +356,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if kids.len() > remaining.saturating_sub(stack.len()) {
                 return Err(CheckError::Limit(Limit::Steps).into());
             }
-            ({ stack.try_reserve(kids.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+            ({ stack.try_reserve(kids.len()) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
             for &k in kids.iter().rev() {
                 let value = Visit { e: k, time_depth: next_time, space_depth: next_space };
                 stack.push(value);

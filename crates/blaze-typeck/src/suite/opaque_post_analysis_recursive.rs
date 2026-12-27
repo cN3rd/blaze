@@ -47,7 +47,6 @@
 
 use alloc::vec::Vec;
 
-use blaze_own::Alloc;
 
 use crate::fixture::Fx;
 use crate::ids::{Abi, FnPtrHeader, ItemKey, LangItem, List, Mutbl, Name, Safety, UintTy};
@@ -147,17 +146,16 @@ fn flat_of(w: &World, ground: &mut PortableTys<'_>, u: PTy) -> List {
 #[test]
 fn a_recursive_boxed_future_reveals_one_layer_at_an_instance() {
     let w = world();
-    let alloc: Alloc<'static> = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let future = ground.intern(PNode::Coroutine { owner: w.f, ordinal: 0, args: List::EMPTY }).expect("intern");
     let args = flat_of(&w, &mut ground, future);
-    let r = crate::resolve_instance(&w.fx, w.next, args, &mut ground, alloc)
+    let r = crate::resolve_instance(&w.fx, w.next, args, &mut ground)
         .unwrap_or_else(|e| panic!("resolving next at Flat<f's future, fn f>: {e}"));
     assert_eq!(r.item, w.flat_next, "`<Flat<f's future, fn f> as Iterator>::next` is `Flat`'s impl's `next`");
 }
 
 /// Ground type `t` of `ground` in `cx`, its bodies' types read through `reads`.
-fn import_ground(cx: &mut crate::InferCtx<'static>, reads: &mut crate::world::Reads<'_, 'static, Fx>, ground: &PortableTys<'_>, t: PTy) -> Ty {
+fn import_ground(cx: &mut crate::InferCtx<'static>, reads: &mut crate::world::Reads<'_, Fx>, ground: &PortableTys<'_>, t: PTy) -> Ty {
     let mut src = crate::instance::Asked { reads };
     crate::instance::import(cx, &mut src, ground.view(), t, &[], 0).expect("a ground type imports")
 }
@@ -170,18 +168,17 @@ fn import_ground(cx: &mut crate::InferCtx<'static>, reads: &mut crate::world::Re
 #[test]
 fn each_where_clause_of_the_recursive_instance_holds_alone() {
     let w = world();
-    let alloc: Alloc<'static> = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let future = ground.intern(PNode::Coroutine { owner: w.f, ordinal: 0, args: List::EMPTY }).expect("intern");
     let f_g = ground.intern(PNode::FnDef(w.f, List::EMPTY)).expect("intern");
     let unit = ground.intern(PNode::Tuple(List::EMPTY)).expect("intern");
-    match crate::holds(&w.fx, w.fn_once, &[f_g, unit], &mut ground, alloc) {
+    match crate::holds(&w.fx, w.fn_once, &[f_g, unit], &mut ground) {
         Ok(true) => {}
         other => panic!("`fn f: FnOnce<()>` after type checking: expected Ok(true), got {other:?}"),
     }
     // `<fn f as FnOnce<()>>::Output == f's future`, the term given (as `try_impl` gives it).
-    let mut reads = crate::world::Reads::new_in(&w.fx, alloc);
-    let mut cx = crate::InferCtx::post_analysis_in(alloc);
+    let mut reads = crate::world::Reads::new_in(&w.fx);
+    let mut cx = crate::InferCtx::post_analysis_in();
     let f_t = import_ground(&mut cx, &mut reads, &ground, f_g);
     let unit_t = import_ground(&mut cx, &mut reads, &ground, unit);
     let future_t = import_ground(&mut cx, &mut reads, &ground, future);
@@ -213,8 +210,7 @@ fn each_where_clause_of_the_recursive_instance_holds_alone() {
 #[test]
 fn the_recursive_instance_output_is_no_other_type() {
     let w = world();
-    let alloc: Alloc<'static> = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let future = ground.intern(PNode::Coroutine { owner: w.f, ordinal: 0, args: List::EMPTY }).expect("intern");
     let f_g = ground.intern(PNode::FnDef(w.f, List::EMPTY)).expect("intern");
     let unit = ground.intern(PNode::Tuple(List::EMPTY)).expect("intern");
@@ -224,8 +220,8 @@ fn the_recursive_instance_output_is_no_other_type() {
     let in_pin = ground.intern_list(&[boxed]).expect("intern");
     let pinned = ground.intern(PNode::Adt(w.pn_k, in_pin)).expect("intern");
     for (which, other) in [("u8", u8_), ("Pn<Bx<f's future>>", pinned)] {
-        let mut reads = crate::world::Reads::new_in(&w.fx, alloc);
-        let mut cx = crate::InferCtx::post_analysis_in(alloc);
+        let mut reads = crate::world::Reads::new_in(&w.fx);
+        let mut cx = crate::InferCtx::post_analysis_in();
         let f_t = import_ground(&mut cx, &mut reads, &ground, f_g);
         let unit_t = import_ground(&mut cx, &mut reads, &ground, unit);
         let other_t = import_ground(&mut cx, &mut reads, &ground, other);
@@ -247,11 +243,10 @@ fn the_recursive_instance_output_is_no_other_type() {
 #[test]
 fn a_recursive_future_is_no_other_type_at_an_instance() {
     let w = world();
-    let alloc: Alloc<'static> = blaze_own::testing::heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     let wrap = ground.intern(PNode::Adt(w.wrap_k, List::EMPTY)).expect("intern");
     let args = flat_of(&w, &mut ground, wrap);
-    match crate::resolve_instance(&w.fx, w.next, args, &mut ground, alloc) {
+    match crate::resolve_instance(&w.fx, w.next, args, &mut ground) {
         Err(ResolveError::NoImpl { .. }) => {}
         other => panic!("Flat<Wrap, fn f>: expected NoImpl, got {other:?}"),
     }

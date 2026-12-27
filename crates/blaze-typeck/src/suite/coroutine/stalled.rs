@@ -9,6 +9,7 @@
 //! point, where each variant stores the data needed to resume from its corresponding point"
 //! ("Async blocks"): its captures and the values live across an `.await`.
 
+use alloc::string::String;
 use super::{Items, rc_across_await, rc_before_await, world};
 use crate::suite::clauses;
 use crate::body::Capture;
@@ -32,7 +33,6 @@ struct Case {
 }
 
 fn case(inner: fn(&mut Bb) -> ExprId) -> Case {
-    let alloc = blaze_own::testing::heap().alloc();
     let (fx, it): (Fx, Items) = world();
     let mut b = Bb::new();
     let e0 = b.path(&["spawn"]);
@@ -41,9 +41,9 @@ fn case(inner: fn(&mut Bb) -> ExprId) -> Case {
     let call = b.call(e0, &[block]);
     let s = b.semi(call);
     let root = b.block(&[s], None);
-    let mut cx = InferCtx::new_in(alloc);
-    let needs = Needs::new_in(alloc);
-    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &needs, alloc) {
+    let mut cx = InferCtx::new_in();
+    let needs = Needs::new_in();
+    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &needs) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
@@ -55,8 +55,7 @@ fn case(inner: fn(&mut Bb) -> ExprId) -> Case {
 /// `Rc`, and the awaited `Ready` is always held (borrow lowering coroutine_tests.rs
 /// `a_local_live_across_the_await_is_in_the_interior`: "the live Rc<i32> and the awaited Ready").
 fn exact(k: &Case, rc: bool) -> (PortableTys<'static>, PTy) {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = k.c.types.fork_in(alloc).expect("fork the record's table");
+    let mut out = k.c.types.fork_in().expect("fork the record's table");
     let none = out.intern_list(&[]).expect("list");
     let ready = out.intern(PNode::Adt(k.fx.key_of("Ready"), none)).expect("Ready");
     let mut elems = alloc::vec::Vec::new();
@@ -80,8 +79,7 @@ fn rc_held_across_await_is_not_send() {
     assert!(k.c.diags.is_empty(), "nothing is decided before the flow: {:?}", k.c.diags);
     assert_eq!(k.c.stalled.len(), 1, "one stalled goal: the future's `Send`");
     let (out, t) = exact(&k, true);
-    let alloc = blaze_own::testing::heap().alloc();
-    let got = decide_stalled(&k.b.view(k.owner, k.root), &k.c, out.view(), &[(k.block, t)], &k.fx, alloc)
+    let got = decide_stalled(&k.b.view(k.owner, k.root), &k.c, out.view(), &[(k.block, t)], &k.fx)
         .expect("decided");
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].code, DiagCode::Unsatisfied);
@@ -101,8 +99,7 @@ fn rc_dropped_before_await_is_send() {
     let k = case(rc_before_await);
     assert_eq!(k.c.stalled.len(), 1, "the superset holds `Rc`: the goal stalls");
     let (out, t) = exact(&k, false);
-    let alloc = blaze_own::testing::heap().alloc();
-    let got = decide_stalled(&k.b.view(k.owner, k.root), &k.c, out.view(), &[(k.block, t)], &k.fx, alloc)
+    let got = decide_stalled(&k.b.view(k.owner, k.root), &k.c, out.view(), &[(k.block, t)], &k.fx)
         .expect("decided");
     assert!(got.is_empty(), "no finding on the exact interior: {got:?}");
 }
@@ -113,14 +110,13 @@ fn rc_dropped_before_await_is_send() {
 fn replay_requests_the_missing_record_before_deciding_send() {
     let k = case(rc_before_await);
     let (out, t) = exact(&k, false);
-    let alloc = blaze_own::testing::heap().alloc();
     let rows = [(k.block, t)];
     let mut withheld = crate::toy::ToyWorld::new(&[], &[], crate::toy::FieldTy::U8).unwrap();
     let question = crate::Question::Predicates(k.owner);
     withheld.missing.push(question);
-    let got = decide_stalled(&k.b.view(k.owner, k.root), &k.c, out.view(), &rows, &withheld, alloc);
+    let got = decide_stalled(&k.b.view(k.owner, k.root), &k.c, out.view(), &rows, &withheld);
     assert!(matches!(got, Err(StalledError::Need(q)) if q == question), "{got:?}");
-    let full = decide_stalled(&k.b.view(k.owner, k.root), &k.c, out.view(), &rows, &k.fx, alloc)
+    let full = decide_stalled(&k.b.view(k.owner, k.root), &k.c, out.view(), &rows, &k.fx)
         .expect("the complete world supplies the record");
     assert!(full.is_empty());
 }
@@ -139,12 +135,11 @@ fn control_superset_refuses_and_missing_is_named() {
         other => panic!("the stalled type is the future, got {other:?}"),
     };
     assert_eq!(superset.0, k.block);
-    let alloc = blaze_own::testing::heap().alloc();
-    let out = k.c.types.fork_in(alloc).expect("fork");
+    let out = k.c.types.fork_in().expect("fork");
     let view = k.b.view(k.owner, k.root);
-    let got = decide_stalled(&view, &k.c, out.view(), &[superset], &k.fx, alloc).expect("decided");
+    let got = decide_stalled(&view, &k.c, out.view(), &[superset], &k.fx).expect("decided");
     assert_eq!(got.len(), 1, "the superset holds `Rc`: {got:?}");
-    let missing = decide_stalled(&view, &k.c, out.view(), &[], &k.fx, alloc);
+    let missing = decide_stalled(&view, &k.c, out.view(), &[], &k.fx);
     assert_eq!(missing, Err(StalledError::NoExactInterior { block: k.block }));
 }
 
@@ -159,13 +154,11 @@ fn control_superset_refuses_and_missing_is_named() {
 /// Expected line: `test suite::coroutine::stalled::a_stalled_finding_chains_on_the_exact_interior ... ok`.
 #[test]
 fn a_stalled_finding_chains_on_the_exact_interior() {
-    use blaze_own::blaze_int::idx;
     use crate::diag::{UnmetGoal, WhyDef, WhyLeaf, WhyReached};
     let k = case(rc_across_await);
     let (out, t) = exact(&k, true);
-    let alloc = blaze_own::testing::heap().alloc();
     let view = k.b.view(k.owner, k.root);
-    let got = k.c.decide_stalled_with_storage(&view, &out, &[(k.block, t)], &k.fx, alloc, |_, _, _| {}).expect("decided");
+    let got = k.c.decide_stalled_with_storage(&view, &out, &[(k.block, t)], &k.fx, |_, _, _| {}).expect("decided");
     assert_eq!(got.found.len(), 1, "{:?}", got.found);
     let w = got.found[0].why.expect("the stalled finding carries its chain");
     let steps = got.why.get((w.start as usize)..((w.start + w.len) as usize)).expect("the chain's rows in the decision's column");
@@ -173,7 +166,7 @@ fn a_stalled_finding_chains_on_the_exact_interior() {
     let mut said = alloc::vec::Vec::with_capacity(steps.len());
     for s in steps {
         use core::fmt::Write as _;
-        let mut line = String::new_in(alloc);
+        let mut line = String::new();
         match s.goal {
             Some(UnmetGoal::Trait { trait_, args }) => {
                 let _ = write!(line, "{}: {}", crate::fixture::show(&k.fx, tys, tys.list(args).expect("args")[0]), k.fx.name_of(trait_));
@@ -193,7 +186,7 @@ fn a_stalled_finding_chains_on_the_exact_interior() {
     assert_eq!(said[2], "Rc: Never", "{said:?}");
     assert_eq!(w.leaf, WhyLeaf::NoImpl, "{said:?}");
     // The chainless entry: the same finding, no chain.
-    let plain = decide_stalled(&view, &k.c, out.view(), &[(k.block, t)], &k.fx, alloc).expect("decided");
+    let plain = decide_stalled(&view, &k.c, out.view(), &[(k.block, t)], &k.fx).expect("decided");
     assert_eq!(plain.len(), 1, "{plain:?}");
     assert_eq!(plain[0].why, None, "{plain:?}");
     let mut chainless = got.found[0];
@@ -203,7 +196,7 @@ fn a_stalled_finding_chains_on_the_exact_interior() {
     let twin = case(rc_before_await);
     let (twin_out, twin_t) = exact(&twin, false);
     let twin_view = twin.b.view(twin.owner, twin.root);
-    let none = twin.c.decide_stalled_with_storage(&twin_view, &twin_out, &[(twin.block, twin_t)], &twin.fx, alloc, |_, _, _| {}).expect("decided");
+    let none = twin.c.decide_stalled_with_storage(&twin_view, &twin_out, &[(twin.block, twin_t)], &twin.fx, |_, _, _| {}).expect("decided");
     assert!(none.found.is_empty() && none.why.is_empty(), "{:?} {:?}", none.found, none.why);
 }
 
@@ -214,7 +207,6 @@ fn a_stalled_finding_chains_on_the_exact_interior() {
 /// Expected line: `test suite::coroutine::stalled::check_keeps_the_gap ... ok`.
 #[test]
 fn check_keeps_the_gap() {
-    let alloc = blaze_own::testing::heap().alloc();
     let (fx, it) = world();
     let mut b = Bb::new();
     let e0 = b.path(&["spawn"]);
@@ -223,8 +215,8 @@ fn check_keeps_the_gap() {
     let call = b.call(e0, &[block]);
     let s = b.semi(call);
     let root = b.block(&[s], None);
-    let mut cx = InferCtx::new_in(alloc);
-    let got = crate::check(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in(alloc), alloc);
+    let mut cx = InferCtx::new_in();
+    let got = crate::check(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in());
     assert!(
         matches!(got, Err(crate::error::CheckError::FutureWitness { reason, at }) if reason == crate::INTERIOR_GAP && at.start < at.end),
         "{:?}",
@@ -239,7 +231,6 @@ fn check_keeps_the_gap() {
 #[test]
 fn stalled_projection_mismatch_emits_e0271_on_exact_replay() {
     use crate::ids::{Name, UintTy};
-    let alloc = blaze_own::testing::heap().alloc();
     let (mut fx, it) = world();
     let (p0, u32_, u64_, unit) = (
         fx.param(0),
@@ -281,8 +272,8 @@ fn stalled_projection_mismatch_emits_e0271_on_exact_replay() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in(alloc);
-    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+    let mut cx = InferCtx::new_in();
+    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
@@ -292,7 +283,7 @@ fn stalled_projection_mismatch_emits_e0271_on_exact_replay() {
 
     // Exact interior without Rc: `F: Send` holds, `Outer` holds, and `<Wrap<F> as Outer>::Assoc`
     // normalizes cleanly to `u32` != `u64` -> E0271 with found=`u32`, expected=`u64`.
-    let mut out = c.types.fork_in(alloc).expect("fork");
+    let mut out = c.types.fork_in().expect("fork");
     let none = out.intern_list(&[]).expect("list");
     let ready = out.intern(PNode::Adt(fx.key_of("Ready"), none)).expect("Ready");
     let list = out.intern_list(&[ready]).expect("list");
@@ -301,7 +292,7 @@ fn stalled_projection_mismatch_emits_e0271_on_exact_replay() {
     let bad_list = out.intern_list(&[rc, ready]).expect("list");
     let exact_bad = out.intern(PNode::Tuple(bad_list)).expect("tuple");
     let view = b.view(it.c_sync, root);
-    let decided = c.decide_stalled_with_storage(&view, &out, &[(block, exact_ok)], &fx, alloc, |_, _, _| {}).expect("decided");
+    let decided = c.decide_stalled_with_storage(&view, &out, &[(block, exact_ok)], &fx, |_, _, _| {}).expect("decided");
     assert_eq!(decided.found.len(), 1, "only the projection mismatch should fail: {:?}", decided.found);
     let d = decided.found[0];
     assert_eq!(d.code, DiagCode::ProjectionMismatch, "expected E0271, got {d:?}");
@@ -313,7 +304,7 @@ fn stalled_projection_mismatch_emits_e0271_on_exact_replay() {
     // Negative twin: exact interior with Rc -> `F: Send` fails, so BOTH `Wrap<F>: Outer` and
     // `<Wrap<F> as Outer>::Assoc == u64` fail as E0277 at the same site; `drop_implied_projections`
     // must suppress the implied projection so only the single trait E0277 is emitted (Codex R2 P2 #3).
-    let failed = c.decide_stalled_with_storage(&view, &out, &[(block, exact_bad)], &fx, alloc, |_, _, _| {}).expect("decided");
+    let failed = c.decide_stalled_with_storage(&view, &out, &[(block, exact_bad)], &fx, |_, _, _| {}).expect("decided");
     assert_eq!(
         failed.found.len(),
         1,
@@ -337,7 +328,6 @@ fn stalled_projection_mismatch_emits_e0271_on_exact_replay() {
 /// never a false E0277.
 #[test]
 fn non_self_foreign_superset_witness_returns_gap_not_e0277() {
-    let alloc = blaze_own::testing::heap().alloc();
     let (mut fx, it) = world();
     let (p0, p1, u8_, unit) = (fx.param(0), fx.param(1), fx.u8(), fx.unit());
     let sized = fx.key_of("Sized");
@@ -373,8 +363,8 @@ fn non_self_foreign_superset_witness_returns_gap_not_e0277() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in(alloc);
-    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+    let mut cx = InferCtx::new_in();
+    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
@@ -390,12 +380,12 @@ fn non_self_foreign_superset_witness_returns_gap_not_e0277() {
     fx.coroutines.push((foreign_fn, 0, unit, superset_interior));
     fx.provisional_coroutines.push((foreign_fn, 0));
 
-    let mut out = c.types.fork_in(alloc).expect("fork");
+    let mut out = c.types.fork_in().expect("fork");
     let none = out.intern_list(&[]).expect("list");
     let ready = out.intern(PNode::Adt(fx.key_of("Ready"), none)).expect("Ready");
     let list = out.intern_list(&[ready]).expect("list");
     let exact_ok = out.intern(PNode::Tuple(list)).expect("tuple");
-    let got = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_ok)], &fx, alloc);
+    let got = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_ok)], &fx);
     assert!(
         matches!(
             got,
@@ -445,8 +435,8 @@ fn non_self_foreign_superset_witness_returns_gap_not_e0277() {
     let s2 = b2.semi(call2);
     let root2 = b2.block(&[s2], None);
 
-    let mut cx2 = InferCtx::new_in(alloc);
-    let c2 = match check_deferring(&b2.view(it2.c_sync, root2), &fx2, &mut cx2, &Needs::new_in(alloc), alloc) {
+    let mut cx2 = InferCtx::new_in();
+    let c2 = match check_deferring(&b2.view(it2.c_sync, root2), &fx2, &mut cx2, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
@@ -461,12 +451,12 @@ fn non_self_foreign_superset_witness_returns_gap_not_e0277() {
     fx2.coroutines[0].3 = superset_foreign;
     fx2.provisional_coroutines.push((foreign_fn2, 0));
 
-    let mut out2 = c2.types.fork_in(alloc).expect("fork");
+    let mut out2 = c2.types.fork_in().expect("fork");
     let none2 = out2.intern_list(&[]).expect("list");
     let ready2 = out2.intern(PNode::Adt(fx2.key_of("Ready"), none2)).expect("Ready");
     let list2 = out2.intern_list(&[ready2]).expect("list");
     let exact_ok2 = out2.intern(PNode::Tuple(list2)).expect("tuple");
-    let got2 = decide_stalled(&b2.view(it2.c_sync, root2), &c2, out2.view(), &[(block2, exact_ok2)], &fx2, alloc);
+    let got2 = decide_stalled(&b2.view(it2.c_sync, root2), &c2, out2.view(), &[(block2, exact_ok2)], &fx2);
     assert!(
         matches!(
             got2,
@@ -486,7 +476,6 @@ fn non_self_foreign_superset_witness_returns_gap_not_e0277() {
 /// failure to a held coroutine field via the `failed_field` callback.
 #[test]
 fn ordinary_two_arg_trait_with_dyn_send_does_not_run_unsize_storage() {
-    let alloc = blaze_own::testing::heap().alloc();
     let (mut fx, it) = world();
     let (p0, p1, unit) = (fx.param(0), fx.param(1), fx.unit());
     let send = fx.key_of("Send");
@@ -520,8 +509,8 @@ fn ordinary_two_arg_trait_with_dyn_send_does_not_run_unsize_storage() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in(alloc);
-    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+    let mut cx = InferCtx::new_in();
+    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
@@ -529,7 +518,7 @@ fn ordinary_two_arg_trait_with_dyn_send_does_not_run_unsize_storage() {
     assert!(c.diags.is_empty(), "{:?}", c.diags);
     assert_eq!(c.stalled.len(), 1, "expected one stalled Outer2 row: {:?}", c.stalled);
 
-    let mut out = c.types.fork_in(alloc).expect("fork");
+    let mut out = c.types.fork_in().expect("fork");
     let none = out.intern_list(&[]).expect("list");
     let rc = out.intern(PNode::Adt(fx.key_of("Rc"), none)).expect("Rc");
     let ready = out.intern(PNode::Adt(fx.key_of("Ready"), none)).expect("Ready");
@@ -538,7 +527,7 @@ fn ordinary_two_arg_trait_with_dyn_send_does_not_run_unsize_storage() {
     let view = b.view(it.c_sync, root);
     let mut storage_callbacks = 0usize;
     let decided = c
-        .decide_stalled_with_storage(&view, &out, &[(block, exact_bad)], &fx, alloc, |_, _, _| {
+        .decide_stalled_with_storage(&view, &out, &[(block, exact_bad)], &fx, |_, _, _| {
             storage_callbacks += 1;
         })
         .expect("decided");
@@ -553,7 +542,6 @@ fn ordinary_two_arg_trait_with_dyn_send_does_not_run_unsize_storage() {
 /// its auto traits.
 #[test]
 fn non_send_future_returning_foreign_superset_emits_e0277() {
-    let alloc = blaze_own::testing::heap().alloc();
     let (mut fx, it) = world();
     let (p0, unit) = (fx.param(0), fx.unit());
     let sized = fx.key_of("Sized");
@@ -609,8 +597,8 @@ fn non_send_future_returning_foreign_superset_emits_e0277() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in(alloc);
-    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+    let mut cx = InferCtx::new_in();
+    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
@@ -623,13 +611,13 @@ fn non_send_future_returning_foreign_superset_emits_e0277() {
     fx.coroutines[0].3 = superset_interior;
     fx.provisional_coroutines.push((foreign_fn, 0));
 
-    let mut out = c.types.fork_in(alloc).expect("fork");
+    let mut out = c.types.fork_in().expect("fork");
     let none = out.intern_list(&[]).expect("list");
     let rc = out.intern(PNode::Adt(fx.key_of("Rc"), none)).expect("Rc");
     let ready = out.intern(PNode::Adt(fx.key_of("Ready"), none)).expect("Ready");
     let bad_list = out.intern_list(&[rc, ready]).expect("list");
     let exact_bad = out.intern(PNode::Tuple(bad_list)).expect("tuple");
-    let got = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx, alloc)
+    let got = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx)
         .expect("must report definitive E0277, not EXTERNAL_WITNESS_GAP");
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].code, DiagCode::Unsatisfied, "{got:?}");
@@ -642,7 +630,6 @@ fn non_send_future_returning_foreign_superset_emits_e0277() {
 #[test]
 fn fn_ptr_signature_foreign_superset_witness_returns_gap() {
     use crate::ids::FnPtrHeader;
-    let alloc = blaze_own::testing::heap().alloc();
     let (mut fx, it) = world();
     let (p0, unit) = (fx.param(0), fx.unit());
     let send = fx.key_of("Send");
@@ -680,8 +667,8 @@ fn fn_ptr_signature_foreign_superset_witness_returns_gap() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in(alloc);
-    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+    let mut cx = InferCtx::new_in();
+    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
@@ -693,12 +680,12 @@ fn fn_ptr_signature_foreign_superset_witness_returns_gap() {
     fx.coroutines[0].3 = superset_foreign;
     fx.provisional_coroutines.push((foreign_fn, 0));
 
-    let mut out = c.types.fork_in(alloc).expect("fork");
+    let mut out = c.types.fork_in().expect("fork");
     let none = out.intern_list(&[]).expect("list");
     let ready = out.intern(PNode::Adt(fx.key_of("Ready"), none)).expect("Ready");
     let list = out.intern_list(&[ready]).expect("list");
     let exact_ok = out.intern(PNode::Tuple(list)).expect("tuple");
-    let got = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_ok)], &fx, alloc);
+    let got = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_ok)], &fx);
     assert!(
         matches!(
             got,
@@ -720,7 +707,6 @@ fn fn_ptr_signature_foreign_superset_witness_returns_gap() {
 #[test]
 fn rigid_composite_self_projection_mismatch_emits_e0271() {
     use crate::ids::{Mutbl, Name, UintTy};
-    let alloc = blaze_own::testing::heap().alloc();
     let (mut fx, _it) = world();
     let (p0, p1, u64_, unit) = (fx.param(0), fx.param(1), fx.ty(PNode::Uint(UintTy::U64)), fx.unit());
     let sized = fx.key_of("Sized");
@@ -771,21 +757,21 @@ fn rigid_composite_self_projection_mismatch_emits_e0271() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in(alloc);
-    let c = match check_deferring(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+    let mut cx = InferCtx::new_in();
+    let c = match check_deferring(&b.view(owner, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
     };
     assert!(c.diags.is_empty(), "{:?}", c.diags);
 
-    let mut out = c.types.fork_in(alloc).expect("fork");
+    let mut out = c.types.fork_in().expect("fork");
     let none = out.intern_list(&[]).expect("list");
     let ready = out.intern(PNode::Adt(fx.key_of("Ready"), none)).expect("Ready");
     let list = out.intern_list(&[ready]).expect("list");
     let exact_ok = out.intern(PNode::Tuple(list)).expect("tuple");
     let view = b.view(owner, root);
-    let decided = c.decide_stalled_with_storage(&view, &out, &[(block, exact_ok)], &fx, alloc, |_, _, _| {}).expect("decided");
+    let decided = c.decide_stalled_with_storage(&view, &out, &[(block, exact_ok)], &fx, |_, _, _| {}).expect("decided");
     assert_eq!(decided.found.len(), 1, "{:?}", decided.found);
     let d = decided.found[0];
     assert_eq!(d.code, DiagCode::ProjectionMismatch, "expected E0271 for rigid <&T as Ext>::Out != u64, got {d:?}");
@@ -801,7 +787,6 @@ fn rigid_composite_self_projection_mismatch_emits_e0271() {
 /// coroutine must NOT turn the definitive E0277 into `EXTERNAL_WITNESS_GAP`.
 #[test]
 fn unrelated_projection_term_foreign_superset_emits_e0277() {
-    let alloc = blaze_own::testing::heap().alloc();
     let (mut fx, it) = world();
     let (p0, u8_, unit) = (fx.param(0), fx.u8(), fx.unit());
     let send = fx.key_of("Send");
@@ -831,8 +816,8 @@ fn unrelated_projection_term_foreign_superset_emits_e0277() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in(alloc);
-    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+    let mut cx = InferCtx::new_in();
+    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
@@ -844,13 +829,13 @@ fn unrelated_projection_term_foreign_superset_emits_e0277() {
     fx.coroutines[0].3 = superset_foreign;
     fx.provisional_coroutines.push((foreign_fn, 0));
 
-    let mut out = c.types.fork_in(alloc).expect("fork");
+    let mut out = c.types.fork_in().expect("fork");
     let none = out.intern_list(&[]).expect("list");
     let rc = out.intern(PNode::Adt(fx.key_of("Rc"), none)).expect("Rc");
     let ready = out.intern(PNode::Adt(fx.key_of("Ready"), none)).expect("Ready");
     let bad_list = out.intern_list(&[rc, ready]).expect("list");
     let exact_bad = out.intern(PNode::Tuple(bad_list)).expect("tuple");
-    let got = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx, alloc)
+    let got = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx)
         .expect("must emit definitive E0277, not EXTERNAL_WITNESS_GAP");
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].code, DiagCode::Unsatisfied, "{got:?}");
@@ -862,7 +847,6 @@ fn unrelated_projection_term_foreign_superset_emits_e0277() {
 /// `EXTERNAL_WITNESS_GAP`, not a false E0277, while a `!Send` local future still emits E0277.
 #[test]
 fn non_auto_trait_constraining_future_output_foreign_superset_returns_gap() {
-    let alloc = blaze_own::testing::heap().alloc();
     let (mut fx, it) = world();
     let (p0, p1, unit) = (fx.param(0), fx.param(1), fx.unit());
     let send = fx.key_of("Send");
@@ -918,8 +902,8 @@ fn non_auto_trait_constraining_future_output_foreign_superset_returns_gap() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in(alloc);
-    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+    let mut cx = InferCtx::new_in();
+    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
@@ -932,7 +916,7 @@ fn non_auto_trait_constraining_future_output_foreign_superset_returns_gap() {
     fx.coroutines[0].3 = superset_foreign;
     fx.provisional_coroutines.push((foreign_fn, 0));
 
-    let mut out = c.types.fork_in(alloc).expect("fork");
+    let mut out = c.types.fork_in().expect("fork");
     let none = out.intern_list(&[]).expect("list");
     let rc = out.intern(PNode::Adt(fx.key_of("Rc"), none)).expect("Rc");
     let ready = out.intern(PNode::Adt(fx.key_of("Ready"), none)).expect("Ready");
@@ -942,7 +926,7 @@ fn non_auto_trait_constraining_future_output_foreign_superset_returns_gap() {
     let exact_bad = out.intern(PNode::Tuple(bad_list)).expect("tuple");
 
     // Local `F` is `Send` -> failure rests on `O: Send` (`Future::Output`) -> `EXTERNAL_WITNESS_GAP`.
-    let got = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_ok)], &fx, alloc);
+    let got = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_ok)], &fx);
     assert!(
         matches!(
             got,
@@ -957,7 +941,7 @@ fn non_auto_trait_constraining_future_output_foreign_superset_returns_gap() {
     );
 
     // Local `F` is `!Send` -> `F: SendWrap` is definitively `No` -> E0277 even though `O` is Superset.
-    let got_bad = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx, alloc)
+    let got_bad = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx)
         .expect("must emit definitive E0277 when F is !Send");
     assert_eq!(got_bad.len(), 1, "{got_bad:?}");
     assert_eq!(got_bad[0].code, DiagCode::Unsatisfied, "{got_bad:?}");
@@ -970,7 +954,6 @@ fn non_auto_trait_constraining_future_output_foreign_superset_returns_gap() {
 /// when `F` is `!Send` (`No && Ambiguous == No`).
 #[test]
 fn impl_where_clause_projected_opaque_superset_returns_gap_or_e0277() {
-    let alloc = blaze_own::testing::heap().alloc();
     let (mut fx, it) = world();
     let (p0, p1, unit) = (fx.param(0), fx.param(1), fx.unit());
     let sized = fx.key_of("Sized");
@@ -1022,8 +1005,8 @@ fn impl_where_clause_projected_opaque_superset_returns_gap_or_e0277() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in(alloc);
-    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+    let mut cx = InferCtx::new_in();
+    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
@@ -1035,7 +1018,7 @@ fn impl_where_clause_projected_opaque_superset_returns_gap_or_e0277() {
     fx.coroutines[0].3 = superset_foreign;
     fx.provisional_coroutines.push((foreign_fn, 0));
 
-    let mut out = c.types.fork_in(alloc).expect("fork");
+    let mut out = c.types.fork_in().expect("fork");
     let none = out.intern_list(&[]).expect("list");
     let rc = out.intern(PNode::Adt(fx.key_of("Rc"), none)).expect("Rc");
     let ready = out.intern(PNode::Adt(fx.key_of("Ready"), none)).expect("Ready");
@@ -1045,7 +1028,7 @@ fn impl_where_clause_projected_opaque_superset_returns_gap_or_e0277() {
     let exact_bad = out.intern(PNode::Tuple(bad_list)).expect("tuple");
 
     // Local `F` is `Send` -> failure rests on projected `T::Out: Send` -> `EXTERNAL_WITNESS_GAP`.
-    let got_ok = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_ok)], &fx, alloc);
+    let got_ok = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_ok)], &fx);
     assert!(
         matches!(
             got_ok,
@@ -1060,7 +1043,7 @@ fn impl_where_clause_projected_opaque_superset_returns_gap_or_e0277() {
     );
 
     // Local `F` is `!Send` -> `F: SendWrap` is definitively `No` -> E0277 even though `T::Out` is Superset.
-    let got_bad = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx, alloc)
+    let got_bad = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx)
         .expect("must emit definitive E0277 when F is !Send");
     assert_eq!(got_bad.len(), 1, "{got_bad:?}");
     assert_eq!(got_bad[0].code, DiagCode::Unsatisfied, "{got_bad:?}");
@@ -1071,7 +1054,6 @@ fn impl_where_clause_projected_opaque_superset_returns_gap_or_e0277() {
 /// direct foreign `Superset` coroutine, exercising two-pass `verify_without_superset`.
 #[test]
 fn impl_where_clause_projected_coroutine_superset_returns_gap_or_e0277() {
-    let alloc = blaze_own::testing::heap().alloc();
     let (mut fx, it) = world();
     let (p0, p1, unit) = (fx.param(0), fx.param(1), fx.unit());
     let sized = fx.key_of("Sized");
@@ -1119,8 +1101,8 @@ fn impl_where_clause_projected_coroutine_superset_returns_gap_or_e0277() {
     let s = b.semi(call);
     let root = b.block(&[s], None);
 
-    let mut cx = InferCtx::new_in(alloc);
-    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+    let mut cx = InferCtx::new_in();
+    let c = match check_deferring(&b.view(it.c_sync, root), &fx, &mut cx, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
@@ -1132,7 +1114,7 @@ fn impl_where_clause_projected_coroutine_superset_returns_gap_or_e0277() {
     fx.coroutines[0].3 = superset_foreign;
     fx.provisional_coroutines.push((foreign_fn, 0));
 
-    let mut out = c.types.fork_in(alloc).expect("fork");
+    let mut out = c.types.fork_in().expect("fork");
     let none = out.intern_list(&[]).expect("list");
     let rc = out.intern(PNode::Adt(fx.key_of("Rc"), none)).expect("Rc");
     let ready = out.intern(PNode::Adt(fx.key_of("Ready"), none)).expect("Ready");
@@ -1142,7 +1124,7 @@ fn impl_where_clause_projected_coroutine_superset_returns_gap_or_e0277() {
     let exact_bad = out.intern(PNode::Tuple(bad_list)).expect("tuple");
 
     // Local `F` is `Send` -> failure rests on projected `T::Out: Send` -> `EXTERNAL_WITNESS_GAP`.
-    let got_ok = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_ok)], &fx, alloc);
+    let got_ok = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_ok)], &fx);
     assert!(
         matches!(
             got_ok,
@@ -1157,7 +1139,7 @@ fn impl_where_clause_projected_coroutine_superset_returns_gap_or_e0277() {
     );
 
     // Local `F` is `!Send` -> `F: SendWrap` is definitively `No` -> E0277 even though `T::Out` is Superset.
-    let got_bad = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx, alloc)
+    let got_bad = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx)
         .expect("must emit definitive E0277 when F is !Send");
     assert_eq!(got_bad.len(), 1, "{got_bad:?}");
     assert_eq!(got_bad[0].code, DiagCode::Unsatisfied, "{got_bad:?}");
@@ -1177,7 +1159,6 @@ fn impl_where_clause_projected_coroutine_superset_returns_gap_or_e0277() {
 fn foreign_closure_capturing_superset_coroutine_participates_in_two_pass_replay() {
     use crate::ids::FnPtrHeader;
     use crate::ty::ClosureKind;
-    let alloc = blaze_own::testing::heap().alloc();
     let (mut fx, it) = world();
     let (p0, p1, unit) = (fx.param(0), fx.param(1), fx.unit());
     let send = fx.key_of("Send");
@@ -1232,8 +1213,8 @@ fn foreign_closure_capturing_superset_coroutine_participates_in_two_pass_replay(
     let s1 = b1.semi(call1);
     let root1 = b1.block(&[s1], None);
 
-    let mut cx1 = InferCtx::new_in(alloc);
-    let c1 = match check_deferring(&b1.view(it.c_sync, root1), &fx, &mut cx1, &Needs::new_in(alloc), alloc) {
+    let mut cx1 = InferCtx::new_in();
+    let c1 = match check_deferring(&b1.view(it.c_sync, root1), &fx, &mut cx1, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
@@ -1250,8 +1231,8 @@ fn foreign_closure_capturing_superset_coroutine_participates_in_two_pass_replay(
     let s2 = b2.semi(call2);
     let root2 = b2.block(&[s2], None);
 
-    let mut cx2 = InferCtx::new_in(alloc);
-    let c2 = match check_deferring(&b2.view(it.c_sync, root2), &fx, &mut cx2, &Needs::new_in(alloc), alloc) {
+    let mut cx2 = InferCtx::new_in();
+    let c2 = match check_deferring(&b2.view(it.c_sync, root2), &fx, &mut cx2, &Needs::new_in()) {
         Ok(crate::Outcome::Done(c)) => c,
         Ok(crate::Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
@@ -1263,25 +1244,25 @@ fn foreign_closure_capturing_superset_coroutine_participates_in_two_pass_replay(
     fx.coroutines[0].3 = superset_bad;
     fx.provisional_coroutines.push((foreign_fn, 0));
 
-    let mut out1 = c1.types.fork_in(alloc).expect("fork");
+    let mut out1 = c1.types.fork_in().expect("fork");
     let none1 = out1.intern_list(&[]).expect("list");
     let ready1 = out1.intern(PNode::Adt(fx.key_of("Ready"), none1)).expect("Ready");
     let ok_list1 = out1.intern_list(&[ready1]).expect("list");
     let exact_ok1 = out1.intern(PNode::Tuple(ok_list1)).expect("tuple");
 
     // Unconstrained `U`: `Wrapper<U> for F` MUST PASS (not EXTERNAL_WITNESS_GAP).
-    let got1 = decide_stalled(&b1.view(it.c_sync, root1), &c1, out1.view(), &[(block1, exact_ok1)], &fx, alloc)
+    let got1 = decide_stalled(&b1.view(it.c_sync, root1), &c1, out1.view(), &[(block1, exact_ok1)], &fx)
         .expect("unconstrained foreign closure capturing Superset coroutine must not fail import");
     assert!(got1.is_empty(), "expected pass for unconstrained U, got {got1:?}");
 
-    let mut out2 = c2.types.fork_in(alloc).expect("fork");
+    let mut out2 = c2.types.fork_in().expect("fork");
     let none2 = out2.intern_list(&[]).expect("list");
     let ready2 = out2.intern(PNode::Adt(fx.key_of("Ready"), none2)).expect("Ready");
     let ok_list2 = out2.intern_list(&[ready2]).expect("list");
     let exact_ok2 = out2.intern(PNode::Tuple(ok_list2)).expect("tuple");
 
     // Constrained `U: Send` with `Superset (Rc,)`: MUST return `EXTERNAL_WITNESS_GAP`.
-    let got2_gap = decide_stalled(&b2.view(it.c_sync, root2), &c2, out2.view(), &[(block2, exact_ok2)], &fx, alloc);
+    let got2_gap = decide_stalled(&b2.view(it.c_sync, root2), &c2, out2.view(), &[(block2, exact_ok2)], &fx);
     assert!(
         matches!(
             got2_gap,
@@ -1297,7 +1278,7 @@ fn foreign_closure_capturing_superset_coroutine_participates_in_two_pass_replay(
 
     // Constrained `U: Send` with `Superset (Ready,)`: Pass 1 proves `U: Send` over superset -> PASS.
     fx.coroutines[0].3 = exact_foreign;
-    let got2_ok = decide_stalled(&b2.view(it.c_sync, root2), &c2, out2.view(), &[(block2, exact_ok2)], &fx, alloc)
+    let got2_ok = decide_stalled(&b2.view(it.c_sync, root2), &c2, out2.view(), &[(block2, exact_ok2)], &fx)
         .expect("Superset (Ready,) satisfies U: Send in Pass 1");
     assert!(got2_ok.is_empty(), "expected pass when Superset satisfies Send, got {got2_ok:?}");
 }

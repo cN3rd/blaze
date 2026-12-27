@@ -30,7 +30,7 @@ use crate::world::{ImplHeader, PClause, Question, Reads, World};
 /// Where-clause `c` of a record in `types`, imported with `Param(i)` as `subst[i]` (a
 /// parameter past `subst` stays a rigid `TyView::Param(i)`), as a goal; `None` for an outlives
 /// clause (borrow checking, D148).
-pub(crate) fn clause_goal(cx: &mut InferCtxIn<'_, '_>, types: PTys<'_>, c: PClause, subst: &[Ty]) -> Result<Option<Goal>, CheckError> {
+pub(crate) fn clause_goal(cx: &mut InferCtxIn<'_>, types: PTys<'_>, c: PClause, subst: &[Ty]) -> Result<Option<Goal>, CheckError> {
     Ok(Some(match c {
         PClause::Trait { trait_, args } => Goal::Trait { trait_, args: import_list(cx, &mut NoClosures, types, args, subst, 0)? },
         PClause::Projection { trait_, args, name, term } => Goal::Projection {
@@ -58,8 +58,8 @@ pub(crate) fn clause_goal(cx: &mut InferCtxIn<'_, '_>, types: PTys<'_>, c: PClau
 /// where-clauses proved with only A's assumed. A snapshot can undo writes but cannot hide
 /// existing assumptions or pending obligations, so only reuse an isolated context.
 pub(crate) fn specializes<W: World>(
-    cx: &mut InferCtxIn<'_, '_>,
-    reads: &mut Reads<'_, '_, W>,
+    cx: &mut InferCtxIn<'_>,
+    reads: &mut Reads<'_, W>,
     a: ItemKey,
     b: ItemKey,
     trait_: ItemKey,
@@ -75,7 +75,7 @@ pub(crate) fn specializes<W: World>(
         return Err(ResolveError::NoImpl { trait_, item: b });
     }
     if !cx.isolated_selection() {
-        let mut clean = crate::infer::InferCtx::post_analysis_in(cx.alloc());
+        let mut clean = crate::infer::InferCtx::post_analysis_in();
         return specializes_in(&mut clean, reads, a, &ha, b, &hb);
     }
     let s = cx.snapshot();
@@ -85,8 +85,8 @@ pub(crate) fn specializes<W: World>(
 }
 
 fn specializes_in<W: World>(
-    cx: &mut InferCtxIn<'_, '_>,
-    reads: &mut Reads<'_, '_, W>,
+    cx: &mut InferCtxIn<'_>,
+    reads: &mut Reads<'_, W>,
     a: ItemKey,
     ha: &ImplHeader<'_>,
     b: ItemKey,
@@ -109,8 +109,8 @@ fn specializes_in<W: World>(
 /// A single failed clause disproves the conjunction even if another clause overflowed.
 /// Ambiguity alone must never become a cached negative specialization answer.
 pub(crate) fn impl_clauses_hold<W: World>(
-    cx: &mut InferCtxIn<'_, '_>,
-    reads: &mut Reads<'_, '_, W>,
+    cx: &mut InferCtxIn<'_>,
+    reads: &mut Reads<'_, W>,
     imp: ItemKey,
 ) -> Result<bool, ResolveError> {
     cx.select_all(reads)?;
@@ -132,8 +132,8 @@ pub(crate) fn impl_clauses_hold<W: World>(
 /// that specializes every other; `Overlap` naming two of them when none does, or when a
 /// second one does too.
 pub(crate) fn most_specific<W: World>(
-    cx: &mut InferCtxIn<'_, '_>,
-    reads: &mut Reads<'_, '_, W>,
+    cx: &mut InferCtxIn<'_>,
+    reads: &mut Reads<'_, W>,
     trait_: ItemKey,
     holding: &[ItemKey],
 ) -> Result<usize, ResolveError> {
@@ -194,9 +194,8 @@ mod tests {
         let c = fx.imp("impl<T: Recursive + Missing> Show for T", 1, t, Some((show, &[])), &[], [cycle, fails].into());
         fx.finish();
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = InferCtx::post_analysis_in(alloc);
-        let mut reads = Reads::new_in(&fx, alloc);
+        let mut cx = InferCtx::post_analysis_in();
+        let mut reads = Reads::new_in(&fx);
         assert_eq!(specializes(&mut cx, &mut reads, a, b, show), Err(ResolveError::NotGround { item: b }));
         assert_eq!(specializes(&mut cx, &mut reads, a, c, show), Ok(false));
         assert!(cx.isolated_selection());
@@ -213,10 +212,9 @@ mod tests {
         let restricted = fx.imp("impl<T: Bound> Show for T", 1, t, Some((show, &[])), &[], [required].into());
         fx.finish();
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = InferCtx::post_analysis_in(alloc);
-        let mut reads = Reads::new_in(&fx, alloc);
-        let mut ground = PortableTys::new_in(alloc);
+        let mut cx = InferCtx::post_analysis_in();
+        let mut reads = Reads::new_in(&fx);
+        let mut ground = PortableTys::new_in();
         let param = ground.intern(PNode::Param(0))?;
         // In the restricted impl's body both candidates hold. Its T: Bound is irrelevant
         // when deciding whether the blanket implies the restricted impl for all T.

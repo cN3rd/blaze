@@ -31,7 +31,7 @@ fn a_positional_name_is_its_decimal_text() {
     use core::fmt::Write;
 
     for i in [0u32, 1, 9, 10, 99, 100, 4_294_967_295] {
-        let mut text = blaze_own::FixedString::<10>::new();
+        let mut text = arrayvec::ArrayString::<10>::new();
         assert_eq!(write!(text, "{i}"), Ok(()));
         assert_eq!(Name::of_index(i), Name::of(&text), "{i}");
     }
@@ -61,7 +61,7 @@ impl RecordSchema {
     /// Computes the closed schema hash from canonical sorted field names.
     pub fn of_sorted_names(names: &[Name]) -> RecordSchema {
         let mut h = StableHasher::new("record-schema");
-        h.u64(blaze_own::blaze_int::Cast::<usize, u64>::widen(names.len()));
+        h.u64(names.len() as u64);
         for &name in names {
             h.u64(name.0);
         }
@@ -73,7 +73,7 @@ impl RecordSchema {
     /// open row tail type as `list[names.len()]`).
     pub fn of_open_sorted_names(names: &[Name]) -> RecordSchema {
         let mut h = StableHasher::new("open-record-schema");
-        h.u64(blaze_own::blaze_int::Cast::<usize, u64>::widen(names.len()));
+        h.u64(names.len() as u64);
         for &name in names {
             h.u64(name.0);
         }

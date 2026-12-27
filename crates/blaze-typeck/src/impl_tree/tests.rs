@@ -1,5 +1,4 @@
 use alloc::vec::Vec;
-use blaze_own::testing::heap;
 use blaze_solve::prefilter::{self, Columns};
 
 use crate::fixture::Fx;
@@ -12,7 +11,7 @@ use crate::{
 
 /// As in the worker, combine observations made by this body with the facts
 /// replayed on its behalf. Compare digests as well as the sorted questions.
-fn observations(direct: &ReadList<'_>, facts: &FactCache<'_>) -> Vec<(Question, u64)> {
+fn observations(direct: &ReadList, facts: &FactCache) -> Vec<(Question, u64)> {
     let mut rows = Vec::new();
     rows.extend(direct.questions().iter().copied().zip(direct.rows.column::<1>().iter().copied()));
     facts.for_each_replayed_read(|q, digest| rows.push((q, digest)));
@@ -23,7 +22,6 @@ fn observations(direct: &ReadList<'_>, facts: &FactCache<'_>) -> Vec<(Question, 
 
 #[test]
 fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), ResolveError> {
-    let alloc = heap().alloc();
     let mut fx = Fx::new();
     fx.impl_scope = Some(1);
     let tr = fx.tr("Marker", 1, Default::default(), &[]);
@@ -62,10 +60,10 @@ fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), Reso
     }
     fx.finish();
     let shape = Shape::Adt(wrap);
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     for &(ty, imp) in other.iter() {
         let arg = ground.copy_from(fx.t.view(), ty, None)?;
-        assert_eq!(crate::select_impl(&fx, tr, &[arg], &mut ground, alloc), Ok(Some((imp, List::EMPTY))));
+        assert_eq!(crate::select_impl(&fx, tr, &[arg], &mut ground), Ok(Some((imp, List::EMPTY))));
     }
     let inner = ground.intern(PNode::Adt(leaf, List::EMPTY))?;
     let args = ground.intern_list(&[inner])?;
@@ -73,7 +71,7 @@ fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), Reso
 
     // Independent linear read oracle. All headers contribute to the columns,
     // but only matching positive headers reach predicates and specialization.
-    let mut linear = Reads::new_in(&fx, alloc);
+    let mut linear = Reads::new_in(&fx);
     let all = linear.impls_of(tr, shape)?;
     assert_eq!(all.len(), exact.len() + 3);
     assert_eq!(all.last(), Some(&blanket));
@@ -83,16 +81,16 @@ fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), Reso
     assert_eq!(linear.impls_of(tr, Shape::Param)?, &[blanket]);
     linear.predicates(chosen)?;
     linear.predicates(blanket)?;
-    let mut facts = FactCache::new_in(alloc);
-    let expected = observations(&linear.finish(alloc).0, &facts);
+    let mut facts = FactCache::new_in();
+    let expected = observations(&linear.finish().0, &facts);
     // First discard, then commit, then require a replay in a fresh context.
     for (owner, commit, replayed) in [(1, false, false), (2, true, false), (3, true, true)] {
         facts.begin_body_reuse(ItemKey(owner));
-        let mut cx = InferCtx::analysis_with_facts_in(alloc, facts);
-        let mut reads = Reads::new_in(&fx, alloc);
+        let mut cx = InferCtx::analysis_with_facts_in(facts);
+        let mut reads = Reads::new_in(&fx);
         assert_eq!(select_owning(&mut cx, &mut reads, None, tr, &[arg], &mut ground), Ok(Some((chosen, List::EMPTY))));
         assert_eq!(cx.facts.has_replayed_reads(), replayed);
-        let direct = reads.finish(alloc).0;
+        let direct = reads.finish().0;
         assert!(direct.holds(&Question::ImplsOf(tr, shape)));
         assert!(direct.holds(&Question::ImplsOf(tr, Shape::Param)));
         assert_eq!(observations(&direct, &cx.facts), expected);
@@ -102,8 +100,8 @@ fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), Reso
 
     // The header-only cache gets the same bucket. A single argument list
     // changes its head twice without changing its handle or the cached tree.
-    let mut cx = InferCtx::post_analysis_in(alloc);
-    let mut reads = Reads::new_in(&fx, alloc);
+    let mut cx = InferCtx::post_analysis_in();
+    let mut reads = Reads::new_in(&fx);
     let bucket = reads.impls_of(tr, shape)?;
     let hole = cx.fresh(VarKind::Ty)?;
     let goal = cx.mk_list(&[hole])?;
@@ -117,7 +115,7 @@ fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), Reso
     let inner = cx.mk(TyView::Adt(leaf, empty))?;
     let args = cx.mk_list(&[inner])?;
     let rigid = cx.mk(TyView::Adt(wrap, args))?;
-    let mut out = crate::scratch_vec(alloc);
+    let mut out = alloc::vec::Vec::new();
     let snap = cx.snapshot();
     assert!(cx.unify(hole, rigid)?);
     cx.prefilter_impls(tr, shape, bucket, goal, &mut reads, &mut out)?;
@@ -131,8 +129,7 @@ fn wide_bucket_keeps_blankets_order_and_header_dependencies() -> Result<(), Reso
 
 #[test]
 fn identical_impl_keys_with_changed_headers_do_not_reuse_a_tree() -> Result<(), ResolveError> {
-    let alloc = heap().alloc();
-    let mut facts = FactCache::new_in(alloc);
+    let mut facts = FactCache::new_in();
     let mut original = None;
     for (scope, chosen) in [(Some(1), 17), (Some(2), 14), (None, 9), (None, 2)] {
         let mut fx = Fx::new();
@@ -147,8 +144,8 @@ fn identical_impl_keys_with_changed_headers_do_not_reuse_a_tree() -> Result<(), 
         }
         fx.finish();
         facts.begin_body_reuse(ItemKey(chosen));
-        let mut cx = crate::InferCtxIn::analysis_with_facts_in(alloc, facts);
-        let mut reads = Reads::new_in(&fx, alloc);
+        let mut cx = crate::InferCtxIn::analysis_with_facts_in(facts);
+        let mut reads = Reads::new_in(&fx);
         let bucket = reads.impls_of(tr, Shape::Slice)?;
         assert_eq!(bucket, &ids[..]);
         assert_eq!(original.get_or_insert_with(|| ids.clone()).as_slice(), bucket);
@@ -156,10 +153,10 @@ fn identical_impl_keys_with_changed_headers_do_not_reuse_a_tree() -> Result<(), 
         let elem = cx.mk(TyView::Adt(ItemKey(1000), empty))?;
         let ty = cx.mk(TyView::Slice(elem))?;
         let args = cx.mk_list(&[ty])?;
-        let mut out = crate::scratch_vec(alloc);
+        let mut out = alloc::vec::Vec::new();
         cx.prefilter_impls(tr, Shape::Slice, bucket, args, &mut reads, &mut out)?;
         assert_eq!(&out[..], &[ids[usize::try_from(chosen).expect("chosen fixture row")]]);
-        let direct = reads.finish(alloc).0;
+        let direct = reads.finish().0;
         assert!(direct.holds(&Question::ImplHeader(ids[0])));
         facts = cx.into_facts();
         facts.end_body_reuse(true);
@@ -169,7 +166,6 @@ fn identical_impl_keys_with_changed_headers_do_not_reuse_a_tree() -> Result<(), 
 
 #[test]
 fn specialization_checks_the_prefix_and_rejects_equivalent_winners() -> Result<(), ResolveError> {
-    let alloc = heap().alloc();
     let mut fx = Fx::new();
     let tr = fx.tr("Marker", 1, Default::default(), &[]);
     let param = fx.param(0);
@@ -181,8 +177,8 @@ fn specialization_checks_the_prefix_and_rejects_equivalent_winners() -> Result<(
     let first = fx.imp("[bool]", 0, concrete, Some((tr, &[])), &[], Default::default());
     let second = fx.imp("[bool] again", 0, concrete, Some((tr, &[])), &[], Default::default());
     fx.finish();
-    let mut cx = InferCtx::post_analysis_in(alloc);
-    let mut reads = Reads::new_in(&fx, alloc);
+    let mut cx = InferCtx::post_analysis_in();
+    let mut reads = Reads::new_in(&fx);
     for (rows, chosen) in [([first, generic, any], 0), ([generic, first, any], 1), ([any, generic, first], 2)] {
         assert_eq!(crate::specialize::most_specific(&mut cx, &mut reads, tr, &rows)?, chosen);
     }
@@ -195,7 +191,6 @@ fn specialization_checks_the_prefix_and_rejects_equivalent_winners() -> Result<(
 
 #[test]
 fn sparse_probes_visit_only_matching_rows_in_source_order() -> Result<(), crate::CheckError> {
-    let alloc = heap().alloc();
     for deep in [true, false] {
         let mut fps = Vec::new();
         for i in 0..512u32 {
@@ -220,7 +215,7 @@ fn sparse_probes_visit_only_matching_rows_in_source_order() -> Result<(), crate:
         let mut bytes = Vec::new();
         let stride = prefilter::columns_of(&fps, &mut bytes);
         let columns = Columns { bytes: &bytes, stride, len: crate::table_index(fps.len())? };
-        let tree = super::ImplTree::compile(columns, alloc)?;
+        let tree = super::ImplTree::compile(columns)?;
         for &goal in &fps[..16] {
             if goal[0] != 0 {
                 // Two interleaved blanket rows and at most three exact rows.

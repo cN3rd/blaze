@@ -28,7 +28,6 @@
 //!
 //! [`tail_call_signatures`]: Machine::tail_call_signatures
 
-use blaze_own::Alloc;
 
 use crate::body::Expr;
 use crate::diag::{About, At, DiagCode};
@@ -105,7 +104,7 @@ fn head(v: TyView) -> TyView {
     }
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `become value`: the context and the operand's form (state 0), the operand checked as
     /// `return value`'s is, then the callee's signature noted (state 1). Diverges (`!`).
     pub(crate) fn expr_become(&mut self, mut f: Frame, e: ExprId, value: ExprId) -> Result<Flow, Stop> {
@@ -216,7 +215,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
         };
         if let Some((inputs, output, abi)) = noted {
-            self.deferred.value_mut().tail_calls.push(PendingTailCall { at: e, inputs, output, abi });
+            self.deferred.tail_calls.push(PendingTailCall { at: e, inputs, output, abi });
         }
         Ok(())
     }
@@ -253,8 +252,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             Some(sig) => sig.header.abi,
             None => return Err(CheckError::Malformed(Malformed::TailCallee(first)).into()),
         };
-        let mut calls = crate::scratch_vec(self.alloc);
-        core::mem::swap(&mut calls, &mut self.deferred.value_mut().tail_calls);
+        let mut calls = alloc::vec::Vec::new();
+        core::mem::swap(&mut calls, &mut self.deferred.tail_calls);
         for c in calls.iter() {
             let code = if c.abi != own_abi {
                 DiagCode::BecomeAbi
@@ -267,13 +266,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let found = self.sig_as_fn_ptr(c.inputs, c.output, c.abi)?;
             self.diag(code, At::Expr(c.at), About::types(expected, found));
         }
-        core::mem::swap(&mut calls, &mut self.deferred.value_mut().tail_calls);
+        core::mem::swap(&mut calls, &mut self.deferred.tail_calls);
         Ok(())
     }
 
     /// A signature as the fn pointer type a finding shows.
     fn sig_as_fn_ptr(&mut self, inputs: TyList, output: Ty, abi: Abi) -> Result<Ty, Stop> {
-        let mut all = crate::scratch_vec::<Ty>(self.alloc);
+        let mut all = alloc::vec::Vec::<Ty>::new();
         let n = self.ty.list_len(inputs);
         { 
             for i in 0..n {
@@ -304,10 +303,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// Whether `a` and `b` are one type, level by level through their views (which hold no
     /// regions: typeck erases them), each variable resolved as it is met.
     fn same_erased(&mut self, a: Ty, b: Ty) -> Result<bool, Stop> {
-        let alloc: Alloc<'a> = self.alloc;
-        let mut work = crate::scratch_vec::<(Ty, Ty)>(alloc);
-        let mut xs = crate::scratch_vec::<Ty>(alloc);
-        let mut ys = crate::scratch_vec::<Ty>(alloc);
+        let mut work = alloc::vec::Vec::<(Ty, Ty)>::new();
+        let mut xs = alloc::vec::Vec::<Ty>::new();
+        let mut ys = alloc::vec::Vec::<Ty>::new();
         work.push((a, b));
         let mut steps = 0u32;
         while let Some((x, y)) = work.pop() {

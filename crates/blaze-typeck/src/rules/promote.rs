@@ -41,11 +41,7 @@
 //! temporary, as before this rule. A borrow inside an inline `const { .. }` is never listed:
 //! the block is consteval's and its borrows are part of its value.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::hash_tables::ReservedMap as _;
-use blaze_own::blaze_int::idx;
 use hashbrown::HashMap as Map;
-use crate::zir::Guarded;
 
 use crate::body::Expr;
 use crate::columns::AdjustKind;
@@ -84,19 +80,19 @@ const FLAG_HAS_CAPTURE: u8 = 1 << 1;
 /// `ExprId`-indexed lookups and memoizes `freeze_without_drop` and ADT `Drop`/`!Freeze` queries
 /// across repeated types within the body. Lang items are cached lazily so bodies with no
 /// promotion candidates record the exact same reads as before.
-struct PromoteCtx<'s, 'a> {
+struct PromoteCtx<'s> {
     first_adjust: &'s mut [Option<AdjustKind>],
     expr_flags: &'s mut [u8],
     expr_def: &'s mut [Option<Def>],
-    freeze_memo: Guarded<'a, Map<Ty, bool, foldhash::fast::FixedState>>,
-    adt_drop: Guarded<'a, Map<ItemKey, bool, foldhash::fast::FixedState>>,
-    adt_neg_freeze: Guarded<'a, Map<ItemKey, bool, foldhash::fast::FixedState>>,
+    freeze_memo: Map<Ty, bool, foldhash::fast::FixedState>,
+    adt_drop: Map<ItemKey, bool, foldhash::fast::FixedState>,
+    adt_neg_freeze: Map<ItemKey, bool, foldhash::fast::FixedState>,
     freeze: Option<Option<ItemKey>>,
     manually_drop: Option<Option<ItemKey>>,
     drop_trait: Option<Option<ItemKey>>,
 }
 
-impl PromoteCtx<'_, '_> {
+impl PromoteCtx<'_> {
     #[inline]
     fn def_of(&self, x: ExprId) -> Option<Def> {
         self.expr_def.get(x.ix()).copied().flatten()
@@ -113,7 +109,7 @@ impl PromoteCtx<'_, '_> {
     }
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Lists every promoted borrow of the body in `self.promoted`, sorted by expression (the
     /// module doc). Called in the end sequence after `analyze_futures`, when every type the
     /// rule reads is as resolved as the walk makes it.
@@ -130,21 +126,21 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // (`AdjustKind::Borrow { mutbl: Mutbl::Not, raw: false, .. }` with no leading derefs, e.g.
         // `EthereumHardfork::Frontier.boxed()` or `[1, 2, 3].as_slice()`) borrows the expression's
         // own rvalue, and is promoted by the same rule as `&operand`.
-        let mut first_adjust = crate::scratch_vec::<Option<AdjustKind>>(self.alloc);
-        let mut expr_flags = crate::scratch_vec::<u8>(self.alloc);
-        let mut expr_def = crate::scratch_vec::<Option<Def>>(self.alloc);
+        let mut first_adjust = alloc::vec::Vec::<Option<AdjustKind>>::new();
+        let mut expr_flags = alloc::vec::Vec::<u8>::new();
+        let mut expr_def = alloc::vec::Vec::<Option<Def>>::new();
         { 
-            first_adjust.try_resize(expr_count, None).map_err(table_alloc)?;
-            expr_flags.try_resize(expr_count, 0).map_err(table_alloc)?;
-            expr_def.try_resize(expr_count, None).map_err(table_alloc)?;
+            crate::error::resize(&mut first_adjust, expr_count, None).map_err(table_alloc)?;
+            crate::error::resize(&mut expr_flags, expr_count, 0).map_err(table_alloc)?;
+            crate::error::resize(&mut expr_def, expr_count, None).map_err(table_alloc)?;
         }
         let mut ctx = PromoteCtx {
             first_adjust: &mut first_adjust,
             expr_flags: &mut expr_flags,
             expr_def: &mut expr_def,
-            freeze_memo: Guarded::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc),
-            adt_drop: Guarded::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc),
-            adt_neg_freeze: Guarded::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc),
+            freeze_memo: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            adt_drop: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            adt_neg_freeze: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             freeze: None,
             manually_drop: None,
             drop_trait: None,
@@ -175,10 +171,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         let owned_box = self.lang(LangItem::OwnedBox)?;
         // The whole tree from the root, each expression with whether it is under a const block.
-        let mut work = crate::scratch_vec::<(ExprId, bool)>(self.alloc);
-        let mut kids = crate::scratch_vec::<ExprId>(self.alloc);
-        let mut pats = crate::scratch_vec::<PatId>(self.alloc);
-        let mut found = crate::scratch_vec::<ExprId>(self.alloc);
+        let mut work = alloc::vec::Vec::<(ExprId, bool)>::new();
+        let mut kids = alloc::vec::Vec::<ExprId>::new();
+        let mut pats = alloc::vec::Vec::<PatId>::new();
+        let mut found = alloc::vec::Vec::<ExprId>::new();
         work.push((self.body.root, false));
         let mut steps = 0usize;
         while let Some((x, in_const)) = work.pop() {
@@ -283,11 +279,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         found.sort_unstable_by_key(|e| e.0);
         found.dedup();
-        self.promoted.try_extend_from_slice(&found).map_err(table_alloc)?;
+        crate::error::extend(&mut self.promoted, &found).map_err(table_alloc)?;
         Ok(())
     }
 
-    fn promote_lang_items(&mut self, ctx: &mut PromoteCtx<'_, 'a>) -> Result<(Option<ItemKey>, Option<ItemKey>, Option<ItemKey>), Stop> {
+    fn promote_lang_items(&mut self, ctx: &mut PromoteCtx<'_>) -> Result<(Option<ItemKey>, Option<ItemKey>, Option<ItemKey>), Stop> {
         let freeze = match ctx.freeze {
             Some(v) => v,
             None => {
@@ -321,7 +317,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         &mut self,
         idx_expr: ExprId,
         base: ExprId,
-        ctx: &mut PromoteCtx<'_, 'a>,
+        ctx: &mut PromoteCtx<'_>,
     ) -> Result<bool, Stop> {
         if self.index_mut.contains(&idx_expr) {
             return Ok(false);
@@ -345,7 +341,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// Whether `op` is a promotable zero-length array `[T; 0]` (e.g. `&mut []`, `[].iter_mut()`,
     /// `[0u8; 0].iter_mut()`). Rust's rvalue static promotion promotes `&mut` borrows only for
     /// empty arrays, which have zero size, no interior mutability, and no drop glue.
-    fn promotable_mut_empty_array(&mut self, op: ExprId, ctx: &mut PromoteCtx<'_, 'a>) -> Result<bool, Stop> {
+    fn promotable_mut_empty_array(&mut self, op: ExprId, ctx: &mut PromoteCtx<'_>) -> Result<bool, Stop> {
         let Some(&ty) = self.expr_ty.get(op.ix()) else {
             return Ok(false);
         };
@@ -365,10 +361,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// `&[CrateType::Bin]` or `&None::<String>` when another variant has `Drop` or `!Freeze`,
     /// falling back to type-based [`Self::freeze_without_drop`] for opaque subexpressions such as
     /// `const` paths, `#[rustc_promotable]` calls, field projections, and unions).
-    fn promotable_value(&mut self, op: ExprId, ctx: &mut PromoteCtx<'_, 'a>) -> Result<bool, Stop> {
+    fn promotable_value(&mut self, op: ExprId, ctx: &mut PromoteCtx<'_>) -> Result<bool, Stop> {
         let (freeze, manually_drop, drop_trait) = self.promote_lang_items(ctx)?;
         let bound = self.body.exprs.len().saturating_add(1);
-        let mut work = crate::scratch_vec::<ExprId>(self.alloc);
+        let mut work = alloc::vec::Vec::<ExprId>::new();
         work.push(op);
         let mut steps = 0usize;
         while let Some(x) = work.pop() {
@@ -470,7 +466,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
                     if let TyView::Record(_, field_tys) = self.view(t) {
-                        let n = (self.ty.list_len(field_tys) as usize);
+                        let n = self.ty.list_len(field_tys) as usize;
                         if inits.len() < n && !self.freeze_without_drop(t, ctx)? {
                             return Ok(false);
                         }
@@ -510,7 +506,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                     }
                                     variant
                                 };
-                                let index = (variant as usize);
+                                let index = variant as usize;
                                 let Some(v) = adt.variants.get(index) else {
                                     return Ok(false);
                                 };
@@ -529,7 +525,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if children.len() > remaining {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
-                    ({  work.try_extend_from_slice(children) }).map_err(table_alloc)?;
+                    ({  crate::error::extend(&mut work, children) }).map_err(table_alloc)?;
                 }
                 Expr::Repeat { elem, .. } => work.push(elem),
                 Expr::Closure { is_async: false, .. } => {
@@ -572,7 +568,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if children.len() > remaining {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
-                    ({  work.try_extend_from_slice(children) }).map_err(table_alloc)?;
+                    ({  crate::error::extend(&mut work, children) }).map_err(table_alloc)?;
                 }
                 Expr::Ref { mutbl: Mutbl::Mut, .. } | Expr::Closure { is_async: true, .. }
                 | Expr::Record { base: crate::body::StructBase::Expr(_) | crate::body::StructBase::Defaults, .. }
@@ -591,7 +587,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     /// Whether `callee` is a path to a tuple ctor or to a fn item carrying
     /// `#[rustc_promotable]`.
-    fn promotable_callee(&mut self, callee: ExprId, ctx: &PromoteCtx<'_, 'a>) -> Result<PromotableCallee, Stop> {
+    fn promotable_callee(&mut self, callee: ExprId, ctx: &PromoteCtx<'_>) -> Result<PromotableCallee, Stop> {
         let c = self.unparen(callee)?;
         if !matches!(self.body.expr(c)?, Expr::Path(_)) {
             return Ok(PromotableCallee::No);
@@ -620,7 +616,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         drop_trait: Option<ItemKey>,
         manually_drop: Option<ItemKey>,
         k: ItemKey,
-        ctx: &mut PromoteCtx<'_, 'a>,
+        ctx: &mut PromoteCtx<'_>,
     ) -> Result<bool, Stop> {
         if let Some(&cached) = ctx.adt_drop.get(&k) {
             return Ok(cached);
@@ -632,7 +628,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         } else {
             false
         };
-        let _ = { ctx.adt_drop.value_mut().reserve_and_insert(k, ans) }.map_err(|r| table_alloc(r.why))?;
+        let _ = { { let table = &mut ctx.adt_drop; let key = k; let value = ans; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) } }.map_err(table_alloc)?;
         Ok(ans)
     }
 
@@ -642,13 +638,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         &mut self,
         freeze: ItemKey,
         k: ItemKey,
-        ctx: &mut PromoteCtx<'_, 'a>,
+        ctx: &mut PromoteCtx<'_>,
     ) -> Result<bool, Stop> {
         if let Some(&cached) = ctx.adt_neg_freeze.get(&k) {
             return Ok(cached);
         }
         let found = has_adt_marker(&mut self.reads, k, AdtMarker::NegativeFreeze(freeze), HeaderPolicy::Promotion)?;
-        let _ = { ctx.adt_neg_freeze.value_mut().reserve_and_insert(k, found) }.map_err(|r| table_alloc(r.why))?;
+        let _ = { { let table = &mut ctx.adt_neg_freeze; let key = k; let value = found; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) } }.map_err(table_alloc)?;
         Ok(found)
     }
 
@@ -656,17 +652,16 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// doc). `false` for whatever this rule cannot decide. Memoized per resolved [`Ty`] across
     /// the whole body walk via post-order completion (and ancestor invalidation on `false`,
     /// since every composite node is a conjunction over its children).
-    fn freeze_without_drop(&mut self, t: Ty, ctx: &mut PromoteCtx<'_, 'a>) -> Result<bool, Stop> {
+    fn freeze_without_drop(&mut self, t: Ty, ctx: &mut PromoteCtx<'_>) -> Result<bool, Stop> {
         let root = self.ty.resolve(t)?;
         if let Some(&cached) = ctx.freeze_memo.get(&root) {
             return Ok(cached);
         }
         let (freeze, manually_drop, drop_trait) = self.promote_lang_items(ctx)?;
-        let mut work = crate::scratch_vec::<(Ty, bool)>(self.alloc);
-        let mut active = crate::scratch_vec::<Ty>(self.alloc);
-        let alloc = self.alloc;
+        let mut work = alloc::vec::Vec::<(Ty, bool)>::new();
+        let mut active = alloc::vec::Vec::<Ty>::new();
         let remember = |memo: &mut Map<Ty, bool, foldhash::fast::FixedState>, ty: Ty, answer: bool| -> Result<(), CheckError> {
-            let _ = { memo.reserve_and_insert(ty, answer) }.map_err(|r| table_alloc(r.why))?;
+            let _ = { { let table = &mut *memo; let key = ty; let value = answer; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) } }.map_err(table_alloc)?;
             Ok(())
         };
         let fail = |memo: &mut Map<Ty, bool, foldhash::fast::FixedState>, active: &[Ty], t: Ty| -> Result<bool, Stop> {
@@ -686,14 +681,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
             if finished {
                 active.pop();
-                remember(ctx.freeze_memo.value_mut(), node, true)?;
+                remember(&mut ctx.freeze_memo, node, true)?;
                 continue;
             }
             let t = self.ty.resolve(node)?;
             if let Some(&cached) = ctx.freeze_memo.get(&t) {
                 if !cached {
                     for &anc in active.iter() {
-                        remember(ctx.freeze_memo.value_mut(), anc, false)?;
+                        remember(&mut ctx.freeze_memo, anc, false)?;
                     }
                     return Ok(false);
                 }
@@ -712,16 +707,16 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 | TyView::FnPtr(..)
                 | TyView::Ptr(..)
                 | TyView::Ref(Mutbl::Not, _) => {
-                    remember(ctx.freeze_memo.value_mut(), t, true)?;
+                    remember(&mut ctx.freeze_memo, t, true)?;
                 }
                 TyView::Tuple(l) | TyView::Record(_, l) | TyView::Union(l) => {
                     let n = self.ty.list_len(l);
-                    let count = (n as usize);
+                    let count = n as usize;
                     if count != 0 && count >= remaining {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
                     if n == 0 {
-                        remember(ctx.freeze_memo.value_mut(), t, true)?;
+                        remember(&mut ctx.freeze_memo, t, true)?;
                     } else {
                         work.push((t, true));
                         active.push(t);
@@ -739,31 +734,31 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     work.push((elem, false));
                 }
                 TyView::Adt(k, args) => {
-                    let Some(freeze) = freeze else { return fail(ctx.freeze_memo.value_mut(), &active, t) };
+                    let Some(freeze) = freeze else { return fail(&mut ctx.freeze_memo, &active, t) };
                     let one = self.mk_list(&[t])?;
                     let goal = Goal::Trait { trait_: freeze, args: one };
                     if self.ty.probe_answer(goal, &|_| false, &mut self.reads)?.0 != blaze_solve::Answer::Yes {
-                        return fail(ctx.freeze_memo.value_mut(), &active, t);
+                        return fail(&mut ctx.freeze_memo, &active, t);
                     }
                     // core/src/mem/manually_drop.rs: "`ManuallyDrop<T>` ... inhibit[s] the
                     // compiler from automatically calling `T`'s destructor".
                     if manually_drop == Some(k) {
-                        remember(ctx.freeze_memo.value_mut(), t, true)?;
+                        remember(&mut ctx.freeze_memo, t, true)?;
                         continue;
                     }
                     let Some(adt) = self.reads.adt(k)? else {
-                        return fail(ctx.freeze_memo.value_mut(), &active, t);
+                        return fail(&mut ctx.freeze_memo, &active, t);
                     };
                     if let Some(d) = drop_trait {
                         if self.ty.may_hold(Goal::Trait { trait_: d, args: one }, &mut self.reads)? {
-                            return fail(ctx.freeze_memo.value_mut(), &active, t);
+                            return fail(&mut ctx.freeze_memo, &active, t);
                         }
                     }
                     // The Reference, "Unions": "Unions have no notion of an active field ... no
                     // drop glue"; a union's fields are `Copy` or `ManuallyDrop` (an explicit
                     // `impl Drop for MyUnion` was already rejected above).
                     if adt.kind == AdtKind::Union || adt.fields.is_empty() {
-                        remember(ctx.freeze_memo.value_mut(), t, true)?;
+                        remember(&mut ctx.freeze_memo, t, true)?;
                         continue;
                     }
                     work.push((t, true));
@@ -786,7 +781,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 | TyView::ConstValue { .. } | TyView::ConstParam(..) | TyView::ConstInfer(..)
                 | TyView::Dynamic(..) | TyView::ExTrait(..) | TyView::ExProj { .. } | TyView::ExAuto(..)
                 | TyView::Foreign(..) => {
-                    return fail(ctx.freeze_memo.value_mut(), &active, t);
+                    return fail(&mut ctx.freeze_memo, &active, t);
                 }
             }
         }

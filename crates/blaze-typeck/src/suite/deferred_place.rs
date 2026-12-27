@@ -81,9 +81,8 @@ fn body() -> (Bb, ExprId, ExprId) {
 
 /// The body's findings as (code, start of range), sorted; or the check's own error.
 fn findings(fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId, plant: Plant) -> Result<Vec<(DiagCode, u32)>, CheckError> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut cx = InferCtx::new_in(alloc);
-    match check_with(&b.view(owner, root), fx, &mut cx, &Needs::new_in(alloc), plant, alloc)? {
+    let mut cx = InferCtx::new_in();
+    match check_with(&b.view(owner, root), fx, &mut cx, &Needs::new_in(), plant)? {
         Outcome::Done(c) => {
             let mut got: Vec<(DiagCode, u32)> = c.diags.iter().map(|d| (d.code, d.at.start)).collect();
             got.sort();

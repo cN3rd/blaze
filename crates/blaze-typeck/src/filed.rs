@@ -12,19 +12,18 @@
 //! blaze-real's census, blaze-ladder): `Checked` without the two fields and the check's outcome
 //! returning `Filed` beside it, so keeping a list by accident does not type-check.
 
-use blaze_own::Soa;
 
 use crate::columns::Checked;
 use crate::world::{Needs, Question, ReadList};
 
 /// What a check read, and what to fetch next time: moved out of a [`Checked`] by
 /// [`Checked::file_out`] for the caller that writes it with the body's record.
-pub struct Filed<'a> {
-    pub reads: ReadList<'a>,
-    pub needs: Needs<'a>,
+pub struct Filed {
+    pub reads: ReadList,
+    pub needs: Needs,
 }
 
-impl<'a> Filed<'a> {
+impl Filed {
     /// The bytes the list and the needs hold, by capacity: what keeping them costs.
     pub fn live_bytes(&self) -> usize {
         read_list_bytes(&self.reads).saturating_add(needs_bytes(&self.needs))
@@ -32,12 +31,12 @@ impl<'a> Filed<'a> {
 }
 
 /// The bytes `list` holds, by capacity: each row a question and its answer's 8-byte hash.
-fn read_list_bytes(list: &ReadList<'_>) -> usize {
-    list.rows.capacity().saturating_mul(core::mem::size_of::<Question>() + core::mem::size_of::<u64>())
+fn read_list_bytes(list: &ReadList) -> usize {
+    list.rows.live_bytes()
 }
 
 /// The bytes `needs` holds, by capacity.
-fn needs_bytes(needs: &Needs<'_>) -> usize {
+fn needs_bytes(needs: &Needs) -> usize {
     needs.questions.capacity().saturating_add(needs.missing.capacity()).saturating_mul(core::mem::size_of::<Question>())
 }
 
@@ -45,10 +44,9 @@ impl<'a> Checked<'a> {
     /// The read list and the needs moved out, for the one caller that files them; the record
     /// keeps an empty list and empty needs, which allocate nothing. Called once, where the
     /// check finished: a second call returns empty ones.
-    pub fn file_out(&mut self) -> Filed<'a> {
-        let alloc = *self.reads.rows.allocator();
-        let reads = core::mem::replace(&mut self.reads, ReadList { rows: Soa::new_in(alloc) });
-        let needs = core::mem::replace(&mut self.needs, Needs::new_in(alloc));
+    pub fn file_out(&mut self) -> Filed {
+        let reads = core::mem::replace(&mut self.reads, ReadList { rows: crate::columns::ReadRows::new() });
+        let needs = core::mem::replace(&mut self.needs, Needs::new_in());
         Filed { reads, needs }
     }
 

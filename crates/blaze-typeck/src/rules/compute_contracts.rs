@@ -37,7 +37,7 @@ use crate::rules::uniformity::Uniformity;
 /// `MAX_NUMERIC_SCOPE_DEPTH - 1` nested `with numeric(...)` blocks may be active at once.
 pub(crate) const MAX_NUMERIC_SCOPE_DEPTH: u8 = 32;
 
-const MAX_NUMERIC_STACK: usize = blaze_own::blaze_int::Cast::<u8, usize>::widen(MAX_NUMERIC_SCOPE_DEPTH) - 1;
+const MAX_NUMERIC_STACK: usize = (MAX_NUMERIC_SCOPE_DEPTH as usize) - 1;
 
 /// Typed diagnostic emitted by [`ComputeContractChecker`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,10 +53,12 @@ pub(crate) enum ComputeContractDiag {
     /// control flow (e.g. [`Uniformity::Varying`]).
     DivergentReduction { required: Uniformity, found: Uniformity },
 }
-blaze_own::enum_from!(ComputeContractDiag {
-    DeviceIneligible(DeviceIneligibleReason),
-    NumericRefinementViolation(NumericContractError),
-});
+impl From<DeviceIneligibleReason> for ComputeContractDiag {
+    fn from(value: DeviceIneligibleReason) -> Self { Self::DeviceIneligible(value) }
+}
+impl From<NumericContractError> for ComputeContractDiag {
+    fn from(value: NumericContractError) -> Self { Self::NumericRefinementViolation(value) }
+}
 
 impl fmt::Display for ComputeContractDiag {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

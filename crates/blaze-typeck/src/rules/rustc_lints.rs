@@ -8,7 +8,7 @@ use crate::world::World;
 
 use super::dispatch::{Pass, Rule, enabled};
 
-impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
     pub(super) fn lint_pointer_comparison(
         &mut self,
         expr: ExprId,
@@ -38,7 +38,7 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
     }
 }
 
-impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
     pub(super) fn dispatch_stmt(&mut self, stmt: Stmt, mask: u128) -> Result<(), Stop> {
         let wave2 = mask & super::dispatch::WAVE2_BODY_RULES;
         if wave2 != 0 {

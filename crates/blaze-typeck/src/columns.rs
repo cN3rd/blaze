@@ -1,11 +1,9 @@
 //! The record of one checked body, in columns (typeck.md, "Results: one record in columns"):
 //! every type in the record's own hash-consed table, items by key, positions item-relative.
 //! Per-node facts are one `Vec` per node kind; sparse facts (adjustments, callees, fields,
-//! captures) are `Soa` tables sorted by expression, so a lookup scans only the expression column.
+//! captures) are tables sorted by expression, so a lookup scans only the expression column.
 
-use blaze_own::cap::VecInCompat;
-use blaze_own::Alloc;
-use blaze_own::Soa;
+use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
 
 use crate::diag::Diag;
@@ -13,6 +11,142 @@ use crate::ids::{ExprId, ItemKey, List, Mutbl, PatId};
 use crate::portable::{PTy, PortableTys};
 use crate::ty::ClosureKind;
 use crate::world::{Def, Needs, ReadList};
+
+#[doc(hidden)]
+pub trait ColumnAt<const I: usize> {
+    type Element;
+    fn as_column(&self) -> &[Self::Element];
+    fn as_column_mut(&mut self) -> &mut [Self::Element];
+}
+
+macro_rules! checked_table {
+    ($(#[$doc:meta])* $name:ident { $i:literal $first:ident: $first_ty:ty $(, $n:literal $col:ident: $ty:ty)* }) => {
+        $(#[$doc])*
+        #[derive(Clone, Debug, Default, PartialEq, Eq)]
+        pub struct $name {
+            $first: Vec<$first_ty>,
+            $($col: Vec<$ty>,)*
+        }
+
+        impl $name {
+            pub const fn new() -> Self {
+                Self { $first: Vec::new(), $($col: Vec::new(),)* }
+            }
+
+            pub fn with_capacity(len: usize) -> Self {
+                Self { $first: Vec::with_capacity(len), $($col: Vec::with_capacity(len),)* }
+            }
+
+            pub fn try_with_capacity(len: usize) -> Result<Self, crate::AllocationCause> {
+                Ok(Self { $first: Vec::try_with_capacity(len)?, $($col: Vec::try_with_capacity(len)?,)* })
+            }
+
+            pub fn len(&self) -> usize { self.$first.len() }
+            pub fn is_empty(&self) -> bool { self.$first.is_empty() }
+
+            pub fn get(&self, row: usize) -> Option<(&$first_ty, $(&$ty,)*)> {
+                Some((self.$first.get(row)?, $(self.$col.get(row)?,)*))
+            }
+
+            pub fn iter(&self) -> impl DoubleEndedIterator<Item = (&$first_ty, $(&$ty,)*)> + ExactSizeIterator {
+                (0..self.len()).map(|i| (&self.$first[i], $(&self.$col[i],)*))
+            }
+
+            pub fn column<const I: usize>(&self) -> &[<Self as ColumnAt<I>>::Element]
+            where
+                Self: ColumnAt<I>,
+            {
+                self.as_column()
+            }
+
+            pub fn column_mut<const I: usize>(&mut self) -> &mut [<Self as ColumnAt<I>>::Element]
+            where
+                Self: ColumnAt<I>,
+            {
+                self.as_column_mut()
+            }
+
+            pub fn push(&mut self, ($first, $($col,)*): ($first_ty, $($ty,)*)) {
+                self.$first.push($first);
+                $(self.$col.push($col);)*
+            }
+
+            pub fn try_push(&mut self, row: ($first_ty, $($ty,)*)) -> Result<(), TryReserveError> {
+                self.$first.try_reserve(1)?;
+                $(self.$col.try_reserve(1)?;)*
+                self.push(row);
+                Ok(())
+            }
+
+            pub fn truncate(&mut self, len: usize) {
+                self.$first.truncate(len);
+                $(self.$col.truncate(len);)*
+            }
+
+            pub fn clear(&mut self) { self.truncate(0); }
+
+            pub fn try_clone(&self) -> Result<Self, crate::AllocationCause> {
+                let mut out = Self::try_with_capacity(self.len())?;
+                out.$first.extend_from_slice(&self.$first);
+                $(out.$col.extend_from_slice(&self.$col);)*
+                Ok(out)
+            }
+
+            pub fn sort_by_key<K: Ord>(&mut self, mut key: impl FnMut(&Self, usize) -> K) {
+                if self.len() < 2 {
+                    return;
+                }
+                let mut ordered: Vec<_> = (0..self.len()).map(|i| (key(self, i), i)).collect();
+                ordered.sort_unstable();
+                // The old row index breaks ties; turn the sorted order into swap destinations.
+                let mut dest = alloc::vec![0; ordered.len()];
+                for (new, (_, old)) in ordered.into_iter().enumerate() {
+                    dest[old] = new;
+                }
+                for row in 0..dest.len() {
+                    while dest[row] != row {
+                        let next = dest[row];
+                        self.$first.swap(row, next);
+                        $(self.$col.swap(row, next);)*
+                        dest.swap(row, next);
+                    }
+                }
+            }
+        }
+
+        checked_table!(@column $name, $i, $first, $first_ty);
+        $(checked_table!(@column $name, $n, $col, $ty);)*
+    };
+    (@column $name:ident, $i:literal, $field:ident, $ty:ty) => {
+        impl ColumnAt<$i> for $name {
+            type Element = $ty;
+            fn as_column(&self) -> &[$ty] { &self.$field }
+            fn as_column_mut(&mut self) -> &mut [$ty] { &mut self.$field }
+        }
+    };
+}
+
+checked_table!(ReadRows { 0 question: crate::world::Question, 1 digest: u64 });
+
+impl ReadRows {
+    pub(crate) fn live_bytes(&self) -> usize {
+        self.question.capacity().saturating_mul(core::mem::size_of::<crate::world::Question>())
+            .saturating_add(self.digest.capacity().saturating_mul(core::mem::size_of::<u64>()))
+    }
+}
+checked_table!(AdjustmentRows { 0 expr: ExprId, 1 kind: AdjustKind, 2 ty: crate::ty::Ty });
+
+#[test]
+fn column_sort_keeps_equal_key_order_and_row_alignment() {
+    let mut rows = Fields::new();
+    for (expr, variant, field) in [(2, 10, 20), (1, 11, 21), (2, 12, 22), (1, 13, 23)] {
+        rows.try_push((ExprId(expr), variant, field)).unwrap();
+    }
+    rows.sort_by_key(|rows, i| rows.column::<0>()[i]);
+    assert_eq!(rows.column::<0>(), &[ExprId(1), ExprId(1), ExprId(2), ExprId(2)]);
+    assert_eq!(rows.column::<1>(), &[11, 13, 10, 12]);
+    assert_eq!(rows.column::<2>(), &[21, 23, 20, 22]);
+}
 
 /// One adjustment step, applied to an expression's value in order (rustc's `Adjust`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -56,7 +190,7 @@ pub enum UnionPat {
 }
 
 /// Structural union pattern bindings, sorted by pattern id.
-pub type UnionPats<'a> = Soa<(PatId, UnionPat), Alloc<'a>>;
+checked_table!(UnionPats { 0 pat: PatId, 1 variant: UnionPat });
 
 /// How a closure captures a local.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -68,46 +202,48 @@ pub enum CaptureKind {
 
 /// Adjustments: the expression, the step, the type it produces. Each expression's steps are
 /// consecutive and in order.
-pub type Adjusts<'a> = Soa<(ExprId, AdjustKind, PTy), Alloc<'a>>;
+checked_table!(Adjusts { 0 expr: ExprId, 1 kind: AdjustKind, 2 ty: PTy });
 /// The resolved callee of each call and method call: the expression, the item, and its generic
 /// arguments (a list of the record's `types`).
-pub type Callees<'a> = Soa<(ExprId, ItemKey, List), Alloc<'a>>;
+checked_table!(Callees { 0 expr: ExprId, 1 key: ItemKey, 2 args: List });
 /// What each resolved value path (`Expr::Path`) and struct expression's path names, by
 /// expression: a variant is `Def::Ctor` with its index, a struct `Def::Adt` (variant 0), a
 /// type-relative `T::f` the picked associated item. A path that failed has no row.
-pub type ExprDefs<'a> = Soa<(ExprId, Def), Alloc<'a>>;
+checked_table!(ExprDefs { 0 expr: ExprId, 1 def: Def });
 /// The generic arguments each constant value path is read at, by expression (a list of the
 /// record's `types`): `<T as Tr>::C` holds `[Self, trait args..]`, an inherent impl's constant
 /// the impl's arguments. A constant with no generics (a free `const` item) has no row; the
 /// item itself is the expression's `Def::Const` in `expr_defs`.
-pub type ConstArgs<'a> = Soa<(ExprId, List), Alloc<'a>>;
+checked_table!(ConstArgs { 0 expr: ExprId, 1 args: List });
 /// The same for each constant pattern (`Pat::Path` naming a `Def::Const`), by pattern: an
 /// inherent impl's constant at the impl's arguments (`U256::ZERO`). Never over a generic
 /// parameter (E0158). Read with [`Checked::pat_const_args_of`].
-pub type PatConstArgs<'a> = Soa<(PatId, List), Alloc<'a>>;
+checked_table!(PatConstArgs { 0 pat: PatId, 1 args: List });
 /// The same for `Pat::Path`, `Pat::TupleStruct` and `Pat::Struct`, by pattern: the variant a
 /// `match` switches on.
-pub type PatDefs<'a> = Soa<(PatId, Def), Alloc<'a>>;
+checked_table!(PatDefs { 0 pat: PatId, 1 def: Def });
 /// Each field access: the expression, the variant and the field's index.
-pub type Fields<'a> = Soa<(ExprId, u32, u32), Alloc<'a>>;
+checked_table!(Fields { 0 expr: ExprId, 1 variant: u32, 2 field: u32 });
 /// Each capture: the closure, the binding captured, how.
-pub type Captures<'a> = Soa<(ExprId, PatId, CaptureKind), Alloc<'a>>;
+checked_table!(Captures { 0 expr: ExprId, 1 pat: PatId, 2 kind: CaptureKind });
 /// Each captured PLACE of a closure or async block whose captures the place analysis decided
 /// (capture_places.rs, RFC 2229), in the environment's field order: the closure, the place's
 /// root binding, its projections ([`CaptureProjs`] rows `start..start + len`), how it is held,
 /// and the field's type as stored (`T`, `&T` or `&mut T`). Sorted by closure, stable, so a
 /// closure's rows are its fields in order. A closure the analysis did not decide has no row
 /// here and is read from [`Captures`] (whole bindings). Read with [`Checked::capture_places_of`].
-pub type CapturePlaceRows<'a> = Soa<(ExprId, PatId, u32, u32, CaptureKind, PTy), Alloc<'a>>;
+checked_table!(CapturePlaceRows {
+    0 expr: ExprId, 1 pat: PatId, 2 start: u32, 3 len: u32, 4 kind: CaptureKind, 5 ty: PTy
+});
 /// The projections of every captured place, each place's a run: the kind (0 a deref, 1 a field
 /// of a variant, 2 an index, never kept by the analysis), the variant, the field, and the type
 /// after the projection.
-pub type CaptureProjs<'a> = Soa<(u8, u32, u32, PTy), Alloc<'a>>;
+checked_table!(CaptureProjs { 0 kind: u8, 1 variant: u32, 2 field: u32, 3 ty: PTy });
 /// One row per closure expression of the body, row `i` the closure of ordinal `i`
 /// (`PNode::Closure`: closure expressions in `ExprId` order): its expression, its kind (the
 /// strongest `Fn*` trait it implements), signature, exact captured-place tuple when known, and
 /// where its signature's expectation came from ([`SigFrom`]).
-pub type Closures<'a> = Soa<(ExprId, ClosureKind, PTy, Option<PTy>, SigFrom), Alloc<'a>>;
+checked_table!(Closures { 0 expr: ExprId, 1 kind: ClosureKind, 2 sig: PTy, 3 env: Option<PTy>, 4 from: SigFrom });
 
 /// Where a [`SigFrom::Supertrait`] closure signature expectation originated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -169,13 +305,13 @@ pub enum CoroutineWitness {
 /// base (every field not written), sorted by the struct expression, each expression's rows in
 /// field order: the expression, the field's index in the struct, its type at the struct's
 /// arguments. Read with [`Checked::fru_fields_of`].
-pub type FruFields<'a> = Soa<(ExprId, u32, PTy), Alloc<'a>>;
+checked_table!(FruFields { 0 expr: ExprId, 1 field: u32, 2 ty: PTy });
 /// Each field a base-less struct expression `S { a: 1, .. }` (RFC 3681) takes from its
 /// default, sorted by expression then field: the expression, the field's index in the
 /// variant, the default's key (an anonymous constant of the field's type over the ADT's
 /// generics, evaluated at the expression's type arguments). Each such field also has its
 /// [`FruFields`] row (its type). Read with [`Checked::default_fields_of`].
-pub type DefaultFields<'a> = Soa<(ExprId, u32, ItemKey), Alloc<'a>>;
+checked_table!(DefaultFields { 0 expr: ExprId, 1 field: u32, 2 key: ItemKey });
 /// How an implicit `using` capability argument is passed from a local binding to a callee.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum UsingPassMode {
@@ -224,36 +360,36 @@ pub struct Checked<'a> {
     pub pat_ty: Vec<PTy>,
     /// One per pattern: the binding's type for a binding pattern, the error type otherwise.
     pub local_ty: Vec<PTy>,
-    pub adjusts: Adjusts<'a>,
-    pub callees: Callees<'a>,
-    pub expr_defs: ExprDefs<'a>,
+    pub adjusts: Adjusts,
+    pub callees: Callees,
+    pub expr_defs: ExprDefs,
     /// Sorted by expression; read with [`Checked::const_args_of`].
-    pub const_args: ConstArgs<'a>,
+    pub const_args: ConstArgs,
     /// Sorted by pattern; read with [`Checked::pat_const_args_of`].
-    pub pat_const_args: PatConstArgs<'a>,
-    pub pat_defs: PatDefs<'a>,
+    pub pat_const_args: PatConstArgs,
+    pub pat_defs: PatDefs,
     /// Structural union pattern match/narrowing records, sorted by pattern; read with
     /// [`Checked::union_pat_of`].
-    pub union_pats: UnionPats<'a>,
-    pub fields: Fields<'a>,
-    pub captures: Captures<'a>,
+    pub union_pats: UnionPats,
+    pub fields: Fields,
+    pub captures: Captures,
     /// The captured places of each decided closure ([`CapturePlaceRows`]).
-    pub capture_places: CapturePlaceRows<'a>,
+    pub capture_places: CapturePlaceRows,
     /// Their projections ([`CaptureProjs`]).
-    pub capture_projs: CaptureProjs<'a>,
-    pub closures: Closures<'a>,
+    pub capture_projs: CaptureProjs,
+    pub closures: Closures,
     /// The body's diagnostics, in the order found.
     pub diags: Vec<Diag>,
     /// The steps of every finding's why-chain ([`Diag::why`]), each chain's steps together,
     /// root first; read with [`Checked::why_of`]. Empty with no diagnostic.
     pub why: Vec<crate::diag::WhyStep>,
     /// What the check read, and what to fetch next time.
-    pub reads: ReadList<'a>,
-    pub needs: Needs<'a>,
+    pub reads: ReadList,
+    pub needs: Needs,
     /// For each E0425 at a one-segment value name: the names in scope that could replace it
     /// (rules/suggest.rs; `suggest::pick` chooses the one fix with the item's text). Empty, and
     /// no work done, for a body where every name resolved.
-    pub suggests: crate::rules::suggest::Suggests<'a>,
+    pub suggests: crate::rules::suggest::Suggests,
     /// For each return-position `impl Trait` (and an `async fn`'s future) this body DEFINES: the
     /// opaque's key and its hidden type, over the owner's generics (rules/opaque_def.rs), in the
     /// order the signature names them. What the world's `opaque_hidden` answers from, so a
@@ -284,10 +420,10 @@ pub struct Checked<'a> {
     pub selected: Vec<crate::selected::Projected>,
     /// The fields each struct update takes from its base (rules/adt.rs `record_fru_fields`):
     /// what the flow lowering projects out of a place base, one move or copy per field.
-    pub fru_fields: FruFields<'a>,
+    pub fru_fields: FruFields,
     /// The fields each base-less struct expression takes from its defaults (rules/adt.rs
     /// `record_default_fields`).
-    pub default_fields: DefaultFields<'a>,
+    pub default_fields: DefaultFields,
     /// Each overloaded index expression (`a[b]` on a type that is not an array or slice indexed
     /// by `usize`) that is a mutable place, sorted (rules/mut_places.rs): its place is
     /// `*IndexMut::index_mut(&mut a, b)`; every other overloaded index's is
@@ -323,67 +459,58 @@ pub struct Checked<'a> {
 }
 
 /// Two two-column tables are equal column by column.
-fn soa2_eq<X: PartialEq, Y: PartialEq>(a: &Soa<(X, Y), Alloc<'_>>, b: &Soa<(X, Y), Alloc<'_>>) -> bool {
-    a.column::<0>() == b.column::<0>() && a.column::<1>() == b.column::<1>()
-}
 
 /// Two three-column tables are equal column by column.
-fn soa3_eq<X: PartialEq, Y: PartialEq, Z: PartialEq>(
-    a: &Soa<(X, Y, Z), Alloc<'_>>,
-    b: &Soa<(X, Y, Z), Alloc<'_>>,
-) -> bool {
-    a.column::<0>() == b.column::<0>() && a.column::<1>() == b.column::<1>() && a.column::<2>() == b.column::<2>()
-}
 
 impl<'a> Checked<'a> {
     /// Keep the completed record after releasing the checker's round arena.
     /// The fork preserves the type and list indices used by every column.
-    pub fn copy_in<'b>(&self, alloc: Alloc<'b>) -> Result<Checked<'b>, crate::CheckError> {
+    pub fn copy_in<'b>(&self) -> Result<Checked<'b>, crate::CheckError> {
         use crate::error::table_alloc;
         Ok(Checked {
-            types: self.types.fork_in(alloc)?,
-            expr_ty: self.expr_ty.try_clone_in(alloc).map_err(table_alloc)?,
-            pat_ty: self.pat_ty.try_clone_in(alloc).map_err(table_alloc)?,
-            local_ty: self.local_ty.try_clone_in(alloc).map_err(table_alloc)?,
-            adjusts: self.adjusts.try_clone_in(alloc).map_err(table_alloc)?,
-            callees: self.callees.try_clone_in(alloc).map_err(table_alloc)?,
-            expr_defs: self.expr_defs.try_clone_in(alloc).map_err(table_alloc)?,
-            const_args: self.const_args.try_clone_in(alloc).map_err(table_alloc)?,
-            pat_const_args: self.pat_const_args.try_clone_in(alloc).map_err(table_alloc)?,
-            pat_defs: self.pat_defs.try_clone_in(alloc).map_err(table_alloc)?,
-            union_pats: self.union_pats.try_clone_in(alloc).map_err(table_alloc)?,
-            fields: self.fields.try_clone_in(alloc).map_err(table_alloc)?,
-            captures: self.captures.try_clone_in(alloc).map_err(table_alloc)?,
-            capture_places: self.capture_places.try_clone_in(alloc).map_err(table_alloc)?,
-            capture_projs: self.capture_projs.try_clone_in(alloc).map_err(table_alloc)?,
-            closures: self.closures.try_clone_in(alloc).map_err(table_alloc)?,
-            diags: self.diags.try_clone_in(alloc).map_err(table_alloc)?,
-            why: self.why.try_clone_in(alloc).map_err(table_alloc)?,
-            reads: ReadList { rows: self.reads.rows.try_clone_in(alloc).map_err(table_alloc)? },
+            types: self.types.fork_in()?,
+            expr_ty: crate::error::copy_vec(&self.expr_ty).map_err(table_alloc)?,
+            pat_ty: crate::error::copy_vec(&self.pat_ty).map_err(table_alloc)?,
+            local_ty: crate::error::copy_vec(&self.local_ty).map_err(table_alloc)?,
+            adjusts: self.adjusts.try_clone().map_err(table_alloc)?,
+            callees: self.callees.try_clone().map_err(table_alloc)?,
+            expr_defs: self.expr_defs.try_clone().map_err(table_alloc)?,
+            const_args: self.const_args.try_clone().map_err(table_alloc)?,
+            pat_const_args: self.pat_const_args.try_clone().map_err(table_alloc)?,
+            pat_defs: self.pat_defs.try_clone().map_err(table_alloc)?,
+            union_pats: self.union_pats.try_clone().map_err(table_alloc)?,
+            fields: self.fields.try_clone().map_err(table_alloc)?,
+            captures: self.captures.try_clone().map_err(table_alloc)?,
+            capture_places: self.capture_places.try_clone().map_err(table_alloc)?,
+            capture_projs: self.capture_projs.try_clone().map_err(table_alloc)?,
+            closures: self.closures.try_clone().map_err(table_alloc)?,
+            diags: crate::error::copy_vec(&self.diags).map_err(table_alloc)?,
+            why: crate::error::copy_vec(&self.why).map_err(table_alloc)?,
+            reads: ReadList { rows: self.reads.rows.try_clone().map_err(table_alloc)? },
             needs: Needs {
-                questions: self.needs.questions.try_clone_in(alloc).map_err(table_alloc)?,
-                missing: self.needs.missing.try_clone_in(alloc).map_err(table_alloc)?,
+                questions: crate::error::copy_vec(&self.needs.questions).map_err(table_alloc)?,
+                missing: crate::error::copy_vec(&self.needs.missing).map_err(table_alloc)?,
                 first: self.needs.first,
             },
             suggests: crate::rules::suggest::Suggests {
-                holes: self.suggests.holes.try_clone_in(alloc).map_err(table_alloc)?,
-                cands: self.suggests.cands.try_clone_in(alloc).map_err(table_alloc)?,
+                holes: crate::error::copy_vec(&self.suggests.holes).map_err(table_alloc)?,
+                cands: crate::error::copy_vec(&self.suggests.cands).map_err(table_alloc)?,
                 steps: self.suggests.steps,
             },
-            hidden: self.hidden.try_clone_in(alloc).map_err(table_alloc)?,
-            promoted: self.promoted.try_clone_in(alloc).map_err(table_alloc)?,
-            stalled: self.stalled.try_clone_in(alloc).map_err(table_alloc)?,
-            coroutine_witnesses: self.coroutine_witnesses.try_clone_in(alloc).map_err(table_alloc)?,
-            awaited: self.awaited.try_clone_in(alloc).map_err(table_alloc)?,
-            selected: self.selected.try_clone_in(alloc).map_err(table_alloc)?,
-            fru_fields: self.fru_fields.try_clone_in(alloc).map_err(table_alloc)?,
-            default_fields: self.default_fields.try_clone_in(alloc).map_err(table_alloc)?,
-            index_mut: self.index_mut.try_clone_in(alloc).map_err(table_alloc)?,
-            bounds_elided: self.bounds_elided.try_clone_in(alloc).map_err(table_alloc)?,
-            call_using_args: self.call_using_args.try_clone_in(alloc).map_err(table_alloc)?,
-            local_region_owners: self.local_region_owners.try_clone_in(alloc).map_err(table_alloc)?,
-            findings: self.findings.try_clone_in(alloc).map_err(table_alloc)?,
-            undecided: self.undecided.try_clone_in(alloc).map_err(table_alloc)?,
+            hidden: crate::error::copy_vec(&self.hidden).map_err(table_alloc)?,
+            promoted: crate::error::copy_vec(&self.promoted).map_err(table_alloc)?,
+            stalled: crate::error::copy_vec(&self.stalled).map_err(table_alloc)?,
+            coroutine_witnesses: crate::error::copy_vec(&self.coroutine_witnesses).map_err(table_alloc)?,
+            awaited: crate::error::copy_vec(&self.awaited).map_err(table_alloc)?,
+            selected: crate::error::copy_vec(&self.selected).map_err(table_alloc)?,
+            fru_fields: self.fru_fields.try_clone().map_err(table_alloc)?,
+            default_fields: self.default_fields.try_clone().map_err(table_alloc)?,
+            index_mut: crate::error::copy_vec(&self.index_mut).map_err(table_alloc)?,
+            bounds_elided: crate::error::copy_vec(&self.bounds_elided).map_err(table_alloc)?,
+            call_using_args: crate::error::copy_vec(&self.call_using_args).map_err(table_alloc)?,
+            local_region_owners: crate::error::copy_vec(&self.local_region_owners).map_err(table_alloc)?,
+            findings: crate::error::copy_vec(&self.findings).map_err(table_alloc)?,
+            undecided: crate::error::copy_vec(&self.undecided).map_err(table_alloc)?,
             inferred_output: self.inferred_output,
             suspends: self.suspends,
         })
@@ -414,7 +541,6 @@ impl<'a> Checked<'a> {
     /// The steps of the why-chain `w` (a finding's [`Diag::why`]), root first; `None` when
     /// they are not this record's rows (a finding of another record).
     pub fn why_of(&self, w: crate::diag::Why) -> Option<&[crate::diag::WhyStep]> {
-        use blaze_own::blaze_int::idx;
         self.why.get((w.start as usize)..((w.start.checked_add(w.len)?) as usize))
     }
 
@@ -520,15 +646,15 @@ impl<'a> Checked<'a> {
             && self.expr_ty == other.expr_ty
             && self.pat_ty == other.pat_ty
             && self.local_ty == other.local_ty
-            && soa3_eq(&self.adjusts, &other.adjusts)
-            && soa3_eq(&self.callees, &other.callees)
-            && soa2_eq(&self.expr_defs, &other.expr_defs)
-            && soa2_eq(&self.const_args, &other.const_args)
-            && soa2_eq(&self.pat_const_args, &other.pat_const_args)
-            && soa2_eq(&self.pat_defs, &other.pat_defs)
-            && soa2_eq(&self.union_pats, &other.union_pats)
-            && soa3_eq(&self.fields, &other.fields)
-            && soa3_eq(&self.captures, &other.captures)
+            && self.adjusts == other.adjusts
+            && self.callees == other.callees
+            && self.expr_defs == other.expr_defs
+            && self.const_args == other.const_args
+            && self.pat_const_args == other.pat_const_args
+            && self.pat_defs == other.pat_defs
+            && self.union_pats == other.union_pats
+            && self.fields == other.fields
+            && self.captures == other.captures
             && self.capture_places.column::<0>() == other.capture_places.column::<0>()
             && self.capture_places.column::<1>() == other.capture_places.column::<1>()
             && self.capture_places.column::<2>() == other.capture_places.column::<2>()
@@ -553,8 +679,8 @@ impl<'a> Checked<'a> {
             && self.coroutine_witnesses == other.coroutine_witnesses
             && self.awaited == other.awaited
             && self.selected == other.selected
-            && soa3_eq(&self.fru_fields, &other.fru_fields)
-            && soa3_eq(&self.default_fields, &other.default_fields)
+            && self.fru_fields == other.fru_fields
+            && self.default_fields == other.default_fields
             && self.index_mut == other.index_mut
             && self.bounds_elided == other.bounds_elided
             && self.call_using_args == other.call_using_args

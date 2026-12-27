@@ -41,7 +41,7 @@ fn field_error(err: Stop, owner: ItemKey, expr: ExprId, adt: ItemKey, field: Nam
     }
 }
 
-impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, '_, W, C> {
+impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// The ADT a field access reads. Under the planted bug it bypasses the recorder.
     fn field_adt(&mut self, k: ItemKey) -> Result<Option<Adt<'w>>, Stop> {
         #[cfg(test)]

@@ -20,7 +20,6 @@
 //!
 //! Expected line: `test world::read_digest::one_head_in_two_tables_has_one_digest ... ok`.
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use super::{FnSig, Hashes};
@@ -52,7 +51,7 @@ fn sig<'t>(types: PTys<'t>, inputs: &'t [PTy], output: PTy) -> FnSig<'t> {
 }
 
 fn digest(s: &FnSig<'_>) -> u64 {
-    let mut h = Hashes::new_in(blaze_own::testing::heap().alloc());
+    let mut h = Hashes::new_in();
     h.rooted(s).unwrap_or_else(|e| panic!("the digest of a well-formed head: {e:?}"))
 }
 
@@ -111,7 +110,6 @@ fn record_defaults_tag_changes_fn_sig_and_ptys_digests() {
     use crate::portable::PortableTys;
 
     let schema = RecordSchema::of_sorted_names(&[Name::of("n")]);
-    let alloc = blaze_own::testing::heap().alloc();
     let ptys_hash = |v: PTys<'_>| {
         let mut h = StableHasher::new("term shape");
         v.hash_into(&mut h);
@@ -119,7 +117,7 @@ fn record_defaults_tag_changes_fn_sig_and_ptys_digests() {
     };
 
     let build = |tag: u64, pad_first: bool| {
-        let mut t = PortableTys::new_in(alloc);
+        let mut t = PortableTys::new_in();
         if pad_first {
             let _ = success(t.intern(PNode::Bool));
         }

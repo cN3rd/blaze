@@ -5,7 +5,6 @@
 // #![deny(blaze::sans_io_core)]
 
 use hashbrown::HashSet;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::{CheckError, Name, PNode, PTy, PTys, Range};
@@ -208,15 +207,14 @@ pub fn type_index(slot: u32, consts: &[(u32, PTy)]) -> Option<usize> {
 /// Collect caller slots from a checked substitution, visiting shared subtrees
 /// once. Uses the portable table's exhaustive child traversal. The returned
 /// slice can back either kind of body row.
-pub fn argument_params<'a>(
+pub fn argument_params(
     tys: PTys<'_>,
     root: PTy,
     consts: &[(u32, PTy)],
-    alloc: Alloc<'a>,
 ) -> Result<Vec<usize>, ParametricViolation> {
     let mut params = Vec::new();
-    let mut stack = crate::selected::TypeStack::new(&[root], alloc).map_err(ParametricViolation::InvalidArgument)?;
-    let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut stack = crate::selected::TypeStack::new(&[root]).map_err(ParametricViolation::InvalidArgument)?;
+    let mut seen = HashSet::with_hasher(foldhash::fast::FixedState::default());
     while let Some(ty) = stack.pop() {
         if !seen.insert(ty) {
             continue;
@@ -386,8 +384,7 @@ mod tests {
 
     #[test]
     fn nested_argument_checks_the_callee_slot_and_propagates_layout() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut tys = crate::PortableTys::new_in(alloc);
+        let mut tys = crate::PortableTys::new_in();
         let k = success(tys.intern(PNode::Param(0)));
         let v = success(tys.intern(PNode::Param(2)));
         let slice = success(tys.intern(PNode::Slice(v)));
@@ -396,7 +393,7 @@ mod tests {
         let consts = [(1, k)];
         assert_eq!(type_index(1, &consts), None);
         assert_eq!(type_index(2, &consts), Some(1));
-        let params = success(argument_params(tys.view(), arg, &consts, alloc));
+        let params = success(argument_params(tys.view(), arg, &consts));
         assert_eq!(params.len(), 2);
         let name = Name::of("observe");
         let callee = ParametricCalleeSummary::from_head(name, ParametricBitMask(4));

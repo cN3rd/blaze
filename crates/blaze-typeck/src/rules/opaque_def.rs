@@ -35,7 +35,6 @@
 //! `opaque_ambiguity_gap`; blaze-ladder's front2 (opaque_auto.rs) then has the opaque's defining
 //! body checked and checks the caller again with the hidden type given.
 
-use blaze_own::blaze_int::idx;
 use crate::error::{CheckError, Limit, Stop};
 use crate::ids::{ExprId, ItemKey};
 use crate::machine::{Lower, Machine};
@@ -43,7 +42,7 @@ use crate::portable::{PTy, PTys};
 use crate::ty::{Cause, Goal, Ty, TypeCtx};
 use crate::world::{PClause, World};
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The owner's output `t` of `types` with each opaque it defines as its hidden-type
     /// variable; a projection in it that fails is a finding at `cause`.
     pub(crate) fn lower_defining_output(&mut self, types: PTys<'_>, t: PTy, cause: Cause) -> Result<Ty, Stop> {
@@ -108,7 +107,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Err(CheckError::Limit(Limit::Steps).into());
         }
         let v = self.fresh()?;
-        self.deferred.value_mut().defining.push((k, v));
+        self.deferred.defining.push((k, v));
         Ok(v)
     }
 
@@ -162,8 +161,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             };
             return Ok(auto.then_some(crate::error::CheckError::OpaqueHiddenUnknown { opaque, trait_ }));
         }
-        let mut work = crate::scratch_vec::<Ty>(self.alloc);
-        let mut kids = crate::scratch_vec::<Ty>(self.alloc);
+        let mut work = alloc::vec::Vec::<Ty>::new();
+        let mut kids = alloc::vec::Vec::<Ty>::new();
         if (n as usize) > MOST_GOAL_NODES {
             return Err(CheckError::Limit(Limit::Steps).into());
         }

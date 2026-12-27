@@ -28,7 +28,6 @@
 
 use std::time::Instant;
 
-use blaze_own::Alloc;
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::infer::InferCtx;
 use blaze_typeck::{
@@ -137,10 +136,10 @@ fn body(i: usize, reps: usize, owner: ItemKey) -> (Bb, ExprId, ItemKey) {
     (b, root, owner)
 }
 
-fn check_one<'a>(f: &File, i: usize, alloc: Alloc<'a>) -> (Checked<'a>, u64) {
+fn check_one<'a>(f: &File, i: usize) -> (Checked<'a>, u64) {
     let (b, root, owner) = &f.bodies[i];
-    let mut cx = InferCtx::new_in(alloc);
-    match check(&b.view(*owner, *root), &f.fx, &mut cx, &Needs::new_in(alloc), alloc) {
+    let mut cx = InferCtx::new_in();
+    match check(&b.view(*owner, *root), &f.fx, &mut cx, &Needs::new_in()) {
         Ok(Outcome::Done(c)) => (c, cx.need_rounds),
         Ok(Outcome::Need(n)) => panic!("body{i}: the world missed {:?}", n.questions),
         Err(e) => panic!("body{i}: {e:?}"),
@@ -150,9 +149,9 @@ fn check_one<'a>(f: &File, i: usize, alloc: Alloc<'a>) -> (Checked<'a>, u64) {
 /// The floor: writing the record and nothing else. Every type the record names is interned once
 /// into a fresh table (its nodes are in child-first order, so each child is already there), and
 /// the expression column is copied: a checker that knew every answer still writes this.
-fn floor_one(c: &Checked<'_>, alloc: Alloc<'_>) -> Result<usize, blaze_typeck::CheckError> {
+fn floor_one(c: &Checked<'_>) -> Result<usize, blaze_typeck::CheckError> {
     let view = c.types.view();
-    let mut out = PortableTys::new_in(alloc);
+    let mut out = PortableTys::new_in();
     for &n in view.nodes() {
         out.intern(n)?;
     }
@@ -161,7 +160,6 @@ fn floor_one(c: &Checked<'_>, alloc: Alloc<'_>) -> Result<usize, blaze_typeck::C
 }
 
 fn main() -> Result<(), blaze_typeck::CheckError> {
-    let alloc = blaze_own::testing::heap().alloc();
     let t0 = Instant::now();
     let f = file();
     let exprs: usize = f.bodies.iter().map(|(b, _, _)| b.exprs.len()).sum();
@@ -179,7 +177,7 @@ fn main() -> Result<(), blaze_typeck::CheckError> {
     let mut rounds: Vec<u64> = Vec::with_capacity(BODIES);
     let mut records = Vec::with_capacity(BODIES);
     for i in 0..BODIES {
-        let (c, r) = check_one(&f, i, alloc);
+        let (c, r) = check_one(&f, i);
         assert!(c.diags.is_empty(), "body{i}: {:?}", c.diags);
         rounds.push(r);
         records.push(c);
@@ -191,7 +189,7 @@ fn main() -> Result<(), blaze_typeck::CheckError> {
         let t = Instant::now();
         let mut sink = 0usize;
         for c in &records {
-            sink += floor_one(c, alloc)?;
+            sink += floor_one(c)?;
         }
         std::hint::black_box(sink);
         floor_ns = floor_ns.min(t.elapsed().as_nanos());
@@ -200,7 +198,7 @@ fn main() -> Result<(), blaze_typeck::CheckError> {
     for _ in 0..5 {
         let t = Instant::now();
         for i in 0..BODIES {
-            std::hint::black_box(check_one(&f, i, alloc));
+            std::hint::black_box(check_one(&f, i));
         }
         check_ns = check_ns.min(t.elapsed().as_nanos());
     }
@@ -235,14 +233,14 @@ fn main() -> Result<(), blaze_typeck::CheckError> {
     let mut logs = Vec::with_capacity(BODIES);
     for i in 0..BODIES {
         let (b, root, owner) = &f.bodies[i];
-        let mut cx = InferCtx::new_in(alloc);
-        let (o, log) = check_logged(&b.view(*owner, *root), &f.fx, &mut cx, &Needs::new_in(alloc), &clock, alloc)
+        let mut cx = InferCtx::new_in();
+        let (o, log) = check_logged(&b.view(*owner, *root), &f.fx, &mut cx, &Needs::new_in(), &clock)
             .unwrap_or_else(|e| panic!("body{i}: {e:?}"));
         assert!(matches!(o, Outcome::Done(_)), "body{i}: the logged run stopped");
         logs.push(log);
     }
     for order in [Order::Pull, Order::Kind, Order::KindWithGoals] {
-        let all: Vec<Restarts> = logs.iter().map(|l| restarts(l, order, alloc)).collect();
+        let all: Vec<Restarts> = logs.iter().map(|l| restarts(l, order)).collect();
         let wasted: u64 = all.iter().map(|r| r.wasted_steps).sum();
         let total: u64 = all.iter().map(|r| r.total_steps).sum();
         let wasted_ns: u64 = all.iter().map(|r| r.wasted_ns).sum();

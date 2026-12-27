@@ -9,7 +9,7 @@ use crate::world::{AdtKind, Def, Shape, World};
 
 use super::dispatch::{MethodTag, Pass, Rule, enabled, method_tag};
 
-impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
     pub(super) fn dispatch_expr(&mut self, e: ExprId, expr: Expr, mask: u128) -> Result<(), Stop> {
         let wave2 = mask & super::dispatch::WAVE2_BODY_RULES;
         if wave2 != 0 {

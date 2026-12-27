@@ -48,7 +48,6 @@
 //! Linear in the body: each expression joins a mutable chain at most once, and the
 //! adjustments are scanned once. No recursion: work lists.
 
-use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 
 use crate::body::{Expr, Pat, Stmt, UnOp};
@@ -60,7 +59,7 @@ use crate::machine::Machine;
 use crate::ty::{Cause, Goal, Ty, TyView, TypeCtx};
 use crate::world::World;
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Proofs may write their own mutable bindings. A reference stored in
     /// such a binding can still point into runtime memory, so its pointee
     /// (including through implicit deref) is not covered by this proof.
@@ -86,9 +85,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(());
         }
         let n = self.body.exprs.len();
-        let mut mutable = crate::scratch_vec::<bool>(self.alloc);
-        ({  mutable.try_resize(n, false) }).map_err(table_alloc)?;
-        let mut roots = crate::scratch_vec::<ExprId>(self.alloc);
+        let mut mutable = alloc::vec::Vec::<bool>::new();
+        ({  crate::error::resize(&mut mutable, n, false) }).map_err(table_alloc)?;
+        let mut roots = alloc::vec::Vec::<ExprId>::new();
         self.mutable_roots(&mut roots)?;
         while let Some(root) = roots.pop() {
             self.body.expr(root)?;
@@ -123,8 +122,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
             }
         }
-        let mut adjusted = crate::scratch_vec::<Option<Ty>>(self.alloc);
-        ({  adjusted.try_resize(n, None) }).map_err(table_alloc)?;
+        let mut adjusted = alloc::vec::Vec::<Option<Ty>>::new();
+        ({  crate::error::resize(&mut adjusted, n, None) }).map_err(table_alloc)?;
         self.mut_derefs(&mutable, &mut adjusted)?;
         if any_index {
             self.mut_indexes(&mutable, &adjusted)?;
@@ -238,8 +237,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 roots.push(expr);
             }
         }
-        let mut lhs = crate::scratch_vec::<ExprId>(self.alloc);
-        let mut pats = crate::scratch_vec::<PatId>(self.alloc);
+        let mut lhs = alloc::vec::Vec::<ExprId>::new();
+        let mut pats = alloc::vec::Vec::<PatId>::new();
         for &node in body.exprs {
             if let Expr::Ref { mutbl: Mutbl::Mut, operand } | Expr::RawRef { mutbl: Mutbl::Mut, operand }
                 | Expr::OutRef { operand } = node
@@ -276,7 +275,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // The left of an assignment: a place, or a destructuring one's places (the Reference,
         // "Destructuring assignments": tuples, slices, tuple structs, structs, `_`).
         // A shared or cyclic destructuring graph must not expand the same place twice.
-        let mut visited = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut visited = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         while let Some(l) = lhs.pop() {
             if !visited.insert(l) {
                 continue;
@@ -285,9 +284,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let Expr::Paren(inner) = node {
                 lhs.push(inner);
             } else if let Expr::Tuple { elems } | Expr::Array { elems } = node {
-                ({  lhs.try_extend_from_slice(body.expr_list(elems)?) }).map_err(table_alloc)?;
+                ({  crate::error::extend(&mut lhs, body.expr_list(elems)?) }).map_err(table_alloc)?;
             } else if let Expr::Call { args, .. } = node {
-                ({  lhs.try_extend_from_slice(body.expr_list(args)?) }).map_err(table_alloc)?;
+                ({  crate::error::extend(&mut lhs, body.expr_list(args)?) }).map_err(table_alloc)?;
             } else if let Expr::Struct { fields, .. } | Expr::Record { fields, .. } = node {
                 for fi in body.field_init_list(fields)? {
                     lhs.push(fi.expr);
@@ -321,9 +320,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                 }
                 Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Slice { elems, .. } => {
-                    ({  work.try_extend_from_slice(body.pat_list(elems)?) }).map_err(table_alloc)?
+                    ({  crate::error::extend(&mut *work, body.pat_list(elems)?) }).map_err(table_alloc)?
                 }
-                Pat::Or { alts } => {  work.try_extend_from_slice(body.pat_list(alts)?) }.map_err(table_alloc)?,
+                Pat::Or { alts } => {  crate::error::extend(&mut *work, body.pat_list(alts)?) }.map_err(table_alloc)?,
                 Pat::Ref { inner, .. } => work.push(inner),
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     for fp in body.field_pat_list(fields)? {

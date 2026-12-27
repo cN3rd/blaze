@@ -2,11 +2,9 @@
 //! Keep the first incompatible occurrence as a witness, even when another occurrence
 //! later makes the inferred variance invariant.
 
-use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
+use crate::AllocationCause;
 use alloc::vec::Vec;
 use blaze_ty::Variance;
 use blaze_ty::Variance::{Bivariant, Contravariant, Covariant, Invariant};
@@ -19,11 +17,10 @@ use blaze_zir::body::{
 };
 use edition::PackageEdition;
 
-use crate::{AllocationCause, CheckError, u32_to_usize};
+use crate::{CheckError, u32_to_usize};
 use crate::ids::ItemKey;
 use crate::portable::PNode;
 use crate::world::Adt;
-use crate::zir::Guarded;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VarianceViolationReason {
@@ -54,7 +51,7 @@ pub enum VarianceInputError {
 }
 
 #[must_use]
-pub struct ExplicitVarianceReport<'a> {
+pub struct ExplicitVarianceReport {
     /// Type and const slots in portable order (lifetimes erased). Invalid annotations
     /// publish invariant. An unreadable declaration publishes no slots.
     pub variances: Vec<Variance>,
@@ -99,12 +96,12 @@ impl Slot {
 }
 
 enum Stop {
-    Alloc(AllocFailure),
+    Alloc(AllocationCause),
     Input(VarianceInputError),
 }
 
-impl From<AllocFailure> for Stop {
-    fn from(e: AllocFailure) -> Self { Self::Alloc(e) }
+impl From<AllocationCause> for Stop {
+    fn from(e: AllocationCause) -> Self { Self::Alloc(e) }
 }
 impl From<BadRow> for Stop {
     fn from(e: BadRow) -> Self { Self::Input(VarianceInputError::Zir(e)) }
@@ -115,10 +112,10 @@ impl From<CheckError> for Stop {
 
 const BAD_INDEX: Stop = Stop::Input(VarianceInputError::InvalidIndex);
 
-fn check<'a>(
-    edition: PackageEdition, alloc: Alloc<'a>,
+fn check(
+    edition: PackageEdition,
     walk: impl FnOnce(&mut Vec<Slot>) -> Result<(), Stop>,
-) -> Result<ExplicitVarianceReport<'a>, AllocationCause> {
+) -> Result<ExplicitVarianceReport, AllocationCause> {
     let mut slots = Vec::new();
     let mut report = ExplicitVarianceReport {
         variances: Vec::new(), errors: Vec::new(), input_error: None,
@@ -165,22 +162,20 @@ fn pointee(mutbl: Mutbl) -> Variance {
 
 /// Visit an interned node at most once per distinct position across the declaration.
 /// In particular, sharing a child in both input and output must visit it twice.
-struct Work<'a, T: Copy + Eq + core::hash::Hash> {
+struct Work<T: Copy + Eq + core::hash::Hash> {
     stack: Vec<(T, Variance)>,
-    seen: Guarded<'a, Set<(T, Variance), foldhash::fast::FixedState>>,
-    alloc: Alloc<'a>,
+    seen: Set<(T, Variance), foldhash::fast::FixedState>,
 }
 
-impl<'a, T: Copy + Eq + core::hash::Hash> Work<'a, T> {
-    fn new(alloc: Alloc<'a>) -> Self {
-        Self { stack: Vec::new(), seen: Guarded::new(Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc), alloc }
+impl<T: Copy + Eq + core::hash::Hash> Work<T> {
+    fn new() -> Self {
+        Self { stack: Vec::new(), seen: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
     }
 
     fn push(&mut self, ty: T, position: Variance) -> Result<(), Stop> {
-        let alloc = self.alloc;
         let fresh = {
-            self.seen.value_mut().reserve_and_insert((ty, position))
-        }.map_err(|r| r.why)?;
+            { let table = &mut self.seen; let key = (ty, position); let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key)) }
+        }.map_err(crate::AllocationCause::from)?;
         if fresh {
             self.stack.push((ty, position));
         }
@@ -190,11 +185,11 @@ impl<'a, T: Copy + Eq + core::hash::Hash> Work<'a, T> {
 
 /// The lookup is indexed by portable argument slot. Return `Variance::Invariant`
 /// for any unknown item or argument. Omitted trailing annotations are inferred.
-pub fn check_adt_explicit_variance<'a>(
+pub fn check_adt_explicit_variance(
     adt: &Adt<'_>, declared: &[TypeParamVariance], edition: PackageEdition,
-    nested_variances: &impl Fn(ItemKey, u32) -> Variance, alloc: Alloc<'a>,
-) -> Result<ExplicitVarianceReport<'a>, AllocationCause> {
-    check(edition, alloc, |slots| {
+    nested_variances: &impl Fn(ItemKey, u32) -> Variance,
+) -> Result<ExplicitVarianceReport, AllocationCause> {
+    check(edition, |slots| {
         if declared.len() > u32_to_usize(adt.generics) {
             return Err(BAD_INDEX);
         }
@@ -215,7 +210,7 @@ pub fn check_adt_explicit_variance<'a>(
             covered = covered.checked_add(fields.len()).ok_or(BAD_INDEX)?;
         }
         if covered != adt.fields.len() { return Err(BAD_INDEX); }
-        let mut work = Work::new(alloc);
+        let mut work = Work::new();
         for (index, field) in adt.fields.iter().enumerate() {
             let field_index = u32::try_from(index).map_err(|_| BAD_INDEX)?;
             work.push(field.ty, Covariant)?;
@@ -286,10 +281,10 @@ enum Zir {
     Bounds(List),
 }
 
-struct Declaration<'a> {
+struct Declaration {
     // Type occurrences inherit their position. Const occurrences always require equality.
-    names: Guarded<'a, Map<u64, (usize, Variance), foldhash::fast::FixedState>>,
-    work: Work<'a, Zir>,
+    names: Map<u64, (usize, Variance), foldhash::fast::FixedState>,
+    work: Work<Zir>,
     next_field: u32,
     edition: PackageEdition,
 }
@@ -299,7 +294,7 @@ impl Cfg for NoCfg {
     fn atom(&mut self, _: &str, _: Option<&str>) -> CfgAnswer { CfgAnswer::Need }
 }
 
-impl Declaration<'_> {
+impl Declaration {
     fn observe(
         &self, view: &ZirBodyView<'_>, slots: &mut [Slot], name: NameIdx, pos: Variance,
     ) -> Result<(), Stop> {
@@ -327,13 +322,12 @@ impl Declaration<'_> {
         }
         let raw = u8::try_from(view.head_opt(head::EDITION).ok_or(BAD_INDEX)?).map_err(|_| BAD_INDEX)?;
         let syntax = Edition::from_byte(raw).ok_or(BAD_INDEX)?;
-        let alloc = self.work.alloc;
         let mut pending = Vec::new();
         let end = u32::try_from(text.len()).map_err(|_| BAD_INDEX)?;
         pending.push(Range::new(0, end));
         while let Some(range) = pending.pop() {
             let body = lower_anon_const_with_extensions(
-                text, range, syntax, edition::Extensions::NONE, &mut NoCfg, &mut NoModule, alloc,
+                text, range, syntax, edition::Extensions::NONE, &mut NoCfg, &mut NoModule,
             ).map_err(|_| Stop::Input(VarianceInputError::MissingType))?;
             let expr = body.view();
             if expr.body().is_none() || !expr.diags.is_empty() || !expr.unhandled.is_empty() {
@@ -521,12 +515,12 @@ impl Declaration<'_> {
 
 /// Check a lowered ADT signature. ZIR has no resolved item keys, so nested
 /// nominal arguments are invariant here. Use the portable entry point once resolved.
-pub fn check_zir_explicit_variance<'a>(
-    view: &ZirBodyView<'_>, edition: PackageEdition, alloc: Alloc<'a>,
-) -> Result<ExplicitVarianceReport<'a>, AllocationCause> {
-    check(edition, alloc, |slots| {
+pub fn check_zir_explicit_variance(
+    view: &ZirBodyView<'_>, edition: PackageEdition,
+) -> Result<ExplicitVarianceReport, AllocationCause> {
+    check(edition, |slots| {
         let mut decl = Declaration {
-            names: Guarded::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc), work: Work::new(alloc), next_field: 0, edition,
+            names: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), work: Work::new(), next_field: 0, edition,
         };
         let params = view.list(head::GENERICS);
         for (offset, &row) in (0_u32..).zip(view.rows(params)?) {
@@ -540,8 +534,8 @@ pub fn check_zir_explicit_variance<'a>(
             };
             let hash = view.name(name)?;
             let previous = {
-                decl.names.value_mut().reserve_and_insert(hash, (slots.len(), occurrence))
-            }.map_err(|r| r.why)?;
+                { let table = &mut decl.names; let key = hash; let value = (slots.len(), occurrence); let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) }
+            }.map_err(crate::AllocationCause::from)?;
             if previous.is_some() { return Err(BAD_INDEX); }
             slots.push(Slot::new(variance));
         }
@@ -559,18 +553,14 @@ pub fn check_zir_explicit_variance<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        ExplicitVarianceError, NoCfg, VarianceInputError, VarianceViolationReason, check_adt_explicit_variance,
-        check_zir_explicit_variance,
-    };
-    use blaze_own::testing::heap;
-    use blaze_ty::Variance::{Bivariant, Contravariant, Covariant, Invariant};
-    use blaze_zir::TypeParamVariance;
-    use blaze_zir::body::{Edition, Mutbl, lower_signature_with_extensions};
-    use edition::PackageEdition;
-    use crate::fixture::Fx;
-    use crate::ids::{FnPtrHeader, ItemKey, UintTy};
-    use crate::portable::PNode;
+
+
+
+
+
+
+
+
 
 
 }

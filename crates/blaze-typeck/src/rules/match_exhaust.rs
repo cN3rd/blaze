@@ -10,13 +10,9 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
-use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap;
 use hashbrown::HashSet as Set;
-use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::body::{Arm, Expr, Lit, Pat};
@@ -122,7 +118,7 @@ impl Domain {
     }
 }
 
-struct ScalarCoverage<'a> {
+struct ScalarCoverage {
     intervals: Vec<(u128, u128)>,
     byte_ranks: [u64; 4],
     bool_mask: u8,
@@ -130,8 +126,8 @@ struct ScalarCoverage<'a> {
     rows: usize,
 }
 
-impl<'a> ScalarCoverage<'a> {
-    fn new(alloc: Alloc<'a>) -> Self {
+impl ScalarCoverage {
+    fn new() -> Self {
         Self {
             intervals: Vec::new(),
             byte_ranks: [0; 4],
@@ -159,7 +155,8 @@ impl<'a> ScalarCoverage<'a> {
                 let start = intervals.partition_point(|&(_, b)| b.saturating_add(1) < lo);
                 let end = intervals.partition_point(|&(a, _)| a <= hi.saturating_add(1));
                 if start == end {
-                    self.intervals.try_insert_slice_shift(start, &[(lo, hi)]).map_err(table_alloc)?;
+                    self.intervals.try_reserve(1).map_err(table_alloc)?;
+                    self.intervals.insert(start, (lo, hi));
                 } else {
                     let run = self.intervals.get_mut(start..end).ok_or(CheckError::Limit(Limit::Table))?;
                     let &(_, last) = run.last().ok_or(CheckError::Limit(Limit::Table))?;
@@ -202,14 +199,14 @@ impl<'a> ScalarCoverage<'a> {
 /// A missing column (including a rest gap) is unconstrained for that row.
 /// Only columns still short after every previous row can rule out coverage.
 /// Keep those sparsely so an array rest costs nothing for omitted elements.
-pub(crate) struct PayloadCoverage<'a> {
-    scalar: ScalarCoverage<'a>,
-    columns: HashMap<u64, ScalarCoverage<'a>, foldhash::fast::FixedState, Alloc<'a>>,
+pub(crate) struct PayloadCoverage {
+    scalar: ScalarCoverage,
+    columns: HashMap<u64, ScalarCoverage, foldhash::fast::FixedState>,
 }
 
-impl<'a> PayloadCoverage<'a> {
-    pub(super) fn new(alloc: Alloc<'a>) -> Self {
-        Self { scalar: ScalarCoverage::new(alloc), columns: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc) }
+impl PayloadCoverage {
+    pub(super) fn new() -> Self {
+        Self { scalar: ScalarCoverage::new(), columns: HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
 }
 
@@ -239,21 +236,21 @@ impl ProductFrame {
     }
 }
 
-struct Inhabitation<'a> {
+struct Inhabitation {
     // Only complete root queries have identical depth, step budget and active set.
-    roots: HashMap<Ty, bool, foldhash::fast::FixedState, Alloc<'a>>,
+    roots: HashMap<Ty, bool, foldhash::fast::FixedState>,
     // Within one query, None marks an active ancestor and Some is a finished node.
-    nodes: HashMap<Ty, Option<bool>, foldhash::fast::FixedState, Alloc<'a>>,
+    nodes: HashMap<Ty, Option<bool>, foldhash::fast::FixedState>,
     stack: Vec<ProductFrame>,
     fields: Vec<Ty>,
     variants: Vec<usize>,
 }
 
-impl<'a> Inhabitation<'a> {
-    fn new(alloc: Alloc<'a>) -> Self {
+impl Inhabitation {
+    fn new() -> Self {
         Self {
-            roots: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            nodes: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            roots: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            nodes: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             stack: Vec::new(),
             fields: Vec::new(),
             variants: Vec::new(),
@@ -261,23 +258,22 @@ impl<'a> Inhabitation<'a> {
     }
 }
 
-type Row<'a> = Vec<Cell>;
-type Matrix<'a> = Vec<Row<'a>>;
-type Columns<'a> = Vec<Ty>;
-type MatrixTask<'a> = (Matrix<'a>, Columns<'a>, usize, Option<Ty>);
+type Row = Vec<Cell>;
+type Matrix = Vec<Row>;
+type Columns = Vec<Ty>;
+type MatrixTask = (Matrix, Columns, usize, Option<Ty>);
 
 /// Index each constructor row once. The last bucket holds the defaults
 /// shared by all constructors, including structural union members.
-fn group_rows<'a>(
-    rows: &[Row<'a>],
+fn group_rows(
+    rows: &[Row],
     count: usize,
-    alloc: Alloc<'a>,
     mut variant: impl FnMut(PatId) -> Result<Option<usize>, CheckError>,
-) -> Result<Vec<Vec<usize>, Alloc<'a>>, Stop> {
+) -> Result<Vec<Vec<usize>>, Stop> {
     if count > MAX_STEPS {
         return Err(CheckError::Limit(Limit::Steps).into());
     }
-    let mut groups = Vec::try_with_capacity(count + 1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+    let mut groups = Vec::try_with_capacity(count + 1).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
     for _ in 0..=count {
         groups.push(Vec::new());
     }
@@ -313,38 +309,38 @@ fn match_variants<'w>(adt: Adt<'w>) -> Result<&'w [Variant], CheckError> {
 }
 
 /// Pending siblings own their buffers. Only completed tasks return storage here.
-pub(crate) struct MatrixScratch<'a> {
+pub(crate) struct MatrixScratch {
     remaining_cells: usize,
     // Sparse columns in the machine are in evaluation order. Index once per
     // body, retaining the last resolution just like a reverse lookup.
     indexed: [usize; 3],
-    defs: HashMap<PatId, Def, foldhash::fast::FixedState, Alloc<'a>>,
-    generic_consts: Set<PatId, FixedState, Alloc<'a>>,
-    union_pats: HashMap<PatId, UnionPat, foldhash::fast::FixedState, Alloc<'a>>,
-    outer_tags: HashMap<TyList, HashMap<Ty, u32, foldhash::fast::FixedState, Alloc<'a>>, foldhash::fast::FixedState, Alloc<'a>>,
-    work: Vec<MatrixTask<'a>>,
-    matrices: Vec<Matrix<'a>>,
-    rows: Vec<Row<'a>>,
-    columns: Vec<Columns<'a>>,
-    expand: Row<'a>,
-    inhabitation: Inhabitation<'a>,
+    defs: HashMap<PatId, Def, foldhash::fast::FixedState>,
+    generic_consts: Set<PatId, FixedState>,
+    union_pats: HashMap<PatId, UnionPat, foldhash::fast::FixedState>,
+    outer_tags: HashMap<TyList, HashMap<Ty, u32, foldhash::fast::FixedState>, foldhash::fast::FixedState>,
+    work: Vec<MatrixTask>,
+    matrices: Vec<Matrix>,
+    rows: Vec<Row>,
+    columns: Vec<Columns>,
+    expand: Row,
+    inhabitation: Inhabitation,
 }
 
-impl<'a> MatrixScratch<'a> {
-    fn new(alloc: Alloc<'a>) -> Self {
+impl MatrixScratch {
+    fn new() -> Self {
         Self {
             remaining_cells: MAX_CELLS,
             indexed: [0; 3],
-            defs: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            generic_consts: Set::with_hasher_in(FixedState::default(), alloc),
-            union_pats: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            outer_tags: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            defs: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            generic_consts: Set::with_hasher(FixedState::default()),
+            union_pats: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            outer_tags: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             work: Vec::new(),
             matrices: Vec::new(),
             rows: Vec::new(),
             columns: Vec::new(),
             expand: Vec::new(),
-            inhabitation: Inhabitation::new(alloc),
+            inhabitation: Inhabitation::new(),
         }
     }
 
@@ -358,16 +354,25 @@ impl<'a> MatrixScratch<'a> {
         let [d, c, u] = self.indexed;
         for &(site, def) in defs.get(d..).ok_or(CheckError::Limit(Limit::Table))? {
             if let At::Pat(p) = site {
-                *self.defs.reserve_or_insert_with(&p, |&id| (id, def)).map_err(table_alloc)? = def;
+                if !self.defs.contains_key(&p) {
+                    self.defs.try_reserve(1).map_err(table_alloc)?;
+                }
+                self.defs.insert(p, def);
             }
         }
         for &(site, _) in consts.get(c..).ok_or(CheckError::Limit(Limit::Table))? {
             if let At::Pat(p) = site {
-                self.generic_consts.reserve_or_insert_with(&p, |&id| id).map_err(table_alloc)?;
+                if !self.generic_consts.contains(&p) {
+                    self.generic_consts.try_reserve(1).map_err(table_alloc)?;
+                    self.generic_consts.insert(p);
+                }
             }
         }
         for &(p, kind) in unions.get(u..).ok_or(CheckError::Limit(Limit::Table))? {
-            *self.union_pats.reserve_or_insert_with(&p, |&id| (id, kind)).map_err(table_alloc)? = kind;
+            if !self.union_pats.contains_key(&p) {
+                self.union_pats.try_reserve(1).map_err(table_alloc)?;
+            }
+            self.union_pats.insert(p, kind);
         }
         self.indexed = [defs.len(), consts.len(), unions.len()];
         Ok(())
@@ -386,7 +391,7 @@ impl<'a> MatrixScratch<'a> {
                 && !matches!(self.union_pats.get(&p), Some(UnionPat::Variant(_)))
     }
 
-    fn recycle(&mut self, mut matrix: Matrix<'a>) -> Result<(), Stop> {
+    fn recycle(&mut self, mut matrix: Matrix) -> Result<(), Stop> {
         while let Some(row) = matrix.pop() {
             self.rows.push(row);
         }
@@ -400,33 +405,32 @@ impl<'a> MatrixScratch<'a> {
         Ok(())
     }
 
-    fn row(&mut self, len: usize, alloc: Alloc<'a>) -> Result<Row<'a>, Stop> {
+    fn row(&mut self, len: usize) -> Result<Row, Stop> {
         self.charge(len)?;
         let mut row = self.rows.pop().unwrap_or_else(|| Vec::new());
         row.clear();
-        row.try_reserve(len).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        row.try_reserve(len).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         Ok(row)
     }
 
-    fn matrix(&mut self, alloc: Alloc<'a>) -> Matrix<'a> {
+    fn matrix(&mut self) -> Matrix {
         self.matrices.pop().unwrap_or_else(|| Vec::new())
     }
 
-    fn types(&mut self, len: usize, alloc: Alloc<'a>) -> Result<Columns<'a>, Stop> {
+    fn types(&mut self, len: usize) -> Result<Columns, Stop> {
         self.charge(len)?;
         let mut types = self.columns.pop().unwrap_or_else(|| Vec::new());
         types.clear();
-        types.try_reserve(len).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        types.try_reserve(len).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         Ok(types)
     }
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
-    fn indexed_matrix_scratch(&mut self) -> Result<alloc::boxed::Box<MatrixScratch<'a>>, Stop> {
+impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
+    fn indexed_matrix_scratch(&mut self) -> Result<alloc::boxed::Box<MatrixScratch>, Stop> {
         let mut scratch = match self.matrix_scratch.take() {
             Some(cache) => cache,
-            None => blaze_own::try_box_in(MatrixScratch::new(self.alloc), self.alloc)
-                .map_err(|r| table_alloc(r.why))?,
+            None => crate::error::boxed(MatrixScratch::new()).map_err(|r| table_alloc(r))?,
         };
         scratch.index_new_patterns(&self.defs, &self.const_args, &self.union_pats)?;
         Ok(scratch)
@@ -439,7 +443,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if needs_index {
             return self.payloads_cover_type(core::slice::from_ref(&root), ty, steps);
         }
-        let mut scratch = MatrixScratch::new(self.alloc);
+        let mut scratch = MatrixScratch::new();
         Ok(self.matrix_has_uncovered_budgeted(core::iter::once(root), ty, &mut scratch, steps)?.is_none())
     }
 
@@ -467,7 +471,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// Coverage of a product requires coverage of every projection. Inspect
     /// only this row, leaving correlations between columns to the matrix.
     pub(super) fn payloads_may_cover(
-        &mut self, root: PatId, member: Ty, coverage: &mut PayloadCoverage<'a>, rows: usize,
+        &mut self, root: PatId, member: Ty, coverage: &mut PayloadCoverage, rows: usize,
     ) -> Result<bool, Stop> {
         let peeled = self.peel_refs_resolved(member)?;
         let view = self.ty.view(peeled);
@@ -478,8 +482,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let scalar = m.ty.view(ty);
             let (id, field) = m.peel_payload(id, scalar)?;
             let column = if rows == 1 {
-                coverage.columns.reserve_or_insert_with(&pos, |&i| (i, ScalarCoverage::new(m.alloc)))
-                    .map_err(table_alloc)?
+                if !coverage.columns.contains_key(&pos) {
+                    coverage.columns.try_reserve(1).map_err(table_alloc)?;
+                }
+                coverage.columns.entry(pos).or_insert_with(ScalarCoverage::new)
             } else if let Some(column) = coverage.columns.get_mut(&pos) {
                 column
             } else {
@@ -534,7 +540,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// Alternatives contribute to the same row. Charge each before queuing it
     /// so nested or-patterns share one expansion budget.
     fn record_scalar_payload(
-        &mut self, mut id: PatId, mut pat: Pat, view: TyView, coverage: &mut ScalarCoverage<'a>,
+        &mut self, mut id: PatId, mut pat: Pat, view: TyView, coverage: &mut ScalarCoverage,
     ) -> Result<bool, Stop> {
         let mut pending = Vec::new();
         let mut remaining = MAX_ROW_EXPANSION_STEPS - 1;
@@ -543,7 +549,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let Pat::Or { alts } = pat {
                 let alternatives = self.body.pat_list(alts)?;
                 remaining = remaining.checked_sub(alternatives.len()).ok_or(CheckError::Limit(Limit::Steps))?;
-                pending.try_extend_from_slice(alternatives).map_err(table_alloc)?;
+                crate::error::extend(&mut pending, alternatives).map_err(table_alloc)?;
             } else {
                 possible |= self.scalar_may_cover(id, pat, view, coverage)?;
             }
@@ -564,7 +570,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     }
 
     /// Track distinct ranks across rows, including repeated literals and overlapping ranges.
-    fn scalar_may_cover(&mut self, id: PatId, pat: Pat, view: TyView, coverage: &mut ScalarCoverage<'a>) -> Result<bool, Stop> {
+    fn scalar_may_cover(&mut self, id: PatId, pat: Pat, view: TyView, coverage: &mut ScalarCoverage) -> Result<bool, Stop> {
         if matches!(view, TyView::Bool) {
             coverage.bool_mask |= if let Pat::Lit(Lit::Bool(value)) = pat {
                 1 << u8::from(value)
@@ -627,7 +633,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
 
         let mut scratch = self.indexed_matrix_scratch()?;
-        let mut errors = Set::with_hasher_in(FixedState::default(), self.alloc);
+        let mut errors = Set::with_hasher(FixedState::default());
         let mut indexed = 0;
         let mut pending: Vec<PatId> = Vec::new();
         for (ix, scrutinee, arms_list) in matches {
@@ -635,7 +641,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             // Skip if an error was already reported on this match expression or its scrutinee
             // (avoids cascading E0004 on type-broken code).
             for diag in self.diags.get(indexed..).ok_or(CheckError::Limit(Limit::Table))? {
-                errors.reserve_or_insert_with(&diag.at, |&at| at).map_err(table_alloc)?;
+                if !errors.contains(&diag.at) {
+                    errors.try_reserve(1).map_err(table_alloc)?;
+                    errors.insert(diag.at);
+                }
             }
             indexed = self.diags.len();
             if errors.contains(&At::Expr(match_expr)) || errors.contains(&At::Expr(scrutinee)) {
@@ -692,7 +701,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     /// Sufficient proofs only. Partial coverage still uses the original DFS order
     /// and budget, including when the omitted variants might be uninhabited.
-    fn trivially_covered(&mut self, ty: Ty, arms: &[Arm], scratch: &MatrixScratch<'a>) -> Result<bool, Stop> {
+    fn trivially_covered(&mut self, ty: Ty, arms: &[Arm], scratch: &MatrixScratch) -> Result<bool, Stop> {
         let (mut seen_false, mut seen_true) = (false, false);
         for arm in arms {
             if arm.guard.is_some() {
@@ -718,12 +727,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         Ok(false)
     }
 
-    fn covers_all_variants(&self, key: ItemKey, variants: usize, norm: &[Row<'a>], scratch: &MatrixScratch<'a>) -> Result<bool, Stop> {
+    fn covers_all_variants(&self, key: ItemKey, variants: usize, norm: &[Row], scratch: &MatrixScratch) -> Result<bool, Stop> {
         if norm.len() < variants {
             return Ok(false);
         }
-        let mut covered = crate::scratch_vec::<bool>(self.alloc);
-        ({  covered.try_resize(variants, false) }).map_err(table_alloc)?;
+        let mut covered = alloc::vec::Vec::<bool>::new();
+        ({  crate::error::resize(&mut covered, variants, false) }).map_err(table_alloc)?;
         'arm: for row in norm {
             let pat = match row.first() {
                 Some(&Cell::Pat(pat)) => pat,
@@ -754,7 +763,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 | Pat::Tuple { .. } | Pat::Ref { .. } | Pat::Record { .. } | Pat::Or { .. }
                 | Pat::Slice { .. } | Pat::Range { .. } | Pat::Regex { .. } => continue,
             }
-            if let Some(slot) = covered.get_mut((variant as usize)) {
+            if let Some(slot) = covered.get_mut(variant as usize) {
                 *slot = true;
             }
         }
@@ -765,8 +774,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     #[cfg(feature = "regex")]
     fn arms_contain_regex(&self, arms: &[Arm]) -> Result<bool, Stop> {
         let limit = self.body.pats.len().saturating_add(1);
-        let mut stack = crate::scratch_vec::<PatId>(self.alloc);
-        ({  stack.try_reserve(16) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut stack = alloc::vec::Vec::<PatId>::new();
+        ({  stack.try_reserve(16) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         for arm in arms {
             stack.clear();
             stack.push(arm.pat);
@@ -786,7 +795,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         if list.len().saturating_add(stack.len()) > MAX_STEPS - steps {
                             return Err(CheckError::Limit(Limit::Steps).into());
                         }
-                        ({  stack.try_extend_from_slice(list) }).map_err(table_alloc)?;
+                        ({  crate::error::extend(&mut stack, list) }).map_err(table_alloc)?;
                     }
                     Pat::Missing
                     | Pat::Wild
@@ -816,16 +825,16 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         match_expr: ExprId,
         scr_ty: Ty,
         arms: &[Arm],
-        scratch: &MatrixScratch<'a>,
+        scratch: &MatrixScratch,
     ) -> Result<(), Stop> {
         let limit = self.body.pats.len().saturating_add(1);
-        let mut regex_arms = crate::scratch_vec::<RegexArm<'_>>(self.alloc);
-        ({  regex_arms.try_reserve(arms.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-        let mut regex_pats = crate::scratch_vec::<PatId>(self.alloc);
-        ({  regex_pats.try_reserve(arms.len()) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut regex_arms = alloc::vec::Vec::<RegexArm<'_>>::new();
+        ({  regex_arms.try_reserve(arms.len()) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        let mut regex_pats = alloc::vec::Vec::<PatId>::new();
+        ({  regex_pats.try_reserve(arms.len()) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         let mut has_wildcard = false;
-        let mut work = crate::scratch_vec::<PatId>(self.alloc);
-        ({  work.try_reserve(16) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut work = alloc::vec::Vec::<PatId>::new();
+        ({  work.try_reserve(16) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
 
         for arm in arms {
             if has_wildcard {
@@ -1001,7 +1010,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if children.len() > available {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
-                    pending.try_extend_from_slice(children).map_err(table_alloc)?;
+                    crate::error::extend(&mut *pending, children).map_err(table_alloc)?;
                 }
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     let children = self.body.field_pat_list(fields)?;
@@ -1127,7 +1136,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// `Err` payload).
     /// Uses an explicit iterative worklist with cycle detection, memoization, and a hard step
     /// budget (zero direct recursion, bounded time & memory per Rule 18).
-    fn is_uninhabited(&mut self, ty: Ty, cache: &mut Inhabitation<'a>) -> Result<bool, Stop> {
+    fn is_uninhabited(&mut self, ty: Ty, cache: &mut Inhabitation) -> Result<bool, Stop> {
         let root = self.peel_refs_resolved(ty)?;
         if let Some(answer) = self.known_uninhabited(root, true) {
             return Ok(answer);
@@ -1247,7 +1256,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     | TyView::Foreign(_) => variants.push(fields.len()),
                 }
                 if let Some(child) = frame.next_field(variants, fields) {
-                    nodes.reserve_or_insert_with(&t, |&key| (key, None)).map_err(table_alloc)?;
+                    nodes.try_reserve(1).map_err(table_alloc)?;
+                    nodes.entry(t).or_insert(None);
                     stack.push(frame);
                     next = child;
                     continue 'eval;
@@ -1255,7 +1265,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let result = variants.len() == frame.variants;
                 fields.truncate(frame.fields);
                 variants.truncate(frame.variants);
-                nodes.reserve_or_insert_with(&t, |&key| (key, Some(result))).map_err(table_alloc)?;
+                nodes.try_reserve(1).map_err(table_alloc)?;
+                nodes.entry(t).or_insert(Some(result));
                 result
             };
 
@@ -1285,7 +1296,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
             }
             if empty || !depth_truncated {
-                roots.reserve_or_insert_with(&root, |&key| (key, empty)).map_err(table_alloc)?;
+                roots.try_reserve(1).map_err(table_alloc)?;
+                roots.entry(root).or_insert(empty);
             }
             return Ok(empty);
         }
@@ -1298,11 +1310,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// into `Cell::Wild`.
     fn normalize_col0(
         &mut self,
-        mut rows: Matrix<'a>,
-        scratch: &mut MatrixScratch<'a>,
-    ) -> Result<Matrix<'a>, Stop> {
-        let mut out = scratch.matrix(self.alloc);
-        out.try_reserve(rows.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        mut rows: Matrix,
+        scratch: &mut MatrixScratch,
+    ) -> Result<Matrix, Stop> {
+        let mut out = scratch.matrix();
+        out.try_reserve(rows.len()).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         for mut row in rows.drain(..) {
             let Some(&c0) = row.first() else { continue };
             scratch.expand.clear();
@@ -1361,8 +1373,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     out.push(row);
                     break;
                 }
-                let mut copy = scratch.row(row.len(), self.alloc)?;
-                copy.try_extend_from_slice(&row).map_err(table_alloc)?;
+                let mut copy = scratch.row(row.len())?;
+                crate::error::extend(&mut copy, &row).map_err(table_alloc)?;
                 out.push(copy);
             }
         }
@@ -1376,20 +1388,20 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// it is the scrutinee type.
     /// Uses an explicit iterative DFS worklist (zero direct recursion per Rule 18).
     fn matrix_has_uncovered_budgeted(
-        &mut self, patterns: impl Iterator<Item = PatId>, root_ty: Ty, scratch: &mut MatrixScratch<'a>,
+        &mut self, patterns: impl Iterator<Item = PatId>, root_ty: Ty, scratch: &mut MatrixScratch,
         steps: &mut usize,
     ) -> Result<Option<Ty>, Stop> {
         // A witness ends the previous search before its siblings are popped.
         scratch.work.clear();
         scratch.remaining_cells = MAX_CELLS;
         scratch.inhabitation.roots.clear();
-        let mut rows = scratch.matrix(self.alloc);
+        let mut rows = scratch.matrix();
         for pat in patterns {
-            let mut row = scratch.row(1, self.alloc)?;
+            let mut row = scratch.row(1)?;
             row.push(Cell::Pat(pat));
             rows.push(row);
         }
-        let mut types = scratch.types(1, self.alloc)?;
+        let mut types = scratch.types(1)?;
         types.push(root_ty);
         scratch.work.push((rows, types, 0, None));
 
@@ -1453,11 +1465,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     fn specialize(
         &mut self,
-        norm: &[Row<'a>],
+        norm: &[Row],
         col_tys: &[Ty],
         depth: usize,
         witness: Option<Ty>,
-        scratch: &mut MatrixScratch<'a>,
+        scratch: &mut MatrixScratch,
         remaining_steps: usize,
     ) -> Result<(), Stop> {
         let (&first, rest_tys) = col_tys.split_first().ok_or(CheckError::Limit(Limit::Table))?;
@@ -1486,7 +1498,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             TyView::Bool => {
                 let boolean = Domain { last: 1, sign: 0 };
                 for want in [true, false] {
-                    let mut sub_bool = scratch.matrix(self.alloc);
+                    let mut sub_bool = scratch.matrix();
                     for r in norm.iter() {
                         let matched = match r.first().copied() {
                             Some(Cell::Wild) => true,
@@ -1499,29 +1511,29 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             None => false,
                         };
                         if matched {
-                            let mut nr = scratch.row(rest_tys.len(), self.alloc)?;
-                            nr.try_extend_from_slice(r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
+                            let mut nr = scratch.row(rest_tys.len())?;
+                            crate::error::extend(&mut nr, r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
                             sub_bool.push(nr);
                         }
                     }
-                    let mut next_tys = scratch.types(rest_tys.len(), self.alloc)?;
-                    next_tys.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
+                    let mut next_tys = scratch.types(rest_tys.len())?;
+                    crate::error::extend(&mut next_tys, rest_tys).map_err(table_alloc)?;
                     scratch.work.push((sub_bool, next_tys, depth + 1, witness));
                 }
             }
 
             TyView::Tuple(elems) => {
                 let count = self.ty.list_len(elems);
-                let arity = (count as usize);
-                let mut next_tys_tup = scratch.types(arity.saturating_add(rest_tys.len()), self.alloc)?;
+                let arity = count as usize;
+                let mut next_tys_tup = scratch.types(arity.saturating_add(rest_tys.len()))?;
                 for i in 0..count {
                     next_tys_tup.push(self.ty.list_get(elems, i));
                 }
-                next_tys_tup.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
+                crate::error::extend(&mut next_tys_tup, rest_tys).map_err(table_alloc)?;
 
-                let mut sub_tup = scratch.matrix(self.alloc);
+                let mut sub_tup = scratch.matrix();
                 for r in norm.iter() {
-                    let mut nr_tup = scratch.row(next_tys_tup.len(), self.alloc)?;
+                    let mut nr_tup = scratch.row(next_tys_tup.len())?;
                     match r.first().copied() {
                         Some(Cell::Wild) => {
                             for _ in 0..arity {
@@ -1552,7 +1564,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         },
                         None => continue,
                     }
-                    nr_tup.try_extend_from_slice(r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
+                    crate::error::extend(&mut nr_tup, r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
                     sub_tup.push(nr_tup);
                 }
                 scratch.work.push((sub_tup, next_tys_tup, depth + 1, witness));
@@ -1563,7 +1575,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
 
             TyView::Record(_, _) => {
-                let mut fields: Vec<(Name, Ty)> = Vec::try_with_capacity(8).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+                let mut fields: Vec<(Name, Ty)> = Vec::try_with_capacity(8).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
                 let Some(flat) = self.flatten_record(ty0, &mut fields)? else {
                     self.push_wildcards_only_col0(norm, rest_tys, depth, witness, scratch)?;
                     return Ok(());
@@ -1574,17 +1586,20 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                 }
                 let arity = fields.len();
-                let mut next_tys_rec = scratch.types(arity.saturating_add(rest_tys.len()), self.alloc)?;
-                let mut positions = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+                let mut next_tys_rec = scratch.types(arity.saturating_add(rest_tys.len()))?;
+                let mut positions = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
                 for (pos, &(name, fty)) in fields.iter().enumerate() {
-                    *positions.reserve_or_insert_with(&name, |&key| (key, pos)).map_err(table_alloc)? = pos;
+                    if !positions.contains_key(&name) {
+                        positions.try_reserve(1).map_err(table_alloc)?;
+                    }
+                    positions.insert(name, pos);
                     next_tys_rec.push(fty);
                 }
-                next_tys_rec.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
+                crate::error::extend(&mut next_tys_rec, rest_tys).map_err(table_alloc)?;
 
-                let mut sub_rec = scratch.matrix(self.alloc);
+                let mut sub_rec = scratch.matrix();
                 for r in norm.iter() {
-                    let mut nr_rec = scratch.row(next_tys_rec.len(), self.alloc)?;
+                    let mut nr_rec = scratch.row(next_tys_rec.len())?;
                     match r.first().copied() {
                         Some(Cell::Wild) => {
                             for _ in 0..arity {
@@ -1633,7 +1648,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         },
                         None => continue,
                     }
-                    nr_rec.try_extend_from_slice(r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
+                    crate::error::extend(&mut nr_rec, r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
                     sub_rec.push(nr_rec);
                 }
                 scratch.work.push((sub_rec, next_tys_rec, depth + 1, witness));
@@ -1664,7 +1679,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 // sub-matrix is exhaustively covered; otherwise specialize on wildcards plus
                 // any individually universal regex rows (e.g. `(re".*", true)` + `(re".*", false)`).
                 let mut col0_regex: Vec<RegexArm<'_>> =
-                    Vec::try_with_capacity(norm.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+                    Vec::try_with_capacity(norm.len()).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
                 let mut has_wild = false;
                 for r in norm.iter() {
                     match r.first().copied() {
@@ -1684,7 +1699,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                 }
                 if !col0_regex.is_empty() && !rest_tys.is_empty() {
-                    let mut sub = scratch.matrix(self.alloc);
+                    let mut sub = scratch.matrix();
                     for r in norm.iter() {
                         let is_universal = match r.first().copied() {
                             Some(Cell::Wild) => true,
@@ -1699,13 +1714,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             None => false,
                         };
                         if is_universal {
-                            let mut nr = scratch.row(rest_tys.len(), self.alloc)?;
-                            nr.try_extend_from_slice(r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
+                            let mut nr = scratch.row(rest_tys.len())?;
+                            crate::error::extend(&mut nr, r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
                             sub.push(nr);
                         }
                     }
-                    let mut next_tys = scratch.types(rest_tys.len(), self.alloc)?;
-                    next_tys.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
+                    let mut next_tys = scratch.types(rest_tys.len())?;
+                    crate::error::extend(&mut next_tys, rest_tys).map_err(table_alloc)?;
                     scratch.work.push((sub, next_tys, depth + 1, witness));
                 } else {
                     self.push_wildcards_only_col0(norm, rest_tys, depth, witness, scratch)?;
@@ -1731,7 +1746,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     has_slice = true;
                     let len = self.body.pat_list(elems)?.len();
                     if let Some(pos) = rest {
-                        let prefix = (pos as usize);
+                        let prefix = pos as usize;
                         if prefix >= len {
                             return Err(CheckError::Malformed(crate::Malformed::Pat(p)).into());
                         }
@@ -1755,7 +1770,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if n > 0 && self.is_uninhabited(elem_ty, &mut scratch.inhabitation)? {
                         return Ok(());
                     }
-                    let len = blaze_own::blaze_int::Cast::<u64, usize>::narrow(n)
+                    let len = usize::try_from(n)
                         .map_err(|cause| CheckError::Limit(Limit::Narrowed(cause)))?;
                     // With only rest patterns, every row ignores the middle.
                     // Keep the real length when prefix and suffix overlap.
@@ -1774,33 +1789,33 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     return Err(CheckError::Limit(Limit::Steps).into());
                 }
                 for len in (lower..=upper).rev() {
-                    let mut sub_tys = scratch.types(len + rest_tys.len(), self.alloc)?;
+                    let mut sub_tys = scratch.types(len + rest_tys.len())?;
                     for _ in 0..len {
                         sub_tys.push(elem_ty);
                     }
-                    sub_tys.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
+                    crate::error::extend(&mut sub_tys, rest_tys).map_err(table_alloc)?;
 
-                    let mut sub = scratch.matrix(self.alloc);
+                    let mut sub = scratch.matrix();
                     for r in norm.iter() {
                         let tail = r.get(1..).ok_or(CheckError::Limit(Limit::Table))?;
                         match r.first().copied() {
                             Some(Cell::Wild) => {
-                                let mut nr = scratch.row(len + tail.len(), self.alloc)?;
+                                let mut nr = scratch.row(len + tail.len())?;
                                 for _ in 0..len {
                                     nr.push(Cell::Wild);
                                 }
-                                nr.try_extend_from_slice(tail).map_err(table_alloc)?;
+                                crate::error::extend(&mut nr, tail).map_err(table_alloc)?;
                                 sub.push(nr);
                             }
                             Some(Cell::Pat(p)) => match slice_pattern(self.body.pat(p)?) {
                                 Pat::Slice { elems, rest: None } => {
                                     let list = self.body.pat_list(elems)?;
                                     if list.len() == len {
-                                        let mut nr = scratch.row(len + tail.len(), self.alloc)?;
+                                        let mut nr = scratch.row(len + tail.len())?;
                                         for &ep in list {
                                             nr.push(Cell::Pat(ep));
                                         }
-                                        nr.try_extend_from_slice(tail).map_err(table_alloc)?;
+                                        crate::error::extend(&mut nr, tail).map_err(table_alloc)?;
                                         sub.push(nr);
                                     }
                                 }
@@ -1824,7 +1839,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                             continue;
                                         }
                                         let gap = len.saturating_sub(prefix.len() + suffix.len());
-                                        let mut nr = scratch.row(len + tail.len(), self.alloc)?;
+                                        let mut nr = scratch.row(len + tail.len())?;
                                         for &ep in prefix {
                                             nr.push(Cell::Pat(ep));
                                         }
@@ -1834,7 +1849,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                                         for &ep in suffix {
                                             nr.push(Cell::Pat(ep));
                                         }
-                                        nr.try_extend_from_slice(tail).map_err(table_alloc)?;
+                                        crate::error::extend(&mut nr, tail).map_err(table_alloc)?;
                                         sub.push(nr);
                                     }
                                 }
@@ -1897,7 +1912,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// A residual binding remaps the value before its subpattern runs. Only
     /// narrowing and matrix specialization need the original discriminant.
     fn union_pattern(
-        &self, p: PatId, outer: Option<TyList>, scratch: &mut MatrixScratch<'a>,
+        &self, p: PatId, outer: Option<TyList>, scratch: &mut MatrixScratch,
     ) -> Result<Option<UnionPat>, CheckError> {
         let pattern = scratch.union_pats.get(&p).copied();
         let (Some(UnionPat::Variant(tag)), Some(outer)) = (pattern, outer) else {
@@ -1917,13 +1932,19 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     return Err(malformed);
                 }
                 // Every residual of this union shares the same inverse index.
-                let tags = scratch.outer_tags.reserve_or_insert_with(&outer, |&list| {
-                    (list, HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc))
-                }).map_err(table_alloc)?;
+                if !scratch.outer_tags.contains_key(&outer) {
+                    scratch.outer_tags.try_reserve(1).map_err(table_alloc)?;
+                }
+                let tags = scratch.outer_tags.entry(outer).or_insert_with(|| {
+                    HashMap::with_hasher(foldhash::fast::FixedState::default())
+                });
                 if tags.is_empty() {
                     for i in 0..count {
                         let member = self.ty.list_get(outer, i);
-                        tags.reserve_or_insert_with(&member, |&ty| (ty, i)).map_err(table_alloc)?;
+                        if !tags.contains_key(&member) {
+                            tags.try_reserve(1).map_err(table_alloc)?;
+                            tags.insert(member, i);
+                        }
                     }
                 }
                 let member = self.ty.list_get(local, tag);
@@ -1936,17 +1957,17 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     fn push_union_col0(
         &mut self,
-        norm: &[Row<'a>],
+        norm: &[Row],
         members: TyList,
         rest_tys: &[Ty],
         depth: usize,
         witness: Option<Ty>,
-        scratch: &mut MatrixScratch<'a>,
+        scratch: &mut MatrixScratch,
     ) -> Result<(), Stop> {
         let count = self.ty.list_len(members);
-        let groups = group_rows(norm, (count as usize), self.alloc, |p| {
+        let groups = group_rows(norm, count as usize, |p| {
             match self.union_pattern(p, Some(members), scratch)? {
-                Some(UnionPat::Variant(v)) => Ok(Some((v as usize))),
+                Some(UnionPat::Variant(v)) => Ok(Some(v as usize)),
                 Some(UnionPat::Residual) | None => Ok(None),
             }
         })?;
@@ -1956,12 +1977,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if self.is_uninhabited(member_ty, &mut scratch.inhabitation)? {
                 continue;
             }
-            let mut next_tys = scratch.types(1 + rest_tys.len(), self.alloc)?;
+            let mut next_tys = scratch.types(1 + rest_tys.len())?;
             next_tys.push(member_ty);
-            next_tys.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
+            crate::error::extend(&mut next_tys, rest_tys).map_err(table_alloc)?;
 
-            let mut sub = scratch.matrix(self.alloc);
-            let branch = branches.get((vi as usize)).ok_or(CheckError::Limit(Limit::Table))?;
+            let mut sub = scratch.matrix();
+            let branch = branches.get(vi as usize).ok_or(CheckError::Limit(Limit::Table))?;
             for &i in branch.iter().chain(defaults.iter()) {
                 let r = norm.get(i).ok_or(CheckError::Limit(Limit::Table))?;
                 let payload_cell = match r.first().copied() {
@@ -1975,9 +1996,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     },
                     None => continue,
                 };
-                let mut nr = scratch.row(1 + rest_tys.len(), self.alloc)?;
+                let mut nr = scratch.row(1 + rest_tys.len())?;
                 nr.push(payload_cell);
-                nr.try_extend_from_slice(r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
+                crate::error::extend(&mut nr, r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
                 sub.push(nr);
             }
             let branch_witness = witness.or_else(|| (depth == 0).then_some(member_ty));
@@ -2004,7 +2025,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         Ok(None)
     }
 
-    fn const_rank(&mut self, p: PatId, domain: Domain, scratch: &MatrixScratch<'a>) -> Result<Option<u128>, Stop> {
+    fn const_rank(&mut self, p: PatId, domain: Domain, scratch: &MatrixScratch) -> Result<Option<u128>, Stop> {
         if let Some(rank) = self.literal_rank(p, domain)? {
             return Ok(Some(rank));
         }
@@ -2020,19 +2041,19 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     fn push_open_domain_col0(
         &mut self,
-        norm: &[Row<'a>],
+        norm: &[Row],
         domain: Option<Domain>,
         rest_tys: &[Ty],
         depth: usize,
         witness: Option<Ty>,
-        scratch: &mut MatrixScratch<'a>,
+        scratch: &mut MatrixScratch,
         remaining_steps: usize,
     ) -> Result<(), Stop> {
         let Some(domain) = domain else {
             return self.push_wildcards_only_col0(norm, rest_tys, depth, witness, scratch);
         };
         // Keep each tail attached to its interval through the coverage sort.
-        let mut intervals = crate::scratch_vec::<(u128, u128, &Row<'a>)>(self.alloc);
+        let mut intervals = alloc::vec::Vec::<(u128, u128, &Row)>::new();
         for row in norm {
             let range = match *row.first().ok_or(CheckError::Limit(Limit::Table))? {
                 Cell::Wild => RankedRange::Closed(0, domain.last),
@@ -2059,7 +2080,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
 
         // Dense ranks skip the surrogate gap. Coverage guarantees a cut at zero.
-        let mut cuts = crate::scratch_vec::<u128>(self.alloc);
+        let mut cuts = alloc::vec::Vec::<u128>::new();
         for &(lo, hi, _) in intervals.iter() {
             cuts.push(lo);
             if hi < domain.last {
@@ -2085,11 +2106,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     fn push_wildcards_only_col0(
         &self,
-        norm: &[Row<'a>],
+        norm: &[Row],
         rest_tys: &[Ty],
         depth: usize,
         witness: Option<Ty>,
-        scratch: &mut MatrixScratch<'a>,
+        scratch: &mut MatrixScratch,
     ) -> Result<(), Stop> {
         let rows = norm.iter().filter(|r| matches!(r.first(), Some(Cell::Wild)));
         self.push_tails(rows, rest_tys, depth, witness, scratch)
@@ -2097,23 +2118,23 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     fn push_tails<'r>(
         &self,
-        rows: impl Iterator<Item = &'r Row<'a>>,
+        rows: impl Iterator<Item = &'r Row>,
         rest_tys: &[Ty],
         depth: usize,
         witness: Option<Ty>,
-        scratch: &mut MatrixScratch<'a>,
+        scratch: &mut MatrixScratch,
     ) -> Result<(), Stop>
     where
         'a: 'r,
     {
-        let mut sub = scratch.matrix(self.alloc);
+        let mut sub = scratch.matrix();
         for row in rows {
-            let mut nr = scratch.row(rest_tys.len(), self.alloc)?;
-            nr.try_extend_from_slice(row.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
+            let mut nr = scratch.row(rest_tys.len())?;
+            crate::error::extend(&mut nr, row.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
             sub.push(nr);
         }
-        let mut next_tys = scratch.types(rest_tys.len(), self.alloc)?;
-        next_tys.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
+        let mut next_tys = scratch.types(rest_tys.len())?;
+        crate::error::extend(&mut next_tys, rest_tys).map_err(table_alloc)?;
         scratch.work.push((sub, next_tys, depth + 1, witness));
         Ok(())
     }
@@ -2125,7 +2146,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         arity: usize,
         out: &mut Vec<Cell>,
     ) -> Result<bool, Stop> {
-        let prefix = rest.map_or(pats.len(), idx);
+        let prefix = rest.map_or(pats.len(), |i| i as usize);
         if prefix > pats.len() || pats.len() > arity || (rest.is_none() && pats.len() != arity) {
             return Ok(false);
         }
@@ -2143,13 +2164,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     fn push_adt_col0(
         &mut self,
-        norm: &[Row<'a>],
+        norm: &[Row],
         adt_key: ItemKey,
         adt_args: TyList,
         rest_tys: &[Ty],
         depth: usize,
         witness: Option<Ty>,
-        scratch: &mut MatrixScratch<'a>,
+        scratch: &mut MatrixScratch,
     ) -> Result<(), Stop> {
         let Some(adt) = self.reads.adt(adt_key)? else {
             self.push_wildcards_only_col0(norm, rest_tys, depth, witness, scratch)?;
@@ -2157,7 +2178,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         };
         if adt.kind == AdtKind::Union {
             // A field pattern can still constrain the selected field's value.
-            let mut sub = scratch.matrix(self.alloc);
+            let mut sub = scratch.matrix();
             for r in norm {
                 let ok = match r.first().copied() {
                     Some(Cell::Wild) => true,
@@ -2175,13 +2196,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     None => false,
                 };
                 if ok {
-                    let mut nr = scratch.row(rest_tys.len(), self.alloc)?;
-                    nr.try_extend_from_slice(r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
+                    let mut nr = scratch.row(rest_tys.len())?;
+                    crate::error::extend(&mut nr, r.get(1..).ok_or(CheckError::Limit(Limit::Table))?).map_err(table_alloc)?;
                     sub.push(nr);
                 }
             }
-            let mut next_tys = scratch.types(rest_tys.len(), self.alloc)?;
-            next_tys.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
+            let mut next_tys = scratch.types(rest_tys.len())?;
+            crate::error::extend(&mut next_tys, rest_tys).map_err(table_alloc)?;
             scratch.work.push((sub, next_tys, depth + 1, witness));
             return Ok(());
         }
@@ -2198,9 +2219,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if is_enum && depth == 0 && self.covers_all_variants(adt_key, count, norm, scratch)? {
             return Ok(());
         }
-        let groups = group_rows(norm, count, self.alloc, |p| {
+        let groups = group_rows(norm, count, |p| {
             Ok(if is_enum {
-                scratch.pat_ctor_def(p).and_then(|(owner, v)| (owner == adt_key).then_some((v as usize)))
+                scratch.pat_ctor_def(p).and_then(|(owner, v)| (owner == adt_key).then_some(v as usize))
             } else {
                 Some(0)
             })
@@ -2209,7 +2230,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         'variant: for (vi, case) in cases.iter().enumerate().rev() {
             let variant = crate::table_index(vi)?;
             let declared = adt.checked_fields(case)?;
-            let mut next_tys = scratch.types(declared.len().saturating_add(rest_tys.len()), self.alloc)?;
+            let mut next_tys = scratch.types(declared.len().saturating_add(rest_tys.len()))?;
             for f in declared {
                 let ft = self.match_field_ty(adt_key, adt, adt_args, f)?;
                 if self.is_uninhabited(ft, &mut scratch.inhabitation)? {
@@ -2219,8 +2240,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 next_tys.push(ft);
             }
             let arity = next_tys.len();
-            next_tys.try_extend_from_slice(rest_tys).map_err(table_alloc)?;
-            let mut sub = scratch.matrix(self.alloc);
+            crate::error::extend(&mut next_tys, rest_tys).map_err(table_alloc)?;
+            let mut sub = scratch.matrix();
             let branch = branches.get(vi).ok_or(CheckError::Limit(Limit::Table))?;
             for &i in branch.iter().chain(defaults.iter()) {
                 let r = norm.get(i).ok_or(CheckError::Limit(Limit::Table))?;
@@ -2233,7 +2254,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         continue;
                     }
                 }
-                let mut nr = scratch.row(next_tys.len(), self.alloc)?;
+                let mut nr = scratch.row(next_tys.len())?;
                 match cell {
                     Cell::Wild => {
                         for _ in 0..arity {
@@ -2247,7 +2268,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         }
                     }
                 }
-                nr.try_extend_from_slice(tail).map_err(table_alloc)?;
+                crate::error::extend(&mut nr, tail).map_err(table_alloc)?;
                 sub.push(nr);
             }
             scratch.work.push((sub, next_tys, depth + 1, witness));
@@ -2285,7 +2306,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     let Some(pos) = self.find_adt_field(adt_key, variant, declared, fp.name)? else {
                         return Ok(false);
                     };
-                    let Some(slot) = base.checked_add((pos as usize)).and_then(|i| out.get_mut(i)) else {
+                    let Some(slot) = base.checked_add(pos as usize).and_then(|i| out.get_mut(i)) else {
                         return Ok(false);
                     };
                     if *slot != Cell::Wild {
@@ -2313,10 +2334,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
 use crate::tests::{present, success};
     use super::{Domain, MAX_DEPTH, MAX_SLICE_LEN_CHECK, RankedRange};
-    use blaze_own::testing::heap;
     use crate::body::{Lit, Pat};
     use crate::fixture::{Bb, Fx};
     use crate::infer::InferCtx;
@@ -2342,17 +2361,16 @@ use crate::tests::{present, success};
         fx.withhold(crate::world::Question::Adt(huge));
         fx.finish();
 
-        let alloc = heap().alloc();
         let mut body = Bb::new();
         let root = body.bool();
-        let reads = crate::world::Reads::new_in(&fx, alloc);
-        let mut cx = InferCtx::new_in(alloc);
+        let reads = crate::world::Reads::new_in(&fx);
+        let mut cx = InferCtx::new_in();
         let mut machine = super::Machine::new_in(
-            body.view(ItemKey(42), root), reads, &mut cx, crate::machine::Plant::None, alloc,
+            body.view(ItemKey(42), root), reads, &mut cx, crate::machine::Plant::None,
         )?;
         let ty = machine.lower(fx.t.view(), option_ty, super::Lower::Assumed, super::Cause::Body)?;
-        assert!(!machine.is_uninhabited(ty, &mut super::Inhabitation::new(alloc))?);
-        let (reads, needs) = machine.reads.finish(alloc);
+        assert!(!machine.is_uninhabited(ty, &mut super::Inhabitation::new())?);
+        let (reads, needs) = machine.reads.finish();
         assert!(!reads.holds(&crate::world::Question::Adt(huge)));
         assert!(!needs.questions.contains(&crate::world::Question::Adt(huge)));
         Ok(())
@@ -2468,9 +2486,8 @@ use crate::tests::{present, success};
             *pats.get_mut(id.ix()).ok_or(CheckError::Malformed(crate::Malformed::Pat(id)))? = pat;
         }
         body.pats = &pats;
-        let alloc = heap().alloc();
-        let mut ty = InferCtx::new_in(alloc);
-        match crate::check(&body, &world, &mut ty, &Needs::new_in(alloc), alloc)? {
+        let mut ty = InferCtx::new_in();
+        match crate::check(&body, &world, &mut ty, &Needs::new_in())? {
             Outcome::Done(c) => Ok(c),
             Outcome::Need(n) => panic!("missing match facts: {:?}", n.questions),
         }
@@ -2487,7 +2504,7 @@ use crate::tests::{present, success};
     #[test]
     fn payload_index_reads_only_appended_resolutions() {
         use super::{At, MatrixScratch, TyList, UnionPat};
-        let mut scratch = MatrixScratch::new(heap().alloc());
+        let mut scratch = MatrixScratch::new();
         let p = PatId(0);
         let q = PatId(1);
         let def = Def::Const(ItemKey(1));
@@ -2512,37 +2529,12 @@ use crate::tests::{present, success};
 
     #[test]
     fn branch_expansion_charges_rows_and_types_before_allocating() {
-        let alloc = heap().alloc();
-        let mut scratch = super::MatrixScratch::new(alloc);
+        let mut scratch = super::MatrixScratch::new();
         scratch.remaining_cells = 3;
-        assert!(scratch.types(2, alloc).is_ok());
-        assert!(scratch.row(0, alloc).is_ok());
-        assert!(matches!(scratch.row(1, alloc), Err(super::Stop::Error(CheckError::Limit(Limit::Steps)))));
-        assert!(matches!(scratch.types(0, alloc), Err(super::Stop::Error(CheckError::Limit(Limit::Steps)))));
-    }
-
-    #[test]
-    fn narrowing_matrix_preserves_row_allocation_refusal() -> Result<(), crate::Stop> {
-        let fail = blaze_own::testing::FailAt::never(heap().alloc());
-        let owner = blaze_own::Erased::new(&fail);
-        let alloc = owner.handle();
-        let mut fx = Fx::new();
-        fx.finish();
-        let mut body = Bb::new();
-        let root = body.bool();
-        let pat = body.lit_pat(Lit::Bool(true));
-        let reads = crate::world::Reads::new_in(&fx, alloc);
-        let mut cx = InferCtx::new_in(alloc);
-        let mut m = super::Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, crate::machine::Plant::None, alloc)?;
-        // Cache the index first so the refusal hits the first matrix row.
-        m.matrix_scratch = Some(m.indexed_matrix_scratch()?);
-        fail.fail_at(fail.seen());
-        assert!(matches!(
-            m.payloads_cover_type(&[pat], m.common.bool_, &mut 0),
-            Err(crate::Stop::Error(CheckError::Limit(Limit::Allocation(blaze_own::AllocFailure::Refused { .. }))))
-        ));
-        assert!(!m.payloads_cover_type(&[pat], m.common.bool_, &mut 0)?);
-        Ok(())
+        assert!(scratch.types(2).is_ok());
+        assert!(scratch.row(0).is_ok());
+        assert!(matches!(scratch.row(1), Err(super::Stop::Error(CheckError::Limit(Limit::Steps)))));
+        assert!(matches!(scratch.types(0), Err(super::Stop::Error(CheckError::Limit(Limit::Steps)))));
     }
 
     #[test]
@@ -2640,13 +2632,13 @@ use crate::tests::{present, success};
     #[test]
     fn scalar_intervals_merge_duplicates_and_bridge_gaps() -> Result<(), crate::Stop> {
         let word = present(Domain::integer(16, false));
-        let mut coverage = super::ScalarCoverage::new(heap().alloc());
+        let mut coverage = super::ScalarCoverage::new();
         for start in 0..100 {
             assert!(!coverage.cover_range(word, RankedRange::Closed(start, start + 40000))?);
         }
         assert_eq!(coverage.intervals.as_slice(), &[(0, 40099)]);
         let wide = present(Domain::integer(128, false));
-        let mut coverage = super::ScalarCoverage::new(heap().alloc());
+        let mut coverage = super::ScalarCoverage::new();
         for rank in [u128::MAX, 0, u128::MAX, 0] {
             assert!(!coverage.cover_range(wide, RankedRange::Closed(rank, rank))?);
         }
@@ -2658,7 +2650,7 @@ use crate::tests::{present, success};
 
     #[test]
     fn byte_ranges_count_overlapping_words_once() -> Result<(), crate::Stop> {
-        let mut coverage = super::ScalarCoverage::new(heap().alloc());
+        let mut coverage = super::ScalarCoverage::new();
         assert!(!coverage.cover_byte(RankedRange::Closed(1, 254))?);
         assert!(!coverage.cover_byte(RankedRange::Closed(63, 192))?);
         assert!(!coverage.cover_byte(RankedRange::Closed(0, 0))?);
@@ -2685,8 +2677,7 @@ use crate::tests::{present, success};
             let flag = b.ty(PNode::Bool);
             let fields = b.t.intern_list(&[byte, flag])?;
             let ty = b.ty(PNode::Tuple(fields));
-            let alloc = heap().alloc();
-            let mut patterns = crate::scratch_vec::<PatId>(alloc);
+            let mut patterns = alloc::vec::Vec::<PatId>::new();
             let lower = lower_flags.iter().map(|&bit| (0, 127, bit));
             for (lo, hi, bit) in lower.chain([(128, 255, None)]) {
                 let lo = Some(b.int_pat_value(lo)?);

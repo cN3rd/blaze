@@ -47,7 +47,7 @@ pub(super) enum Holding {
     Ambiguous,
 }
 
-impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Each `.await`'s callee row (`expr_await`'s `IntoFuture::into_future` at `[T]`) becomes the
     /// selected impl's `into_future` at the impl's arguments (the module doc). A work list over
     /// the rows, no recursion.
@@ -78,7 +78,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                         return Err(malformed.into());
                     };
                     let mut indexed = self.projected.len();
-                    let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+                    let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
                     // An impl that does not define `into_future` runs the trait's provided one
                     // (`resolve_instance`'s rule): the trait's callee stays.
                     let assoc = self.reads.assoc_item(imp, Name::of("into_future"))?;
@@ -160,7 +160,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         let mut earlier: &[ItemKey] = &[];
         for b in crate::impl_tree::impl_buckets(shape) {
             let impls = self.reads.impls_of(tr, b)?;
-            for imp in crate::instance::unique_impls(impls, earlier, self.alloc) {
+            for imp in crate::instance::unique_impls(impls, earlier) {
                 if self.probe(|m| m.impl_holds_at(imp, tr, args))? {
                     h = match h {
                         Holding::None => Holding::Unique(imp),

@@ -26,7 +26,6 @@
 //! use that needs the impl's type is E0308 (a deferred obligation that projects once `Self` is
 //! known would close it).
 
-use blaze_own::hash_tables::ReservedSet as _;
 use alloc::vec::Vec;
 use crate::error::{Stop, table_alloc};
 use crate::ids::ItemKey;
@@ -34,14 +33,13 @@ use crate::machine::Machine;
 use crate::portable::{PNode, PTy, PTys};
 use crate::ty::{Ty, TyList, TyView, TypeCtx};
 use crate::world::World;
-use crate::zir::Guarded;
 
 pub(crate) enum RpititSite {
     Impl(ItemKey),
     Call { method: ItemKey, args: TyList },
 }
 
-impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Lower one output with its synthetic projections. Restore any enclosing
     /// signature's rows before returning, including when lowering fails.
     pub(crate) fn with_rpitit_rows(
@@ -51,14 +49,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         output: PTy,
         lower: impl FnOnce(&mut Self) -> Result<Ty, Stop>,
     ) -> Result<Ty, Stop> {
-        let alloc = self.alloc;
         let mut rows = Vec::new();
-        let mut opaques = Guarded::new(hashbrown::HashSet::<ItemKey, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
-        let mut work = crate::selected::TypeStack::new(&[output], alloc)?;
+        let mut opaques = hashbrown::HashSet::<ItemKey, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut work = crate::selected::TypeStack::new(&[output])?;
         while let Some(t) = work.pop() {
             let node = types.node(t)?;
             if let PNode::Opaque(o, _) = node {
-                let _ = { opaques.value_mut().reserve_and_insert(o) }.map_err(|r| table_alloc(r.why))?;
+                let _ = { { let table = &mut opaques; let key = o; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key)) } }.map_err(table_alloc)?;
             }
             work.children(types, t, node)?;
         }

@@ -15,9 +15,10 @@
 #![forbid(unsafe_code)]
 #![feature(allocator_ext)]
 #![feature(box_into_inner)]
+#![feature(try_reserve_kind)]
+#![feature(try_with_capacity)]
 extern crate alloc;
 
-use blaze_own::cap::VecCompat;
 #[cfg(any(test, feature = "testing"))]
 extern crate std;
 
@@ -96,33 +97,30 @@ pub mod fixture;
 #[cfg(test)]
 mod toy;
 
-use blaze_own::Alloc;
-use blaze_own::DropWith;
 use alloc::vec::Vec as CapVec;
-pub(crate) use blaze_own::blaze_int::idx as u32_to_usize;
+
+pub(crate) const fn u32_to_usize(n: u32) -> usize {
+    n as usize
+}
+
+fn dedup_sorted<T: Copy>(rows: &mut [T], same: impl Fn(&T, &T) -> bool) -> usize {
+    let mut kept = 0;
+    for i in 0..rows.len() {
+        if kept == 0 || !same(&rows[kept - 1], &rows[i]) {
+            rows[kept] = rows[i];
+            kept += 1;
+        }
+    }
+    kept
+}
 
 fn table_index(n: usize) -> Result<u32, CheckError> {
-    blaze_own::blaze_int::len32(n).map_err(|cause| CheckError::Limit(Limit::Narrowed(cause)))
+    u32::try_from(n).map_err(|cause| CheckError::Limit(Limit::Narrowed(cause)))
 }
 
 fn table_index16(n: usize) -> Result<u16, CheckError> {
-    blaze_own::blaze_int::Cast::<usize, u16>::narrow(n)
+    u16::try_from(n)
         .map_err(|cause| CheckError::Limit(Limit::Narrowed(cause)))
-}
-
-/// Keep the allocation grant with the lexical cleanup, including early exits.
-fn scratch_vec<'a, T>(
-    alloc: Alloc<'a>,
-) -> alloc::vec::Vec<T> {
-    alloc::vec::Vec::<T>::new()
-}
-
-/// Keep the outer buffer and each row's owned allocations under one cleanup.
-fn guard_nested_vec<'a, T>(
-     rows: alloc::vec::Vec<T>,
-    alloc: Alloc<'a>,
-) -> alloc::vec::Vec<T> {
-    rows
 }
 
 /// An unsuccessful push leaves ownership of the row with the caller.
@@ -228,34 +226,32 @@ pub enum Outcome<'a> {
     Done(Checked<'a>),
     /// Every question asked before the stop and the one the world missed. The caller fetches
     /// them and checks again with these as the hints; that run equals one that never stopped.
-    Need(Needs<'a>),
+    Need(Needs),
 }
 
 impl Checked<'_> {
     /// Lowers this checked body directly to structural Stage A ownership AIR.
-    pub fn emit_borrow_air<'m, F>(
+    pub fn emit_borrow_air<F>(
         &self,
         body: &BodyView<'_>,
         facts: &F,
-        alloc: Alloc<'m>,
-    ) -> Result<zir::Guarded<'m, borrow_air::EmittedBorrowAir<'m>>, borrow_air::BorrowAirError>
+    ) -> Result<borrow_air::EmittedBorrowAir, borrow_air::BorrowAirError>
     where
         F: borrow_air::Facts,
     {
-        borrow_air::emit_structural_air(body, self, facts, alloc)
+        borrow_air::emit_structural_air(body, self, facts)
     }
 
     /// Lowers the checked body and consumes the checked record.
-    pub fn into_borrow_air<'m, F>(
+    pub fn into_borrow_air<F>(
         self,
         body: &BodyView<'_>,
         facts: &F,
-        alloc: Alloc<'m>,
-    ) -> Result<zir::Guarded<'m, borrow_air::EmittedBorrowAir<'m>>, borrow_air::BorrowAirError>
+    ) -> Result<borrow_air::EmittedBorrowAir, borrow_air::BorrowAirError>
     where
         F: borrow_air::Facts,
     {
-        let emitted = self.emit_borrow_air(body, facts, alloc);
+        let emitted = self.emit_borrow_air(body, facts);
         drop(self);
         emitted
     }
@@ -270,10 +266,9 @@ pub fn check<'a, W: World, C: TypeCtx>(
     body: &BodyView<'_>,
     world: &W,
     ty: &mut C,
-    hints: &Needs<'_>,
-    alloc: Alloc<'a>,
+    hints: &Needs,
 ) -> Result<Outcome<'a>, CheckError> {
-    check_with(body, world, ty, hints, Plant::None, alloc)
+    check_with(body, world, ty, hints, Plant::None)
 }
 
 /// Like [`check`], with anonymous constants awaiting resolution of their callee.
@@ -284,13 +279,12 @@ pub fn check_with_const_args<'a, W: World, C: TypeCtx>(
     body: &BodyView<'_>,
     world: &W,
     ty: &mut C,
-    hints: &Needs<'_>,
+    hints: &Needs,
     deferred: &dyn Fn(u32, PTy) -> Option<ItemKey>,
-    alloc: Alloc<'a>,
 ) -> Result<Outcome<'a>, CheckError> {
-    let mut reads = Reads::new_in(world, alloc);
+    let mut reads = Reads::new_in(world);
     reads.deferred_const = Some(deferred);
-    run(body, reads, ty, hints, Plant::None, stalled::Interior::Gap, alloc).map(|(o, _)| o)
+    run(body, reads, ty, hints, Plant::None, stalled::Interior::Gap).map(|(o, _)| o)
 }
 
 /// `check` with a planted bug for the read-list control; `Plant::None` outside tests.
@@ -298,12 +292,11 @@ pub(crate) fn check_with<'a, W: World, C: TypeCtx>(
     body: &BodyView<'_>,
     world: &W,
     ty: &mut C,
-    hints: &Needs<'_>,
+    hints: &Needs,
     plant: Plant,
-    alloc: Alloc<'a>,
 ) -> Result<Outcome<'a>, CheckError> {
-    let reads = Reads::new_in(world, alloc);
-    run(body, reads, ty, hints, plant, stalled::Interior::Gap, alloc).map(|(o, _)| o)
+    let reads = Reads::new_in(world);
+    run(body, reads, ty, hints, plant, stalled::Interior::Gap).map(|(o, _)| o)
 }
 
 /// `check` that also writes the ask log (asks.rs), reading `clock`: the measurement that
@@ -312,12 +305,11 @@ pub fn check_logged<'a, 'w, W: World, C: TypeCtx>(
     body: &BodyView<'_>,
     world: &'w W,
     ty: &mut C,
-    hints: &Needs<'_>,
+    hints: &Needs,
     clock: &'w dyn Clock,
-    alloc: Alloc<'a>,
-) -> Result<(Outcome<'a>, crate::zir::Guarded<'a, AskLog>), CheckError> {
-    let reads = Reads::logged_in(world, clock, alloc);
-    let (o, log) = run(body, reads, ty, hints, Plant::None, stalled::Interior::Gap, alloc)?;
+) -> Result<(Outcome<'a>, AskLog), CheckError> {
+    let reads = Reads::logged_in(world, clock);
+    let (o, log) = run(body, reads, ty, hints, Plant::None, stalled::Interior::Gap)?;
     let log = log.ok_or(CheckError::Malformed(Malformed::HoleInAnswer))?;
     Ok((o, log))
 }
@@ -328,16 +320,15 @@ pub fn check_counted<'a, 'w, W: World, C: TypeCtx>(
     body: &BodyView<'_>,
     world: &'w W,
     ty: &mut C,
-    hints: &Needs<'_>,
+    hints: &Needs,
     tally: &'w mut Tally,
     clock: &'w dyn Clock,
-    alloc: Alloc<'a>,
 ) -> Result<Outcome<'a>, CheckError> {
     let start = clock.now_ns();
     let mut mine = Tally::default();
     let out = {
-        let reads = Reads::counted_in(world, &mut mine, clock, alloc);
-        run(body, reads, ty, hints, Plant::None, stalled::Interior::Gap, alloc).map(|(o, _)| o)
+        let reads = Reads::counted_in(world, &mut mine, clock);
+        run(body, reads, ty, hints, Plant::None, stalled::Interior::Gap).map(|(o, _)| o)
     };
     mine.checks = 1;
     mine.check_ns = clock.now_ns().saturating_sub(start);
@@ -347,14 +338,13 @@ pub fn check_counted<'a, 'w, W: World, C: TypeCtx>(
 
 fn run<'a, 'w, W: World, C: TypeCtx>(
     body: &BodyView<'_>,
-    reads: Reads<'w, 'a, W>,
+    reads: Reads<'w, W>,
     ty: &mut C,
-    hints: &Needs<'_>,
+    hints: &Needs,
     plant: Plant,
     interior: stalled::Interior,
-    alloc: Alloc<'a>,
-) -> Result<(Outcome<'a>, Option<crate::zir::Guarded<'a, AskLog>>), CheckError> {
-    run_with_reports(body, reads, ty, hints, plant, interior, None, CheckExtras::default(), None, false, alloc)
+) -> Result<(Outcome<'a>, Option<AskLog>), CheckError> {
+    run_with_reports(body, reads, ty, hints, plant, interior, None, CheckExtras::default(), None, false)
 }
 
 /// Checks one body and returns the late lint findings separately from the checked record.
@@ -366,16 +356,15 @@ pub fn check_with_typed_lints<'a, W: World, C: TypeCtx>(
     body: &BodyView<'_>,
     world: &W,
     ty: &mut C,
-    hints: &Needs<'_>,
+    hints: &Needs,
     active: ActiveLintMask,
     source: Option<&str>,
-    alloc: Alloc<'a>,
 ) -> Result<(Outcome<'a>, alloc::vec::Vec<TypedLintFinding>), CheckError> {
-    let mut findings = scratch_vec(alloc);
+    let mut findings = alloc::vec::Vec::new();
     let lints = rules::dispatch::LintRun { active, source, findings: &mut findings };
-    let reads = Reads::new_in(world, alloc);
+    let reads = Reads::new_in(world);
     let (outcome, _) = run_with_reports(
-        body, reads, ty, hints, Plant::None, stalled::Interior::Gap, Some(lints), CheckExtras::default(), None, false, alloc,
+        body, reads, ty, hints, Plant::None, stalled::Interior::Gap, Some(lints), CheckExtras::default(), None, false,
     )?;
     if matches!(&outcome, Outcome::Need(_)) {
         findings.clear();
@@ -410,7 +399,7 @@ impl CallBindings {
         ArgBindingPlan::param_to_source(self.0.get(&call), param)
     }
 
-    fn rollback(&mut self, len: usize, alloc: Alloc<'_>) {
+    fn rollback(&mut self, len: usize) {
         while self.0.len() > len && let Some((_, plan)) = self.0.pop() {
             drop(plan);
         }
@@ -471,13 +460,12 @@ pub fn check_with_extras<'a, W: World, C: TypeCtx>(
     body: &BodyView<'_>,
     world: &W,
     ty: &mut C,
-    hints: &Needs<'_>,
+    hints: &Needs,
     extras: CheckExtras<'_>,
-    alloc: Alloc<'a>,
 ) -> Result<(Outcome<'a>, CheckExtrasReport), CheckError> {
     
-    let mut sorted = scratch_vec::<CallArgSpec>(alloc);
-    ({ sorted.try_extend_from_slice(extras.named_specs.unwrap_or_default()) }).map_err(error::table_alloc)?;
+    let mut sorted = alloc::vec::Vec::<CallArgSpec>::new();
+    ({ crate::error::extend(&mut sorted, extras.named_specs.unwrap_or_default()) }).map_err(error::table_alloc)?;
     sorted.sort_unstable_by_key(|spec| spec.expr.0);
     let mut previous = None;
     for spec in sorted.iter() {
@@ -489,8 +477,8 @@ pub fn check_with_extras<'a, W: World, C: TypeCtx>(
     let mut report = CheckExtrasReport::new();
     let config = CheckExtras { named_specs: Some(&sorted), ..extras };
     let (outcome, _) = run_with_reports(
-        body, Reads::new_in(world, alloc), ty, hints, Plant::None, stalled::Interior::Gap,
-        None, config, Some(&mut report), false, alloc,
+        body, Reads::new_in(world), ty, hints, Plant::None, stalled::Interior::Gap,
+        None, config, Some(&mut report), false,
     )?;
     if matches!(&outcome, Outcome::Need(_)) {
         return Ok((outcome, CheckExtrasReport::new()));
@@ -504,31 +492,29 @@ pub fn check_with_named_args<'a, W: World, C: TypeCtx>(
     body: &BodyView<'_>,
     world: &W,
     ty: &mut C,
-    hints: &Needs<'_>,
+    hints: &Needs,
     specs: &[CallArgSpec],
-    alloc: Alloc<'a>,
 ) -> Result<(Outcome<'a>, NamedArgsReport), CheckError> {
     let extras = CheckExtras { named_specs: Some(specs), collect_named: true, ..CheckExtras::default() };
-    let (outcome, report) = check_with_extras(body, world, ty, hints, extras, alloc)?;
+    let (outcome, report) = check_with_extras(body, world, ty, hints, extras)?;
     Ok((outcome, NamedArgsReport { fixes: report.named_fixes, bindings: report.bindings }))
 }
 
 fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
     body: &BodyView<'_>,
-    mut reads: Reads<'w, 'a, W>,
+    mut reads: Reads<'w, W>,
     ty: &mut C,
-    hints: &Needs<'_>,
+    hints: &Needs,
     plant: Plant,
     interior: stalled::Interior,
     lints: LintRunOpt<'_>,
     extras: CheckExtras<'_>,
     report: Option<&mut CheckExtrasReport>,
     verified_private_sig: bool,
-    alloc: Alloc<'a>,
-) -> Result<(Outcome<'a>, Option<crate::zir::Guarded<'a, AskLog>>), CheckError> {
+) -> Result<(Outcome<'a>, Option<AskLog>), CheckError> {
     if hints.questions.is_empty() {
         // A body with no record: one round of syntactic prefetches before the walk.
-        reads.prefetch_syntactic(body, alloc);
+        reads.prefetch_syntactic(body);
     } else {
         reads.prefetch(&hints.questions);
     }
@@ -537,7 +523,7 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
     // Boxed, made and consumed in frames of their own: this frame stays on the stack under the
     // whole walk (the deepest of the check: a debug build gives each `Machine` value, the
     // `Result` it comes in and the one `writeback` takes, a slot of this frame).
-    let mut m = machine_boxed(*body, reads, ty, plant, alloc)?;
+    let mut m = machine_boxed(*body, reads, ty, plant)?;
     m.verified_private_sig = verified_private_sig;
     m.interior = interior;
     m.arg_specs = extras.named_specs.unwrap_or_default();
@@ -560,9 +546,9 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
             // The caller guards the buffers across writeback, which may still
             // suspend the check or reject a malformed type handle.
             if let Some(report) = report {
-                ({ report.bindings.try_reserve_exact(m.bindings.0.len()) }).map_err(blaze_own::AllocFailure::from)
+                ({ report.bindings.try_reserve_exact(m.bindings.0.len()) }).map_err(crate::AllocationCause::from)
                     .map_err(error::table_alloc)?;
-                while let Some((call, plan)) = m.bindings.value_mut().0.pop() {
+                while let Some((call, plan)) = m.bindings.0.pop() {
                     push_linear(&mut report.bindings, CallArgBinding { call, plan })?;
                 }
                 report.bindings.sort_unstable_by_key(|binding| binding.call);
@@ -579,8 +565,8 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
         }
         // The machine is boxed (its frame was 43 KiB in `run`); `finish_need` takes the reads by
         // value, so the box is opened here, on the two exits that need it.
-        Ok(()) | Err(Stop::Error(_)) if m.reads.holed() => Ok((Outcome::Need(alloc::boxed::Box::into_inner(m).reads.finish_need(None, alloc)), log)),
-        Err(Stop::Need(q)) => Ok((Outcome::Need(alloc::boxed::Box::into_inner(m).reads.finish_need(Some(q), alloc)), log)),
+        Ok(()) | Err(Stop::Error(_)) if m.reads.holed() => Ok((Outcome::Need(alloc::boxed::Box::into_inner(m).reads.finish_need(None)), log)),
+        Err(Stop::Need(q)) => Ok((Outcome::Need(alloc::boxed::Box::into_inner(m).reads.finish_need(Some(q))), log)),
         Ok(()) => Err(CheckError::Malformed(Malformed::HoleInAnswer)),
         Err(Stop::Error(e)) => Err(e),
     }
@@ -589,30 +575,28 @@ fn run_with_reports<'a, 'w, W: World, C: TypeCtx>(
 /// The machine of one run, made in this frame and boxed in `alloc` ([`run`]'s frame holds the
 /// box's pointer, not the machine).
 #[inline(never)]
-fn machine_boxed<'b, 'w, 'c, 'a, W: World, C: TypeCtx>(
+fn machine_boxed<'b, 'w, 'c, W: World, C: TypeCtx>(
     body: BodyView<'b>,
-    reads: Reads<'w, 'a, W>,
+    reads: Reads<'w, W>,
     ty: &'c mut C,
     plant: Plant,
-    alloc: Alloc<'a>,
-) -> Result<alloc::boxed::Box<Machine<'b, 'w, 'c, 'a, W, C>>, CheckError> {
-    blaze_own::try_box_in(Machine::new_in(body, reads, ty, plant, alloc)?, alloc)
-        .map_err(|r| error::table_alloc(r.why))
+) -> Result<alloc::boxed::Box<Machine<'b, 'w, 'c, W, C>>, CheckError> {
+    crate::error::boxed(Machine::new_in(body, reads, ty, plant)?).map_err(|r| error::table_alloc(r))
 }
 
 /// [`Machine::writeback`] of a boxed machine, moved out in this frame, not [`run`]'s.
 #[inline(never)]
 fn writeback_boxed<'a, W: World, C: TypeCtx>(
-    m: alloc::boxed::Box<Machine<'_, '_, '_, 'a, W, C>>,
-    log: &mut Option<crate::zir::Guarded<'a, AskLog>>,
+    m: alloc::boxed::Box<Machine<'_, '_, '_, W, C>>,
+    log: &mut Option<AskLog>,
 ) -> Result<Outcome<'a>, CheckError> {
     alloc::boxed::Box::into_inner(m).writeback(log)
 }
 
-/// The size of [`run`]'s frame's one machine handle: a pointer and the allocator, never the
+/// The size of [`run`]'s frame's one machine handle: a pointer, never the
 /// machine (the frame-size guard: blaze-ladder tests/front2_alias_opaques.rs
 /// `a_seeded_body_checks_on_a_small_stack`).
-const _: () = assert!(core::mem::size_of::<alloc::boxed::Box<u8, Alloc<'static>>>() == 2 * core::mem::size_of::<usize>());
+const _: () = assert!(core::mem::size_of::<alloc::boxed::Box<u8>>() == core::mem::size_of::<usize>());
 
 /// `check` with a planted bug of the hole tests (world.rs `HolePlant`).
 #[cfg(test)]
@@ -620,18 +604,17 @@ pub(crate) fn check_hole_plant<'a, W: World, C: TypeCtx>(
     body: &BodyView<'_>,
     world: &W,
     ty: &mut C,
-    hints: &Needs<'_>,
+    hints: &Needs,
     plant: world::HolePlant,
-    alloc: Alloc<'a>,
 ) -> Result<Outcome<'a>, CheckError> {
-    let mut reads = Reads::new_in(world, alloc);
+    let mut reads = Reads::new_in(world);
     reads.hole_plant = plant;
-    run(body, reads, ty, hints, Plant::None, stalled::Interior::Gap, alloc).map(|(o, _)| o)
+    run(body, reads, ty, hints, Plant::None, stalled::Interior::Gap).map(|(o, _)| o)
 }
 
 /// The walk and the end sequence (typeck.md, "The walk: a work stack in rustc's order").
-fn walk<'a, W: World, C: TypeCtx>(
-    m: &mut Machine<'_, '_, '_, 'a, W, C>,
+fn walk<W: World, C: TypeCtx>(
+    m: &mut Machine<'_, '_, '_, W, C>,
     lints: LintRunOpt<'_>,
 ) -> Result<(), Stop> {
     let output = m.start_body()?;

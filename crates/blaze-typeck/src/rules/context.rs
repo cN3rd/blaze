@@ -14,11 +14,8 @@
 //!   arguments), and lowers every resolved argument to its deterministic hidden ABI parameter
 //!   slot from [`ContextLoweringPlan`].
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
-use blaze_own::Alloc;
-use blaze_own::DropWith;
 use alloc::vec::Vec;
 use blaze_ty::Mutability;
 use blaze_ty::context_ty::{
@@ -336,19 +333,19 @@ pub struct CallContextResolution {
 /// without ever reading ambient global state (Rule 75). Use the same grant for every bind and
 /// release the environment with `drop_with(alloc)`.
 #[derive(Debug)]
-pub struct ContextEnv<'a> {
+pub struct ContextEnv {
     owner: ItemKey,
-    scope: ContextScope<Alloc<'a>>,
+    scope: ContextScope,
     /// Parallel provenance table indexed by `BindingId.0`.
     origins: Vec<ContextBindingOrigin>,
 }
 
-impl<'a> ContextEnv<'a> {
+impl ContextEnv {
     /// Creates an empty lexical context environment for function `owner`.
-    pub fn new_in(owner: ItemKey, alloc: Alloc<'a>) -> Self {
+    pub fn new_in(owner: ItemKey) -> Self {
         Self {
             owner,
-            scope: ContextScope::new_in(alloc),
+            scope: ContextScope::new_in(),
             origins: Vec::new(),
         }
     }
@@ -359,7 +356,6 @@ impl<'a> ContextEnv<'a> {
         owner: ItemKey,
         decl_expr: ExprId,
         using_params: &[ContextReq],
-        alloc: Alloc<'a>,
     ) -> Result<Self, ContextDiagnostic> {
         if using_params.len() > MAX_CONTEXT_PARAMS {
             return Err(ContextDiagnostic {
@@ -368,16 +364,16 @@ impl<'a> ContextEnv<'a> {
                 kind: ContextDiagKind::TooManyContextParams { count: using_params.len(), limit: MAX_CONTEXT_PARAMS },
             });
         }
-        let allocation = |cause: blaze_own::AllocFailure| ContextDiagnostic {
+        let allocation = |cause: crate::AllocationCause| ContextDiagnostic {
             at: decl_expr,
             callee: Some(owner),
             kind: ContextDiagKind::Allocation(cause.into()),
         };
-        let mut raw_params = crate::scratch_vec::<ContextParam>(alloc);
+        let mut raw_params = alloc::vec::Vec::<ContextParam>::new();
         for &req in using_params {
             raw_params.push(req.to_context_param());
         }
-        let clause = ContextClause::from_params_in(raw_params.as_slice(), alloc).map_err(|err| {
+        let clause = ContextClause::from_params_in(raw_params.as_slice()).map_err(|err| {
             ContextDiagnostic {
                 at: decl_expr,
                 callee: Some(owner),
@@ -385,7 +381,7 @@ impl<'a> ContextEnv<'a> {
             }
         })?;
 
-        let mut env = Self::new_in(owner, alloc);
+        let mut env = Self::new_in(owner);
         for (param_index, &param) in (0u32..).zip(clause.params().iter()) {
             env.scope.bind(param).map_err(|err| ContextDiagnostic {
                 at: decl_expr,
@@ -412,14 +408,14 @@ impl<'a> ContextEnv<'a> {
 
     /// Underlying [`ContextScope`].
     #[inline]
-    pub fn scope(&self) -> &ContextScope<Alloc<'a>> {
+    pub fn scope(&self) -> &ContextScope {
         &self.scope
     }
 
     /// Provenance of lexical binding `id`.
     #[inline]
     pub fn origin_of(&self, id: BindingId) -> Option<ContextBindingOrigin> {
-        self.origins.get((id.0 as usize)).copied()
+        self.origins.get(id.0 as usize).copied()
     }
 
     /// Binds one entry in the current innermost lexical frame, returning its [`BindingId`].
@@ -428,13 +424,13 @@ impl<'a> ContextEnv<'a> {
         with_expr: ExprId,
         binding: WithBinding
     ) -> Result<BindingId, ContextDiagnostic> {
-        let allocation = |cause: blaze_own::AllocFailure| ContextDiagnostic {
+        let allocation = |cause: crate::AllocationCause| ContextDiagnostic {
             at: with_expr,
             callee: None,
             kind: ContextDiagKind::Allocation(cause.into()),
         };
         // Reserve before bind publishes the next monotonically increasing ID.
-        ({ self.origins.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(allocation)?;
+        ({ self.origins.try_reserve(1) }).map_err(crate::AllocationCause::from).map_err(allocation)?;
         let id = self.scope.bind(binding.to_context_param()).map_err(|err| ContextDiagnostic {
             at: with_expr,
             callee: None,
@@ -476,11 +472,11 @@ impl<'a> ContextEnv<'a> {
 /// 2. Pushes a bounded lexical scope frame onto `env` (Rule 18).
 /// 3. Executes `body` inside the extended/shadowed lexical scope.
 /// 4. Unconditionally pops the frame on exit (whether `body` returns `Ok` or `Err`).
-pub fn check_with_block<'a, T>(
-    env: &mut ContextEnv<'a>,
+pub fn check_with_block<T>(
+    env: &mut ContextEnv,
     with_expr: ExprId,
     bindings: &[WithBinding],
-    body: impl FnOnce(&mut ContextEnv<'a>) -> Result<T, ContextDiagnostic>,
+    body: impl FnOnce(&mut ContextEnv) -> Result<T, ContextDiagnostic>,
 ) -> Result<T, ContextDiagnostic> {
     // Validate intra-header invariants before mutating `env`.
     for (i, &b) in bindings.iter().enumerate() {
@@ -525,11 +521,11 @@ pub fn check_with_block<'a, T>(
 /// Checks a `with(bindings...) { body }` expression that evaluates to type `Ty`, additionally
 /// rejecting any return type that would let a `non_escaping` binding from `bindings` escape the
 /// `with(...)` block.
-pub fn check_with_block_returning<'a>(
-    env: &mut ContextEnv<'a>,
+pub fn check_with_block_returning(
+    env: &mut ContextEnv,
     with_expr: ExprId,
     bindings: &[WithBinding],
-    body: impl FnOnce(&mut ContextEnv<'a>) -> Result<Ty, ContextDiagnostic>,
+    body: impl FnOnce(&mut ContextEnv) -> Result<Ty, ContextDiagnostic>,
 ) -> Result<Ty, ContextDiagnostic> {
     let body_ty = check_with_block(env, with_expr, bindings, body)?;
     for &binding in bindings {
@@ -555,15 +551,14 @@ pub fn check_with_block_returning<'a>(
 /// - Disjointness between implicit `using` arguments and `explicit_borrows` (refusing any
 ///   overlapping `&mut` double-borrow of the same lexical binding).
 /// - Deterministic zero-TLS ABI slot assignment via [`ContextLoweringPlan`].
-pub fn resolve_call_contexts<'a>(
-    env: &ContextEnv<'a>,
+pub fn resolve_call_contexts(
+    env: &ContextEnv,
     call_expr: ExprId,
     callee: ItemKey,
     callee_using: &[ContextReq],
     explicit_arg_count: u32,
     position: LoweringPosition,
     explicit_borrows: &[ExplicitBorrow],
-    alloc: Alloc<'a>,
 ) -> Result<CallContextResolution, ContextDiagnostic> {
     if callee_using.len() > MAX_CONTEXT_PARAMS {
         return Err(ContextDiagnostic {
@@ -589,16 +584,16 @@ pub fn resolve_call_contexts<'a>(
 
     // 2. Canonicalize `callee_using` into a sorted, deduplicated `ContextClause` and compute its
     //    deterministic zero-TLS ABI lowering plan.
-    let allocation = |cause: blaze_own::AllocFailure| ContextDiagnostic {
+    let allocation = |cause: crate::AllocationCause| ContextDiagnostic {
         at: call_expr,
         callee: Some(callee),
         kind: ContextDiagKind::Allocation(cause.into()),
     };
-    let mut raw_params = crate::scratch_vec::<ContextParam>(alloc);
+    let mut raw_params = alloc::vec::Vec::<ContextParam>::new();
     for &req in callee_using {
         raw_params.push(req.to_context_param());
     }
-    let clause = ContextClause::from_params_in(raw_params.as_slice(), alloc).map_err(|err| {
+    let clause = ContextClause::from_params_in(raw_params.as_slice()).map_err(|err| {
         ContextDiagnostic {
             at: call_expr,
             callee: Some(callee),
@@ -606,7 +601,7 @@ pub fn resolve_call_contexts<'a>(
         }
     })?;
     // The ABI planner requires the combined parameter count to fit its u32 slot IDs.
-    let available = ((u32::MAX - explicit_arg_count) as usize);
+    let available = (u32::MAX - explicit_arg_count) as usize;
     if clause.len() > available {
         return Err(ContextDiagnostic {
             at: call_expr,
@@ -614,11 +609,11 @@ pub fn resolve_call_contexts<'a>(
             kind: ContextDiagKind::TooManyContextParams { count: clause.len(), limit: available },
         });
     }
-    let plan = ContextLoweringPlan::from_clause_in(&clause, position, explicit_arg_count, alloc);
+    let plan = ContextLoweringPlan::from_clause_in(&clause, position, explicit_arg_count);
 
     // 3. Resolve each canonical requirement strictly from `env` and verify zero `&mut` aliasing
     //    both across implicit args and against `explicit_borrows`.
-    let mut args = crate::scratch_vec::<ResolvedContextArg>(alloc);
+    let mut args = alloc::vec::Vec::<ResolvedContextArg>::new();
 
     for slot in plan.slots() {
         let req_ty = from_bt_ty(slot.param.ty);
@@ -698,8 +693,6 @@ mod tests {
     };
     use crate::ids::{ExprId, ItemKey, Mutbl, Name};
     use crate::ty::Ty;
-    use blaze_own::DropWith;
-    use blaze_own::LinearGuard;
 
     fn expect_ok<T, E: core::fmt::Debug>(res: Result<T, E>, msg: &str) -> T {
         match res {
@@ -710,13 +703,12 @@ mod tests {
 
     #[test]
     fn nested_with_alloc_frame_shadowing_and_restoration() {
-        let alloc = blaze_own::testing::heap().alloc();
         let owner = ItemKey(100);
         let callee_alloc_only = ItemKey(200);
         let alloc_ty = Ty(10);
         let alloc_name = Name::of("alloc");
 
-        let mut env = ContextEnv::new_in(owner, alloc);
+        let mut env = ContextEnv::new_in(owner);
 
         let outer_with = ExprId(1);
         let outer_frame_expr = ExprId(2);
@@ -742,7 +734,6 @@ mod tests {
                         1,
                         LoweringPosition::Leading,
                         &[],
-                        alloc,
                     ).map(|v| v)?;
                     assert_eq!(before.args.len(), 1);
                     assert_eq!(before.args[0].lexical_depth, 1);
@@ -760,7 +751,6 @@ mod tests {
                                 1,
                                 LoweringPosition::Leading,
                                 &[],
-                                alloc,
                             ).map(|v| v)?;
                             assert_eq!(res.args[0].lexical_depth, 2);
                             Ok(res.args[0].origin)
@@ -776,7 +766,6 @@ mod tests {
                         1,
                         LoweringPosition::Leading,
                         &[],
-                        alloc,
                     ).map(|v| v)?;
                     assert_eq!(after.args[0].lexical_depth, 1);
                     Ok((before.args[0].origin, inside, after.args[0].origin))
@@ -799,7 +788,6 @@ mod tests {
 
     #[test]
     fn implicit_call_site_threading_across_three_call_depths() {
-        let alloc = blaze_own::testing::heap().alloc();
 
         let fn_top = ItemKey(1);
         let fn_mid = ItemKey(2);
@@ -815,7 +803,7 @@ mod tests {
         let req_clock = ContextReq::named(Name::of("clock"), clock_ty, Mutbl::Not);
 
         // Depth 1 (`fn top`): binds `with(cx, alloc, clock)` and calls `mid(arg)` (needs all 3).
-        let mut top_env = ContextEnv::new_in(fn_top, alloc);
+        let mut top_env = ContextEnv::new_in(fn_top);
         let top_call_mid = expect_ok(
             check_with_block(
                 &mut top_env,
@@ -834,7 +822,6 @@ mod tests {
                         1,
                         LoweringPosition::Leading,
                         &[],
-                        alloc,
                     ).map(|v| v)
                 },
             ),
@@ -849,7 +836,7 @@ mod tests {
 
         // Depth 2 (`fn mid using cx, alloc, clock`): calls `helper(x)` (subset: `cx`, `alloc`).
         let mid_env = expect_ok(
-            ContextEnv::from_fn_using_in(fn_mid, ExprId(20), &[req_cx, req_alloc, req_clock], alloc).map(|v| v),
+            ContextEnv::from_fn_using_in(fn_mid, ExprId(20), &[req_cx, req_alloc, req_clock]).map(|v| v),
             "mid env",
         );
         let mid_call_helper = expect_ok(
@@ -861,7 +848,6 @@ mod tests {
                 1,
                 LoweringPosition::Leading,
                 &[],
-                alloc,
             ).map(|v| v),
             "depth 2: mid -> helper",
         );
@@ -877,7 +863,7 @@ mod tests {
 
         // Depth 3 (`fn helper using cx, alloc`): calls `leaf()` (subset: `alloc` only).
         let helper_env = expect_ok(
-            ContextEnv::from_fn_using_in(fn_helper, ExprId(30), &[req_cx, req_alloc], alloc).map(|v| v),
+            ContextEnv::from_fn_using_in(fn_helper, ExprId(30), &[req_cx, req_alloc]).map(|v| v),
             "helper env",
         );
         let helper_call_leaf = expect_ok(
@@ -889,7 +875,6 @@ mod tests {
                 0,
                 LoweringPosition::Leading,
                 &[],
-                alloc,
             ).map(|v| v),
             "depth 3: helper -> leaf",
         );
@@ -904,7 +889,6 @@ mod tests {
 
     #[test]
     fn missing_context_diagnostic_enforces_no_ambient_fallback() {
-        let alloc = blaze_own::testing::heap().alloc();
         let owner = ItemKey(50);
         let callee = ItemKey(51);
         let cx_ty = Ty(10);
@@ -916,7 +900,6 @@ mod tests {
                 owner,
                 ExprId(1),
                 &[ContextReq::named(Name::of("cx"), cx_ty, Mutbl::Not)],
-                alloc,
             ).map(|v| v),
             "env with only cx",
         );
@@ -929,7 +912,6 @@ mod tests {
             0,
             LoweringPosition::Leading,
             &[],
-            alloc,
         ).map(|v| v);
         let failure = err.err();
         assert_eq!(
@@ -954,7 +936,6 @@ mod tests {
 
     #[test]
     fn mut_double_borrow_refusal_and_reborrow_allowance() {
-        let alloc = blaze_own::testing::heap().alloc();
         let owner = ItemKey(60);
         let callee = ItemKey(61);
         let state_ty = Ty(40);
@@ -965,7 +946,6 @@ mod tests {
                 owner,
                 ExprId(1),
                 &[ContextReq::named(state_name, state_ty, Mutbl::Mut)],
-                alloc,
             ).map(|v| v),
             "env with &mut state",
         );
@@ -980,7 +960,6 @@ mod tests {
                 0,
                 LoweringPosition::Leading,
                 &[],
-                alloc,
             ).map(|v| v),
             "single &mut borrow succeeds",
         );
@@ -996,7 +975,6 @@ mod tests {
             1,
             LoweringPosition::Leading,
             &[ExplicitBorrow { binding_id: state_binding, mutbl: Mutbl::Mut }],
-            alloc,
         ).map(|v| v);
         assert_eq!(
             explicit_and_implicit_mut.err(),
@@ -1019,7 +997,6 @@ mod tests {
             1,
             LoweringPosition::Leading,
             &[ExplicitBorrow { binding_id: state_binding, mutbl: Mutbl::Not }],
-            alloc,
         ).map(|v| v);
         assert_eq!(
             explicit_shared_implicit_mut.err(),
@@ -1042,7 +1019,6 @@ mod tests {
             0,
             LoweringPosition::Leading,
             &[],
-            alloc,
         ).map(|v| v);
         assert_eq!(
             dup_mut_req.err(),
@@ -1063,7 +1039,6 @@ mod tests {
                 1,
                 LoweringPosition::Leading,
                 &[ExplicitBorrow { binding_id: state_binding, mutbl: Mutbl::Not }],
-                alloc,
             ).map(|v| v),
             "dual shared reborrow succeeds",
         );
@@ -1072,13 +1047,12 @@ mod tests {
 
     #[test]
     fn ambiguous_same_frame_bindings_and_non_escaping_check() {
-        let alloc = blaze_own::testing::heap().alloc();
         let owner = ItemKey(70);
         let callee = ItemKey(71);
         let db_ty = Ty(80);
         let frame_ty = Ty(81);
 
-        let mut env = ContextEnv::new_in(owner, alloc);
+        let mut env = ContextEnv::new_in(owner);
 
         // Two distinct bindings of `db_ty` in the same `with` frame -> ambiguous for unnamed req.
         let ambig = check_with_block(
@@ -1097,7 +1071,6 @@ mod tests {
                     0,
                     LoweringPosition::Leading,
                     &[],
-                    alloc,
                 ).map(|v| v)
             },
         );

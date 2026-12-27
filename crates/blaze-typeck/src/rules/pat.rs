@@ -23,8 +23,6 @@
 //! reads), `box` and deref patterns, and the 2024 rule's exact diagnostic split (one code
 //! here).
 
-use blaze_own::cap::VecCompat;
-use blaze_own::blaze_int::idx;
 
 use crate::body::{BindAnn, Lit, Pat};
 use crate::diag::{About, At, DiagCode};
@@ -61,7 +59,7 @@ fn peeled_mode(mode: u32, m: Mutbl) -> u32 {
     }
 }
 
-impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
+impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
     /// One pattern. `f.expect` holds the expected type, `f.a` the default binding mode.
     pub(crate) fn step_pat(&mut self, f: Frame, p: PatId) -> Result<(), Stop> {
         if f.state == 1 {
@@ -341,7 +339,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                     return Ok(expected);
                 };
                 self.demand_eq(at, expected, output)?;
-                let n = (self.ty.list_len(inputs) as usize);
+                let n = self.ty.list_len(inputs) as usize;
                 let fits = match rest {
                     Some(r) => (r as usize) <= pats.len() && pats.len() <= n,
                     None => pats.len() == n,
@@ -383,13 +381,13 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                 let adt_ty = self.mk(TyView::Adt(adt_key, args))?;
                 self.demand_eq(at, expected, adt_ty)?;
                 let (adt, declared) = self.pattern_shape(p, adt_ty, adt_key, variant, rest)?;
-                let (fp_set, duplicate) = FieldNameSet::with_duplicate(fps, self.alloc);
+                let (fp_set, duplicate) = FieldNameSet::with_duplicate(fps);
                 if let Some(name) = duplicate {
                     self.diag(DiagCode::NoSuchFieldPat, at, About::found_named(adt_ty, name));
                 }
-                let mut tys = crate::scratch_vec::<Ty>(self.alloc);
+                let mut tys = alloc::vec::Vec::<Ty>::new();
                 for fp in fps {
-                    let field_ty = match self.find_adt_field(adt_key, variant, declared, fp.name)?.and_then(|i| declared.get((i as usize))) {
+                    let field_ty = match self.find_adt_field(adt_key, variant, declared, fp.name)?.and_then(|i| declared.get(i as usize)) {
                         Some(d) => {
                             if adt.kind != AdtKind::Enum && !self.reads.member_visible(adt_key, d.name)? {
                                 self.diag(DiagCode::PrivateField, At::Pat(fp.pat), About::found_named(adt_ty, d.name));
@@ -433,7 +431,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                     return Ok(expected);
                 };
                 let n = self.ty.list_len(field_tys);
-                let (fp_set, duplicate) = FieldNameSet::with_duplicate(fps, self.alloc);
+                let (fp_set, duplicate) = FieldNameSet::with_duplicate(fps);
                 if let Some(name) = duplicate {
                     self.diag(DiagCode::RowLacksViolated, at, About::found_named(t, name));
                 }
@@ -442,7 +440,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                     Some(ns) => crate::table_index(ns.len())?,
                     None => n,
                 };
-                let mut tys = crate::scratch_vec::<Ty>(self.alloc);
+                let mut tys = alloc::vec::Vec::<Ty>::new();
                 for fp in fps {
                     let field_ty = match self.record_field_index(schema, fp.name) {
                         Some(idx) if idx < explicit_count && idx < n => self.ty.list_get(field_tys, idx),
@@ -646,7 +644,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         &mut self, p: PatId, ty: Ty, key: ItemKey, variant: u32, rest: bool,
     ) -> Result<(Adt<'w>, &'w [Field]), Stop> {
         let adt = self.reads.adt(key)?.ok_or(CheckError::Malformed(Malformed::NoRecord(Question::Adt(key))))?;
-        let v = adt.variants.get((variant as usize)).ok_or(CheckError::Malformed(Malformed::Pat(p)))?;
+        let v = adt.variants.get(variant as usize).ok_or(CheckError::Malformed(Malformed::Pat(p)))?;
         // A foreign non-exhaustive tuple struct also hides its constructor.
         let constructor = adt.kind == AdtKind::Struct && matches!(self.body.pat(p)?, Pat::TupleStruct { .. });
         if (!rest || constructor) && self.foreign_non_exhaustive(key, adt.kind, v.key)? {
@@ -702,7 +700,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         self.or_alt_bindings(first, &mut first_binds)?;
         let mut alt_binds = indexmap::IndexMap::with_hasher(foldhash::fast::FixedState::default());
         // The names reported missing from the first alternative, each once.
-        let mut missing_first = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut missing_first = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         for &alt in rest {
             alt_binds.clear();
             self.or_alt_bindings(alt, &mut alt_binds)?;
@@ -829,8 +827,8 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
             any: bool,
             result: bool,
         }
-        let mut parents = crate::scratch_vec::<Parent>(self.alloc);
-        let mut work = crate::scratch_vec::<PatId>(self.alloc);
+        let mut parents = alloc::vec::Vec::<Parent>::new();
+        let mut work = alloc::vec::Vec::<PatId>::new();
         work.push(root);
         let mut steps = 0usize;
         while let Some(cur) = work.pop() {
@@ -859,7 +857,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
                 Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Slice { elems, .. } | Pat::Or { alts: elems } => {
                     let children = self.body.pat_list(elems)?;
                     admit(children.len())?;
-                    ({  work.try_extend_from_slice(children) }).map_err(table_alloc)?;
+                    ({  crate::error::extend(&mut work, children) }).map_err(table_alloc)?;
                 }
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     let children = self.body.field_pat_list(fields)?;

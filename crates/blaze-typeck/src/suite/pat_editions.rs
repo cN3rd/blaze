@@ -324,10 +324,9 @@ fn slice_rest_must_name_an_element_before_counting_fixed_patterns() {
     let init = b.local(value);
     let stmt = b.let_(pat, None, init);
     let root = b.block(&[stmt], None);
-    let alloc = blaze_own::testing::heap().alloc();
     for owner in [arrays, slices] {
-        let mut cx = super::InferCtx::new_in(alloc);
-        let result = super::check_with(&b.view(owner, root), &fx, &mut cx, &super::Needs::new_in(alloc), Plant::None, alloc);
+        let mut cx = super::InferCtx::new_in();
+        let result = super::check_with(&b.view(owner, root), &fx, &mut cx, &super::Needs::new_in(), Plant::None);
         assert!(matches!(result, Err(crate::CheckError::Malformed(crate::Malformed::Pat(p))) if p == pat));
     }
 }

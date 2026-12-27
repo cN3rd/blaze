@@ -16,7 +16,6 @@
 //! with. Both are [`Replay::Unaskable`]: the body is checked again.
 
 use alloc::vec::Vec;
-use blaze_own::Alloc;
 
 use crate::body::BodyView;
 use crate::error::{CheckError, Stop};
@@ -38,9 +37,9 @@ pub enum Replay {
 
 /// Whether the read list `kept`, recorded by a check of `body`, holds over `world` today.
 /// `Err` only for a malformed body or world, as a check would refuse it.
-pub fn replay<'a, W: World>(world: &W, body: &BodyView<'_>, kept: &ReadList<'_>, alloc: Alloc<'a>) -> Result<Replay, CheckError> {
-    let mut reads = Reads::new_in(world, alloc);
-    let mut names = crate::scratch_vec::<Name>(alloc);
+pub fn replay<W: World>(world: &W, body: &BodyView<'_>, kept: &ReadList) -> Result<Replay, CheckError> {
+    let mut reads = Reads::new_in(world);
+    let mut names = alloc::vec::Vec::<Name>::new();
     let questions = kept.rows.column::<0>();
     let digests = kept.rows.column::<1>();
     for (&q, &was) in questions.iter().zip(digests.iter()) {
@@ -71,7 +70,7 @@ enum Asked {
 }
 
 /// Puts `q` to the world through the recorder, as the check did: the recorder files its digest.
-fn ask<'w, 'a, W: World>(reads: &mut Reads<'w, 'a, W>, body: &BodyView<'_>, q: Question, names: &mut Vec<Name>) -> Result<Asked, Stop> {
+fn ask<'w, W: World>(reads: &mut Reads<'w, W>, body: &BodyView<'_>, q: Question, names: &mut Vec<Name>) -> Result<Asked, Stop> {
     match q {
         Question::FnSig(item) => {
             reads.fn_sig(item)?;
@@ -174,9 +173,7 @@ fn ask<'w, 'a, W: World>(reads: &mut Reads<'w, 'a, W>, body: &BodyView<'_>, q: Q
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::TestHeap;
 
-    use blaze_own::Alloc;
     use alloc::vec::Vec;
 
     use super::{Replay, replay};
@@ -280,8 +277,8 @@ mod tests {
     }
 
     fn checked(w: &ToyWorld) -> Checked<'static> {
-        let mut ty = InferCtx::new_in(blaze_own::testing::heap().alloc());
-        match check(&body(w), w, &mut ty, &Needs::new_in(blaze_own::testing::heap().alloc()), blaze_own::testing::heap().alloc()) {
+        let mut ty = InferCtx::new_in();
+        match check(&body(w), w, &mut ty, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("a full world was missing {:?}", n.questions),
             Err(e) => panic!("the check failed: {e}"),
@@ -289,7 +286,7 @@ mod tests {
     }
 
     fn replayed(w: &ToyWorld, kept: &Checked<'_>) -> Replay {
-        match replay(w, &body(w), &kept.reads, blaze_own::testing::heap().alloc()) {
+        match replay(w, &body(w), &kept.reads) {
             Ok(r) => r,
             Err(e) => panic!("the replay failed: {e}"),
         }
@@ -299,7 +296,6 @@ mod tests {
     fn signature_projections_replay_together_in_any_read_order() {
         use blaze_ty::effect_ty::{EffectRow, EffectSet, EffectVar};
 
-        let alloc = blaze_own::testing::heap().alloc();
         let mut fx = crate::fixture::Fx::new();
         let unit = fx.unit();
         let item = fx.func("map", 0, &[unit, unit], unit, alloc::vec::Vec::new());
@@ -311,16 +307,16 @@ mod tests {
         fx.set_param_names(item, &names);
         fx.set_effect_row(item, row);
 
-        let mut reads = crate::world::Reads::new_in(&fx, alloc);
+        let mut reads = crate::world::Reads::new_in(&fx);
         assert_eq!(reads.fn_param_names(item), Ok(Some(names.as_slice())));
         assert!(matches!(reads.fn_sig(item), Ok(Some(_))));
         assert_eq!(reads.fn_effect_row(item), Ok(Some(row)));
-        let (kept, _) = reads.finish(alloc);
+        let (kept, _) = reads.finish();
         assert_eq!(kept.rows.len(), 1);
-        assert_eq!(replay(&fx, &body, &kept, alloc), Ok(Replay::Holds));
+        assert_eq!(replay(&fx, &body, &kept), Ok(Replay::Holds));
 
         fx.set_param_names(item, &[None, Some(Name::of("offset"))]);
-        assert_eq!(replay(&fx, &body, &kept, alloc), Ok(Replay::Moved(question)));
+        assert_eq!(replay(&fx, &body, &kept), Ok(Replay::Moved(question)));
         fx.set_param_names(item, &names);
         for changed in [
             EffectRow::poly(EffectSet::STATE, EffectVar(2)),
@@ -328,32 +324,31 @@ mod tests {
             EffectRow::concrete(EffectSet::STATE),
         ] {
             fx.set_effect_row(item, changed);
-            assert_eq!(replay(&fx, &body, &kept, alloc), Ok(Replay::Moved(question)));
+            assert_eq!(replay(&fx, &body, &kept), Ok(Replay::Moved(question)));
         }
         fx.set_effect_row(item, row);
-        let mut reads = crate::world::Reads::new_in(&fx, alloc);
+        let mut reads = crate::world::Reads::new_in(&fx);
         assert_eq!(reads.fn_effect_row(item), Ok(Some(row)));
-        let (effects_first, _) = reads.finish(alloc);
+        let (effects_first, _) = reads.finish();
         assert_eq!(effects_first.hash_of(&question), kept.hash_of(&question));
         fx.withhold(question);
-        assert_eq!(replay(&fx, &body, &kept, alloc), Ok(Replay::Missing(question)));
+        assert_eq!(replay(&fx, &body, &kept), Ok(Replay::Missing(question)));
     }
 
     #[test]
     fn replay_tracks_crate_ownership() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut fx = crate::fixture::Fx::new();
         let body = body(&world());
         let item = struct_key(0);
         let question = Question::SameCrate(item);
-        let mut reads = crate::world::Reads::new_in(&fx, alloc);
+        let mut reads = crate::world::Reads::new_in(&fx);
         assert_eq!(reads.same_crate(body.owner, item), Ok(true));
-        let (kept, _) = reads.finish(alloc);
-        assert_eq!(replay(&fx, &body, &kept, alloc), Ok(Replay::Holds));
+        let (kept, _) = reads.finish();
+        assert_eq!(replay(&fx, &body, &kept), Ok(Replay::Holds));
         fx.set_foreign(item);
-        assert_eq!(replay(&fx, &body, &kept, alloc), Ok(Replay::Moved(question)));
+        assert_eq!(replay(&fx, &body, &kept), Ok(Replay::Moved(question)));
         fx.withhold(question);
-        assert_eq!(replay(&fx, &body, &kept, alloc), Ok(Replay::Missing(question)));
+        assert_eq!(replay(&fx, &body, &kept), Ok(Replay::Missing(question)));
     }
 
     /// A kept check stands exactly while every answer it read stands: over the world it was
@@ -387,15 +382,14 @@ mod tests {
     /// The opaque's digest in a run over `w` that asks its hidden type twice (as a check asks
     /// it in its last round and again in the stalled-goal decision after it: front2
     /// stalled_goals.rs), with the read list the run leaves.
-    fn opaque_read(w: &ToyWorld, opaque: crate::ids::ItemKey) -> (Option<u64>, crate::world::ReadList<'static>) {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut reads = crate::world::Reads::new_in(w, alloc);
+    fn opaque_read(w: &ToyWorld, opaque: crate::ids::ItemKey) -> (Option<u64>, crate::world::ReadList) {
+        let mut reads = crate::world::Reads::new_in(w);
         for _ in 0..2 {
             if let Err(e) = reads.opaque_record(opaque) {
                 panic!("the opaque's hidden type was not answered: {e:?}");
             }
         }
-        let (list, _) = reads.finish(alloc);
+        let (list, _) = reads.finish();
         (list.hash_of(&Question::Opaque(opaque)), list)
     }
 
@@ -428,7 +422,7 @@ mod tests {
         assert_eq!(small_list.rows.len(), 1, "TWIN: asked twice, one row: {small_list:?}");
         assert_ne!(s, w, "TWIN: the read's digest moves with the hidden type");
 
-        let replay_over = |w: &ToyWorld| match replay(w, &body(w), &small_list, blaze_own::testing::heap().alloc()) {
+        let replay_over = |w: &ToyWorld| match replay(w, &body(w), &small_list) {
             Ok(r) => r,
             Err(e) => panic!("the replay failed: {e}"),
         };

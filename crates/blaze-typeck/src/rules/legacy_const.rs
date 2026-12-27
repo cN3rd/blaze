@@ -29,7 +29,6 @@
 //! names gives none, and that argument is refused by name. A value that is no constant (a
 //! local) is E0435 in rustc, a named gap here too until the checker has that code.
 
-use blaze_own::cap::VecCompat;
 use crate::body::{Expr, Lit, UnOp};
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Limit, Malformed, Stop, table_alloc};
@@ -56,7 +55,7 @@ fn negated_bits(t: IntTy, value: u128) -> Option<u128> {
     Some(if width == 128 { neg } else { neg & (1u128.checked_shl(width)? - 1) })
 }
 
-impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
+impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
     /// The signature of fn `k` when the call of it through `callee` with `n` arguments passes
     /// const generics by position (module doc): `k` lists positions, `callee` is a plain path
     /// whose last segment writes no arguments, every position is distinct and below `n`, and
@@ -95,7 +94,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
             return Ok(None);
         }
         // Const parameters follow argument order, independent of attribute order.
-        ({  positions.try_extend_from_slice(listed) }).map_err(table_alloc)?;
+        ({  crate::error::extend(&mut *positions, listed) }).map_err(table_alloc)?;
         positions.sort_unstable();
         if positions.iter().zip(positions.iter().skip(1)).any(|(a, b)| a == b) {
             return Ok(None);
@@ -125,12 +124,12 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
     /// declared type of the matching const parameter inserted at each listed position;
     /// otherwise `inputs` as they are.
     pub(crate) fn legacy_const_inputs(&mut self, callee: ExprId, k: ItemKey, inputs: TyList, n: usize) -> Result<TyList, Stop> {
-        let mut positions = crate::scratch_vec::<u32>(self.alloc);
+        let mut positions = alloc::vec::Vec::<u32>::new();
         let Some(sig) = self.legacy_sig(callee, k, n, &mut positions)? else { return Ok(inputs) };
         let count = crate::table_index(positions.len())?;
         let total = self.ty.list_len(inputs).checked_add(count).ok_or(CheckError::Limit(Limit::Table))?;
-        let mut all = crate::scratch_vec::<Ty>(self.alloc);
-        ({  all.try_reserve(crate::u32_to_usize(total).min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut all = alloc::vec::Vec::<Ty>::new();
+        ({  all.try_reserve(crate::u32_to_usize(total).min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         let mut r = 0u32;
         for i in 0..total {
             let t = if positions.get(crate::u32_to_usize(r)) == Some(&i) {
@@ -157,7 +156,7 @@ impl<'w, 'a, W: World, C: TypeCtx> Machine<'_, 'w, '_, 'a, W, C> {
         let Some((k, fargs)) = self.last_callee(e) else {
             return Ok(());
         };
-        let mut positions = crate::scratch_vec::<u32>(self.alloc);
+        let mut positions = alloc::vec::Vec::<u32>::new();
         let Some(sig) = self.legacy_sig(callee, k, args.len(), &mut positions)? else { return Ok(()) };
         for (r, &i) in (0..sig.own_count).zip(positions.iter()) {
             let &arg = args.get(crate::u32_to_usize(i)).ok_or(CheckError::Malformed(Malformed::List {

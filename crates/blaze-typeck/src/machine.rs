@@ -8,15 +8,11 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::hash_tables::ReservedMap as _;
-use blaze_own::blaze_int::idx as row_index;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap;
 use hashbrown::HashSet;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_own::Alloc;
-use blaze_own::Soa;
 use alloc::vec::Vec;
 use blaze_zir::FnMode;
 use core::mem::DropGuard;
@@ -231,23 +227,23 @@ impl HasFieldName for Name {
 
 /// O(1) membership oracle over a field-initializer or field-pattern slice when `len > 16`,
 /// keeping a zero-alloc linear scan for small slices (`<= 16`).
-pub(crate) enum FieldNameSet<'s, 'a, T> {
+pub(crate) enum FieldNameSet<'s, T> {
     Linear(&'s [T]),
-    Hashed(Set<Name, FixedState, Alloc<'a>>),
+    Hashed(Set<Name, FixedState>),
 }
 
-impl<'s, 'a, T: HasFieldName> FieldNameSet<'s, 'a, T> {
-    pub(crate) fn new(items: &'s [T], alloc: Alloc<'a>) -> Self {
+impl<'s, T: HasFieldName> FieldNameSet<'s, T> {
+    pub(crate) fn new(items: &'s [T]) -> Self {
         if items.len() <= NAME_HASH_THRESHOLD {
             FieldNameSet::Linear(items)
         } else {
-            Self::with_duplicate(items, alloc).0
+            Self::with_duplicate(items).0
         }
     }
 
     /// Keep the first repeated name in source order. Membership alone would erase
     /// a second occurrence, including a second mutable binding to the same field.
-    pub(crate) fn with_duplicate(items: &'s [T], alloc: Alloc<'a>) -> (Self, Option<Name>) {
+    pub(crate) fn with_duplicate(items: &'s [T]) -> (Self, Option<Name>) {
         if items.len() <= NAME_HASH_THRESHOLD {
             let duplicate = items.iter().enumerate().find_map(|(i, item)| {
                 let name = item.field_name();
@@ -255,7 +251,7 @@ impl<'s, 'a, T: HasFieldName> FieldNameSet<'s, 'a, T> {
             });
             (FieldNameSet::Linear(items), duplicate)
         } else {
-            let mut set = Set::with_hasher_in(FixedState::default(), alloc);
+            let mut set = Set::with_hasher(FixedState::default());
             let mut duplicate = None;
             for item in items {
                 let name = item.field_name();
@@ -289,17 +285,17 @@ pub(crate) enum NameIndexKey {
 /// `push` and `truncate` remain O(1) per row.
 ///
 /// Exposes read-only row and column access so mutations also maintain the index.
-pub(crate) struct AdjustLog<'a> {
-    rows: Soa<(ExprId, AdjustKind, Ty), Alloc<'a>>,
+pub(crate) struct AdjustLog {
+    rows: crate::columns::AdjustmentRows,
     head: Vec<usize>,
     prev: Vec<usize>,
     expr_count: usize,
 }
 
-impl<'a> AdjustLog<'a> {
-    pub(crate) fn new_in(expr_count: usize, alloc: Alloc<'a>) -> Self {
+impl AdjustLog {
+    pub(crate) fn new_in(expr_count: usize) -> Self {
         AdjustLog {
-            rows: Soa::new_in(alloc),
+            rows: crate::columns::AdjustmentRows::new(),
             head: Vec::new(),
             prev: Vec::new(),
             expr_count,
@@ -380,9 +376,9 @@ impl<'a> AdjustLog<'a> {
     }
 
     #[inline]
-    pub(crate) fn column<const I: usize>(&self) -> &[<(ExprId, AdjustKind, Ty) as blaze_own::soa::ColumnAt<I>>::T]
+    pub(crate) fn column<const I: usize>(&self) -> &[<crate::columns::AdjustmentRows as crate::columns::ColumnAt<I>>::Element]
     where
-        (ExprId, AdjustKind, Ty): blaze_own::soa::ColumnAt<I>,
+        crate::columns::AdjustmentRows: crate::columns::ColumnAt<I>,
     {
         self.rows.column::<I>()
     }
@@ -511,13 +507,13 @@ pub(crate) struct MachineSnapshot<S> {
 }
 
 /// Per-match narrowing state for a structural union scrutinee (`rules/control.rs`).
-pub(crate) struct MatchNarrow<'a> {
+pub(crate) struct MatchNarrow {
     /// Original union member list of the scrutinee (after optional ref-peeling).
     pub orig_members: TyList,
     /// Uncovered indices into `orig_members`, in original order.
-    pub remaining: crate::rules::union_try::UnionRemaining<'a>,
+    pub remaining: crate::rules::union_try::UnionRemaining,
     /// Unguarded payload rows and conservative coverage bounds per member.
-    pub payloads: HashMap<u32, (Vec<PatId>, crate::rules::match_exhaust::PayloadCoverage<'a>), foldhash::fast::FixedState, Alloc<'a>>,
+    pub payloads: HashMap<u32, (Vec<PatId>, crate::rules::match_exhaust::PayloadCoverage), foldhash::fast::FixedState>,
     /// Matrix work shared by all arms and members of this match.
     pub steps: usize,
     /// Default binding mode accumulated from peeling references off the scrutinee.
@@ -557,35 +553,35 @@ pub(crate) const MAX_BODY_NODES: usize = 1 << 24;
 pub(crate) const MAX_TYPE_STEPS: usize = 1 << 20;
 
 /// What the nodes under the one being lowered were lowered to ([`Machine::lower_at`]).
-pub(crate) struct Lowered<'a> {
+pub(crate) struct Lowered {
     /// By node index: a node without a hole in its subtree, lowered once. A map of the nodes
     /// the walk reached, never a vector by index: a body's type sits above the whole records'
     /// table, so a vector would cost the table's length per lowering (runner 2, 2026-11-16).
-    memo: hashbrown::HashMap<u32, Ty, foldhash::fast::FixedState, Alloc<'a>>,
+    memo: hashbrown::HashMap<u32, Ty, foldhash::fast::FixedState>,
     /// A node that holds a hole is lowered once per written occurrence
     /// ([`Machine::lower_holes`]): `(node, type)` for each occurrence its parent has not taken.
     pool: Vec<(u32, Ty)>,
 }
 
-impl<'a> Lowered<'a> {
-    fn new_in(alloc: Alloc<'a>) -> Self {
-        Self { memo: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), pool: Vec::new() }
+impl Lowered {
+    fn new_in() -> Self {
+        Self { memo: HashMap::with_hasher(foldhash::fast::FixedState::default()), pool: Vec::new() }
     }
 }
 
-struct LowerScratch<'a> {
-    low: Lowered<'a>,
-    holey: HashSet<u32, foldhash::fast::FixedState, Alloc<'a>>,
+struct LowerScratch {
+    low: Lowered,
+    holey: HashSet<u32, foldhash::fast::FixedState>,
     stack: Vec<(u32, bool)>,
     kids: Vec<PTy>,
     reached: Vec<u32>,
 }
 
-impl<'a> LowerScratch<'a> {
-    fn new_in(alloc: Alloc<'a>) -> Self {
+impl LowerScratch {
+    fn new_in() -> Self {
         Self {
-            low: Lowered::new_in(alloc),
-            holey: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            low: Lowered::new_in(),
+            holey: HashSet::with_hasher(foldhash::fast::FixedState::default()),
             stack: Vec::new(),
             kids: Vec::new(),
             reached: Vec::new(),
@@ -707,7 +703,7 @@ impl DeferredChecks {
 }
 
 /// The machine of one run.
-pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
+pub(crate) struct Machine<'b, 'w, 'c, W: World, C: TypeCtx> {
     pub body: BodyView<'b>,
     pub mode: FnMode,
     /// Sites open before entering a clause or logical context are outside it.
@@ -721,10 +717,9 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// runtime types may constrain the logical side, never the other way around.
     /// Only committed frames (local reads and the ensures binder) create entries.
     /// Candidate probes can constrain the copies but never allocate or publish them.
-    logical_vars: HashMap<Ty, (Ty, At), foldhash::fast::FixedState, Alloc<'a>>,
-    pub reads: Reads<'w, 'a, W>,
+    logical_vars: HashMap<Ty, (Ty, At), foldhash::fast::FixedState>,
+    pub reads: Reads<'w, W>,
     pub ty: &'c mut C,
-    pub alloc: Alloc<'a>,
     pub plant: Plant,
     pub common: Common,
     /// The type a finished child left for its parent.
@@ -737,9 +732,9 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// for every host body so host typechecking pays zero overhead.
     pub in_device_body: bool,
     /// Control-flow and value uniformity tracker (used only when `in_device_body` is `true`).
-    pub uniformity: crate::rules::uniformity::UniformityTracker<'a>,
+    pub uniformity: crate::rules::uniformity::UniformityTracker,
     /// Flow-sensitive `Soa<T>` shared-length & bounds-elision environment.
-    pub soa_len_env: crate::zir::Guarded<'a, crate::rules::soa_bounds::SoaLenEnv>,
+    pub soa_len_env: crate::rules::soa_bounds::SoaLenEnv,
     /// Locals typed as `Soa<T>` or `#[blaze::soa]` structs, mapping
     /// `PatId -> SoaRowKind`.
     pub soa_locals: Vec<(PatId, crate::rules::soa_bounds::SoaRowKind)>,
@@ -765,10 +760,10 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// Foreign records whose output, witness, or signature is being instantiated.
     lowering_records: Vec<(crate::world::Question, PTy)>,
     record_steps_left: usize,
-    lower_scratch: LowerScratch<'a>,
+    lower_scratch: LowerScratch,
     /// Contiguous ECS-style archetype buckets (`Buckets<ExprId>`) built once per body for
     /// homogeneous batch sweeps and `O(1)` empty-archetype skips.
-    pub expr_buckets: crate::zir::Guarded<'a, crate::expr_buckets::ExprBuckets>,
+    pub expr_buckets: crate::expr_buckets::ExprBuckets,
     // Results, by node.
     pub expr_ty: Vec<Ty>,
     /// Whether the walk finished each expression: one no list or parent holds stays `false`,
@@ -778,7 +773,7 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     pub local_ty: Vec<Ty>,
     // Sparse results, rows read whole.
     /// Adjustments in the order made, indexed by expression via an intrusive LIFO list.
-    pub adjust: AdjustLog<'a>,
+    pub adjust: AdjustLog,
     /// Generated FromResidual callee and its enclosing question mark.
     pub pending_union_try: Option<(ExprId, PendingTry)>,
     /// Dependent method arguments awaiting their parent substitutions.
@@ -789,7 +784,7 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// Explicit call arguments and instantiated formals retained through selection.
     /// Provisional overloads awaiting numeric fallback before effect checking.
     pub unresolved_operators: Vec<(ExprId, TyList)>,
-    pub(super) bindings: crate::zir::Guarded<'a, crate::CallBindings>,
+    pub(super) bindings: crate::CallBindings,
     pub target_ptr_bits: Option<blaze_air::checked_arith::TargetPtrBits>,
     pub arg_specs: &'b [crate::CallArgSpec],
     pub named_fixes: alloc::vec::Vec<crate::NamedArgFix>,
@@ -807,7 +802,7 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     pub captures: Vec<(ExprId, PatId, CaptureKind)>,
     /// Scratch shared by closure coercion probes and final capture analysis.
     /// Every walk starts a new epoch, so snapshots need not save it.
-    pub capture_bound: Option<crate::rules::closure::PatEpochSet<'a>>,
+    pub capture_bound: Option<crate::rules::closure::PatEpochSet>,
     /// The captured places of each closure the place analysis decided, in field order
     /// (capture_places.rs `CapturePlaces::file_places`): the closure, the root binding, the run
     /// of `capture_proj_rows`, how, and the stored type. Written back as
@@ -820,7 +815,7 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// order asked; exported at writeback as the record's `why` column.
     pub why_steps: alloc::vec::Vec<crate::diag::PendingWhyStep>,
     alias_work: Vec<(Ty, bool)>,
-    alias_done: HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>,
+    alias_done: HashMap<Ty, Ty, foldhash::fast::FixedState>,
     alias_items: Vec<Ty>,
     /// Resolving an alias while reporting a failed obligation can re-enter selection.
     selection_depth: u32,
@@ -880,7 +875,7 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     pub call_using_args: Vec<(ExprId, u32, PatId, crate::columns::UsingPassMode, Ty)>,
     /// Call/method sites whose callee declared trailing `using` parameters, keyed by call.
     /// Resolved in `rules/using_regions.rs` after `select_all()`.
-    pub pending_using_calls: HashMap<ExprId, (ItemKey, TyList), foldhash::fast::FixedState, Alloc<'a>>,
+    pub pending_using_calls: HashMap<ExprId, (ItemKey, TyList), foldhash::fast::FixedState>,
     /// Local binding -> owning region/allocator binding `(value_pat, region_pat)` from explicit
     /// `T in r` annotations and unique-region inference. Written back sorted as
     /// `Checked::local_region_owners`.
@@ -895,9 +890,9 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// with a probe and written back sorted as `Checked::union_pats`.
     pub union_pats: Vec<(PatId, UnionPat)>,
     /// Per-match narrowing stack for structural union scrutinees (`rules/control.rs`).
-    pub match_narrow: Vec<MatchNarrow<'a>>,
+    pub match_narrow: Vec<MatchNarrow>,
     /// Lazily indexed pattern resolutions shared by payload and final coverage checks.
-    pub matrix_scratch: Option<alloc::boxed::Box<crate::rules::match_exhaust::MatrixScratch<'a>>>,
+    pub matrix_scratch: Option<alloc::boxed::Box<crate::rules::match_exhaust::MatrixScratch>>,
     /// Registered structural record schemas -> ranges into `record_names`.
     pub record_schemas: Vec<(RecordSchema, List)>,
     /// Canonical sorted field names referenced by `record_schemas`.
@@ -916,7 +911,7 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// from `CoerceMany::first_source` (`u32::MAX` terminates); a `!` source is not listed.
     pub coerce_sources: Vec<(ExprId, u32)>,
     /// Lazily cached `Name -> first index` maps for ADTs/variants/records with `> 16` entries.
-    name_index: Map<NameIndexKey, Map<Name, u32, FixedState, Alloc<'a>>, FixedState, Alloc<'a>>,
+    name_index: Map<NameIndexKey, Map<Name, u32, FixedState>, FixedState>,
     pub breaks: Vec<BreakCtx>,
     /// Async blocks introduce return sites but leave the enclosing closure unchanged.
     pub closure_stack: Vec<ExprId>,
@@ -931,7 +926,7 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     /// trait object): the type, an `RvalueLikeUnsized` hint for the argument only
     /// (rules/expect_inputs.rs), taken when the argument is checked.
     pub unsized_arg_hints: Vec<(ExprId, Ty)>,
-    pub deferred: crate::zir::Guarded<'a, DeferredChecks>,
+    pub deferred: DeferredChecks,
     /// While set, `lower` makes an opaque its hidden type's variable (rules/opaque_def.rs).
     pub opening: bool,
     /// While a trait fn's signature is instantiated at a CONCRETE `Self` (rules/rpitit_use.rs):
@@ -976,21 +971,20 @@ pub(crate) struct Machine<'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     pub own_sig: Option<(TyList, Ty)>,
 }
 
-impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
+impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     pub(crate) fn new_in(
         body: BodyView<'b>,
-        reads: Reads<'w, 'a, W>,
+        reads: Reads<'w, W>,
         ty: &'c mut C,
         plant: Plant,
-        alloc: Alloc<'a>,
-    ) -> Result<Machine<'b, 'w, 'c, 'a, W, C>, CheckError> {
+    ) -> Result<Machine<'b, 'w, 'c, W, C>, CheckError> {
         // All dense ID columns and the expression buckets must fit their u32 offsets.
         let mut nodes = 0u32;
         for len in [body.exprs.len(), body.pats.len(), body.stmts.len()] {
             let len = crate::table_index(len)?;
             nodes = nodes.checked_add(len).ok_or(CheckError::Limit(Limit::Table))?;
         }
-        if row_index(nodes) > MAX_BODY_NODES {
+        if (nodes as usize) > MAX_BODY_NODES {
             return Err(CheckError::Limit(Limit::Frames));
         }
         let empty = ty.mk_list(&[])?;
@@ -1011,30 +1005,30 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             empty,
         };
         let err = common.err;
-        let expr_buckets = crate::expr_buckets::ExprBuckets::build(&body, alloc)?;
+        let expr_buckets = crate::expr_buckets::ExprBuckets::build(&body)?;
         let n_exprs = body.exprs.len();
-        let mut expr_ty = Vec::try_with_capacity(n_exprs).map_err(blaze_own::AllocFailure::from)
+        let mut expr_ty = Vec::try_with_capacity(n_exprs).map_err(crate::AllocationCause::from)
             .map_err(crate::error::table_alloc)?;
         expr_ty.resize(n_exprs, err);
-        let mut reached = Vec::try_with_capacity(n_exprs).map_err(blaze_own::AllocFailure::from)
+        let mut reached = Vec::try_with_capacity(n_exprs).map_err(crate::AllocationCause::from)
             .map_err(crate::error::table_alloc)?;
         reached.resize(n_exprs, false);
-        let mut closure_first_row = Vec::try_with_capacity(n_exprs).map_err(blaze_own::AllocFailure::from)
+        let mut closure_first_row = Vec::try_with_capacity(n_exprs).map_err(crate::AllocationCause::from)
             .map_err(crate::error::table_alloc)?;
         closure_first_row.resize(n_exprs, usize::MAX);
-        let mut closure_kind_by_expr = Vec::try_with_capacity(n_exprs).map_err(blaze_own::AllocFailure::from)
+        let mut closure_kind_by_expr = Vec::try_with_capacity(n_exprs).map_err(crate::AllocationCause::from)
             .map_err(crate::error::table_alloc)?;
         closure_kind_by_expr.resize(n_exprs, 0u8);
-        let mut pat_ty = Vec::try_with_capacity(body.pats.len()).map_err(blaze_own::AllocFailure::from)
+        let mut pat_ty = Vec::try_with_capacity(body.pats.len()).map_err(crate::AllocationCause::from)
             .map_err(crate::error::table_alloc)?;
         pat_ty.resize(body.pats.len(), err);
-        let mut local_ty = Vec::try_with_capacity(body.pats.len()).map_err(blaze_own::AllocFailure::from)
+        let mut local_ty = Vec::try_with_capacity(body.pats.len()).map_err(crate::AllocationCause::from)
             .map_err(crate::error::table_alloc)?;
         local_ty.resize(body.pats.len(), err);
         let mut record_schemas = Vec::new();
         let mut record_names = Vec::new();
         let mut names_len = 0u32;
-        let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut seen = HashSet::with_hasher(foldhash::fast::FixedState::default());
         for (schema, names) in body.types.record_schemas() {
             if !seen.insert(schema) {
                 continue;
@@ -1052,7 +1046,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             record_schemas.push((schema, list));
         }
         let mut expr_modes: Vec<FnMode> = Vec::new();
-        let mut expr_closures = Vec::new();
+        let expr_closures = Vec::new();
         let mut ghost_bindings: Vec<bool> = Vec::new();
         if body.fn_mode != FnMode::Exec || body.needs_erasure() {
             expr_modes.resize(n_exprs, body.fn_mode);
@@ -1064,7 +1058,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             expr_modes,
             expr_closures,
             ghost_bindings,
-            logical_vars: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            logical_vars: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             body,
             reads,
             ty,
@@ -1074,8 +1068,8 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             diverges: false,
             suspends: false,
             in_device_body: false,
-            uniformity: crate::rules::uniformity::UniformityTracker::new_in(alloc),
-            soa_len_env: crate::zir::Guarded::new(crate::rules::soa_bounds::SoaLenEnv::new(), alloc),
+            uniformity: crate::rules::uniformity::UniformityTracker::new_in(),
+            soa_len_env: crate::rules::soa_bounds::SoaLenEnv::new(),
             soa_locals: Vec::new(),
             soa_col_exprs: Vec::new(),
             soa_slice_locals: Vec::new(),
@@ -1087,20 +1081,20 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             frames: Vec::new(),
             lowering_records: Vec::new(),
             record_steps_left: MAX_TYPE_STEPS,
-            lower_scratch: LowerScratch::new_in(alloc),
+            lower_scratch: LowerScratch::new_in(),
             max_frames: body.nodes().saturating_mul(4).saturating_add(64),
             expr_buckets,
             expr_ty,
             reached,
             pat_ty,
             local_ty,
-            adjust: AdjustLog::new_in(body.exprs.len(), alloc),
+            adjust: AdjustLog::new_in(body.exprs.len()),
             pending_union_try: None,
             pending_args: None,
             try_adjusts: Vec::new(),
             callees: Vec::new(),
             unresolved_operators: Vec::new(),
-            bindings: crate::zir::Guarded::new(crate::CallBindings::new(), alloc),
+            bindings: crate::CallBindings::new(),
             target_ptr_bits: None,
             arg_specs: &[],
             named_fixes: Vec::new(),
@@ -1116,7 +1110,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             diags: Vec::new(),
             why_steps: Vec::new(),
             alias_work: Vec::new(),
-            alias_done: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            alias_done: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             alias_items: Vec::new(),
             selection_depth: 0,
             named_holes: Vec::new(),
@@ -1140,7 +1134,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             default_fields: Vec::new(),
             index_mut: Vec::new(),
             call_using_args: Vec::new(),
-            pending_using_calls: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            pending_using_calls: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             local_region_owners: Vec::new(),
             typed_findings: Vec::new(),
             union_fields: Vec::new(),
@@ -1155,7 +1149,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             undecided: Vec::new(),
             coerce_many: Vec::new(),
             coerce_sources: Vec::new(),
-            name_index: Map::with_hasher_in(FixedState::default(), alloc),
+            name_index: Map::with_hasher(FixedState::default()),
             breaks: Vec::new(),
             ret_sites: Vec::new(),
             const_block_depth: 0,
@@ -1163,7 +1157,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             closure_stack: Vec::new(),
             async_sites: Vec::new(),
             unsized_arg_hints: Vec::new(),
-            deferred: crate::zir::Guarded::new(DeferredChecks::new(), alloc),
+            deferred: DeferredChecks::new(),
             opening: false,
             rpitit: Vec::new(),
             promoted: Vec::new(),
@@ -1177,7 +1171,6 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             inferred_output_ty: None,
             inferred_err_var: None,
             own_sig: None,
-            alloc,
         })
     }
 
@@ -1264,7 +1257,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let mut steps = 0u32;
         while let Some(f) = self.frames.pop() {
             steps = steps.checked_add(1).ok_or(CheckError::Limit(Limit::Steps))?;
-            if row_index(steps) > bound {
+            if (steps as usize) > bound {
                 return Err(CheckError::Limit(Limit::Steps).into());
             }
             if self.reads.logging() {
@@ -1326,7 +1319,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             + core::mem::size_of_val(self.asms.as_slice())
             + core::mem::size_of_val(self.numeric.as_slice())
             + core::mem::size_of_val(self.closures.as_slice());
-        blaze_own::blaze_int::Cast::<usize, u64>::widen(b)
+        b as u64
     }
 
     pub(crate) fn push(&mut self, f: Frame) -> Result<(), Stop> {
@@ -1401,10 +1394,10 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         if self.logical_vars.is_empty() {
             return Ok(());
         }
-        let vars = core::mem::replace(&mut self.logical_vars, HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc));
+        let vars = core::mem::replace(&mut self.logical_vars, HashMap::with_hasher(foldhash::fast::FixedState::default()));
         // Equality can bind another runtime variable or emit a diagnostic.
         // Visit in type-ID order, independent of the hash table's bucket layout.
-        let mut ordered = crate::scratch_vec(self.alloc);
+        let mut ordered = alloc::vec::Vec::new();
         { 
             ordered.extend(vars.iter().map(|(&runtime, &(logical, at))| (runtime, logical, at)));
         }
@@ -1626,13 +1619,13 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     // Coercion sites.
 
     pub(crate) fn checked_coerce_site(&self, site: u32) -> Result<CoerceMany, CheckError> {
-        self.coerce_many.get(row_index(site)).copied().ok_or(CheckError::Malformed(Malformed::List {
+        self.coerce_many.get(site as usize).copied().ok_or(CheckError::Malformed(Malformed::List {
             column: "coerce_many", start: site, len: 1,
         }))
     }
 
     pub(crate) fn checked_coerce_source(&self, index: u32) -> Result<(ExprId, u32), CheckError> {
-        self.coerce_sources.get(row_index(index)).copied().ok_or(CheckError::Malformed(Malformed::List {
+        self.coerce_sources.get(index as usize).copied().ok_or(CheckError::Malformed(Malformed::List {
             column: "coerce_sources", start: index, len: 1,
         }))
     }
@@ -1676,7 +1669,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
 
     fn next_coerce_source(&self) -> Result<u32, CheckError> {
         // MAX terminates both the ordinary and diverging source lists.
-        if self.coerce_sources.len() >= row_index(u32::MAX) {
+        if self.coerce_sources.len() >= ((u32::MAX) as usize) {
             return Err(CheckError::Limit(Limit::Table));
         }
         crate::table_index(self.coerce_sources.len())
@@ -1692,7 +1685,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         let ty = self.try_structurally_resolve(ty)?;
         let merged = self.ty.shallow_resolve(cm.final_ty.unwrap_or(cm.expected));
         if self.is_err(ty) || self.is_err(merged) {
-            self.coerce_many.get_mut(row_index(site)).ok_or(bad_site)?.final_ty = Some(self.common.err);
+            self.coerce_many.get_mut(site as usize).ok_or(bad_site)?.final_ty = Some(self.common.err);
             return Ok(());
         }
         // A diverging source (`!`) does not constrain the site's type yet; its `NeverToAny`
@@ -1702,7 +1695,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             if self.is_never(ty) {
                 let idx = self.next_coerce_source()?;
                 self.coerce_sources.push((e, cm.first_never));
-                self.coerce_many.get_mut(row_index(site)).ok_or(bad_site)?.first_never = idx;
+                self.coerce_many.get_mut(site as usize).ok_or(bad_site)?.first_never = idx;
                 return Ok(());
             }
         }
@@ -1740,7 +1733,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                     Some(expr) => Some((expr, self.next_coerce_source()?)),
                     None => None,
                 };
-                let entry = self.coerce_many.get_mut(row_index(site)).ok_or(bad_site)?;
+                let entry = self.coerce_many.get_mut(site as usize).ok_or(bad_site)?;
                 entry.final_ty = Some(t);
                 entry.pushed = entry.pushed.checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
                 if let Some((e, idx)) = source {
@@ -1748,7 +1741,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                     if entry.first_source == u32::MAX {
                         entry.first_source = idx;
                     } else {
-                        let previous = self.coerce_sources.get_mut(row_index(entry.last_source))
+                        let previous = self.coerce_sources.get_mut(entry.last_source as usize)
                             .ok_or(CheckError::Malformed(Malformed::List {
                                 column: "coerce_sources", start: entry.last_source, len: 1,
                             }))?;
@@ -1760,7 +1753,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             None => {
                 let code = if cm.pushed == 0 { DiagCode::Mismatch } else { DiagCode::IncompatibleArms };
                 self.diag(code, at, About::types(merged, ty));
-                self.coerce_many.get_mut(row_index(site)).ok_or(bad_site)?.final_ty = Some(self.common.err);
+                self.coerce_many.get_mut(site as usize).ok_or(bad_site)?.final_ty = Some(self.common.err);
             }
         }
         Ok(())
@@ -1923,9 +1916,9 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         items: impl ExactSizeIterator<Item = T>,
         mut lower: impl FnMut(&mut Self, T) -> Result<Ty, Stop>,
     ) -> Result<TyList, Stop> {
-        let mut types = crate::scratch_vec(self.alloc);
+        let mut types = alloc::vec::Vec::new();
         { 
-            types.try_reserve_exact(items.len()).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+            types.try_reserve_exact(items.len()).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
             for item in items {
                 types.push(lower(self, item)?);
             }
@@ -1961,9 +1954,9 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     /// The list's types, copied out.
     pub(crate) fn list(&self, l: TyList) -> Result<alloc::vec::Vec<Ty>, Stop> {
         let n = self.ty.list_len(l);
-        let mut v = crate::scratch_vec(self.alloc);
+        let mut v = alloc::vec::Vec::new();
         { 
-            v.try_reserve_exact(crate::u32_to_usize(n)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+            v.try_reserve_exact(crate::u32_to_usize(n)).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
             for i in 0..n {
                 v.push(self.ty.list_get(l, i));
             }
@@ -2132,14 +2125,13 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         if len.saturating_sub(first) <= 1 {
             return Ok(());
         }
-        let mut trait_head = crate::zir::Guarded::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), self.alloc);
-        let mut trait_entries = crate::scratch_vec(self.alloc);
+        let mut trait_head = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut trait_entries = alloc::vec::Vec::new();
         for o in self.diags.iter().skip(first) {
             if let (DiagCode::Unsatisfied, Some((PendingGoal::Trait { trait_, args }, _))) = (o.code, o.unmet) {
                 let idx = trait_entries.len();
-                { let alloc = self.alloc;
-                    let prev = trait_head.value_mut().reserve_and_insert((o.at, trait_), idx)
-                        .map_err(|r| crate::error::table_alloc(r.why))?.unwrap_or(usize::MAX);
+                {
+                    let prev = { let table = &mut trait_head; let key = (o.at, trait_); let value = idx; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) }.map_err(crate::error::table_alloc)?.unwrap_or(usize::MAX);
                     trait_entries.push((args, prev));
                 }
             }
@@ -2359,7 +2351,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                     // Multi-level trait/projection/unsizing chains whose solver ambiguity leaf is
                     // a local async block's still-open interior: defer the whole root goal to flow
                     // (or emit the typed interior gap when not deferring), never E0282/E0283.
-                    let mut steps = crate::scratch_vec(self.alloc);
+                    let mut steps = alloc::vec::Vec::new();
                     if let Some(crate::diag::WhyLeaf::InteriorUnknown {
                         coroutine: crate::diag::WhyDef::Expr(block),
                     }) = self.ty.why_maybe_chain(ask, &mut steps, &mut self.reads)? {
@@ -2485,7 +2477,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     /// the value is the exact interior's to say (front2 stalled_goals.rs `describe_storage`).
     /// `None`: the root itself, or no step above the interior's.
     fn leaf_above_interior(&mut self, trait_: ItemKey, args: TyList) -> Result<Option<(ItemKey, TyList)>, Stop> {
-        let mut steps = crate::scratch_vec(self.alloc);
+        let mut steps = alloc::vec::Vec::new();
         if self.ty.why_chain(Goal::Trait { trait_, args }, &mut steps, &mut self.reads)?.is_none() {
             return Ok(None);
         }
@@ -2730,7 +2722,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         }
         // Check out the buffers so a recursive walk entered by selection has its own state.
         let mut work = core::mem::replace(&mut self.alias_work, Vec::new());
-        let mut done = core::mem::replace(&mut self.alias_done, HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc));
+        let mut done = core::mem::replace(&mut self.alias_done, HashMap::with_hasher(foldhash::fast::FixedState::default()));
         let mut items = core::mem::replace(&mut self.alias_items, Vec::new());
         let result = self.normalize_alias_tree(root, usage, &mut work, &mut done, &mut items);
         work.clear();
@@ -2747,7 +2739,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         root: Ty,
         usage: AliasUse,
         work: &mut Vec<(Ty, bool)>,
-        done: &mut HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>,
+        done: &mut HashMap<Ty, Ty, foldhash::fast::FixedState>,
         items: &mut Vec<Ty>,
     ) -> Result<Ty, Stop> {
         let mut selected_without_progress = false;
@@ -2924,7 +2916,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         Ok(())
     }
 
-    fn normalized_child(&mut self, child: Ty, done: &HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>) -> Ty {
+    fn normalized_child(&mut self, child: Ty, done: &HashMap<Ty, Ty, foldhash::fast::FixedState>) -> Ty {
         if self.ty.ty_flags(child).is_empty() {
             return child;
         }
@@ -2933,7 +2925,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     }
 
     fn normalized_list(
-        &mut self, list: TyList, done: &HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>, items: &mut Vec<Ty>,
+        &mut self, list: TyList, done: &HashMap<Ty, Ty, foldhash::fast::FixedState>, items: &mut Vec<Ty>,
     ) -> Result<TyList, Stop> {
         if self.ty.list_flags(list).is_empty() {
             return Ok(list);
@@ -2956,7 +2948,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     }
 
     fn rebuild_normalized(
-        &mut self, original: Ty, view: TyView, done: &HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>, items: &mut Vec<Ty>,
+        &mut self, original: Ty, view: TyView, done: &HashMap<Ty, Ty, foldhash::fast::FixedState>, items: &mut Vec<Ty>,
     ) -> Result<Ty, Stop> {
         use TyView::{
             Adt, Alias, Array, Bool, Char, Closure, ClosureOf, ConstInfer, ConstParam, ConstValue,
@@ -3109,7 +3101,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         self.dyn_seen.truncate(s.dyn_seen);
         self.errors = s.errors;
         self.adjust.truncate(s.adjust);
-        self.deferred.value_mut().adj_scratch.truncate(s.adj_scratch);
+        self.deferred.adj_scratch.truncate(s.adj_scratch);
         for ((expr, _, _), link) in self.callees.iter().zip(self.callee_links.iter()).skip(s.callees).rev() {
             if let Some(head) = self.callee_head.get_mut(expr.ix()) {
                 *head = link.prev;
@@ -3121,7 +3113,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         self.pending_union_try = s.pending_union_try;
         self.try_adjusts.truncate(s.try_adjusts);
         self.unresolved_operators.truncate(s.unresolved_operators);
-        self.bindings.value_mut().rollback(s.bindings, self.alloc);
+        self.bindings.rollback(s.bindings);
         if self.matrix_scratch.as_ref().is_some_and(|cache| cache.indexed_past([s.defs, s.const_args, s.union_pats])) {
             self.matrix_scratch = None;
         }
@@ -3151,10 +3143,10 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         self.default_fields.truncate(s.default_fields);
         self.union_fields.truncate(s.union_fields);
         self.union_pats.truncate(s.union_pats);
-        self.deferred.value_mut().inferred_err_coercions.truncate(s.inferred_err_coercions);
-        self.deferred.value_mut().try_obs.truncate(s.deferred_try_obs);
-        self.deferred.value_mut().tail_calls.truncate(s.tail_calls);
-        self.deferred.value_mut().dyn_unsizes.truncate(s.deferred_dyn_unsizes);
+        self.deferred.inferred_err_coercions.truncate(s.inferred_err_coercions);
+        self.deferred.try_obs.truncate(s.deferred_try_obs);
+        self.deferred.tail_calls.truncate(s.tail_calls);
+        self.deferred.dyn_unsizes.truncate(s.deferred_dyn_unsizes);
         self.required_row_lacks.truncate(s.required_row_lacks);
     }
 
@@ -3229,7 +3221,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     /// for dyn compatibility and reported there ([`Machine::check_dyn`]).
     fn lower_at(&mut self, types: PTys<'_>, root: PTy, mode: Lower, cause: Cause, dyn_at: Option<At>) -> Result<Ty, Stop> {
         // `len_now`: a live view's later types are lowered too (portable.rs `PTys`).
-        if row_index(root.0) >= types.len_now() {
+        if (root.0 as usize) >= types.len_now() {
             return Err(CheckError::Malformed(Malformed::TypeOrder { node: root.0, child: root.0 }).into());
         }
         let node = types.node(root)?;
@@ -3239,11 +3231,11 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             return Err(e.into());
         }
         if self.lower_scratch.kids.is_empty() && !matches!(node, PNode::Infer) {
-            return self.lower_node(root, node, types, &mut Lowered::new_in(self.alloc), mode, cause);
+            return self.lower_node(root, node, types, &mut Lowered::new_in(), mode, cause);
         }
         // A foreign record can re-enter lowering. Keep the active walk private and
         // return its buffers empty on success, malformed input and stop-for-facts.
-        let mut scratch = core::mem::replace(&mut self.lower_scratch, LowerScratch::new_in(self.alloc));
+        let mut scratch = core::mem::replace(&mut self.lower_scratch, LowerScratch::new_in());
         let result = self.lower_tree(types, root, mode, cause, dyn_at, &mut scratch);
         scratch.clear();
         self.lower_scratch = scratch;
@@ -3252,10 +3244,10 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
 
     fn lower_tree(
         &mut self, types: PTys<'_>, root: PTy, mode: Lower, cause: Cause, dyn_at: Option<At>,
-        scratch: &mut LowerScratch<'a>,
+        scratch: &mut LowerScratch,
     ) -> Result<Ty, Stop> {
         let LowerScratch { low, holey, stack, kids, reached } = scratch;
-        let n = row_index(root.0).saturating_add(1);
+        let n = (root.0 as usize).saturating_add(1);
         // A node is `holey` when a hole (`_`) is in its subtree. The table interns nodes, so
         // two written holes are ONE `Infer` node, and `Vec<_>` written twice is one node too: a
         // holey node is never memoized (one memo entry would make the two holes one
@@ -3345,7 +3337,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     /// ([`Machine::lowered`]). The walk is over the written tree, so its steps are the
     /// written type's size; a table whose sharing makes that tree larger than
     /// [`HOLE_STEPS`] is refused ([`Limit::LowerHoleSteps`]).
-    fn lower_holes(&mut self, types: PTys<'_>, root: PTy, mode: Lower, cause: Cause, scratch: &mut LowerScratch<'a>) -> Result<Ty, Stop> {
+    fn lower_holes(&mut self, types: PTys<'_>, root: PTy, mode: Lower, cause: Cause, scratch: &mut LowerScratch) -> Result<Ty, Stop> {
         let LowerScratch { low, holey, stack, kids, .. } = scratch;
         stack.push((root.0, false));
         let mut steps = 0usize;
@@ -3389,7 +3381,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
     /// What the child `t` of the node being lowered was lowered to: the memo's entry, or (a
     /// node that holds a hole) one of its occurrences waiting in the pool: which one does not
     /// matter, each is a lowering of the same node with its own fresh variables.
-    fn lowered(low: &mut Lowered<'a>, t: PTy) -> Result<Ty, Stop> {
+    fn lowered(low: &mut Lowered, t: PTy) -> Result<Ty, Stop> {
         if let Some(&t) = low.memo.get(&t.0) {
             return Ok(t);
         }
@@ -3399,7 +3391,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         }
     }
 
-    fn lowered_list(&mut self, memo: &mut Lowered<'a>, types: PTys<'_>, l: crate::ids::List) -> Result<TyList, Stop> {
+    fn lowered_list(&mut self, memo: &mut Lowered, types: PTys<'_>, l: crate::ids::List) -> Result<TyList, Stop> {
         let src = types.list(l)?;
         self.map_types(src.iter(), |_, &t| Self::lowered(memo, t))
     }
@@ -3445,7 +3437,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         }
     }
 
-    fn lower_node(&mut self, at: PTy, node: PNode, types: PTys<'_>, memo: &mut Lowered<'a>, mode: Lower, cause: Cause) -> Result<Ty, Stop> {
+    fn lower_node(&mut self, at: PTy, node: PNode, types: PTys<'_>, memo: &mut Lowered, mode: Lower, cause: Cause) -> Result<Ty, Stop> {
         // A trait fn's `impl Trait` at a concrete `Self` (rules/rpitit_use.rs): the projection
         // it is in Rust (RFC 3425; the Reference, "Impl trait"), which the impl's row
         // normalizes to the type the impl's fn returns.
@@ -3609,7 +3601,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             PNode::Dynamic(l) => TyView::Dynamic(self.lowered_list(memo, types, l)?),
             PNode::ExTrait(k, l) => TyView::ExTrait(k, self.lowered_list(memo, types, l)?),
             PNode::ExProj { trait_, name, args, term } => {
-                let mut v = crate::scratch_vec(self.alloc);
+                let mut v = alloc::vec::Vec::new();
                 { 
                     for a in types.list(args)?.iter().copied().chain(core::iter::once(term)) {
                         v.push(Self::lowered(memo, a)?);
@@ -3655,7 +3647,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         if list.len == 0 {
             return Some(&[]);
         }
-        self.record_names.get(row_index(list.start)..row_index(list.start.checked_add(list.len)?))
+        self.record_names.get((list.start as usize)..((list.start.checked_add(list.len)?) as usize))
     }
 
     /// Canonical field index of `name` in `schema`, if known. Uses a zero-alloc linear scan for
@@ -3665,7 +3657,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         if list.len == 0 {
             return None;
         }
-        let range = row_index(list.start)..row_index(list.start.checked_add(list.len)?);
+        let range = (list.start as usize)..((list.start.checked_add(list.len)?) as usize);
         if range.len() <= NAME_HASH_THRESHOLD {
             let names = self.record_names.get(range)?;
             return names.iter().position(|&n| n == name).and_then(|i| u32::try_from(i).ok());
@@ -3675,7 +3667,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
             return map.get(&name).copied();
         }
         let names = self.record_names.get(range)?;
-        let mut map = Map::with_hasher_in(FixedState::default(), self.alloc);
+        let mut map = Map::with_hasher(FixedState::default());
         for (i, &n) in names.iter().enumerate() {
             if let Ok(idx) = u32::try_from(i) {
                 map.entry(n).or_insert(idx);
@@ -3702,13 +3694,19 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         if let Some(map) = self.name_index.get(&key) {
             return Ok(map.get(&name).copied());
         }
-        let mut map = Map::with_hasher_in(FixedState::default(), self.alloc);
+        let mut map = Map::with_hasher(FixedState::default());
         for (i, d) in declared.iter().enumerate() {
             let index = crate::table_index(i)?;
-            map.reserve_or_insert_with(&d.name, |&field| (field, index)).map_err(crate::error::table_alloc)?;
+            if !map.contains_key(&d.name) {
+                map.try_reserve(1).map_err(crate::error::table_alloc)?;
+                map.insert(d.name, index);
+            }
         }
         let out = map.get(&name).copied();
-        self.name_index.reserve_or_insert_with(&key, |&k| (k, map)).map_err(crate::error::table_alloc)?;
+        if !self.name_index.contains_key(&key) {
+            self.name_index.try_reserve(1).map_err(crate::error::table_alloc)?;
+            self.name_index.insert(key, map);
+        }
         Ok(out)
     }
 
@@ -3727,7 +3725,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
         if let Some(map) = self.name_index.get(&key) {
             return map.get(&name).copied();
         }
-        let mut map = Map::with_hasher_in(FixedState::default(), self.alloc);
+        let mut map = Map::with_hasher(FixedState::default());
         for (i, v) in variants.iter().enumerate() {
             if let Ok(idx) = u32::try_from(i) {
                 map.entry(v.name).or_insert(idx);
@@ -3827,7 +3825,7 @@ impl<'b, 'w, 'c, 'a, W: World, C: TypeCtx> Machine<'b, 'w, 'c, 'a, W, C> {
                 self.pending_union_try = None;
             }
             let obligation = (item, args, cause, site.map(|(_, pending)| pending));
-            self.deferred.value_mut().try_obs.push(obligation);
+            self.deferred.try_obs.push(obligation);
             return Ok(());
         }
         self.register_item_clauses(item, args, cause)
@@ -4152,13 +4150,12 @@ pub(crate) fn children(node: PNode, types: PTys<'_>, out: &mut Vec<PTy>) -> Resu
 fn substitution_collapses_identical_tuple_union_members() -> Result<(), Stop> {
     use crate::fixture::{Bb, Fx};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let world = Fx::new();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in(alloc);
-    let reads = Reads::new_in(&world, alloc);
-    let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None, alloc)?;
+    let mut cx = crate::InferCtx::new_in();
+    let reads = Reads::new_in(&world);
+    let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None)?;
     let nodes = [
         PNode::Param(0),
         PNode::Char,
@@ -4185,13 +4182,12 @@ fn substitution_collapses_identical_tuple_union_members() -> Result<(), Stop> {
 fn lowering_reuses_scratch_after_a_rejected_hole() -> Result<(), Stop> {
     use crate::fixture::{Bb, Fx};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let world = Fx::new();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in(alloc);
-    let reads = Reads::new_in(&world, alloc);
-    let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None, alloc)?;
+    let mut cx = crate::InferCtx::new_in();
+    let reads = Reads::new_in(&world);
+    let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None)?;
     let nodes = [
         PNode::Bool, PNode::Infer, PNode::Tuple(List { start: 0, len: 3 }),
         PNode::Array(PTy(1), PTy(1)), PNode::Pat(PTy(0), List { start: 4, len: 1 }),
@@ -4243,7 +4239,6 @@ fn normalization_reuses_scratch_after_projection_bindings_change() -> Result<(),
     use blaze_solve::term::Ty as SolverTy;
     use blaze_solve::tys::Relate;
 
-    let alloc = blaze_own::testing::heap().alloc();
     let mut world = Fx::new();
     let trait_ = world.tr("HasOutput", 1, Default::default(), &["Output"]);
     let boolean = world.ty(PNode::Bool);
@@ -4255,9 +4250,9 @@ fn normalization_reuses_scratch_after_projection_bindings_change() -> Result<(),
 
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in(alloc);
-    let reads = Reads::new_in(&world, alloc);
-    let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None, alloc)?;
+    let mut cx = crate::InferCtx::new_in();
+    let reads = Reads::new_in(&world);
+    let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None)?;
     let (boolean, byte) = (m.common.bool_, m.common.u8_);
     let var = m.fresh()?;
     let elements = m.mk_list(&[boolean, var, var])?;
@@ -4301,7 +4296,6 @@ fn projection_equality_keeps_the_term_and_place() -> Result<(), Stop> {
     use blaze_solve::Tys as _;
     use blaze_solve::term::{Rigid, Ty as SolverTy, TyKind};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let mut world = Fx::new();
     let trait_ = world.tr("HasOutput", 1, Default::default(), &["Output"]);
     let boolean = world.ty(PNode::Bool);
@@ -4313,9 +4307,9 @@ fn projection_equality_keeps_the_term_and_place() -> Result<(), Stop> {
 
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in(alloc);
-    let reads = Reads::new_in(&world, alloc);
-    let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None, alloc)?;
+    let mut cx = crate::InferCtx::new_in();
+    let reads = Reads::new_in(&world);
+    let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None)?;
     let name = Name::of("Output");
     let args = m.mk_list(&[m.common.bool_])?;
     let alias = m.mk(TyView::Alias { trait_, name, args })?;

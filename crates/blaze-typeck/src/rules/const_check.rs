@@ -17,7 +17,6 @@
 //! - Bodies marked `#[rustc_do_not_const_check]` (`core::panicking::panic_fmt`, intrinsic
 //!   fallbacks) skip const-checking, matching rustc.
 
-use blaze_own::cap::VecCompat;
 
 use crate::body::Expr;
 use crate::diag::{About, At, ConstCallOp, DiagCode};
@@ -30,7 +29,7 @@ use crate::world::{ConstCallStatus, Def, World};
 /// Maximum reference-peeling steps when checking indirect callees (rule 18).
 const MOST_PEELS: u32 = 256;
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Iterative, bounded const-check pass over the settled body (module doc).
     pub(crate) fn const_check(&mut self) -> Result<(), Stop> {
         let body = self.body;
@@ -56,12 +55,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(());
         }
 
-        let alloc = self.alloc;
         // A discharge must be visited in an initializer or inline const even
         // when ordinary call diagnostics are suppressed.
-        let mut pending = crate::scratch_vec::<bool>(alloc);
+        let mut pending = alloc::vec::Vec::<bool>::new();
         if verify_try {
-            ({ pending.try_resize(body.exprs.len(), false) }).map_err(table_alloc)?;
+            ({ crate::error::resize(&mut pending, body.exprs.len(), false) }).map_err(table_alloc)?;
             for record in self.const_try_discharges() {
                 let e = ExprId(record.expr_index);
                 let malformed = CheckError::Malformed(Malformed::Expr(e));
@@ -79,7 +77,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 *mark = true;
             }
         }
-        let mut ctor_exprs = crate::scratch_vec::<ExprId>(alloc);
+        let mut ctor_exprs = alloc::vec::Vec::<ExprId>::new();
         for &(at, def) in self.defs.iter() {
             if let (At::Expr(e), Def::Ctor { .. }) = (at, def) {
                 ctor_exprs.push(e);
@@ -91,7 +89,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // Only overloaded indexing projects Index::Output. Builtin array and
         // slice access never does, even through an autoderef. Collect once so
         // the context walk need not scan every projection at every index.
-        let mut overloaded = crate::scratch_vec::<ExprId>(alloc);
+        let mut overloaded = alloc::vec::Vec::<ExprId>::new();
         if check_calls {
             for &(e, tr, name, _) in self.projected.iter() {
                 if name == Some(Name::of("Output")) && matches!(body.expr(e)?, Expr::Index { .. })
@@ -105,11 +103,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         // Call checking pauses in closures, but a capture must still be local to the
         // surrounding inline constant. Keep those two contexts independent.
-        let mut stack = crate::scratch_vec::<(ExprId, bool, Option<ExprId>, bool)>(alloc);
-        ({ stack.try_reserve(64) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-        let mut kids = crate::scratch_vec::<ExprId>(alloc);
-        let mut pats = crate::scratch_vec::<PatId>(alloc);
-        let mut bound_in = crate::scratch_vec::<Option<ExprId>>(alloc);
+        let mut stack = alloc::vec::Vec::<(ExprId, bool, Option<ExprId>, bool)>::new();
+        ({ stack.try_reserve(64) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        let mut kids = alloc::vec::Vec::<ExprId>::new();
+        let mut pats = alloc::vec::Vec::<PatId>::new();
+        let mut bound_in = alloc::vec::Vec::<Option<ExprId>>::new();
         stack.push((body.root, owner_is_const, None, initializer));
 
         let mut remaining = body.nodes().saturating_mul(4).saturating_add(64);
@@ -131,7 +129,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if inline {
                 boundary = Some(e);
                 if bound_in.is_empty() {
-                    ({ bound_in.try_resize(body.pats.len(), None) }).map_err(table_alloc)?;
+                    ({ crate::error::resize(&mut bound_in, body.pats.len(), None) }).map_err(table_alloc)?;
                 }
             }
             if !logical && !owner_attrs.do_not_const_check()

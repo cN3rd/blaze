@@ -2,16 +2,13 @@
 //! edges only: a local use cannot resurrect its discarded declaration and a jump does
 //! not start a second walk of its enclosing loop.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::Alloc;
 use alloc::vec::Vec as Column;
 
 use super::Remap;
 use crate::error::table_alloc;
 use crate::portable::BodyMetadata;
 use crate::table_index as index;
-use crate::zir::{Guarded, InlineForKind, InlineForSite, PathNs, TypeckBody, push_run};
-use crate::{
+use crate::zir::{InlineForKind, InlineForSite, PathNs, TypeckBody, push_run};use crate::{
     AsmPiece, AsmReg, BodyView, CheckError, Expr, ExprId, Limit, List, Malformed, Pat, PatId,
     PathIdx, Stmt, StmtId, StructBase,
 };
@@ -26,25 +23,25 @@ fn number<I>(rows: &mut [Option<I>], make: fn(u32) -> I) {
     }
 }
 
-fn reachable<'a>(body: &BodyView<'_>, inline_fors: &[InlineForSite], alloc: Alloc<'a>) -> Result<Guarded<'a, Remap>, CheckError> {
+fn reachable(body: &BodyView<'_>, inline_fors: &[InlineForSite]) -> Result<Remap, CheckError> {
     // Dense numbering of each retained subset is bounded by its input column.
     index(body.exprs.len())?;
     index(body.pats.len())?;
     index(body.stmts.len())?;
-    let mut map = Guarded::new(Remap {
+    let mut map = Remap {
         exprs: Column::new(),
         pats: Column::new(),
         stmts: Column::new(),
         units: Column::new(),
-    }, alloc);
-    let ids = map.value_mut();
-    ids.exprs.try_resize(body.exprs.len(), None).map_err(table_alloc)?;
-    ids.pats.try_resize(body.pats.len(), None).map_err(table_alloc)?;
-    ids.stmts.try_resize(body.stmts.len(), None).map_err(table_alloc)?;
-    let mut exprs = crate::scratch_vec::<ExprId>(alloc);
-    let mut pats = crate::scratch_vec::<PatId>(alloc);
+    };
+    let ids = &mut map;
+    crate::error::resize(&mut ids.exprs, body.exprs.len(), None).map_err(table_alloc)?;
+    crate::error::resize(&mut ids.pats, body.pats.len(), None).map_err(table_alloc)?;
+    crate::error::resize(&mut ids.stmts, body.stmts.len(), None).map_err(table_alloc)?;
+    let mut exprs = alloc::vec::Vec::<ExprId>::new();
+    let mut pats = alloc::vec::Vec::<PatId>::new();
     exprs.push(body.root);
-    pats.try_extend_from_slice(body.params).map_err(table_alloc)?;
+    crate::error::extend(&mut pats, body.params).map_err(table_alloc)?;
     while let Some(id) = exprs.pop() {
         let slot = ids.exprs.get_mut(id.ix()).ok_or(CheckError::Malformed(Malformed::Expr(id)))?;
         if slot.is_none() {
@@ -99,7 +96,7 @@ fn reachable<'a>(body: &BodyView<'_>, inline_fors: &[InlineForSite], alloc: Allo
                         }
                     }
                     if let Expr::Closure { params, .. } = node {
-                        pats.try_extend_from_slice(body.pat_list(params)?).map_err(table_alloc)?;
+                        crate::error::extend(&mut pats, body.pat_list(params)?).map_err(table_alloc)?;
                     }
                 }
             }
@@ -114,7 +111,7 @@ fn reachable<'a>(body: &BodyView<'_>, inline_fors: &[InlineForSite], alloc: Allo
                 Pat::Bind { sub, .. } => pats.extend(sub),
                 Pat::Ref { inner, .. } => pats.push(inner),
                 Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Or { alts: elems }
-                | Pat::Slice { elems, .. } => pats.try_extend_from_slice(body.pat_list(elems)?).map_err(table_alloc)?,
+                | Pat::Slice { elems, .. } => crate::error::extend(&mut pats, body.pat_list(elems)?).map_err(table_alloc)?,
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     for field in body.field_pat_list(fields)? {
                         pats.push(field.pat);
@@ -194,7 +191,7 @@ impl CopyNodes<'_> {
         Ok(List { start, len: list.len })
     }
 
-    fn path(&mut self, old: PathIdx, ns: PathNs, alloc: Alloc<'_>) -> Result<PathIdx, CheckError> {
+    fn path(&mut self, old: PathIdx, ns: PathNs) -> Result<PathIdx, CheckError> {
         let bad = CheckError::Malformed(Malformed::ExecProjection { owner: self.source.owner });
         if let Some(id) = *self.paths.get(old.ix()).ok_or(bad)? {
             return Ok(id);
@@ -206,7 +203,7 @@ impl CopyNodes<'_> {
                 if self.source.path(trait_id)?.anchor.is_some() {
                     return Err(bad);
                 }
-                anchor.trait_ = Some(self.path(trait_id, PathNs::Type, alloc)?);
+                anchor.trait_ = Some(self.path(trait_id, PathNs::Type)?);
             }
         }
         path.segments = self.segments(path.segments)?;
@@ -268,13 +265,13 @@ impl CopyNodes<'_> {
         Ok(())
     }
 
-    fn copy_expr(&mut self, mut node: Expr, alloc: Alloc<'_>) -> Result<Expr, CheckError> {
+    fn copy_expr(&mut self, mut node: Expr) -> Result<Expr, CheckError> {
         let source = self.source;
         let ids = self.ids;
         match &mut node {
             Expr::Missing | Expr::Lit(_) | Expr::Underscore => {}
             Expr::Local(p) => *p = self.pat(*p)?,
-            Expr::Path(path) => *path = self.path(*path, PathNs::Value, alloc)?,
+            Expr::Path(path) => *path = self.path(*path, PathNs::Value)?,
             Expr::Paren(x) | Expr::Await(x) | Expr::Do(x) | Expr::Defer(x)
             | Expr::Loop { body: x } | Expr::Continue { target: x } | Expr::Become { value: x }
             | Expr::Field { base: x, .. } | Expr::TupleField { base: x, .. }
@@ -356,22 +353,22 @@ impl CopyNodes<'_> {
             Expr::Asm { pieces, operands, clobber_abis, .. } => self.assembly(pieces, operands, clobber_abis)?,
         }
         if let Expr::Struct { path, .. } = &mut node {
-            *path = self.path(*path, PathNs::Type, alloc)?;
+            *path = self.path(*path, PathNs::Type)?;
         }
         Ok(node)
     }
 
-    fn copy_pat(&mut self, mut node: Pat, alloc: Alloc<'_>) -> Result<Pat, CheckError> {
+    fn copy_pat(&mut self, mut node: Pat) -> Result<Pat, CheckError> {
         match &mut node {
             Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) => {}
             Pat::Bind { sub, .. } => *sub = sub.map(|id| self.pat(id)).transpose()?,
             Pat::Ref { inner, .. } => *inner = self.pat(*inner)?,
-            Pat::Path(path) => *path = self.path(*path, PathNs::Value, alloc)?,
+            Pat::Path(path) => *path = self.path(*path, PathNs::Value)?,
             Pat::Tuple { elems, .. } | Pat::Or { alts: elems } | Pat::Slice { elems, .. } => {
                 *elems = self.patterns(*elems)?;
             }
             Pat::TupleStruct { path, elems, .. } => {
-                *path = self.path(*path, PathNs::Value, alloc)?;
+                *path = self.path(*path, PathNs::Value)?;
                 *elems = self.patterns(*elems)?;
             }
             Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
@@ -390,18 +387,18 @@ impl CopyNodes<'_> {
             Pat::Regex { first, len } => *first = self.text(*first, *len)?,
         }
         if let Pat::Struct { path, .. } = &mut node {
-            *path = self.path(*path, PathNs::Type, alloc)?;
+            *path = self.path(*path, PathNs::Type)?;
         }
         Ok(node)
     }
 
-    fn copy_nodes(&mut self, alloc: Alloc<'_>) -> Result<(), CheckError> {
+    fn copy_nodes(&mut self) -> Result<(), CheckError> {
         let body = self.source;
         let ids = self.ids;
         if let Some(original) = self.original {
             // Const gaps carry source ranges, not dense IDs. Erasing a clause cannot
             // turn an unresolved constant into a successful check.
-            self.out.const_gaps.try_extend_from_slice(&original.const_gaps).map_err(table_alloc)?;
+            crate::error::extend(&mut self.out.const_gaps, &original.const_gaps).map_err(table_alloc)?;
             for site in original.inline_fors.iter() {
                 if let Some(expr) = ids.expr(site.expr)? {
                     let kind = match site.kind {
@@ -429,15 +426,15 @@ impl CopyNodes<'_> {
         }
         // Removing nodes in source order cannot introduce more edition runs.
         // Reserve before push_run, whose append is infallible at the call site.
-        self.out.expr_editions.try_reserve_exact(body.expr_editions.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-        self.out.pat_editions.try_reserve_exact(body.pat_editions.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        self.out.expr_editions.try_reserve_exact(body.expr_editions.len()).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        self.out.pat_editions.try_reserve_exact(body.pat_editions.len()).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         for (i, &new) in ids.exprs.iter().enumerate() {
             if let Some(id) = new {
                 let old = ExprId(index(i)?);
                 let node = if ids.units.binary_search(&old).is_ok() {
                     Expr::Tuple { elems: List::EMPTY }
                 } else {
-                    self.copy_expr(body.expr(old)?, alloc)?
+                    self.copy_expr(body.expr(old)?)?
                 };
                 self.out.exprs.push(node);
                 self.out.source_exprs.push(body.source_expr(old));
@@ -448,7 +445,7 @@ impl CopyNodes<'_> {
         for (i, &new) in ids.pats.iter().enumerate() {
             if let Some(id) = new {
                 let old = PatId(index(i)?);
-                let node = self.copy_pat(body.pat(old)?, alloc)?;
+                let node = self.copy_pat(body.pat(old)?)?;
                 self.out.pats.push(node);
                 self.out.source_pats.push(body.source_pat(old));
                 self.out.pat_ranges.push(body.pat_range(old));
@@ -554,34 +551,33 @@ fn side_columns(body: &BodyView<'_>, ids: &Remap, out: &mut TypeckBody) -> Resul
     Ok(())
 }
 
-pub(super) fn compact<'a>(
+pub(super) fn compact(
     body: &BodyView<'_>,
     original: Option<&TypeckBody>,
-    alloc: Alloc<'a>,
-) -> Result<(Guarded<'a, TypeckBody>, Guarded<'a, Remap>), CheckError> {
+) -> Result<(TypeckBody, Remap), CheckError> {
     let inline_fors: &[InlineForSite] = original.map_or(&[], |item| item.inline_fors.as_slice());
-    let ids = reachable(body, inline_fors, alloc)?;
+    let ids = reachable(body, inline_fors)?;
     let root = ids.expr(body.root)?.ok_or(CheckError::Malformed(Malformed::Expr(body.root)))?;
-    let mut out = Guarded::new(TypeckBody::empty(body.owner, body.edition, root), alloc);
+    let mut out = TypeckBody::empty(body.owner, body.edition, root);
     index(body.paths.len())?;
-    let mut paths = crate::scratch_vec::<Option<PathIdx>>(alloc);
-    paths.try_resize(body.paths.len(), None).map_err(table_alloc)?;
+    let mut paths = alloc::vec::Vec::<Option<PathIdx>>::new();
+    crate::error::resize(&mut paths, body.paths.len(), None).map_err(table_alloc)?;
     CopyNodes {
         source: body,
         original,
         ids: &ids,
         paths: paths.as_mut_slice(),
-        out: out.value_mut(),
-    }.copy_nodes(alloc)?;
-    side_columns(body, &ids, out.value_mut())?;
+        out: &mut out,
+    }.copy_nodes()?;
+    side_columns(body, &ids, &mut out)?;
     // Only occurrence IDs change. Keep the source table available to verification.
     let types = body.types;
     if types.fn_hazards.is_some() || !types.param_callables.is_empty() || !types.block_hazards.is_empty()
         || !types.callables.is_empty() || !types.is_patterns.is_empty()
     {
-        let mut rows = BodyMetadata::new_in(alloc);
+        let mut rows = BodyMetadata::new_in();
         rows.fn_hazards = body.fn_hazards();
-        rows.param_callables.try_extend_from_slice(types.param_callables).map_err(table_alloc)?;
+        crate::error::extend(&mut rows.param_callables, types.param_callables).map_err(table_alloc)?;
         for &(old, hazards) in types.block_hazards {
             if let Some(id) = ids.operation(old)? {
                 rows.block_hazards.push((id, hazards));
@@ -600,7 +596,7 @@ pub(super) fn compact<'a>(
                 rows.is_patterns.push((id, mapped));
             }
         }
-        out.projected = Some(blaze_own::try_box_in(rows, alloc).map_err(|r| table_alloc(r.why))?);
+        out.projected = Some(crate::error::boxed(rows).map_err(|r| table_alloc(r))?);
     }
     Ok((out, ids))
 }
@@ -637,10 +633,9 @@ fn compact_keeps_shared_runtime_nodes_and_rebuilds_lists_in_source_order() {
         expr_editions: &[(proof, Edition::E2018), (local, Edition::E2024)],
         ..b.view(ItemKey(1), root)
     };
-    let alloc = blaze_own::testing::heap().alloc();
     body.types = body.types.with_hazards(&hazards, None);
-    let (result, ids) = { crate::tests::success(compact(&body, None, alloc)) };
-    let copy = crate::tests::success(blaze_own::CloneIn::try_clone_in(&result, alloc));
+    let (result, ids) = { crate::tests::success(compact(&body, None)) };
+    let copy = result.clone();
     let v = copy.view(crate::PTys::EMPTY);
     assert_eq!(v.block_hazards(v.root), Some(blaze_zir::UnsafeHazards::Invalid));
     assert_eq!(body.block_hazards(root), v.block_hazards(v.root));
@@ -673,8 +668,7 @@ fn compact_remaps_integer_patterns_separately_from_expressions() {
     let value = b.bool();
     let root = b.match_(input, &[(kept, value)]);
     let body = b.view(ItemKey(2), root);
-    let alloc = blaze_own::testing::heap().alloc();
-    let (result, _) = { success(compact(&body, None, alloc)) };
+    let (result, _) = { success(compact(&body, None)) };
     let view = result.view(body.types);
     assert_eq!(view.source_pats, &[kept]);
     assert_eq!(view.call_arg_int(input), Some(42));
@@ -701,8 +695,7 @@ fn compact_rejects_expression_key_after_integer_patterns() {
         ],
         ..b.view(ItemKey(2), root)
     };
-    let alloc = blaze_own::testing::heap().alloc();
-    let result = { compact(&body, None, alloc) };
+    let result = { compact(&body, None) };
     assert!(matches!(result, Err(CheckError::Malformed(Malformed::ExecProjection { owner: ItemKey(2) }))));
 }
 
@@ -726,8 +719,7 @@ fn compact_rewrites_nested_patterns_arms_and_captured_locals() {
     let f = b.closure(&[p], matched);
     let root = b.block(&[skip], Some(f));
     let body = BodyView { ghost_lets: &[skip], ..b.view(ItemKey(2), root) };
-    let alloc = blaze_own::testing::heap().alloc();
-    let (result, _) = { crate::tests::success(compact(&body, None, alloc)) };
+    let (result, _) = { crate::tests::success(compact(&body, None)) };
     let v = result.view(body.types);
     assert_eq!(v.source_pats, &[p, x, arm]);
     assert_eq!(v.pat_lists, &[PatId(0)]);
@@ -760,13 +752,12 @@ fn wired_inline_for_block_retains_its_unlinked_placeholders() {
     let root = b.block(&[ghost], Some(site));
     let owner = ItemKey(3);
     let body = BodyView { ghost_lets: &[ghost], ..b.view(owner, root) };
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut original = Guarded::new(TypeckBody::empty(owner, Edition::E2024, root), alloc);
+    let mut original = TypeckBody::empty(owner, Edition::E2024, root);
     let (result, _) = {
-        original.value_mut().inline_fors.push(InlineForSite {
+        original.inline_fors.push(InlineForSite {
             expr: site, pat, iter, body: template, kind: InlineForKind::Zip { lhs, rhs },
         });
-        crate::tests::success(compact(&body, Some(&original), alloc))
+        crate::tests::success(compact(&body, Some(&original)))
     };
     assert_eq!(result.source_exprs.as_slice(), &[lhs, rhs, iter, template, site, root]);
     assert_eq!(result.source_pats.as_slice(), &[pat]);

@@ -20,7 +20,6 @@
 
 use alloc::vec::Vec;
 
-use blaze_own::testing::heap;
 use blaze_ty::view_ty::{FieldSet, FieldView};
 
 use crate::body::{Expr, IntSuffix, Lit, UnOp};
@@ -34,9 +33,8 @@ use crate::world::{CtorKind, Needs};
 use crate::{Outcome, check_with};
 
 fn run_diags(fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId) -> Vec<(DiagCode, Option<Name>)> {
-    let a = heap().alloc();
-    let mut tc = InferCtx::new_in(a);
-    match check_with(&b.view(owner, root), fx, &mut tc, &Needs::new_in(a), Plant::None, a).expect("check") {
+    let mut tc = InferCtx::new_in();
+    match check_with(&b.view(owner, root), fx, &mut tc, &Needs::new_in(), Plant::None).expect("check") {
         Outcome::Done(c) => c.diags.iter().map(|d| (d.code, d.name)).collect(),
         Outcome::Need(n) => panic!("unexpected world miss: {:?}", n.questions),
     }
@@ -345,9 +343,8 @@ fn match_exhaust_is_uninhabited_cold_adt_hole_terminates_and_records_need() {
     let (b_void, m_void) = build_match("WrapVoid");
     {
         fx.withhold(Question::Adt(inner_void));
-        let a = heap().alloc();
-        let mut tc = InferCtx::new_in(a);
-        match check_with(&b_void.view(f_void, m_void), &fx, &mut tc, &Needs::new_in(a), Plant::None, a)
+        let mut tc = InferCtx::new_in();
+        match check_with(&b_void.view(f_void, m_void), &fx, &mut tc, &Needs::new_in(), Plant::None)
             .expect("cold check")
         {
             Outcome::Need(needs) => {
@@ -364,8 +361,8 @@ fn match_exhaust_is_uninhabited_cold_adt_hole_terminates_and_records_need() {
         let x = b.param("x");
         let scr = b.local(x);
         let m = b.match_(scr, &[]);
-        let mut tc = InferCtx::new_in(a);
-        let result = check_with(&b.view(f_pair, m), &fx, &mut tc, &Needs::new_in(a), Plant::None, a)
+        let mut tc = InferCtx::new_in();
+        let result = check_with(&b.view(f_pair, m), &fx, &mut tc, &Needs::new_in(), Plant::None)
             .expect("cold tuple");
         assert!(matches!(result, Outcome::Need(n) if n.questions.contains(&Question::Adt(inner_void))));
         fx.clear_withheld();
@@ -379,9 +376,8 @@ fn match_exhaust_is_uninhabited_cold_adt_hole_terminates_and_records_need() {
     let (b_live, m_live) = build_match("WrapLive");
     {
         fx.withhold(Question::Adt(inner_live));
-        let a = heap().alloc();
-        let mut tc = InferCtx::new_in(a);
-        match check_with(&b_live.view(f_live, m_live), &fx, &mut tc, &Needs::new_in(a), Plant::None, a)
+        let mut tc = InferCtx::new_in();
+        match check_with(&b_live.view(f_live, m_live), &fx, &mut tc, &Needs::new_in(), Plant::None)
             .expect("cold check")
         {
             Outcome::Need(needs) => {
@@ -529,9 +525,8 @@ fn match_exhaust_is_uninhabited_unit_variant_enum_short_circuits_without_fetchin
     let v_e = b.local(v);
     let m = b.match_(scr, &[(p_ok, v_e)]);
 
-    let a = heap().alloc();
-    let mut tc = InferCtx::new_in(a);
-    match check_with(&b.view(f, m), &fx, &mut tc, &Needs::new_in(a), Plant::None, a).expect("check") {
+    let mut tc = InferCtx::new_in();
+    match check_with(&b.view(f, m), &fx, &mut tc, &Needs::new_in(), Plant::None).expect("check") {
         Outcome::Done(c) => {
             assert!(
                 c.diags.iter().any(|d| d.code == DiagCode::NonExhaustiveMatch),
@@ -589,9 +584,8 @@ fn check_deferring_const_pull_cold_adt_match_terminates_issue_3251() {
     // Round 1 (cold nested ADT hole via `stalled::check_deferring`, matching `const_at::pull`).
     fx.withhold(Question::Adt(err_inner));
     {
-        let a = heap().alloc();
-        let mut tc = InferCtx::new_in(a);
-        match crate::check_deferring(&b_partial.view(f_partial, m_partial), &fx, &mut tc, &Needs::new_in(a), a) {
+        let mut tc = InferCtx::new_in();
+        match crate::check_deferring(&b_partial.view(f_partial, m_partial), &fx, &mut tc, &Needs::new_in()) {
             Ok(Outcome::Need(needs)) => {
                 assert!(
                     needs.questions.contains(&Question::Adt(err_inner)),
@@ -609,9 +603,8 @@ fn check_deferring_const_pull_cold_adt_match_terminates_issue_3251() {
 
     // Round 2 (warm): missing `Err(SerdeErr)` arm is diagnosed cleanly without hanging.
     {
-        let a = heap().alloc();
-        let mut tc = InferCtx::new_in(a);
-        match crate::check_deferring(&b_partial.view(f_partial, m_partial), &fx, &mut tc, &Needs::new_in(a), a) {
+        let mut tc = InferCtx::new_in();
+        match crate::check_deferring(&b_partial.view(f_partial, m_partial), &fx, &mut tc, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => {
                 assert!(
                     c.diags.iter().any(|d| d.code == DiagCode::NonExhaustiveMatch),
@@ -636,9 +629,8 @@ fn check_deferring_const_pull_cold_adt_match_terminates_issue_3251() {
     let zero = b_full.int(Some(IntSuffix::Uint(UintTy::U32)));
     let m_full = b_full.match_(scr2, &[(p_ok2, v2_e), (p_err2, zero)]);
     {
-        let a = heap().alloc();
-        let mut tc = InferCtx::new_in(a);
-        match crate::check_deferring(&b_full.view(f_full, m_full), &fx, &mut tc, &Needs::new_in(a), a) {
+        let mut tc = InferCtx::new_in();
+        match crate::check_deferring(&b_full.view(f_full, m_full), &fx, &mut tc, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => {
                 assert!(c.diags.is_empty(), "exhaustive SerdeRes match must check clean, got {:?}", c.diags);
             }

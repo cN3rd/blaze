@@ -9,7 +9,6 @@
 //! type-relative (`S::new`, `T::default`) and is resolved here: inherent items of the self
 //! type first, then the traits in scope, as rustc's probe does without autoderef.
 
-use blaze_own::cap::VecCompat;
 use hashbrown::HashSet;
 
 use crate::body::{BodyPath, IntSuffix, Lit, Segment};
@@ -61,7 +60,7 @@ pub(crate) enum Unresolved {
     Reported,
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `check_lit`.
     pub(crate) fn expr_lit(&mut self, f: Frame, e: ExprId, lit: Lit) -> Result<Flow, Stop> {
         Ok(Flow::Done(self.lit_ty(lit, f.expect, At::Expr(e))?))
@@ -282,10 +281,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let written = self.body.type_list(seg.generic_args)?;
         let end = from.checked_add(declared).ok_or(CheckError::Limit(Limit::Table))?;
         let consts = if count == 0 { None } else { Some(self.reads.const_params(item)?) };
-        let mut v = crate::scratch_vec::<Ty>(self.alloc);
+        let mut v = alloc::vec::Vec::<Ty>::new();
         let n = self.ty.list_len(parent);
         let total = n.checked_add(count).ok_or(CheckError::Limit(Limit::Table))?;
-        ({  v.try_reserve(crate::u32_to_usize(total).min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        ({  v.try_reserve(crate::u32_to_usize(total).min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         for i in 0..n {
             v.push(self.ty.list_get(parent, i));
         }
@@ -390,8 +389,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(parent);
         }
         let len = crate::u32_to_usize(n.checked_add(m).ok_or(CheckError::Limit(Limit::Table))?);
-        let mut v = crate::scratch_vec::<Ty>(self.alloc);
-        ({  v.try_reserve(len.min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut v = alloc::vec::Vec::<Ty>::new();
+        ({  v.try_reserve(len.min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         for i in 0..n {
             v.push(self.ty.list_get(parent, i));
         }
@@ -450,8 +449,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn value_path(&mut self, at: At, cause: Cause, path: PathIdx) -> Result<Ty, Stop> {
         let bp = self.body.path(path)?;
         let segs = self.body.segment_list(bp.segments)?;
-        let mut names = crate::scratch_vec::<Name>(self.alloc);
-        ({  names.try_reserve(segs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut names = alloc::vec::Vec::<Name>::new();
+        ({  names.try_reserve(segs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         for s in segs {
             names.push(s.name);
         }
@@ -691,8 +690,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         };
         let tbp = self.body.path(tpath)?;
         let tsegs = self.body.segment_list(tbp.segments)?;
-        let mut names = crate::scratch_vec::<Name>(self.alloc);
-        ({  names.try_reserve(tsegs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut names = alloc::vec::Vec::<Name>::new();
+        ({  names.try_reserve(tsegs.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         for s in tsegs {
             names.push(s.name);
         }
@@ -1052,12 +1051,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // `assemble_inherent_candidates_from_param` gives inherent candidates, which `pick`
         // tries before the extension candidates). A tier with one applicable candidate ends
         // the search; with two it is E0034.
-        let mut bounds = crate::scratch_vec::<ItemKey>(self.alloc);
+        let mut bounds = alloc::vec::Vec::<ItemKey>::new();
         if let TyView::Param(i) = self.view(self_ty) {
             self.param_bound_traits(i, &mut bounds)?;
         }
-        let mut traits = crate::scratch_vec::<ItemKey>(self.alloc);
-        ({  traits.try_extend_from_slice(self.reads.traits_in_scope(scope)?) }).map_err(table_alloc)?;
+        let mut traits = alloc::vec::Vec::<ItemKey>::new();
+        ({  crate::error::extend(&mut traits, self.reads.traits_in_scope(scope)?) }).map_err(table_alloc)?;
         if let Some(tr) = self.current_impl_trait()? {
             traits.push(tr);
         }
@@ -1136,12 +1135,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         first_unmet: &mut Option<ItemKey>,
         private_hit: &mut bool,
     ) -> Result<Option<Ty>, Stop> {
-        let mut cands = crate::scratch_vec(self.alloc);
+        let mut cands = alloc::vec::Vec::new();
         self.ty.inherent_into(shape, seg.name, &mut self.reads, &mut cands)?;
         let mut found = None;
         let mut count = 0u32;
         // Count the first occurrence in world order, including invisible and denied items.
-        let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut seen = HashSet::with_hasher(foldhash::fast::FixedState::default());
         for (i, cand) in cands.as_slice().iter().enumerate() {
             let duplicate = if cands.len() <= NAME_HASH_THRESHOLD {
                 cands.iter().take(i).any(|c| c.item == cand.item)
@@ -1227,7 +1226,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(super) fn item_param_bound_traits(
         &mut self, owner: ItemKey, i: u32, out: &mut alloc::vec::Vec<ItemKey>,
     ) -> Result<(), Stop> {
-        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         for &key in out.iter() {
             seen.insert(key);
         }
@@ -1251,7 +1250,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn elaborate_bound_traits(&mut self, out: &mut alloc::vec::Vec<ItemKey>, start: usize) -> Result<(), Stop> {
         // The worklist is `out` itself from `start`: each distinct trait is pushed once, so it
         // ends after the world's traits at most.
-        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         for &key in out.iter() {
             seen.insert(key);
         }
@@ -1352,13 +1351,12 @@ fn concat_checks_both_handles_before_reusing_a_list() {
     use crate::tests::success;
     use crate::world::Reads;
 
-    let alloc = blaze_own::testing::heap().alloc();
     let world = Fx::new();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in(alloc);
-    let reads = Reads::new_in(&world, alloc);
-    let mut m = success(Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None, alloc));
+    let mut cx = crate::InferCtx::new_in();
+    let reads = Reads::new_in(&world);
+    let mut m = success(Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None));
     let empty = m.common.empty;
     let one = success(m.mk_list(&[m.common.bool_]));
     let bad = TyList(m.common.bool_.0);

@@ -2,13 +2,8 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
-use blaze_own::cap::VecInCompat;
 use blaze_flow::flow::Origin;
-use blaze_own::cap::BrandedVec;
-use blaze_own::BrandedAlloc;
 use alloc::vec::Vec;
-use core::alloc::Allocator;
 
 use crate::region_facts::{
     ClauseView, ColView, Outlives, ParamsView, RegionFacts, RegionsUnread, SigRegions, UnreadWhy,
@@ -805,20 +800,20 @@ pub struct Shape<'s> {
 }
 
 /// The owned form [`read_shape`] fills.
-pub struct ShapeBuf<A: Allocator + Copy> {
-    pub marks: Vec<Mark, A>,
-    pub ends: Vec<u32, A>,
-    pub joins: Vec<u32, A>,
-    pub skel: Vec<Skel, A>,
+pub struct ShapeBuf {
+    pub marks: Vec<Mark>,
+    pub ends: Vec<u32>,
+    pub joins: Vec<u32>,
+    pub skel: Vec<Skel>,
 }
 
-impl<A: Allocator + Copy> ShapeBuf<A> {
-    pub fn new_in(alloc: A) -> ShapeBuf<A> {
+impl ShapeBuf {
+    pub fn new_in() -> ShapeBuf {
         ShapeBuf {
-            marks: Vec::new_in(alloc),
-            ends: Vec::new_in(alloc),
-            joins: Vec::new_in(alloc),
-            skel: Vec::new_in(alloc),
+            marks: Vec::new(),
+            ends: Vec::new(),
+            joins: Vec::new(),
+            skel: Vec::new(),
         }
     }
 
@@ -954,18 +949,17 @@ fn unread<E>(part: u32) -> impl FnOnce(E) -> ShapeRefusal {
 /// trait object (their slots of the head's column, counted by the one counter through
 /// `arity`), with every head parameter they name pushed to `joins`. `steps` is the walk's
 /// shared budget ([`MOST_REGION_STEPS`]).
-fn under<'id, A: Allocator + Copy>(
-    cx: &BrandedAlloc<'id, A>,
+fn under(
     tys: PTys<'_>,
     args: List,
     arity: &dyn Arity,
-    joins: &mut Vec<u32, A>,
-    stack: &mut BrandedVec<'id, PTy>,
+    joins: &mut Vec<u32>,
+    stack: &mut Vec<PTy>,
     steps: &mut u32,
     part: u32,
 ) -> Result<u32, ShapeRefusal> {
     stack.clear();
-    queue_args(cx, tys, args, stack, *steps, part)?;
+    queue_args(tys, args, stack, *steps, part)?;
     let mut n = 0u32;
     while let Some(x) = stack.pop() {
         *steps += 1;
@@ -985,17 +979,17 @@ fn under<'id, A: Allocator + Copy>(
             | PNode::Opaque(_, l)
             | PNode::Alias { args: l, .. }
             | PNode::Dynamic(l)
-            | PNode::ExTrait(_, l) => queue_args(cx, tys, l, stack, *steps, part)?,
+            | PNode::ExTrait(_, l) => queue_args(tys, l, stack, *steps, part)?,
             PNode::ExProj { args: l, term, .. } => {
-                stack.push(cx, term);
-                queue_args(cx, tys, l, stack, *steps, part)?;
+                stack.push(term);
+                queue_args(tys, l, stack, *steps, part)?;
             }
             PNode::Ref(_, c)
             | PNode::OutRef(c)
             | PNode::Ptr(_, c)
             | PNode::Slice(c)
             | PNode::Array(c, _)
-            | PNode::Pat(c, _) => stack.push(cx, c),
+            | PNode::Pat(c, _) => stack.push(c),
             PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Infer | PNode::Error => {
                 return Err(ShapeRefusal::Unnameable { part });
             }
@@ -1009,11 +1003,10 @@ fn under<'id, A: Allocator + Copy>(
 
 // Count pending visits before copying a list. Shared wide subtrees can otherwise
 // enqueue quadratic work before even the first exhausted step is popped.
-fn queue_args<'id, A: Allocator>(
-    cx: &BrandedAlloc<'id, A>,
+fn queue_args(
     tys: PTys<'_>,
     args: List,
-    stack: &mut BrandedVec<'id, PTy>,
+    stack: &mut Vec<PTy>,
     steps: u32,
     part: u32,
 ) -> Result<(), ShapeRefusal> {
@@ -1022,7 +1015,7 @@ fn queue_args<'id, A: Allocator>(
         return Err(ShapeRefusal::Bound { part, index: None });
     }
     for &arg in args.iter().rev() {
-        stack.push(cx, arg);
+        stack.push(arg);
     }
     Ok(())
 }
@@ -1043,11 +1036,13 @@ fn shape_index(n: usize, part: u32) -> Result<u32, ShapeRefusal> {
 }
 
 /// Sorts and dedups `joins[lo..]`; its new end.
-fn dedup_from<A: Allocator>(joins: &mut Vec<u32, A>, lo: u32, part: u32) -> Result<u32, ShapeRefusal> {
+fn dedup_from(joins: &mut Vec<u32>, lo: u32, part: u32) -> Result<u32, ShapeRefusal> {
     let lo = crate::u32_to_usize(lo);
-    joins.get_mut(lo..).ok_or(ShapeRefusal::Unknown { part })?.sort_unstable();
-    joins.dedup_range_by(lo.., |a, b| *a == *b);
-    shape_index(joins.len(), part)
+    let tail = joins.get_mut(lo..).ok_or(ShapeRefusal::Unknown { part })?;
+    tail.sort_unstable();
+    let end = lo + crate::dedup_sorted(tail, u32::eq);
+    joins.truncate(end);
+    shape_index(end, part)
 }
 
 /// Reads the generic shape of a head whose erased inputs and output are `inputs` and `output`
@@ -1056,24 +1051,12 @@ fn dedup_from<A: Allocator>(joins: &mut Vec<u32, A>, lo: u32, part: u32) -> Resu
 /// consume the column slot for slot. Refused: a closure or coroutine node, a count the facts
 /// do not know ([`ShapeRefusal::AdtUnknown`], [`ShapeRefusal::CountUnknown`]). The output's
 /// nodes go to `out.skel` when it holds a projection or an opaque type.
-pub fn read_shape<A: Allocator + Copy>(
+pub fn read_shape(
     tys: PTys<'_>,
     inputs: &[PTy],
     output: PTy,
     arity: &dyn Arity,
-    out: &mut ShapeBuf<A>,
-    alloc: A,
-) -> Result<(), ShapeRefusal> {
-    BrandedAlloc::scope(alloc, |cx| read_shape_in(cx, tys, inputs, output, arity, out))
-}
-
-fn read_shape_in<A: Allocator + Copy>(
-    cx: &BrandedAlloc<'_, A>,
-    tys: PTys<'_>,
-    inputs: &[PTy],
-    output: PTy,
-    arity: &dyn Arity,
-    out: &mut ShapeBuf<A>,
+    out: &mut ShapeBuf,
 ) -> Result<(), ShapeRefusal> {
     out.marks.clear();
     out.ends.clear();
@@ -1081,9 +1064,9 @@ fn read_shape_in<A: Allocator + Copy>(
     out.skel.clear();
     let mut projections = false;
     // The work list of [`under`], whose order does not matter (a count and a set).
-    let mut scratch = BrandedVec::<PTy>::new();
+    let mut scratch = Vec::<PTy>::new();
     // A work list in the lowering's order: popped last first, so children go in reversed.
-    let mut stack = BrandedVec::<PTy>::new();
+    let mut stack = Vec::<PTy>::new();
     // RegionCol::lay charges the signature root and all its children together.
     let mut steps = 1u32;
     // A projection or object can encode many slots in a single mark. Charge
@@ -1093,7 +1076,7 @@ fn read_shape_in<A: Allocator + Copy>(
         let part = shape_index(j, u32::MAX)?;
         let output_part = j == inputs.len();
         stack.clear();
-        stack.push(cx, top);
+        stack.push(top);
         while let Some(t) = stack.pop() {
             steps += 1;
             if steps > MOST_REGION_STEPS {
@@ -1133,15 +1116,15 @@ fn read_shape_in<A: Allocator + Copy>(
                 PNode::Ref(_, i) | PNode::OutRef(i) => {
                     remaining_slots = remaining_slots.checked_sub(1).ok_or(ShapeRefusal::Bound { part, index: None })?;
                     out.marks.push(Mark::Own);
-                    stack.push(cx, i);
+                    stack.push(i);
                 }
                 PNode::Ptr(_, i) | PNode::Slice(i) | PNode::Pat(i, _) | PNode::Array(i, _) => {
-                    stack.push(cx, i)
+                    stack.push(i)
                 }
                 // A fn pointer's positions are its inputs' then its output's (lib.rs `npos`), each
                 // the next region of the lifetime part (sig.rs reads a bound one as `Bound`).
                 PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) | PNode::FnPtr(l, _) => {
-                    queue_args(cx, tys, l, &mut stack, steps, part)?;
+                    queue_args(tys, l, &mut stack, steps, part)?;
                 }
                 PNode::Adt(_, l) => {
                     let slots = own_slots(t, node, arity, part)?;
@@ -1149,14 +1132,14 @@ fn read_shape_in<A: Allocator + Copy>(
                     for _ in 0..slots {
                         out.marks.push(Mark::Own);
                     }
-                    queue_args(cx, tys, l, &mut stack, steps, part)?;
+                    queue_args(tys, l, &mut stack, steps, part)?;
                 }
                 // The object bound, then what its bounds' arguments write (the column's slots
                 // of the node's children: `region_arity` counts `dyn` one, its children theirs).
                 PNode::Dynamic(l) => {
                     let lo = shape_index(out.joins.len(), part)?;
                     let written =
-                        under(cx, tys, l, arity, &mut out.joins, &mut scratch, &mut steps, part)?;
+                        under(tys, l, arity, &mut out.joins, &mut scratch, &mut steps, part)?;
                     let hi = dedup_from(&mut out.joins, lo, part)?;
                     let regions = written.checked_add(1).ok_or(ShapeRefusal::Bound { part, index: None })?;
                     remaining_slots = remaining_slots.checked_sub(regions).ok_or(ShapeRefusal::Bound { part, index: None })?;
@@ -1168,7 +1151,7 @@ fn read_shape_in<A: Allocator + Copy>(
                     let own = own_slots(t, node, arity, part)?;
                     let lo = shape_index(out.joins.len(), part)?;
                     let written =
-                        under(cx, tys, args, arity, &mut out.joins, &mut scratch, &mut steps, part)?;
+                        under(tys, args, arity, &mut out.joins, &mut scratch, &mut steps, part)?;
                     let hi = dedup_from(&mut out.joins, lo, part)?;
                     let regions = own.checked_add(written).ok_or(ShapeRefusal::Bound { part, index: None })?;
                     remaining_slots = remaining_slots.checked_sub(regions).ok_or(ShapeRefusal::Bound { part, index: None })?;
@@ -1306,20 +1289,20 @@ pub enum DropFact {
 /// Inline work stack for type walks (`npos_positions`, `positions_all_opaque`, `is_copy`,
 /// `needs_drop`): zero heap allocation up to depth 16, spilling to an explicit-allocator `Vec`
 /// only past 16.
-pub struct TyStack<A: Allocator> {
+pub struct TyStack {
     inline: [PTy; 16],
     len: usize,
-    spill: Vec<PTy, A>,
+    spill: Vec<PTy>,
 }
 
-impl<A: Allocator> TyStack<A> {
+impl TyStack {
     fn fits(&self, steps: u32, count: usize) -> bool {
         count <= crate::u32_to_usize(MOST_REGION_STEPS - steps).saturating_sub(self.len + self.spill.len())
     }
 
     #[inline]
-    pub fn new(root: PTy, alloc: A) -> Self {
-        Self { inline: [root; 16], len: 1, spill: Vec::new_in(alloc) }
+    pub fn new(root: PTy) -> Self {
+        Self { inline: [root; 16], len: 1, spill: Vec::new() }
     }
 
     #[inline]
@@ -1362,16 +1345,15 @@ impl<A: Allocator> TyStack<A> {
 /// Builds a dense O(1) first-match index table (`u32::MAX` sentinel) from a column of row ids.
 /// An empty table signals no index, including when a dense index would exceed 64 MiB
 /// or a row number cannot be distinguished from the sentinel.
-pub fn index_rows<T: Copy, A: Allocator>(
+pub fn index_rows<T: Copy>(
     col: &[T],
     len: usize,
     ix: impl Fn(T) -> usize,
-    alloc: A,
-) -> Vec<u32, A> {
+) -> Vec<u32> {
     if col.is_empty() || len > crate::machine::MAX_BODY_NODES || col.len() > crate::u32_to_usize(u32::MAX) {
-        return Vec::new_in(alloc);
+        return Vec::new();
     }
-    let mut table = Vec::from_elem_in(u32::MAX, len, alloc);
+    let mut table = alloc::vec![u32::MAX; len];
     for (i, &k) in (0..u32::MAX).zip(col.iter()) {
         if let Some(slot) = table.get_mut(ix(k)) {
             if *slot == u32::MAX {
@@ -1421,12 +1403,11 @@ pub enum ClosureCopy<'a, 'c> {
 }
 
 /// Memo table, facts, and allocator for [`pty_is_copy`].
-pub struct CopyWalk<'a, 'c, F: Facts, A: Allocator + Copy> {
+pub struct CopyWalk<'a, 'c, F: Facts> {
     pub facts: &'a F,
     pub copy_memo: &'a [core::cell::Cell<u8>],
     pub adt_args: AdtCopyArgs,
     pub closures: ClosureCopy<'a, 'c>,
-    pub alloc: A,
 }
 
 /// Whether `Copy` is proven, ruled out, or depends on an unresolved conditional proof.
@@ -1439,8 +1420,8 @@ pub enum CopyAns {
 
 /// Whether a value of `root` is `Copy`, memoized in `walk.copy_memo`
 /// (`0` = unknown, `1` = false, `2` = true).
-pub fn pty_is_copy<'a, 'c, F: Facts, A: Allocator + Copy, E>(
-    walk: CopyWalk<'a, 'c, F, A>,
+pub fn pty_is_copy<'a, 'c, F: Facts, E>(
+    walk: CopyWalk<'a, 'c, F>,
     root: PTy,
     node: impl Fn(PTy) -> Option<PNode>,
     list: impl Fn(List) -> Option<&'a [PTy]>,
@@ -1454,8 +1435,8 @@ pub fn pty_is_copy<'a, 'c, F: Facts, A: Allocator + Copy, E>(
 }
 
 /// Checks `Copy` while keeping unresolved conditional proofs distinct from traversal errors.
-pub fn pty_is_copy_ans<'a, 'c, F: Facts, A: Allocator + Copy, E>(
-    walk: CopyWalk<'a, 'c, F, A>,
+pub fn pty_is_copy_ans<'a, 'c, F: Facts, E>(
+    walk: CopyWalk<'a, 'c, F>,
     root: PTy,
     node: impl Fn(PTy) -> Option<PNode>,
     list: impl Fn(List) -> Option<&'a [PTy]>,
@@ -1512,7 +1493,7 @@ pub fn pty_is_copy_ans<'a, 'c, F: Facts, A: Allocator + Copy, E>(
         }
         Ok(CopyAns::NonCopy)
     };
-    let mut stack = TyStack::new(root, walk.alloc);
+    let mut stack = TyStack::new(root);
     let mut steps = 0u32;
     let mut saw_unknown = false;
     while let Some(t) = stack.pop() {
@@ -1672,12 +1653,11 @@ pub enum ClosureDrop<'a, 'c> {
 }
 
 /// Memo tables, facts, and allocator for [`pty_needs_drop`].
-pub struct DropWalk<'a, 'c, F: Facts, A: Allocator + Copy> {
+pub struct DropWalk<'a, 'c, F: Facts> {
     pub facts: &'a F,
     pub copy_memo: &'a [core::cell::Cell<u8>],
     pub drop_memo: &'a [core::cell::Cell<u8>],
     pub closures: ClosureDrop<'a, 'c>,
-    pub alloc: A,
 }
 
 /// Whether dropping a value of `root` may run code, memoized in `walk.drop_memo`
@@ -1686,8 +1666,8 @@ pub struct DropWalk<'a, 'c, F: Facts, A: Allocator + Copy> {
 /// drop elaboration's question, where a drop of a value that needs none runs
 /// empty glue and changes no program's behaviour. The borrow lowering, where "drops" reads
 /// regions, asks [`pty_needs_drop_noting`].
-pub fn pty_needs_drop<'a, 'c, F: Facts, A: Allocator + Copy, E>(
-    walk: DropWalk<'a, 'c, F, A>,
+pub fn pty_needs_drop<'a, 'c, F: Facts, E>(
+    walk: DropWalk<'a, 'c, F>,
     root: PTy,
     is_copy: impl FnOnce() -> Result<bool, E>,
     node: impl Fn(PTy) -> Option<PNode>,
@@ -1700,8 +1680,8 @@ pub fn pty_needs_drop<'a, 'c, F: Facts, A: Allocator + Copy, E>(
 /// [`pty_needs_drop`], calling `unread(adt, fact)` each time an unanswered drop fact of `adt`
 /// is taken as "drops" (the stricter reading), so the caller can note it. A [`Facts::drop_args`]
 /// row of another length than the ADT's arguments is [`DropWalkError::Malformed`].
-pub fn pty_needs_drop_noting<'a, 'c, F: Facts, A: Allocator + Copy, E>(
-    walk: DropWalk<'a, 'c, F, A>,
+pub fn pty_needs_drop_noting<'a, 'c, F: Facts, E>(
+    walk: DropWalk<'a, 'c, F>,
     root: PTy,
     is_copy: impl FnOnce() -> Result<bool, E>,
     node: impl Fn(PTy) -> Option<PNode>,
@@ -1759,7 +1739,7 @@ pub fn pty_needs_drop_noting<'a, 'c, F: Facts, A: Allocator + Copy, E>(
         }
         return Ok(ans);
     }
-    let mut stack = TyStack::new(root, walk.alloc);
+    let mut stack = TyStack::new(root);
     let mut steps = 0u32;
     while let Some(t) = stack.pop() {
         steps += 1;

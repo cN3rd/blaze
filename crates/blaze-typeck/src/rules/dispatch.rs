@@ -1,9 +1,7 @@
 //! Late lint routing over settled inference and the body's item-relative columns.
 
-use blaze_own::cap::VecCompat;
 use blaze_lint_defs::{Level, LintId};
-use blaze_own::AllocFailure;
-use blaze_own::blaze_int::{Cast, idx};
+use crate::AllocationCause;
 use alloc::vec::Vec as Column;
 
 use crate::body::{BodyView, Expr, Lit, Pat, Stmt};
@@ -227,7 +225,7 @@ impl Rule {
 
 // The masks below use contiguous runs of bits. Keep the registry in bit order.
 const _: () = {
-    assert!(Rule::ALL.len() <= idx(u128::BITS));
+    assert!(Rule::ALL.len() <= u128::BITS as usize);
     let mut rules = Rule::ALL;
     let mut slot = 0;
     while let Some((&rule, rest)) = rules.split_first() {
@@ -502,7 +500,7 @@ const METHOD_ROWS: [(u64, MethodTag); METHODS.len()] = {
 // integers and verify the full ID on lookup, including for names outside the vocabulary.
 const fn method_slot(id: u64, multiplier: u64) -> usize {
     let [high, ..] = id.wrapping_mul(multiplier).to_be_bytes();
-    (high as usize)
+    high as usize
 }
 
 const METHOD_NAME_PHF: (u64, [u8; 256]) = {
@@ -593,8 +591,8 @@ pub(super) fn visit<E>(
     Ok(())
 }
 
-pub(crate) fn run<'a, W: World, C: TypeCtx>(
-    machine: &mut Machine<'_, '_, '_, 'a, W, C>,
+pub(crate) fn run<W: World, C: TypeCtx>(
+    machine: &mut Machine<'_, '_, '_, W, C>,
     lints: LintRun<'_>,
 ) -> Result<(), Stop> {
     if lints.active.is_empty() || !machine.diags.is_empty() {
@@ -605,12 +603,11 @@ pub(crate) fn run<'a, W: World, C: TypeCtx>(
     if body.exprs.len().max(body.pats.len()).max(body.stmts.len()) > (u32::MAX as usize) {
         return Err(CheckError::Limit(Limit::Table).into());
     }
-    let alloc = machine.alloc;
-    let mut used = crate::scratch_vec::<u32>(alloc);
-    let mut ints = crate::scratch_vec::<LintRow>(alloc);
-    let mut raw_ptr_params = crate::scratch_vec::<bool>(alloc);
-    let mut const_paths = crate::scratch_vec::<bool>(alloc);
-    let mut pending_blocks = crate::scratch_vec(alloc);
+    let mut used = alloc::vec::Vec::<u32>::new();
+    let mut ints = alloc::vec::Vec::<LintRow>::new();
+    let mut raw_ptr_params = alloc::vec::Vec::<bool>::new();
+    let mut const_paths = alloc::vec::Vec::<bool>::new();
+    let mut pending_blocks = alloc::vec::Vec::new();
     let mut pass = Pass {
         machine,
         source: lints.source,
@@ -628,7 +625,7 @@ pub(crate) fn run<'a, W: World, C: TypeCtx>(
         const_paths: &mut const_paths,
     };
     if enabled(lints.active.0, WhileImmutableCondition) && !pass.machine.defs.is_empty() {
-        ({ pass.const_paths.try_resize(body.exprs.len(), false) }).map_err(table_alloc)?;
+        ({ crate::error::resize(&mut pass.const_paths, body.exprs.len(), false) }).map_err(table_alloc)?;
         for &(at, def) in pass.machine.defs.iter() {
             if let crate::diag::At::Expr(e) = at {
                 let slot = pass.const_paths.get_mut(e.ix())
@@ -640,13 +637,13 @@ pub(crate) fn run<'a, W: World, C: TypeCtx>(
     if lints.active.0 & LOCAL_BLOCK_RULES != 0
         || (lints.source.is_some() && enabled(lints.active.0, UnusedVariables))
     {
-        ({ pass.used.try_resize(body.pats.len(), 0) }).map_err(table_alloc)?;
+        ({ crate::error::resize(&mut pass.used, body.pats.len(), 0) }).map_err(table_alloc)?;
     }
     if lints.active.0 & (BINARY_RULES | OutOfBoundsIndexing.bit() | ManualMemcpy.bit()
         | InvertedSaturatingSub.bit() | UninitVec.bit()) != 0
         && !body.call_arg_ints.is_empty()
     {
-        ({ pass.ints.try_resize(body.exprs.len(), LintRow::MISSING) }).map_err(table_alloc)?;
+        ({ crate::error::resize(&mut pass.ints, body.exprs.len(), LintRow::MISSING) }).map_err(table_alloc)?;
         for (i, &(expr, _)) in body.call_arg_ints.iter().enumerate() {
             if let Some(slot) = pass.ints.get_mut(expr.ix()) {
                 *slot = LintRow::new(i)?;
@@ -693,7 +690,7 @@ impl LintRow {
         if self.0 == Self::MISSING.0 {
             return None;
         }
-        rows.get((self.0 as usize))
+        rows.get(self.0 as usize)
     }
 }
 
@@ -704,16 +701,16 @@ fn lint_row_preserves_full_payload_and_reserves_missing() -> Result<(), CheckErr
     assert_eq!(LintRow::MISSING.get(&rows), None);
     assert_eq!(LintRow::new(0)?.get(&rows), Some(&0));
     assert_eq!(LintRow::new(1)?.get(&rows), Some(&u128::MAX));
-    assert!(matches!(LintRow::new(idx(u32::MAX)), Err(CheckError::Limit(Limit::Table))));
+    assert!(matches!(LintRow::new(u32::MAX as usize), Err(CheckError::Limit(Limit::Table))));
     Ok(())
 }
 
-pub(super) struct Pass<'s, 'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
-    pub machine: &'s mut Machine<'b, 'w, 'c, 'a, W, C>,
+pub(super) struct Pass<'s, 'b, 'w, 'c, W: World, C: TypeCtx> {
+    pub machine: &'s mut Machine<'b, 'w, 'c, W, C>,
     source: Option<&'s str>,
     findings: &'s mut Column<TypedLintFinding>,
     pub used: &'s mut Column<u32>,
-    failure: Option<AllocFailure>,
+    failure: Option<AllocationCause>,
     alt_patterns: bool,
     read_callees: bool,
     ints: &'s mut Column<LintRow>,
@@ -721,7 +718,7 @@ pub(super) struct Pass<'s, 'b, 'w, 'c, 'a, W: World, C: TypeCtx> {
     pub(super) const_paths: &'s mut Column<bool>,
 }
 
-impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
     fn dispatch(
         &mut self,
         node: Node,

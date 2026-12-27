@@ -17,7 +17,6 @@
 //! plus the kind's code ([`var_index`]). Region bindings record their positions interleaved
 //! with blaze-ty's binding log, so fulfillment cursors remain valid across later bindings.
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_solve::error::{Malformed, Met, SolveError};
 use blaze_solve::term::{
@@ -30,7 +29,7 @@ use blaze_ty::{
     Region, RegionKind, Ty, TyCx, TyKind, UintTy, Universe, VarId, VarKind,
 };
 
-impl super::InferCtxIn<'_, '_> {
+impl super::InferCtxIn<'_> {
     /// Retain the binder so each use of a higher-ranked assumption gets fresh regions.
     pub(crate) fn assume_bound(&mut self, goal: crate::ty::Goal, binders: u32) {
         let pred = self.pred(goal);
@@ -58,8 +57,8 @@ fn slot(n: Node, v: u32) -> u32 {
 }
 
 /// The solver's view of one task's blaze-ty context.
-pub struct Terms<'a> {
-    pub cx: TermCx<'a>,
+pub struct Terms {
+    pub cx: TermCx,
     /// List interning scratch shared with typeck. Each writer clears it before use.
     pub(super) args: Vec<Arg>,
     /// Scratch: the goals relating emitted.
@@ -67,8 +66,8 @@ pub struct Terms<'a> {
 }
 
 /// Track typeck and solver probes together so only live marks reach the arena.
-pub struct TermCx<'a> {
-    arena: TyCx<'a>,
+pub struct TermCx {
+    arena: TyCx,
     probes: Vec<TermsSnapshot>,
     re_binds: Vec<RegionClass>,
     /// (position in the combined binding log, former region root). Commit retains
@@ -89,21 +88,21 @@ pub struct TermsSnapshot {
     probes: usize,
 }
 
-impl<'a> core::ops::Deref for TermCx<'a> {
-    type Target = TyCx<'a>;
+impl core::ops::Deref for TermCx {
+    type Target = TyCx;
 
     fn deref(&self) -> &Self::Target {
         &self.arena
     }
 }
 
-impl<'a> core::ops::DerefMut for TermCx<'a> {
+impl core::ops::DerefMut for TermCx {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.arena
     }
 }
 
-impl TermCx<'_> {
+impl TermCx {
     fn mark(&mut self) -> TermsSnapshot {
         let s = TermsSnapshot { ty: self.arena.snapshot(), re_log: self.re_log.len(), probes: self.probes.len() };
         self.probes.push(s);
@@ -229,7 +228,7 @@ pub(crate) fn s_int(i: IntTy) -> s::IntTy {
     }
 }
 
-pub(crate) fn mk_int(tys: &mut blaze_ty::Tys<'_>, i: s::IntTy) -> Ty {
+pub(crate) fn mk_int(tys: &mut blaze_ty::Tys, i: s::IntTy) -> Ty {
     match i {
         s::IntTy::Isize => Ty::int(IntTy::Isize),
         s::IntTy::I8 => Ty::int(IntTy::I8),
@@ -255,7 +254,7 @@ pub(crate) fn s_uint(i: UintTy) -> s::UintTy {
     }
 }
 
-pub(crate) fn mk_uint(tys: &mut blaze_ty::Tys<'_>, i: s::UintTy) -> Ty {
+pub(crate) fn mk_uint(tys: &mut blaze_ty::Tys, i: s::UintTy) -> Ty {
     match i {
         s::UintTy::Usize => Ty::uint(UintTy::Usize),
         s::UintTy::U8 => Ty::uint(UintTy::U8),
@@ -316,7 +315,7 @@ pub(crate) fn s_val_ty(t: TyKind) -> Option<s::ValTy> {
 }
 
 /// blaze-ty's type of a solver const value's type.
-pub(crate) fn b_val_ty(tys: &mut blaze_ty::Tys<'_>, t: s::ValTy) -> Ty {
+pub(crate) fn b_val_ty(tys: &mut blaze_ty::Tys, t: s::ValTy) -> Ty {
     match t {
         s::ValTy::Bool => Ty::BOOL,
         s::ValTy::Char => Ty::CHAR,
@@ -385,11 +384,11 @@ fn met(n: Node) -> Met {
     }
 }
 
-impl<'a> Terms<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Terms<'a> {
+impl Terms {
+    pub fn new_in() -> Terms {
         Terms {
             cx: TermCx {
-                arena: TyCx::new_in(alloc),
+                arena: TyCx::new_in(),
                 probes: Vec::new(),
                 re_binds: Vec::new(),
                 re_log: Vec::new(),
@@ -407,9 +406,9 @@ impl<'a> Terms<'a> {
 
     /// Only the variable tables have a public rewind. Recreate the interner so even
     /// numeric node handles, item metadata and type properties match a fresh context.
-    pub(super) fn reset_body(&mut self, alloc: Alloc<'a>, root: blaze_ty::VarSnapshot) {
+    pub(super) fn reset_body(&mut self, root: blaze_ty::VarSnapshot) {
         self.cx.vars.rollback_to(root);
-        let mut fresh = TyCx::new_in(alloc);
+        let mut fresh = TyCx::new_in();
         core::mem::swap(&mut fresh.vars, &mut self.cx.vars);
         self.cx.arena = fresh;
         self.args.clear();
@@ -453,9 +452,8 @@ impl<'a> Terms<'a> {
         if !has_vars(root) || matches!(self.kind(t), K::Infer(_)) {
             return Ok(root);
         }
-        let alloc = self.cx.tys.allocator();
-        let mut work = crate::scratch_vec(alloc);
-        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut work = alloc::vec::Vec::new();
+        let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         work.push(t);
         while let Some(term) = work.pop() {
             if !seen.insert(term.0) {
@@ -580,9 +578,8 @@ impl<'a> Terms<'a> {
         }
         let mut count = 0;
         if self.cx.tys.node_flags(io.node()).outer_binder() != 0 {
-            let alloc = self.cx.tys.allocator();
-            let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-            let mut work = crate::scratch_vec(alloc);
+            let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+            let mut work = alloc::vec::Vec::new();
             let sig = self.slist(io);
             // Count scheduled edges as well as distinct nodes. Nested binders
             // can reach the same DAG node at many different depths.
@@ -926,7 +923,7 @@ impl<'a> Terms<'a> {
     }
 }
 
-impl<'a> blaze_solve::Tys for Terms<'a> {
+impl blaze_solve::Tys for Terms {
     type Snapshot = TermsSnapshot;
     const REGIONS_BIND: bool = true;
 
@@ -1347,7 +1344,7 @@ impl<'a> blaze_solve::Tys for Terms<'a> {
 fn solver_indices_keep_their_kind_and_exact_high_water_mark() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let mut terms = Terms::new_in(blaze_own::testing::heap().alloc());
+    let mut terms = Terms::new_in();
     assert_eq!(terms.var_count(), 0);
     for kind in [VarKind::Ty, VarKind::Int, VarKind::Float, VarKind::Region, VarKind::Const] {
         let last = VarId { kind, index: u32::MAX / 8 };
@@ -1373,8 +1370,7 @@ fn solver_indices_keep_their_kind_and_exact_high_water_mark() -> Result<(), Solv
 fn rollback_rejects_reused_marks_and_nested_stale_variables() {
     use blaze_solve::Tys as _;
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut terms = Terms::new_in(alloc);
+    let mut terms = Terms::new_in();
     let mark = terms.cx.snapshot();
     let var = terms.cx.next_ty_var();
     let slice = terms.cx.tys.slice(var);
@@ -1403,8 +1399,7 @@ fn unknown_abi_cannot_alias_rust_or_header_flags() {
 fn wake_cursor_sees_interleaved_region_and_type_bindings() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut terms = Terms::new_in(alloc);
+    let mut terms = Terms::new_in();
     let mut deferred = Vec::new();
     let r = terms.fresh(SVarKind::Region)?;
     let s = terms.fresh(SVarKind::Region)?;
@@ -1434,7 +1429,7 @@ fn wake_cursor_sees_interleaved_region_and_type_bindings() -> Result<(), SolveEr
 fn region_union_balances_a_chain_and_undo_restores_sizes() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let mut terms = Terms::new_in(blaze_own::testing::heap().alloc());
+    let mut terms = Terms::new_in();
     let first = terms.fresh(SVarKind::Region)?;
     let snap = terms.snapshot();
     let mut previous = first;
@@ -1457,8 +1452,7 @@ fn region_union_balances_a_chain_and_undo_restores_sizes() -> Result<(), SolveEr
 fn repeated_region_is_one_binding_across_relations_and_probes() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut terms = Terms::new_in(alloc);
+    let mut terms = Terms::new_in();
     let mut deferred = Vec::new();
     let a = terms.mk(K::RePlaceholder(1, 0))?;
     let b = terms.mk(K::RePlaceholder(1, 1))?;
@@ -1492,8 +1486,7 @@ fn repeated_region_is_one_binding_across_relations_and_probes() -> Result<(), So
 fn region_union_cannot_leak_a_newer_placeholder() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut terms = Terms::new_in(alloc);
+    let mut terms = Terms::new_in();
     let mut deferred = Vec::new();
     let outer = terms.fresh(SVarKind::Region)?;
     let a = terms.mk(K::RePlaceholder(1, 0))?;
@@ -1514,7 +1507,7 @@ fn region_union_cannot_leak_a_newer_placeholder() -> Result<(), SolveError> {
 fn reindexing_a_bound_variable_preserves_its_sort() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let mut terms = Terms::new_in(blaze_own::testing::heap().alloc());
+    let mut terms = Terms::new_in();
     let old = [
         terms.cx.tys.bound(2, 3).node(),
         terms.cx.tys.re_bound(2, 3).node(),
@@ -1532,11 +1525,10 @@ fn reindexing_a_bound_variable_preserves_its_sort() -> Result<(), SolveError> {
 }
 
 #[cfg(test)]
-fn rigid_round_trip(terms: &mut Terms<'_>, t: STy) -> Result<Vec<u32>, SolveError> {
+fn rigid_round_trip(terms: &mut Terms, t: STy) -> Result<Vec<u32>, SolveError> {
     use blaze_solve::Tys as _;
     use blaze_solve::canon::{Canon, Decode};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let kind = terms.kind(t);
     let rebuilt = if let K::FnPtr(io, h) = kind {
         terms.mk_fn_ptr(io, h, terms.fn_binder(t))?
@@ -1545,8 +1537,8 @@ fn rigid_round_trip(terms: &mut Terms<'_>, t: STy) -> Result<Vec<u32>, SolveErro
     };
     assert_eq!(rebuilt, t);
     let mut words = Vec::new();
-    Canon::new_in(alloc).term(terms, &mut words, t)?;
-    let mut decode = Decode::new_in(alloc);
+    Canon::new().term(terms, &mut words, t)?;
+    let mut decode = Decode::new();
     assert!(decode.run(terms, &words)?.is_none());
     assert_eq!(decode.take_ty(), Some(t));
     assert_eq!(decode.take_ty(), None);
@@ -1558,18 +1550,17 @@ fn rigid_round_trip(terms: &mut Terms<'_>, t: STy) -> Result<Vec<u32>, SolveErro
 fn type_and_const_slots_are_distinct_in_terms_and_canonical_keys() -> Result<(), SolveError> {
     use blaze_solve::{Tys as _, fold};
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut terms = Terms::new_in(alloc);
+    let mut terms = Terms::new_in();
     let mut deferred = Vec::new();
-    let mut scratch = fold::Scratch::new_in(alloc);
+    let mut scratch = fold::Scratch::new();
     let wide = terms.cx.tys.const_placeholder(Universe(1), u32::MAX);
     let wide_ty = terms.cx.tys.placeholder(Universe(1), u32::MAX);
     let wide_bound = terms.cx.tys.const_bound(1, u32::MAX);
-    let mut other = Terms::new_in(alloc);
+    let mut other = Terms::new_in();
     let _ = other.cx.tys.const_bound(0, 1);
     for node in [wide.node(), wide_ty.node(), wide_bound.node()] {
         let words = rigid_round_trip(&mut terms, STy(node.bits()))?;
-        let mut decode = blaze_solve::canon::Decode::new_in(alloc);
+        let mut decode = blaze_solve::canon::Decode::new();
         assert!(decode.run(&mut other, &words)?.is_none());
         let Some(rebuilt) = decode.take_ty() else { panic!("wide slot in a different arena") };
         assert_eq!(&rigid_round_trip(&mut other, rebuilt)?[..], &words[..]);
@@ -1621,8 +1612,7 @@ fn type_and_const_slots_are_distinct_in_terms_and_canonical_keys() -> Result<(),
 fn rigid_regions_and_object_bounds_keep_their_scope_and_slot() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut terms = Terms::new_in(alloc);
+    let mut terms = Terms::new_in();
     let mut deferred = Vec::new();
     let f = terms.bdef(SDef(1));
     let g = terms.bdef(SDef(2));
@@ -1663,10 +1653,9 @@ fn rigid_regions_and_object_bounds_keep_their_scope_and_slot() -> Result<(), Sol
 fn higher_ranked_signatures_survive_canonical_decode_and_changed_children() -> Result<(), SolveError> {
     use blaze_solve::{Tys as _, fold};
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut terms = Terms::new_in(alloc);
+    let mut terms = Terms::new_in();
     let mut deferred = Vec::new();
-    let mut scratch = fold::Scratch::new_in(alloc);
+    let mut scratch = fold::Scratch::new();
     let a = terms.cx.tys.re_bound(0, 0);
     let b = terms.cx.tys.re_bound(0, 1);
     let input = terms.cx.tys.reference(a, Ty::BOOL, Mutability::Not);
@@ -1706,14 +1695,13 @@ fn higher_ranked_signatures_survive_canonical_decode_and_changed_children() -> R
 fn canonical_regions_use_the_defining_item_across_arenas() -> Result<(), SolveError> {
     use blaze_solve::{Tys as _, canon::Decode};
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut source = Terms::new_in(alloc);
-    let mut target = Terms::new_in(alloc);
+    let mut source = Terms::new_in();
+    let mut target = Terms::new_in();
     let _ = target.mk_region_param(Some(SDef(92)), 4)?;
     for scope in [None, Some(SDef(91))] {
         let original = source.mk_region_param(scope, u32::MAX)?;
         let words = rigid_round_trip(&mut source, original)?;
-        let mut decode = Decode::new_in(alloc);
+        let mut decode = Decode::new();
         assert!(decode.run(&mut target, &words)?.is_none());
         let expected = target.mk_region_param(scope, u32::MAX)?;
         assert_eq!(decode.take_ty(), Some(expected));
@@ -1727,9 +1715,8 @@ fn canonical_regions_use_the_defining_item_across_arenas() -> Result<(), SolveEr
 fn portable_const_and_region_slots_open_in_their_own_sorts() -> Result<(), SolveError> {
     use blaze_solve::{Tys as _, facts::Portable, fold};
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut terms = Terms::new_in(alloc);
-    let mut scratch = fold::Scratch::new_in(alloc);
+    let mut terms = Terms::new_in();
+    let mut scratch = fold::Scratch::new();
     let nodes = [
         K::ReParam(0), K::Param(0), K::Bound(0, CONST_SLOT),
         K::Array(STy(1), STy(2)), K::Ref(STy(0), STy(3), s::Mutbl::Not),
@@ -1753,18 +1740,17 @@ fn canonical_slots_decode_as_fresh_variables_of_their_original_sort() -> Result<
     use blaze_solve::Tys as _;
     use blaze_solve::canon::{Canon, Decode};
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut terms = Terms::new_in(alloc);
+    let mut terms = Terms::new_in();
     let t = terms.fresh(SVarKind::Ty)?;
     let n = terms.fresh(SVarKind::Const)?;
     let r = terms.fresh(SVarKind::Region)?;
     let array = terms.mk(K::Array(t, n))?;
     let reference = terms.mk(K::Ref(r, array, s::Mutbl::Not))?;
     let mut words = Vec::new();
-    let mut canon = Canon::new_in(alloc);
+    let mut canon = Canon::new();
     canon.term(&terms, &mut words, reference)?;
     assert_eq!(&canon.orig[..], &[r, t, n]);
-    let mut decode = Decode::new_in(alloc);
+    let mut decode = Decode::new();
     assert!(decode.run(&mut terms, &words)?.is_none());
     let Some(rebuilt) = decode.take_ty() else { panic!("decoded reference") };
     let K::Ref(rr, arr, s::Mutbl::Not) = terms.kind(rebuilt) else { panic!("lost reference") };
@@ -1782,8 +1768,7 @@ fn canonical_slots_decode_as_fresh_variables_of_their_original_sort() -> Result<
 fn free_variables_cannot_capture_a_signature_binder() -> Result<(), SolveError> {
     use blaze_solve::Tys as _;
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut terms = Terms::new_in(alloc);
+    let mut terms = Terms::new_in();
     let mut deferred = Vec::new();
     let var = terms.fresh(SVarKind::Ty)?;
     let r = terms.mk(K::ReBound(0, 0))?;

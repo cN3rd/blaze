@@ -12,7 +12,6 @@
 // #![blaze::sans_io]
 
 use hashbrown::HashMap;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::body::{BodyView, Expr};
@@ -163,30 +162,28 @@ fn is_authorized_verifier(
 }
 
 /// Checks a single list of `(site, constructed_adt, kind)` sites against `decls`.
-pub fn check_verified_by_sites<'a>(
+pub fn check_verified_by_sites(
     owner_fn: ItemKey,
     owner_fn_name: Name,
     sites: &[(ExprId, ItemKey, ConstructionKind)],
     decls: &[VerifiedByDecl],
-    alloc: Alloc<'a>,
 ) -> Result<VerifiedByProof, Vec<VerifiedByViolation>> {
-    check_constructors(owner_fn, owner_fn_name, sites.iter().copied(), sites.len(), decls, alloc)
+    check_constructors(owner_fn, owner_fn_name, sites.iter().copied(), sites.len(), decls)
 }
 
-fn check_constructors<'a>(
+fn check_constructors(
     owner_fn: ItemKey,
     owner_fn_name: Name,
     sites: impl Iterator<Item = (ExprId, ItemKey, ConstructionKind)>,
     expr_count: usize,
     decls: &[VerifiedByDecl],
-    alloc: Alloc<'a>,
 ) -> Result<VerifiedByProof, Vec<VerifiedByViolation>> {
     let (Ok(exprs_checked), Ok(decls_checked)) = (u32::try_from(expr_count), u32::try_from(decls.len())) else {
         return Err(Vec::new());
     };
     // Index only the forbidden constructors. Traversal is bounded by the input and
     // emitted diagnostics, with no prefix that can establish a whole-body proof.
-    let mut forbidden = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut forbidden = HashMap::with_hasher(foldhash::fast::FixedState::default());
     for decl in decls {
         if !is_authorized_verifier(decl, owner_fn, owner_fn_name) {
             forbidden.entry(decl.adt).or_insert_with(|| Vec::new()).push(decl);
@@ -225,13 +222,12 @@ fn check_constructors<'a>(
 /// Any construction of a protected proof-token struct outside its designated `verifier_fn` is
 /// refused with [`VerifiedByViolation`]. An empty error vector means a count
 /// cannot be represented in the proof, so no whole-body proof can be issued.
-pub fn check_verified_by_constructions<'a>(
+pub fn check_verified_by_constructions(
     owner_fn: ItemKey,
     owner_fn_name: Name,
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     decls: &[VerifiedByDecl],
-    alloc: Alloc<'a>,
 ) -> Result<VerifiedByProof, Vec<VerifiedByViolation>> {
     if decls.is_empty() {
         return Ok(VerifiedByProof { owner_fn, exprs_checked: 0, decls_checked: 0 });
@@ -258,7 +254,7 @@ pub fn check_verified_by_constructions<'a>(
             None
         }
     });
-    check_constructors(owner_fn, owner_fn_name, sites, body.exprs.len(), decls, alloc)
+    check_constructors(owner_fn, owner_fn_name, sites, body.exprs.len(), decls)
 }
 
 #[cfg(test)]
@@ -296,7 +292,6 @@ mod tests {
 
     #[test]
     fn proof_requires_inspecting_sites_beyond_the_old_prefix_limit() {
-        let alloc = blaze_own::testing::heap().alloc();
         let protected = ItemKey(1);
         let decl = VerifiedByDecl {
             adt: protected,
@@ -310,7 +305,7 @@ mod tests {
             (ExprId(i), adt, ConstructionKind::UnitCtor)
         });
         let count = crate::u32_to_usize(end) + 1;
-        let Err(err) = check_constructors(ItemKey(3), Name::of("other"), sites, count, &[decl], alloc) else {
+        let Err(err) = check_constructors(ItemKey(3), Name::of("other"), sites, count, &[decl]) else {
             panic!("a forbidden final site must invalidate the proof");
         };
         assert_eq!(err.len(), 1);
@@ -319,8 +314,6 @@ mod tests {
 
     #[test]
     fn enforces_verified_by_struct_construction_exclusivity() {
-        let h = blaze_own::testing::heap();
-        let alloc = h.alloc();
 
         let header_adt = ItemKey(100);
         let digest_adt = ItemKey(101);
@@ -353,7 +346,6 @@ mod tests {
                 (ExprId(2), plain_adt, ConstructionKind::StructLiteral),
             ],
             &decls,
-            alloc,
         ) else {
             panic!("authorized verifier_fn may construct VerifiedHeader");
         };
@@ -370,7 +362,6 @@ mod tests {
                 (ExprId(9), plain_adt, ConstructionKind::StructLiteral),
             ],
             &decls,
-            alloc,
         ) else {
             panic!("constructing verified_by structs outside verifier_fn must fail");
         };

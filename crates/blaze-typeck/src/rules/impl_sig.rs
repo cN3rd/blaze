@@ -19,7 +19,6 @@
 //! different `ItemKey`s and field layouts) would type-check internally against its own signature
 //! while callers type-check against the trait signature, silently generating mismatched-layout code.
 
-use blaze_own::Alloc;
 
 use crate::diag::{About, At, DiagCode, PendingDiag, PendingGoal};
 use crate::error::{CheckError, Limit, Stop, table_alloc};
@@ -43,7 +42,7 @@ enum ImplSigFinding {
     UnmetForFields { at: At, container: Ty },
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Checks `self.body.owner`'s signature and where-clauses against the corresponding trait
     /// item when `owner` belongs to a trait impl. Called at the start of [`Self::start_body`]
     /// BEFORE `owner`'s own where-clauses are assumed into `self.ty`.
@@ -165,7 +164,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         // Collect all findings inside a clean probe so none of the temporary trait-derived
         // assumptions, obligations, or probe-local inference variables leak into the body walk.
-        let mut findings = crate::scratch_vec::<ImplSigFinding>(self.alloc);
+        let mut findings = alloc::vec::Vec::<ImplSigFinding>::new();
         let mut record = |finding| findings.push(finding);
         let probe_res: Result<(), Stop> = self.probe(|m| {
             // 1. Assume the impl header's predicates (e.g. `B: DirectFsBackend`).
@@ -186,8 +185,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }).into());
             }
             let trait_cap = crate::u32_to_usize(trait_total);
-            let mut trait_args = crate::scratch_vec::<Ty>(m.alloc);
-            ({  trait_args.try_reserve(trait_cap) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+            let mut trait_args = alloc::vec::Vec::<Ty>::new();
+            ({  trait_args.try_reserve(trait_cap) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
             let value = m.lower(header.types, header.self_ty, Lower::Assumed, Cause::Body)?;
             trait_args.push(value);
             for &t in header_trait_args {
@@ -206,8 +205,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let trait_subst = m.mk_list(&trait_args)?;
 
             let impl_cap = crate::u32_to_usize(impl_total);
-            let mut impl_ident_vec = crate::scratch_vec::<Ty>(m.alloc);
-            ({  impl_ident_vec.try_reserve(impl_cap) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+            let mut impl_ident_vec = alloc::vec::Vec::<Ty>::new();
+            ({  impl_ident_vec.try_reserve(impl_cap) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
             for idx in 0..impl_total {
                 let view = if impl_consts.type_of(idx).is_some() {
                     TyView::ConstParam(idx)
@@ -229,7 +228,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             //    Run two passes: first assume non-redundant clauses (normalizing concrete aliases
             //    using `impl_preds` + impls), then re-normalize any clauses whose projections can
             //    now normalize via newly assumed projection bounds.
-            let mut assumed_goals = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), m.alloc);
+            let mut assumed_goals = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
             for clause in trait_preds.clauses {
                 if Self::is_trait_self_clause(*clause, trait_, trait_sig.parent_count, trait_preds.types)? {
                     continue;
@@ -293,7 +292,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
             // 6. Compare output type (E0053), respecting RPITIT synthetic opaques in the trait's
             //    output (`-> impl Trait` / `async fn` in traits) and blaze's `-> _` / `-> Result<T, _>`.
-            if !Self::ptys_has_infer(impl_sig.types, impl_sig.output, m.alloc)? {
+            if !Self::ptys_has_infer(impl_sig.types, impl_sig.output)? {
                 let expected = m.with_rpitit_rows(
                     super::rpitit_use::RpititSite::Impl(trait_), trait_sig.types, trait_sig.output,
                     |m| m.lower_fully_normalized(trait_sig.types, trait_sig.output, trait_subst),
@@ -438,8 +437,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     ) -> Result<Option<Goal>, Stop> {
         let lower_list = |m: &mut Self, l: crate::ids::List| -> Result<TyList, Stop> {
             let src = types.list(l)?;
-            let mut out = crate::scratch_vec::<Ty>(m.alloc);
-            ({  out.try_reserve(src.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+            let mut out = alloc::vec::Vec::<Ty>::new();
+            ({  out.try_reserve(src.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
             for &t in src {
                 out.push(m.lower_fully_normalized(types, t, subst)?);
             }
@@ -465,8 +464,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     fn lower_list_with(&mut self, types: PTys<'_>, l: crate::ids::List, mode: Lower) -> Result<TyList, Stop> {
         let src = types.list(l)?;
-        let mut out = crate::scratch_vec::<Ty>(self.alloc);
-        ({  out.try_reserve(src.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let mut out = alloc::vec::Vec::<Ty>::new();
+        ({  out.try_reserve(src.len().min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         for &t in src {
             out.push(self.lower(types, t, mode, Cause::Body)?);
         }
@@ -499,10 +498,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if !self.ty.ty_flags(root).has(TyFlags::HAS_ALIAS) {
             return Ok(root);
         }
-        let mut done: hashbrown::HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>> = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
-        let mut stack = crate::scratch_vec::<(Ty, bool)>(self.alloc);
-        let mut kids = crate::scratch_vec::<Ty>(self.alloc);
-        let mut items = crate::scratch_vec::<Ty>(self.alloc);
+        let mut done: hashbrown::HashMap<Ty, Ty, foldhash::fast::FixedState> = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut stack = alloc::vec::Vec::<(Ty, bool)>::new();
+        let mut kids = alloc::vec::Vec::<Ty>::new();
+        let mut items = alloc::vec::Vec::<Ty>::new();
         stack.push((root, false));
         let mut steps = 0usize;
         while let Some((t, expanded)) = stack.pop() {
@@ -528,13 +527,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
                 continue;
             }
-            let norm_child = |m: &mut Self, c: Ty, done: &hashbrown::HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>| -> Ty {
+            let norm_child = |m: &mut Self, c: Ty, done: &hashbrown::HashMap<Ty, Ty, foldhash::fast::FixedState>| -> Ty {
                 let c = m.ty.shallow_resolve(c);
                 done.get(&c).copied().unwrap_or(c)
             };
             let norm_list = |m: &mut Self,
                              l: TyList,
-                             done: &hashbrown::HashMap<Ty, Ty, foldhash::fast::FixedState, Alloc<'a>>,
+                             done: &hashbrown::HashMap<Ty, Ty, foldhash::fast::FixedState>,
                              items: &mut alloc::vec::Vec<Ty>|
              -> Result<TyList, Stop> {
                 if !m.ty.list_flags(l).has(TyFlags::HAS_ALIAS) {

@@ -4,11 +4,6 @@
 //! the principal and its supertraits sets the solver's `DYN_COMPATIBLE`, and a `dyn` written in
 //! a body reports [`DynRule`] once per trait per body.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::hash_tables::ReservedSet as _;
-use blaze_own::blaze_int::idx;
-use blaze_own::planted::{NoPlant, Planted, Plants};
-use blaze_own::Alloc;
 use crate::error::table_alloc;
 
 use crate::error::{CheckError, Limit, Malformed, Stop};
@@ -133,8 +128,7 @@ pub enum MemberVerdict {
     Gap(Unread),
 }
 
-/// The bugs a control can plant in the rule, taken through the plant seam
-/// (`blaze_own::planted`, D165): shipped code passes [`NoPlant`] or [`DynPlant::None`].
+/// Production uses `None`; the oracle's mutation control uses `AllCompatible`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DynPlant {
     /// The rule as it is.
@@ -145,18 +139,16 @@ pub(crate) enum DynPlant {
     AllCompatible,
 }
 
-impl Plants for DynPlant {}
-
 /// One member's verdict (the Reference, "Dyn compatibility"). "Explicitly non-dispatchable
 /// functions require: Have a `where Self: Sized` bound (receiver type of `Self` (i.e. `self`)
 /// implies this)": such a function is allowed and not callable on the object.
 pub fn member_verdict(m: &MemberFacts) -> MemberVerdict {
-    member_verdict_planted(m, NoPlant)
+    member_verdict_planted(m, DynPlant::None)
 }
 
 /// [`member_verdict`] with its plant taken through the seam.
-pub(crate) fn member_verdict_planted(m: &MemberFacts, plant: impl Planted<DynPlant>) -> MemberVerdict {
-    if plant.has(DynPlant::AllCompatible) {
+pub(crate) fn member_verdict_planted(m: &MemberFacts, plant: DynPlant) -> MemberVerdict {
+    if plant == DynPlant::AllCompatible {
         return MemberVerdict::Compatible;
     }
     let f = match m.shape {
@@ -285,17 +277,17 @@ mod tests {
 /// `sized_supertrait`: its supertraits include the `Sized` lang item. Supertraits are walked by
 /// the caller (each must be compatible too: "All supertraits must also be dyn compatible").
 pub fn own_verdict(sized_supertrait: bool, members: &[MemberFacts]) -> Result<(), (Option<Name>, MemberVerdict)> {
-    own_verdict_planted(sized_supertrait, members, NoPlant)
+    own_verdict_planted(sized_supertrait, members, DynPlant::None)
 }
 
 /// [`own_verdict`] with its plant taken through the seam.
 pub(crate) fn own_verdict_planted(
     sized_supertrait: bool,
     members: &[MemberFacts],
-    plant: impl Planted<DynPlant>,
+    plant: DynPlant,
 ) -> Result<(), (Option<Name>, MemberVerdict)> {
     if sized_supertrait {
-        if plant.has(DynPlant::AllCompatible) {
+        if plant == DynPlant::AllCompatible {
             return Ok(());
         }
         return Err((None, MemberVerdict::Not(DynRule::SizedSupertrait)));
@@ -336,37 +328,36 @@ pub enum Verdict {
 /// The verdict of `trait_` and every trait above it, through a fixed worklist of at most
 /// [`MAX_SUPERTRAITS`] traits (a supertrait is a `PClause::Trait` on `Param(0)`); a supertrait
 /// that is the `Sized` lang item is [`DynRule::SizedSupertrait`].
-pub(crate) fn verdict<W: World>(reads: &mut Reads<'_, '_, W>, trait_: ItemKey) -> Result<Verdict, Stop> {
-    verdict_planted_recording(reads, trait_, NoPlant, |_| {})
+pub(crate) fn verdict<W: World>(reads: &mut Reads<'_, W>, trait_: ItemKey) -> Result<Verdict, Stop> {
+    verdict_planted_recording(reads, trait_, DynPlant::None, |_| {})
 }
 
 /// [`verdict`] reporting every `TraitDef` key read during the BFS walk so callers caching
 /// the verdict (such as `FactCache::fill_trait`) replay the exact read set without duplicating
 /// the traversal or drifting on early exits.
 pub(crate) fn verdict_recording<W: World>(
-    reads: &mut Reads<'_, '_, W>,
+    reads: &mut Reads<'_, W>,
     trait_: ItemKey,
     on_trait_read: impl FnMut(ItemKey),
 ) -> Result<Verdict, Stop> {
-    verdict_planted_recording(reads, trait_, NoPlant, on_trait_read)
+    verdict_planted_recording(reads, trait_, DynPlant::None, on_trait_read)
 }
 
 /// [`verdict`] with its plant taken through the seam (the machine's `Plant::DynAllCompatible`).
 pub(crate) fn verdict_planted<W: World>(
-    reads: &mut Reads<'_, '_, W>,
+    reads: &mut Reads<'_, W>,
     trait_: ItemKey,
-    plant: impl Planted<DynPlant>,
+    plant: DynPlant,
 ) -> Result<Verdict, Stop> {
     verdict_planted_recording(reads, trait_, plant, |_| {})
 }
 
 fn verdict_planted_recording<W: World>(
-    reads: &mut Reads<'_, '_, W>,
+    reads: &mut Reads<'_, W>,
     trait_: ItemKey,
-    plant: impl Planted<DynPlant>,
+    plant: DynPlant,
     mut on_trait_read: impl FnMut(ItemKey),
 ) -> Result<Verdict, Stop> {
-    let alloc = reads.alloc();
     const { assert!(MAX_SUPERTRAITS <= 64); }
     let mut list = [trait_; MAX_SUPERTRAITS];
     let mut len = 1usize;
@@ -395,7 +386,7 @@ fn verdict_planted_recording<W: World>(
             if def.types.node(first)? != PNode::Param(0) {
                 continue;
             }
-            if names_self(def.types, rest, alloc)? {
+            if names_self(def.types, rest)? {
                 return Ok(Verdict::Gap { trait_, by: t, why: GapWhy::SelfInSupertraitArgs });
             }
             let st_def = reads.trait_def(st)?;
@@ -435,9 +426,9 @@ fn verdict_planted_recording<W: World>(
 /// with an empty range (`DiagCode::covers_the_item`), in the order the traits are first met.
 /// A fact the world lacks is `Stop::Need`; a trait it cannot decide is `CheckError::
 /// DynUndecided`, never compatible.
-pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut alloc::vec::Vec<crate::diag::Diag>, alloc: Alloc<'_>) -> Result<(), Stop> {
-    let mut reads = Reads::new_in(world, alloc);
-    let mut roots = crate::scratch_vec::<PTy>(alloc);
+pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut alloc::vec::Vec<crate::diag::Diag>) -> Result<(), Stop> {
+    let mut reads = Reads::new_in(world);
+    let mut roots = alloc::vec::Vec::<PTy>::new();
     let adt = reads.adt(item)?;
     if let Some(q) = reads.first_hole() {
         return Err(Stop::Need(q));
@@ -446,7 +437,7 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut alloc::ve
         roots.extend(adt.fields.iter().map(|f| f.ty));
         adt.types
     } else if let Some(sig) = reads.fn_sig(item)? {
-        roots.try_extend_from_slice(sig.inputs).map_err(table_alloc)?;
+        crate::error::extend(&mut roots, sig.inputs).map_err(table_alloc)?;
         roots.push(sig.output);
         sig.types
     } else {
@@ -460,23 +451,23 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut alloc::ve
     // whole program's shared `PortableTys` (hundreds of thousands of nodes) while one item
     // reaches only a handful of nodes.
     let len_now = types.len_now();
-    let mut seen_nodes: hashbrown::HashSet<PTy, foldhash::fast::FixedState, Alloc<'_>> =
-        hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-    let mut traits = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-    let mut kids = crate::scratch_vec::<PTy>(alloc);
+    let mut seen_nodes: hashbrown::HashSet<PTy, foldhash::fast::FixedState> =
+        hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+    let mut traits = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+    let mut kids = alloc::vec::Vec::<PTy>::new();
     // Children are pushed reversed so the walk meets types in written order.
     roots.reverse();
     while let Some(p) = roots.pop() {
         if (p.0 as usize) >= len_now {
             return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: p.0 }).into());
         }
-        if seen_nodes.reserve_and_replace(p).map_err(|r| table_alloc(r.why))?.is_some() {
+        if { let table = &mut seen_nodes; let key = p; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.replace(key)) }.map_err(table_alloc)?.is_some() {
             continue;
         }
         let n = types.node(p)?;
         if let PNode::Dynamic(l) = n {
             let fresh = match crate::portable::object_principal(types, l) {
-                Some(key) => traits.reserve_and_replace(key).map_err(|r| table_alloc(r.why))?.is_none().then_some(key),
+                Some(key) => { let table = &mut traits; let key = key; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.replace(key)) }.map_err(table_alloc)?.is_none().then_some(key),
                 None => None,
             };
             if let Some(principal) = fresh {
@@ -507,18 +498,18 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut alloc::ve
 
 /// Whether `Param(0)` is in any of the types `l` of `t`: a bounded walk over the node table,
 /// whose children come before their parents (each node is visited once).
-pub(crate) fn names_self(t: PTys<'_>, l: &[PTy], alloc: Alloc<'_>) -> Result<bool, Stop> {
+pub(crate) fn names_self(t: PTys<'_>, l: &[PTy]) -> Result<bool, Stop> {
     let t_len = t.len_now();
-    let mut seen: hashbrown::HashSet<PTy, foldhash::fast::FixedState, Alloc<'_>> =
-        hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-    let mut todo = crate::scratch_vec::<PTy>(alloc);
+    let mut seen: hashbrown::HashSet<PTy, foldhash::fast::FixedState> =
+        hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+    let mut todo = alloc::vec::Vec::<PTy>::new();
     let mut roots = l.iter().rev().copied();
-    let mut kids = crate::scratch_vec::<PTy>(alloc);
+    let mut kids = alloc::vec::Vec::<PTy>::new();
     while let Some(p) = todo.pop().or_else(|| roots.next()) {
         if (p.0 as usize) >= t_len {
             return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: p.0 }).into());
         }
-        if seen.reserve_and_replace(p).map_err(|r| table_alloc(r.why))?.is_some() {
+        if { let table = &mut seen; let key = p; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.replace(key)) }.map_err(table_alloc)?.is_some() {
             continue;
         }
         let n = t.node(p)?;

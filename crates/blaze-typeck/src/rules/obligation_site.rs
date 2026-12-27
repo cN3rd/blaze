@@ -34,7 +34,6 @@
 //! `segment_ranges`, `method_name_ranges` and `Anchor::ty_range` (body.rs); an empty range, or
 //! an index past a column, means "no range known", and the rule goes on to the next piece.
 
-use blaze_own::Alloc;
 
 use crate::body::Expr;
 use crate::diag::At;
@@ -80,7 +79,7 @@ fn known(r: Range) -> Option<Range> {
 
 /// The first generic parameter (type or const) a clause mentions: its arguments in order (the
 /// self type first), then a projection's term; `None` when it mentions none.
-fn subject(clause: PClause, types: PTys<'_>, alloc: Alloc<'_>) -> Result<Option<u32>, CheckError> {
+fn subject(clause: PClause, types: PTys<'_>) -> Result<Option<u32>, CheckError> {
     let (first, list, last) = match clause {
         PClause::Trait { args, .. } | PClause::Const { args, .. } => (None, args, None),
         PClause::Projection { args, term, .. } => (None, args, Some(term)),
@@ -91,7 +90,7 @@ fn subject(clause: PClause, types: PTys<'_>, alloc: Alloc<'_>) -> Result<Option<
     };
     let mut budget = MAX_SEARCH_NODES;
     for &top in first.iter().chain(types.list(list)?.iter()).chain(last.iter()) {
-        let mut stack = TypeStack::new(&[top], alloc)?;
+        let mut stack = TypeStack::new(&[top])?;
         while let Some(t) = stack.pop() {
             budget = budget.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
             let node = types.node(t)?;
@@ -105,8 +104,8 @@ fn subject(clause: PClause, types: PTys<'_>, alloc: Alloc<'_>) -> Result<Option<
 }
 
 /// Whether `t` mentions generic parameter `param` (within [`MAX_SEARCH_NODES`]).
-fn mentions(t: PTy, param: u32, types: PTys<'_>, alloc: Alloc<'_>) -> Result<bool, CheckError> {
-    let mut stack = TypeStack::new(&[t], alloc)?;
+fn mentions(t: PTy, param: u32, types: PTys<'_>) -> Result<bool, CheckError> {
+    let mut stack = TypeStack::new(&[t])?;
     let mut budget = MAX_SEARCH_NODES;
     while let Some(t) = stack.pop() {
         budget = budget.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
@@ -119,7 +118,7 @@ fn mentions(t: PTy, param: u32, types: PTys<'_>, alloc: Alloc<'_>) -> Result<boo
     Ok(false)
 }
 
-impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Whether the control `suite::obligation_range::control_whole_expression_fails_all_four`
     /// planted its bug: every obligation placed at the whole expression.
     fn whole_planted(&self) -> bool {
@@ -147,11 +146,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         }
         let Some(u) = self.clause_use(expr)? else { return Ok(whole) };
         let preds = self.reads.predicates(u.item)?;
-        let Some(&clause) = preds.clauses.get((nth as usize)) else {
+        let Some(&clause) = preds.clauses.get(nth as usize) else {
             let len = u32::try_from(preds.clauses.len()).unwrap_or(u32::MAX);
             return Err(CheckError::Malformed(Malformed::List { column: "predicates", start: nth, len }).into());
         };
-        let param = match subject(clause, preds.types, self.alloc) {
+        let param = match subject(clause, preds.types) {
             Ok(Some(param)) => param,
             Ok(None) => return Ok(u.naming.map_or(whole, At::Written)),
             Err(CheckError::Limit(_)) => return Ok(whole),
@@ -182,7 +181,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         // 4. The argument passed for the first input that mentions the parameter.
         if let (Some(sig), Some(args)) = (&sig, u.args) {
             for (j, &input) in sig.inputs.iter().enumerate() {
-                match mentions(input, param, sig.types, self.alloc) {
+                match mentions(input, param, sig.types) {
                     Ok(false) => {}
                     Ok(true) => {
                         if let Some(arg) = self.arg_for(args, j)? {

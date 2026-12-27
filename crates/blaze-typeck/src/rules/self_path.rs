@@ -47,7 +47,7 @@ pub(crate) enum AssocPrefix {
     Other,
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The self type of the impl the body is a member of, as the body sees it (the impl's
     /// parameters are the first of the body's own); `None` when the body is in no impl.
     pub(crate) fn impl_self_ty(&mut self, cause: Cause) -> Result<Option<Ty>, Stop> {
@@ -87,7 +87,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// prefix has no candidate traits at all).
     pub(crate) fn assoc_ty_of_prefix(&mut self, at: At, cause: Cause, prefix: AssocPrefix, assoc: Segment) -> Result<Option<Ty>, Stop> {
         let name = Some(assoc.name);
-        let mut cands = crate::scratch_vec::<ItemKey>(self.alloc);
+        let mut cands = alloc::vec::Vec::<ItemKey>::new();
         // The impl's own trait at the arguments its header writes.
         let mut own: Option<(ItemKey, TyList)> = None;
         let self_ty = match prefix {
@@ -111,8 +111,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     return Ok(None);
                 };
                 let rest = h.types.list(h.trait_args.list())?;
-                let mut args = crate::scratch_vec::<Ty>(self.alloc);
-                ({  args.try_reserve(rest.len().min(super::MAX_INITIAL_CAPACITY) + 1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+                let mut args = alloc::vec::Vec::<Ty>::new();
+                ({  args.try_reserve(rest.len().min(super::MAX_INITIAL_CAPACITY) + 1) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
                 args.push(self_ty);
                 for &p in rest {
                     args.push(self.lower(h.types, p, Lower::Body, cause)?);

@@ -25,7 +25,7 @@ use crate::machine::{Expectation, Flow, Frame, Machine, Then};
 use crate::ty::{Cause, Ty, TyView, TypeCtx};
 use crate::world::{Def, World};
 
-impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `format_args!`: the arguments in order (`f.a` the next), each followed by its uses'
     /// obligations and borrow.
     pub(crate) fn expr_format_args(&mut self, mut f: Frame, e: ExprId, args: List, uses: List) -> Result<Flow, Stop> {

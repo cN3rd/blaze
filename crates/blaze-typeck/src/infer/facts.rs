@@ -15,14 +15,13 @@
 //! type and every impl's binding alike, so they agree without asking for the item's key; the
 //! cache maps it back for `Facts::assoc` and for `TypeCtx::view`.
 
-use blaze_own::cap::VecCompat;
 use core::cell::{Cell, OnceCell, RefCell};
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap;
 use hashbrown::HashSet;
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use blaze_solve::facts::{
     AdtDef, AdtFlags, AssocDef, AssocKind, AssocTy, ConstHolds, Facts, Fetch, FnSigDef, ImplAssoc, ImplFlags, ImplHeader,
@@ -179,45 +178,35 @@ struct AssocRow {
 /// columns on this row and die with them on eviction or round rollback.
 /// Solver-only reads never pay to compile the ground-selection index.
 #[derive(Default)]
-struct BucketIndex<'a> {
-    tree: OnceCell<TreeBox<'a>>,
+struct BucketIndex {
+    tree: OnceCell<Box<ImplTree>>,
 }
 
-type TreeBox<'a> = blaze_own::cap::Box<ImplTree<'a>>;
-
-impl<'a> BucketIndex<'a> {
-    fn filter(&self, goal: &Fingerprint, columns: Columns<'_>, out: &mut Vec<u32>, alloc: Alloc<'a>) -> Result<(), CheckError> {
+impl BucketIndex {
+    fn filter(&self, goal: &Fingerprint, columns: Columns<'_>, out: &mut Vec<u32>) -> Result<(), CheckError> {
         out.clear();
         if crate::u32_to_usize(columns.len) <= crate::machine::NAME_HASH_THRESHOLD {
-            out.try_reserve(crate::u32_to_usize(columns.len)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+            out.try_reserve(crate::u32_to_usize(columns.len)).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
             prefilter::filter(goal, columns, out);
             return Ok(());
         }
         let tree = if let Some(tree) = self.tree.get() {
             tree
         } else {
-            let tree = ImplTree::compile(columns, alloc)?;
-            let owned = { blaze_own::cap::Box::try_new(tree, alloc) }
-                .map_err(|r| crate::error::table_alloc(r.why))?;
-            // The tree and its box share this allocator. A noncapturing
-            // teardown keeps the lazy index within the ImplsRow size bound.
-            let release: fn(TreeBox<'a>) = |tree| {
-                let alloc = tree.alloc();
-                drop(tree);
-            };
-            let guarded = owned;
-            self.tree.get_or_init(|| guarded)
+            let tree = ImplTree::compile(columns)?;
+            let tree = crate::error::boxed(tree).map_err(crate::error::table_alloc)?;
+            self.tree.get_or_init(|| tree)
         };
         tree.filter(goal, columns, out)
     }
 }
 
-struct ImplsRow<'a> {
+struct ImplsRow {
     span: Span,
     /// Start and row stride of this bucket's fingerprints in `impl_columns`.
     at: u32,
     stride: u32,
-    index: BucketIndex<'a>,
+    index: BucketIndex,
     /// Recorder that read or replayed *all* headers, including rejected candidates.
     recorded_by: Cell<u64>,
     digest: u64,
@@ -325,7 +314,7 @@ const _: () = assert!(core::mem::size_of::<SigRow>() <= 48);
 const _: () = assert!(core::mem::size_of::<OpaqueRow>() <= 32);
 const _: () = assert!(core::mem::size_of::<LangRow>() <= 32);
 // The lazy index is 16 bytes with a pointer niche or 24 with a separate tag.
-const _: () = assert!(core::mem::size_of::<ImplsRow<'static>>() <= 88);
+const _: () = assert!(core::mem::size_of::<ImplsRow>() <= 88);
 
 /// What the conversions of one cache did: tables, entries converted, entries the answers'
 /// roots reach, entries offered (the tables' lengths).
@@ -374,10 +363,9 @@ pub(crate) struct HiddenBody {
 }
 
 /// The solver's facts, read through the body's `Reads` (see the module).
-pub struct FactCache<'a> {
-    pub(super) idle_buffers: Option<super::scratch::BodyBuffers<'a>>,
-    obligations: crate::obligation_cache::ObligationCache<'a>,
-    alloc: Alloc<'a>,
+pub struct FactCache {
+    pub(super) idle_buffers: Option<super::scratch::BodyBuffers>,
+    obligations: crate::obligation_cache::ObligationCache,
     nodes: Vec<K>,
     lists: Vec<STy>,
     preds: Vec<Pred>,
@@ -387,13 +375,13 @@ pub struct FactCache<'a> {
     fields: Vec<STy>,
     variants: Vec<(u32, u32)>,
     impl_defs: Vec<SDef>,
-    traits: HashMap<u128, TraitRow, foldhash::fast::FixedState, Alloc<'a>>,
-    impls: HashMap<(u128, SShape), ImplsRow<'a>, foldhash::fast::FixedState, Alloc<'a>>,
+    traits: HashMap<u128, TraitRow, foldhash::fast::FixedState>,
+    impls: HashMap<(u128, SShape), ImplsRow, foldhash::fast::FixedState>,
     impl_columns: Vec<u8>,
     /// Header-only fingerprint columns for `instance::holding_owning` when a bucket has `> 16`
     /// impls and was not already filled via `fill_one(SQ::Impls)` (reads headers only, never
     /// predicates). Cleared per body round in `clear_ephemeral`.
-    header_cols: Map<(ItemKey, Shape), (Span, u32, u32, BucketIndex<'a>), FixedState, Alloc<'a>>,
+    header_cols: Map<(ItemKey, Shape), (Span, u32, u32, BucketIndex), FixedState>,
     header_run: u64,
     header_impl_defs: Vec<ItemKey>,
     header_columns: Vec<u8>,
@@ -404,16 +392,16 @@ pub struct FactCache<'a> {
     col_scratch: Vec<u8>,
     /// Impl head terms waiting for nested type conversion to finish appending lists.
     impl_arg_scratch: Vec<STy>,
-    headers: HashMap<u128, ImplRow, foldhash::fast::FixedState, Alloc<'a>>,
-    adts: HashMap<u128, AdtRow, foldhash::fast::FixedState, Alloc<'a>>,
-    adt_always_sized: HashMap<u128, AdtAlwaysSizedRow, foldhash::fast::FixedState, Alloc<'a>>,
-    sigs: HashMap<u128, SigRow, foldhash::fast::FixedState, Alloc<'a>>,
-    assoc: HashMap<u128, AssocRow, foldhash::fast::FixedState, Alloc<'a>>,
-    opaques: HashMap<u128, OpaqueRow, foldhash::fast::FixedState, Alloc<'a>>,
-    lang: HashMap<Lang, LangRow, foldhash::fast::FixedState, Alloc<'a>>,
+    headers: HashMap<u128, ImplRow, foldhash::fast::FixedState>,
+    adts: HashMap<u128, AdtRow, foldhash::fast::FixedState>,
+    adt_always_sized: HashMap<u128, AdtAlwaysSizedRow, foldhash::fast::FixedState>,
+    sigs: HashMap<u128, SigRow, foldhash::fast::FixedState>,
+    assoc: HashMap<u128, AssocRow, foldhash::fast::FixedState>,
+    opaques: HashMap<u128, OpaqueRow, foldhash::fast::FixedState>,
+    lang: HashMap<Lang, LangRow, foldhash::fast::FixedState>,
     /// Per-stretch bounded cache of `Question::Inherent(shape, name)` lookup results, with exact
     /// `(Question::Inherent(shape, name), digest)` replay on cross-body hits (Rule 21).
-    inherent: HashMap<(Shape, Name), InherentRow, foldhash::fast::FixedState, Alloc<'a>>,
+    inherent: HashMap<(Shape, Name), InherentRow, foldhash::fast::FixedState>,
     inherent_items: Vec<AssocItem>,
     /// Ephemeral scratch buffer used when `inherent` reaches [`MOST_INHERENT_CACHE`].
     inherent_scratch: Vec<AssocItem>,
@@ -442,36 +430,36 @@ pub struct FactCache<'a> {
     /// Body-local `assoc_def` keys inserted into `self.names` during the active round.
     round_inner_names: Vec<u128>,
     /// `assoc_def(trait, name)` back to its trait and name.
-    pub names: HashMap<u128, (ItemKey, Name), foldhash::fast::FixedState, Alloc<'a>>,
+    pub names: HashMap<u128, (ItemKey, Name), foldhash::fast::FixedState>,
     /// Each closure and async block an opaque's hidden type holds ([`Self::body_terms`]), by
     /// its solver def (coroutine_id.rs `closure_of_def`, `coroutine_def`): the solver
     /// instantiates their terms itself when it reveals the opaque, so the context names them by
     /// this (infer/mod.rs `adopt`).
-    pub(crate) hidden_bodies: HashMap<u128, HiddenBody, foldhash::fast::FixedState, Alloc<'a>>,
+    pub(crate) hidden_bodies: HashMap<u128, HiddenBody, foldhash::fast::FixedState>,
     /// Questions filled after the solver stopped on them: each is one repeated evaluation.
     pub retries: u64,
     /// Every impl's `where const` conditions, in the order the impls were read:
     /// `(condition, the impl's trait)`, for the reason of an unmet bound.
     conditions: Vec<(u128, u128)>,
     /// Immutable field names for records reached from body or impl tables.
-    row_schemas: HashMap<u64, core::ops::Range<usize>, foldhash::fast::FixedState, Alloc<'a>>,
+    row_schemas: HashMap<u64, core::ops::Range<usize>, foldhash::fast::FixedState>,
     row_names: Vec<Name>,
     /// A `where const` condition's value at ground arguments: the arguments (hash-consed terms,
     /// so equal arguments are equal terms) at `span` of `cond_args`, keyed by the condition and
     /// a hash of the terms; a second set of arguments under one key is refused (rule 21).
-    holds: HashMap<(u128, u64), (Span, ConstHolds), foldhash::fast::FixedState, Alloc<'a>>,
+    holds: HashMap<(u128, u64), (Span, ConstHolds), foldhash::fast::FixedState>,
     cond_args: Vec<STy>,
     /// Whether the first impl specializes the second (`Facts::specializes`), as
     /// `InferCtx::fill` decided it.
-    specializes: HashMap<(u128, u128), bool, foldhash::fast::FixedState, Alloc<'a>>,
+    specializes: HashMap<(u128, u128), bool, foldhash::fast::FixedState>,
     /// What `table` did, for the tally (asks.rs `Tally`): read by `fill`.
     counted: Converted,
     /// The record tables this call has converted from, each to its number in `memo`.
-    seen: HashMap<crate::portable::MemoIdentity, usize, foldhash::fast::FixedState, Alloc<'a>>,
+    seen: HashMap<crate::portable::MemoIdentity, usize, foldhash::fast::FixedState>,
     /// A record table's node (its table's number, its index) to the solver term converted
     /// from it: each node an answer reaches is converted once per call (the cache lives for
     /// one check), and an answer whose roots were converted costs a lookup per root.
-    memo: HashMap<(usize, u32), STy, foldhash::fast::FixedState, Alloc<'a>>,
+    memo: HashMap<(usize, u32), STy, foldhash::fast::FixedState>,
     /// The call's erased region, once a node needed it.
     erased: Option<STy>,
     /// `ty`'s work list: a node and whether its children were pushed.
@@ -489,7 +477,12 @@ pub struct FactCache<'a> {
 
 /// The key of a `where const` condition's arguments in the cache: an FNV-1a hash of the terms.
 fn args_key(args: &[STy]) -> u64 {
-    args.iter().fold(blaze_fnv::Fnv1a64::new(), |h, t| h.bytes(&t.0.to_le_bytes())).get()
+    use core::hash::Hasher;
+    let mut h = fnv::FnvHasher::default();
+    for term in args {
+        h.write(&term.0.to_le_bytes());
+    }
+    h.finish()
 }
 
 fn digest(domain: &str, v: &impl ContentHash) -> u64 {
@@ -989,7 +982,7 @@ fn solver_lang(l: LangItem) -> Option<Lang> {
     ALL.into_iter().find(|&s| lang_item(s) == l)
 }
 
-impl<'a> FactCache<'a> {
+impl FactCache {
     /// A structural solve starting here must pull every trait, lang and
     /// bucket through the active recorder. No warm header may be hidden.
     pub(super) fn cold_structural_facts(&self) -> bool {
@@ -998,15 +991,14 @@ impl<'a> FactCache<'a> {
 
     /// Only closed selection witnesses survive a round. They contain no
     /// spans into rollback storage and recheck the whole scope on every use.
-    pub(crate) fn stretch_obligations(&mut self) -> Option<&mut crate::obligation_cache::ObligationCache<'a>> {
+    pub(crate) fn stretch_obligations(&mut self) -> Option<&mut crate::obligation_cache::ObligationCache> {
         self.reuse_mode.then_some(&mut self.obligations)
     }
 
-    pub fn new_in(alloc: Alloc<'a>) -> FactCache<'a> {
+    pub fn new_in() -> FactCache {
         FactCache {
             idle_buffers: None,
-            obligations: crate::obligation_cache::ObligationCache::new_in(alloc),
-            alloc,
+            obligations: crate::obligation_cache::ObligationCache::new_in(),
             nodes: Vec::new(),
             lists: Vec::new(),
             preds: Vec::new(),
@@ -1016,10 +1008,10 @@ impl<'a> FactCache<'a> {
             fields: Vec::new(),
             variants: Vec::new(),
             impl_defs: Vec::new(),
-            traits: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            impls: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            traits: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            impls: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             impl_columns: Vec::new(),
-            header_cols: Map::with_hasher_in(FixedState::default(), alloc),
+            header_cols: Map::with_hasher(FixedState::default()),
             header_run: 0,
             header_impl_defs: Vec::new(),
             header_columns: Vec::new(),
@@ -1027,14 +1019,14 @@ impl<'a> FactCache<'a> {
             fp_scratch: Vec::new(),
             col_scratch: Vec::new(),
             impl_arg_scratch: Vec::new(),
-            headers: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            adts: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            adt_always_sized: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            sigs: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            assoc: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            opaques: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            lang: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            inherent: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            headers: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            adts: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            adt_always_sized: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            sigs: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            assoc: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            opaques: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            lang: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            inherent: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             inherent_items: Vec::new(),
             inherent_scratch: Vec::new(),
             cached_reads: Vec::new(),
@@ -1047,18 +1039,18 @@ impl<'a> FactCache<'a> {
             round_snap: RoundSnap::default(),
             round_added: Vec::new(),
             round_inner_names: Vec::new(),
-            names: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            hidden_bodies: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            names: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            hidden_bodies: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             retries: 0,
             conditions: Vec::new(),
-            row_schemas: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            row_schemas: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             row_names: Vec::new(),
-            holds: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            holds: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             cond_args: Vec::new(),
-            specializes: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            specializes: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             counted: Converted::default(),
-            seen: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            memo: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            seen: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            memo: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             erased: None,
             work: alloc::vec::Vec::new(),
             kids: alloc::vec::Vec::new(),
@@ -1095,7 +1087,7 @@ impl<'a> FactCache<'a> {
     /// Discard all facts, including committed stretch entries.
     pub(super) fn clear_for_next_body(&mut self) {
         if self.oversized() {
-            *self = Self::new_in(self.alloc);
+            *self = Self::new_in();
             return;
         }
         self.idle_buffers = None;
@@ -1153,7 +1145,7 @@ impl<'a> FactCache<'a> {
     /// the public round constructor only has the owner. Alias names and record
     /// schemas may already have been interned by the body. Both are independent
     /// of the world and bounded at the end of each round by `oversized`.
-    pub(super) fn bind_scope<W: World>(&mut self, reads: &Reads<'_, '_, W>) {
+    pub(super) fn bind_scope<W: World>(&mut self, reads: &Reads<'_, W>) {
         if self.scope_pending {
             let scope = reads.impl_scope_fingerprint();
             if self.stretch_scope != scope {
@@ -1239,7 +1231,7 @@ impl<'a> FactCache<'a> {
             // No active solver or borrowed column remains at this boundary.
             // Evict all related spans together, keeping only empty body buffers.
             let buffers = self.idle_buffers.take();
-            *self = Self::new_in(self.alloc);
+            *self = Self::new_in();
             self.idle_buffers = buffers;
             return;
         }
@@ -1386,7 +1378,7 @@ impl<'a> FactCache<'a> {
         }
     }
 
-    fn push_read<W: World>(&mut self, reads: &Reads<'_, '_, W>, q: Question, reusable: &mut bool) {
+    fn push_read<W: World>(&mut self, reads: &Reads<'_, W>, q: Question, reusable: &mut bool) {
         if let Some(d) = reads.recorded(q) {
             self.cached_reads.push((q, d));
         } else {
@@ -1466,7 +1458,7 @@ impl<'a> FactCache<'a> {
     }
 
     /// Reads `q` through `reads` and keeps its answer (see the module).
-    pub fn fill<W: World>(&mut self, q: SQ, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
+    pub fn fill<W: World>(&mut self, q: SQ, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
         self.bind_scope(reads);
         let kept = self.has(q);
         if let Some(t) = reads.tally() {
@@ -1493,7 +1485,7 @@ impl<'a> FactCache<'a> {
         out
     }
 
-    fn fill_one<W: World>(&mut self, q: SQ, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
+    fn fill_one<W: World>(&mut self, q: SQ, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
         match q {
             SQ::TraitDef(d) => self.fill_trait(ItemKey(d.0), reads),
             SQ::Impls(d, s) => {
@@ -1507,8 +1499,8 @@ impl<'a> FactCache<'a> {
                 // Only surviving candidates trigger `SQ::ImplHeader(k)` -> `fill_impl` on demand.
                 let mut all_headers_reusable = true;
                 let mut saw_bucket_trait = false;
-                let mut other_traits = crate::scratch_vec(self.alloc);
-                let mut seen_other = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+                let mut other_traits = alloc::vec::Vec::new();
+                let mut seen_other = HashSet::with_hasher(foldhash::fast::FixedState::default());
                 self.fp_scratch.clear();
                 for &k in got {
                     let q = Question::ImplHeader(k);
@@ -1642,7 +1634,7 @@ impl<'a> FactCache<'a> {
     /// `list` then convert exactly what the answer's handles reach (D62 stage one).
     fn table<'t>(&mut self, q: Question, t: PTys<'t>) -> Conv<'t> {
         self.counted.tables = self.counted.tables.saturating_add(1);
-        self.counted.offered = self.counted.offered.saturating_add(blaze_own::blaze_int::Cast::<usize, u64>::widen(t.len()));
+        self.counted.offered = self.counted.offered.saturating_add((t.len()) as u64);
         // Shared node storage alone cannot identify a table. Its lists and
         // record defaults also determine the converted solver terms.
         let id = t.memo_identity();
@@ -1705,7 +1697,7 @@ impl<'a> FactCache<'a> {
     /// The list `l` of `c`'s table as a list of solver terms, its terms converted first.
     fn list(&mut self, c: Conv<'_>, l: crate::ids::List) -> Result<SList, Stop> {
         let items = c.t.list(l)?;
-        let mut terms = crate::scratch_vec(self.alloc);
+        let mut terms = alloc::vec::Vec::new();
         { 
             terms.reserve_exact(items.len().min(INITIAL_ARGS));
             for &p in items {
@@ -1868,7 +1860,7 @@ impl<'a> FactCache<'a> {
         arity: &dyn Arity,
         scope: &mut RegionScope,
     ) -> Result<STy, Stop> {
-        let (s, pos) = { let alloc = self.alloc; self.ty_regions_iter(c, root, slots, arity, scope, alloc) }?;
+        let (s, pos) = {  self.ty_regions_iter(c, root, slots, arity, scope) }?;
         if pos != slots.len() {
             let walked = u32::try_from(pos).unwrap_or(u32::MAX);
             let len = u32::try_from(slots.len()).unwrap_or(u32::MAX);
@@ -1887,7 +1879,6 @@ impl<'a> FactCache<'a> {
         slots: &[Region],
         arity: &dyn Arity,
         scope: &mut RegionScope,
-        alloc: Alloc<'_>,
     ) -> Result<(STy, usize), Stop> {
         let mut pos = 0usize;
         let mut budget = MOST_REGION_STEPS;
@@ -1917,8 +1908,8 @@ impl<'a> FactCache<'a> {
             Build(RegBuild),
         }
 
-        let mut work = crate::scratch_vec(alloc);
-        let mut vals = crate::scratch_vec(alloc);
+        let mut work = alloc::vec::Vec::new();
+        let mut vals = alloc::vec::Vec::new();
         let push_list = |work: &mut alloc::vec::Vec<RegWork>, l: crate::ids::List, child_depth: u32| -> Result<(), Stop> {
             if l.len > MOST_REGION_STEPS || work.len() > crate::u32_to_usize(MOST_REGION_STEPS) * 2 - crate::u32_to_usize(l.len) {
                 return Err(CheckError::Limit(Limit::RegionWalk {
@@ -2220,13 +2211,13 @@ impl<'a> FactCache<'a> {
             }
             // Even clauses without explicit higher-ranked variables reserve binder zero.
             let mut scope = RegionScope {
-                path: BinderPath::new(1, self.alloc),
+                path: BinderPath::new(1),
                 clause_vars: binders,
                 used_clause: false,
                 params: *params,
             };
             let items = c.t.list(args)?;
-            let mut terms = crate::scratch_vec(self.alloc);
+            let mut terms = alloc::vec::Vec::new();
             { 
                 terms.reserve_exact(items.len().min(INITIAL_ARGS));
                 for (k, &p) in items.iter().enumerate() {
@@ -2282,7 +2273,7 @@ impl<'a> FactCache<'a> {
     /// trait's definition gave when the caller holds it: an answer that counts the trait
     /// differently is malformed. A world that keeps no count (`None`,
     /// [`World::assoc_generics`]'s default) files none.
-    fn own_generics<W: World>(trait_: ItemKey, name: Name, trait_generics: Option<u32>, reads: &mut Reads<'_, '_, W>) -> Result<u32, Stop> {
+    fn own_generics<W: World>(trait_: ItemKey, name: Name, trait_generics: Option<u32>, reads: &mut Reads<'_, W>) -> Result<u32, Stop> {
         match reads.assoc_generics(trait_, name)? {
             Some(g) if trait_generics.is_some_and(|n| n != g.parent) => {
                 let trait_generics = trait_generics.unwrap_or(g.parent);
@@ -2293,7 +2284,7 @@ impl<'a> FactCache<'a> {
         }
     }
 
-    fn fill_trait<W: World>(&mut self, k: ItemKey, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
+    fn fill_trait<W: World>(&mut self, k: ItemKey, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
         let holes_before = reads.hole_count();
         let reads_start = self.cached_reads.len();
         let mut reusable = self.reuse_mode && !is_inner_def(k.0);
@@ -2408,8 +2399,7 @@ impl<'a> FactCache<'a> {
         // replay can never drift from the verdict's BFS walk (for example, a trait with both
         // `Sized` and `Copy` supertraits like `core::sync::atomic::AtomicPrimitive` reads both
         // supertraits before returning `Not { member: None, rule: SizedSupertrait }`).
-        let scratch = reads.alloc();
-        let mut dyn_reads = crate::scratch_vec(scratch);
+        let mut dyn_reads = alloc::vec::Vec::new();
         let dyn_verdict = crate::dyn_compat::verdict_recording(reads, k, |tr| {
             if tr != k && !dyn_reads.contains(&tr) {
                 {  dyn_reads.push(tr); }
@@ -2496,7 +2486,7 @@ impl<'a> FactCache<'a> {
         Ok(())
     }
 
-    fn fill_impl<W: World>(&mut self, k: ItemKey, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
+    fn fill_impl<W: World>(&mut self, k: ItemKey, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
         let holes_before = reads.hole_count();
         let reads_start = self.cached_reads.len();
         let mut reusable = self.reuse_mode && !is_inner_def(k.0);
@@ -2519,7 +2509,7 @@ impl<'a> FactCache<'a> {
         // The trait's arguments, self first: a list of its own. Preserve `'static` slots from the
         // impl's head regions so `impl From<&'static str> for T` never satisfies `for<'s> From<&'s str>`.
         let columns = crate::regions::HeaderRegions::read(&h)?;
-        let mut scope = RegionScope { path: BinderPath::new(0, self.alloc), clause_vars: 0, used_clause: false, params: 0 };
+        let mut scope = RegionScope { path: BinderPath::new(0), clause_vars: 0, used_clause: false, params: 0 };
         let rest = h.types.list(h.trait_args.list())?;
         self.impl_arg_scratch.clear();
         self.impl_arg_scratch.reserve(rest.len().min(INITIAL_ARGS) + 1);
@@ -2600,7 +2590,7 @@ impl<'a> FactCache<'a> {
         Ok(())
     }
 
-    fn fill_adt_always_sized<W: World>(&mut self, k: ItemKey, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
+    fn fill_adt_always_sized<W: World>(&mut self, k: ItemKey, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
         let holes_before = reads.hole_count();
         let reads_start = self.cached_reads.len();
         let mut reusable = self.reuse_mode && !is_inner_def(k.0);
@@ -2620,7 +2610,7 @@ impl<'a> FactCache<'a> {
         Ok(())
     }
 
-    fn fill_adt<W: World>(&mut self, k: ItemKey, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
+    fn fill_adt<W: World>(&mut self, k: ItemKey, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
         let holes_before = reads.hole_count();
         let reads_start = self.cached_reads.len();
         let mut reusable = self.reuse_mode && !is_inner_def(k.0);
@@ -2767,7 +2757,7 @@ impl<'a> FactCache<'a> {
         Ok(())
     }
 
-    fn fill_sig<W: World>(&mut self, k: ItemKey, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
+    fn fill_sig<W: World>(&mut self, k: ItemKey, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
         let holes_before = reads.hole_count();
         let reads_start = self.cached_reads.len();
         let mut reusable = self.reuse_mode && !is_inner_def(k.0) && k != self.reuse_owner;
@@ -2779,7 +2769,7 @@ impl<'a> FactCache<'a> {
         let c = self.table(q, s.types);
         let len = table_index(s.inputs.len())?
             .checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
-        let mut terms = crate::scratch_vec(self.alloc);
+        let mut terms = alloc::vec::Vec::new();
         { 
             terms.reserve_exact(crate::u32_to_usize(len).min(INITIAL_ARGS));
             for &p in s.inputs {
@@ -2818,7 +2808,7 @@ impl<'a> FactCache<'a> {
         Ok(())
     }
 
-    fn fill_assoc<W: World>(&mut self, d: u128, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
+    fn fill_assoc<W: World>(&mut self, d: u128, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
         let holes_before = reads.hole_count();
         // An associated type the cache named by `assoc_def`: its trait's generics.
         if let Some(&(trait_, _)) = self.names.get(&d) {
@@ -2937,7 +2927,7 @@ impl<'a> FactCache<'a> {
         Ok(())
     }
 
-    fn fill_opaque<W: World>(&mut self, k: ItemKey, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
+    fn fill_opaque<W: World>(&mut self, k: ItemKey, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
         let q = Question::Opaque(k);
         let hidden = reads.opaque_hidden(k)?;
         let bounds = reads.predicates(k)?;
@@ -3003,10 +2993,10 @@ impl<'a> FactCache<'a> {
         q: Question,
         h: crate::world::Hidden<'w>,
         bodies: &mut indexmap::IndexSet<Question, foldhash::fast::FixedState>,
-        reads: &mut Reads<'w, '_, W>,
+        reads: &mut Reads<'w, W>,
     ) -> Result<(), Stop> {
-        let mut ordered = crate::scratch_vec(self.alloc);
-        { let alloc = self.alloc; super::hidden_body_nodes(q, h, reads, &mut ordered, alloc)?; }
+        let mut ordered = alloc::vec::Vec::new();
+        {  super::hidden_body_nodes(q, h, reads, &mut ordered)?; }
         for &(q, h) in ordered.iter() {
             let c = self.table(q, h.types);
             let n = h.ty.0;
@@ -3061,7 +3051,7 @@ impl<'a> FactCache<'a> {
         owner: ItemKey,
         ordinal: u32,
         args: crate::ids::List,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
     ) -> Result<STy, Stop> {
         Self::owner_identity(hc, args, "an opaque's hidden coroutine at arguments other than its owner's own")?;
         let len = args.len.checked_add(2).ok_or(CheckError::Limit(Limit::Table))?;
@@ -3072,7 +3062,7 @@ impl<'a> FactCache<'a> {
         let c = self.table(cq, facts.types);
         let o = self.ty(c, facts.output)?;
         let i = self.ty(c, facts.interior)?;
-        let mut owner_args = crate::scratch_vec(self.alloc);
+        let mut owner_args = alloc::vec::Vec::new();
         { 
             owner_args.reserve_exact(crate::u32_to_usize(args.len).min(INITIAL_ARGS));
             for &p in hc.t.list(args)? {
@@ -3098,7 +3088,7 @@ impl<'a> FactCache<'a> {
         owner: ItemKey,
         ordinal: u32,
         args: crate::ids::List,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
     ) -> Result<STy, Stop> {
         Self::owner_identity(hc, args, "an opaque's hidden closure at arguments other than its owner's own")?;
         let cq = Question::Closure(owner, ordinal);
@@ -3107,7 +3097,7 @@ impl<'a> FactCache<'a> {
         };
         let len = args.len.checked_add(3).ok_or(CheckError::Limit(Limit::Table))?;
         let arguments = hc.t.list(args)?;
-        let mut all = crate::scratch_vec(self.alloc);
+        let mut all = alloc::vec::Vec::new();
         { 
             all.reserve_exact(arguments.len().min(INITIAL_ARGS) + 3);
             for &p in arguments {
@@ -3131,7 +3121,7 @@ impl<'a> FactCache<'a> {
         let Some((&output, inputs)) = facts.types.list(io)?.split_last() else {
             return Err(CheckError::Malformed(Malformed::NoRecord(cq)).into());
         };
-        let mut ins = crate::scratch_vec(self.alloc);
+        let mut ins = alloc::vec::Vec::new();
         { 
             ins.reserve_exact(inputs.len().min(INITIAL_ARGS));
             for &p in inputs {
@@ -3196,9 +3186,9 @@ impl<'a> FactCache<'a> {
         trait_: ItemKey,
         shape: Shape,
         bucket: &[ItemKey],
-        terms: &crate::infer::Terms<'_>,
+        terms: &crate::infer::Terms,
         goal_args: SList,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
         out: &mut alloc::vec::Vec<ItemKey>
     ) -> Result<(), crate::instance::ResolveError> {
         self.bind_scope(reads);
@@ -3234,7 +3224,7 @@ impl<'a> FactCache<'a> {
                 self.touch_row(&r.touched_gen, r.reads);
                 r.recorded_by.set(run);
                 let goal_fp = prefilter::fingerprint_goal(terms, goal_args);
-                r.index.filter(&goal_fp, columns, &mut self.survivor_scratch, self.alloc)?;
+                r.index.filter(&goal_fp, columns, &mut self.survivor_scratch)?;
                 for &idx in self.survivor_scratch.iter() {
                     let imp = impls.get(crate::u32_to_usize(idx))
                         .ok_or(CheckError::Malformed(Malformed::NoRecord(Question::ImplsOf(trait_, shape))))?;
@@ -3244,7 +3234,7 @@ impl<'a> FactCache<'a> {
             }
         }
         if !wide {
-            {  out.try_extend_from_slice(bucket).map_err(crate::error::table_alloc)?; }
+            {  crate::error::extend(&mut *out, bucket).map_err(crate::error::table_alloc)?; }
             return Ok(());
         }
         // These columns have no replay log, so even a second recorder over
@@ -3278,7 +3268,7 @@ impl<'a> FactCache<'a> {
             let impls = span.get(&self.header_impl_defs).ok_or(CheckError::Limit(Limit::Table))?;
             if let Some(columns) = bucket_columns(&self.header_columns, *at, *stride, impls.len()) {
                 let goal_fp = prefilter::fingerprint_goal(terms, goal_args);
-                index.filter(&goal_fp, columns, &mut self.survivor_scratch, self.alloc)?;
+                index.filter(&goal_fp, columns, &mut self.survivor_scratch)?;
                 for &idx in self.survivor_scratch.iter() {
                     let imp = impls.get(crate::u32_to_usize(idx))
                         .ok_or(CheckError::Malformed(Malformed::NoRecord(Question::ImplsOf(trait_, shape))))?;
@@ -3299,7 +3289,7 @@ impl<'a> FactCache<'a> {
         &mut self,
         shape: Shape,
         name: Name,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
     ) -> Result<&[AssocItem], Stop> {
         self.bind_scope(reads);
         let cached = if let Some(row) = self.inherent.get(&(shape, name)) {
@@ -3349,13 +3339,9 @@ impl<'a> FactCache<'a> {
         })
     }
 
-    /// The allocator the cache is in.
-    pub fn alloc(&self) -> Alloc<'a> {
-        self.alloc
-    }
 }
 
-impl Facts for FactCache<'_> {
+impl Facts for FactCache {
     fn trait_def(&self, _: Seal, t: SDef) -> Fetch<TraitDef<'_>> {
         let r = self.traits.get(&t.0).ok_or(Missing)?;
         self.touch_row(&r.touched_gen, r.reads);
@@ -3489,8 +3475,7 @@ mod fingerprint_tests {
             fn alias_lifetimes(&self, _: ItemKey, _: Name) -> Count { Count::Known(2) }
         }
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut t = PortableTys::new_in(alloc);
+        let mut t = PortableTys::new_in();
         let scalar = t.intern(PNode::Bool)?;
         let no_slots = t.intern_list(&[scalar])?;
         let first = t.intern(PNode::FnPtr(no_slots, FnPtrHeader::RUST))?;
@@ -3504,9 +3489,9 @@ mod fingerprint_tests {
         let object = t.intern(PNode::Dynamic(preds))?;
         let sig = t.intern_list(&[reference, object])?;
         let second = t.intern(PNode::FnPtr(sig, FnPtrHeader::RUST))?;
-        let mut facts = FactCache::new_in(alloc);
+        let mut facts = FactCache::new_in();
         let c = facts.table(Question::Predicates(ItemKey(8)), t.view());
-        let mut scope = RegionScope { path: BinderPath::new(1, alloc), clause_vars: 1, used_clause: false, params: 0 };
+        let mut scope = RegionScope { path: BinderPath::new(1), clause_vars: 1, used_clause: false, params: 0 };
         facts.ty_with_regions(c, first, &[], &NoNominals, &mut scope)?;
         let late = |binder| Region::Late { binder, var: 0 };
         let slots = [
@@ -3541,7 +3526,7 @@ mod fingerprint_tests {
 
     #[test]
     fn cached_portable_prefix_excludes_later_conversions() -> Result<(), super::CheckError> {
-        let mut cache = FactCache::new_in(blaze_own::testing::heap().alloc());
+        let mut cache = FactCache::new_in();
         let empty = cache.portable_prefix()?;
         cache.nodes.push(super::K::Bool);
         cache.lists.push(super::STy(0));
@@ -3560,7 +3545,6 @@ mod fingerprint_tests {
         use super::{K, Reads, SDef, SShape, Shape};
         use blaze_solve::Tys as _;
 
-        let alloc = blaze_own::testing::heap().alloc();
         let mut world = crate::fixture::Fx::new();
         world.impl_scope = Some(1);
         let tr = world.tr("Marker", 1, Default::default(), &[]);
@@ -3575,11 +3559,11 @@ mod fingerprint_tests {
             }
         }
         world.finish();
-        let mut terms = crate::infer::Terms::new_in(alloc);
+        let mut terms = crate::infer::Terms::new_in();
         let elem = terms.mk(K::Adt(SDef(10093), SList::EMPTY)).map_err(super::CheckError::Solve)?;
         let slice = terms.mk(K::Slice(elem)).map_err(super::CheckError::Solve)?;
         let goal = terms.mk_list(&[slice]).map_err(super::CheckError::Solve)?;
-        let mut linear = Reads::new_in(&world, alloc);
+        let mut linear = Reads::new_in(&world);
         let all = linear.impls_of(tr, Shape::Slice)?;
         assert_eq!(all.len(), 257);
         let mut expected = alloc::vec::Vec::new();
@@ -3592,29 +3576,29 @@ mod fingerprint_tests {
             }
         }
         assert!(expected.contains(&all[93]) && expected.contains(&all[129]));
-        let baseline = linear.finish(alloc).0;
-        let mut cache = FactCache::new_in(alloc);
+        let baseline = linear.finish().0;
+        let mut cache = FactCache::new_in();
         for reuse in [false, true] {
-            let mut reads = Reads::new_in(&world, alloc);
+            let mut reads = Reads::new_in(&world);
             if reuse {
                 cache.begin_body_reuse(ItemKey(999));
             }
-            let mut out = crate::scratch_vec(alloc);
+            let mut out = alloc::vec::Vec::new();
             for _ in 0..2 {
                 let bucket = reads.impls_of(tr, Shape::Slice)?;
                 out.clear();
                 cache.prefilter_impls(tr, Shape::Slice, bucket, &terms, goal, &mut reads, &mut out)?;
                 assert_eq!(&out[..], &expected[..]);
             }
-            assert_eq!(reads.finish(alloc).0, baseline);
+            assert_eq!(reads.finish().0, baseline);
             // A second recorder in the *same* round cannot rely on
             // direct reads made by the first, even in the same scope.
-            let mut next = Reads::new_in(&world, alloc);
+            let mut next = Reads::new_in(&world);
             let bucket = next.impls_of(tr, Shape::Slice)?;
             out.clear();
             cache.prefilter_impls(tr, Shape::Slice, bucket, &terms, goal, &mut next, &mut out)?;
             assert_eq!(&out[..], &expected[..]);
-            assert_eq!(next.finish(alloc).0, baseline);
+            assert_eq!(next.finish().0, baseline);
             if reuse {
                 let Some(row) = cache.impls.get(&(tr.0, SShape::Slice)) else { panic!("missing solver row") };
                 if row.recorded_by.get() != 0 {
@@ -3635,9 +3619,8 @@ mod fingerprint_tests {
         use super::{K, Reads, SDef, SQ, SShape, Shape};
         use blaze_solve::Tys as _;
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cache = FactCache::new_in(alloc);
-        let mut terms = crate::infer::Terms::new_in(alloc);
+        let mut cache = FactCache::new_in();
+        let mut terms = crate::infer::Terms::new_in();
         let elem = terms.mk(K::Char).map_err(super::CheckError::Solve)?;
         let slice = terms.mk(K::Slice(elem)).map_err(super::CheckError::Solve)?;
         let goal = terms.mk_list(&[slice]).map_err(super::CheckError::Solve)?;
@@ -3650,12 +3633,12 @@ mod fingerprint_tests {
             let imp = world.imp("slice", 0, ty, Some((tr, &[])), &[], Default::default());
             world.finish();
             cache.begin_body_reuse(ItemKey(scope));
-            let mut reads = Reads::new_in(&world, alloc);
+            let mut reads = Reads::new_in(&world);
             if scope == 1 {
                 cache.fill(SQ::Impls(SDef(tr.0), SShape::Slice), &mut reads)?;
             } else {
                 let bucket = reads.impls_of(tr, Shape::Slice)?;
-                let mut out = crate::scratch_vec(alloc);
+                let mut out = alloc::vec::Vec::new();
                 cache.prefilter_impls(tr, Shape::Slice, bucket, &terms, goal, &mut reads, &mut out)?;
                 assert_eq!(&out[..], &[imp]);
                 assert!(!cache.has_replayed_reads());
@@ -3669,7 +3652,6 @@ mod fingerprint_tests {
     fn impl_bucket_replays_once_and_rolls_back_with_its_columns() -> Result<(), crate::ResolveError> {
         use super::{Reads, SDef, SQ, SShape, Shape};
 
-        let alloc = blaze_own::testing::heap().alloc();
         let mut world = crate::fixture::Fx::new();
         world.impl_scope = Some(1);
         let tr = world.tr("Marker", 1, Default::default(), &[]);
@@ -3678,8 +3660,8 @@ mod fingerprint_tests {
         let imp = world.imp("for bool", 0, boolean, Some((tr, &[])), &[], Default::default());
         world.imp("for char", 0, character, Some((tr, &[])), &[], Default::default());
         world.finish();
-        let mut reads = Reads::new_in(&world, alloc);
-        let mut cache = FactCache::new_in(alloc);
+        let mut reads = Reads::new_in(&world);
+        let mut cache = FactCache::new_in();
         let bucket = |s| SQ::Impls(SDef(tr.0), s);
         let local = bucket(SShape::Adt(SDef(1 << 63)));
         cache.begin_body_reuse(ItemKey(100));
@@ -3691,8 +3673,8 @@ mod fingerprint_tests {
         assert_eq!(size, prefilter::WIDTH * 32);
 
         cache.begin_body_reuse(ItemKey(101));
-        let terms = crate::infer::Terms::new_in(alloc);
-        let mut out = crate::scratch_vec(alloc);
+        let terms = crate::infer::Terms::new_in();
+        let mut out = alloc::vec::Vec::new();
         for _ in 0..2 {
             out.clear();
             cache.prefilter_impls(tr, Shape::Bool, &[imp], &terms, SList::EMPTY, &mut reads, &mut out)?;
@@ -3716,7 +3698,6 @@ mod fingerprint_tests {
         use super::{PClause, Reads, STraitFlags};
         use crate::dyn_compat::{MemberFacts, MemberShape};
 
-        let alloc = blaze_own::testing::heap().alloc();
         let fill = |member: Option<&str>, reuse: bool| -> Result<(u64, u64), super::Stop> {
             let mut world = crate::fixture::Fx::new();
             let parent = world.tr("Parent", 1, Default::default(), &[]);
@@ -3727,8 +3708,8 @@ mod fingerprint_tests {
             let args = world.list(&[param]);
             let child = world.tr("Child", 1, [PClause::Trait { trait_: parent, args }].into(), &[]);
             world.finish();
-            let mut reads = Reads::new_in(&world, alloc);
-            let mut cache = FactCache::new_in(alloc);
+            let mut reads = Reads::new_in(&world);
+            let mut cache = FactCache::new_in();
             if reuse {
                 cache.begin_body_reuse(ItemKey(100));
             }
@@ -3758,7 +3739,6 @@ mod fingerprint_tests {
     fn trait_reuse_replays_all_dyn_compat_supertrait_reads_past_sized() -> Result<(), super::Stop> {
         use super::{LangItem, PClause, Reads, SDef, SQ};
 
-        let alloc = blaze_own::testing::heap().alloc();
         let mut world = crate::fixture::Fx::new();
         world.impl_scope = Some(1);
         let sized = world.tr("Sized", 1, Default::default(), &[]);
@@ -3779,10 +3759,10 @@ mod fingerprint_tests {
         world.finish();
 
         // Pass 1 (fresh check): record the ground-truth reads for `SQ::TraitDef(AtomicPrimitive)`.
-        let mut fresh_reads = Reads::new_in(&world, alloc);
-        let mut fresh_cache = FactCache::new_in(alloc);
+        let mut fresh_reads = Reads::new_in(&world);
+        let mut fresh_cache = FactCache::new_in();
         fresh_cache.fill(SQ::TraitDef(SDef(atomic_primitive.0)), &mut fresh_reads)?;
-        let (fresh_list, _) = fresh_reads.finish(alloc);
+        let (fresh_list, _) = fresh_reads.finish();
         let mut fresh_set: alloc::vec::Vec<(Question, u64)> = fresh_list
             .questions()
             .iter()
@@ -3800,9 +3780,9 @@ mod fingerprint_tests {
         );
 
         // Pass 2 (warm cache population in body 100, then cache hit in body 101).
-        let mut cache = FactCache::new_in(alloc);
+        let mut cache = FactCache::new_in();
         {
-            let mut pop_reads = Reads::new_in(&world, alloc);
+            let mut pop_reads = Reads::new_in(&world);
             cache.begin_body_reuse(ItemKey(100));
             cache.fill(SQ::TraitDef(SDef(atomic_primitive.0)), &mut pop_reads)?;
             cache.end_body_reuse(true);
@@ -3827,8 +3807,7 @@ mod fingerprint_tests {
 
     #[test]
     fn fingerprint_portable_impl_matches_converted_portable() {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut t = PortableTys::new_in(alloc);
+        let mut t = PortableTys::new_in();
         let Ok(bool_ty) = t.intern(PNode::Bool) else { panic!("intern bool failed") };
         let Ok(u32_ty) = t.intern(PNode::Uint(UintTy::U32)) else { panic!("intern u32 failed") };
         let Ok(i64_ty) = t.intern(PNode::Int(IntTy::I64)) else { panic!("intern i64 failed") };
@@ -3878,7 +3857,7 @@ mod fingerprint_tests {
         ];
 
         let view = t.view();
-        let mut cache = FactCache::new_in(alloc);
+        let mut cache = FactCache::new_in();
         let q = Question::ImplHeader(ItemKey(1));
         for &(self_ty, rest_list, rest) in cases {
             let direct = fingerprint_portable_impl(view, self_ty, rest_list);

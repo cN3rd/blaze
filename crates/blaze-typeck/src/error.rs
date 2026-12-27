@@ -1,12 +1,52 @@
 //! The driver's own failures, and the stop that carries a need up the walk. A user's type error
 //! is neither: it is a `Diag` in the record (typeck.md, "Diagnostics are values").
 
+use alloc::boxed::Box;
+use alloc::collections::{TryReserveError, TryReserveErrorKind};
+use alloc::vec::Vec;
+use core::alloc::Layout;
+use core::fmt;
+
 use crate::ids::{ExprId, ItemKey, PatId, StmtId};
 use crate::portable::PTy;
 use crate::ty::Ty;
 use crate::world::Question;
 
-pub use blaze_ty::pod_ty::AllocationCause;
+/// An allocation failure reported by the checker's tables and record buffers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AllocationCause {
+    CapacityOverflow,
+    Refused { layout: Layout },
+}
+
+impl From<TryReserveError> for AllocationCause {
+    fn from(error: TryReserveError) -> Self {
+        match error.kind() {
+            TryReserveErrorKind::CapacityOverflow => Self::CapacityOverflow,
+            TryReserveErrorKind::AllocError { layout, .. } => Self::Refused { layout },
+        }
+    }
+}
+
+impl From<hashbrown::TryReserveError> for AllocationCause {
+    fn from(error: hashbrown::TryReserveError) -> Self {
+        match error {
+            hashbrown::TryReserveError::CapacityOverflow => Self::CapacityOverflow,
+            hashbrown::TryReserveError::AllocError { layout } => Self::Refused { layout },
+        }
+    }
+}
+
+impl fmt::Display for AllocationCause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CapacityOverflow => f.write_str("allocation capacity overflow"),
+            Self::Refused { layout } => {
+                write!(f, "allocation refused ({} bytes, alignment {})", layout.size(), layout.align())
+            }
+        }
+    }
+}
 
 /// A bound the driver keeps (rule 18). Each is sized from its input, so reaching one is a bug
 /// in the driver or the input, named here.
@@ -19,10 +59,10 @@ pub enum Limit {
     /// A hash table past `u32::MAX / 2` entries.
     Table,
     /// A table could not grow. Preserve the requested layout or overflow dimensions.
-    Allocation(blaze_own::AllocFailure),
+    Allocation(crate::AllocationCause),
     /// The SoA layout planner reports allocation refusal without the requested layout.
     SoaLayoutAllocation,
-    Narrowed(blaze_own::blaze_int::Narrowed),
+    Narrowed(core::num::TryFromIntError),
     /// The capability set or lexical region walk refused a transition.
     Capability(blaze_ty::effect_ty::CapClassifierError),
     EffectRow(blaze_ty::effect_ty::EffectPolyError),
@@ -63,8 +103,36 @@ pub enum Limit {
     RegionWalk { node: PTy, steps: u32, depth: u32 },
 }
 
-pub(crate) fn table_alloc(cause: blaze_own::AllocFailure) -> CheckError {
-    CheckError::Limit(Limit::Allocation(cause))
+pub(crate) fn boxed<T>(value: T) -> Result<Box<T>, AllocationCause> {
+    Box::try_new(value).map_err(|_| AllocationCause::Refused { layout: Layout::new::<T>() })
+}
+
+pub(crate) fn copy_vec<T: Clone>(src: &[T]) -> Result<Vec<T>, AllocationCause> {
+    let mut out = Vec::new();
+    extend(&mut out, src)?;
+    Ok(out)
+}
+
+pub(crate) fn extend<T: Clone>(out: &mut Vec<T>, src: &[T]) -> Result<(), AllocationCause> {
+    out.try_reserve(src.len())?;
+    out.extend_from_slice(src);
+    Ok(())
+}
+
+pub(crate) fn resize<T: Clone>(out: &mut Vec<T>, len: usize, value: T) -> Result<(), AllocationCause> {
+    out.try_reserve(len.saturating_sub(out.len()))?;
+    out.resize(len, value);
+    Ok(())
+}
+
+pub(crate) fn push<T>(out: &mut Vec<T>, value: T) -> Result<(), AllocationCause> {
+    out.try_reserve(1)?;
+    out.push(value);
+    Ok(())
+}
+
+pub(crate) fn table_alloc(cause: impl Into<AllocationCause>) -> CheckError {
+    CheckError::Limit(Limit::Allocation(cause.into()))
 }
 
 /// Input the driver cannot have been given by a correct lowering or world.

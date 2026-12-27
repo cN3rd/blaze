@@ -19,7 +19,6 @@
 use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::error::{CheckError, Stop};
@@ -278,7 +277,7 @@ pub(crate) enum RecordLayoutError {
     /// Caller's allocator refused memory while building layout proof tables.
     AllocFailed,
     Allocation(crate::AllocationCause),
-    FieldIndexOverflow(blaze_own::blaze_int::Narrowed),
+    FieldIndexOverflow { index: usize },
 }
 
 impl fmt::Display for RecordLayoutError {
@@ -353,7 +352,9 @@ impl fmt::Display for RecordLayoutError {
                     "#[repr(blaze_record)] field #{field_index} hit nested ADT cycle or recursion limit"
                 )
             }
-            RecordLayoutError::FieldIndexOverflow(cause) => write!(f, "record field index overflow, {cause}"),
+            RecordLayoutError::FieldIndexOverflow { index } => {
+                write!(f, "record field index overflow, the usize {index} does not fit in u32")
+            }
             RecordLayoutError::Allocation(cause) => write!(f, "record layout allocation failed: {cause}"),
             RecordLayoutError::AllocFailed => {
                 write!(f, "allocator refused memory while computing #[repr(blaze_record)] layout")
@@ -599,7 +600,7 @@ fn align_up_u64(value: u64, align: u32, field_index: u32) -> Result<u64, RecordL
 }
 
 fn record_index(index: usize) -> Result<u32, RecordLayoutError> {
-    blaze_own::blaze_int::len32(index).map_err(RecordLayoutError::FieldIndexOverflow)
+    u32::try_from(index).map_err(|_| RecordLayoutError::FieldIndexOverflow { index })
 }
 
 /// Checks the static layout and soundness of a `#[repr(blaze_record)]` record specification.
@@ -609,9 +610,8 @@ fn record_index(index: usize) -> Result<u32, RecordLayoutError> {
 /// padding, duplicate names, and unaligned slices, and returns [`VerifiedRecordLayout`] containing
 /// exact offsets, `header_stride`, hoisted [`VerifiedSliceBounds`] proof tokens for LIR, and a
 /// deterministic BLAKE3 [`SchemaHash`].
-pub(crate) fn check_blaze_record_layout<'a>(
+pub(crate) fn check_blaze_record_layout(
     input: &RecordLayoutInput<'_>,
-    alloc: Alloc<'a>,
 ) -> Result<VerifiedRecordLayout, RecordLayoutError> {
     // Reject duplicate field names.
     for (i, fi) in input.fields.iter().enumerate() {
@@ -625,10 +625,10 @@ pub(crate) fn check_blaze_record_layout<'a>(
         }
     }
 
-    let mut verified_fields = crate::scratch_vec::<VerifiedFieldLayout>(alloc);
+    let mut verified_fields = alloc::vec::Vec::<VerifiedFieldLayout>::new();
     verified_fields.try_reserve(input.fields.len().min(super::MAX_INITIAL_CAPACITY))
-        .map_err(|cause| RecordLayoutError::Allocation(blaze_own::AllocFailure::from(cause).into()))?;
-    let mut pending_slices = crate::scratch_vec::<(u32, u64, u32, u32, SliceVerificationKind)>(alloc);
+        .map_err(|cause| RecordLayoutError::Allocation(crate::AllocationCause::from(cause).into()))?;
+    let mut pending_slices = alloc::vec::Vec::<(u32, u64, u32, u32, SliceVerificationKind)>::new();
 
     let mut schema_hasher = Hasher::new(SCHEMA_DOMAIN);
     schema_hasher.part(b"blaze_record");
@@ -715,9 +715,9 @@ pub(crate) fn check_blaze_record_layout<'a>(
     }
 
     let header_stride = cursor;
-    let mut slice_bounds = crate::scratch_vec::<VerifiedSliceBounds>(alloc);
+    let mut slice_bounds = alloc::vec::Vec::<VerifiedSliceBounds>::new();
     slice_bounds.try_reserve(pending_slices.len().min(super::MAX_INITIAL_CAPACITY))
-        .map_err(|cause| RecordLayoutError::Allocation(blaze_own::AllocFailure::from(cause).into()))?;
+        .map_err(|cause| RecordLayoutError::Allocation(crate::AllocationCause::from(cause).into()))?;
 
     for &(field_index, descriptor_offset, elem_stride, elem_align, verification) in
         pending_slices.as_slice()
@@ -751,14 +751,13 @@ pub(crate) const WIRE_MAGIC: [u8; 8] = *b"BLZWIRE\0";
 /// validating zero interior/trailing padding holes, fixed-width LE fields (no `usize`/`isize`,
 /// pointers, references, fn pointers, or `#[blaze::capability]` fields), and computing a
 /// deterministic 256-bit BLAKE3 [`SchemaHash`] starting at byte offset `0`.
-pub(crate) fn check_adt_wire_layout<'a, W: World>(
+pub(crate) fn check_adt_wire_layout<W: World>(
     world: &W,
     adt: ItemKey,
     wire_version: u16,
-    alloc: Alloc<'a>,
 ) -> Result<Result<VerifiedRecordLayout, RecordLayoutError>, CheckError> {
-    let mut reads = Reads::new_in(world, alloc);
-    match check_adt_wire_layout_in(&mut reads, adt, wire_version, alloc) {
+    let mut reads = Reads::new_in(world);
+    match check_adt_wire_layout_in(&mut reads, adt, wire_version) {
         Ok(verdict) => Ok(verdict),
         Err(Stop::Error(e)) => Err(e),
         Err(Stop::Need(_)) => Ok(Err(RecordLayoutError::NotConcreteStruct {
@@ -769,11 +768,10 @@ pub(crate) fn check_adt_wire_layout<'a, W: World>(
 }
 
 /// Shared sans-IO core validating `#[repr(wire(vN))]` ADTs through [`Reads`].
-pub(crate) fn check_adt_wire_layout_in<'a, 'w, W: World>(
-    reads: &mut Reads<'w, 'a, W>,
+pub(crate) fn check_adt_wire_layout_in<'w, W: World>(
+    reads: &mut Reads<'w, W>,
     adt: ItemKey,
     wire_version: u16,
-    alloc: Alloc<'a>,
 ) -> Result<Result<VerifiedRecordLayout, RecordLayoutError>, Stop> {
     if wire_version == 0 {
         return Ok(Err(RecordLayoutError::NotConcreteStruct {
@@ -790,28 +788,25 @@ pub(crate) fn check_adt_wire_layout_in<'a, 'w, W: World>(
         1,
         b"blaze_wire_adt",
         true,
-        alloc,
     )
 }
 
 /// Checks a concrete `blaze-typeck` ADT annotated with `#[repr(blaze_record)]` through [`World`],
 /// recording every `Question::Adt` and `Question::Attrs` dependency cleanly via [`Reads`].
-pub(crate) fn check_adt_blaze_record_layout<'a, W: World>(
+pub(crate) fn check_adt_blaze_record_layout<W: World>(
     world: &W,
     adt: ItemKey,
     magic: [u8; 8],
     version: u32,
     require_natural_alignment: bool,
-    alloc: Alloc<'a>,
 ) -> Result<Result<VerifiedRecordLayout, RecordLayoutError>, CheckError> {
-    let mut reads = Reads::new_in(world, alloc);
+    let mut reads = Reads::new_in(world);
     match check_adt_blaze_record_layout_in(
         &mut reads,
         adt,
         magic,
         version,
         require_natural_alignment,
-        alloc,
     ) {
         Ok(verdict) => Ok(verdict),
         Err(Stop::Error(e)) => Err(e),
@@ -823,13 +818,12 @@ pub(crate) fn check_adt_blaze_record_layout<'a, W: World>(
 }
 
 /// Shared sans-IO core driven by [`check_adt_blaze_record_layout`] and typeck ADT validation passes.
-pub(crate) fn check_adt_blaze_record_layout_in<'a, 'w, W: World>(
-    reads: &mut Reads<'w, 'a, W>,
+pub(crate) fn check_adt_blaze_record_layout_in<'w, W: World>(
+    reads: &mut Reads<'w, W>,
     adt: ItemKey,
     magic: [u8; 8],
     version: u32,
     require_natural_alignment: bool,
-    alloc: Alloc<'a>,
 ) -> Result<Result<VerifiedRecordLayout, RecordLayoutError>, Stop> {
     check_adt_layout_core(
         reads,
@@ -840,13 +834,12 @@ pub(crate) fn check_adt_blaze_record_layout_in<'a, 'w, W: World>(
         RECORD_PREAMBLE_ALIGN,
         b"blaze_record_adt",
         require_natural_alignment,
-        alloc,
     )
 }
 
 #[expect(clippy::too_many_arguments, reason = "internal shared core for blaze_record and wire(vN)")]
-fn check_adt_layout_core<'a, 'w, W: World>(
-    reads: &mut Reads<'w, 'a, W>,
+fn check_adt_layout_core<'w, W: World>(
+    reads: &mut Reads<'w, W>,
     adt: ItemKey,
     magic: [u8; 8],
     version: u32,
@@ -854,7 +847,6 @@ fn check_adt_layout_core<'a, 'w, W: World>(
     initial_align: u32,
     domain_tag: &[u8],
     require_natural_alignment: bool,
-    alloc: Alloc<'a>,
 ) -> Result<Result<VerifiedRecordLayout, RecordLayoutError>, Stop> {
     let Some(def) = reads.adt(adt)? else {
         return Ok(Err(RecordLayoutError::NotConcreteStruct {
@@ -887,10 +879,10 @@ fn check_adt_layout_core<'a, 'w, W: World>(
         }));
     };
 
-    let mut verified_fields = crate::scratch_vec::<VerifiedFieldLayout>(alloc);
+    let mut verified_fields = alloc::vec::Vec::<VerifiedFieldLayout>::new();
     let reserve = verified_fields.try_reserve(fields.len().min(super::MAX_INITIAL_CAPACITY));
     if let Err(cause) = reserve {
-        return Ok(Err(RecordLayoutError::Allocation(blaze_own::AllocFailure::from(cause).into())));
+        return Ok(Err(RecordLayoutError::Allocation(crate::AllocationCause::from(cause).into())));
     }
 
     let mut schema_hasher = Hasher::new(SCHEMA_DOMAIN);
@@ -907,7 +899,7 @@ fn check_adt_layout_core<'a, 'w, W: World>(
             Ok(v) => v,
             Err(error) => return Ok(Err(error)),
         };
-        let kind = match classify_pty_field(reads, def.types, field.ty, field_index, alloc)? {
+        let kind = match classify_pty_field(reads, def.types, field.ty, field_index)? {
             Ok(k) => k,
             Err(err) => return Ok(Err(err)),
         };
@@ -1093,12 +1085,11 @@ fn classify_leaf_pnode(
 /// Iteratively classifies a `PTy` (handling arbitrarily nested concrete POD structs via an
 /// explicit work stack with zero direct self-recursion, bounded by `MAX_NESTED_DEPTH` and
 /// `MAX_NESTED_STEPS`).
-fn classify_pty_field<'a, 'w, W: World>(
-    reads: &mut Reads<'w, 'a, W>,
+fn classify_pty_field<'w, W: World>(
+    reads: &mut Reads<'w, W>,
     root_types: PTys<'w>,
     root_ty: PTy,
     field_index: u32,
-    alloc: Alloc<'a>,
 ) -> Result<Result<RecordFieldKind, RecordLayoutError>, Stop> {
     let Ok(root_node) = root_types.node(root_ty) else {
         return Ok(Err(RecordLayoutError::UnsupportedField {
@@ -1126,7 +1117,7 @@ fn classify_pty_field<'a, 'w, W: World>(
     }
 
     const { assert!(MAX_NESTED_DEPTH <= 64); }
-    let mut stack = crate::scratch_vec::<NestedFrame<'w>>(alloc);
+    let mut stack = alloc::vec::Vec::<NestedFrame<'w>>::new();
     let mut steps: usize = 0;
 
     // Seed initial nested ADT frame.
@@ -1272,8 +1263,8 @@ fn classify_pty_field<'a, 'w, W: World>(
     }))
 }
 
-fn open_nested_frame<'a, 'w, W: World>(
-    reads: &mut Reads<'w, 'a, W>,
+fn open_nested_frame<'w, W: World>(
+    reads: &mut Reads<'w, W>,
     adt: ItemKey,
     field_index: u32,
 ) -> Result<Result<NestedFrame<'w>, RecordLayoutError>, Stop> {
@@ -1327,7 +1318,6 @@ pub(crate) const fn name_eq(a: Name, b: Name) -> bool {
 #[cfg(test)]
 mod tests {
     use blaze_ids::ContentId;
-    use blaze_own::DropWith;
 
     use crate::fixture::Fx;
     use crate::ids::{ItemKey, Mutbl, UintTy};
@@ -1342,7 +1332,6 @@ mod tests {
 
     #[test]
     fn valid_record_computes_exact_offsets_stride_hoisted_bounds_and_schema_hash() {
-        let alloc = blaze_own::testing::heap().alloc();
         let row_schema = SchemaHash::of_name("SymRow:16");
         let fields = [
             RecordFieldInput::new("crate_id", RecordFieldKind::U64),
@@ -1368,12 +1357,12 @@ mod tests {
             fields: &fields,
         };
 
-        let result = { check_blaze_record_layout(&input, alloc) };
+        let result = { check_blaze_record_layout(&input) };
         let layout = match result {
             Ok(l) => l,
             Err(err) => panic!("expected valid record layout, got: {err}"),
         };
-        let layout = crate::zir::Guarded::new(layout, alloc);
+        let layout = layout;
 
         assert_eq!(layout.fields_start, RECORD_PREAMBLE_LEN);
         assert_eq!(layout.header_align, 8);
@@ -1438,27 +1427,26 @@ mod tests {
 
         // Schema hash is deterministic and sensitive to version changes.
         assert_ne!(layout.schema_hash.0, ContentId([0u8; 32]));
-        let result = { check_blaze_record_layout(&input, alloc) };
+        let result = { check_blaze_record_layout(&input) };
         let layout_again = match result {
             Ok(l) => l,
             Err(err) => panic!("repeat check failed: {err}"),
         };
-        let layout_again = crate::zir::Guarded::new(layout_again, alloc);
+        let layout_again = layout_again;
         assert_eq!(layout.schema_hash, layout_again.schema_hash);
 
         let v2_input = RecordLayoutInput { version: 2, ..input };
-        let result = { check_blaze_record_layout(&v2_input, alloc) };
+        let result = { check_blaze_record_layout(&v2_input) };
         let v2_layout = match result {
             Ok(l) => l,
             Err(err) => panic!("v2 check failed: {err}"),
         };
-        let v2_layout = crate::zir::Guarded::new(v2_layout, alloc);
+        let v2_layout = v2_layout;
         assert_ne!(layout.schema_hash, v2_layout.schema_hash);
     }
 
     #[test]
     fn rejects_usize_isize_pointers_and_capabilities() {
-        let alloc = blaze_own::testing::heap().alloc();
 
         // 1. usize rejected
         let usize_fields = [RecordFieldInput::new("len", RecordFieldKind::PlatformInt { signed: false })];
@@ -1470,7 +1458,7 @@ mod tests {
             fields: &usize_fields,
         };
         assert_eq!(
-            { check_blaze_record_layout(&input, alloc) }.map(|layout| drop(layout)),
+            { check_blaze_record_layout(&input) }.map(|layout| drop(layout)),
             Err(RecordLayoutError::PlatformDependentInt { field_index: 0, signed: false })
         );
 
@@ -1481,7 +1469,7 @@ mod tests {
         ];
         let input = RecordLayoutInput { fields: &isize_fields, ..input };
         assert_eq!(
-            { check_blaze_record_layout(&input, alloc) }.map(|layout| drop(layout)),
+            { check_blaze_record_layout(&input) }.map(|layout| drop(layout)),
             Err(RecordLayoutError::PlatformDependentInt { field_index: 1, signed: true })
         );
 
@@ -1496,7 +1484,7 @@ mod tests {
             let ptr_fields = [RecordFieldInput::new("p", RecordFieldKind::Pointer { kind })];
             let ptr_input = RecordLayoutInput { fields: &ptr_fields, ..input };
             assert_eq!(
-                { check_blaze_record_layout(&ptr_input, alloc) }.map(|layout| drop(layout)),
+                { check_blaze_record_layout(&ptr_input) }.map(|layout| drop(layout)),
                 Err(RecordLayoutError::PointerField { field_index: 0, kind })
             );
         }
@@ -1505,14 +1493,13 @@ mod tests {
         let cap_fields = [RecordFieldInput::new("fs", RecordFieldKind::Capability { item: ItemKey(77) })];
         let cap_input = RecordLayoutInput { fields: &cap_fields, ..input };
         assert_eq!(
-            { check_blaze_record_layout(&cap_input, alloc) }.map(|layout| drop(layout)),
+            { check_blaze_record_layout(&cap_input) }.map(|layout| drop(layout)),
             Err(RecordLayoutError::CapabilityField { field_index: 0, item: ItemKey(77) })
         );
     }
 
     #[test]
     fn rejects_padding_holes_trailing_padding_and_unaligned_slices() {
-        let alloc = blaze_own::testing::heap().alloc();
 
         // 1. Implicit interior padding hole: u8 (56..57) followed by u64 (needs align 8 -> 64).
         let hole_fields = [
@@ -1527,7 +1514,7 @@ mod tests {
             fields: &hole_fields,
         };
         assert_eq!(
-            { check_blaze_record_layout(&input, alloc) }.map(|layout| drop(layout)),
+            { check_blaze_record_layout(&input) }.map(|layout| drop(layout)),
             Err(RecordLayoutError::PaddingHole {
                 field_index: 1,
                 prev_end: 57,
@@ -1543,7 +1530,7 @@ mod tests {
         ];
         let tail_input = RecordLayoutInput { fields: &tail_fields, ..input };
         assert_eq!(
-            { check_blaze_record_layout(&tail_input, alloc) }.map(|layout| drop(layout)),
+            { check_blaze_record_layout(&tail_input) }.map(|layout| drop(layout)),
             Err(RecordLayoutError::TrailingPadding {
                 fields_end: 65,
                 aligned_stride: 72,
@@ -1558,12 +1545,12 @@ mod tests {
             RecordFieldInput::new("_pad", RecordFieldKind::ByteArray { len: 7 }),
         ];
         let closed_input = RecordLayoutInput { fields: &closed_fields, ..input };
-        let result = { check_blaze_record_layout(&closed_input, alloc) };
+        let result = { check_blaze_record_layout(&closed_input) };
         let closed = match result {
             Ok(l) => l,
             Err(err) => panic!("explicit padding should succeed, got: {err}"),
         };
-        let closed = crate::zir::Guarded::new(closed, alloc);
+        let closed = closed;
         assert_eq!(closed.header_stride, 72);
 
         // 4. Unaligned slice: row_size not a multiple of row_align (tail padding trap inside row).
@@ -1577,7 +1564,7 @@ mod tests {
         )];
         let bad_slice_input = RecordLayoutInput { fields: &bad_slice_fields, ..input };
         assert!(matches!(
-            { check_blaze_record_layout(&bad_slice_input, alloc) }.map(|layout| drop(layout)),
+            { check_blaze_record_layout(&bad_slice_input) }.map(|layout| drop(layout)),
             Err(RecordLayoutError::UnalignedSlice { field_index: 0, row_size: 12, row_align: 8, .. })
         ));
 
@@ -1592,7 +1579,7 @@ mod tests {
         )];
         let bad_align_input = RecordLayoutInput { fields: &bad_align_fields, ..input };
         assert!(matches!(
-            { check_blaze_record_layout(&bad_align_input, alloc) }.map(|layout| drop(layout)),
+            { check_blaze_record_layout(&bad_align_input) }.map(|layout| drop(layout)),
             Err(RecordLayoutError::UnalignedSlice { field_index: 0, row_size: 6, row_align: 3, .. })
         ));
     }
@@ -1628,15 +1615,14 @@ mod tests {
         let (bad_enum, _) = fx.enum_("BadEnumRec", 0, &[("A", &[]), ("B", &[u32_])]);
         fx.finish();
 
-        let alloc = blaze_own::testing::heap().alloc();
 
         // Valid ADT produces exact offsets (56, 64, 72) and stride 80.
-        let result = { check_adt_blaze_record_layout(&fx, good_rec, *b"BZGOOD01", 1, true, alloc) };
+        let result = { check_adt_blaze_record_layout(&fx, good_rec, *b"BZGOOD01", 1, true) };
         let ok_res = match result {
             Ok(Ok(layout)) => layout,
             other => panic!("expected valid ADT layout, got: {other:?}"),
         };
-        let ok_res = crate::zir::Guarded::new(ok_res, alloc);
+        let ok_res = ok_res;
         assert_eq!(ok_res.field_offset(0), Some(56));
         assert_eq!(ok_res.field_offset(1), Some(64));
         assert_eq!(ok_res.field_offset(2), Some(72));
@@ -1644,17 +1630,17 @@ mod tests {
 
         // Invalid ADTs rejected with exact typed errors.
         assert_eq!(
-            { check_adt_blaze_record_layout(&fx, bad_usize, *b"BZBAD001", 1, true, alloc) }
+            { check_adt_blaze_record_layout(&fx, bad_usize, *b"BZBAD001", 1, true) }
                 .map(|verdict| verdict.map(|layout| drop(layout))),
             Ok(Err(RecordLayoutError::PlatformDependentInt { field_index: 0, signed: false }))
         );
         assert_eq!(
-            { check_adt_blaze_record_layout(&fx, bad_ptr, *b"BZBAD002", 1, true, alloc) }
+            { check_adt_blaze_record_layout(&fx, bad_ptr, *b"BZBAD002", 1, true) }
                 .map(|verdict| verdict.map(|layout| drop(layout))),
             Ok(Err(RecordLayoutError::PointerField { field_index: 0, kind: PointerKind::ConstPtr }))
         );
         assert_eq!(
-            { check_adt_blaze_record_layout(&fx, bad_hole, *b"BZBAD003", 1, true, alloc) }
+            { check_adt_blaze_record_layout(&fx, bad_hole, *b"BZBAD003", 1, true) }
                 .map(|verdict| verdict.map(|layout| drop(layout))),
             Ok(Err(RecordLayoutError::PaddingHole {
                 field_index: 1,
@@ -1664,12 +1650,12 @@ mod tests {
             }))
         );
         assert_eq!(
-            { check_adt_blaze_record_layout(&fx, bad_cap, *b"BZBAD004", 1, true, alloc) }
+            { check_adt_blaze_record_layout(&fx, bad_cap, *b"BZBAD004", 1, true) }
                 .map(|verdict| verdict.map(|layout| drop(layout))),
             Ok(Err(RecordLayoutError::CapabilityField { field_index: 1, item: cap }))
         );
         assert!(matches!(
-            { check_adt_blaze_record_layout(&fx, bad_enum, *b"BZBAD005", 1, true, alloc) }
+            { check_adt_blaze_record_layout(&fx, bad_enum, *b"BZBAD005", 1, true) }
                 .map(|verdict| verdict.map(|layout| drop(layout))),
             Ok(Err(RecordLayoutError::NotConcreteStruct { adt, .. })) if adt == bad_enum
         ));
@@ -1699,21 +1685,20 @@ mod tests {
         let wire_cap = fx.strukt("WireCap", 0, &[("id", u64_), ("net", cap_ty)]);
         fx.finish();
 
-        let alloc = blaze_own::testing::heap().alloc();
 
         // 1. Valid `#[repr(wire(v1))]` starts at offset 0 with deterministic BLAKE3 SchemaHash.
-        let result = { super::check_adt_wire_layout(&fx, wire_ok, 1, alloc) };
+        let result = { super::check_adt_wire_layout(&fx, wire_ok, 1) };
         let v1_a = match result {
             Ok(Ok(l)) => l,
             other => panic!("expected valid wire(v1) layout, got: {other:?}"),
         };
-        let v1_a = crate::zir::Guarded::new(v1_a, alloc);
-        let result = { super::check_adt_wire_layout(&fx, wire_ok, 1, alloc) };
+        let v1_a = v1_a;
+        let result = { super::check_adt_wire_layout(&fx, wire_ok, 1) };
         let v1_b = match result {
             Ok(Ok(l)) => l,
             other => panic!("expected repeat valid wire(v1) layout, got: {other:?}"),
         };
-        let v1_b = crate::zir::Guarded::new(v1_b, alloc);
+        let v1_b = v1_b;
         assert_eq!(v1_a.fields_start, 0);
         assert_eq!(v1_a.field_offset(0), Some(0));
         assert_eq!(v1_a.field_offset(1), Some(8));
@@ -1724,21 +1709,21 @@ mod tests {
         assert_ne!(v1_a.schema_hash.0, ContentId([0u8; 32]));
 
         // Version bump changes SchemaHash deterministically.
-        let result = { super::check_adt_wire_layout(&fx, wire_ok, 2, alloc) };
+        let result = { super::check_adt_wire_layout(&fx, wire_ok, 2) };
         let v2 = match result {
             Ok(Ok(l)) => l,
             other => panic!("expected valid wire(v2) layout, got: {other:?}"),
         };
-        let v2 = crate::zir::Guarded::new(v2, alloc);
+        let v2 = v2;
         assert_ne!(v1_a.schema_hash, v2.schema_hash);
 
         // 16-byte aligned u128 at offset 0 succeeds without preamble misalignment.
-        let result = { super::check_adt_wire_layout(&fx, wire_u128, 1, alloc) };
+        let result = { super::check_adt_wire_layout(&fx, wire_u128, 1) };
         let w128 = match result {
             Ok(Ok(l)) => l,
             other => panic!("expected valid 128-bit wire(v1) layout, got: {other:?}"),
         };
-        let w128 = crate::zir::Guarded::new(w128, alloc);
+        let w128 = w128;
         assert_eq!(w128.field_offset(0), Some(0));
         assert_eq!(w128.field_offset(1), Some(16));
         assert_eq!(w128.field_offset(2), Some(24));
@@ -1747,7 +1732,7 @@ mod tests {
 
         // 2. Rejects interior hole, trailing padding, usize, pointer, capability, and v0.
         assert_eq!(
-            { super::check_adt_wire_layout(&fx, wire_hole, 1, alloc) }
+            { super::check_adt_wire_layout(&fx, wire_hole, 1) }
                 .map(|verdict| verdict.map(|layout| drop(layout))),
             Ok(Err(RecordLayoutError::PaddingHole {
                 field_index: 1,
@@ -1757,7 +1742,7 @@ mod tests {
             }))
         );
         assert_eq!(
-            { super::check_adt_wire_layout(&fx, wire_tail, 1, alloc) }
+            { super::check_adt_wire_layout(&fx, wire_tail, 1) }
                 .map(|verdict| verdict.map(|layout| drop(layout))),
             Ok(Err(RecordLayoutError::TrailingPadding {
                 fields_end: 9,
@@ -1766,22 +1751,22 @@ mod tests {
             }))
         );
         assert_eq!(
-            { super::check_adt_wire_layout(&fx, wire_usize, 1, alloc) }
+            { super::check_adt_wire_layout(&fx, wire_usize, 1) }
                 .map(|verdict| verdict.map(|layout| drop(layout))),
             Ok(Err(RecordLayoutError::PlatformDependentInt { field_index: 0, signed: false }))
         );
         assert_eq!(
-            { super::check_adt_wire_layout(&fx, wire_ptr, 1, alloc) }
+            { super::check_adt_wire_layout(&fx, wire_ptr, 1) }
                 .map(|verdict| verdict.map(|layout| drop(layout))),
             Ok(Err(RecordLayoutError::PointerField { field_index: 0, kind: PointerKind::ConstPtr }))
         );
         assert_eq!(
-            { super::check_adt_wire_layout(&fx, wire_cap, 1, alloc) }
+            { super::check_adt_wire_layout(&fx, wire_cap, 1) }
                 .map(|verdict| verdict.map(|layout| drop(layout))),
             Ok(Err(RecordLayoutError::CapabilityField { field_index: 1, item: cap }))
         );
         assert!(matches!(
-            { super::check_adt_wire_layout(&fx, wire_ok, 0, alloc) }
+            { super::check_adt_wire_layout(&fx, wire_ok, 0) }
                 .map(|verdict| verdict.map(|layout| drop(layout))),
             Ok(Err(RecordLayoutError::NotConcreteStruct { adt, .. })) if adt == wire_ok
         ));

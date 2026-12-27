@@ -49,11 +49,11 @@ fn const_param_impl_resolves_at_an_instance() {
     fx.use_trait(kind);
     fx.finish();
 
-    let mut ground = PortableTys::new_in(blaze_own::testing::heap().alloc());
+    let mut ground = PortableTys::new_in();
     let u8_g = ground.intern(PNode::Uint(crate::ids::UintTy::U8)).expect("intern");
     let arr4 = ground.array_n(u8_g, 4).expect("intern");
     let args = ground.intern_list(&[arr4]).expect("intern");
-    let r = crate::resolve_instance(&fx, kind_fn, args, &mut ground, blaze_own::testing::heap().alloc())
+    let r = crate::resolve_instance(&fx, kind_fn, args, &mut ground)
         .unwrap_or_else(|e| panic!("resolving an instance: {e}"));
     assert_eq!(r.item, impl_kind, "`<[u8; 4] as Kind>::kind` is the impl's `kind`");
     let want_n = ground.usize_value(4).expect("intern");

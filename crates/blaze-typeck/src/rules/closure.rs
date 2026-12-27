@@ -25,8 +25,6 @@
 //! An `async` closure returns a future of its body per call (`open_async_closure`; the future
 //! itself is rules/coroutine.rs's).
 
-use blaze_own::cap::VecCompat;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::body::{BinOp, Capture, Expr, Pat, Stmt, UnOp};
@@ -44,15 +42,15 @@ pub(super) const USE_MOVE: u8 = 2;
 
 /// Generation-stamped `PatId` set with `O(1)` clear across closures/owners (eliminating
 /// `O(C * P)` per-closure `Vec<bool>` resets in closure capture analysis and coroutine witnesses).
-pub(crate) struct PatEpochSet<'a> {
-    epochs: hashbrown::HashMap<PatId, u32, foldhash::fast::FixedState, Alloc<'a>>,
+pub(crate) struct PatEpochSet {
+    epochs: hashbrown::HashMap<PatId, u32, foldhash::fast::FixedState>,
     len: usize,
     epoch: u32,
 }
 
-impl<'a> PatEpochSet<'a> {
-    pub(crate) fn new_in(len: usize, alloc: Alloc<'a>) -> Self {
-        Self { epochs: hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc), len, epoch: 1 }
+impl PatEpochSet {
+    pub(crate) fn new_in(len: usize) -> Self {
+        Self { epochs: hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()), len, epoch: 1 }
     }
 
     #[inline]
@@ -183,7 +181,7 @@ struct Expected {
     kind: Option<crate::ty::ClosureKind>,
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The expected signature: inputs, and the output if known, and where it came from.
     fn deduce_sig(&mut self, closure_expr: ExprId, ex: Expectation) -> Result<Option<Expected>, Stop> {
         let Some(t) = ex.to_option() else { return Ok(None) };
@@ -252,8 +250,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 kind: Some(kind),
             })),
             Some(((inputs, ic, kind), None)) => {
-                let mut seeds = crate::scratch_vec(self.alloc);
-                let mut direct_projs = crate::scratch_vec(self.alloc);
+                let mut seeds = alloc::vec::Vec::new();
+                let mut direct_projs = alloc::vec::Vec::new();
                 self.pending_var_goals(var, fn_traits, output, &mut seeds, &mut direct_projs)?;
                 let (_, elab_out) = if seeds.is_empty() {
                     (None, None)
@@ -286,8 +284,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }))
             }
             None => {
-                let mut seeds = crate::scratch_vec(self.alloc);
-                let mut direct_projs = crate::scratch_vec(self.alloc);
+                let mut seeds = alloc::vec::Vec::new();
+                let mut direct_projs = alloc::vec::Vec::new();
                 self.pending_var_goals(var, fn_traits, output, &mut seeds, &mut direct_projs)?;
                 if seeds.is_empty() {
                     return Ok(None);
@@ -380,8 +378,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         cur_args: TyList,
     ) -> Result<(), Stop> {
         const MAX_NODES: usize = 256;
-        let mut stack = crate::scratch_vec::<PTy>(self.alloc);
-        let mut visited: hashbrown::HashSet<PTy, foldhash::fast::FixedState, Alloc<'a>> = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut stack = alloc::vec::Vec::<PTy>::new();
+        let mut visited: hashbrown::HashSet<PTy, foldhash::fast::FixedState> = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         stack.push(root);
         let mut steps = 0usize;
         while let Some(pt) = stack.pop() {
@@ -397,7 +395,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let remaining = (MAX_NODES * MAX_NODES).saturating_sub(stack.len());
             super::async_fn::bounded_portable_children(types, node, &mut stack, remaining, Limit::Supertraits)?;
             if let PNode::Alias { trait_, name, args } = node {
-                let mut lowered = crate::scratch_vec::<Ty>(self.alloc);
+                let mut lowered = alloc::vec::Vec::<Ty>::new();
                 for &a in types.list(args)? {
                     let value = self.lower(types, a, Lower::NormalizedArgs(cur_args), Cause::Body)?;
                     lowered.push(value);
@@ -464,7 +462,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     ) -> Result<(), Stop> {
         let sized = self.lang(LangItem::Sized)?;
         let [_, _, once_trait] = fn_traits;
-        let mut obs = crate::scratch_vec::<Obligation>(self.alloc);
+        let mut obs = alloc::vec::Vec::<Obligation>::new();
         self.ty.pending_obligations(&mut obs)?;
         for &ob in obs.iter() {
             match ob.goal {
@@ -517,8 +515,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         const MAX_SUPERTRAITS: usize = 64;
         let sized = self.lang(LangItem::Sized)?;
         let [_, _, once_trait] = fn_traits;
-        let mut work = crate::scratch_vec::<(ItemKey, TyList, SupertraitOrigin)>(self.alloc);
-        let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut work = alloc::vec::Vec::<(ItemKey, TyList, SupertraitOrigin)>::new();
+        let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         for &(tr, args, origin) in seeds {
             if sized == Some(tr) || fn_traits.contains(&tr) {
                 continue;
@@ -532,7 +530,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             work.push((tr, args, origin));
         }
         let mut found_fn: Option<SupertraitFn> = None;
-        let mut projs = crate::scratch_vec::<(TyList, SupertraitOut)>(self.alloc);
+        let mut projs = alloc::vec::Vec::<(TyList, SupertraitOut)>::new();
         let mut at = 0;
         while let Some(&(cur_trait, cur_args, cur_origin)) = work.get(at) {
             at += 1;
@@ -587,7 +585,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         if sized == Some(st) {
                             continue;
                         }
-                        let mut lowered = crate::scratch_vec::<Ty>(self.alloc);
+                        let mut lowered = alloc::vec::Vec::<Ty>::new();
                         for &pt in raw {
                             let value = self.lower(def.types, pt, Lower::NormalizedArgs(cur_args), Cause::Body)?;
                             lowered.push(value);
@@ -794,7 +792,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let sig_from = self.sig_from(expected, param_tys, pats.len(), ret)?;
             let expected_kind = expected.and_then(|x| x.kind);
             let expected = expected.map(|x| (x.inputs, x.output));
-            let mut inputs = crate::scratch_vec::<Ty>(self.alloc);
+            let mut inputs = alloc::vec::Vec::<Ty>::new();
             self.closure_inputs(e, pats, param_tys, expected, &mut inputs)?;
             // A sized rvalue hint (an async block's destination output: rules/coroutine.rs) is
             // non-reporting: the output stays free and is equated after the body. An expected
@@ -916,7 +914,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let async_expected = async_expected.map(|x| (x.inputs, x.output));
         let call_expected = call_expected.map(|x| (x.inputs, x.output));
         let expected = async_expected.or(call_expected);
-        let mut inputs = crate::scratch_vec::<Ty>(self.alloc);
+        let mut inputs = alloc::vec::Vec::<Ty>::new();
         self.closure_inputs(e, pats, param_tys, expected, &mut inputs)?;
         let body_out = match (ret, async_expected.and_then(|(_, out)| out)) {
             (Some(r), _) => self.lower_body_ty(r, At::Expr(e))?,
@@ -948,11 +946,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     /// Reverse preorder puts every nested owner before its enclosing owner.
     fn capture_order(&self, order: &mut Vec<ExprId>) -> Result<(), Stop> {
-        let mut pending = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut pending = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         pending.extend(self.closures.iter().map(|c| c.expr));
         pending.extend(self.futures.iter().map(|f| f.expr));
-        let mut places = crate::scratch_vec::<ExprId>(self.alloc);
-        let mut pats = crate::scratch_vec::<PatId>(self.alloc);
+        let mut places = alloc::vec::Vec::<ExprId>::new();
+        let mut pats = alloc::vec::Vec::<PatId>::new();
         places.push(self.body.root);
         // Verification closures have their own captures. Visit every owner here,
         // then cut logical edges when computing its parent's environment.
@@ -984,8 +982,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     /// Reuse the sparse pattern table even when every
     /// expression of an array reifies a different closure to a fn pointer.
-    fn take_capture_bound(&mut self) -> PatEpochSet<'a> {
-        self.capture_bound.take().unwrap_or_else(|| PatEpochSet::new_in(self.body.pats.len(), self.alloc))
+    fn take_capture_bound(&mut self) -> PatEpochSet {
+        self.capture_bound.take().unwrap_or_else(|| PatEpochSet::new_in(self.body.pats.len()))
     }
 
     /// Constructing a nested closure uses its environment. Its body runs later.
@@ -993,18 +991,18 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if self.closures.is_empty() && self.futures.is_empty() {
             return Ok(());
         }
-        let mut order = crate::scratch_vec::<ExprId>(self.alloc);
+        let mut order = alloc::vec::Vec::<ExprId>::new();
         self.capture_order(&mut order)?;
-        let mut places = crate::scratch_vec::<ExprId>(self.alloc);
-        let mut pats = crate::scratch_vec::<PatId>(self.alloc);
+        let mut places = alloc::vec::Vec::<ExprId>::new();
+        let mut pats = alloc::vec::Vec::<PatId>::new();
         let mut bound = self.take_capture_bound();
-        let mut exprs = crate::scratch_vec::<(ExprId, u8)>(self.alloc);
-        let mut children: hashbrown::HashMap<ExprId, InnerCaptures, foldhash::fast::FixedState, Alloc<'a>> = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
-        let mut inherited = crate::scratch_vec(self.alloc);
-        let mut fields = crate::scratch_vec(self.alloc);
+        let mut exprs = alloc::vec::Vec::<(ExprId, u8)>::new();
+        let mut children: hashbrown::HashMap<ExprId, InnerCaptures, foldhash::fast::FixedState> = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut inherited = alloc::vec::Vec::new();
+        let mut fields = alloc::vec::Vec::new();
         // Also sorts call_using_args for capture_using_args_at_call below.
         let mut places_owner = self.capture_places_new()?;
-        let places_cx = places_owner.value_mut();
+        let places_cx = &mut places_owner;
         for &owner in order.iter() {
             let malformed = CheckError::Malformed(Malformed::Expr(owner));
             let node = self.body.expr(owner)?;
@@ -1024,7 +1022,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             bound.clear();
             if let Some(params) = params {
                 pats.clear();
-                ({  pats.try_extend_from_slice(self.body.pat_list(params)?) }).map_err(table_alloc)?;
+                ({  crate::error::extend(&mut pats, self.body.pat_list(params)?) }).map_err(table_alloc)?;
                 self.mark_bound(&mut pats, &mut bound)?;
             }
             let first = self.captures.len();
@@ -1101,8 +1099,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     self.visit_for_captures(owner, e, usage, &mut exprs, &mut pats, &mut bound)?;
                 }
             }
-            self.captures.get_mut(first..).ok_or(malformed)?.sort_unstable_by_key(|&(_, p, k)| (p, core::cmp::Reverse(k)));
-            self.captures.dedup_range_by(first.., |a, b| a.1 == b.1);
+            let new = self.captures.get_mut(first..).ok_or(malformed)?;
+            new.sort_unstable_by_key(|&(_, p, k)| (p, core::cmp::Reverse(k)));
+            let kept = crate::dedup_sorted(new, |a, b| a.1 == b.1);
+            self.captures.truncate(first + kept);
             // The captured places (capture_places.rs, RFC 2229) decide the rows, the kind and
             // the environment. Where they are a gap, the whole-binding proof below still
             // decides what it can prove, and the rest stays the solver's witness gap.
@@ -1219,14 +1219,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     fn walk_captures(
         &mut self,
         closure: ExprId,
-        bound: &mut PatEpochSet<'a>,
+        bound: &mut PatEpochSet,
         exprs: &mut Vec<(ExprId, u8)>,
         pats: &mut Vec<PatId>,
     ) -> Result<(), Stop> {
         let Expr::Closure { params, body, .. } = self.body.expr(closure)? else { return Ok(()) };
         bound.clear();
         pats.clear();
-        ({  pats.try_extend_from_slice(self.body.pat_list(params)?) }).map_err(table_alloc)?;
+        ({  crate::error::extend(&mut *pats, self.body.pat_list(params)?) }).map_err(table_alloc)?;
         self.mark_bound(pats, bound)?;
         exprs.clear();
         // The u8 is how the expression is used: 0 read, 1 assigned or mutably borrowed,
@@ -1250,7 +1250,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         &mut self,
         closure: ExprId,
         call: ExprId,
-        bound: &PatEpochSet<'a>,
+        bound: &PatEpochSet,
         inherited: &mut Vec<(PatId, CaptureKind)>,
     ) -> Result<(), Stop> {
         if !matches!(self.body.expr(call)?, Expr::Call { .. } | Expr::MethodCall { .. }) {
@@ -1313,8 +1313,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// enclosing body. The rows the walk finds are dropped: `analyze_closures` records them.
     pub(crate) fn captures_nothing(&mut self, closure: ExprId) -> Result<bool, Stop> {
         let mut bound = self.take_capture_bound();
-        let mut exprs = crate::scratch_vec::<(ExprId, u8)>(self.alloc);
-        let mut pats = crate::scratch_vec::<PatId>(self.alloc);
+        let mut exprs = alloc::vec::Vec::<(ExprId, u8)>::new();
+        let mut pats = alloc::vec::Vec::<PatId>::new();
         let before = self.captures.len();
         let uses_before = self.capture_uses.len();
         let result = self.walk_captures(closure, &mut bound, &mut exprs, &mut pats);
@@ -1335,7 +1335,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         usage: u8,
         exprs: &mut Vec<(ExprId, u8)>,
         pats: &mut Vec<PatId>,
-        bound: &mut PatEpochSet<'a>,
+        bound: &mut PatEpochSet,
     ) -> Result<(), Stop> {
         if self.body.verification_block(x) {
             return Ok(());
@@ -1533,7 +1533,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 // A nested closure's own bindings are bound; what it captures from outside is
                 // captured by this one too.
                 pats.clear();
-                ({  pats.try_extend_from_slice(self.body.pat_list(params)?) }).map_err(table_alloc)?;
+                ({  crate::error::extend(&mut *pats, self.body.pat_list(params)?) }).map_err(table_alloc)?;
                 self.mark_bound(pats, bound)?;
                 exprs.push((body, 0));
             }
@@ -1625,7 +1625,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     }
 
     /// Marks every binding under the patterns in `stack` as bound (the stack is consumed).
-    pub(crate) fn mark_bound(&self, stack: &mut Vec<PatId>, bound: &mut PatEpochSet<'a>) -> Result<(), Stop> {
+    pub(crate) fn mark_bound(&self, stack: &mut Vec<PatId>, bound: &mut PatEpochSet) -> Result<(), Stop> {
         let mut steps = 0usize;
         while let Some(p) = stack.pop() {
             steps += 1;
@@ -1639,7 +1639,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             match self.body.pat(p)? {
                 Pat::Bind { sub: Some(s), .. } | Pat::Ref { inner: s, .. } => stack.push(s),
                 Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Or { alts: elems } | Pat::Slice { elems, .. } => {
-                    ({  stack.try_extend_from_slice(self.body.pat_list(elems)?) }).map_err(table_alloc)?;
+                    ({  crate::error::extend(&mut *stack, self.body.pat_list(elems)?) }).map_err(table_alloc)?;
                 }
                 Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                     for fp in self.body.field_pat_list(fields)? {
@@ -1669,7 +1669,6 @@ fn capture_probes_reuse_storage_but_clear_outer_bindings() {
     use crate::machine::Plant;
     use crate::world::Reads;
 
-    let alloc = blaze_own::testing::heap().alloc();
     let mut b = Bb::new();
     let x = b.bind("x");
     let local = b.local(x);
@@ -1677,9 +1676,9 @@ fn capture_probes_reuse_storage_but_clear_outer_bindings() {
     let inner = b.closure(&[], borrow);
     let outer = b.closure(&[x], inner);
     let fx = Fx::new();
-    let mut cx = InferCtx::new_in(alloc);
-    let reads = Reads::new_in(&fx, alloc);
-    let mut m = success(Machine::new_in(b.view(ItemKey(42), outer), reads, &mut cx, Plant::None, alloc));
+    let mut cx = InferCtx::new_in();
+    let reads = Reads::new_in(&fx);
+    let mut m = success(Machine::new_in(b.view(ItemKey(42), outer), reads, &mut cx, Plant::None));
     assert!(success(m.captures_nothing(outer)));
     let first_epoch = present(m.capture_bound.as_ref()).epoch;
     assert!(!success(m.captures_nothing(inner)));
@@ -1766,9 +1765,8 @@ mod capability_lifetimes {
         let bare = b.path(&["bare"]);
         let root = b.call(bare, &[live]);
         let view = BodyView { proof_blocks: &[proof], ..b.view(owner, root) };
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = InferCtx::new_in(alloc);
-        let checked = match success(check(&view, &fx, &mut cx, &Needs::new_in(alloc), alloc)) {
+        let mut cx = InferCtx::new_in();
+        let checked = match success(check(&view, &fx, &mut cx, &Needs::new_in())) {
             Outcome::Done(c) => c,
             Outcome::Need(n) => panic!("unexpected needs {n:?}"),
         };

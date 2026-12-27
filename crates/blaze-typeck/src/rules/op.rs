@@ -18,7 +18,6 @@
 //! cut does not coerce the left side to a fresh variable (rustc does, which only adds a
 //! reborrow to `&mut` left sides).
 
-use blaze_own::Alloc;
 
 use crate::body::{BinOp, Expr, UnOp};
 use crate::diag::{About, At, Because, DiagCode};
@@ -136,7 +135,7 @@ const PLACE_EXPR: About = About::Rule {
     says: "A place expression is an expression that represents a memory location.",
 };
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Whether callee row `(e, _, args)` is an operator's whose FINAL operand types are that
     /// operator's builtin scalar types: then the operator is the builtin one and the row is
     /// dropped (rustc's writeback `fix_scalar_builtin_expr`: an operand that was a variable

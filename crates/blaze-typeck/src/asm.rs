@@ -38,7 +38,6 @@
 //! Template modifiers are not checked here (blaze-zir kept them; the builder, P10, maps
 //! them): a modifier the class lacks reaches the builder, which refuses it by name.
 
-use blaze_own::blaze_int::idx;
 use crate::body::{BodyView, Expr};
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Stop};
@@ -328,7 +327,7 @@ pub(crate) enum AsmCheck {
     Const { expr: ExprId, ty: Ty },
 }
 
-impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, '_, W, C> {
+impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// `asm!`: the registers named (state 0), then each operand's expression in order (`f.a`
     /// the operand, `f.b` 1 while a split `inout`'s output is checked, `f.t` its input's
     /// type); its type is `!` with `noreturn`, else `()`.
@@ -339,7 +338,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, '_, W, C> {
             f.a = 0;
             f.b = 0;
         } else {
-            let o = *ops.get((f.a as usize)).ok_or(CheckError::Malformed(crate::error::Malformed::Expr(ExprId(f.a))))?;
+            let o = *ops.get(f.a as usize).ok_or(CheckError::Malformed(crate::error::Malformed::Expr(ExprId(f.a))))?;
             let t = self.ret;
             let class = match o.reg {
                 Some(reg) => match lookup(&self.body, arch, reg)? {
@@ -393,7 +392,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, '_, W, C> {
             f.a += 1;
             f.b = 0;
         }
-        while let Some(&o) = ops.get((f.a as usize)) {
+        while let Some(&o) = ops.get(f.a as usize) {
             if o.kind.is_output() && !o.kind.is_input() && self.body.expr(o.expr)? == Expr::Underscore {
                 // `out(reg) _` / `lateout(reg) _`: discarded output, mark reached with `()` so
                 // writeback never rejects its slot as unreached.
@@ -634,10 +633,9 @@ mod tests {
         let mut body = b.view(owner, root);
         body.asm_text = "x0w0w1x1x2x3x4";
         body.asm_operands = &ops;
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut cx = crate::InferCtx::new_in(alloc);
+        let mut cx = crate::InferCtx::new_in();
         let result = crate::tests::success(crate::check(
-            &body, &fx, &mut cx, &crate::Needs::new_in(alloc), alloc,
+            &body, &fx, &mut cx, &crate::Needs::new_in(),
         ));
         let crate::Outcome::Done(c) = result else { panic!("unexpected missing asm facts") };
         assert_eq!(c.diags.len(), 3, "{:?}", c.diags);
@@ -652,9 +650,9 @@ mod tests {
         let mut malformed = ops;
         malformed[5].reg = None;
         body.asm_operands = &malformed;
-        let mut cx = crate::InferCtx::new_in(alloc);
+        let mut cx = crate::InferCtx::new_in();
         assert!(matches!(
-            crate::check(&body, &fx, &mut cx, &crate::Needs::new_in(alloc), alloc),
+            crate::check(&body, &fx, &mut cx, &crate::Needs::new_in()),
             Err(CheckError::Malformed(crate::error::Malformed::Expr(e))) if e == wide_input
         ));
     }

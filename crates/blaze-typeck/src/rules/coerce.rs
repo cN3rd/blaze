@@ -30,7 +30,7 @@ const MAX_DYN_WALK: usize = 256;
 /// one queue slot, while distinct children cannot grow it past the walk limit.
 fn queue_dyn_node<T: Copy + Eq + core::hash::Hash>(
     work: &mut alloc::vec::Vec<T>,
-    visited: &mut hashbrown::HashSet<T, foldhash::fast::FixedState, blaze_own::Alloc<'_>>,
+    visited: &mut hashbrown::HashSet<T, foldhash::fast::FixedState>,
     node: T
 ) -> Result<bool, Stop> {
     if !visited.insert(node) {
@@ -73,9 +73,9 @@ fn unsize_shape(a: TyView, b: TyView) -> Option<UnsizeShape> {
     (unresolved(a) || unresolved(b)).then_some(UnsizeShape::Unresolved)
 }
 
-impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     fn push_adjustment(&mut self, kind: AdjustKind, target: Ty) -> Result<(), CheckError> {
-        Ok(self.deferred.value_mut().adj_scratch.push((kind, target)))
+        Ok(self.deferred.adj_scratch.push((kind, target)))
     }
 
     /// Coerces `a` to `b`, recording the adjustments on `e`. `false`: they do not coerce, and
@@ -109,7 +109,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             return Ok(true);
         }
         if self.active_inferred_err_var() == Some(b) {
-            self.deferred.value_mut().inferred_err_coercions.push((e, a));
+            self.deferred.inferred_err_coercions.push((e, a));
             return Ok(true);
         }
         if self.is_ty_var(a) {
@@ -129,7 +129,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                 self.adjust.push((e, kind, target));
             }
         }
-        self.deferred.value_mut().adj_scratch.clear();
+        self.deferred.adj_scratch.clear();
         Ok(true)
     }
 
@@ -141,7 +141,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     /// caller to record (on one source here; on every earlier source of a site in
     /// rules/coerce_lub.rs `lub_earlier_to_new`). Run inside `commit_if`.
     pub(crate) fn try_coerce(&mut self, a: Ty, b: Ty, two_phase: bool, cause: Cause) -> Result<Option<()>, Stop> {
-        self.deferred.value_mut().adj_scratch.clear();
+        self.deferred.adj_scratch.clear();
         let Some(shape) = unsize_shape(self.view(a), self.view(b)) else {
             return self.coerce_without_unsizing(a, b, two_phase, cause);
         };
@@ -188,7 +188,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     }
 
     fn coerce_without_unsizing(&mut self, a: Ty, b: Ty, two_phase: bool, cause: Cause) -> Result<Option<()>, Stop> {
-        self.deferred.value_mut().adj_scratch.clear();
+        self.deferred.adj_scratch.clear();
         let target = self.view(b);
         if let TyView::Ptr(mb, _) = target {
             return self.coerce_raw_ptr(a, b, mb);
@@ -399,7 +399,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         }
         let unsizing = self.unsize_goal(LangItem::Unsize, a, b, cause)?;
         if !equal_is_no_unsize && matches!(unsizing, Some(Unsizing::Adjust)) {
-            self.deferred.value_mut().dyn_unsizes.push((a, b));
+            self.deferred.dyn_unsizes.push((a, b));
         }
         Ok(unsizing)
     }
@@ -425,7 +425,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         let unsizing = self.unsize_goal(LangItem::CoerceUnsized, a, b, cause)?;
         if matches!(unsizing, Some(Unsizing::Adjust)) {
             if unresolved_to_dyn {
-                self.deferred.value_mut().dyn_unsizes.push((a, b));
+                self.deferred.dyn_unsizes.push((a, b));
             }
             self.push_adjustment(AdjustKind::Unsize, b)?;
         }
@@ -451,7 +451,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     /// E0277 instead of ambiguity.
     pub(crate) fn resolve_dyn_metadata_unsized(&mut self) -> Result<bool, Stop> {
         let metadata_name = Name::of("Metadata");
-        let mut goals = crate::scratch_vec(self.alloc);
+        let mut goals = alloc::vec::Vec::new();
         self.ty.pending_goals(&mut goals)?;
         if !goals.iter().any(|g| matches!(*g, Goal::Projection { name, .. } if name == metadata_name)) {
             return Ok(false);
@@ -462,7 +462,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         let Some(dyn_metadata) = self.lang(LangItem::DynMetadata)? else {
             return Ok(false);
         };
-        let mut candidates = crate::scratch_vec::<(Ty, Ty)>(self.alloc);
+        let mut candidates = alloc::vec::Vec::<(Ty, Ty)>::new();
         for &goal in goals.iter() {
             let Goal::Projection { trait_, args, name, term } = goal else { continue };
             if trait_ != pointee || name != metadata_name || self.ty.list_len(args) != 1 {
@@ -481,9 +481,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         if candidates.is_empty() {
             return Ok(false);
         }
-        let mut facing_dyn = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
-        let mut work = crate::scratch_vec(self.alloc);
-        let mut visited = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut facing_dyn = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+        let mut work = alloc::vec::Vec::new();
+        let mut visited = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         let mut i = 0;
         while let Some(&(a, b)) = self.deferred.dyn_unsizes.get(i) {
             i += 1;
@@ -524,7 +524,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         pair: (TyView, TyView),
         tuples: bool,
         work: &mut alloc::vec::Vec<(Ty, Ty)>,
-        visited: &mut hashbrown::HashSet<(Ty, Ty), foldhash::fast::FixedState, blaze_own::Alloc<'_>>,
+        visited: &mut hashbrown::HashSet<(Ty, Ty), foldhash::fast::FixedState>,
     ) -> Result<bool, Stop> {
         let (lx, ly) = if let (TyView::Adt(kx, lx), TyView::Adt(ky, ly)) = pair {
             if kx != ky {
@@ -557,8 +557,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     /// pointers (BFS bounded by `MAX_DYN_WALK`, deduplicating DAG-shared nodes). Past the
     /// bound, returns `true` conservatively so callers do not miss a nested `dyn` target.
     fn ty_reaches_dyn(&mut self, t: Ty) -> Result<bool, Stop> {
-        let mut work = crate::scratch_vec(self.alloc);
-        let mut visited = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut work = alloc::vec::Vec::new();
+        let mut visited = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         let t = self.ty.shallow_resolve(t);
         work.push(t);
         visited.insert(t);
@@ -637,8 +637,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
         if a == b || !self.ty_reaches_dyn(b)? {
             return Ok(false);
         }
-        let mut work = crate::scratch_vec(self.alloc);
-        let mut visited = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut work = alloc::vec::Vec::new();
+        let mut visited = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         work.push((a, b));
         visited.insert((a, b));
         let mut head = 0usize;
@@ -709,7 +709,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                 return Err(CheckError::Malformed(Malformed::ObjectPreds { node: row.0 }).into());
             };
             let term = self.ty.list_get(args_term, last);
-            let mut args = crate::scratch_vec::<Ty>(self.alloc);
+            let mut args = alloc::vec::Vec::<Ty>::new();
             args.push(source);
             for j in 0..last {
                 args.push(self.ty.list_get(args_term, j));
@@ -745,7 +745,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
     /// (an object's upcast compares bounds, no projection of the source). A work list bounded
     /// by `MAX_DYN_WALK`, charging distinct argument positions before pushing.
     fn unsize_pair(&mut self, a: Ty, b: Ty) -> Result<Option<(Ty, Ty)>, Stop> {
-        let mut work = crate::scratch_vec(self.alloc);
+        let mut work = alloc::vec::Vec::new();
         work.push((a, b));
         let mut remaining = MAX_DYN_WALK - 1;
         while let Some((x, y)) = work.pop() {
@@ -870,7 +870,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                 // Error unions usually have distinct nominal heads. Index those once
                 // instead of speculatively unifying every source with every target.
                 // An open head or repeated constructor still needs ambiguity probes.
-                let mut nominal = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), m.alloc);
+                let mut nominal = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
                 for j in 0..nb {
                     let member = m.ty.list_get(lb, j);
                     let TyView::Adt(key, _) = m.view(member) else { break };
@@ -878,7 +878,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
                         break;
                     }
                 }
-                let mut claimed = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), m.alloc);
+                let mut claimed = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
                 for i in 0..na {
                     let ma = m.ty.list_get(la, i);
                     let candidates = if u32::try_from(nominal.len()) == Ok(nb) {
@@ -1016,7 +1016,6 @@ fn dyn_walks_bound_wide_lists_before_enqueue_and_reject_partial_inference() -> R
     use crate::ty::Obligation;
     use crate::world::Reads;
 
-    let alloc = blaze_own::testing::heap().alloc();
     let mut world = Fx::new();
     let pointee = world.tr("Pointee", 1, Default::default(), &["Metadata"]);
     let metadata = world.strukt("DynMetadata", 1, &[]);
@@ -1025,9 +1024,9 @@ fn dyn_walks_bound_wide_lists_before_enqueue_and_reject_partial_inference() -> R
     world.finish();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in(alloc);
-    let reads = Reads::new_in(&world, alloc);
-    let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None, alloc)?;
+    let mut cx = crate::InferCtx::new_in();
+    let reads = Reads::new_in(&world);
+    let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None)?;
     let bytes = [m.common.u8_; MAX_DYN_WALK + 1];
     let mut distinct = bytes;
     for (i, ty) in (0u32..).zip(distinct.iter_mut()) {
@@ -1041,7 +1040,7 @@ fn dyn_walks_bound_wide_lists_before_enqueue_and_reject_partial_inference() -> R
     assert!(matches!(m.ty_reaches_dyn(b), Ok(true)));
     assert!(matches!(m.has_unresolved_to_dyn(a, b), Ok(true)));
     assert!(matches!(m.unsize_pair(a, b), Ok(None)));
-    m.deferred.value_mut().dyn_unsizes.push((a, b));
+    m.deferred.dyn_unsizes.push((a, b));
     assert!(!m.resolve_dyn_metadata_unsized()?);
 
     let var = m.fresh()?;
@@ -1053,11 +1052,11 @@ fn dyn_walks_bound_wide_lists_before_enqueue_and_reject_partial_inference() -> R
     let args = m.mk_list(&[var])?;
     let goal = Goal::Projection { trait_: pointee, name: Name::of("Metadata"), args, term };
     m.ty.register(Obligation { goal, cause: Cause::Body })?;
-    m.deferred.value_mut().dyn_unsizes.push((var, object));
+    m.deferred.dyn_unsizes.push((var, object));
     assert!(matches!(m.resolve_dyn_metadata_unsized(), Err(Stop::Error(CheckError::Limit(Limit::Steps)))));
     assert!(m.is_ty_var(var));
-    m.deferred.value_mut().dyn_unsizes.clear();
-    m.deferred.value_mut().dyn_unsizes.push((var, object));
+    m.deferred.dyn_unsizes.clear();
+    m.deferred.dyn_unsizes.push((var, object));
     assert!(m.resolve_dyn_metadata_unsized()?);
     assert_eq!(m.ty.shallow_resolve(var), object);
     Ok(())
@@ -1070,13 +1069,12 @@ fn nominal_union_widening_still_checks_type_arguments_and_repeated_heads() -> Re
     use crate::machine::Plant;
     use crate::world::Reads;
 
-    let alloc = blaze_own::testing::heap().alloc();
     let world = Fx::new();
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::new_in(alloc);
-    let reads = Reads::new_in(&world, alloc);
-    let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None, alloc)?;
+    let mut cx = crate::InferCtx::new_in();
+    let reads = Reads::new_in(&world);
+    let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None)?;
     let (byte, boolean) = (m.common.u8_, m.common.bool_);
     let bytes = m.mk_list(&[byte])?;
     let bools = m.mk_list(&[boolean])?;

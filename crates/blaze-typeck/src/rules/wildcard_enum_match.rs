@@ -1,10 +1,8 @@
 //! A catch-all hides newly added enum variants, even when the arm has a guard.
 //! Inspect only the discriminant pattern. Payloads such as `Some(_)` are fine.
 
-use blaze_own::hash_tables::ReservedSet as _;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use super::args_inline::TypedFinding;
@@ -17,12 +15,12 @@ use crate::machine::Machine;
 use crate::ty::{TyView, TypeCtx};
 use crate::world::{AdtKind, Def, World};
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     pub(crate) fn check_wildcard_enum_match(&mut self) -> Result<(), Stop> {
         let body = self.body;
-        let mut errors = Set::with_hasher_in(FixedState::default(), self.alloc);
+        let mut errors = Set::with_hasher(FixedState::default());
         for diag in self.diags.iter() {
-            errors.reserve_and_replace(diag.at).map_err(|r| table_alloc(r.why))?;
+            { let table = &mut errors; let key = diag.at; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.replace(key)) }.map_err(table_alloc)?;
         }
         let mut variants = None;
         let mut pending = Vec::new();
@@ -98,16 +96,16 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     /// Index constructor and union variant resolutions once per body,
     /// only when a bare identifier actually needs disambiguation.
-    fn resolved_variant_pats(&self) -> Result<Set<PatId, FixedState, Alloc<'a>>, CheckError> {
-        let mut ids = Set::with_hasher_in(FixedState::default(), self.alloc);
+    fn resolved_variant_pats(&self) -> Result<Set<PatId, FixedState>, CheckError> {
+        let mut ids = Set::with_hasher(FixedState::default());
         for &(at, def) in self.defs.iter() {
             if let (At::Pat(id), Def::Ctor { .. } | Def::Const(_)) = (at, def) {
-                ids.reserve_and_replace(id).map_err(|r| table_alloc(r.why))?;
+                { let table = &mut ids; let key = id; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.replace(key)) }.map_err(table_alloc)?;
             }
         }
         for &(id, kind) in self.union_pats.iter() {
             if matches!(kind, UnionPat::Variant(_)) {
-                ids.reserve_and_replace(id).map_err(|r| table_alloc(r.why))?;
+                { let table = &mut ids; let key = id; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.replace(key)) }.map_err(table_alloc)?;
             }
         }
         Ok(ids)

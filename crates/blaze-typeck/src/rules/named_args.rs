@@ -1,14 +1,9 @@
 //! Permute expected types, never the argument expressions or their evaluation order.
 
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
-use blaze_own::DropWith;
-use blaze_own::LinearGuard;
+use crate::AllocationCause;
 use alloc::vec::Vec;
-use crate::ids::{ExprId, ItemKey, List, Name};
-use crate::ty::{Ty, TyList, TypeCtx};
-use blaze_own::cap::VecCompat;
-use blaze_own::hash_tables::ReservedMap as _;
+use crate::ids::{ExprId, List, Name};
+use crate::ty::{Ty, TypeCtx};
 use crate::diag::{About, At, DiagCode};
 use crate::error::Stop;
 #[cfg(test)]
@@ -31,7 +26,7 @@ pub enum ArgBindingError {
     MissingRequiredParam(Name),
     PositionalAfterNamed(ExprId),
     ArityMismatch,
-    Alloc(AllocFailure),
+    Alloc(AllocationCause),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,9 +64,8 @@ fn param_label(name: Option<Name>) -> Option<Name> {
 /// skip earlier defaults. Checking a fresh call requires the declaration flags.
 pub fn bind_named_call_args(
     params: &[Option<Name>], args: &[CallArgSpec],
-    alloc: Alloc<'_>,
 ) -> Result<ArgBindingPlan, ArgBindingError> {
-    bind_explicit_args(params.len(), params, Defaults::Replay, args, alloc)
+    bind_explicit_args(params.len(), params, Defaults::Replay, args)
 }
 
 enum Defaults<'a> {
@@ -81,23 +75,22 @@ enum Defaults<'a> {
 
 fn bind_explicit_args(
     arity: usize, params: &[Option<Name>], defaults: Defaults<'_>, args: &[CallArgSpec],
-    alloc: Alloc<'_>,
 ) -> Result<ArgBindingPlan, ArgBindingError> {
     use ArgBindingError::{ArityMismatch, DuplicateLabel, MissingRequiredParam, PositionalAfterNamed, UnknownLabel};
-    let mut by_name = crate::zir::Guarded::new(hashbrown::HashMap::<Name, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
+    let mut by_name = hashbrown::HashMap::<Name, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
     if args.iter().any(|arg| arg.label.is_some()) {
         for (slot, &name) in params.iter().enumerate() {
             if let Some(name) = param_label(name) {
-                let previous = by_name.value_mut().reserve_and_insert(name, slot).map_err(|r| ArgBindingError::Alloc(r.why))?;
+                let previous = { let table = &mut by_name; let key = name; let value = slot; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) }.map_err(|r| ArgBindingError::Alloc(r.into()))?;
                 if previous.is_some() {
                     return Err(DuplicateLabel(name));
                 }
             }
         }
     }
-    let mut inverse = crate::scratch_vec(alloc);
-    inverse.try_resize(arity, usize::MAX).map_err(ArgBindingError::Alloc)?;
-    let mut slots = crate::scratch_vec(alloc);
+    let mut inverse = alloc::vec::Vec::new();
+    crate::error::resize(&mut inverse, arity, usize::MAX).map_err(ArgBindingError::Alloc)?;
+    let mut slots = alloc::vec::Vec::new();
     let mut named = false;
     for (source_index, arg) in args.iter().enumerate() {
         let param_index = if let Some(label) = arg.label {
@@ -229,26 +222,23 @@ fn positional_runs<'s>(
 /// offering even the first insertion, including any existing named suffix.
 pub fn check_adjacent_same_type_positional<'s>(
     types: &'s [Option<Ty>], params: &'s [Option<Name>], args: &'s [CallArgSpec],
-    alloc: Alloc<'_>,
-) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocFailure>
+) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocationCause>
 {
-    check_adjacent_same_type_positional_with_opt_outs(types, params, &[], args, alloc)
+    check_adjacent_same_type_positional_with_opt_outs(types, params, &[], args)
 }
 
 /// As above, with explicit positional opt-outs aligned to the parameter slots.
 pub fn check_adjacent_same_type_positional_with_opt_outs<'s>(
     types: &'s [Option<Ty>], params: &'s [Option<Name>], opt_outs: &'s [bool], args: &'s [CallArgSpec],
-    alloc: Alloc<'_>,
-) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocFailure>
+) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocationCause>
 {
-    positional_edits(types, params, opt_outs, args, &[], alloc)
+    positional_edits(types, params, opt_outs, args, &[])
 }
 
 fn positional_edits<'s>(
     types: &'s [Option<Ty>], params: &'s [Option<Name>], opt_outs: &'s [bool], args: &'s [CallArgSpec],
     defaults: &[bool],
-    alloc: Alloc<'_>,
-) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocFailure>
+) -> Result<impl Iterator<Item = (AdjacentSameTypeRun, NamedArgFix)> + 's, AllocationCause>
 {
     let mut runs = positional_runs(types, params, opt_outs, args).peekable();
     let mut current = runs.next().filter(|run| {
@@ -265,14 +255,14 @@ fn positional_edits<'s>(
         })
     });
     if let Some(first) = current {
-        let mut post_fix_specs = crate::scratch_vec(alloc);
-        post_fix_specs.try_extend_from_slice(args)?;
+        let mut post_fix_specs = alloc::vec::Vec::new();
+        crate::error::extend(&mut post_fix_specs, args)?;
         for (index, spec) in post_fix_specs.iter_mut().enumerate().skip(first.start_param) {
             if spec.label.is_none() {
                 spec.label = params.get(index).copied().and_then(param_label);
             }
         }
-        match bind_explicit_args(params.len(), params, Defaults::Declared(defaults), &post_fix_specs, alloc) {
+        match bind_explicit_args(params.len(), params, Defaults::Declared(defaults), &post_fix_specs) {
             Ok(plan) => drop(plan),
             Err(ArgBindingError::Alloc(cause)) => return Err(cause),
             Err(ArgBindingError::DuplicateLabel(_) | ArgBindingError::UnknownLabel(_)
@@ -292,7 +282,7 @@ fn positional_edits<'s>(
     }))
 }
 
-impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     pub(crate) fn arg_spec(&self, expr: ExprId) -> CallArgSpec {
         if let Ok(i) = self.arg_specs.binary_search_by_key(&expr, |arg| arg.expr)
             && let Some(&spec) = self.arg_specs.get(i)
@@ -316,15 +306,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        ArgBindingError, ArgSlotMapping, CallArgSpec, CheckError, DiagCode, DropWith,
-        ExprId, LinearGuard, Malformed, Name, NamedArgFix, bind_named_call_args,
+use super::{
+        ArgBindingError, ArgSlotMapping, CallArgSpec,
+        ExprId, Name, NamedArgFix, bind_named_call_args,
     };
-    use crate::body::IntSuffix;
-    use crate::fixture::{Bb, Fx};
-    use crate::ids::{Edition, UintTy};
-    use crate::portable::PNode;
-    use crate::world::{Needs, Question, Reads};
+    use crate::fixture::Fx;
+
+
+    use crate::world::{Question, Reads};
 
     
 
@@ -344,33 +333,31 @@ mod tests {
 
     #[test]
     fn replacing_parameter_names_clears_positional_opt_outs() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut fx = Fx::new();
         let unit = fx.unit();
         let item = fx.func("f", 0, &[unit, unit], unit, [].into());
         fx.set_param_name_texts(item, &[Some("r#_offset"), Some("len")]);
         fx.finish();
         {
-            let mut reads = Reads::new_in(&fx, alloc);
+            let mut reads = Reads::new_in(&fx);
             assert_eq!(reads.fn_param_positional_opt_out(item), Ok(Some([true, false].as_slice())));
         }
         fx.set_param_names(item, &[Some(Name::of("offset")), Some(Name::of("len"))]);
-        let mut reads = Reads::new_in(&fx, alloc);
+        let mut reads = Reads::new_in(&fx);
         assert_eq!(reads.fn_param_positional_opt_out(item), Ok(None));
     }
 
     #[test]
     fn changing_only_a_positional_or_default_flag_invalidates_the_signature_digest() {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut fx = Fx::new();
         let unit = fx.unit();
         let item = fx.func("f", 0, &[unit, unit], unit, [].into());
         fx.set_param_name_texts(item, &[Some("offset"), Some("len")]);
         fx.finish();
         let digest = |world: &Fx| {
-            let mut reads = Reads::new_in(world, alloc);
+            let mut reads = Reads::new_in(world);
             assert!(matches!(reads.fn_sig(item), Ok(Some(_))));
-            let (kept, _) = reads.finish(alloc);
+            let (kept, _) = reads.finish();
             kept.hash_of(&Question::FnSig(item))
         };
         let original = digest(&fx);
@@ -384,38 +371,36 @@ mod tests {
 
     #[test]
     fn wildcard_slots_bind_only_positionally() -> Result<(), ArgBindingError> {
-        let alloc = blaze_own::testing::heap().alloc();
         let wildcard = Name::of("_");
         let len = Name::of("len");
         let params = [Some(wildcard), Some(wildcard), Some(len)];
         let first = CallArgSpec { expr: ExprId(1), label: None, span_start: Some(1) };
         let second = CallArgSpec { expr: ExprId(2), label: None, span_start: Some(2) };
         let last = CallArgSpec { expr: ExprId(3), label: Some(len), span_start: Some(3) };
-        let plan = { bind_named_call_args(&params, &[first, second, last], alloc) }?;
+        let plan = { bind_named_call_args(&params, &[first, second, last]) }?;
         drop(plan);
         let labeled = CallArgSpec { label: Some(wildcard), ..second };
-        let result = { bind_named_call_args(&params, &[first, labeled, last], alloc) };
+        let result = { bind_named_call_args(&params, &[first, labeled, last]) };
         assert_eq!(result.map(|plan| drop(plan)), Err(ArgBindingError::UnknownLabel(wildcard)));
         Ok(())
     }
 
     #[test]
     fn named_argument_can_skip_a_defaulted_leading_parameter() -> Result<(), ArgBindingError> {
-        let alloc = blaze_own::testing::heap().alloc();
         let a = Name::of("a");
         let b = Name::of("b");
         let params = [Some(a), Some(b)];
         let args = [CallArgSpec { expr: ExprId(3), label: Some(b), span_start: None }];
-        let replay = { bind_named_call_args(&params, &args, alloc) }?;
+        let replay = { bind_named_call_args(&params, &args) }?;
         let replay = replay;
         assert_eq!(replay.param_to_source.as_slice(), &[usize::MAX, 0]);
         let checked = {
-            super::bind_explicit_args(params.len(), &params, super::Defaults::Declared(&[true, true]), &args, alloc)
+            super::bind_explicit_args(params.len(), &params, super::Defaults::Declared(&[true, true]), &args)
         }?;
         let checked = checked;
         assert_eq!(checked.source_order.as_slice(), replay.source_order.as_slice());
         let required = {
-            super::bind_explicit_args(params.len(), &params, super::Defaults::Declared(&[false, true]), &args, alloc)
+            super::bind_explicit_args(params.len(), &params, super::Defaults::Declared(&[false, true]), &args)
         };
         assert_eq!(required.map(|p| drop(p)), Err(ArgBindingError::MissingRequiredParam(a)));
         Ok(())
@@ -423,13 +408,12 @@ mod tests {
 
     #[test]
     fn labels_bind_once_and_keep_source_order() -> Result<(), ArgBindingError> {
-        let alloc = blaze_own::testing::heap().alloc();
         let offset = Name::of("offset");
         let len = Name::of("len");
         let params = [Some(offset), Some(len)];
         let y = CallArgSpec { expr: ExprId(7), label: Some(len), span_start: Some(2) };
         let x = CallArgSpec { expr: ExprId(8), label: Some(offset), span_start: Some(10) };
-        let plan = { bind_named_call_args(&params, &[y, x], alloc) }?;
+        let plan = { bind_named_call_args(&params, &[y, x]) }?;
         let plan = plan;
         assert_eq!(plan.param_to_source.as_slice(), &[1, 0]);
         assert_eq!(plan.source_order.as_slice(), &[
@@ -438,7 +422,7 @@ mod tests {
         ]);
         let unknown = Name::of("width");
         let check = |args: &[CallArgSpec]| {
-            let result = { bind_named_call_args(&params, args, alloc) };
+            let result = { bind_named_call_args(&params, args) };
             result.map(|plan| drop(plan))
         };
         assert_eq!(check(&[x, x]), Err(ArgBindingError::DuplicateLabel(offset)));
@@ -449,7 +433,7 @@ mod tests {
         let positional = CallArgSpec { expr: ExprId(9), label: None, span_start: Some(20) };
         assert_eq!(check(&[positional, y]), Ok(()));
         let more = [Some(offset), Some(len), Some(unknown)];
-        let result = { bind_named_call_args(&more, &[x, y, positional], alloc) };
+        let result = { bind_named_call_args(&more, &[x, y, positional]) };
         assert_eq!(result.map(|plan| drop(plan)), Err(ArgBindingError::PositionalAfterNamed(positional.expr)));
         Ok(())
     }

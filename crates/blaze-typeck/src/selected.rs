@@ -35,8 +35,8 @@
 //! where its where-clauses do (`impl<T: Clone> Clone for Vec<T>` at `Vec<&'x u8>` asks
 //! `&'x u8: Clone`).
 
-use blaze_own::Alloc;
-use blaze_ty::GuardedVec;
+
+use alloc::vec::Vec;
 
 use crate::error::{CheckError, Limit, Malformed};
 use crate::ids::{ExprId, ItemKey, List, Name};
@@ -111,15 +111,15 @@ pub(crate) const MOST_NODES: u32 = 1 << 16;
 
 /// Charge work when scheduled. A single wide list must not allocate past
 /// the walk's limit before its first child is examined.
-pub(crate) struct TypeStack<'a> {
-    pending: GuardedVec<'a, PTy>,
+pub(crate) struct TypeStack {
+    pending: Vec<PTy>,
     remaining: usize,
 }
 
-impl<'a> TypeStack<'a> {
-    pub(crate) fn new(roots: &[PTy], alloc: Alloc<'a>) -> Result<Self, CheckError> {
+impl TypeStack {
+    pub(crate) fn new(roots: &[PTy]) -> Result<Self, CheckError> {
         let remaining = (MOST_NODES as usize).checked_sub(roots.len()).ok_or(CheckError::Limit(Limit::Solver))?;
-        let mut pending = GuardedVec::with_capacity_in(roots.len(), alloc);
+        let mut pending = Vec::with_capacity(roots.len());
         for &root in roots {
             pending.push(root);
         }
@@ -137,13 +137,13 @@ impl<'a> TypeStack<'a> {
     }
 }
 
-struct Children<'s, 'a> {
-    stack: &'s mut TypeStack<'a>,
+struct Children<'s> {
+    stack: &'s mut TypeStack,
     parent: PTy,
     result: Result<(), CheckError>,
 }
 
-impl Extend<PTy> for Children<'_, '_> {
+impl Extend<PTy> for Children<'_> {
     fn extend<I: IntoIterator<Item = PTy>>(&mut self, iter: I) {
         for ty in iter {
             if self.result.is_err() {
@@ -183,8 +183,8 @@ pub(crate) const MOST_ROW_NESTING: u32 = 32;
 /// Typeck keeps no ADT's lifetime arity (portable types erase regions; D148), so `Vec<u8>`
 /// is kept as `Vec<&u8>` is; the borrow check's `inert` drops a row whose instance holds no
 /// position (blaze-borrow relate.rs).
-pub(crate) fn may_relate(tys: PTys<'_>, roots: &[PTy], alloc: Alloc<'_>) -> Result<bool, CheckError> {
-    let mut stack = TypeStack::new(roots, alloc)?;
+pub(crate) fn may_relate(tys: PTys<'_>, roots: &[PTy]) -> Result<bool, CheckError> {
+    let mut stack = TypeStack::new(roots)?;
     while let Some(t) = stack.pop() {
         let node = tys.node(t)?;
         match node {
@@ -206,8 +206,8 @@ pub(crate) fn may_relate(tys: PTys<'_>, roots: &[PTy], alloc: Alloc<'_>) -> Resu
 /// and an impl's where-clause at writeback). Lowering it at the call again would register a
 /// second projection obligation and file a second named row at the call, past the count the
 /// borrow check numbers hidden positions by; its tie is refused by name downstream (no row).
-pub(crate) fn holds_alias(tys: PTys<'_>, l: List, alloc: Alloc<'_>) -> Result<bool, CheckError> {
-    let mut stack = TypeStack::new(tys.list(l)?, alloc)?;
+pub(crate) fn holds_alias(tys: PTys<'_>, l: List) -> Result<bool, CheckError> {
+    let mut stack = TypeStack::new(tys.list(l)?)?;
     while let Some(t) = stack.pop() {
         let node = tys.node(t)?;
         if matches!(node, PNode::Alias { .. }) {

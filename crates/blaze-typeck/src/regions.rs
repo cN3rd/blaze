@@ -14,11 +14,8 @@
 //! through [`Arity`]. Where a fact is not known, the count is a typed [`NotKnown`] naming the
 //! node, never a guessed number (rule 3).
 
-use blaze_own::cap::VecCompat;
-use core::alloc::Allocator;
 
 use alloc::vec::Vec;
-use blaze_own::blaze_int::idx;
 
 use crate::error::{CheckError, Malformed};
 use crate::ids::{ItemKey, List, Name};
@@ -52,14 +49,14 @@ pub(crate) struct BinderPath {
     open: alloc::vec::Vec<u32>,
 }
 
-impl<'a> BinderPath {
-    pub(crate) fn new(next: u32, alloc: blaze_own::Alloc<'a>) -> Self {
+impl BinderPath {
+    pub(crate) fn new(next: u32) -> Self {
         Self { next, open: Vec::new() }
     }
 
     /// Called once per fn pointer or trait object, including those without slots.
     pub(crate) fn enter(&mut self, depth: u32) -> Result<(), CheckError> {
-        self.open.truncate((depth as usize));
+        self.open.truncate(depth as usize);
         self.open.push(self.next);
         // The column walk is bounded by MOST_REGION_STEPS.
         self.next += 1;
@@ -229,7 +226,7 @@ const _: () = assert!(core::mem::size_of::<Result<&PNode, RegionError>>() <= 64)
 const _: () = assert!(core::mem::size_of::<Result<&[PTy], RegionError>>() <= 64);
 const _: () = assert!(core::mem::size_of::<Result<u32, RegionError>>() <= 64);
 const _: () = assert!(core::mem::size_of::<Result<Kids<'static>, RegionError>>() <= 64);
-const _: () = assert!(core::mem::size_of::<Result<RegionCol<blaze_own::Alloc<'static>>, RegionError>>() <= 96);
+const _: () = assert!(core::mem::size_of::<Result<RegionCol, RegionError>>() <= 96);
 
 impl<'a> PTys<'a> {
     /// The same checked read as [`PTys::node`], borrowing the node for a region walk.
@@ -386,25 +383,23 @@ fn kids<'a>(tys: &PTys<'a>, t: PTy, node: &PNode) -> Result<Kids<'a>, RegionErro
 
 /// The pre-order walk of `ty`'s slots, `visit(node, its node, its own count)` called in slot
 /// order; the total. `budget` counts the nodes left to visit, shared by the walks of one lay.
-fn walk<A, F, V>(tys: &PTys<'_>, ty: PTy, facts: &F, alloc: A, budget: &mut u32, visit: &mut V) -> Result<u32, RegionError>
+fn walk<F, V>(tys: &PTys<'_>, ty: PTy, facts: &F, budget: &mut u32, visit: &mut V) -> Result<u32, RegionError>
 where
-    A: Allocator,
     F: Arity + ?Sized,
     V: FnMut(PTy, PNode, u32) -> Result<(), RegionError>,
 {
     const INLINE: usize = 32;
     let mut inline = [ty; INLINE];
     let mut inline_len = 1usize;
-    let mut overflow: Option<Vec<PTy, A>> = None;
-    let mut alloc = Some(alloc);
-    let push = |t: PTy, inline: &mut [PTy; INLINE], inline_len: &mut usize, overflow: &mut Option<Vec<PTy, A>>, alloc: &mut Option<A>| {
+    let mut overflow: Option<Vec<PTy>> = None;
+    let push = |t: PTy, inline: &mut [PTy; INLINE], inline_len: &mut usize, overflow: &mut Option<Vec<PTy>>| {
         if let Some(v) = overflow.as_mut() {
             v.push(t);
         } else if let Some(slot) = inline.get_mut(*inline_len) {
             *slot = t;
             *inline_len += 1;
-        } else if let Some(a) = alloc.take() {
-            let mut v = Vec::with_capacity_in(INLINE * 2, a);
+        } else {
+            let mut v = Vec::with_capacity(INLINE * 2);
             v.extend_from_slice(inline.as_slice());
             v.push(t);
             *overflow = Some(v);
@@ -440,16 +435,16 @@ where
         // Reversed onto the stack, so the first child is popped (and laid) first.
         match children {
             Kids::None => {}
-            Kids::One(c) => push(c, &mut inline, &mut inline_len, &mut overflow, &mut alloc),
+            Kids::One(c) => push(c, &mut inline, &mut inline_len, &mut overflow),
             Kids::Many(l) => {
                 for &c in l.iter().rev() {
-                    push(c, &mut inline, &mut inline_len, &mut overflow, &mut alloc);
+                    push(c, &mut inline, &mut inline_len, &mut overflow);
                 }
             }
             Kids::ManyThen(l, last) => {
-                push(last, &mut inline, &mut inline_len, &mut overflow, &mut alloc);
+                push(last, &mut inline, &mut inline_len, &mut overflow);
                 for &c in l.iter().rev() {
-                    push(c, &mut inline, &mut inline_len, &mut overflow, &mut alloc);
+                    push(c, &mut inline, &mut inline_len, &mut overflow);
                 }
             }
         }
@@ -460,41 +455,40 @@ where
 /// The number of region slots of the whole declared type `ty`: [`region_arity`] of each node,
 /// in pre-order, list children in order. Bounded by [`MOST_REGION_STEPS`] nodes.
 #[inline(always)]
-pub fn slots<A: Allocator, F: Arity + ?Sized>(tys: PTys<'_>, ty: PTy, facts: &F, alloc: A) -> Result<u32, RegionError> {
+pub fn slots<F: Arity + ?Sized>(tys: PTys<'_>, ty: PTy, facts: &F) -> Result<u32, RegionError> {
     let mut budget = MOST_REGION_STEPS;
-    walk(&tys, ty, facts, alloc, &mut budget, &mut |_, _, _| Ok(()))
+    walk(&tys, ty, facts, &mut budget, &mut |_, _, _| Ok(()))
 }
 
 /// [`slots`]'s walk with `visit(node, its node, its own count)` called per node in slot order:
 /// the order a producer pushes slots in, so a column it lays is in the order [`RegionCol::lay`]
 /// checks.
 #[inline(always)]
-pub fn each_slot_node<A, F, V>(tys: PTys<'_>, ty: PTy, facts: &F, alloc: A, visit: &mut V) -> Result<u32, RegionError>
+pub fn each_slot_node<F, V>(tys: PTys<'_>, ty: PTy, facts: &F, visit: &mut V) -> Result<u32, RegionError>
 where
-    A: Allocator,
     F: Arity + ?Sized,
     V: FnMut(PTy, PNode, u32) -> Result<(), RegionError>,
 {
     let mut budget = MOST_REGION_STEPS;
-    walk(&tys, ty, facts, alloc, &mut budget, visit)
+    walk(&tys, ty, facts, &mut budget, visit)
 }
 
 /// The region column of one declared type: exactly [`slots`] of it, a checked length (rule
 /// 76). Its only maker is [`RegionCol::lay`].
 #[derive(Debug)]
-pub struct RegionCol<A: Allocator> {
+pub struct RegionCol {
     ty: PTy,
-    slots: Vec<Region, A>,
+    slots: Vec<Region>,
     /// Where each of the root's children's slots start, then the end: `kids[0]` is the root's
     /// own count, child `k`'s slots are `kids[k]..kids[k + 1]`.
-    kids: Vec<u32, A>,
+    kids: Vec<u32>,
 }
 
-impl<A: Allocator + Clone> RegionCol<A> {
+impl RegionCol {
     /// The column `slots` of `ty`, refused by [`RegionError::Length`] unless it has exactly
     /// [`slots`] of `ty` entries. The slots are in pre-order, list children in order.
     #[inline]
-    pub fn lay<F: Arity + ?Sized>(tys: &PTys<'_>, ty: PTy, facts: &F, slots: &[Region], alloc: A) -> Result<RegionCol<A>, RegionError> {
+    pub fn lay<F: Arity + ?Sized>(tys: &PTys<'_>, ty: PTy, facts: &F, slots: &[Region]) -> Result<RegionCol, RegionError> {
         let root = tys.region_node(ty)?;
         let mut budget = MOST_REGION_STEPS - 1;
         let own = region_arity(ty, *root, facts)?;
@@ -503,11 +497,11 @@ impl<A: Allocator + Clone> RegionCol<A> {
             return Err(RegionError::Bound { ty, limit: MOST_REGION_STEPS });
         }
         let starts_cap = children.len() + 1;
-        let mut starts: Vec<u32, A> = Vec::with_capacity_in(starts_cap, alloc.clone());
+        let mut starts = Vec::with_capacity(starts_cap);
         starts.push(own);
         let mut total = own;
-        let mut add = |c: PTy, starts: &mut Vec<u32, A>, total: &mut u32| -> Result<(), RegionError> {
-            let n = walk(tys, c, facts, alloc.clone(), &mut budget, &mut |_, _, _| Ok(()))?;
+        let mut add = |c: PTy, starts: &mut Vec<u32>, total: &mut u32| -> Result<(), RegionError> {
+            let n = walk(tys, c, facts, &mut budget, &mut |_, _, _| Ok(()))?;
             *total = total.checked_add(n).ok_or_else(|| RegionError::Overflow { ty })?;
             starts.push(*total);
             Ok(())
@@ -531,13 +525,13 @@ impl<A: Allocator + Clone> RegionCol<A> {
         if got != total {
             return Err(RegionError::Length { ty, want: total, got });
         }
-        let mut col: Vec<Region, A> = Vec::with_capacity_in(slots.len(), alloc);
+        let mut col: Vec<Region> = Vec::with_capacity(slots.len());
         col.extend_from_slice(slots);
         Ok(RegionCol { ty, slots: col, kids: starts })
     }
 }
 
-impl<A: Allocator> RegionCol<A> {
+impl RegionCol {
     /// The type the column was laid over.
     pub fn ty(&self) -> PTy {
         self.ty
@@ -555,12 +549,12 @@ impl<A: Allocator> RegionCol<A> {
 
     /// The slot `i`; `None` past the column.
     pub fn slot(&self, i: u32) -> Option<Region> {
-        self.slots.get((i as usize)).copied()
+        self.slots.get(i as usize).copied()
     }
 
     /// The root node's own slots (before any child's).
     pub fn own(&self) -> &[Region] {
-        let end = (self.kids.first().copied().unwrap_or(0) as usize);
+        let end = self.kids.first().copied().unwrap_or(0) as usize;
         self.slots.get(..end).unwrap_or(&[])
     }
 
@@ -572,9 +566,9 @@ impl<A: Allocator> RegionCol<A> {
 
     /// The slots of the root's child `k`, in slot order; `None` past its children.
     pub fn child(&self, k: u32) -> Option<&[Region]> {
-        let k = (k as usize);
-        let start = ((*self.kids.get(k)?) as usize);
-        let end = ((*self.kids.get(k.checked_add(1)?)?) as usize);
+        let k = k as usize;
+        let start = (*self.kids.get(k)?) as usize;
+        let end = (*self.kids.get(k.checked_add(1)?)?) as usize;
         self.slots.get(start..end)
     }
 }
@@ -629,21 +623,21 @@ impl Numbering {
 /// item to fn pointer coercion re-binds and a turbofish may not name), and the declared
 /// `'a: 'b` among them and `'static` (`(longer, shorter)`).
 #[derive(Debug)]
-pub struct LifetimeParams<A: Allocator> {
+pub struct LifetimeParams {
     count: u32,
     /// Sorted late parameter indices. A declared count alone allocates nothing.
-    late: Vec<u32, A>,
-    outlives: Vec<(Region, Region), A>,
+    late: Vec<u32>,
+    outlives: Vec<(Region, Region)>,
 }
 
-impl<A: Allocator + Clone> LifetimeParams<A> {
+impl LifetimeParams {
     /// `count` parameters, all early-bound, no outlives clause.
-    pub fn new_in(count: u32, alloc: A) -> LifetimeParams<A> {
-        LifetimeParams { count, late: Vec::new_in(alloc.clone()), outlives: Vec::new_in(alloc) }
+    pub fn new_in(count: u32) -> LifetimeParams {
+        LifetimeParams { count, late: Vec::new(), outlives: Vec::new() }
     }
 }
 
-impl<A: Allocator> LifetimeParams<A> {
+impl LifetimeParams {
     /// The number of lifetime parameters.
     pub fn count(&self) -> u32 {
         self.count
@@ -697,7 +691,6 @@ mod tests {
     use crate::ids::{FnPtrHeader, ItemKey, List, Mutbl, Name, UintTy};
     use crate::portable::{PNode, PTy, PortableTys};
     use crate::tests::{failure, success};
-    use blaze_own::Alloc;
 
     const FOO: ItemKey = ItemKey(0xf00);
     const TR: ItemKey = ItemKey(0x7a);
@@ -728,7 +721,7 @@ mod tests {
     }
 
     fn table() -> PortableTys<'static> {
-        PortableTys::new_in(blaze_own::testing::heap().alloc())
+        PortableTys::new_in()
     }
 
     #[test]
@@ -751,14 +744,14 @@ mod tests {
         success(t.intern(PNode::Uint(UintTy::U8)))
     }
 
-    fn lay(t: &PortableTys<'_>, ty: PTy, col: &[Region]) -> Result<RegionCol<Alloc<'static>>, RegionError> {
-        RegionCol::lay(&t.view(), ty, &Toy, col, blaze_own::testing::heap().alloc())
+    fn lay(t: &PortableTys<'_>, ty: PTy, col: &[Region]) -> Result<RegionCol, RegionError> {
+        RegionCol::lay(&t.view(), ty, &Toy, col)
     }
 
     /// The node order of each slot of `ty`: which node laid it.
     fn assert_slot_nodes(t: &PortableTys<'_>, ty: PTy, expected: &[PTy]) {
         let mut slots = expected.iter().copied();
-        success(each_slot_node(t.view(), ty, &Toy, blaze_own::testing::heap().alloc(), &mut |n, _, own| {
+        success(each_slot_node(t.view(), ty, &Toy, &mut |n, _, own| {
             for _ in 0..own {
                 assert_eq!(slots.next(), Some(n));
             }
@@ -778,7 +771,7 @@ mod tests {
         assert_eq!(region_arity(r, PNode::Ref(Mutbl::Not, foo), &Toy), Ok(1));
         assert_eq!(region_arity(foo, PNode::Adt(FOO, args), &Toy), Ok(2));
         assert_eq!(region_arity(p, PNode::Param(0), &Toy), Ok(0));
-        assert_eq!(slots(t.view(), r, &Toy, blaze_own::testing::heap().alloc()), Ok(3));
+        assert_eq!(slots(t.view(), r, &Toy), Ok(3));
         assert_slot_nodes(&t, r, &[r, foo, foo]);
         let (a, b, c) = (Region::Param(0), Region::Param(1), Region::Param(2));
         let col = success(lay(&t, r, &[a, b, c]));
@@ -796,7 +789,7 @@ mod tests {
         let io = success(t.intern_list(&[r, r]));
         let f = success(t.intern(PNode::FnPtr(io, FnPtrHeader::RUST)));
         assert_eq!(region_arity(f, PNode::FnPtr(io, FnPtrHeader::RUST), &Toy), Ok(0));
-        assert_eq!(slots(t.view(), f, &Toy, blaze_own::testing::heap().alloc()), Ok(2));
+        assert_eq!(slots(t.view(), f, &Toy), Ok(2));
         assert_slot_nodes(&t, f, &[r, r]);
         let late = Region::Late { binder: 0, var: 0 };
         let col = success(lay(&t, f, &[late, late]));
@@ -812,7 +805,7 @@ mod tests {
         let mut t = table();
         let principal = success(t.intern(PNode::ExTrait(TR, List::EMPTY)));
         let d = success(t.dynamic(&[principal]));
-        assert_eq!(slots(t.view(), d, &Toy, blaze_own::testing::heap().alloc()), Ok(1));
+        assert_eq!(slots(t.view(), d, &Toy), Ok(1));
         assert_slot_nodes(&t, d, &[d]);
         assert_eq!(success(lay(&t, d, &[Region::Param(0)])).own(), [Region::Param(0)]);
     }
@@ -827,7 +820,7 @@ mod tests {
         let rb = reference(&mut t, w);
         let l = success(t.intern_list(&[ra, rb]));
         let tup = success(t.intern(PNode::Tuple(l)));
-        assert_eq!(slots(t.view(), tup, &Toy, blaze_own::testing::heap().alloc()), Ok(2));
+        assert_eq!(slots(t.view(), tup, &Toy), Ok(2));
         assert_slot_nodes(&t, tup, &[ra, rb]);
         let (a, b) = (Region::Param(0), Region::Param(1));
         let col = success(lay(&t, tup, &[a, b]));
@@ -857,7 +850,7 @@ mod tests {
         let o = success(t.intern(PNode::Opaque(OPAQUE, List::EMPTY)));
         let r = reference(&mut t, o);
         let want = RegionError::NotKnown(NotKnown { node: o, what: Unknown::OpaqueCaptures(OPAQUE) });
-        assert_eq!(slots(t.view(), r, &Toy, blaze_own::testing::heap().alloc()), Err(want));
+        assert_eq!(slots(t.view(), r, &Toy), Err(want));
         assert_eq!(failure(lay(&t, r, &[Region::Static])), want);
     }
 
@@ -891,7 +884,7 @@ mod tests {
         assert_eq!(col.child(2), Some(&[Region::Param(1)][..]));
         assert_eq!(col.child(3), Some(&[Region::Param(1)][..]));
 
-        let mut lp = LifetimeParams::new_in(success(n.count()), blaze_own::testing::heap().alloc());
+        let mut lp = LifetimeParams::new_in(success(n.count()));
         success(lp.set_late(1));
         assert_eq!(lp.add_outlives(a, b), Ok(()));
         assert_eq!(lp.add_outlives(Region::Param(4), x), Err(RegionError::LifetimePast { index: 4, count: 4 }));

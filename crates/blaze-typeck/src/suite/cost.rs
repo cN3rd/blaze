@@ -112,8 +112,8 @@ impl CostWorld {
     fn check_findings(&mut self, owner: ItemKey, b: &Bb, root: ExprId) -> Vec<TypedFinding> {
         self.fx.finish();
         let bv = b.view(owner, root);
-        let mut ty = InferCtx::new_in(blaze_own::testing::heap().alloc());
-        let done = match check(&bv, &self.fx, &mut ty, &Needs::new_in(blaze_own::testing::heap().alloc()), blaze_own::testing::heap().alloc()) {
+        let mut ty = InferCtx::new_in();
+        let done = match check(&bv, &self.fx, &mut ty, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("cost test missed: {:?}", n.questions),
             Err(e) => panic!("cost test check failed: {e}"),

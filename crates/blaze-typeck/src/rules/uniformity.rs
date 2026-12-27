@@ -23,7 +23,6 @@
 //!    convergent call expression and the divergent branch condition range.
 // #![blaze::sans_io]
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_ty::effect_ty::EffectSet;
 
@@ -158,7 +157,7 @@ struct CtrlFrame {
 /// Sans-IO control-flow and value uniformity tracker for one GPU `expect(device)` body.
 ///
 /// Unused (zero allocations beyond empty `Vec` headers) for all non-device host bodies.
-pub struct UniformityTracker<'a> {
+pub struct UniformityTracker {
     ctrl_stack: Vec<CtrlFrame>,
     current_level: Uniformity,
     current_cause: Option<ExprId>,
@@ -167,14 +166,14 @@ pub struct UniformityTracker<'a> {
     plant: UniformityPlant,
 }
 
-impl<'a> UniformityTracker<'a> {
+impl UniformityTracker {
     /// Creates an empty tracker with zero heap allocation on the host fast path.
-    pub fn new_in(alloc: Alloc<'a>) -> Self {
-        Self::with_plant_in(UniformityPlant::None, alloc)
+    pub fn new_in() -> Self {
+        Self::with_plant_in(UniformityPlant::None)
     }
 
     /// Creates an empty tracker with an explicit planted-bug control (for DST verification).
-    pub fn with_plant_in(plant: UniformityPlant, alloc: Alloc<'a>) -> Self {
+    pub fn with_plant_in(plant: UniformityPlant) -> Self {
         Self {
             ctrl_stack: Vec::new(),
             current_level: Uniformity::Uniform,
@@ -280,7 +279,7 @@ impl<'a> UniformityTracker<'a> {
         if table.len() <= ix {
             let len = ix + 1;
             let additional = len - table.len();
-            table.try_reserve(additional).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+            table.try_reserve(additional).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
             table.resize(len, Uniformity::Uniform);
         }
         table.get_mut(ix).ok_or(CheckError::Limit(Limit::Table))
@@ -356,7 +355,7 @@ impl<'a> UniformityTracker<'a> {
     }
 }
 
-impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// If `ty` is one of the zero-cost uniformity wrapper lang ADTs (`Uniform<T>`,
     /// `SubgroupUniform<T>`, `Varying<T>`), returns its [`Uniformity`] level and inner type `T`.
     pub(crate) fn uniformity_wrapper(&mut self, ty: Ty) -> Result<Option<(Uniformity, Ty)>, Stop> {
@@ -552,7 +551,6 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
 #[cfg(test)]
 mod tests {
     use super::{ConvergenceError, Uniformity, UniformityPlant, UniformityTracker};
-    use blaze_own::testing::heap;
     use blaze_ty::effect_ty::EffectSet;
     use crate::body::Expr;
     use crate::diag::{Because, DiagCode};
@@ -583,8 +581,7 @@ mod tests {
 
     #[test]
     fn tracker_reports_both_divergent_branch_and_convergent_call() {
-        let h = heap();
-        let mut tr = UniformityTracker::new_in(h.alloc());
+        let mut tr = UniformityTracker::new_in();
 
         let cond_varying = ExprId(10);
         let cond_subgroup = ExprId(11);
@@ -627,8 +624,7 @@ mod tests {
 
     #[test]
     fn divergent_early_break_taints_enclosing_loop() {
-        let h = heap();
-        let mut tr = UniformityTracker::new_in(h.alloc());
+        let mut tr = UniformityTracker::new_in();
         let cond = ExprId(5);
         let brk = ExprId(6);
         let after_barrier = ExprId(7);
@@ -688,15 +684,13 @@ mod tests {
         fx.finish();
 
         let run = |b: &Bb, owner: ItemKey, root: ExprId| -> crate::Checked<'static> {
-            let alloc = heap().alloc();
-            let mut cx = InferCtx::new_in(alloc);
+            let mut cx = InferCtx::new_in();
             match crate::check_with(
                 &b.view(owner, root),
                 &fx,
                 &mut cx,
-                &crate::world::Needs::new_in(alloc),
+                &crate::world::Needs::new_in(),
                 crate::machine::Plant::None,
-                alloc,
             ) {
                 Ok(crate::Outcome::Done(c)) => c,
                 Ok(crate::Outcome::Need(n)) => panic!("unexpected need: {n:?}"),
@@ -802,8 +796,7 @@ mod tests {
     /// early breaks/returns, `CONVERGENT` calls, and host-only effects (`BLOCK`/`SUSPEND`)
     /// against an independent reference oracle.
     fn device_uniformity_dst_property(tape: &blaze_sim::Tape, plant: UniformityPlant) -> Result<(), blaze_sim::Broke> {
-        let h = heap();
-        let mut tr = UniformityTracker::with_plant_in(plant, h.alloc());
+        let mut tr = UniformityTracker::with_plant_in(plant);
 
         // Reference oracle mirroring the exact control-flow uniformity stack.
         let mut oracle_stack: alloc::vec::Vec<(Uniformity, bool)> = alloc::vec::Vec::new();
@@ -931,7 +924,7 @@ mod tests {
 
     #[test]
     fn dst_control_catches_skip_convergence_check() {
-        blaze_sim::control(
+        crate::tests::control(
             blaze_sim::Config::cases(256),
             UniformityPlant::None,
             UniformityPlant::SkipConvergenceCheck,
@@ -942,7 +935,7 @@ mod tests {
 
     #[test]
     fn dst_control_catches_blocking_call_in_device() {
-        blaze_sim::control(
+        crate::tests::control(
             blaze_sim::Config::cases(256),
             UniformityPlant::None,
             UniformityPlant::AllowHostAllocInDevice,

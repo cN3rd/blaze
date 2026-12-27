@@ -38,7 +38,6 @@
 
 
 use hashbrown::HashSet;
-use blaze_own::Alloc;
 #[cfg(test)]
 use alloc::vec::Vec;
 
@@ -84,7 +83,7 @@ impl Cand {
 /// vectors, even if a bound already contributed that item. A bound lookup checks
 /// just its (item, step) pair. Only inherent candidates can be private.
 fn first_candidate(
-    seen: &mut HashSet<(ItemKey, Option<Ty>), foldhash::fast::FixedState, Alloc<'_>>,
+    seen: &mut HashSet<(ItemKey, Option<Ty>), foldhash::fast::FixedState>,
     inh: &[Cand],
     private: &[Cand],
     c: Cand,
@@ -109,10 +108,9 @@ fn first_candidate(
 #[cfg(test)]
 #[test]
 fn candidate_index_preserves_item_and_bound_identity_across_promotion() {
-    let alloc = blaze_own::testing::heap().alloc();
     let mut inh = Vec::new();
     let mut private = Vec::new();
-    let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut seen = HashSet::with_hasher(foldhash::fast::FixedState::default());
     let base = Cand { container: ItemKey(0), item: ItemKey(1), is_trait: false, is_method: true, on: None, denied: false };
     let bound = Cand { is_trait: true, on: Some(Ty(1)), ..base };
     assert_eq!(base.trait_key(), None);
@@ -125,7 +123,7 @@ fn candidate_index_preserves_item_and_bound_identity_across_promotion() {
         assert!(!first_candidate(&mut seen, &inh, &private, bound));
         assert!(!first_candidate(&mut seen, &inh, &private, hidden));
         assert!(seen.is_empty());
-        inh.push(Cand { item: ItemKey(blaze_own::blaze_int::Cast::<usize, u128>::widen(n) + 1), ..base });
+        inh.push(Cand { item: ItemKey((n as u128) + 1), ..base });
     }
     assert!(!first_candidate(&mut seen, &inh, &private, base));
     assert!(!seen.is_empty());
@@ -176,7 +174,6 @@ enum Pass {
 fn picking_a_method_only_evaluates_each_matched_candidate_once() -> Result<(), Stop> {
     use crate::fixture::{Bb, Fx};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let mut fx = Fx::new();
     let p0 = fx.param(0);
     let byte = fx.u8();
@@ -194,9 +191,9 @@ fn picking_a_method_only_evaluates_each_matched_candidate_once() -> Result<(), S
 
     let mut body = Bb::new();
     let root = body.bool();
-    let mut cx = crate::InferCtx::analysis_in(alloc);
-    let reads = crate::world::Reads::new_in(&fx, alloc);
-    let mut machine = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, crate::machine::Plant::None, alloc)?;
+    let mut cx = crate::InferCtx::analysis_in();
+    let reads = crate::world::Reads::new_in(&fx);
+    let mut machine = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, crate::machine::Plant::None)?;
     let recv = machine.common.u8_;
     let (mut steps, limit) = machine.autoderef(recv, false)?;
     let pick = machine.probe_method(&mut steps, limit, Name::of("pick"), ScopeId(0))?;
@@ -225,7 +222,7 @@ const _: () = assert!(core::mem::size_of::<Miss>() <= 96);
 const _: () = assert!(core::mem::size_of::<Pass>() <= 80);
 const _: () = assert!(core::mem::size_of::<Pick<'static>>() <= 96);
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     pub(crate) fn expr_method_call(
         &mut self,
         f: Frame,
@@ -443,7 +440,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
         }
         // The extension candidates: one per trait in scope with an item of this name.
-        let mut ext = crate::scratch_vec::<Cand>(self.alloc);
+        let mut ext = alloc::vec::Vec::<Cand>::new();
         for &tr in self.reads.traits_in_scope(scope)? {
             if let Some(it) = self.reads.assoc_item(tr, name)? {
                 if let AssocKind::Fn { self_param } = it.kind {
@@ -469,7 +466,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // an inherent `fn m(&self)` of `Foo` is found by value at the `&Foo` step, before any
         // extension candidate of `&Foo`.
         let mut not_method = false;
-        let mut inh = crate::scratch_vec::<Cand>(self.alloc);
+        let mut inh = alloc::vec::Vec::<Cand>::new();
         // The inherent candidates the body may not name (the Reference, "Visibility and
         // privacy"): set aside, never tried, as rustc's probe.rs `push_candidate` puts an
         // inaccessible candidate in `private_candidates`. So a visible method of the name
@@ -477,10 +474,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         // `impl Tx<RW> { fn put<T>(&self, kind: PutKind, key, value) }` beside the trait
         // method `DbTxMut::put<T>(&self, key, value)` that `tx.put::<T>(k, v)` calls from
         // another crate. Only when nothing visible applies is it E0624.
-        let mut private = crate::scratch_vec::<Cand>(self.alloc);
-        let mut seen = HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
-        let mut bounds = crate::scratch_vec::<ItemKey>(self.alloc);
-        let mut inh_buf = crate::scratch_vec(self.alloc);
+        let mut private = alloc::vec::Vec::<Cand>::new();
+        let mut seen = HashSet::with_hasher(foldhash::fast::FixedState::default());
+        let mut bounds = alloc::vec::Vec::<ItemKey>::new();
+        let mut inh_buf = alloc::vec::Vec::new();
         for &step in steps.iter() {
             if let Some(shape) = self.shape(step.ty) {
                 inh_buf.clear();
@@ -658,7 +655,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// that case, when the goal does not fail under the walk, and when the step's goal names
     /// a variable the walk made or is not a positive trait goal ([`TypeCtx::why_chain`]).
     fn failed_impl_clause(&mut self, trait_: ItemKey, args: TyList) -> Result<Option<(ItemKey, TyList)>, Stop> {
-        let mut steps = crate::scratch_vec::<PendingWhyStep>(self.alloc);
+        let mut steps = alloc::vec::Vec::<PendingWhyStep>::new();
         if self.ty.why_chain(Goal::Trait { trait_, args }, &mut steps, &mut self.reads)?.is_none() {
             return Ok(None);
         }

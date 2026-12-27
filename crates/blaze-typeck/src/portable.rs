@@ -3,17 +3,9 @@
 //! before parents in one node column, lists of children in one side column. Becomes blaze-ty's
 //! portable type table; what this crate needs of it is exactly this shape.
 
-use blaze_own::cap::VecInCompat;
-use blaze_own::hash_tables::ReservedMap as _;
-use blaze_own::cap::VecCompat;
-use blaze_own::Alloc;
-use blaze_own::CloneIn;
-use blaze_own::DropWith;
 use alloc::vec::Vec;
-use blaze_own::blaze_int::Cast;
 use alloc::vec::Vec as CapVec;
-use crate::{scratch_vec, table_index, u32_to_usize};
-use crate::checked_record::{float_tag, mutbl_tag};
+use crate::{table_index, u32_to_usize};use crate::checked_record::{float_tag, mutbl_tag};
 
 use crate::error::{CheckError, Malformed, table_alloc};
 use crate::hash::{ContentHash, StableHasher};
@@ -675,7 +667,7 @@ impl ContentHash for PTys<'_> {
                 h.u64(tag);
             }
         }
-        h.u64((self.lists_len() as u64));
+        h.u64(self.lists_len() as u64);
         for t in self.lists() {
             h.u32(t.0);
         }
@@ -708,12 +700,12 @@ fn hash_record_columns(
     if rows == 0 && fields == 0 {
         return;
     }
-    h.u64((rows as u64));
+    h.u64(rows as u64);
     for [schema, list] in schemas {
         h.u64(schema);
         h.u64(list);
     }
-    h.u64((fields as u64));
+    h.u64(fields as u64);
     for name in names {
         h.u64(name);
     }
@@ -1099,8 +1091,8 @@ pub(crate) fn sorted_digests_is_subset(sub: &[u128], sup: &[u128]) -> bool {
 }
 
 /// Source occurrences belong to one body's table, independent of type interning.
-#[derive(Debug)]
-pub(crate) struct BodyMetadata<'a> {
+#[derive(Clone, Debug)]
+pub(crate) struct BodyMetadata {
     pub(crate) block_hazards: Vec<(ExprId, blaze_zir::UnsafeHazards)>,
     pub(crate) fn_hazards: Option<blaze_zir::UnsafeHazards>,
     pub(crate) is_patterns: Vec<(ExprId, blaze_zir::body::view::IsPatternExpr)>,
@@ -1108,8 +1100,8 @@ pub(crate) struct BodyMetadata<'a> {
     pub(crate) param_callables: Vec<(usize, crate::effect_row::Callable)>,
 }
 
-impl<'a> BodyMetadata<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
+impl BodyMetadata {
+    pub(crate) fn new_in() -> Self {
         Self {
             block_hazards: Vec::new(),
             fn_hazards: None,
@@ -1134,18 +1126,18 @@ impl<'a> BodyMetadata<'a> {
             ..types.with_hazards(&self.block_hazards, self.fn_hazards).with_is_patterns(&self.is_patterns)
         }
     }
-}
 
-impl<'a> CloneIn<Alloc<'a>> for BodyMetadata<'_> {
-    type In = BodyMetadata<'a>;
-
-    fn try_clone_in(&self, alloc: Alloc<'a>) -> Result<Self::In, blaze_own::AllocFailure> {
-        let mut out = BodyMetadata::new_in(alloc);
+    pub(crate) fn try_clone(&self) -> Result<Self, crate::AllocationCause> {
+        let mut out = BodyMetadata::new_in();
         out.fn_hazards = self.fn_hazards;
-        out.block_hazards.try_extend_from_slice(&self.block_hazards)?;
-        out.is_patterns.try_extend_from_slice(&self.is_patterns)?;
-        out.callables.try_extend_from_slice(&self.callables)?;
-        out.param_callables.try_extend_from_slice(&self.param_callables)?;
+        out.block_hazards.try_reserve_exact(self.block_hazards.len())?;
+        out.is_patterns.try_reserve_exact(self.is_patterns.len())?;
+        out.callables.try_reserve_exact(self.callables.len())?;
+        out.param_callables.try_reserve_exact(self.param_callables.len())?;
+        out.block_hazards.extend_from_slice(&self.block_hazards);
+        out.is_patterns.extend_from_slice(&self.is_patterns);
+        out.callables.extend_from_slice(&self.callables);
+        out.param_callables.extend_from_slice(&self.param_callables);
         Ok(out)
     }
 }
@@ -1175,11 +1167,10 @@ pub struct PortableTys<'a> {
     /// A shared borrow alone cannot prevent a Stable base growing under our IDs.
     lease: Option<OverlayLease<'a>>,
     /// The allocator of the index and the owned columns.
-    alloc: Alloc<'a>,
     own: Own<'a>,
-    pub(crate) body: BodyMetadata<'a>,
+    pub(crate) body: BodyMetadata,
     // Error-path payload conversions, separate from success-value adjustments.
-    pub(crate) try_adjusts: crate::columns::Adjusts<'a>,
+    pub(crate) try_adjusts: crate::columns::Adjusts,
 }
 
 struct OverlayLease<'a>(&'a Cell<u32>);
@@ -1225,25 +1216,11 @@ enum Own<'a> {
         record_schemas: CapVec<(RecordSchema, List)>,
         record_names: CapVec<Name>,
         record_defaults: CapVec<(PTy, u64)>,
-        index: OwnIndex<'a>,
+        index: OwnIndex,
     },
     /// Behind a box of a trait object: the index's cell is invariant in its lifetime, and the
     /// object keeps the table covariant (the check below).
     Stable(Box<dyn StableOwn + 'a>),
-}
-
-impl Drop for Own<'_> {
-    fn drop(&mut self) {
-        if let Own::Owned { nodes, lists, record_schemas, record_names, record_defaults, index } = self {
-            { 
-                nodes.clear(); nodes.shrink_to_fit();
-                lists.clear(); lists.shrink_to_fit();
-                record_schemas.clear(); record_schemas.shrink_to_fit();
-                record_names.clear(); record_names.shrink_to_fit();
-                record_defaults.clear(); record_defaults.shrink_to_fit();
-            }
-        }
-    }
 }
 
 type NodeSlot = u32;
@@ -1262,13 +1239,13 @@ const _: () = assert!(core::mem::size_of::<NodeIndex>() == 24);
 impl NodeIndex {
     const EMPTY: u32 = u32::MAX;
 
-    fn with_capacity_in(count: usize, alloc: Alloc<'_>) -> Result<Self, CheckError> {
-        let mut slots = scratch_vec(alloc);
+    fn with_capacity_in(count: usize) -> Result<Self, CheckError> {
+        let mut slots = alloc::vec::Vec::new();
         if count != 0 {
             let spare = count / 3 + usize::from(count % 3 != 0);
             let capacity = count.checked_add(spare).and_then(usize::checked_next_power_of_two)
                 .ok_or_else(|| table_full(Full))?;
-            ({ slots.try_resize(capacity.max(8), Self::EMPTY) }).map_err(table_alloc)?;
+            ({ crate::error::resize(&mut slots, capacity.max(8), Self::EMPTY) }).map_err(table_alloc)?;
         }
         Ok(Self { slots: slots })
     }
@@ -1296,8 +1273,8 @@ impl NodeIndex {
         Err(None)
     }
 
-    fn grow(&mut self, nodes: &[PNode], count: usize, alloc: Alloc<'_>) -> Result<(), CheckError> {
-        let mut next = Self::with_capacity_in(count, alloc)?;
+    fn grow(&mut self, nodes: &[PNode], count: usize) -> Result<(), CheckError> {
+        let mut next = Self::with_capacity_in(count)?;
         for &ordinal in self.slots.iter() {
             if ordinal != Self::EMPTY {
                 let node = nodes.get(u32_to_usize(ordinal)).ok_or_else(|| table_full(Full))?;
@@ -1322,66 +1299,56 @@ impl NodeIndex {
 
 /// Only tables containing records pay for the two maps. Schema ranges use
 /// whole-table offsets, just like defaults use whole-table node IDs.
-struct RecordIndex<'a> {
-    schemas: HashMap<RecordSchema, List, foldhash::fast::FixedState, Alloc<'a>>,
-    defaults: HashMap<(RecordSchema, List, u64), PTy, foldhash::fast::FixedState, Alloc<'a>>,
+struct RecordIndex {
+    schemas: HashMap<RecordSchema, List, foldhash::fast::FixedState>,
+    defaults: HashMap<(RecordSchema, List, u64), PTy, foldhash::fast::FixedState>,
 }
 
 /// What finds an own node or list by content.
-struct OwnIndex<'a> {
+struct OwnIndex {
     /// Own nodes by content, to their own index (`i`, not the `PTy`).
     node_index: NodeIndex,
-    records: Option<Box<RecordIndex<'a>>>,
-    list_index: ListIndex<'a>,
+    records: Option<Box<RecordIndex>>,
+    list_index: ListIndex,
     /// Per own interned list, in the order interned: where it is in the whole list column.
     list_rows: CapVec<List>,
 }
 
-impl Drop for OwnIndex<'_> {
-    fn drop(&mut self) {
-        { 
-            self.node_index.slots.clear(); self.node_index.slots.shrink_to_fit();
-            self.list_rows.clear(); self.list_rows.shrink_to_fit();
-        }
-    }
-}
-
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(core::mem::size_of::<OwnIndex<'static>>() <= 192);
+const _: () = assert!(core::mem::size_of::<OwnIndex>() <= 192);
 
-impl<'a> OwnIndex<'a> {
-    fn new_in(alloc: Alloc<'a>) -> OwnIndex<'a> {
+impl OwnIndex {
+    fn new_in() -> OwnIndex {
         OwnIndex {
             node_index: NodeIndex { slots: CapVec::new() },
             records: None,
-            list_index: ListIndex::new_in(alloc),
+            list_index: ListIndex::new_in(),
             list_rows: CapVec::new(),
         }
     }
 
     fn reserve_list(&mut self) -> Result<(), CheckError> {
         self.list_index.reserve_one()?;
-        ({  self.list_rows.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)
+        ({  self.list_rows.try_reserve(1) }).map_err(crate::AllocationCause::from).map_err(table_alloc)
     }
 
-    fn records_mut(&mut self) -> Result<&mut RecordIndex<'a>, CheckError> {
+    fn records_mut(&mut self) -> Result<&mut RecordIndex, CheckError> {
         match &mut self.records {
             Some(records) => Ok(records),
             slot @ None => {
-                let alloc = self.list_index.alloc();
                 let records = RecordIndex {
-                    schemas: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-                    defaults: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+                    schemas: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+                    defaults: HashMap::with_hasher(foldhash::fast::FixedState::default()),
                 };
-                Ok(slot.insert(blaze_own::try_box_in(records, alloc).map_err(|r| table_alloc(r.why))?))
+                Ok(slot.insert(crate::error::boxed(records).map_err(|r| table_alloc(r))?))
             }
         }
     }
 
     // Stable columns cannot roll back an append. Reserve the index slot first.
-    fn reserve_schema(&mut self) -> Result<&mut HashMap<RecordSchema, List, foldhash::fast::FixedState, Alloc<'a>>, CheckError> {
+    fn reserve_schema(&mut self) -> Result<&mut HashMap<RecordSchema, List, foldhash::fast::FixedState>, CheckError> {
         let schemas = &mut self.records_mut()?.schemas;
-        schemas.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        schemas.try_reserve(1).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         Ok(schemas)
     }
 
@@ -1462,7 +1429,7 @@ struct StableCols<'a> {
     record_schemas: Committed<'a, (RecordSchema, List)>,
     record_names: Committed<'a, Name>,
     record_defaults: Box<dyn Stable<(PTy, u64)> + 'a>,
-    index: RefCell<OwnIndex<'a>>,
+    index: RefCell<OwnIndex>,
 }
 
 // Five trait-object boxes, two committed lengths, overlay count, index and borrow word.
@@ -1474,7 +1441,7 @@ const _: () = assert!(core::mem::size_of::<Own<'static>>() <= 360);
 // One word each for the base, stable overlay lease and Alloc, plus body columns and residual adjustments.
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(core::mem::size_of::<PortableTys<'static>>() <= 384
-    + core::mem::size_of::<BodyMetadata<'static>>() + core::mem::size_of::<crate::columns::Adjusts<'static>>());
+    + core::mem::size_of::<BodyMetadata>() + core::mem::size_of::<crate::columns::Adjusts>());
 
 /// [`StableCols`] with its lifetime behind the object.
 trait StableOwn {
@@ -1692,7 +1659,7 @@ impl NodePlace<'_> {
 }
 
 fn place_node<'a>(
-    base: Option<&PortableTys<'_>>, index: &'a mut OwnIndex<'_>, nodes: &[PNode], n: PNode,
+    base: Option<&PortableTys<'_>>, index: &'a mut OwnIndex, nodes: &[PNode], n: PNode,
 ) -> Result<NodePlace<'a>, CheckError> {
     if let Some(found) = base.map_or(Ok(None), |b| b.find_node(&n))? {
         return Ok(NodePlace::Found(PTy(found)));
@@ -1709,7 +1676,7 @@ fn place_node<'a>(
     let count = nodes.len().checked_sub(index.records.as_ref().map_or(0, |r| r.defaults.len()))
         .ok_or_else(|| table_full(Full))?;
     if count >= table.slots.len() - table.slots.len() / 4 {
-        table.grow(nodes, count + 1, index.list_index.alloc())?;
+        table.grow(nodes, count + 1)?;
         slot = match table.probe(nodes, &n) {
             Err(slot) => slot.ok_or_else(|| table_full(Full))?,
             Ok(duplicate) => return Ok(NodePlace::Found(PTy::from_parts(base_n, u32_to_usize(duplicate))?)),
@@ -1723,7 +1690,7 @@ fn place_node<'a>(
 /// own distinct `PTy` index, deduplicated by `(schema, list, defaults_tag)` across base and own.
 fn intern_tagged_record(
     base: Option<&PortableTys<'_>>,
-    index: &mut OwnIndex<'_>,
+    index: &mut OwnIndex,
     own_len: usize,
     schema: RecordSchema,
     list: List,
@@ -1740,7 +1707,7 @@ fn intern_tagged_record(
     let base_n = base.map_or(0, PortableTys::len);
     let at = PTy::from_parts(base_n, own_len)?;
     let defaults = &mut index.records_mut()?.defaults;
-    defaults.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+    defaults.try_reserve(1).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
     push(PNode::Record(schema, list), (at, defaults_tag))?;
     defaults.insert(key, at);
     Ok(at)
@@ -1758,7 +1725,7 @@ fn appended_list(base: usize, own: usize, count: usize) -> Result<List, CheckErr
 /// Where the list `tys` (hash `hash`, not empty) is in an own part (`index`, its `lists`)
 /// over `base`: `Ok` found, `Err` the list it is once its entries are appended
 /// ([`file_list`]), as [`place_node`] does for a node.
-fn place_list(base: Option<&PortableTys<'_>>, index: &OwnIndex<'_>, lists: &[PTy], hash: u64, tys: &[PTy]) -> Result<Result<List, List>, CheckError> {
+fn place_list(base: Option<&PortableTys<'_>>, index: &OwnIndex, lists: &[PTy], hash: u64, tys: &[PTy]) -> Result<Result<List, List>, CheckError> {
     if let Some(found) = base.map_or(Ok(None), |b| b.find_list(hash, tys))? {
         return Ok(Ok(found));
     }
@@ -1779,7 +1746,7 @@ fn list_hash(tys: &[PTy]) -> u64 {
 }
 
 /// Files the new list `list` (hash `hash`) in `index` once its entries are appended.
-fn file_list(index: &mut OwnIndex<'_>, hash: u64, list: List) -> Result<List, CheckError> {
+fn file_list(index: &mut OwnIndex, hash: u64, list: List) -> Result<List, CheckError> {
     index.list_index.push(hash)?;
     index.list_rows.push(list);
     Ok(list)
@@ -1861,11 +1828,10 @@ impl<'a> PortableTys<'a> {
     /// Instantiates a recorded type in this table. Replacements are in the caller's scope,
     /// so even a replacement that contains a parameter is returned without descending into it.
     pub fn subst(&mut self, root: PTy, args: &[PTy]) -> Result<PTy, CheckError> {
-        let alloc = self.alloc();
         let mut remaining = crate::machine::MAX_TYPE_STEPS;
-        let mut mapped = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-        let mut stack = scratch_vec::<(PTy, bool)>(alloc);
-        let mut children = scratch_vec::<PTy>(alloc);
+        let mut mapped = HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut stack = alloc::vec::Vec::<(PTy, bool)>::new();
+        let mut children = alloc::vec::Vec::<PTy>::new();
         stack.push((root, false));
         while let Some((at, expanded)) = stack.pop() {
             if mapped.contains_key(&at) {
@@ -1876,7 +1842,7 @@ impl<'a> PortableTys<'a> {
             if let PNode::Param(index) | PNode::ConstParam(index) = node {
                 let site = crate::error::ParamSite::PortableSubstitution { root, node: at };
                 let count = table_index(args.len())?;
-                let &arg = args.get((index as usize)).ok_or(CheckError::Malformed(Malformed::Param {
+                let &arg = args.get(index as usize).ok_or(CheckError::Malformed(Malformed::Param {
                     index, args: count, site,
                 }))?;
                 view.node(arg)?;
@@ -1922,10 +1888,9 @@ impl<'a> PortableTys<'a> {
     pub(crate) fn copy_from_bounded(
         &mut self, src: PTys<'_>, root: PTy, args: Option<&[PTy]>, remaining: &mut usize,
     ) -> Result<PTy, CheckError> {
-        let alloc = self.alloc();
-        let mut mapped = crate::zir::Guarded::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
-        let mut stack = scratch_vec::<(PTy, bool)>(alloc);
-        let mut children = scratch_vec::<PTy>(alloc);
+        let mut mapped = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut stack = alloc::vec::Vec::<(PTy, bool)>::new();
+        let mut children = alloc::vec::Vec::<PTy>::new();
         stack.push((root, false));
         while let Some((at, expanded)) = stack.pop() {
             if mapped.contains_key(&at) {
@@ -1935,14 +1900,13 @@ impl<'a> PortableTys<'a> {
             if let (Some(repl), PNode::Param(index) | PNode::ConstParam(index)) = (args, node) {
                 let site = crate::error::ParamSite::PortableSubstitution { root, node: at };
                 let count = table_index(repl.len())?;
-                let &arg = repl.get((index as usize)).ok_or(CheckError::Malformed(Malformed::Param {
+                let &arg = repl.get(index as usize).ok_or(CheckError::Malformed(Malformed::Param {
                     index,
                     args: count,
                     site,
                 }))?;
                 self.view().node(arg)?;
-                let _previous = { mapped.value_mut().reserve_and_insert(at, arg) }
-                    .map_err(|r| table_alloc(r.why))?;
+                let _previous = { { let table = &mut mapped; let key = at; let value = arg; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) } }.map_err(table_alloc)?;
                 continue;
             }
             if let (false, PNode::Record(schema, _)) = (expanded, node) {
@@ -1963,8 +1927,7 @@ impl<'a> PortableTys<'a> {
                 *child = replacement;
             }
             let value = self.rebuild(node, &children, src.record_defaults_tag(at))?;
-            let _previous = { mapped.value_mut().reserve_and_insert(at, value) }
-                .map_err(|r| table_alloc(r.why))?;
+            let _previous = { { let table = &mut mapped; let key = at; let value = value; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) } }.map_err(table_alloc)?;
         }
         mapped.get(&root).copied().ok_or(CheckError::Malformed(Malformed::TypeOrder { node: root.0, child: root.0 }))
     }
@@ -2036,25 +1999,21 @@ impl<'a> PortableTys<'a> {
     /// The allocator this table's own part lives in: its maker's, handed down (D102), so a
     /// question asked over the table (the run path's `drop_impl`) allocates its scratch there
     /// and fetches no allocator of its own.
-    pub fn alloc(&self) -> Alloc<'a> {
-        self.alloc
-    }
 
     /// An empty table, interned through `&mut`.
-    pub fn new_in(alloc: Alloc<'a>) -> PortableTys<'a> {
+    pub fn new_in() -> PortableTys<'a> {
         PortableTys {
             base: None,
             lease: None,
-            alloc,
-            body: BodyMetadata::new_in(alloc),
-            try_adjusts: blaze_own::Soa::new_in(alloc),
+            body: BodyMetadata::new_in(),
+            try_adjusts: crate::columns::Adjusts::new(),
             own: Own::Owned {
                 nodes: CapVec::new(),
                 lists: CapVec::new(),
                 record_schemas: CapVec::new(),
                 record_names: CapVec::new(),
                 record_defaults: CapVec::new(),
-                index: OwnIndex::new_in(alloc),
+                index: OwnIndex::new_in(),
             },
         }
     }
@@ -2062,25 +2021,24 @@ impl<'a> PortableTys<'a> {
     /// An empty table pre-sized for decoding a verified `CheckedRecord`, avoiding repeated
     /// reallocations and rehashes when `nodes`/`lists`/`list_rows` are non-empty.
     pub(crate) fn with_capacity_in(
-        nodes: usize, lists: usize, list_rows: usize, alloc: Alloc<'a>,
+        nodes: usize, lists: usize, list_rows: usize,
     ) -> Result<PortableTys<'a>, CheckError> {
         let mut index = OwnIndex {
-            node_index: NodeIndex::with_capacity_in(nodes, alloc)?,
+            node_index: NodeIndex::with_capacity_in(nodes)?,
             records: None,
-            list_index: ListIndex::new_in(alloc),
+            list_index: ListIndex::new_in(),
             list_rows: CapVec::new(),
         };
-        ({ index.list_rows.try_reserve_exact(list_rows) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-        let mut node_column = scratch_vec(alloc);
-        let mut list_column = scratch_vec(alloc);
-        node_column.try_reserve_exact(nodes).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-        list_column.try_reserve_exact(lists).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        ({ index.list_rows.try_reserve_exact(list_rows) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        let mut node_column = alloc::vec::Vec::new();
+        let mut list_column = alloc::vec::Vec::new();
+        node_column.try_reserve_exact(nodes).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        list_column.try_reserve_exact(lists).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         Ok(PortableTys {
             base: None,
             lease: None,
-            alloc,
-            body: BodyMetadata::new_in(alloc),
-            try_adjusts: blaze_own::Soa::new_in(alloc),
+            body: BodyMetadata::new_in(),
+            try_adjusts: crate::columns::Adjusts::new(),
             own: Own::Owned {
                 nodes: node_column,
                 lists: list_column,
@@ -2095,7 +2053,6 @@ impl<'a> PortableTys<'a> {
     /// An empty table over the caller's [`Stable`] columns (empty when handed in), interned
     /// through `&self` too ([`PortableTys::intern_shared`]); its index in `alloc`.
     pub fn new_stable(
-        alloc: Alloc<'a>,
         nodes: Box<dyn Stable<PNode> + 'a>,
         lists: Box<dyn Stable<PTy> + 'a>,
         record_schemas: Box<dyn Stable<(RecordSchema, List)> + 'a>,
@@ -2116,17 +2073,14 @@ impl<'a> PortableTys<'a> {
         // Neither column may expose its pending tail to that reader.
         let record_schemas = Committed { column: record_schemas, committed: Cell::new(0) };
         let record_names = Committed { column: record_names, committed: Cell::new(0) };
-        let cols = blaze_own::try_box_in(
-            StableCols {
+        let cols = crate::error::boxed(StableCols {
                 nodes, lists, record_schemas, record_names, record_defaults,
-                overlays: Cell::new(0), index: RefCell::new(OwnIndex::new_in(alloc)),
-            },
-            alloc,
-        ).map_err(|refused| table_alloc(refused.why))?;
+                overlays: Cell::new(0), index: RefCell::new(OwnIndex::new_in()),
+            }).map_err(|refused| table_alloc(refused))?;
         Ok(PortableTys {
-            base: None, lease: None, alloc, own: Own::Stable(cols),
-            body: BodyMetadata::new_in(alloc),
-            try_adjusts: blaze_own::Soa::new_in(alloc),
+            base: None, lease: None, own: Own::Stable(cols),
+            body: BodyMetadata::new_in(),
+            try_adjusts: crate::columns::Adjusts::new(),
         })
     }
 
@@ -2159,14 +2113,13 @@ impl<'a> PortableTys<'a> {
     /// [`PortableTys::over`] with the own part in [`Stable`] columns ([`PortableTys::new_stable`]).
     pub fn over_stable(
         base: &'a PortableTys<'a>,
-        alloc: Alloc<'a>,
         nodes: Box<dyn Stable<PNode> + 'a>,
         lists: Box<dyn Stable<PTy> + 'a>,
         record_schemas: Box<dyn Stable<(RecordSchema, List)> + 'a>,
         record_names: Box<dyn Stable<Name> + 'a>,
         record_defaults: Box<dyn Stable<(PTy, u64)> + 'a>,
     ) -> Result<PortableTys<'a>, CheckError> {
-        let mut t = PortableTys::new_stable(alloc, nodes, lists, record_schemas, record_names, record_defaults)?;
+        let mut t = PortableTys::new_stable(nodes, lists, record_schemas, record_names, record_defaults)?;
         t.set_base(base)?;
         Ok(t)
     }
@@ -2202,8 +2155,8 @@ impl<'a> PortableTys<'a> {
     /// Every interned list of the whole table (the base's, then the own), in the order
     /// interned: what [`PortableTys::fork_in`] re-interns, and what the checked-body record
     /// (crate::checked_record) keeps so a decode lays each list at the same index.
-    pub(crate) fn list_rows_in<'b>(&self, alloc: Alloc<'b>) -> Result<CapVec<List>, CheckError> {
-        let mut rows = scratch_vec(alloc);
+    pub(crate) fn list_rows_in(&self) -> Result<CapVec<List>, CheckError> {
+        let mut rows = alloc::vec::Vec::new();
         let mut append = |l| {
             rows.push(l);
             Ok(())
@@ -2234,8 +2187,8 @@ impl<'a> PortableTys<'a> {
 
     /// A body's table: `base` read in place, its own types in `alloc` after it. O(1): nothing
     /// of `base` is copied or hashed. `base` must be a table of its own (one level of overlay).
-    pub fn over(base: &'a PortableTys<'a>, alloc: Alloc<'a>) -> Result<PortableTys<'a>, CheckError> {
-        let mut t = PortableTys::new_in(alloc);
+    pub fn over(base: &'a PortableTys<'a>) -> Result<PortableTys<'a>, CheckError> {
+        let mut t = PortableTys::new_in();
         t.set_base(base)?;
         Ok(t)
     }
@@ -2301,13 +2254,13 @@ impl<'a> PortableTys<'a> {
         match &mut self.own {
             Own::Owned { record_schemas, record_names, index, .. } => {
                 let schemas = index.reserve_schema()?;
-                ({  record_schemas.try_reserve(1) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+                ({  record_schemas.try_reserve(1) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
                 let base_n = self.base.map_or(0, |b| b.own.record_names().len());
                 let list = if sorted_names.is_empty() {
                     List::EMPTY
                 } else {
                     let names = appended_list(base_n, record_names.len(), sorted_names.len())?;
-                    ({  record_names.try_extend_from_slice(sorted_names) }).map_err(table_alloc)?;
+                    crate::error::extend(record_names, sorted_names).map_err(table_alloc)?;
                     names
                 };
                 record_schemas.push((schema, list));
@@ -2351,29 +2304,29 @@ impl<'a> PortableTys<'a> {
     /// The own part (the whole table when it has no base) copied into `alloc`, with the base's
     /// lengths: what a body keeps once its table's borrow of the shared table ends. The index
     /// is not kept: a kept table is read, never interned into.
-    pub fn keep_in<'k>(&self, alloc: Alloc<'k>) -> Result<OwnTys<'k>, CheckError> {
+    pub fn keep_in(&self) -> Result<OwnTys, CheckError> {
         let (bn, bl) = self.base_lens();
         let (brs, brn, brd) = match self.base {
             Some(b) => (b.own.record_schemas().len(), b.own.record_names().len(), b.own.record_defaults().len()),
             None => (0, 0, 0),
         };
-        fn copy_column<'b, T: Copy>(source: &[T], alloc: Alloc<'b>) -> Result<Vec<T>, CheckError> {
+        fn copy_column<T: Copy>(source: &[T]) -> Result<Vec<T>, CheckError> {
             let mut out = Vec::new();
-            out.try_extend_from_slice(source).map_err(table_alloc)?;
+            crate::error::extend(&mut out, source).map_err(table_alloc)?;
             Ok(out)
         }
         Ok(OwnTys {
-            body: self.body.try_clone_in(alloc).map_err(table_alloc)?,
+            body: self.body.try_clone().map_err(table_alloc)?,
             base_nodes: table_index(bn)?,
             base_lists: table_index(bl)?,
             base_record_schemas: table_index(brs)?,
             base_record_names: table_index(brn)?,
             base_record_defaults: table_index(brd)?,
-            nodes: copy_column(self.own.nodes(), alloc)?,
-            lists: copy_column(self.own.lists(), alloc)?,
-            record_schemas: copy_column(self.own.record_schemas(), alloc)?,
-            record_names: copy_column(self.own.record_names(), alloc)?,
-            record_defaults: copy_column(self.own.record_defaults(), alloc)?,
+            nodes: copy_column(self.own.nodes())?,
+            lists: copy_column(self.own.lists())?,
+            record_schemas: copy_column(self.own.record_schemas())?,
+            record_names: copy_column(self.own.record_names())?,
+            record_defaults: copy_column(self.own.record_defaults())?,
             whole: false,
         })
     }
@@ -2408,7 +2361,7 @@ impl<'a> PortableTys<'a> {
                 defaults_tag,
                 |n, row| {
                     { 
-                        record_defaults.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+                        record_defaults.try_reserve(1).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
                         nodes.push(n);
                         record_defaults.push(row);
                     }
@@ -2614,7 +2567,7 @@ impl<'a> PortableTys<'a> {
                 Ok(found) => Ok(found),
                 Err(new) => {
                     index.reserve_list()?;
-                    ({  lists.try_extend_from_slice(tys) }).map_err(table_alloc)?;
+                    crate::error::extend(lists, tys).map_err(table_alloc)?;
                     file_list(index, hash, new)
                 }
             },
@@ -2641,8 +2594,8 @@ impl<'a> PortableTys<'a> {
     /// A copy of the whole table (base and own) in `alloc`, as a table of its own: every node
     /// and list at the same index, so a type of this table is the same type of the copy. The
     /// back half's one table starts as a copy of the records' table (program.rs), once.
-    pub fn fork_in<'b>(&self, alloc: Alloc<'b>) -> Result<PortableTys<'b>, CheckError> {
-        let mut out = PortableTys::new_in(alloc);
+    pub fn fork_in<'b>(&self) -> Result<PortableTys<'b>, CheckError> {
+        let mut out = PortableTys::new_in();
         let view = self.view();
         for (i, &n) in view.nodes().enumerate() {
             if let PNode::Record(s, l) = n {
@@ -2657,8 +2610,8 @@ impl<'a> PortableTys<'a> {
         }
         self.each_list_row(&mut |l| out.intern_list(view.list(l)?).map(drop))?;
         out.copy_record_schemas_from(view)?;
-        out.body = self.body.try_clone_in(alloc).map_err(table_alloc)?;
-        out.try_adjusts = self.try_adjusts.try_clone_in(alloc).map_err(table_alloc)?;
+        out.body = self.body.try_clone().map_err(table_alloc)?;
+        out.try_adjusts = self.try_adjusts.try_clone().map_err(table_alloc)?;
         Ok(out)
     }
 }
@@ -2708,8 +2661,9 @@ impl<'a> core::fmt::Debug for PortableTys<'a> {
 /// table passed again ([`OwnTys::view`]); the shared table only grows, so its first
 /// `base_nodes` nodes still mean what they meant, and the ids it gained since are never read
 /// through this body (its own ids occupy that range).
-pub struct OwnTys<'a> {
-    body: BodyMetadata<'a>,
+#[derive(Clone)]
+pub struct OwnTys {
+    body: BodyMetadata,
     base_nodes: u32,
     base_lists: u32,
     base_record_schemas: u32,
@@ -2724,11 +2678,11 @@ pub struct OwnTys<'a> {
     whole: bool,
 }
 
-impl<'a> OwnTys<'a> {
+impl OwnTys {
     /// No types: a body whose types went into another table (`lower_again`).
-    pub fn none(alloc: Alloc<'a>) -> OwnTys<'a> {
+    pub fn none() -> OwnTys {
         OwnTys {
-            body: BodyMetadata::new_in(alloc),
+            body: BodyMetadata::new_in(),
             base_nodes: 0,
             base_lists: 0,
             base_record_schemas: 0,
@@ -2747,31 +2701,13 @@ impl<'a> OwnTys<'a> {
     /// private store, its table over [`Stable`] columns, no overlay): [`OwnTys::view`] is
     /// that table's own view, LIVE ([`PTys`]), so one table numbers every type once and a
     /// head imported into it during the check is read through a view taken before.
-    pub fn in_base(alloc: Alloc<'a>) -> OwnTys<'a> {
-        OwnTys { whole: true, ..OwnTys::none(alloc) }
+    pub fn in_base() -> OwnTys {
+        OwnTys { whole: true, ..OwnTys::none() }
     }
 
     /// The number of own nodes.
     pub fn own_len(&self) -> usize {
         self.nodes.len()
-    }
-
-    /// Copies the kept own columns into `alloc`.
-    pub fn clone_in<'b>(&self, alloc: Alloc<'b>) -> OwnTys<'b> {
-        OwnTys {
-            body: self.body.clone(),
-            base_nodes: self.base_nodes,
-            base_lists: self.base_lists,
-            base_record_schemas: self.base_record_schemas,
-            base_record_names: self.base_record_names,
-            base_record_defaults: self.base_record_defaults,
-            nodes: Vec::from_slice_in(&self.nodes, alloc),
-            lists: Vec::from_slice_in(&self.lists, alloc),
-            record_schemas: Vec::from_slice_in(&self.record_schemas, alloc),
-            record_names: Vec::from_slice_in(&self.record_names, alloc),
-            record_defaults: Vec::from_slice_in(&self.record_defaults, alloc),
-            whole: self.whole,
-        }
     }
 
     /// Appends one node to this body's table (`base` directly when `whole`, else this overlay's
@@ -2951,7 +2887,7 @@ const fn decode_uint_ty(code: u32) -> Option<UintTy> {
 }
 
 const fn encode_float_ty(t: FloatTy) -> u32 {
-    (float_tag(t) as u32)
+    float_tag(t) as u32
 }
 
 const fn decode_float_ty(code: u32) -> Option<FloatTy> {
@@ -2965,7 +2901,7 @@ const fn decode_float_ty(code: u32) -> Option<FloatTy> {
 }
 
 const fn encode_mutbl_word(m: Mutbl) -> u32 {
-    (mutbl_tag(m) as u32)
+    mutbl_tag(m) as u32
 }
 
 const fn decode_mutbl_word(code: u32) -> Option<Mutbl> {
@@ -3483,7 +3419,7 @@ impl<'b> PTysView<'b> {
     fn validate_defaults(&self) -> Result<(), CheckError> {
         let mut previous = None;
         for &[raw, tag] in self.record_defaults {
-            let id = Cast::<u64, u32>::narrow(raw).map_err(|cause| CheckError::Limit(crate::Limit::Narrowed(cause)))?;
+            let id = u32::try_from(raw).map_err(|cause| CheckError::Limit(crate::Limit::Narrowed(cause)))?;
             if tag == 0 || previous.is_some_and(|old| old >= id) || !matches!(self.get(PTy(id)), Some(PNode::Record(..))) {
                 return Err(CheckError::Malformed(Malformed::List { column: "types.record_defaults", start: id, len: 1 }));
             }
@@ -3497,8 +3433,8 @@ impl<'b> PTysView<'b> {
     fn visit_schemas(&self, mut accept: impl FnMut(RecordSchema, &'b [u64]) -> bool) -> Result<(), CheckError> {
         let mut next = 0u32;
         for (i, &[key, packed]) in self.record_schemas.iter().enumerate() {
-            let start = (packed as u32);
-            let len = ((packed >> 32) as u32);
+            let start = packed as u32;
+            let len = (packed >> 32) as u32;
             let bad = CheckError::Malformed(Malformed::List { column: "types.record_names", start, len });
             if start != (if len == 0 { 0 } else { next }) {
                 return Err(bad);
@@ -3559,14 +3495,13 @@ impl<'a> PortableTys<'a> {
     /// Copies `root` from a zero-copy [`PTysView`] into this table, optionally substituting
     /// `Param(i)` / `ConstParam(i)` with `args[i]` iteratively (zero host recursion).
     pub fn copy_from_view(&mut self, src: PTysView<'_>, root: PTy, args: Option<&[PTy]>) -> Result<PTy, CheckError> {
-        let alloc = self.alloc();
-        let mut mapped = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
-        let mut stack = scratch_vec::<(PTy, bool)>(alloc);
-        let mut children = scratch_vec::<PTy>(alloc);
-        let mut name_buf = scratch_vec::<Name>(alloc);
+        let mut mapped = HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut stack = alloc::vec::Vec::<(PTy, bool)>::new();
+        let mut children = alloc::vec::Vec::<PTy>::new();
+        let mut name_buf = alloc::vec::Vec::<Name>::new();
         // Only record imports need this index. Consume each schema once,
         // even when many instantiations or defaults share its field names.
-        let mut schemas = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut schemas = HashMap::with_hasher(foldhash::fast::FixedState::default());
         let mut indexed = false;
         let mut remaining = crate::machine::MAX_TYPE_STEPS;
         stack.push((root, false));
@@ -3626,28 +3561,13 @@ impl<'a> PortableTys<'a> {
 
 #[cfg(test)]
 mod ptys_view_tests {
-    use blaze_own::cap::VecInCompat;
 use super::{
-        Alloc, Box, Cell, Full, PNode, PTy, PTysView, PortableTys, Stable, decode_pnode, encode_pnode,
+        Box, Cell, Full, PNode, PTy, PTysView, PortableTys, Stable, decode_pnode, encode_pnode,
     };
     use crate::hash::{ContentHash, StableHasher};
     use crate::ids::{IntTy, ItemKey, List, Mutbl, Name, RecordSchema, UintTy};
     use crate::tests::success;
     use alloc::vec::Vec;
-    use blaze_own::testing::heap;
-
-    #[test]
-    fn stable_table_construction_preserves_allocation_refusal() {
-        let fail = blaze_own::testing::FailAt::at(heap().alloc(), 0);
-        let owner = blaze_own::Erased::new(&fail);
-        let result = PortableTys::new_stable(
-            owner.handle(), column(&[]), column(&[]), column(&[]), column(&[]), column(&[]),
-        );
-        assert!(matches!(
-            result,
-            Err(crate::CheckError::Limit(crate::Limit::Allocation(blaze_own::AllocFailure::Refused { .. })))
-        ));
-    }
 
     #[test]
     fn overlay_ids_reserve_the_vacant_ordinal() {
@@ -3664,7 +3584,7 @@ use super::{
         let nodes = [encode_pnode(PNode::Tuple(list))];
         let view = PTysView::flat(&nodes, &[]);
         assert!(view.validate().is_err());
-        let mut dst = PortableTys::new_in(heap().alloc());
+        let mut dst = PortableTys::new_in();
         assert!(dst.copy_from_view(view, PTy(0), None).is_err());
         assert_eq!(dst.len(), 0);
     }
@@ -3673,7 +3593,7 @@ use super::{
     fn node_slots_compare_content_on_a_probe_collision() {
         use core::hash::BuildHasher;
 
-        let mut table = success(PortableTys::with_capacity_in(2, 0, 0, heap().alloc()));
+        let mut table = success(PortableTys::with_capacity_in(2, 0, 0));
         // Nine keys guarantee a shared initial slot in the eight-slot table.
         let mut first = [None; 8];
         for i in 0..9 {
@@ -3693,8 +3613,7 @@ use super::{
 
     #[test]
     fn node_slots_preserve_identity_across_growth_overlay_and_reset() {
-        let alloc = heap().alloc();
-        let mut base = PortableTys::new_in(alloc);
+        let mut base = PortableTys::new_in();
         let schema = RecordSchema(7);
         let plain = PNode::Record(schema, List::EMPTY);
         let tagged = success(base.intern_record_with_defaults(schema, List::EMPTY, 9));
@@ -3704,7 +3623,7 @@ use super::{
         let ordinary = success(base.intern(plain));
         assert_ne!(ordinary, tagged);
         {
-            let mut overlay = success(PortableTys::over(&base, alloc));
+            let mut overlay = success(PortableTys::over(&base));
             assert_eq!(overlay.intern(plain), Ok(ordinary));
             assert_eq!(overlay.intern_record_with_defaults(schema, List::EMPTY, 9), Ok(tagged));
             for i in 0..2048 {
@@ -3751,14 +3670,13 @@ use super::{
     fn stable_base_cannot_renumber_live_overlay_entries() {
         const SCHEMA: RecordSchema = RecordSchema(7);
         const RECORD: PNode = PNode::Record(SCHEMA, List::EMPTY);
-        let alloc = heap().alloc();
         let base = success(PortableTys::new_stable(
-            alloc, column(&[RECORD, PNode::Char]), column(&[PTy(0)]),
+            column(&[RECORD, PNode::Char]), column(&[PTy(0)]),
             column(&[(SCHEMA, List::EMPTY)]), column(&[]), column(&[(PTy(0), 1)]),
         ));
         assert_eq!(base.intern_record_with_defaults_shared(SCHEMA, List::EMPTY, 1), Ok(PTy(0)));
-        let mut overlay = success(PortableTys::over(&base, alloc));
-        let sibling = success(PortableTys::over(&base, alloc));
+        let mut overlay = success(PortableTys::over(&base));
+        let sibling = success(PortableTys::over(&base));
         let ty = success(overlay.intern_record_with_defaults(SCHEMA, List::EMPTY, 2));
         let list = success(overlay.intern_list(&[ty]));
         drop(sibling);
@@ -3777,11 +3695,10 @@ use super::{
 
     #[test]
     fn conflicting_schema_registration_cannot_rebind_a_field() {
-        let alloc = heap().alloc();
-        let mut base = PortableTys::new_in(alloc);
+        let mut base = PortableTys::new_in();
         let schema = RecordSchema(7);
         success(base.register_record_schema(schema, &[Name(1)]));
-        let mut overlay = success(PortableTys::over(&base, alloc));
+        let mut overlay = success(PortableTys::over(&base));
         assert_eq!(overlay.register_record_schema(schema, &[Name(1)]), Ok(()));
         assert_eq!(overlay.register_record_schema(schema, &[Name(2)]), Err(super::table_full(Full)));
         assert_eq!(overlay.view().record_field_index(schema, Name(1)), Some(0));
@@ -3792,13 +3709,12 @@ use super::{
     fn schema_delta_keeps_snapshot_ordinals_and_live_name_offsets() {
         const ADDED: RecordSchema = RecordSchema(8);
         const NAMES: &[Name] = &[Name(22), Name(11)];
-        let alloc = heap().alloc();
-        let mut base = PortableTys::new_in(alloc);
+        let mut base = PortableTys::new_in();
         success(base.register_record_schema(RecordSchema(7), &[Name(10)]));
         success(base.register_record_schema(RecordSchema::EMPTY, &[]));
         let kept = {
             let overlay = success(PortableTys::over_stable(
-                &base, alloc, column(&[]), column(&[]),
+                &base, column(&[]), column(&[]),
                 column(&[(ADDED, List { start: 1, len: 2 })]), column(NAMES), column(&[]),
             ));
             let before = overlay.view();
@@ -3811,15 +3727,15 @@ use super::{
             assert!(after.record_schemas().skip(before.record_schemas_len()).eq([(ADDED, NAMES)]));
             assert_eq!(after.record_schemas().nth(1), Some((RecordSchema::EMPTY, &[][..])));
             assert_eq!(after.record_schemas().nth(usize::MAX), None);
-            let fork = success(overlay.fork_in(alloc));
+            let fork = success(overlay.fork_in());
             assert!(fork.view().record_schemas().eq(after.record_schemas()));
-            success(overlay.keep_in(alloc)).clone()
+            success(overlay.keep_in()).clone()
         };
         success(base.register_record_schema(RecordSchema(9), &[Name(12)]));
         let snapshot = success(kept.view(&base));
         assert_eq!(snapshot.record_names(RecordSchema(9)), None);
         assert_eq!(snapshot.record_names(ADDED), Some(NAMES));
-        let mut wrong = PortableTys::new_in(alloc);
+        let mut wrong = PortableTys::new_in();
         success(wrong.register_record_schema(RecordSchema(7), NAMES));
         success(wrong.register_record_schema(RecordSchema::EMPTY, &[]));
         assert!(kept.view(&wrong).is_err());
@@ -3828,7 +3744,7 @@ use super::{
     #[test]
     fn failed_schema_append_hides_uncommitted_names_and_leaves_no_index_entry() {
         let mut table = success(PortableTys::new_stable(
-            heap().alloc(), column(&[]), column(&[]), column(&[]), column(&[Name(3)]), column(&[]),
+            column(&[]), column(&[]), column(&[]), column(&[Name(3)]), column(&[]),
         ));
         let live = table.view();
         assert!(table.register_record_schema_shared(RecordSchema(4), &[Name(3)]).is_err());
@@ -3849,7 +3765,7 @@ use super::{
         ];
         let view = PTysView::new(&nodes, &[0, 1, 2], &[[7, 1 << 32]], &[9], &[[1, 1], [2, 2]]);
         success(view.validate());
-        let mut dst = PortableTys::new_in(heap().alloc());
+        let mut dst = PortableTys::new_in();
         let root = success(dst.copy_from_view(view, PTy(3), None));
         let copied = dst.view();
         assert_eq!(copied.record_schemas_len(), 1);
@@ -3863,7 +3779,7 @@ use super::{
     #[test]
     fn mapped_schema_import_rejects_invalid_or_ambiguous_registered_names() {
         let nodes = [encode_pnode(PNode::Record(RecordSchema(7), List::EMPTY))];
-        let mut dst = PortableTys::new_in(heap().alloc());
+        let mut dst = PortableTys::new_in();
         for packed in [1, 2 << 32, (1 << 32) | u64::from(u32::MAX)] {
             let rows = [[7, packed]];
             let view = PTysView::new(&nodes, &[], &rows, &[], &[]);
@@ -3888,7 +3804,7 @@ use super::{
         const SCHEMA: RecordSchema = RecordSchema(7);
         const RECORD: PNode = PNode::Record(SCHEMA, List::EMPTY);
         let mut table = success(PortableTys::new_stable(
-            heap().alloc(), column(&[RECORD, RECORD, PNode::Bool]), column(&[]),
+            column(&[RECORD, RECORD, PNode::Bool]), column(&[]),
             column(&[]), column(&[]), column(&[(PTy(0), 1)]),
         ));
         let live = table.view();
@@ -3908,7 +3824,7 @@ use super::{
 
     #[test]
     fn failed_append_does_not_publish_a_node_slot() {
-        let mut index = super::OwnIndex::new_in(heap().alloc());
+        let mut index = super::OwnIndex::new_in();
         let place = success(super::place_node(None, &mut index, &[], PNode::Bool));
         assert!(place.finish(|| Err(super::table_full(super::Full))).is_err());
         assert!(index.node_index.probe(&[], &PNode::Bool).is_err());
@@ -3927,7 +3843,7 @@ use super::{
         for bad in [[[0, 1], [0, 4]], [[2, 4], [0, 1]], [[0, 0], [2, 4]], [[0, 1], [1, 4]], [[0, 1], [3, 4]]] {
             let invalid = PTysView::new(&nodes, &[], &[], &[], &bad);
             assert!(invalid.validate().is_err());
-            let mut dst = PortableTys::new_in(heap().alloc());
+            let mut dst = PortableTys::new_in();
             assert!(dst.copy_from_view(invalid, PTy(0), None).is_err());
             assert_eq!(dst.len(), 0);
         }
@@ -3942,7 +3858,7 @@ use super::{
         ];
         let src = PTysView::flat(&nodes, &[0, 1]);
         assert!(src.validate().is_err());
-        let mut dst = PortableTys::new_in(heap().alloc());
+        let mut dst = PortableTys::new_in();
         assert!(dst.copy_from_view(src, PTy(2), None).is_err());
         let preds = [0; super::MAX_OBJECT_PREDS + 1];
         let list = List { start: 0, len: success(u32::try_from(preds.len())) };
@@ -3958,7 +3874,7 @@ use super::{
 
     #[test]
     fn zero_copy_ptys_view_round_trips_and_matches_ptys_hash() {
-        let mut t = PortableTys::new_in(heap().alloc());
+        let mut t = PortableTys::new_in();
         let u32_t = success(t.intern(PNode::Uint(UintTy::U32)));
         let i64_t = success(t.intern(PNode::Int(IntTy::I64)));
         let ref_u32 = success(t.intern(PNode::Ref(Mutbl::Mut, u32_t)));
@@ -3971,7 +3887,6 @@ use super::{
         let rec = success(t.intern(PNode::Record(schema, r_list)));
 
         let ptys = t.view();
-        let alloc = heap().alloc();
         let encoded_nodes = Vec::from_iter(ptys.nodes().map(|n| encode_pnode(*n)));
         let encoded_lists = Vec::from_iter(ptys.lists().map(|p| p.0));
         let encoded_schemas = Vec::from_iter(ptys
@@ -3998,7 +3913,7 @@ use super::{
         assert_ne!(h1.finish(), changed.finish());
 
         // copy_from_view copies cleanly into another PortableTys.
-        let mut dst = PortableTys::new_in(heap().alloc());
+        let mut dst = PortableTys::new_in();
         let copied = success(dst.copy_from_view(view, adt, None));
         assert_eq!(dst.view().get(copied), Some(&PNode::Adt(ItemKey(0xDEAD_BEEF_CAFE_BABE), list)));
         success(dst.copy_from_view(view, rec, None));

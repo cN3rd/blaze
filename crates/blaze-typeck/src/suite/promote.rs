@@ -25,7 +25,6 @@
 //! #[rustc_promotable] const fn cell(v: u64) -> Cell;
 //! ```
 
-use blaze_own::cap::VecCompat;
 use super::check_body;
 use crate::fixture::{Bb, Fx};
 use crate::ids::{ItemKey, LangItem, Mutbl, UintTy};
@@ -568,8 +567,8 @@ fn nested_shared_ref_to_const_is_promoted() {
         let root = bb.block(&[], Some(outer));
         let c = check_body(&fx, &bb, f_ok, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.scan_for(&outer).is_some(), "outer `&[(3, &PARTS)]` must be promoted: {:?}", c.promoted);
-        assert!(c.promoted.scan_for(&r_parts).is_some(), "inner `&PARTS` must be promoted: {:?}", c.promoted);
+        assert!(c.promoted.contains(&outer), "outer `&[(3, &PARTS)]` must be promoted: {:?}", c.promoted);
+        assert!(c.promoted.contains(&r_parts), "inner `&PARTS` must be promoted: {:?}", c.promoted);
     }
 
     // Negative: `&[(3u8, &local)]` -> NOT promoted.

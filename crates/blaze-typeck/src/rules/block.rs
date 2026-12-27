@@ -24,7 +24,7 @@ use crate::machine::{BreakCtx, Expectation, Flow, Frame, Machine, Source, Then};
 use crate::ty::TypeCtx;
 use crate::world::World;
 
-impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `f.a` is the coercion site, `f.b` the next statement.
     pub(crate) fn expr_block(&mut self, mut f: Frame, e: ExprId, stmts: List, tail: Option<ExprId>) -> Result<Flow, Stop> {
         let list = self.body.stmt_list(stmts)?;
@@ -37,7 +37,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
             f.state = 1;
         }
         if f.state == 1 {
-            if let Some(&s) = list.get((f.b as usize)) {
+            if let Some(&s) = list.get(f.b as usize) {
                 f.b += 1;
                 self.resume(f, 1)?;
                 self.push_stmt(s)?;

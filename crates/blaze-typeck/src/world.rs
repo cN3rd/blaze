@@ -9,14 +9,9 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
-use blaze_own::hash_tables::{ReservedMap as _, ReservedSet as _};
 use blaze_air::const_eval_seam::ConstUsingCaps;
 use hashbrown::HashMap;
-use blaze_own::Alloc;
-use blaze_own::Soa;
 use alloc::vec::Vec;
-use blaze_own::blaze_int::Cast;
 use blaze_ty::effect_ty::EffectRow;
 
 use crate::asks::{Ask, AskLog, Clock, Cursor, Tally, Tallying, question_kind};
@@ -48,7 +43,7 @@ fn initializer_kind_is_distinct_from_enum_repr_and_const_check_exemption() {
     let unit = fx.unit();
     let item = fx.konst("UNIT", unit);
     fx.finish();
-    let mut reads = Reads::new_in(&fx, blaze_own::testing::heap().alloc());
+    let mut reads = Reads::new_in(&fx);
     assert_eq!(reads.attrs(item), Ok(initializer));
 }
 
@@ -58,7 +53,6 @@ fn using_caps_replay_with_the_signature() {
     use crate::Replay;
     use crate::replay::replay;
 
-    let alloc = blaze_own::testing::heap().alloc();
     let mut fx = crate::fixture::Fx::new();
     let unit = fx.unit();
     let item = fx.func("parse", 0, &[], unit, alloc::vec::Vec::new());
@@ -67,23 +61,23 @@ fn using_caps_replay_with_the_signature() {
     let root = builder.bool();
     let body = builder.view(item, root);
     let question = Question::FnSig(item);
-    let mut reads = Reads::new_in(&fx, alloc);
+    let mut reads = Reads::new_in(&fx);
     assert!(matches!(reads.fn_sig(item), Ok(Some(_))));
-    let (implicit, _) = reads.finish(alloc);
+    let (implicit, _) = reads.finish();
 
     fx.set_tracks_using_caps(false);
-    assert_eq!(replay(&fx, &body, &implicit, alloc), Ok(Replay::Moved(question)));
+    assert_eq!(replay(&fx, &body, &implicit), Ok(Replay::Moved(question)));
     fx.set_tracks_using_caps(true);
     fx.set_using_caps(item, ConstUsingCaps::EMPTY);
-    assert_eq!(replay(&fx, &body, &implicit, alloc), Ok(Replay::Moved(question)));
-    let mut reads = Reads::new_in(&fx, alloc);
+    assert_eq!(replay(&fx, &body, &implicit), Ok(Replay::Moved(question)));
+    let mut reads = Reads::new_in(&fx);
     assert_eq!(reads.fn_using_caps(item), Ok(Some(ConstUsingCaps::EMPTY)));
     assert!(matches!(reads.fn_sig(item), Ok(Some(_))));
-    let (explicit, _) = reads.finish(alloc);
+    let (explicit, _) = reads.finish();
     assert_eq!(explicit.rows.len(), 1);
-    assert_eq!(replay(&fx, &body, &explicit, alloc), Ok(Replay::Holds));
+    assert_eq!(replay(&fx, &body, &explicit), Ok(Replay::Holds));
     fx.set_using_caps(item, ConstUsingCaps::FS);
-    assert_eq!(replay(&fx, &body, &explicit, alloc), Ok(Replay::Moved(question)));
+    assert_eq!(replay(&fx, &body, &explicit), Ok(Replay::Moved(question)));
 }
 
 #[cfg(test)]
@@ -107,22 +101,21 @@ fn one_trait_read_still_checks_each_impl_arity() -> Result<(), CheckError> {
     let bad = fx.imp("bad", 0, byte, Some((trait_, &[])), &[], Default::default());
     fx.finish();
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut reads = Reads::logged_in(&fx, &FixedClock, alloc);
+    let mut reads = Reads::logged_in(&fx, &FixedClock);
     assert!(matches!(reads.impl_header(good), Ok(Some(_))));
     let q = Question::TraitDef(trait_);
     let digest = reads.digest(q)?;
     assert!(matches!(reads.impl_header(second), Ok(Some(_))));
     let Some(log) = reads.take_log() else { panic!("missing read log") };
     assert_eq!(log.asks.iter().filter(|ask| ask.question == q).count(), 1);
-    let (kept, _) = reads.finish(alloc);
+    let (kept, _) = reads.finish();
     assert_eq!(kept.rows.column::<0>().len(), 3);
     assert!(kept.rows.column::<0>().contains(&q));
     let mut body = crate::fixture::Bb::new();
     let root = body.bool();
-    assert_eq!(crate::replay::replay(&fx, &body.view(good, root), &kept, alloc), Ok(crate::Replay::Holds));
+    assert_eq!(crate::replay::replay(&fx, &body.view(good, root), &kept), Ok(crate::Replay::Holds));
 
-    let mut reads = Reads::logged_in(&fx, &FixedClock, alloc);
+    let mut reads = Reads::logged_in(&fx, &FixedClock);
     assert!(matches!(reads.impl_header(good), Ok(Some(_))));
     assert_eq!(
         reads.impl_header(bad).err(),
@@ -1182,7 +1175,7 @@ impl TypeAttrs {
     /// An enum's discriminant type, as the world read it.
     pub const fn discr(self) -> DiscrRepr {
         let [code, ..] = ((self.0 & Self::DISCR) >> 8).to_le_bytes();
-        match (code as u32) {
+        match code as u32 {
             c @ 1..=6 => match IntTy::of_code(c - 1) {
                 Some(i) => DiscrRepr::Int(i),
                 None => DiscrRepr::Unread,
@@ -1497,7 +1490,7 @@ impl ContentHash for ConstCallStatus {
 pub trait World {
     /// Optional request-owned portable proof table. Sharing requires an
     /// immutable snapshot identity from `impl_scope_fingerprint`.
-    fn obligation_cache(&self) -> Option<&crate::SharedObligationCache<'_>> {
+    fn obligation_cache(&self) -> Option<&crate::SharedObligationCache> {
         None
     }
 
@@ -1535,7 +1528,7 @@ pub trait World {
     }
 
     /// Dependencies observed while checking a declaration's default expression.
-    fn record_param_default_reads(&self, _owner: ItemKey, _slot: usize, _reads: &ReadList<'_>) {}
+    fn record_param_default_reads(&self, _owner: ItemKey, _slot: usize, _reads: &ReadList) {}
 
     /// Explicit positional opt-out flags (`_`-prefixed parameter names) aligned with
     /// `FnSig::inputs`. `None` means no separate opt-out column is supplied.
@@ -1788,25 +1781,25 @@ pub struct Asking {
 /// The read list: each question asked and the content hash of its answer, sorted by question
 /// and deduplicated at the end of the run. A lookup scans the question column only.
 #[derive(Clone)]
-pub struct ReadList<'a> {
-    pub rows: Soa<(Question, u64), Alloc<'a>>,
+pub struct ReadList {
+    pub rows: crate::columns::ReadRows,
 }
 
-impl<'a> PartialEq for ReadList<'a> {
-    fn eq(&self, other: &ReadList<'a>) -> bool {
-        self.rows.column::<0>() == other.rows.column::<0>() && self.rows.column::<1>() == other.rows.column::<1>()
+impl PartialEq for ReadList {
+    fn eq(&self, other: &ReadList) -> bool {
+        self.rows == other.rows
     }
 }
 
-impl<'a> Eq for ReadList<'a> {}
+impl Eq for ReadList {}
 
-impl<'a> core::fmt::Debug for ReadList<'a> {
+impl core::fmt::Debug for ReadList {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ReadList").field("rows", &self.rows).finish()
     }
 }
 
-impl<'a> ReadList<'a> {
+impl ReadList {
     /// The questions read, sorted.
     pub fn questions(&self) -> &[Question] {
         self.rows.column::<0>()
@@ -1828,7 +1821,7 @@ impl<'a> ReadList<'a> {
 
 /// The questions a check needed: what the next check of the body fetches up front.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Needs<'a> {
+pub struct Needs {
     /// Every question the run asked, answered or not, sorted, without duplicates: the hints.
     pub questions: Vec<Question>,
     /// The holes: each question the world had no answer to, sorted, without duplicates.
@@ -1837,9 +1830,9 @@ pub struct Needs<'a> {
     pub first: Option<Question>,
 }
 
-impl<'a> Needs<'a> {
+impl Needs {
     /// No needs.
-    pub fn new_in(alloc: Alloc<'a>) -> Needs<'a> {
+    pub fn new_in() -> Needs {
         Needs { questions: Vec::new(), missing: Vec::new(), first: None }
     }
 }
@@ -1889,7 +1882,6 @@ impl Holed for FnFacts<'_> {
 /// A ZIR signature stores parameter rows, while the body stores just their pattern IDs.
 pub fn extract_param_names_from_zir(
     view: &blaze_zir::ZirBodyView<'_>,
-    alloc: Alloc<'_>,
 ) -> Result<alloc::vec::Vec<Option<Name>>, crate::zir::Refused> {
     use blaze_zir::body::form::Pat;
     param_column(view, |using_name, pat| {
@@ -1902,14 +1894,12 @@ pub fn extract_param_names_from_zir(
             return Ok(Some(Name(view.name(name)?)));
         }
         Ok(matches!(pat, Pat::Wild).then(|| Name::of("_")))
-    },
-    alloc)
+    })
 }
 
 /// Wildcards and underscore-prefixed bindings explicitly permit positional arguments.
 pub fn extract_param_positional_opt_out_from_zir(
     view: &blaze_zir::ZirBodyView<'_>,
-    alloc: Alloc<'_>,
 ) -> Result<alloc::vec::Vec<bool>, crate::zir::Refused> {
     use blaze_zir::body::form::Pat;
     param_column(view, |_, pat| {
@@ -1920,20 +1910,18 @@ pub fn extract_param_positional_opt_out_from_zir(
             return Ok(crate::rules::named_args::is_positional_opt_out_name(text));
         }
         Ok(matches!(pat, Pat::Wild))
-    },
-    alloc)
+    })
 }
 
 /// Keep anonymous slots, capability inputs and the variadic marker aligned across columns.
 fn param_column<T: Copy>(
     view: &blaze_zir::ZirBodyView<'_>,
     project: impl Fn(Option<blaze_zir::body::NameIdx>, Option<crate::PatId>) -> Result<T, crate::zir::Refused>,
-    alloc: Alloc<'_>,
 ) -> Result<alloc::vec::Vec<T>, crate::zir::Refused> {
     use blaze_zir::body::form::{NONE, Param, PatId};
     use blaze_zir::body::view::head;
 
-    let mut column = crate::scratch_vec(alloc);
+    let mut column = alloc::vec::Vec::new();
     let params = view.list(head::PARAMS);
     match view.head_opt(head::MODE) {
         Some(0) => {
@@ -1959,7 +1947,6 @@ fn param_column<T: Copy>(
 #[cfg(test)]
 #[test]
 fn zir_names_preserve_unnamed_slots_in_signatures_and_bodies() -> Result<(), blaze_zir::body::Need> {
-    use blaze_own::DropWith;
     use blaze_zir::body::{Cfg, CfgAnswer, NoModule, lower_body, lower_signature};
 
     struct NoCfg;
@@ -1969,7 +1956,6 @@ fn zir_names_preserve_unnamed_slots_in_signatures_and_bodies() -> Result<(), bla
         }
     }
 
-    let alloc = blaze_own::testing::heap().alloc();
     let src = "fn read(offset: usize, _: usize, (x, y): (usize, usize), _checked: bool, r#_offset: usize) {}";
     let edition = blaze_surface::Edition::E2024;
     let expected = [
@@ -1979,15 +1965,15 @@ fn zir_names_preserve_unnamed_slots_in_signatures_and_bodies() -> Result<(), bla
         Some(Name::of("_checked")),
         Some(Name::of("_offset")),
     ];
-    let signature = lower_signature(src, edition, &mut NoCfg, alloc)?;
-    let body = lower_body(src, edition, &mut NoCfg, &mut NoModule, alloc)?;
+    let signature = lower_signature(src, edition, &mut NoCfg)?;
+    let body = lower_body(src, edition, &mut NoCfg, &mut NoModule)?;
     for view in [signature.view(), body.view()] {
-        let names = { extract_param_names_from_zir(&view, alloc) };
+        let names = { extract_param_names_from_zir(&view) };
         assert_eq!(names.as_ref().map(|v| v.as_slice()), Ok(expected.as_slice()));
         if let Ok(names) = names {
             drop(names);
         }
-        let flags = { extract_param_positional_opt_out_from_zir(&view, alloc) };
+        let flags = { extract_param_positional_opt_out_from_zir(&view) };
         assert_eq!(flags.as_ref().map(|v| v.as_slice()), Ok([false, true, false, true, true].as_slice()));
         if let Ok(flags) = flags {
             drop(flags);
@@ -2052,13 +2038,13 @@ pub(crate) enum HolePlant {
 }
 
 /// The recorder: owns the world's borrow and the read list. The only caller of `World`.
-pub struct Reads<'w, 'a, W: World> {
+pub struct Reads<'w, W: World> {
     world: &'w W,
     /// Only the outer structural solve opens and takes this slot. Nested
     /// solves and replays append through record_with. A disqualifying read
     /// drops the whole witness, so the root cannot publish a partial proof.
     pub(crate) structural_reads: Option<alloc::boxed::Box<crate::obligation_cache::Witness>>,
-    pub(crate) structural_hit: Option<crate::obligation_cache::LocalProof<'a>>,
+    pub(crate) structural_hit: Option<crate::obligation_cache::LocalProof>,
     pub(crate) deferred_const: Option<&'w dyn Fn(u32, PTy) -> Option<ItemKey>>,
     entries: Vec<(Question, u64)>,
     /// The holes this run met, in the order met (`Hole`).
@@ -2066,25 +2052,25 @@ pub struct Reads<'w, 'a, W: World> {
     #[cfg(test)]
     pub(crate) hole_plant: HolePlant,
     /// The ask log, when the run measures re-entry (asks.rs); `None` otherwise.
-    log: Option<AskRecorder<'w, 'a>>,
+    log: Option<AskRecorder<'w>>,
     /// The tally, when the run counts (asks.rs `Tally`); `None` otherwise.
     tally: Option<Tallying<'w>>,
     /// The digests of the record tables' terms this run has hashed (`rooted_hash`).
-    hashes: Hashes<'a>,
+    hashes: Hashes,
     /// THE RUN'S MEMO OF ASKS (rule 77): every question the world answered (`Ok`) in this run,
     /// its syntactic prefetch's answers too. A question in it is asked again as a repeat
     /// ([`Asking::repeat`]): the world's reads of it were recorded at its first answer, so a
     /// world that records them mutes the second. A hole is not in it (the next ask may be
     /// answered, by reads the hole's did not make).
-    heard: hashbrown::HashSet<Question, foldhash::fast::FixedState, Alloc<'a>>,
+    heard: hashbrown::HashSet<Question, foldhash::fast::FixedState>,
     /// Per-run `(Question -> recorded digest)` memo: once a question has been answered `Ok` and
     /// hashed into `entries`, repeat reads in the same `Reads` run skip re-running `StableHasher`
     /// (`Hashes::rooted` / `hash_of`), skip duplicate `entries` pushes, and answer `recorded(q)`
     /// in O(1) instead of scanning `entries`.
-    digests: HashMap<Question, Option<u64>, foldhash::fast::FixedState, Alloc<'a>>,
+    digests: HashMap<Question, Option<u64>, foldhash::fast::FixedState>,
     /// Parameters besides `Self` for traits already checked by `impl_header`. The first
     /// successful read records the trait digest for this run. Holes never enter this map.
-    trait_arities: HashMap<ItemKey, u32, foldhash::fast::FixedState, Alloc<'a>>,
+    trait_arities: HashMap<ItemKey, u32, foldhash::fast::FixedState>,
     #[cfg(target_has_atomic = "64")]
     run_id: u64,
 }
@@ -2092,21 +2078,19 @@ pub struct Reads<'w, 'a, W: World> {
 /// A run's memo of term digests: a record table's node (the table's number, its index) to
 /// the digest of the terms under it. It lives for one run (one `Reads`), so nothing in it
 /// outlives the answers it was read from.
-pub(crate) struct Hashes<'a> {
-    alloc: Alloc<'a>,
-    seen: HashMap<crate::portable::MemoIdentity, u32, foldhash::fast::FixedState, Alloc<'a>>,
-    memo: HashMap<(u32, u32), u64, foldhash::fast::FixedState, Alloc<'a>>,
+pub(crate) struct Hashes {
+    seen: HashMap<crate::portable::MemoIdentity, u32, foldhash::fast::FixedState>,
+    memo: HashMap<(u32, u32), u64, foldhash::fast::FixedState>,
     roots: Vec<Root>,
     work: alloc::vec::Vec<(u32, bool)>,
     kids: alloc::vec::Vec<u32>,
 }
 
-impl<'a> Hashes<'a> {
-    fn new_in(alloc: Alloc<'a>) -> Hashes<'a> {
+impl Hashes {
+    fn new_in() -> Hashes {
         Hashes {
-            alloc,
-            seen: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            memo: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            seen: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            memo: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             roots: Vec::new(),
             work: Vec::new(),
             kids: Vec::new(),
@@ -2135,7 +2119,7 @@ impl<'a> Hashes<'a> {
             // them (a head never holds a future: infer/facts.rs refuses one): its digest covers
             // them, by content like every other child.
             if let crate::portable::PNode::Future(_, o, i) = node {
-                ({  kids.try_extend_from_slice(&[o.0, i.0]) }).map_err(crate::error::table_alloc)?;
+                ({  crate::error::extend(&mut *kids, &[o.0, i.0]) }).map_err(crate::error::table_alloc)?;
             }
             if !expanded {
                 work.push((n, true));
@@ -2193,8 +2177,8 @@ impl<'a> Hashes<'a> {
 }
 
 /// The ask log being written, with the clock it reads and where the walk is.
-pub(crate) struct AskRecorder<'w, 'a> {
-    log: crate::zir::Guarded<'a, AskLog>,
+pub(crate) struct AskRecorder<'w> {
+    log: AskLog,
     pub clock: &'w dyn Clock,
     pub start_ns: u64,
     pub cursor: Cursor,
@@ -2271,7 +2255,7 @@ fn check_condition_keys(clauses: &[PClause]) -> Result<(), CheckError> {
 
 /// A clause's shape: its kind and keys, never its handles (`Tabled::hash_shape`).
 fn clauses_shape(cs: &[PClause], h: &mut StableHasher) {
-    h.u64((cs.len() as u64));
+    h.u64(cs.len() as u64);
     for c in cs {
         match *c {
             PClause::Trait { trait_, .. } => {
@@ -2342,7 +2326,7 @@ impl Tabled for TraitDef<'_> {
             None => h.tag(0),
         }
         clauses_shape(self.supertraits, h);
-        h.u64((self.assoc_types.len() as u64));
+        h.u64(self.assoc_types.len() as u64);
         for a in self.assoc_types {
             h.u64(a.name.0);
             h.u128(a.item.0);
@@ -2353,7 +2337,7 @@ impl Tabled for TraitDef<'_> {
             TraitDefaults::NotKnown => h.tag(0),
             TraitDefaults::Known(ds) => {
                 h.tag(1);
-                h.u64((ds.len() as u64));
+                h.u64(ds.len() as u64);
                 for d in ds {
                     h.tag(u8::from(d.is_some()));
                 }
@@ -2369,7 +2353,7 @@ fn hash_list_len(h: &mut StableHasher, len: usize) {
         Ok(n) => h.u32(n),
         Err(_) => {
             h.u32(u32::MAX);
-            h.u64((len as u64));
+            h.u64(len as u64);
         }
     }
 }
@@ -2400,11 +2384,11 @@ impl Tabled for FnSig<'_> {
         h.tag(u8::from(self.self_param));
         h.tag(fn_mode_tag(self.fn_mode));
         h.tag(self.header.bits() | if self.c_variadic { 0x40 } else { 0 });
-        h.u64((self.legacy_const_generics.len() as u64));
+        h.u64(self.legacy_const_generics.len() as u64);
         for &i in self.legacy_const_generics {
             h.u32(i);
         }
-        h.u64((self.using_params.len() as u64));
+        h.u64(self.using_params.len() as u64);
         for u in self.using_params {
             h.u64(u.name.0);
             h.tag(u8::from(matches!(u.mutbl, Mutbl::Mut)));
@@ -2420,19 +2404,19 @@ impl Tabled for FnSig<'_> {
         }
         if !self.return_regions.is_empty() {
             h.tag(0x52);
-            h.u64((self.return_regions.len() as u64));
+            h.u64(self.return_regions.len() as u64);
             for &r in self.return_regions {
                 h.u64(r.0);
             }
         }
-        h.u64((self.param_regions.len() as u64));
+        h.u64(self.param_regions.len() as u64);
         for &(idx, r) in self.param_regions {
             h.u32(idx);
             h.u64(r.0);
         }
         if !self.param_views.is_empty() {
             h.tag(0x56);
-            h.u64((self.param_views.len() as u64));
+            h.u64(self.param_views.len() as u64);
             for &(idx, view) in self.param_views {
                 h.u32(u32::from(idx));
                 for w in view.readable.0 {
@@ -2443,14 +2427,14 @@ impl Tabled for FnSig<'_> {
                 }
             }
         }
-        h.u64((self.inputs.len() as u64));
+        h.u64(self.inputs.len() as u64);
     }
 }
 
 // Portable nodes omit lifetimes. Read keys and full answer hashes must
 // distinguish the same regions as the solver, including binder identity.
 fn hash_region_slots(slots: &[Region], h: &mut StableHasher) {
-    h.u64((slots.len() as u64));
+    h.u64(slots.len() as u64);
     for &r in slots {
         match r {
             Region::Static => h.tag(1),
@@ -2474,7 +2458,7 @@ fn hash_pred_regions(regions: Option<&dyn crate::region_facts::HeadRegionRead>, 
         return;
     }
     h.tag(1);
-    h.u64((n as u64));
+    h.u64(n as u64);
     for i in 0..n {
         match hr.clause(i) {
             None => h.tag(0),
@@ -2541,7 +2525,7 @@ impl Tabled for Adt<'_> {
         h.tag(adt_kind_tag(self.kind));
         h.u32(self.generics);
         self.variants.hash_into(h);
-        h.u64((self.fields.len() as u64));
+        h.u64(self.fields.len() as u64);
         for f in self.fields {
             h.u64(f.name.0);
         }
@@ -2558,7 +2542,7 @@ impl Tabled for ImplHeader<'_> {
     fn hash_shape(&self, h: &mut StableHasher) {
         h.u32(self.generics);
         self.trait_.hash_into(h);
-        h.u64((self.assoc_types.len() as u64));
+        h.u64(self.assoc_types.len() as u64);
         for (n, _) in self.assoc_types {
             h.u64(n.0);
         }
@@ -2650,7 +2634,7 @@ fn a_coroutine_read_requires_an_exact_witness_in_its_key() -> Result<(), CheckEr
     let nodes = [crate::portable::PNode::Bool, crate::portable::PNode::Tuple(List::EMPTY)];
     let types = PTys::flat(&nodes, &[]);
     let record = CoroutineFacts { output: PTy(0), interior: PTy(1), types, is: InteriorIs::Exact };
-    let mut hashes = Hashes::new_in(blaze_own::testing::heap().alloc());
+    let mut hashes = Hashes::new_in();
     let exact = hashes.rooted(&Some(record))?;
     // A superset record of the same types is another answer: a reader checked against it is
     // entered again when the producer's flow gives the exact one.
@@ -2674,7 +2658,7 @@ impl Tabled for AliasDef<'_> {
     }
     fn hash_shape(&self, h: &mut StableHasher) {
         h.u32(self.generics);
-        h.u64((self.defaults.len() as u64));
+        h.u64(self.defaults.len() as u64);
         for d in self.defaults {
             h.tag(u8::from(d.is_some()));
         }
@@ -2685,7 +2669,7 @@ impl ContentHash for AliasDef<'_> {
     fn hash_into(&self, h: &mut StableHasher) {
         h.u32(self.generics);
         h.u32(self.ty.0);
-        h.u64((self.defaults.len() as u64));
+        h.u64(self.defaults.len() as u64);
         for d in self.defaults {
             match d {
                 Some(t) => {
@@ -2711,15 +2695,15 @@ impl Tabled for Hidden<'_> {
 
 impl Hidden<'_> {
     /// The digest a caller records after revealing this opaque's hidden type.
-    pub fn answer_digest(self, alloc: Alloc<'_>) -> Result<u64, CheckError> {
-        Hashes::new_in(alloc).rooted(&Some(self))
+    pub fn answer_digest(self) -> Result<u64, CheckError> {
+        Hashes::new_in().rooted(&Some(self))
     }
 }
 
 impl CoroutineFacts<'_> {
     /// The digest a caller records for this exact output and interior.
-    pub fn answer_digest(self, alloc: Alloc<'_>) -> Result<u64, CheckError> {
-        Hashes::new_in(alloc).rooted(&Some(self))
+    pub fn answer_digest(self) -> Result<u64, CheckError> {
+        Hashes::new_in().rooted(&Some(self))
     }
 }
 
@@ -2736,20 +2720,17 @@ pub fn ground_args_digest(args: &[PTy], types: PTys<'_>) -> u64 {
     h.finish()
 }
 
-impl<'w, 'a, W: World> Reads<'w, 'a, W> {
+impl<'w, W: World> Reads<'w, W> {
     /// The recorder for one run.
-    pub(crate) fn new_in(world: &'w W, alloc: Alloc<'a>) -> Reads<'w, 'a, W> {
-        Self::made(world, None, None, alloc)
+    pub(crate) fn new_in(world: &'w W) -> Reads<'w, W> {
+        Self::made(world, None, None)
     }
 
     /// The allocator this run's recorder lives in (D102): a walk inside the run takes its
     /// scratch here rather than fetching an allocator of its own.
-    pub(crate) fn alloc(&self) -> Alloc<'a> {
-        *self.entries.allocator()
-    }
 
     /// The recorder with its log and tally, each optional: the one place a `Reads` is built.
-    fn made(world: &'w W, log: Option<AskRecorder<'w, 'a>>, tally: Option<Tallying<'w>>, alloc: Alloc<'a>) -> Reads<'w, 'a, W> {
+    fn made(world: &'w W, log: Option<AskRecorder<'w>>, tally: Option<Tallying<'w>>) -> Reads<'w, W> {
         Reads {
             world,
             structural_reads: None,
@@ -2761,10 +2742,10 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
             hole_plant: HolePlant::None,
             log,
             tally,
-            hashes: Hashes::new_in(alloc),
-            heard: hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            digests: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
-            trait_arities: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            hashes: Hashes::new_in(),
+            heard: hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default()),
+            digests: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            trait_arities: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             #[cfg(target_has_atomic = "64")]
             run_id: 0,
         }
@@ -2792,8 +2773,8 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
     }
 
     /// The recorder for one run that also keeps `tally`, reading `clock`.
-    pub(crate) fn counted_in(world: &'w W, tally: &'w mut Tally, clock: &'w dyn Clock, alloc: Alloc<'a>) -> Reads<'w, 'a, W> {
-        Self::made(world, None, Some(Tallying { tally, clock }), alloc)
+    pub(crate) fn counted_in(world: &'w W, tally: &'w mut Tally, clock: &'w dyn Clock) -> Reads<'w, W> {
+        Self::made(world, None, Some(Tallying { tally, clock }))
     }
 
     /// Counts one solver call that began at `at` (the tally's clock), when the run counts.
@@ -2843,15 +2824,15 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
     }
 
     /// The recorder for one run that also writes the ask log, reading `clock`.
-    pub(crate) fn logged_in(world: &'w W, clock: &'w dyn Clock, alloc: Alloc<'a>) -> Reads<'w, 'a, W> {
+    pub(crate) fn logged_in(world: &'w W, clock: &'w dyn Clock) -> Reads<'w, W> {
         let start_ns = clock.now_ns();
         let log = AskRecorder {
-            log: crate::zir::Guarded::new(AskLog {
+            log: AskLog {
                 asks: alloc::vec::Vec::new(), end_step: 0, end_ns: 0,
-            }, alloc),
+            },
             clock, start_ns, cursor: Cursor::default(),
         };
-        Self::made(world, Some(log), None, alloc)
+        Self::made(world, Some(log), None)
     }
 
     /// Whether the run writes the ask log (the machine then reports where it is).
@@ -2868,11 +2849,11 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
     }
 
     /// The ask log of the run, with its end.
-    pub(crate) fn take_log(&mut self) -> Option<crate::zir::Guarded<'a, AskLog>> {
+    pub(crate) fn take_log(&mut self) -> Option<AskLog> {
         let mut l = self.log.take()?;
         let end_ns = l.clock.now_ns().saturating_sub(l.start_ns);
-        l.log.value_mut().end_step = l.cursor.step;
-        l.log.value_mut().end_ns = end_ns;
+        l.log.end_step = l.cursor.step;
+        l.log.end_ns = end_ns;
         Some(l.log)
     }
 
@@ -2917,7 +2898,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
         q: Question,
         got: Fetch<T>,
         asked_at: u64,
-        digest: impl FnOnce(&mut Hashes<'a>, &T) -> Result<Option<u64>, CheckError>,
+        digest: impl FnOnce(&mut Hashes, &T) -> Result<Option<u64>, CheckError>,
     ) -> Result<T, Stop> {
         let answered_at = self.stamp();
         // The answer is in ([`Reads::ask`] began it): the world's reads are its own again.
@@ -2928,7 +2909,10 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
             self.structural_reads = None;
         }
         if got.is_ok() {
-            self.heard.reserve_or_insert_with(&q, |&key| key).map_err(crate::error::table_alloc)?;
+            if !self.heard.contains(&q) {
+                self.heard.try_reserve(1).map_err(crate::error::table_alloc)?;
+                self.heard.insert(q);
+            }
         }
         if let Some(l) = &mut self.log {
             let ask = Ask {
@@ -2941,7 +2925,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 ground_goal: l.cursor.ground_goal,
             };
             { 
-                l.log.value_mut().asks.push(ask);
+                l.log.asks.push(ask);
             }
         }
         match got {
@@ -2949,9 +2933,12 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 if !self.digests.contains_key(&q) {
                     let d = digest(&mut self.hashes, &v)?;
                     if d.is_some() {
-                        self.entries.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+                        self.entries.try_reserve(1).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
                     }
-                    self.digests.reserve_or_insert_with(&q, |&key| (key, d)).map_err(crate::error::table_alloc)?;
+                    if !self.digests.contains_key(&q) {
+                        self.digests.try_reserve(1).map_err(crate::error::table_alloc)?;
+                        self.digests.insert(q, d);
+                    }
                     if let Some(d) = d {
                         self.entries.push((q, d));
                     }
@@ -2991,13 +2978,13 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
     /// read; every method name, as the associated item of each trait in scope. Asked at once
     /// as prefetches, so a cold body stops once per round of fetches, not once per signature.
     /// Not reads: nothing enters the read list, and no answer here changes the run.
-    pub(crate) fn prefetch_syntactic(&mut self, body: &BodyView<'_>, alloc: Alloc<'a>) {
-        self.prefetch_paths(body, alloc)
+    pub(crate) fn prefetch_syntactic(&mut self, body: &BodyView<'_>) {
+        self.prefetch_paths(body)
     }
 
-    fn prefetch_paths(&mut self, body: &BodyView<'_>, alloc: Alloc<'_>) {
-        let mut questions = crate::scratch_vec::<Question>(alloc);
-        let mut names = crate::scratch_vec::<Name>(alloc);
+    fn prefetch_paths(&mut self, body: &BodyView<'_>) {
+        let mut questions = alloc::vec::Vec::<Question>::new();
+        let mut names = alloc::vec::Vec::<Name>::new();
         // Only paths representable by PathIdx can be requested by the checker.
         for (i, bp) in (0..=u32::MAX).zip(body.paths.iter()) {
             questions.push(match bp.lang {
@@ -3005,7 +2992,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
                 None => Question::Path(bp.scope, PathIdx(i)),
             });
         }
-        let mut scopes = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut scopes = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         for e in body.exprs {
             if let crate::body::Expr::MethodCall { scope, .. } = *e {
                 if !scopes.insert(scope) {
@@ -3339,8 +3326,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
         use crate::rules::async_fn::{SupersetFrom, superset_record};
         let hidden = self.opaque_record(item)?;
         if let Some(h) = hidden {
-            let alloc = self.alloc();
-            if superset_record(self, SupersetFrom::Import(h), alloc)?.is_some() {
+            if superset_record(self, SupersetFrom::Import(h))?.is_some() {
                 // The opaque's declared bounds still apply. Structural auto-trait leakage
                 // waits until the producer supplies the stored state.
                 return Ok(None);
@@ -3392,7 +3378,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
         self.world.goal_share()
     }
 
-    pub(crate) fn obligation_cache(&self) -> Option<&'w crate::SharedObligationCache<'w>> {
+    pub(crate) fn obligation_cache(&self) -> Option<&'w crate::SharedObligationCache> {
         self.world.obligation_cache()
     }
 
@@ -3527,17 +3513,17 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
     }
 
     /// The read list and the needs of the run, sorted and deduplicated (rule 25).
-    pub(crate) fn finish<'b>(mut self, alloc: Alloc<'b>) -> (ReadList<'b>, Needs<'b>) {
-        let recorded = (self.entries.len() as u64);
+    pub(crate) fn finish(mut self) -> (ReadList, Needs) {
+        let recorded = self.entries.len() as u64;
         self.entries.sort_unstable();
         self.entries.dedup();
-        let kept = (self.entries.len() as u64);
+        let kept = self.entries.len() as u64;
         if let Some(t) = self.tally() {
             t.solve.entries_recorded = t.solve.entries_recorded.saturating_add(recorded);
             t.solve.entries_kept = t.solve.entries_kept.saturating_add(kept);
         }
         let capacity = self.entries.len().min(1024);
-        let mut rows = Soa::with_capacity_in(capacity, alloc);
+        let mut rows = crate::columns::ReadRows::with_capacity(capacity);
         let mut needs = Vec::with_capacity(capacity);
         for &(q, h) in self.entries.iter() {
             rows.push((q, h));
@@ -3552,7 +3538,7 @@ impl<'w, 'a, W: World> Reads<'w, 'a, W> {
     /// 25), the first one met, and every question asked as the next run's hints. `stopped` is a
     /// need that ended the walk instead of becoming a hole (a `Stop::Need` made by a rule or
     /// the solver, not by this seam): a hole like the others, the last one met.
-    pub(crate) fn finish_need(self, stopped: Option<Question>, alloc: Alloc<'a>) -> Needs<'a> {
+    pub(crate) fn finish_need(self, stopped: Option<Question>) -> Needs {
         let first = self.holes.first().map(|h| h.question).or(stopped);
         let mut missing = Vec::with_capacity(self.holes.len().min(1024) + 1);
         missing.extend(self.holes.iter().map(|h| h.question));
@@ -3577,11 +3563,11 @@ impl ContentHash for FnSig<'_> {
         h.tag(u8::from(self.self_param));
         h.tag(fn_mode_tag(self.fn_mode));
         h.tag(self.header.bits() | if self.c_variadic { 0x40 } else { 0 });
-        h.u64((self.legacy_const_generics.len() as u64));
+        h.u64(self.legacy_const_generics.len() as u64);
         for &i in self.legacy_const_generics {
             h.u32(i);
         }
-        h.u64((self.using_params.len() as u64));
+        h.u64(self.using_params.len() as u64);
         for u in self.using_params {
             h.u64(u.name.0);
             h.tag(u8::from(matches!(u.mutbl, Mutbl::Mut)));
@@ -3597,19 +3583,19 @@ impl ContentHash for FnSig<'_> {
         }
         if !self.return_regions.is_empty() {
             h.tag(0x52);
-            h.u64((self.return_regions.len() as u64));
+            h.u64(self.return_regions.len() as u64);
             for &r in self.return_regions {
                 h.u64(r.0);
             }
         }
-        h.u64((self.param_regions.len() as u64));
+        h.u64(self.param_regions.len() as u64);
         for &(idx, r) in self.param_regions {
             h.u32(idx);
             h.u64(r.0);
         }
         if !self.param_views.is_empty() {
             h.tag(0x56);
-            h.u64((self.param_views.len() as u64));
+            h.u64(self.param_views.len() as u64);
             for &(idx, view) in self.param_views {
                 h.u32(u32::from(idx));
                 for w in view.readable.0 {
@@ -3750,13 +3736,13 @@ impl ContentHash for AdtHeader<'_> {
         h.tag(u8::from(self.always_sized));
         match self.variants {
             AdtVariantNames::Names(ns) => {
-                h.u64((ns.len() as u64));
+                h.u64(ns.len() as u64);
                 for &n in ns {
                     h.u64(n.0);
                 }
             }
             AdtVariantNames::Variants(vs) => {
-                h.u64((vs.len() as u64));
+                h.u64(vs.len() as u64);
                 for v in vs {
                     h.u64(v.name.0);
                 }
@@ -3784,7 +3770,7 @@ impl ContentHash for ImplHeader<'_> {
         self.trait_.hash_into(h);
         h.u32(self.trait_args.list().start);
         h.u32(self.trait_args.list().len);
-        h.u64((self.assoc_types.len() as u64));
+        h.u64(self.assoc_types.len() as u64);
         for (n, t) in self.assoc_types {
             h.u64(n.0);
             h.u32(t.0);
@@ -3908,7 +3894,7 @@ impl ContentHash for TraitDef<'_> {
             None => h.tag(0),
         }
         self.supertraits.hash_into(h);
-        h.u64((self.assoc_types.len() as u64));
+        h.u64(self.assoc_types.len() as u64);
         for a in self.assoc_types {
             h.u64(a.name.0);
             h.u128(a.item.0);
@@ -3926,7 +3912,7 @@ impl ContentHash for TraitDef<'_> {
             TraitDefaults::NotKnown => h.tag(0),
             TraitDefaults::Known(ds) => {
                 h.tag(1);
-                h.u64((ds.len() as u64));
+                h.u64(ds.len() as u64);
                 for d in ds {
                     match d {
                         Some(t) => {
@@ -3949,7 +3935,7 @@ impl ContentHash for TraitMembers<'_> {
             TraitMembers::Known(ms) => ms,
         };
         h.tag(1);
-        h.u64((ms.len() as u64));
+        h.u64(ms.len() as u64);
         for m in *ms {
             h.u64(m.name.0);
             match m.shape {

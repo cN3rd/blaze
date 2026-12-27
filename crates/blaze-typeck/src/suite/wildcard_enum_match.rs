@@ -21,9 +21,8 @@ fn pair(fx: &mut Fx) -> (ItemKey, PTy) {
 }
 
 fn check(fx: &Fx, body: &BodyView<'_>) -> Checked<'static> {
-    let a = blaze_own::testing::heap().alloc();
-    let mut tc = InferCtx::new_in(a);
-    let c = match check_with(body, fx, &mut tc, &Needs::new_in(a), Plant::None, a).expect("check") {
+    let mut tc = InferCtx::new_in();
+    let c = match check_with(body, fx, &mut tc, &Needs::new_in(), Plant::None).expect("check") {
         Outcome::Done(c) => c,
         Outcome::Need(n) => panic!("unexpected miss: {:?}", n.questions),
     };
@@ -182,9 +181,8 @@ fn only_foreign_non_exhaustive_enums_require_a_catch_all() {
         assert_eq!(c.reads.holds(&Question::SameCrate(key)), non_exhaustive);
         assert_eq!(c.findings.len(), usize::from(!(foreign && non_exhaustive)));
         // The record stores the questions for the next check. Answer digests live in its key.
-        let alloc = blaze_own::testing::heap().alloc();
-        let bytes = crate::checked_record::encode(&c, alloc).expect("encode checked match");
-        let decoded = crate::checked_record::decode(&bytes, alloc).expect("decode checked match");
+        let bytes = crate::checked_record::encode(&c).expect("encode checked match");
+        let decoded = crate::checked_record::decode(&bytes).expect("decode checked match");
         assert_eq!(decoded.needs.questions.contains(&Question::SameCrate(key)), non_exhaustive);
         // Generated matches (for, ?, ?: and matches!) never ask the lint's ownership question.
         let generated = [root];
@@ -284,9 +282,8 @@ fn open_enum_is_inhabited_even_without_a_live_variant() {
         // The lint only sees Outer. The nested ownership query must come from
         // the exhaustiveness proof and block publication until answered.
         fx.withhold(Question::SameCrate(key));
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut tc = InferCtx::new_in(alloc);
-        let result = check_with(&b.view(f, root), &fx, &mut tc, &Needs::new_in(alloc), Plant::None, alloc).expect("check");
+        let mut tc = InferCtx::new_in();
+        let result = check_with(&b.view(f, root), &fx, &mut tc, &Needs::new_in(), Plant::None).expect("check");
         assert!(matches!(result, Outcome::Need(n) if n.questions.contains(&Question::SameCrate(key))));
         fx.clear_withheld();
         let c = super::check_body(&fx, &b, f, root, Plant::None, super::InferPlant::None);

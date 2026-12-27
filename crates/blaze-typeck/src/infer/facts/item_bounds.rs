@@ -29,7 +29,6 @@
 //! trait's own table; it is converted here with each parameter replaced by the bound's
 //! argument at that index, which is already a solver term.
 
-use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use blaze_solve::term::{AliasKind as SAlias, Def as SDef, List as SList, Polarity, Pred, Rigid, Ty as STy, TyKind as K};
 
@@ -49,7 +48,7 @@ const MAX_ELABORATED: usize = 4096;
 /// instance is done, since another instance of the same table has other arguments.
 const INSTANCE_TAB: usize = usize::MAX;
 
-impl<'a> FactCache<'a> {
+impl FactCache {
     /// The item bounds at `self.preds[start..]` of the synthetic associated type `assoc` whose
     /// item is the trait fn's opaque `opaque` (front2 rpitit.rs: an `impl Trait` of a trait fn,
     /// `<Self as Tr<..>>::{o}`), each with its `Self` made the projection: the opaque's
@@ -124,14 +123,14 @@ impl<'a> FactCache<'a> {
     /// `X: Tr<args>` there (those appended here too, so transitively), `Tr`'s supertrait
     /// clauses with `Tr`'s parameters replaced by `X, args`, each trait bound once. Returns a
     /// digest of the trait definitions read, for the row's digest.
-    pub(super) fn elaborate_item_bounds<W: World>(&mut self, start: usize, reads: &mut Reads<'_, '_, W>) -> Result<u64, Stop> {
+    pub(super) fn elaborate_item_bounds<W: World>(&mut self, start: usize, reads: &mut Reads<'_, W>) -> Result<u64, Stop> {
         if self.preds.len().checked_sub(start).ok_or(CheckError::Limit(Limit::Table))? > MAX_ELABORATED {
             return Err(CheckError::Limit(Limit::Supertraits).into());
         }
         let mut read = 0u64;
-        let mut put = crate::scratch_vec(self.alloc);
-        let mut subst = crate::scratch_vec(self.alloc);
-        let mut seen = ListIndex::new_in(self.alloc);
+        let mut put = alloc::vec::Vec::new();
+        let mut subst = alloc::vec::Vec::new();
+        let mut seen = ListIndex::new_in();
         let mut indexed = start;
         let mut i = start;
         while i < self.preds.len() {
@@ -149,7 +148,7 @@ impl<'a> FactCache<'a> {
             let terms = args.start.checked_add(args.len)
                 .and_then(|end| self.lists.get(crate::u32_to_usize(args.start)..crate::u32_to_usize(end)))
                 .ok_or(CheckError::Malformed(Malformed::NoRecord(q)))?;
-            {  subst.try_extend_from_slice(terms).map_err(crate::error::table_alloc)?; }
+            {  crate::error::extend(&mut subst, terms).map_err(crate::error::table_alloc)?; }
             let c = Conv { q, tab: INSTANCE_TAB, t: t.types };
             put.clear();
             // A failed substitution must not leave arguments in the next instance's memo.
@@ -177,7 +176,7 @@ impl<'a> FactCache<'a> {
     /// Whether the trait bound `p` is in `self.preds[from..]` already: the same trait and
     /// polarity over the same terms. A projection or const clause is never the same (its
     /// terms are made anew): it is listed again, which changes no answer.
-    fn bound_listed(&self, from: usize, p: Pred, seen: &mut ListIndex<'a>, indexed: &mut usize) -> Result<bool, CheckError> {
+    fn bound_listed(&self, from: usize, p: Pred, seen: &mut ListIndex, indexed: &mut usize) -> Result<bool, CheckError> {
         let Pred::Trait { trait_, args, polarity } = p else { return Ok(false) };
         let listed = self.preds.get(from..).ok_or(CheckError::Limit(Limit::Table))?;
         let terms = |l: SList| l.start.checked_add(l.len)
@@ -286,15 +285,15 @@ impl<'a> FactCache<'a> {
         site: crate::error::ParamSite,
     ) -> Result<SList, Stop> {
         let items = c.t.list(l)?;
-        let mut terms = crate::scratch_vec(self.alloc);
+        let mut terms = alloc::vec::Vec::new();
         { 
-            terms.try_reserve_exact(items.len().min(INITIAL_ARGS)).map_err(blaze_own::AllocFailure::from).map_err(crate::error::table_alloc)?;
+            terms.try_reserve_exact(items.len().min(INITIAL_ARGS)).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
             for &p in items {
                 terms.push(self.instance_ty(c, p, subst, put, site)?);
             }
         }
         let start = table_index(self.lists.len())?;
-        self.lists.try_extend_from_slice(&terms).map_err(crate::error::table_alloc)?;
+        crate::error::extend(&mut self.lists, &terms).map_err(crate::error::table_alloc)?;
         Ok(SList { start, len: l.len })
     }
 
@@ -350,8 +349,7 @@ impl<'a> FactCache<'a> {
 #[cfg(test)]
 #[test]
 fn indexed_bounds_compare_terms_and_polarity_and_only_dedup_traits() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut cache = FactCache::new_in(alloc);
+    let mut cache = FactCache::new_in();
     cache.lists.extend_from_slice(&[STy(1), STy(2), STy(1), STy(2), STy(1), STy(3)]);
     let bound = |start, polarity| Pred::Trait { trait_: SDef(7), args: SList { start, len: 2 }, polarity };
     cache.preds.push(bound(0, Polarity::Negative)); // An earlier item's bounds are out of scope.
@@ -359,7 +357,7 @@ fn indexed_bounds_compare_terms_and_polarity_and_only_dedup_traits() {
     for _ in 0..crate::machine::NAME_HASH_THRESHOLD {
         cache.preds.push(bound(0, Polarity::Positive));
     }
-    let mut seen = ListIndex::new_in(alloc);
+    let mut seen = ListIndex::new_in();
     let mut indexed = from;
     assert_eq!(cache.bound_listed(from, bound(2, Polarity::Positive), &mut seen, &mut indexed), Ok(true));
     assert_eq!(indexed, from);

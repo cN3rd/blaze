@@ -60,7 +60,7 @@ fn cook(text: &str, out: &mut String) -> Option<()> {
     Some(())
 }
 
-impl Conv<'_, '_, '_, '_, '_> {
+impl Conv<'_, '_, '_, '_> {
     /// `text` appended to the body's `asm_text`: its range there.
     pub(super) fn asm_text_push(&mut self, text: &str) -> Result<(u32, u32), Refused> {
         let first = len(self.out.asm_text.len())?;

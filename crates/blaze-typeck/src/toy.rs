@@ -3,7 +3,6 @@
 //! `InferCtx`; the toy type context was deleted when blaze-ladder switched to it.
 
 use alloc::vec::Vec;
-use blaze_own::testing::TestHeap;
 
 use crate::error::CheckError;
 use crate::ids::{ItemKey, LangItem, List, Name, PathIdx, ScopeId};
@@ -25,13 +24,13 @@ pub(crate) enum FieldTy {
 
 /// One struct of the world: its fields' names and types.
 pub(crate) struct ToyStruct {
-    pub fields: Vec<(Name, FieldTy), TestHeap>,
+    pub fields: Vec<(Name, FieldTy)>,
 }
 
 /// One answer table per question, owned.
 struct Owned {
-    nodes: Vec<PNode, TestHeap>,
-    lists: Vec<PTy, TestHeap>,
+    nodes: Vec<PNode>,
+    lists: Vec<PTy>,
 }
 
 impl Owned {
@@ -41,8 +40,8 @@ impl Owned {
 }
 
 struct AdtAnswer {
-    variants: Vec<Variant, TestHeap>,
-    fields: Vec<Field, TestHeap>,
+    variants: Vec<Variant>,
+    fields: Vec<Field>,
     types: Owned,
 }
 
@@ -50,15 +49,15 @@ struct AdtAnswer {
 /// the questions it holds back.
 pub(crate) struct ToyWorld {
     pub owner: ItemKey,
-    sig_inputs: Vec<PTy, TestHeap>,
+    sig_inputs: Vec<PTy>,
     sig_output: PTy,
     sig_types: Owned,
-    adts: Vec<(ItemKey, AdtAnswer), TestHeap>,
+    adts: Vec<(ItemKey, AdtAnswer)>,
     /// The opaques this world reveals, each with its hidden type (node 0 of its own table);
     /// every other opaque is seen as itself (`opaque_hidden` answers `None`).
-    revealed: Vec<(ItemKey, Owned), TestHeap>,
+    revealed: Vec<(ItemKey, Owned)>,
     /// Questions answered `Missing`.
-    pub missing: Vec<Question, TestHeap>,
+    pub missing: Vec<Question>,
 }
 
 /// The key of struct `i`.
@@ -87,7 +86,7 @@ fn field_pty(t: &mut PortableTys<'_>, f: FieldTy) -> Result<PTy, CheckError> {
 impl ToyWorld {
     /// A world whose owner takes one parameter of each type in `params` and returns `output`.
     pub(crate) fn new(structs: &[ToyStruct], params: &[FieldTy], output: FieldTy) -> Result<ToyWorld, CheckError> {
-        let mut sig = PortableTys::new_in(blaze_own::testing::heap().alloc());
+        let mut sig = PortableTys::new_in();
         let mut sig_inputs = Vec::new();
         for &p in params {
             sig_inputs.push(field_pty(&mut sig, p)?);
@@ -96,7 +95,7 @@ impl ToyWorld {
         let mut adts = Vec::new();
         for (i, s) in structs.iter().enumerate() {
             let i = crate::table_index(i)?;
-            let mut t = PortableTys::new_in(blaze_own::testing::heap().alloc());
+            let mut t = PortableTys::new_in();
             let mut fields = Vec::new();
             for &(name, f) in s.fields.iter() {
                 fields.push(Field { name, ty: field_pty(&mut t, f)? });
@@ -124,7 +123,7 @@ impl ToyWorld {
 
     /// Reveals `opaque` to this world's checks with hidden type `ty` (a scalar: one node).
     pub(crate) fn reveal(&mut self, opaque: ItemKey, ty: FieldTy) -> Result<(), CheckError> {
-        let mut t = PortableTys::new_in(blaze_own::testing::heap().alloc());
+        let mut t = PortableTys::new_in();
         field_pty(&mut t, ty)?;
         self.revealed.retain(|(k, _)| *k != opaque);
         self.revealed.push((opaque, to_owned(t)));

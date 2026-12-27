@@ -1,6 +1,5 @@
 //! Keep the fixture's erased type table and supply the region columns that accompany real heads.
 
-use blaze_own::testing::{TestHeap, heap};
 
 use super::clauses;
 use crate::fixture::Fx;
@@ -23,8 +22,8 @@ impl Arity for NoLifetimeArgs {
 }
 
 enum Head {
-    From(RegionCol<TestHeap>, RegionCol<TestHeap>),
-    Blanket(u32, RegionCol<TestHeap>),
+    From(RegionCol, RegionCol),
+    Blanket(u32, RegionCol),
 }
 
 impl HeadRegionRead for Head {
@@ -144,7 +143,7 @@ fn conversion_bounds(fx: &mut Fx, from: ItemKey, param: PTy, text: PTy) -> (Head
     let args = fx.list(&[param, text]);
     let tr = fx.ty(PNode::ExTrait(from, args));
     let requirement = |binders, slots: &[Region]| {
-        Head::Blanket(binders, RegionCol::lay(&fx.t.view(), tr, &NoLifetimeArgs, slots, TestHeap).expect("one reference"))
+        Head::Blanket(binders, RegionCol::lay(&fx.t.view(), tr, &NoLifetimeArgs, slots).expect("one reference"))
     };
     (requirement(1, &[Region::Late { binder: 0, var: 0 }]), requirement(0, &[Region::Static]))
 }
@@ -163,9 +162,8 @@ fn only_the_higher_ranked_conversion_implies_the_other_bound() {
     let (ranked, static_only) = conversion_bounds(&mut fx, from, param, text);
     fx.finish();
     let world = WithRegions { fx, heads: [(a, static_only), (b, ranked)] };
-    let alloc = heap().alloc();
-    let mut reads = crate::world::Reads::new_in(&world, alloc);
-    let mut cx = crate::infer::InferCtx::post_analysis_in(alloc);
+    let mut reads = crate::world::Reads::new_in(&world);
+    let mut cx = crate::infer::InferCtx::post_analysis_in();
     assert_eq!(crate::specialize::specializes(&mut cx, &mut reads, a, b, parse), Ok(false));
     assert_eq!(crate::specialize::specializes(&mut cx, &mut reads, b, a, parse), Ok(true));
 }
@@ -189,32 +187,31 @@ fn ground_selection_requires_conversion_for_every_lifetime() {
         let args = fx.list(&[ty, text]);
         let tr = fx.ty(PNode::ExTrait(from, args));
         let table = fx.t.view();
-        let self_col = RegionCol::lay(&table, ty, &NoLifetimeArgs, &[], TestHeap).expect("unit struct");
-        let trait_col = RegionCol::lay(&table, tr, &NoLifetimeArgs, &[region], TestHeap).expect("one reference");
+        let self_col = RegionCol::lay(&table, ty, &NoLifetimeArgs, &[]).expect("unit struct");
+        let trait_col = RegionCol::lay(&table, tr, &NoLifetimeArgs, &[region]).expect("one reference");
         (imp, Head::From(self_col, trait_col))
     };
     let bytes_impl = conversion("impl From<&'static str> for Bytes", bytes, Region::Static);
     let owned_impl = conversion("impl<'a> From<&'a str> for Owned", owned, Region::Param(0));
     let (ranked, static_only) = conversion_bounds(&mut fx, from, param, text);
     // A column for bare T lacks the trait reference's argument slots.
-    let short = Head::Blanket(1, RegionCol::lay(&fx.t.view(), param, &NoLifetimeArgs, &[], TestHeap).expect("bare T"));
+    let short = Head::Blanket(1, RegionCol::lay(&fx.t.view(), param, &NoLifetimeArgs, &[]).expect("bare T"));
     fx.finish();
     let mut world = WithRegions { fx, heads: [(blanket, ranked), bytes_impl, owned_impl] };
-    let alloc = heap().alloc();
-    let mut ground = PortableTys::new_in(alloc);
+    let mut ground = PortableTys::new_in();
     for (key, expected) in [(bytes, None), (owned, Some(blanket))] {
         let ty = ground.intern(PNode::Adt(key, List::EMPTY)).expect("ground type");
-        let selected = crate::instance::select_impl(&world, parse, &[ty], &mut ground, alloc).expect("decided");
+        let selected = crate::instance::select_impl(&world, parse, &[ty], &mut ground).expect("decided");
         assert_eq!(selected.map(|(imp, _)| imp), expected);
     }
     let ty = ground.intern(PNode::Adt(bytes, List::EMPTY)).expect("Bytes");
     world.heads[0] = (blanket, static_only);
-    let selected = crate::instance::select_impl(&world, parse, &[ty], &mut ground, alloc).expect("decided");
+    let selected = crate::instance::select_impl(&world, parse, &[ty], &mut ground).expect("decided");
     assert_eq!(selected.map(|(imp, _)| imp), Some(blanket));
 
     world.heads[0] = (blanket, short);
     assert!(matches!(
-        crate::instance::select_impl(&world, parse, &[ty], &mut ground, alloc),
+        crate::instance::select_impl(&world, parse, &[ty], &mut ground),
         Err(crate::instance::ResolveError::Check(crate::error::CheckError::Malformed(crate::error::Malformed::RegionColumn { .. })))
     ));
 }

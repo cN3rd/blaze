@@ -25,7 +25,7 @@ use crate::machine::{Lower, Machine};
 use crate::ty::{Cause, Ty, TyList, TypeCtx};
 use crate::world::{AliasDef, World};
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The type the alias `k`, named by `seg` in a body path, stands for at `seg`'s arguments
     /// (module docs), resolved at its top; `None` after E0425 naming `seg` when the world holds
     /// no alias of that key.

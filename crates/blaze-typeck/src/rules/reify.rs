@@ -43,7 +43,7 @@ pub(crate) enum Reify {
     Refused,
 }
 
-impl<W: World, C: TypeCtx> Machine<'_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The fn pointer the fn item `k` with arguments `args` (whose type is `t`) reifies to, its
     /// own header kept; an intrinsic is refused by name at `cause` (the module doc says why).
     pub(crate) fn reify_fn_item(&mut self, t: Ty, k: ItemKey, args: TyList, cause: Cause) -> Result<Reify, Stop> {

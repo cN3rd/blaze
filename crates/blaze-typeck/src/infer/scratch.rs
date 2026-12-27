@@ -1,7 +1,6 @@
 //! Storage for independent analyses. A body may finish, suspend with holes, or
 //! unwind. Only a completed callback can put columns back into the idle slot.
 
-use blaze_own::Alloc;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
@@ -14,7 +13,7 @@ const MAX_ROWS: usize = 1 << 17;
 /// analysis_with_facts_in / into_facts handoff can keep these even when
 /// every round has a different, shorter-lived allocator. Never park live
 /// term handles alongside reusable facts.
-pub(super) struct BodyBuffers<'f> {
+pub(super) struct BodyBuffers {
     pub(super) obs: Vec<Obligation>,
     pub(super) preds: Vec<Pred>,
     pub(super) state: Vec<State>,
@@ -26,8 +25,8 @@ pub(super) struct BodyBuffers<'f> {
     pub(super) visit_work: Vec<(STy, u32)>,
 }
 
-impl<'f> BodyBuffers<'f> {
-    pub(super) fn new_in(alloc: Alloc<'f>) -> Self {
+impl BodyBuffers {
+    pub(super) fn new_in() -> Self {
         Self {
             obs: Vec::new(),
             preds: Vec::new(),
@@ -57,12 +56,7 @@ impl<'f> BodyBuffers<'f> {
     }
 }
 
-/// Reusable storage for [`crate::check_body_with_scratch`]. The allocator's
-/// lifetime covers the stretch of checks, not the borrow of a particular body.
-/// A change of allocator drops the previous buffers before checking again.
-/// For bounded reuse choose a storage allocator that frees individual blocks.
-/// A bump allocator holds discarded interners and solver tables until its
-/// owner resets it. Use a separate result frame with [`Self::check_body_in`].
+/// Reusable storage for [`crate::check_body_with_scratch`], independent of completed records.
 pub struct InferScratch<'a> {
     idle: Option<Box<InferCtx<'a>>>,
     root: Option<blaze_ty::VarSnapshot>,
@@ -80,17 +74,14 @@ impl<'a> InferScratch<'a> {
         Self { idle: None, root: None }
     }
 
-    /// Retain inference storage in `storage` across calls. The result and
-    /// driver temporaries use `output`, which may be a fresh frame per body.
+    /// Retain inference storage across calls without borrowing it into the result.
     pub fn check_body_in<'out, W: crate::World>(
         &mut self,
         body: &crate::BodyView<'_>,
         world: &W,
-        hints: &crate::Needs<'_>,
-        output: Alloc<'out>,
-        storage: Alloc<'a>,
+        hints: &crate::Needs,
     ) -> Result<crate::Outcome<'out>, crate::CheckError> {
-        self.with_context(storage, |cx| crate::check(body, world, cx, hints, output))
+        self.with_context(|cx| crate::check(body, world, cx, hints))
     }
 
     /// Discard the last body's state. Idempotent. Called before returning
@@ -108,14 +99,9 @@ impl<'a> InferScratch<'a> {
     /// replace the variable tables underneath the private root snapshot.
     fn with_context<R>(
         &mut self,
-        alloc: Alloc<'a>,
         f: impl for<'x> FnOnce(&mut InferCtx<'x>) -> R,
     ) -> R {
-        if self.idle.as_ref().is_some_and(|cx| !cx.alloc.same(alloc)) {
-            self.idle = None;
-            self.root = None;
-        }
-        let mut cx = self.idle.take().unwrap_or_else(|| Box::new(InferCtx::analysis_in(alloc)));
+        let mut cx = self.idle.take().unwrap_or_else(|| Box::new(InferCtx::analysis_in()));
         let root = cx.terms.cx.vars.snapshot();
         let result = f(&mut cx);
         if !cx.oversized() {
@@ -127,7 +113,7 @@ impl<'a> InferScratch<'a> {
     }
 }
 
-impl<'a> super::InferCtxIn<'a, 'a> {
+impl<'a> super::InferCtxIn<'a> {
     fn oversized(&self) -> bool {
         self.terms.oversized(MAX_BYTES, MAX_ROWS)
             || self.buffers.oversized()
@@ -143,10 +129,10 @@ impl<'a> super::InferCtxIn<'a, 'a> {
     }
 
     fn reset_body(&mut self, root: blaze_ty::VarSnapshot) {
-        self.terms.reset_body(self.alloc, root);
+        self.terms.reset_body(root);
         // Solver's canonical responses contain world-specific handles. There
         // is no public reset for that cache in blaze-solve.
-        self.solver = blaze_solve::Solver::new_in(self.alloc);
+        self.solver = blaze_solve::Solver::new();
         self.facts.clear_for_next_body();
         self.obligations.clear_for_next_body();
         self.shared_obligations = None;
@@ -172,7 +158,7 @@ impl<'a> super::InferCtxIn<'a, 'a> {
         self.solver_reads.clear();
         // The wake lists can greatly exceed the number of goals. They are
         // private to the solver, so do not retain their unbounded capacity.
-        self.fulfill = Some(blaze_solve::fulfill::Fulfill::new_in(self.alloc));
+        self.fulfill = Some(blaze_solve::fulfill::Fulfill::new());
         self.fulfill_env = None;
         self.fulfill_registered = 0;
         self.fulfill_undo = 0;
@@ -190,38 +176,22 @@ impl<'a> super::InferCtxIn<'a, 'a> {
     }
 }
 
-/// The only configurations that link std here are test and testing. Other
-/// callers supply their worker's scratch explicitly or use the caller's frame.
-pub(crate) fn with_worker<R>(alloc: Alloc<'_>, f: impl for<'x> FnOnce(&mut InferCtx<'x>) -> R) -> R {
+/// Reuse scratch on std-enabled workers without holding a TLS borrow across the check.
+pub(crate) fn with_worker<R>(f: impl for<'x> FnOnce(&mut InferCtx<'x>) -> R) -> R {
     #[cfg(any(test, feature = "testing"))]
     {
         use core::cell::Cell;
-        use blaze_own::HeapArena;
         std::thread_local! {
-            static WORKER: Cell<Option<HeapArena>> = const { Cell::new(None) };
+            static WORKER: Cell<Option<InferScratch<'static>>> = const { Cell::new(None) };
         }
-        // No TLS borrow spans the callback. A nested check gets a separate
-        // frame, and unwinding drops the context before freeing its frame.
-        // During TLS teardown the caller's allocator remains available.
         if let Ok(idle) = WORKER.try_with(Cell::take) {
-            let mut frame = idle.unwrap_or_else(|| HeapArena::with_chunk(64 << 10));
-            let result = {
-                let a = frame.alloc();
-                let mut cx = Box::new(InferCtx::analysis_in(a));
-                f(&mut cx)
-            };
-            let used = frame.used();
-            frame.reset();
-            if frame.held() <= MAX_BYTES {
-                if used > frame.held() && used <= MAX_BYTES {
-                    frame = HeapArena::with_chunk(used.next_power_of_two());
-                }
-                WORKER.with(|slot| slot.set(Some(frame)));
-            }
+            let mut scratch = idle.unwrap_or_default();
+            let result = scratch.with_context(f);
+            WORKER.with(|slot| slot.set(Some(scratch)));
             return result;
         }
     }
-    let mut cx = Box::new(InferCtx::analysis_in(alloc));
+    let mut cx = Box::new(InferCtx::analysis_in());
     f(&mut cx)
 }
 
@@ -238,11 +208,10 @@ mod tests {
 
     #[test]
     fn rollback_all_five_tables_and_clear_body_caches() -> Result<(), CheckError> {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut scratch = InferScratch::new();
         let pair = (Def(10), Def(11));
         let fact = Question::Specializes(pair.0, pair.1);
-        let (first, storage) = scratch.with_context(alloc, |cx| {
+        let (first, storage) = scratch.with_context(|cx| {
             let first = cx.fresh(VarKind::Ty)?;
             let boolean = cx.mk(TyView::Bool)?;
             let probe = cx.snapshot();
@@ -266,7 +235,7 @@ mod tests {
         })?;
         scratch.clear_for_next_body();
         scratch.clear_for_next_body();
-        scratch.with_context(alloc, |cx| {
+        scratch.with_context(|cx| {
             assert_eq!(cx.var_mark().0, [0; 4]);
             assert_eq!(cx.terms.cx.vars.region_var_count(), 0);
             assert!(cx.terms.cx.vars.bindings().is_empty());
@@ -283,18 +252,15 @@ mod tests {
     }
 
     #[test]
-    fn stretch_keeps_empty_columns_across_independent_round_allocators() -> Result<(), CheckError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut facts = crate::infer::FactCache::new_in(alloc);
+    fn stretch_keeps_empty_columns_across_rounds() -> Result<(), CheckError> {
+        let mut facts = crate::infer::FactCache::new_in();
         let mut previous = None;
         for owner in [1, 2, 3] {
             facts.begin_body_reuse(crate::ItemKey(owner));
-            let frame = blaze_own::HeapArena::new();
-            let mut cx = crate::InferCtxIn::analysis_with_facts_in(frame.alloc(), facts);
+            let mut cx = crate::InferCtxIn::analysis_with_facts_in(facts);
             assert!(cx.buffers.obs.is_empty());
             assert!(cx.buffers.state.is_empty());
             assert!(cx.buffers.preds.is_empty());
-            assert!(cx.buffers.obs.allocator().same(alloc));
             let ty = cx.fresh(VarKind::Ty)?;
             cx.register(Obligation { goal: Goal::WellFormed(ty), cause: Cause::Body })?;
             let storage = cx.buffers.obs.as_ptr();
@@ -310,40 +276,37 @@ mod tests {
 
     #[test]
     fn fresh_and_reused_records_match_after_a_diagnostic() -> Result<(), CheckError> {
-        let alloc = blaze_own::testing::heap().alloc();
         let mut fx = Fx::new();
         let sized = fx.tr("Sized", 1, Default::default(), &[]);
         fx.lang(LangItem::Sized, sized);
         let boolean = fx.ty(PNode::Bool);
         let owner = fx.func("f", 0, &[], boolean, Default::default());
         fx.finish();
-        let hints = Needs::new_in(alloc);
+        let hints = Needs::new_in();
         let mut scratch = InferScratch::new();
         let mut bad = Bb::new();
         let root = bad.int(None);
-        let Outcome::Done(failed) = check_body_with_scratch(&bad.view(owner, root), &fx, &hints, alloc, &mut scratch)?
+        let Outcome::Done(failed) = check_body_with_scratch(&bad.view(owner, root), &fx, &hints, &mut scratch)?
         else { panic!("missing fixture facts") };
         assert!(!failed.diags.is_empty());
         let mut good = Bb::new();
         let root = good.bool();
         let body = good.view(owner, root);
-        let mut fresh = InferCtx::analysis_in(alloc);
-        let Outcome::Done(expected) = check(&body, &fx, &mut fresh, &hints, alloc)?
+        let mut fresh = InferCtx::analysis_in();
+        let Outcome::Done(expected) = check(&body, &fx, &mut fresh, &hints)?
         else { panic!("missing fixture facts") };
-        let bytes = checked_record::encode(&expected, alloc)
+        let bytes = checked_record::encode(&expected)
             .unwrap_or_else(|e| panic!("encoding the fresh record failed: {e:?}"));
         let compare = |out: Outcome<'_>| {
             let Outcome::Done(got) = out else { panic!("unexpected suspension") };
-            let actual = checked_record::encode(&got, alloc)
+            let actual = checked_record::encode(&got)
                 .unwrap_or_else(|e| panic!("encoding the reused record failed: {e:?}"));
             assert_eq!(&actual[..], &bytes[..]);
         };
-        let mut frame = blaze_own::HeapArena::new();
         for _ in 0..2 {
-            frame.reset();
-            compare(check_body_with_scratch(&body, &fx, &hints, alloc, &mut scratch)?);
-            compare(scratch.check_body_in(&body, &fx, &hints, frame.alloc(), alloc)?);
-            compare(check_body(&body, &fx, &hints, alloc)?);
+            compare(check_body_with_scratch(&body, &fx, &hints, &mut scratch)?);
+            compare(scratch.check_body_in(&body, &fx, &hints)?);
+            compare(check_body(&body, &fx, &hints)?);
         }
         assert!(!failed.diags.is_empty());
         Ok(())
@@ -351,17 +314,16 @@ mod tests {
 
     #[test]
     fn nested_worker_cannot_mutate_outer_variables() -> Result<(), CheckError> {
-        let alloc = blaze_own::testing::heap().alloc();
-        with_worker(alloc, |outer| {
+        with_worker(|outer| {
             outer.fresh(VarKind::Ty)?;
-            with_worker(alloc, |inner| {
+            with_worker(|inner| {
                 assert_eq!(inner.var_mark().0, [0; 4]);
                 inner.fresh(VarKind::Int)
             })?;
             assert_eq!(outer.var_mark().0, [1, 0, 0, 0]);
             Ok::<_, CheckError>(())
         })?;
-        with_worker(alloc, |next| assert_eq!(next.var_mark().0, [0; 4]));
+        with_worker(|next| assert_eq!(next.var_mark().0, [0; 4]));
         Ok(())
     }
 
@@ -369,15 +331,14 @@ mod tests {
     #[test]
     fn unwind_discards_unfinished_context() {
         use std::panic::{AssertUnwindSafe, catch_unwind};
-        let alloc = blaze_own::testing::heap().alloc();
         let mut scratch = InferScratch::new();
         let fail = |cx: &mut InferCtx<'_>| -> () {
             assert!(cx.fresh(VarKind::Float).is_ok());
             panic!("interrupted body")
         };
-        assert!(catch_unwind(AssertUnwindSafe(|| scratch.with_context(alloc, fail))).is_err());
-        scratch.with_context(alloc, |cx| assert_eq!(cx.var_mark().0, [0; 4]));
-        assert!(catch_unwind(AssertUnwindSafe(|| with_worker(alloc, fail))).is_err());
-        with_worker(alloc, |cx| assert_eq!(cx.var_mark().0, [0; 4]));
+        assert!(catch_unwind(AssertUnwindSafe(|| scratch.with_context(fail))).is_err());
+        scratch.with_context(|cx| assert_eq!(cx.var_mark().0, [0; 4]));
+        assert!(catch_unwind(AssertUnwindSafe(|| with_worker(fail))).is_err());
+        with_worker(|cx| assert_eq!(cx.var_mark().0, [0; 4]));
     }
 }

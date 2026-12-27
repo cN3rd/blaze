@@ -11,13 +11,9 @@ mod tests;
 
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
-use blaze_own::SharedAlloc;
-use blaze_own::SpinMutex;
-use blaze_own::SpinMutexOpts;
 use alloc::vec::Vec;
-use blaze_own::Yield;
 use blaze_solve::fulfill::State;
+use spin::Mutex;
 
 use crate::ids::{ItemKey, List};
 use crate::infer::InferCtxIn;
@@ -29,27 +25,17 @@ use ground::Ground;
 const SLOTS: u8 = 128;
 const MAX_READS: usize = 12;
 
-struct Spin;
-
-impl Yield for Spin {
-    fn yield_now(&self) {
-        core::hint::spin_loop();
-    }
-}
-
 /// One try per operation. Contention is a miss, and the guard never crosses
 /// a world query (which could itself re-enter selection).
-struct Table<'a, K, V> {
-    slots: Vec<SpinMutex<Option<(K, V)>, Spin>>,
+struct Table<K, V> {
+    slots: Vec<Mutex<Option<(K, V)>>>,
 }
 
-impl<'a, K: Copy + Eq, V: Copy> Table<'a, K, V> {
-    fn new_in(alloc: SharedAlloc<'a>) -> Self {
+impl<K: Copy + Eq, V: Copy> Table<K, V> {
+    fn new_in() -> Self {
         let mut slots = Vec::with_capacity(usize::from(SLOTS));
         for _ in 0..SLOTS {
-            slots.push(SpinMutex::new(SpinMutexOpts {
-                name: "typeck obligations", value: None, yielder: Spin, rounds: 0,
-            }));
+            slots.push(Mutex::new(None));
         }
         Self { slots }
     }
@@ -71,20 +57,20 @@ impl<'a, K: Copy + Eq, V: Copy> Table<'a, K, V> {
 
 /// Request-owned, bounded, pool-independent. Share by returning the same
 /// reference from each participating World. See World::impl_scope_fingerprint.
-pub struct SharedObligationCache<'a> {
-    selections: Table<'a, Key, Selection>,
-    structural: Table<'a, Key, Witness>,
-    analysis: Table<'a, Key, (State, Witness)>,
-    drops: Table<'a, (u128, ItemKey, ItemKey), ItemKey>,
+pub struct SharedObligationCache {
+    selections: Table<Key, Selection>,
+    structural: Table<Key, Witness>,
+    analysis: Table<Key, (State, Witness)>,
+    drops: Table<(u128, ItemKey, ItemKey), ItemKey>,
 }
 
-impl<'a> SharedObligationCache<'a> {
-    pub fn new_in(alloc: SharedAlloc<'a>) -> Self {
+impl SharedObligationCache {
+    pub fn new_in() -> Self {
         Self {
-            selections: Table::new_in(alloc),
-            structural: Table::new_in(alloc),
-            analysis: Table::new_in(alloc),
-            drops: Table::new_in(alloc),
+            selections: Table::new_in(),
+            structural: Table::new_in(),
+            analysis: Table::new_in(),
+            drops: Table::new_in(),
         }
     }
 }
@@ -125,20 +111,20 @@ impl Selection {
 
 /// Lazily populated direct-mapped slots. The same table serves the body
 /// and the single-worker stretch, which has no synchronization requirement.
-pub(crate) struct ObligationCache<'a> {
+pub(crate) struct ObligationCache {
     recent: Option<(u64, Key, Selection)>,
-    slots: Map<u64, (Key, Selection), FixedState, Alloc<'a>>,
+    slots: Map<u64, (Key, Selection), FixedState>,
     #[cfg(test)]
     hits: usize,
     #[cfg(test)]
     local_hits: usize,
 }
 
-impl<'a> ObligationCache<'a> {
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
+impl ObligationCache {
+    pub(crate) fn new_in() -> Self {
         Self {
             recent: None,
-            slots: Map::with_hasher_in(FixedState::default(), alloc),
+            slots: Map::with_hasher(FixedState::default()),
             #[cfg(test)]
             hits: 0,
             #[cfg(test)]
@@ -179,7 +165,7 @@ pub(crate) struct Probe {
 
 impl Probe {
     pub(crate) fn selection<W: World>(
-        reads: &Reads<'_, '_, W>, trait_: ItemKey, types: PTys<'_>, args: &[PTy],
+        reads: &Reads<'_, W>, trait_: ItemKey, types: PTys<'_>, args: &[PTy],
     ) -> Option<Self> {
         if reads.holed() {
             return None;
@@ -189,7 +175,7 @@ impl Probe {
     }
 
     pub(crate) fn shared_hit<W: World>(
-        &self, cache: &SharedObligationCache<'_>, reads: &mut Reads<'_, '_, W>,
+        &self, cache: &SharedObligationCache, reads: &mut Reads<'_, W>,
     ) -> Result<Option<Selection>, Stop> {
         if self.key.scope.is_none() {
             return Ok(None);
@@ -208,7 +194,7 @@ impl Probe {
     }
 
     pub(crate) fn lookup<W: World>(
-        &self, cx: &mut InferCtxIn<'_, '_>, reads: &mut Reads<'_, '_, W>,
+        &self, cx: &mut InferCtxIn<'_>, reads: &mut Reads<'_, W>,
     ) -> Result<Option<Selection>, Stop> {
         let local = cx.obligations.get(self.hash, &self.key);
         let found = local.or_else(|| {
@@ -230,7 +216,7 @@ impl Probe {
         Ok(Some(proof))
     }
 
-    fn replay<W: World>(&self, proof: Selection, reads: &mut Reads<'_, '_, W>) -> Result<bool, Stop> {
+    fn replay<W: World>(&self, proof: Selection, reads: &mut Reads<'_, W>) -> Result<bool, Stop> {
         // Exactly the cold queries, including arity validation in impl_header.
         // Even an unversioned world may reuse this proof: no second candidate,
         // substitutions, specialization or recursive where-goals can intervene.
@@ -253,7 +239,7 @@ impl Probe {
     }
 
     pub(crate) fn publish<W: World>(
-        self, cx: &mut InferCtxIn<'_, '_>, reads: &Reads<'_, '_, W>, shape: Shape, imp: Option<ItemKey>,
+        self, cx: &mut InferCtxIn<'_>, reads: &Reads<'_, W>, shape: Shape, imp: Option<ItemKey>,
     ) {
         if reads.holed() || !cx.isolated_selection() {
             return;
@@ -312,7 +298,7 @@ impl Witness {
         self.rows.iter().take(self.len).any(|r| matches!(r, Read::Trait(k) if *k == trait_))
     }
 
-    fn replay<W: World>(&self, reads: &mut Reads<'_, '_, W>) -> Result<bool, Stop> {
+    fn replay<W: World>(&self, reads: &mut Reads<'_, W>) -> Result<bool, Stop> {
         let Some(rows) = self.rows.get(..self.len) else { return Ok(false) };
         for &row in rows {
             match row {
@@ -338,10 +324,10 @@ impl Witness {
     }
 }
 
-impl SharedObligationCache<'_> {
-    pub(crate) fn holds<'w, 'a, W: World>(
-        &self, reads: &mut Reads<'w, 'a, W>, trait_: ItemKey, types: PTys<'_>, args: &[PTy], alloc: Alloc<'a>,
-        solve: impl FnOnce(&mut Reads<'w, 'a, W>) -> Result<bool, crate::ResolveError>,
+impl SharedObligationCache {
+    pub(crate) fn holds<'w, W: World>(
+        &self, reads: &mut Reads<'w, W>, trait_: ItemKey, types: PTys<'_>, args: &[PTy],
+        solve: impl FnOnce(&mut Reads<'w, W>) -> Result<bool, crate::ResolveError>,
     ) -> Result<bool, crate::ResolveError> {
         let Some(scope) = reads.impl_scope_fingerprint() else { return solve(reads) };
         // Only the one-shot instance entry point starts with fresh facts.
@@ -362,7 +348,7 @@ impl SharedObligationCache<'_> {
         if reads.structural_reads.is_some() || reads.holed() {
             return solve(reads);
         }
-        reads.structural_reads = Some(alloc::boxed::Box::new_in(Witness::new(), alloc));
+        reads.structural_reads = Some(alloc::boxed::Box::new(Witness::new()));
         let result = solve(reads);
         if let Some(witness) = reads.structural_reads.take() {
             if matches!(result, Ok(true)) && !reads.holed() && witness.covers(trait_) {
@@ -375,7 +361,7 @@ impl SharedObligationCache<'_> {
     /// A positive Drop answer depends on one bucket, its sole header and
     /// that header's trait arity. The caller always reads the bucket first.
     pub(crate) fn drop_header<W: World>(
-        &self, reads: &mut Reads<'_, '_, W>, scope: u128, tr: ItemKey, adt: ItemKey, imp: ItemKey,
+        &self, reads: &mut Reads<'_, W>, scope: u128, tr: ItemKey, adt: ItemKey, imp: ItemKey,
     ) -> Result<Option<ItemKey>, crate::ResolveError> {
         let mut h = StableHasher::new("typeck Drop");
         h.u128(scope);
@@ -399,7 +385,7 @@ impl SharedObligationCache<'_> {
 /// The recorder owns this slot, so even an unversioned world can benefit.
 /// The local list comparison is guarded by structural equality: a recorder
 /// can be passed to more than one inference context.
-pub(crate) struct LocalProof<'a> {
+pub(crate) struct LocalProof {
     list: crate::TyList,
     key: Key,
     state: State,
@@ -413,7 +399,7 @@ pub(crate) struct Structural {
 
 impl Structural {
     pub(crate) fn new<W: World>(
-        reads: &Reads<'_, '_, W>, trait_: ItemKey, list: crate::TyList, node: crate::PNode,
+        reads: &Reads<'_, W>, trait_: ItemKey, list: crate::TyList, node: crate::PNode,
     ) -> Option<Self> {
         let nodes = [node];
         let args = Ground::new(PTys::flat(&nodes, &[]), &[PTy(0)])?;
@@ -421,7 +407,7 @@ impl Structural {
     }
 
     pub(crate) fn lookup<W: World>(
-        &self, reads: &mut Reads<'_, '_, W>, cold: bool, shared: Option<&SharedObligationCache<'_>>,
+        &self, reads: &mut Reads<'_, W>, cold: bool, shared: Option<&SharedObligationCache>,
     ) -> Result<Option<State>, Stop> {
         let local = reads.structural_hit.as_ref().filter(|p| p.list == self.list && p.key == self.key);
         let hit = if let Some(p) = local {
@@ -440,7 +426,7 @@ impl Structural {
     }
 
     pub(crate) fn finish<W: World>(
-        &self, reads: &mut Reads<'_, '_, W>, state: State, completed: bool, shared: Option<&SharedObligationCache<'_>>,
+        &self, reads: &mut Reads<'_, W>, state: State, completed: bool, shared: Option<&SharedObligationCache>,
     ) {
         let Some(witness) = reads.structural_reads.take() else { return };
         if !completed || reads.holed() || state != State::Holds

@@ -1,7 +1,6 @@
 //! Bounded late checks: each witness uses only a fixed number of immediate children.
 //! Library methods are checked against resolved inherent/trait items, never ADT names.
 
-use blaze_own::cap::VecCompat;
 use crate::body::{BinOp, Expr, Lit, Pat, Stmt, StructBase, UnOp};
 use crate::error::{CheckError, Limit, Stop};
 use crate::ids::{Edition, ExprId, FloatTy, IntTy, ItemKey, LangItem, List, Mutbl, Name, PatId, Range, Safety, StmtId, UintTy};
@@ -36,7 +35,7 @@ impl WhileCondition {
     }
 }
 
-impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
+impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
     pub(super) fn lint_while_immutable_condition(&mut self, lp: ExprId, wrapper: ExprId) -> Result<(), Stop> {
         // Type checking receives `while cond { work }` as `loop { if cond { work } else { break } }`.
         // Lowering gives all four synthetic nodes the same source range as the outer loop.
@@ -689,7 +688,7 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, '_, W, C> {
         {
             return Ok(());
         }
-        ({  self.raw_ptr_params.try_resize(body.pats.len(), false) })
+        ({  crate::error::resize(&mut self.raw_ptr_params, body.pats.len(), false) })
             .map_err(crate::error::table_alloc)?;
         for &param in body.params {
             let slot = self.raw_ptr_params.get_mut(param.ix())

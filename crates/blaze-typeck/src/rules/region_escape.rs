@@ -14,7 +14,6 @@
 
 use core::fmt;
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_ty::region_ty::{
     EscapeReason, EscapeVerdict, LexicalRegionId, RegionAnalysis, RegionAnalysisError, RegionScope,
@@ -136,9 +135,9 @@ pub enum RegionEscapeError {
     Analysis(RegionAnalysisError),
 }
 
-blaze_own::enum_from!(RegionEscapeError {
-    Analysis(RegionAnalysisError),
-});
+impl From<RegionAnalysisError> for RegionEscapeError {
+    fn from(value: RegionAnalysisError) -> Self { Self::Analysis(value) }
+}
 
 impl fmt::Display for RegionEscapeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -182,18 +181,18 @@ impl fmt::Display for RegionEscapeError {
 }
 
 /// Active lexical region environment maintained while type-checking nested `region 'r { ... }` blocks.
-pub(crate) struct RegionEnv<'a> {
+pub(crate) struct RegionEnv {
     /// Underlying escape analyzer storing scope parent chains and structural type nodes.
-    pub analysis: RegionAnalysis<'a>,
+    pub analysis: RegionAnalysis,
     active_stack: Vec<LexicalRegionId>,
     bindings: Vec<RegionBinding>,
 }
 
-impl<'a> RegionEnv<'a> {
+impl RegionEnv {
     /// Creates an empty [`RegionEnv`] in `alloc`.
-    pub(crate) fn new_in(alloc: Alloc<'a>) -> Self {
+    pub(crate) fn new_in() -> Self {
         Self {
-            analysis: RegionAnalysis::new_in(alloc),
+            analysis: RegionAnalysis::new_in(),
             active_stack: Vec::new(),
             bindings: Vec::new(),
         }
@@ -265,7 +264,7 @@ impl<'a> RegionEnv<'a> {
 /// the caller's [`RegionEnv::pop_region`]. Otherwise `block.region` is pushed as a child of the
 /// current active region and popped before returning (on both `Ok` and `Err`).
 pub(crate) fn check_region_block(
-    env: &mut RegionEnv<'_>,
+    env: &mut RegionEnv,
     block: &RegionBlock<'_>,
 ) -> Result<RegionCheckOutcome, RegionEscapeError> {
     let already_active = env.current_region() == Some(block.region);
@@ -285,7 +284,7 @@ pub(crate) fn check_region_block(
 }
 
 fn check_active_region_block(
-    env: &mut RegionEnv<'_>,
+    env: &mut RegionEnv,
     block: &RegionBlock<'_>,
 ) -> Result<RegionCheckOutcome, RegionEscapeError> {
     let mut total_static_bytes: Option<u32> = Some(0);
@@ -393,7 +392,6 @@ fn check_active_region_block(
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::heap;
     use blaze_ty::region_ty::{EscapeReason, EscapeVerdict, LexicalRegionId, STACK_PROMOTE_CAP};
 
     use super::{
@@ -404,8 +402,7 @@ mod tests {
 
     #[test]
     fn nested_regions_emit_stack_promotion_for_small_inner_and_bump_frame_for_large_outer() {
-        let h = heap();
-        let mut env = RegionEnv::new_in(h.alloc());
+        let mut env = RegionEnv::new_in();
 
         let r_outer = LexicalRegionId::new(1);
         let r_inner = LexicalRegionId::new(2);
@@ -486,8 +483,7 @@ mod tests {
 
     #[test]
     fn inner_region_returning_outer_region_value_is_allowed() {
-        let h = heap();
-        let mut env = RegionEnv::new_in(h.alloc());
+        let mut env = RegionEnv::new_in();
 
         let r_outer = LexicalRegionId::new(1);
         let r_inner = LexicalRegionId::new(2);
@@ -534,8 +530,7 @@ mod tests {
 
     #[test]
     fn returning_inner_region_slice_is_rejected() {
-        let h = heap();
-        let mut env = RegionEnv::new_in(h.alloc());
+        let mut env = RegionEnv::new_in();
 
         let r_outer = LexicalRegionId::new(1);
         let r_inner = LexicalRegionId::new(2);
@@ -575,8 +570,7 @@ mod tests {
 
     #[test]
     fn storing_inner_region_vec_into_outer_mut_slot_is_rejected() {
-        let h = heap();
-        let mut env = RegionEnv::new_in(h.alloc());
+        let mut env = RegionEnv::new_in();
 
         let r_outer = LexicalRegionId::new(1);
         let r_inner = LexicalRegionId::new(2);

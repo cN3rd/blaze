@@ -260,11 +260,10 @@ fn g2_provide_trait_coerces_arena_and_heap_and_round_trips_checked_record() {
         assert_eq!(args[0].pass, UsingPassMode::Convert { fn_key: provide_fn, reborrow: false });
 
         // CheckedRecord encode/decode round-trip for `UsingPassMode::Convert { reborrow: false }`!
-        let h = blaze_own::testing::heap();
-        let bytes = encode(&c, h.alloc()).expect("encode Checked with Convert");
-        let decoded = decode(&bytes, h.alloc()).expect("decode Checked with Convert");
+        let bytes = encode(&c).expect("encode Checked with Convert");
+        let decoded = decode(&bytes).expect("decode Checked with Convert");
         assert_eq!(decoded.call_using_args.as_slice(), c.call_using_args.as_slice());
-        assert_eq!(encode(&decoded, h.alloc()).expect("re-encode"), bytes);
+        assert_eq!(encode(&decoded).expect("re-encode"), bytes);
     }
 
     // 2. Owned `region h = mk_heap(); push_with_alloc();` -> `Convert { fn_key: provide_fn, reborrow: false }`
@@ -302,9 +301,8 @@ fn g2_provide_trait_coerces_arena_and_heap_and_round_trips_checked_record() {
         assert_eq!(args[0].binding, a);
         assert_eq!(args[0].pass, UsingPassMode::Convert { fn_key: provide_fn, reborrow: true });
 
-        let h = blaze_own::testing::heap();
-        let bytes = encode(&c, h.alloc()).expect("encode Checked with Convert(reborrow=true)");
-        let decoded = decode(&bytes, h.alloc()).expect("decode Checked with Convert(reborrow=true)");
+        let bytes = encode(&c).expect("encode Checked with Convert(reborrow=true)");
+        let decoded = decode(&bytes).expect("decode Checked with Convert(reborrow=true)");
         assert_eq!(decoded.call_using_args.as_slice(), c.call_using_args.as_slice());
     }
 }
@@ -877,11 +875,10 @@ fn u16_scoped_using_behavioral_trait_instances_and_guardrails() {
             UsingPassMode::CanonicalDefault { witness_adt: natural_ord, by_ref: true }
         );
 
-        let h = blaze_own::testing::heap();
-        let bytes = encode(&c, h.alloc()).expect("encode Checked with CanonicalDefault(by_ref=true)");
-        let decoded = decode(&bytes, h.alloc()).expect("decode Checked with CanonicalDefault(by_ref=true)");
+        let bytes = encode(&c).expect("encode Checked with CanonicalDefault(by_ref=true)");
+        let decoded = decode(&bytes).expect("decode Checked with CanonicalDefault(by_ref=true)");
         assert_eq!(decoded.call_using_args.as_slice(), c.call_using_args.as_slice());
-        assert_eq!(encode(&decoded, h.alloc()).expect("re-encode"), bytes);
+        assert_eq!(encode(&decoded).expect("re-encode"), bytes);
     }
 
     // 1b. Canonical default fallback by value (`sort_val(&mut names)` -> 0-byte ZST by value).
@@ -948,11 +945,10 @@ fn u16_scoped_using_behavioral_trait_instances_and_guardrails() {
         assert_eq!(args[0].binding, ord);
         assert_eq!(args[0].pass, UsingPassMode::Unsize { reborrow: false });
 
-        let h = blaze_own::testing::heap();
-        let bytes = encode(&c, h.alloc()).expect("encode Checked with Unsize");
-        let decoded = decode(&bytes, h.alloc()).expect("decode Checked with Unsize");
+        let bytes = encode(&c).expect("encode Checked with Unsize");
+        let decoded = decode(&bytes).expect("decode Checked with Unsize");
         assert_eq!(decoded.call_using_args.as_slice(), c.call_using_args.as_slice());
-        assert_eq!(encode(&decoded, h.alloc()).expect("re-encode"), bytes);
+        assert_eq!(encode(&decoded).expect("re-encode"), bytes);
     }
 
     // 3. Stateful runtime comparator `with ord = WeightedOrd { weights } { sort(&mut items); }`.

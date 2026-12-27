@@ -13,17 +13,16 @@ repository.workspace = true
 [lib]
 doctest = false
 
-# Zero third-party crates.
 [dependencies]
+arrayvec.workspace = true
+fnv = "1.0"
 indexmap.workspace = true
 foldhash.workspace = true
 hashbrown.workspace = true
+spin = { workspace = true, features = ["spin_mutex"] }
 # Checked AIR bodies and ownership rows.
 blaze-air.workspace = true
 blaze-flow.workspace = true
-# `Vec`: every column, queue and the work stack, in the allocator the caller gives; no `alloc`.
-# `HashMap` and `ByHash`: the one hash table (rule 30). By path, not the workspace entry, which
-# turns on the `serde` and `shared` adapters and with them crates from outside the workspace.
 # The real type context (`infer`): blaze-ty's arena and inference tables, blaze-solve's solver
 # over them, and `ItemKey`, the arena's item column.
 blaze-ty.workspace = true
@@ -48,8 +47,7 @@ machine-check = ["dep:blaze-machine"]
 # Late typed lint dispatch (`check_with_typed_lints`, `ActiveLintMask`, `blaze-lint-defs`).
 typed-lints = ["dep:blaze-lint-defs"]
 regex = ["dep:regex-automata", "dep:regex-syntax"]
-# `fixture` (a hand-written world and body builder, on `std`, its allocator the test heap
-# `blaze_own::testing::heap()`) for `examples/cost.rs`; always on under `cfg(test)`.
+# `fixture` is the hand-written world and body builder for `examples/cost.rs` and tests.
 testing = []
 
 [dev-dependencies]
@@ -58,7 +56,6 @@ blaze-expand.workspace = true
 blaze-typeck = { workspace = true, features = ["testing", "regex"] }
 # `check`, `control`: the properties of typeck.md, "Proof".
 blaze-sim.workspace = true
-# `testing::heap()`/`TestHeap`: the tests' allocator; `testing::Counting`: the overlay's cost test.
 # The solver's case files and runner (`testing::run`), run over `Terms` by `suite`.
 blaze-solve = { workspace = true, features = ["testing"] }
 

@@ -16,9 +16,6 @@
 //! terms; the checker's instance path (`instance::unify_header`) needs the same over its
 //! portable table.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::error::{CheckError, Limit, Malformed};
@@ -35,7 +32,7 @@ const MAX_STEPS: u32 = 1 << 16;
 /// A work list over the header's nodes (no recursion): every node with children pushes them,
 /// leaves stop. A `ConstParam(i)` with `i` past `h.generics` is malformed: `Malformed::Sort`
 /// on that node.
-pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result<Vec<VarKind>, CheckError> {
+pub(crate) fn impl_var_kinds(h: &ImplHeader<'_>) -> Result<Vec<VarKind>, CheckError> {
     let check = |node: PTy, done: u32, pending: usize| -> Result<(), CheckError> {
         let steps = done.saturating_add(u32::try_from(pending).unwrap_or(u32::MAX));
         if steps > MAX_STEPS {
@@ -45,15 +42,15 @@ pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result
     };
     check(h.self_ty, h.generics, 0)?;
     let mut kinds = Vec::new();
-    let mut type_params = crate::scratch_vec(alloc);
-    kinds.try_resize((h.generics as usize), VarKind::Ty).map_err(crate::error::table_alloc)?;
-    type_params.try_resize((h.generics as usize), false).map_err(crate::error::table_alloc)?;
-    let mut work = crate::scratch_vec(alloc);
+    let mut type_params = alloc::vec::Vec::new();
+    crate::error::resize(&mut kinds, h.generics as usize, VarKind::Ty).map_err(crate::error::table_alloc)?;
+    crate::error::resize(&mut type_params, h.generics as usize, false).map_err(crate::error::table_alloc)?;
+    let mut work = alloc::vec::Vec::new();
     let push = |work: &mut alloc::vec::Vec<PTy>, t| work.push(t);
     push(&mut work, h.self_ty);
     let args = h.types.list(h.trait_args.list())?;
     check(h.self_ty, 1, args.len())?;
-    work.try_extend_from_slice(args).map_err(crate::error::table_alloc)?;
+    crate::error::extend(&mut work, args).map_err(crate::error::table_alloc)?;
     // The self type and trait arguments first, then the associated types' values: a value is
     // over the impl's generics THEN the associated type's own (a generic associated type, or
     // a trait fn's `impl Trait` whose fn has its own const parameter), so there a
@@ -78,17 +75,17 @@ pub(crate) fn impl_var_kinds<'a>(h: &ImplHeader<'_>, alloc: Alloc<'a>) -> Result
         }
         let extend = |work: &mut alloc::vec::Vec<PTy>, args: &[PTy]| -> Result<(), CheckError> {
             check(t, steps, work.len().saturating_add(args.len()))?;
-            work.try_extend_from_slice(args).map_err(crate::error::table_alloc)?;
+            crate::error::extend(&mut *work, args).map_err(crate::error::table_alloc)?;
             Ok(())
         };
         match h.types.node(t)? {
-            PNode::Param(i) => match type_params.get_mut((i as usize)) {
-                Some(seen) if kinds.get((i as usize)) == Some(&VarKind::Ty) => *seen = true,
+            PNode::Param(i) => match type_params.get_mut(i as usize) {
+                Some(seen) if kinds.get(i as usize) == Some(&VarKind::Ty) => *seen = true,
                 None if from_assoc => {}
                 Some(_) | None => return Err(CheckError::Malformed(Malformed::Sort { node: t.0 })),
             },
-            PNode::ConstParam(i) => match kinds.get_mut((i as usize)) {
-                Some(k) if type_params.get((i as usize)) == Some(&false) => *k = VarKind::Const,
+            PNode::ConstParam(i) => match kinds.get_mut(i as usize) {
+                Some(k) if type_params.get(i as usize) == Some(&false) => *k = VarKind::Const,
                 Some(_) => return Err(CheckError::Malformed(Malformed::Sort { node: t.0 })),
                 None if from_assoc => {}
                 None => return Err(CheckError::Malformed(Malformed::Sort { node: t.0 })),

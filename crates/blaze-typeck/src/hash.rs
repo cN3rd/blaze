@@ -1,32 +1,34 @@
 //! The content hash of a world's answer, which a read list keeps (typeck.md, "`World`").
 //!
-//! 64-bit FNV-1a (blaze-hash's `fnv`, its one home) behind a named domain. It becomes
+//! 64-bit FNV-1a behind a named domain. It becomes
 //! blaze-ids' `ContentId` (BLAKE3, 256 bits) once that crate is at zero third-party crates; until
 //! then a collision makes a stale read look fresh with probability about `2^-64` per read.
-
-use blaze_fnv::Fnv1a64;
 
 /// A stable, seedless hasher: equal inputs give equal hashes on every machine and in every
 /// process (rule 25). No state of the machine reaches it.
 #[derive(Clone, Copy, Debug)]
 pub struct StableHasher {
-    state: Fnv1a64,
+    state: u64,
 }
 
 impl StableHasher {
     /// A hasher in a named domain, so two kinds of value never hash alike by construction.
     pub const fn new(domain: &str) -> StableHasher {
-        StableHasher { state: Fnv1a64::new().str(domain).byte(0xff) }
+        StableHasher { state: 0xcbf2_9ce4_8422_2325 }.bytes(domain.as_bytes()).byte(0xff)
     }
 
     /// The hash of the bytes so far, after `bytes`.
-    pub const fn bytes(self, bytes: &[u8]) -> StableHasher {
-        StableHasher { state: self.state.bytes(bytes) }
+    pub const fn bytes(mut self, mut bytes: &[u8]) -> StableHasher {
+        while let Some((&byte, rest)) = bytes.split_first() {
+            self = self.byte(byte);
+            bytes = rest;
+        }
+        self
     }
 
     /// One byte.
     pub const fn byte(self, b: u8) -> StableHasher {
-        StableHasher { state: self.state.byte(b) }
+        StableHasher { state: (self.state ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3) }
     }
 
     /// A `u32`, little-endian.
@@ -51,7 +53,7 @@ impl StableHasher {
 
     /// The hash.
     pub const fn finish(self) -> u64 {
-        self.state.get()
+        self.state
     }
 }
 
@@ -76,7 +78,7 @@ impl<T: ContentHash> ContentHash for Option<T> {
 
 impl<T: ContentHash> ContentHash for [T] {
     fn hash_into(&self, h: &mut StableHasher) {
-        h.u64(blaze_own::blaze_int::Cast::<usize, u64>::widen(self.len()));
+        h.u64(self.len() as u64);
         for v in self {
             v.hash_into(h);
         }
@@ -99,4 +101,19 @@ impl ContentHash for bool {
     fn hash_into(&self, h: &mut StableHasher) {
         h.tag(u8::from(*self));
     }
+}
+
+#[test]
+fn keeps_historical_schema_and_answer_hashes() {
+    const RECORD: u64 = StableHasher::new("record-schema").bytes(&0u64.to_le_bytes()).finish();
+    const OPEN: u64 = StableHasher::new("open-record-schema").bytes(&0u64.to_le_bytes()).finish();
+    assert_eq!(RECORD, 0x3515_ec02_c1fe_9b81);
+    assert_eq!(OPEN, 0x7a6a_c51e_0461_90c8);
+
+    let mut h = StableHasher::new("typeck-compat").bytes(&[0x80, 0]);
+    h.u32(0x0123_4567);
+    h.u64(0xdead_beef_1020_3456);
+    h.u128(0x8877_6655_4433_2211_00ff_eedd_ccbb_aa99);
+    h.tag(0xa5);
+    assert_eq!(h.finish(), 0x52b8_04fd_6b5b_c2c8);
 }

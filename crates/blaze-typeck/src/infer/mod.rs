@@ -23,8 +23,6 @@
 //! but under the test strategy that fills nothing (`stop_for_facts`). A question the world
 //! lacks stops the body with typeck's `Need`, as every read does.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::hash_tables::ReservedMap as _;
 mod facts;
 mod scratch;
 mod terms;
@@ -39,7 +37,6 @@ use foldhash::fast::FixedState;
 use hashbrown::HashMap;
 use hashbrown::HashSet;
 use hashbrown::HashMap as Map;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_solve::eval::Answer;
 use blaze_solve::fulfill::{Fulfill, State, Wake};
@@ -65,7 +62,7 @@ const INITIAL_ARGS: usize = 1024;
 
 /// Per-trait stack-maintained index of 2-arg `Goal::Trait`/`Goal::Projection` obligation indices,
 /// enabling O(1) amortized `closure_hint` lookups.
-struct TraitObs<'a> {
+struct TraitObs {
     indices: Vec<u32>,
     /// Prefix cursor: entries in `indices[..first_active]` were either no longer `State::Pending`
     /// or had a non-`Infer` self type under `epoch`.
@@ -75,19 +72,19 @@ struct TraitObs<'a> {
 
 /// Incremental cache of obligations whose resolved self type is a local `TyView::Closure(e, _)`,
 /// enabling O(1) per-closure `closure_used_only_once` lookups during `analyze_closures`.
-struct ClosureObsCache<'a> {
+struct ClosureObsCache {
     valid: bool,
     scanned: usize,
-    by_closure: HashSet<(ExprId, ItemKey), foldhash::fast::FixedState, Alloc<'a>>,
+    by_closure: HashSet<(ExprId, ItemKey), foldhash::fast::FixedState>,
     unresolved: Vec<usize>,
 }
 
-impl<'a> ClosureObsCache<'a> {
-    fn new_in(alloc: Alloc<'a>) -> Self {
+impl ClosureObsCache {
+    fn new_in() -> Self {
         ClosureObsCache {
             valid: false,
             scanned: 0,
-            by_closure: HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            by_closure: HashSet::with_hasher(foldhash::fast::FixedState::default()),
             unresolved: Vec::new(),
         }
     }
@@ -95,17 +92,16 @@ impl<'a> ClosureObsCache<'a> {
 
 /// The real type context of one body's check, with an independent lifetime `'f` for its
 /// [`FactCache<'f>`] so a stretch-reused fact cache can outlive a per-round scratch frame `'a`.
-pub struct InferCtxIn<'a, 'f> {
-    alloc: Alloc<'a>,
-    pub terms: Terms<'a>,
-    pub facts: FactCache<'f>,
-    pub(crate) obligations: crate::obligation_cache::ObligationCache<'a>,
-    pub(crate) shared_obligations: Option<&'a crate::SharedObligationCache<'a>>,
-    solver: Solver<'a>,
+pub struct InferCtxIn<'a> {
+    pub terms: Terms,
+    pub facts: FactCache,
+    pub(crate) obligations: crate::obligation_cache::ObligationCache,
+    pub(crate) shared_obligations: Option<&'a crate::SharedObligationCache>,
+    solver: Solver,
     observe_roots: bool,
     env_clauses: Vec<Clause>,
     env: Option<EnvId>,
-    buffers: scratch::BodyBuffers<'f>,
+    buffers: scratch::BodyBuffers,
     /// Writeback probes fulfill only the obligations they register.
     obs_floor: usize,
     /// Lowest index in `state` that may still be `State::Pending` (rollback-safe watermark
@@ -114,16 +110,16 @@ pub struct InferCtxIn<'a, 'f> {
     /// Like `first_pending_ob`, but overflow still needs an ambiguity diagnostic.
     first_active_ob: usize,
     /// Stack-maintained index of 2-arg `Trait`/`Projection` obligations by trait, for `closure_hint`.
-    obs_2arg_by_trait: Map<ItemKey, TraitObs<'a>, FixedState, Alloc<'a>>,
+    obs_2arg_by_trait: Map<ItemKey, TraitObs, FixedState>,
     /// Incremented on rollbacks that undo state changes or unification bindings, invalidating
     /// `TraitObs::first_active` cursors in O(1).
     obs_rollback_epoch: u64,
     /// Incremental cache of closure self-type trait obligations, for `closure_used_only_once`.
-    closure_obs: ClosureObsCache<'a>,
+    closure_obs: ClosureObsCache,
     /// The next error `next_error` hands out.
     error_at: usize,
     /// What `view` reads besides the terms and the facts: the body terms' own rows.
-    rows: BodyRows<'a>,
+    rows: BodyRows,
     /// Solver reads (the solver's own log; the body's read list is `Reads`): emptied after each
     /// call, as nothing here reads it (it grew for the whole body before).
     solver_reads: Vec<blaze_solve::Read>,
@@ -131,7 +127,7 @@ pub struct InferCtxIn<'a, 'f> {
     /// capacities across `select()` calls so repeated `select()` calls cost O(delta) with zero
     /// per-call bump-frame allocations. Cleared in place whenever `env` changes or `rollback_to`
     /// undoes obligations/bindings already seen by `fulfill`.
-    fulfill: Option<Fulfill<'a, Wake>>,
+    fulfill: Option<Fulfill<Wake>>,
     fulfill_env: Option<EnvId>,
     fulfill_registered: usize,
     fulfill_undo: usize,
@@ -150,7 +146,7 @@ pub struct InferCtxIn<'a, 'f> {
     /// bound variables; result free of inference variables), keyed by `(EnvId, trait_, name, args)`
     /// so repeated normalizations of ground aliases like `<I as Iterator>::Item` return in O(1)
     /// without allocating a fresh `TyVar` or invoking the solver (capped at [`MAX_NORM_MEMO`]).
-    norm_memo: Map<(EnvId, ItemKey, Name, TyList), Option<Normalized>, FixedState, Alloc<'a>>,
+    norm_memo: Map<(EnvId, ItemKey, Name, TyList), Option<Normalized>, FixedState>,
     /// A planted bug of the body suite; `InferPlant::None` in every other test.
     #[cfg(test)]
     pub(crate) plant: InferPlant,
@@ -163,7 +159,7 @@ pub struct InferCtxIn<'a, 'f> {
 
 /// The real type context of one body's check when its scratch arena and fact cache share one
 /// lifetime `'a`.
-pub type InferCtx<'a> = InferCtxIn<'a, 'a>;
+pub type InferCtx<'a> = InferCtxIn<'a>;
 
 /// The deepest chain of `Specializes` questions asked while one is answered (an impl's
 /// where-clause whose own selection weighs two impls that specialize). Past it the check stops
@@ -229,12 +225,12 @@ struct ForeignCoroutine {
 /// arena (`Terms`) and the facts (`FactCache`: alias names, hidden bodies). One home, apart from
 /// the solver, so a fact the solver asks for mid-step can be read through [`Exporter`] while
 /// the solver holds the rest of the context borrowed (`Pull::fill`, a `where const` condition).
-pub(crate) struct BodyRows<'a> {
-    closures: HashMap<u128, ClosureRow, foldhash::fast::FixedState, Alloc<'a>>,
+pub(crate) struct BodyRows {
+    closures: HashMap<u128, ClosureRow, foldhash::fast::FixedState>,
     /// Each closure of another body this context made, in the order made (a body names few).
     foreign: Vec<ForeignClosure>,
     /// Each async block's future this body made, by its def: its expression.
-    futures: HashMap<u128, ExprId, foldhash::fast::FixedState, Alloc<'a>>,
+    futures: HashMap<u128, ExprId, foldhash::fast::FixedState>,
     /// Each future of another body this context made (`TyView::CoroutineOf`).
     foreign_coroutines: Vec<ForeignCoroutine>,
     /// The first handle a read could not read (`Malformed::Unreadable`): the `TypeCtx` reads
@@ -243,12 +239,12 @@ pub(crate) struct BodyRows<'a> {
     malformed: core::cell::Cell<Option<crate::error::Malformed>>,
 }
 
-impl<'a> BodyRows<'a> {
-    fn new_in(alloc: Alloc<'a>) -> BodyRows<'a> {
+impl BodyRows {
+    fn new_in() -> BodyRows {
         BodyRows {
-            closures: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            closures: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             foreign: Vec::new(),
-            futures: HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc),
+            futures: HashMap::with_hasher(foldhash::fast::FixedState::default()),
             foreign_coroutines: Vec::new(),
             malformed: core::cell::Cell::new(None),
         }
@@ -258,10 +254,10 @@ impl<'a> BodyRows<'a> {
 /// A shared view of a body's terms: the reads `TypeCtx::view` makes, written once, for the
 /// context ([`InferCtx`]) and for [`Exporter`] alike (rule 30).
 #[derive(Clone, Copy)]
-pub(crate) struct Seen<'x, 'a, 'f> {
-    terms: &'x Terms<'a>,
-    facts: &'x FactCache<'f>,
-    rows: &'x BodyRows<'a>,
+pub(crate) struct Seen<'x> {
+    terms: &'x Terms,
+    facts: &'x FactCache,
+    rows: &'x BodyRows,
 }
 
 /// The reads and the one write (`adopt`) a ground export of a term makes (instance.rs
@@ -269,11 +265,10 @@ pub(crate) struct Seen<'x, 'a, 'f> {
 /// read only, the body rows. Built by `InferCtx::exporter`, or in `Pull::fill` from the terms
 /// the solver hands it and the pull's own borrows, so a `where const` condition is answered
 /// where the solver meets it (no evaluation asked again from its root, D161 loop 3).
-pub(crate) struct Exporter<'x, 'a, 'f> {
-    terms: &'x mut Terms<'a>,
-    facts: &'x FactCache<'f>,
-    rows: &'x mut BodyRows<'a>,
-    alloc: Alloc<'a>,
+pub(crate) struct Exporter<'x> {
+    terms: &'x mut Terms,
+    facts: &'x FactCache,
+    rows: &'x mut BodyRows,
 }
 
 /// A snapshot of the context: the arena's tables and the obligation columns.
@@ -305,11 +300,10 @@ fn solve_err(e: blaze_solve::Stop) -> Result<(), CheckError> {
 /// `fill` and this pull's borrows of the facts and the body rows ([`fill_const_holds`]). So the
 /// caller's fill loops (`InferCtx::env`, `evaluate`, `select`) meet `Stop::Need` only under
 /// the test strategy that fills nothing (`stop_for_facts`); `Solve::refills` is 0 otherwise.
-struct Pull<'x, 'a, 'f, 'w, 'r, W: World> {
-    facts: &'x mut FactCache<'f>,
-    rows: &'x mut BodyRows<'a>,
-    reads: &'x mut Reads<'w, 'r, W>,
-    alloc: Alloc<'a>,
+struct Pull<'x, 'w, W: World> {
+    facts: &'x mut FactCache,
+    rows: &'x mut BodyRows,
+    reads: &'x mut Reads<'w, W>,
     spec_depth: u8,
     /// The need rounds of the `Specializes` contexts this source opened.
     need_rounds: u64,
@@ -323,14 +317,13 @@ struct Pull<'x, 'a, 'f, 'w, 'r, W: World> {
     stop: bool,
 }
 
-impl<'x, 'a, 'f, 'w, 'r, W: World> Pull<'x, 'a, 'f, 'w, 'r, W> {
-    fn new(facts: &'x mut FactCache<'f>, rows: &'x mut BodyRows<'a>, reads: &'x mut Reads<'w, 'r, W>, alloc: Alloc<'a>, spec_depth: u8) -> Self {
+impl<'x, 'w, W: World> Pull<'x, 'w, W> {
+    fn new(facts: &'x mut FactCache, rows: &'x mut BodyRows, reads: &'x mut Reads<'w, W>, spec_depth: u8) -> Self {
         facts.bind_scope(reads);
         Pull {
             facts,
             rows,
             reads,
-            alloc,
             spec_depth,
             need_rounds: 0,
             fill_ns: 0,
@@ -341,11 +334,11 @@ impl<'x, 'a, 'f, 'w, 'r, W: World> Pull<'x, 'a, 'f, 'w, 'r, W> {
     }
 }
 
-impl<'a, 'f, W: World> blaze_solve::Source<Terms<'a>> for Pull<'_, 'a, 'f, '_, '_, W> {
-    type Facts = FactCache<'f>;
+impl<'f, W: World> blaze_solve::Source<Terms> for Pull<'_, '_, W> {
+    type Facts = FactCache;
     const PULLS: bool = true;
 
-    fn facts(&self) -> &FactCache<'f> {
+    fn facts(&self) -> &FactCache {
         &*self.facts
     }
 
@@ -353,7 +346,7 @@ impl<'a, 'f, W: World> blaze_solve::Source<Terms<'a>> for Pull<'_, 'a, 'f, '_, '
         self.reads.goal_share()
     }
 
-    fn fill(&mut self, tys: &mut Terms<'a>, q: blaze_solve::facts::Question) -> bool {
+    fn fill(&mut self, tys: &mut Terms, q: blaze_solve::facts::Question) -> bool {
         if self.err.is_some() {
             return false;
         }
@@ -365,10 +358,10 @@ impl<'a, 'f, W: World> blaze_solve::Source<Terms<'a>> for Pull<'_, 'a, 'f, '_, '
         use blaze_solve::facts::Question as Q;
         let r = match q {
             Q::ConstHolds(cond, list) => {
-                fill_const_holds(tys, self.facts, self.rows, self.reads, self.alloc, cond, list)
+                fill_const_holds(tys, self.facts, self.rows, self.reads, cond, list)
             }
             Q::Specializes(a, b) => {
-                fill_specializes(self.facts, self.reads, self.alloc, self.spec_depth, &mut self.need_rounds, a, b)
+                fill_specializes(self.facts, self.reads, self.spec_depth, &mut self.need_rounds, a, b)
             }
             Q::TraitDef(_) | Q::Impls(..) | Q::ImplHeader(_) | Q::Adt(_) | Q::FnSig(_)
             | Q::Assoc(_) | Q::Opaque(_) | Q::Lang(_) | Q::IsLocal(_) | Q::OpaqueHidden(_)
@@ -391,9 +384,8 @@ impl<'a, 'f, W: World> blaze_solve::Source<Terms<'a>> for Pull<'_, 'a, 'f, '_, '
 /// parameters and stand beside the body's where-clauses. The answer is a fact of the two
 /// impls, kept in `facts` for the rest of the asking context.
 fn fill_specializes<W: World>(
-    facts: &mut FactCache<'_>,
-    reads: &mut Reads<'_, '_, W>,
-    alloc: Alloc<'_>,
+    facts: &mut FactCache,
+    reads: &mut Reads<'_, W>,
     spec_depth: u8,
     need_rounds: &mut u64,
     a: SDef,
@@ -417,7 +409,7 @@ fn fill_specializes<W: World>(
         return Ok(());
     }
     // A fact of two impls, asked of their headers alone (no body's opaque in it).
-    let got = with_worker(alloc, |inner| {
+    let got = with_worker(|inner| {
         inner.spec_depth = spec_depth + 1;
         let result = crate::specialize::specializes(inner, reads, ka, kb, trait_);
         *need_rounds += inner.need_rounds;
@@ -543,19 +535,18 @@ fn may_specialize_ty(
 /// [`Exporter`] over `terms`, `facts` and `rows`, which names the condition's record; the answer
 /// kept in `facts`. The one body of the answer, for the pull (`Pull::fill`, mid-step) and the
 /// test strategy's stop (`InferCtx::fill`).
-fn fill_const_holds<'a, 'f, W: World>(
-    terms: &mut Terms<'a>,
-    facts: &mut FactCache<'f>,
-    rows: &mut BodyRows<'a>,
-    reads: &mut Reads<'_, '_, W>,
-    alloc: Alloc<'a>,
+fn fill_const_holds<'f, W: World>(
+    terms: &mut Terms,
+    facts: &mut FactCache,
+    rows: &mut BodyRows,
+    reads: &mut Reads<'_, W>,
     cond: SDef,
     list: SList,
 ) -> Result<(), Stop> {
     if crate::u32_to_usize(list.len) > blaze_solve::fold::MAX_WALK {
         return Err(CheckError::Limit(crate::error::Limit::Solver).into());
     }
-    let mut args = crate::scratch_vec(alloc);
+    let mut args = alloc::vec::Vec::new();
     args.reserve_exact(crate::u32_to_usize(list.len).min(INITIAL_ARGS));
     for i in 0..list.len {
         args.push(terms.list_get(list, i));
@@ -571,11 +562,11 @@ fn fill_const_holds<'a, 'f, W: World>(
         let answer = seen.row_lacks(Ty(row.0), field)?;
         return facts.keep_const_holds(cond, &args, answer);
     }
-    let mut ground = crate::portable::PortableTys::new_in(alloc);
-    let mut out = crate::scratch_vec(alloc);
+    let mut ground = crate::portable::PortableTys::new_in();
+    let mut out = alloc::vec::Vec::new();
     {
         out.reserve_exact(args.len().min(INITIAL_ARGS));
-        let mut ex = Exporter { terms, facts: &*facts, rows, alloc };
+        let mut ex = Exporter { terms, facts: &*facts, rows };
         for &s in args.iter() {
             match crate::instance::export(&mut ex, Ty(s.0), &mut ground, 0)? {
                 Some(p) => out.push(p),
@@ -592,9 +583,8 @@ fn fill_const_holds<'a, 'f, W: World>(
 /// reached through another body's checked signature, output, or stored state. A caller
 /// converts each appended node before converting its parent and retains its read digest.
 pub(super) fn hidden_body_nodes<'w, W: World>(
-    question: crate::world::Question, hidden: crate::world::Hidden<'w>, reads: &mut Reads<'w, '_, W>,
+    question: crate::world::Question, hidden: crate::world::Hidden<'w>, reads: &mut Reads<'w, W>,
     ordered: &mut alloc::vec::Vec<(crate::world::Question, crate::world::Hidden<'w>)>,
-    alloc: Alloc<'_>,
 ) -> Result<(), Stop> {
     use crate::error::{Limit, Malformed, table_alloc};
     use crate::portable::{PNode, PTy};
@@ -603,12 +593,11 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
     const MAX_NODES: usize = 65_536;
     // Retain at most one child past the limit to prove exhaustion without
     // reserving a buffer the size of an untrusted portable list.
-    struct Children<'v, 'a> {
+    struct Children<'v> {
         values: &'v mut alloc::vec::Vec<PTy>,
-        alloc: Alloc<'a>,
         result: Result<(), CheckError>,
     }
-    impl Extend<PTy> for Children<'_, '_> {
+    impl Extend<PTy> for Children<'_> {
         fn extend<I: IntoIterator<Item = PTy>>(&mut self, iter: I) {
             if self.result.is_ok() {
                 let remaining = (MAX_NODES + 1).saturating_sub(self.values.len());
@@ -618,15 +607,15 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
             }
         }
     }
-    let mut work = crate::scratch_vec(alloc);
-    let mut finished = crate::zir::Guarded::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), alloc);
-    let mut children = crate::scratch_vec::<PTy>(alloc);
+    let mut work = alloc::vec::Vec::new();
+    let mut finished = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut children = alloc::vec::Vec::<PTy>::new();
     work.push((question, hidden, false));
     while let Some((q, h, leave)) = work.pop() {
         let key = (q, h.ty);
         let node = h.types.node(h.ty)?;
         if leave {
-            let _previous = finished.value_mut().reserve_and_insert(key, true).map_err(|r| table_alloc(r.why))?;
+            let _previous = { let table = &mut finished; let key = key; let value = true; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) }.map_err(table_alloc)?;
             if matches!(node, PNode::Closure { .. } | PNode::Coroutine { .. }) {
                 ordered.push((q, h));
             }
@@ -640,11 +629,11 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
         if finished.len() >= MAX_NODES || work.len() >= MAX_NODES {
             return Err(CheckError::Limit(Limit::HiddenBodyNodes { record: q, node: h.ty, limit: MAX_NODES }).into());
         }
-        let _previous = finished.value_mut().reserve_and_insert(key, false).map_err(|r| table_alloc(r.why))?;
+        let _previous = { let table = &mut finished; let key = key; let value = false; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) }.map_err(table_alloc)?;
         work.push((q, h, true));
         children.clear();
         if !matches!(node, PNode::Future(..)) {
-            let mut sink = Children { values: &mut children, alloc, result: Ok(()) };
+            let mut sink = Children { values: &mut children, result: Ok(()) };
             h.types.children_of(node, &mut sink)?;
             sink.result?;
         }
@@ -698,11 +687,11 @@ pub(super) fn hidden_body_nodes<'w, W: World>(
     Ok(())
 }
 
-impl<W: World> crate::instance::Asked<'_, '_, '_, W> {
+impl<W: World> crate::instance::Asked<'_, '_, W> {
     /// A nominal coroutine carries the defining item's arguments. Its output and
     /// stored types come from the same read used to lower that type in a body.
     pub(crate) fn import_coroutine(
-        &mut self, cx: &mut InferCtxIn<'_, '_>, owner: ItemKey, ordinal: u32, args: TyList, depth: u32,
+        &mut self, cx: &mut InferCtxIn<'_>, owner: ItemKey, ordinal: u32, args: TyList, depth: u32,
     ) -> Result<Ty, Stop> {
         let q = crate::world::Question::Coroutine(owner, ordinal);
         // Instance selection can use a coroutine's nominal identity and output
@@ -714,7 +703,7 @@ impl<W: World> crate::instance::Asked<'_, '_, '_, W> {
             TypingMode::Analysis | TypingMode::Coherence => self.reads.coroutine(owner, ordinal)?,
         }
             .ok_or(CheckError::Malformed(crate::error::Malformed::NoRecord(q)))?;
-        let mut subst = crate::scratch_vec(cx.alloc());
+        let mut subst = alloc::vec::Vec::new();
         { 
             subst.reserve_exact(crate::u32_to_usize(cx.list_len(args)).min(INITIAL_ARGS));
             for i in 0..cx.list_len(args) {
@@ -738,11 +727,8 @@ impl<W: World> crate::instance::Asked<'_, '_, '_, W> {
     }
 }
 
-impl<'a, 'f> InferCtxIn<'a, 'f> {
+impl<'a> InferCtxIn<'a> {
     /// The allocator the check's caller handed in (D102): what this check's scratch lives in.
-    pub(crate) fn alloc(&self) -> Alloc<'a> {
-        self.alloc
-    }
 
     /// A block imported at the root of writeback uses the owner's identity arguments.
     /// Inside a signature the enclosing import supplies its substitution.
@@ -760,7 +746,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         if crate::u32_to_usize(count) > blaze_solve::fold::MAX_WALK {
             return Err(CheckError::Limit(crate::error::Limit::Interner));
         }
-        let mut args = crate::scratch_vec(self.alloc);
+        let mut args = alloc::vec::Vec::new();
         { 
             args.reserve_exact(crate::u32_to_usize(count).min(INITIAL_ARGS));
             for i in 0..count {
@@ -779,7 +765,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         let def = self.terms.bdef(SDef(crate::coroutine_id::coroutine_def(owner, ordinal)));
         let list = self.blist(args);
         let n = self.terms.cx.tys.list_len(list);
-        let mut all = crate::scratch_vec(self.alloc);
+        let mut all = alloc::vec::Vec::new();
         { 
             all.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS) + 2);
             all.push(self.bty(output).arg());
@@ -818,13 +804,13 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     }
 }
 
-impl<'a> InferCtxIn<'a, 'a> {
+impl<'a> InferCtxIn<'a> {
     /// A context that checks a body, or answers a question asked while bodies are checked
     /// (`TypingMode::Analysis`): an opaque type outside its defining body is rigid, only its
     /// item bounds usable (the Reference, "Impl trait", "Abstract return types"); an auto
     /// trait still sees its hidden type (blaze-solve structural.rs).
-    pub fn analysis_in(alloc: Alloc<'a>) -> InferCtx<'a> {
-        InferCtxIn::in_mode(alloc, FactCache::new_in(alloc), TypingMode::Analysis)
+    pub fn analysis_in() -> InferCtx<'a> {
+        InferCtxIn::in_mode(FactCache::new_in(), TypingMode::Analysis)
     }
 
     /// A context that answers a question AFTER type checking, at an instance's ground
@@ -834,30 +820,30 @@ impl<'a> InferCtxIn<'a, 'a> {
     /// layer per normalization (blaze-solve alias.rs `normalize_opaque_type`). A where-clause
     /// `<F as FnOnce<()>>::Output == U` with `F` a fn returning `impl Trait` and `U` that
     /// opaque's hidden type holds only so (suite/opaque_hidden_closure.rs).
-    pub fn post_analysis_in(alloc: Alloc<'a>) -> InferCtx<'a> {
-        InferCtxIn::in_mode(alloc, FactCache::new_in(alloc), TypingMode::PostAnalysis)
+    pub fn post_analysis_in() -> InferCtx<'a> {
+        InferCtxIn::in_mode(FactCache::new_in(), TypingMode::PostAnalysis)
     }
 
     /// [`InferCtx::analysis_in`] under its old name, for the callers outside this crate's
     /// writer's files until the one rewrite of every site (`InferCtx::new_in($A)` to
     /// `InferCtx::analysis_in($A)`) removes it: a new caller names its mode.
-    pub fn new_in(alloc: Alloc<'a>) -> InferCtx<'a> {
-        InferCtxIn::in_mode(alloc, FactCache::new_in(alloc), TypingMode::Analysis)
+    pub fn new_in() -> InferCtx<'a> {
+        InferCtxIn::in_mode(FactCache::new_in(), TypingMode::Analysis)
     }
 }
 
-impl<'a, 'f> InferCtxIn<'a, 'f> {
+impl<'a> InferCtxIn<'a> {
     /// A context for checking a body using a caller-owned [`FactCache<'f>`] whose lifetime `'f`
     /// is independent of this round's scratch allocator `alloc` (`'a`), so the caller can reclaim
     /// the round's entire scratch frame between check rounds while keeping a stretch-reused
     /// fact cache alive.
-    pub fn analysis_with_facts_in(alloc: Alloc<'a>, facts: FactCache<'f>) -> InferCtxIn<'a, 'f> {
-        InferCtxIn::in_mode(alloc, facts, TypingMode::Analysis)
+    pub fn analysis_with_facts_in(facts: FactCache) -> InferCtxIn<'a> {
+        InferCtxIn::in_mode(facts, TypingMode::Analysis)
     }
 
     /// Return facts and empty columns. No round allocation escapes with them.
-    pub fn into_facts(mut self) -> FactCache<'f> {
-        if !self.buffers.oversized() && self.buffers.obs.allocator().same(self.facts.alloc()) {
+    pub fn into_facts(mut self) -> FactCache {
+        if !self.buffers.oversized() {
             self.buffers.clear();
             self.facts.idle_buffers = Some(self.buffers);
         }
@@ -867,7 +853,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     /// Attach a request table to this checker when the world does not own
     /// one. Scope identity still comes from World::impl_scope_fingerprint.
     /// Without it, proofs stay local to the checker or its recorder.
-    pub fn with_obligation_cache(mut self, cache: &'a crate::SharedObligationCache<'a>) -> Self {
+    pub fn with_obligation_cache(mut self, cache: &'a crate::SharedObligationCache) -> Self {
         self.shared_obligations = Some(cache);
         self
     }
@@ -879,17 +865,16 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             && self.error_at == self.buffers.errors.len() && self.rows.malformed.get().is_none() && !self.observe_roots
     }
 
-    fn in_mode(alloc: Alloc<'a>, mut facts: FactCache<'f>, mode: TypingMode) -> InferCtxIn<'a, 'f> {
-        let buffers = facts.idle_buffers.take().unwrap_or_else(|| scratch::BodyBuffers::new_in(facts.alloc()));
+    fn in_mode(mut facts: FactCache, mode: TypingMode) -> InferCtxIn<'a> {
+        let buffers = facts.idle_buffers.take().unwrap_or_else(|| scratch::BodyBuffers::new_in());
         InferCtxIn {
             mode,
-            norm_memo: Map::with_hasher_in(FixedState::default(), alloc),
-            alloc,
-            terms: Terms::new_in(alloc),
-            obligations: crate::obligation_cache::ObligationCache::new_in(alloc),
+            norm_memo: Map::with_hasher(FixedState::default()),
+            terms: Terms::new_in(),
+            obligations: crate::obligation_cache::ObligationCache::new_in(),
             shared_obligations: None,
             facts,
-            solver: Solver::new_in(alloc),
+            solver: Solver::new(),
             observe_roots: false,
             env_clauses: Vec::new(),
             env: None,
@@ -897,13 +882,13 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
             obs_floor: 0,
             first_pending_ob: 0,
             first_active_ob: 0,
-            obs_2arg_by_trait: Map::with_hasher_in(FixedState::default(), alloc),
+            obs_2arg_by_trait: Map::with_hasher(FixedState::default()),
             obs_rollback_epoch: 0,
-            closure_obs: ClosureObsCache::new_in(alloc),
+            closure_obs: ClosureObsCache::new_in(),
             error_at: 0,
-            rows: BodyRows::new_in(alloc),
+            rows: BodyRows::new_in(),
             solver_reads: Vec::new(),
-            fulfill: Some(Fulfill::new_in(alloc)),
+            fulfill: Some(Fulfill::new()),
             fulfill_env: None,
             fulfill_registered: 0,
             fulfill_undo: 0,
@@ -926,19 +911,19 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     }
 
     /// The shared view of this context's terms ([`Seen`]).
-    fn seen(&self) -> Seen<'_, 'a, 'f> {
+    fn seen(&self) -> Seen<'_> {
         Seen { terms: &self.terms, facts: &self.facts, rows: &self.rows }
     }
 
     /// The parts of this context a ground export reads and adopts into ([`Exporter`]).
-    pub(crate) fn exporter(&mut self) -> Exporter<'_, 'a, 'f> {
-        Exporter { terms: &mut self.terms, facts: &self.facts, rows: &mut self.rows, alloc: self.alloc }
+    pub(crate) fn exporter(&mut self) -> Exporter<'_> {
+        Exporter { terms: &mut self.terms, facts: &self.facts, rows: &mut self.rows }
     }
 
     /// The `AmbiguityByOrder` plant: each pending trait obligation whose self type has a shape
     /// takes the first impl of its bucket whose header unifies.
     #[cfg(test)]
-    fn settle_by_order<W: World>(&mut self, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
+    fn settle_by_order<W: World>(&mut self, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
         for i in self.obs_floor.max(self.first_pending_ob)..self.buffers.obs.len() {
             if self.buffers.state[i] != State::Pending {
                 continue;
@@ -1000,7 +985,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     }
 
     /// The trace kept since [`InferCtx::trace_trait_goals`], ending it.
-    pub fn take_trace(&mut self) -> Option<blaze_solve::witness::Trace<'a>> {
+    pub fn take_trace(&mut self) -> Option<blaze_solve::witness::Trace> {
         self.solver.take_trace()
     }
 
@@ -1074,7 +1059,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         };
         let bl = self.blist(args);
         let n = self.terms.cx.tys.list_len(bl);
-        let mut all = crate::scratch_vec(self.alloc);
+        let mut all = alloc::vec::Vec::new();
         { 
             all.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS) + 3);
             for i in 0..n {
@@ -1109,7 +1094,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     }
 }
 
-impl<'x, 'a, 'f> Seen<'x, 'a, 'f> {
+impl<'x> Seen<'x> {
     /// Notes that handle `node` could not be read (`what`), keeping the first such note, and
     /// gives `stand_in` (`InferCtx::unreadable`).
     fn unreadable<T>(self, node: u32, what: crate::error::Unreadable, stand_in: T) -> T {
@@ -1400,19 +1385,16 @@ impl<'x, 'a, 'f> Seen<'x, 'a, 'f> {
     }
 }
 
-impl<'x, 'a, 'f> Exporter<'x, 'a, 'f> {
+impl<'x> Exporter<'x> {
     pub(crate) fn record_names(&self, schema: RecordSchema) -> Option<&[Name]> {
         self.facts.schema_names(schema)
     }
 
-    fn seen(&self) -> Seen<'_, 'a, 'f> {
+    fn seen(&self) -> Seen<'_> {
         Seen { terms: &*self.terms, facts: self.facts, rows: &*self.rows }
     }
 
     /// The allocator the check's caller handed in (D102).
-    pub(crate) fn alloc(&self) -> Alloc<'a> {
-        self.alloc
-    }
 
     /// One level of `t` (`TypeCtx::view`, the same body: [`Seen::view`]).
     pub(crate) fn view(&self, t: Ty) -> TyView {
@@ -1443,7 +1425,7 @@ impl<'x, 'a, 'f> Exporter<'x, 'a, 'f> {
         }
         // The arena cannot see the region union table. The solver's DAG
         // resolver also retains explicit binder counts and declared effects.
-        let mut scratch = blaze_solve::fold::Scratch::new_in(self.alloc);
+        let mut scratch = blaze_solve::fold::Scratch::new();
         let resolved = blaze_solve::fold::resolve(self.terms, &mut scratch, STy(n.bits()))?;
         Ok(Ty(resolved.0))
     }
@@ -1482,7 +1464,7 @@ impl<'x, 'a, 'f> Exporter<'x, 'a, 'f> {
                 if tys.list_len(l).checked_sub(3) != Some(n) {
                     return Err(unseen());
                 }
-                let mut owner_args = crate::scratch_vec(self.alloc);
+                let mut owner_args = alloc::vec::Vec::new();
                 { 
                     owner_args.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS));
                     for i in 0..n {
@@ -1509,7 +1491,7 @@ impl<'x, 'a, 'f> Exporter<'x, 'a, 'f> {
                 };
                 let TyKind::Tuple(ins) = tys.ty_kind(tupled) else { return Err(unseen()) };
                 let m = tys.list_len(ins);
-                let mut flat = crate::scratch_vec(self.alloc);
+                let mut flat = alloc::vec::Vec::new();
                 { 
                     flat.reserve_exact(crate::u32_to_usize(m).min(INITIAL_ARGS) + 1);
                     for i in 0..m {
@@ -1543,7 +1525,7 @@ impl<'x, 'a, 'f> Exporter<'x, 'a, 'f> {
                 let (Some(o), Some(i)) = (tys.list_get(l, 0).and_then(blaze_ty::Arg::ty), tys.list_get(l, 1).and_then(blaze_ty::Arg::ty)) else {
                     return Err(unseen());
                 };
-                let mut owner_args = crate::scratch_vec(self.alloc);
+                let mut owner_args = alloc::vec::Vec::new();
                 { 
                     owner_args.reserve_exact(crate::u32_to_usize(n).min(INITIAL_ARGS));
                     for index in 2..tys.list_len(l) {
@@ -1567,7 +1549,7 @@ impl<'x, 'a, 'f> Exporter<'x, 'a, 'f> {
     }
 }
 
-impl<'a, 'f> InferCtxIn<'a, 'f> {
+impl<'a> InferCtxIn<'a> {
     /// A closure's signature (a `FnPtr`, inputs then output) in the solver's "rust-call" form:
     /// its one input the tuple of the closure's inputs (blaze-solve builtin.rs `callable`).
     fn rust_call_sig(&mut self, sig: Ty) -> Result<blaze_ty::Ty, CheckError> {
@@ -1578,7 +1560,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         let Some(output) = self.list_len(io).checked_sub(1) else {
             return Err(CheckError::Malformed(crate::error::Malformed::Unreadable { node: sig.0, what: crate::error::Unreadable::ClosureSig }));
         };
-        let mut ins = crate::scratch_vec(self.alloc);
+        let mut ins = alloc::vec::Vec::new();
         { 
             ins.reserve_exact(crate::u32_to_usize(output).min(INITIAL_ARGS));
             for i in 0..output {
@@ -1607,7 +1589,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         if regions == old {
             return children;
         }
-        let mut all = crate::scratch_vec(self.alloc);
+        let mut all = alloc::vec::Vec::new();
         { 
             all.reserve_exact(regions.len().saturating_add(rest.len()).min(INITIAL_ARGS));
             all.extend_from_slice(regions);
@@ -1651,17 +1633,17 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     /// Answers the solver's question `q` through `reads`. A `where const` condition's arguments
     /// are terms of this context: exported as a ground table, which names the condition's
     /// record; every other question is the fact cache's.
-    fn fill<W: World>(&mut self, q: blaze_solve::facts::Question, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
+    fn fill<W: World>(&mut self, q: blaze_solve::facts::Question, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
         if let blaze_solve::facts::Question::Specializes(a, b) = q {
             return self.fill_specializes(a, b, reads);
         }
         let blaze_solve::facts::Question::ConstHolds(cond, list) = q else { return self.facts.fill(q, reads) };
-        fill_const_holds(&mut self.terms, &mut self.facts, &mut self.rows, reads, self.alloc, cond, list)
+        fill_const_holds(&mut self.terms, &mut self.facts, &mut self.rows, reads, cond, list)
     }
 
     /// Answers the solver's `Specializes(a, b)` (the free [`fill_specializes`]).
-    fn fill_specializes<W: World>(&mut self, a: SDef, b: SDef, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
-        fill_specializes(&mut self.facts, reads, self.alloc, self.spec_depth, &mut self.need_rounds, a, b)
+    fn fill_specializes<W: World>(&mut self, a: SDef, b: SDef, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
+        fill_specializes(&mut self.facts, reads, self.spec_depth, &mut self.need_rounds, a, b)
     }
 
     /// Runs `solve` with this context's pull source, then: the solver's time without the
@@ -1669,11 +1651,11 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     /// and a failed fill's reason returned before the solver's stop.
     fn pulled<W: World, R>(
         &mut self,
-        reads: &mut Reads<'_, '_, W>,
-        solve: impl FnOnce(&mut Solver<'a>, &mut Terms<'a>, &mut Pull<'_, 'a, 'f, '_, '_, W>, &mut Vec<blaze_solve::Read>) -> Result<R, blaze_solve::Stop>,
+        reads: &mut Reads<'_, W>,
+        solve: impl FnOnce(&mut Solver, &mut Terms, &mut Pull<'_, '_, W>, &mut Vec<blaze_solve::Read>) -> Result<R, blaze_solve::Stop>,
     ) -> Result<Result<R, blaze_solve::Stop>, Stop> {
         let at = reads.stamp();
-        let mut src = Pull::new(&mut self.facts, &mut self.rows, reads, self.alloc, self.spec_depth);
+        let mut src = Pull::new(&mut self.facts, &mut self.rows, reads, self.spec_depth);
         #[cfg(test)]
         {
             src.stop = self.stop_for_facts;
@@ -1723,7 +1705,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     /// error and use the query's conservative answer until `take_malformed`.
     fn resolved_list_has(&mut self, args: TyList, solver_flag: u16, on_error: bool) -> bool {
         let l = self.slist(args);
-        let mut scratch = blaze_solve::fold::Scratch::new_in(self.alloc);
+        let mut scratch = blaze_solve::fold::Scratch::new();
         for i in 0..l.len {
             let t = self.terms.list_get(l, i);
             let has = match blaze_solve::fold::resolve(&mut self.terms, &mut scratch, t) {
@@ -1782,7 +1764,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     }
 
     /// The param env, interned (filling its facts first).
-    fn env<W: World>(&mut self, reads: &mut Reads<'_, '_, W>) -> Result<EnvId, Stop> {
+    fn env<W: World>(&mut self, reads: &mut Reads<'_, W>) -> Result<EnvId, Stop> {
         if let Some(e) = self.env {
             return Ok(e);
         }
@@ -1806,7 +1788,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     }
 
     /// Evaluates one goal now, filling facts until it answers.
-    fn evaluate<W: World>(&mut self, pred: Pred, reads: &mut Reads<'_, '_, W>) -> Result<Answer, Stop> {
+    fn evaluate<W: World>(&mut self, pred: Pred, reads: &mut Reads<'_, W>) -> Result<Answer, Stop> {
         let env = self.env(reads)?;
         let mode = self.mode;
         for _ in 0..MAX_FILLS {
@@ -1831,7 +1813,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         &mut self,
         goal: Goal,
         steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, '_, W>
+        reads: &mut Reads<'_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         let env = self.env(reads)?;
         let pred = self.pred(goal);
@@ -1849,18 +1831,17 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         env: EnvId,
         pred: Pred,
         steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, '_, W>
+        reads: &mut Reads<'_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         use blaze_solve::why_no::Leaf;
         use crate::diag::WhyLeaf;
         let mark = self.var_mark();
-        let alloc = self.alloc;
         let mode = self.mode;
         for _ in 0..MAX_FILLS {
             let g = SGoal { env, pred, bound: 0 };
             let r = self.pulled(reads, |solver, terms, src, sr| {
                 let why = solver.why_no(&mut *terms, src, mode, g, sr)?;
-                let mut rows = crate::scratch_vec(alloc);
+                let mut rows = alloc::vec::Vec::new();
                 rows.reserve_exact(why.steps.len().min(INITIAL_ARGS));
                 for st in why.steps.iter() {
                     let goal = if let Some((_, SGoal { pred: Pred::Trait { trait_, args, polarity: Polarity::Positive }, .. }))
@@ -1961,7 +1942,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     /// walk passes its limit.
     fn why_adopt(&mut self, args: TyList) -> bool {
         let l = self.slist(args);
-        let mut made = crate::scratch_vec(self.alloc);
+        let mut made = alloc::vec::Vec::new();
         for i in 0..l.len {
             let t = self.terms.list_get(l, i);
             let walked = blaze_solve::fold::visit(&self.terms, &mut self.buffers.visit_work, t, |t, k| {
@@ -1986,7 +1967,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         &mut self,
         goal: Goal,
         skip: &dyn Fn(ItemKey) -> bool,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
     ) -> Result<(Answer, Option<ItemKey>), Stop> {
         let env = self.env(reads)?;
         let pred = self.pred(goal);
@@ -2036,7 +2017,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         &mut self,
         goal: Goal,
         steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, '_, W>
+        reads: &mut Reads<'_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         let env = self.env(reads)?;
         let pred = self.pred(goal);
@@ -2051,17 +2032,16 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         env: EnvId,
         pred: Pred,
         steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, '_, W>
+        reads: &mut Reads<'_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         use blaze_solve::why_maybe::{Leaf, LimitHit, Unopened};
         use crate::diag::{WhyLeaf, WhyLimit};
-        let alloc = self.alloc;
         let mode = self.mode;
         for _ in 0..MAX_FILLS {
             let g = SGoal { env, pred, bound: 0 };
             let r = self.pulled(reads, |solver, terms, src, sr| {
                 let why = solver.why_maybe(&mut *terms, src, mode, g, sr)?;
-                let mut rows = crate::scratch_vec(alloc);
+                let mut rows = alloc::vec::Vec::new();
                 rows.reserve_exact(why.steps.len().min(INITIAL_ARGS));
                 for st in why.steps.iter() {
                     let goal = if let Some((_, SGoal { pred: Pred::Trait { trait_, args, polarity: Polarity::Positive }, .. }))
@@ -2179,7 +2159,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     /// One newly registered structural root. A batch, a woken goal or a
     /// solver with another source of reads must retain its normal wake
     /// order and trace. Inspect raw terms, never a variable's current binding.
-    fn structural_root<W: World>(&self, i: usize, reads: &Reads<'_, '_, W>) -> Option<crate::obligation_cache::Structural> {
+    fn structural_root<W: World>(&self, i: usize, reads: &Reads<'_, W>) -> Option<crate::obligation_cache::Structural> {
         use crate::portable::PNode;
         // Older roots can still have wake entries even after an ambiguity
         // diagnostic. Only bypass fulfillment for the sole obligation.
@@ -2219,7 +2199,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         crate::obligation_cache::Structural::new(reads, trait_, args, node)
     }
 
-    fn select<W: World>(&mut self, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
+    fn select<W: World>(&mut self, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
         let i = self.first_pending_ob.max(self.obs_floor);
         let Some(root) = self.structural_root(i, reads) else { return self.fulfill_pending(reads) };
         let cold = self.facts.cold_structural_facts();
@@ -2231,7 +2211,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         if !cold {
             return self.fulfill_pending(reads);
         }
-        reads.structural_reads = Some(alloc::boxed::Box::new_in(crate::obligation_cache::Witness::new(), reads.alloc()));
+        reads.structural_reads = Some(alloc::boxed::Box::new(crate::obligation_cache::Witness::new()));
         let result = self.fulfill_pending(reads);
         let Some(&state) = self.buffers.state.get(i) else {
             root.finish(reads, State::Pending, false, shared);
@@ -2241,14 +2221,14 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         result
     }
 
-    fn fulfill_pending<W: World>(&mut self, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
+    fn fulfill_pending<W: World>(&mut self, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
         let env = self.env(reads)?;
         let mode = self.mode;
         if self.fulfill_env != Some(env) {
             self.invalidate_fulfill();
         }
         for _ in 0..MAX_FILLS {
-            let mut f = self.fulfill.take().unwrap_or_else(|| Fulfill::new_in(self.alloc));
+            let mut f = self.fulfill.take().unwrap_or_else(|| Fulfill::new());
             if self.fulfill_dirty {
                 f.clear();
                 self.buffers.fulfill_obs.clear();
@@ -2350,7 +2330,7 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
         shape: crate::world::Shape,
         bucket: &[ItemKey],
         goal_args: TyList,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
         out: &mut alloc::vec::Vec<ItemKey>,
     ) -> Result<(), crate::instance::ResolveError> {
         let s_args = self.slist(goal_args);
@@ -2366,7 +2346,6 @@ impl<'a, 'f> InferCtxIn<'a, 'f> {
     fn push_ob(&mut self, ob: Obligation, pred: Pred) -> Result<(), CheckError> {
         let idx = crate::table_index(self.buffers.obs.len())?;
         if let Some(trait_) = self.indexed_trait(ob.goal) {
-            let alloc = self.alloc;
             let epoch = self.obs_rollback_epoch;
             let entry = self.obs_2arg_by_trait.entry(trait_).or_insert_with(|| TraitObs {
                 indices: Vec::new(),
@@ -2413,28 +2392,30 @@ fn why_cand(c: blaze_solve::witness::Choice) -> crate::diag::WhyCand {
     }
 }
 
-impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
+impl<'a> TypeCtx for InferCtxIn<'a> {
     type Snapshot = InferSnapshot;
 
-    fn union_try_adjustments<'s>(
-        &mut self, target: TyList, sites: &[(ExprId, Ty, Ty)], alloc: Alloc<'s>,
+    fn union_try_adjustments(
+        &mut self, target: TyList, sites: &[(ExprId, Ty, Ty)],
     ) -> Result<Vec<Result<Option<crate::AdjustKind>, blaze_ty::union_ty::UnionError>>, CheckError> {
         use crate::error::table_alloc;
         use crate::rules::union_try::check_union_try_sites;
         use blaze_ty::union_ty::{UnionError, UnionTy};
 
-        let mut results = Vec::try_with_capacity(sites.len()).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-        let mut raw = crate::scratch_vec(alloc);
-        let mut tags = HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut results = Vec::try_with_capacity(sites.len()).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        let mut raw = alloc::vec::Vec::new();
+        let mut tags = HashMap::with_hasher(foldhash::fast::FixedState::default());
         for i in 0..self.list_len(target) {
             let member = self.bty(self.list_get(target, i));
             // Canonicalization sorts and collapses duplicates. Keep the first original tag.
-            tags.reserve_or_insert_with(&member, |&ty| (ty, i)).map_err(table_alloc)?;
+            if !tags.contains_key(&member) {
+                tags.try_reserve(1).map_err(table_alloc)?;
+                tags.insert(member, i);
+            }
             raw.push(member);
         }
-        let union = match UnionTy::from_members(&mut self.terms.cx, raw.as_slice(), alloc) {
+        let union = match UnionTy::from_members(&mut self.terms.cx, raw.as_slice()) {
             Ok(union) => union,
-            Err(UnionError::AllocationRefused(cause)) => return Err(table_alloc(cause)),
             Err(error) => {
                 for _site in sites {
                     results.push(Err(error));
@@ -2442,12 +2423,12 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
                 return Ok(results);
             }
         };
-        let mut inputs = crate::scratch_vec(alloc);
+        let mut inputs = alloc::vec::Vec::new();
         for &(expr, ok, src) in sites {
             let site = (expr, self.bty(ok), self.bty(src));
             inputs.push(site);
         }
-        for result in check_union_try_sites(&mut self.terms.cx, inputs.iter().copied(), &union, alloc) {
+        for result in check_union_try_sites(&mut self.terms.cx, inputs.iter().copied(), &union) {
             let adjustment = match result.map(|decision| decision.adjust) {
                 Ok(Some(crate::AdjustKind::UnionInject { variant })) => {
                     let member = union.members().get(crate::u32_to_usize(variant))
@@ -2456,7 +2437,6 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
                         .ok_or(UnionError::UnknownMember { key: member.key })
                 }
                 Ok(adjust) => Ok(adjust),
-                Err(UnionError::AllocationRefused(cause)) => return Err(table_alloc(cause)),
                 Err(error) => Err(error),
             };
             results.push(adjustment);
@@ -2983,7 +2963,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
 
     fn select_writeback_impl<W: World>(
         &mut self,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
         own: crate::instance::OwnClosures<'_>,
         trait_: ItemKey,
         args: &[crate::portable::PTy],
@@ -3022,11 +3002,11 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         self.push_ob(ob, p)
     }
 
-    fn select_where_possible<W: World>(&mut self, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
+    fn select_where_possible<W: World>(&mut self, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
         self.select(reads)
     }
 
-    fn select_all<W: World>(&mut self, reads: &mut Reads<'_, '_, W>) -> Result<(), Stop> {
+    fn select_all<W: World>(&mut self, reads: &mut Reads<'_, W>) -> Result<(), Stop> {
         self.select(reads)?;
         #[cfg(test)]
         if self.plant == InferPlant::AmbiguityByOrder {
@@ -3069,7 +3049,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         Ok(())
     }
 
-    fn may_hold<W: World>(&mut self, goal: Goal, reads: &mut Reads<'_, '_, W>) -> Result<bool, Stop> {
+    fn may_hold<W: World>(&mut self, goal: Goal, reads: &mut Reads<'_, W>) -> Result<bool, Stop> {
         let s = self.snapshot();
         let pred = self.pred(goal);
         let r = self.evaluate(pred, reads);
@@ -3081,7 +3061,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         &mut self,
         goal: Goal,
         steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, '_, W>
+        reads: &mut Reads<'_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         self.why_walk(goal, steps, reads)
     }
@@ -3090,7 +3070,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         &mut self,
         goal: Goal,
         steps: &mut alloc::vec::Vec<crate::diag::PendingWhyStep>,
-        reads: &mut Reads<'_, '_, W>
+        reads: &mut Reads<'_, W>
     ) -> Result<Option<crate::diag::WhyLeaf>, Stop> {
         self.why_maybe_walk(goal, steps, reads)
     }
@@ -3099,13 +3079,13 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         &mut self,
         goal: Goal,
         skip: &dyn Fn(ItemKey) -> bool,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
     ) -> Result<(Answer, Option<ItemKey>), Stop> {
         InferCtxIn::probe_answer(self, goal, skip, reads)
     }
 
-    fn why_leaf<W: World>(&mut self, goal: Goal, reads: &mut Reads<'_, '_, W>) -> Result<Option<(ItemKey, TyList)>, Stop> {
-        let mut steps = crate::scratch_vec(self.alloc);
+    fn why_leaf<W: World>(&mut self, goal: Goal, reads: &mut Reads<'_, W>) -> Result<Option<(ItemKey, TyList)>, Stop> {
+        let mut steps = alloc::vec::Vec::new();
         if self.why_walk(goal, &mut steps, reads)?.is_none() || steps.len() < 2 {
             return Ok(None);
         }
@@ -3117,7 +3097,7 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         trait_: ItemKey,
         args: TyList,
         name: Name,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
     ) -> Result<Option<Normalized>, Stop> {
         let non_ground_mask = blaze_ty::Flags::TY_INFER | blaze_ty::Flags::CT_INFER | blaze_ty::Flags::RE_INFER;
         let args_flags = self.terms.cx.tys.node_flags(self.blist(args).node());
@@ -3447,10 +3427,10 @@ impl<'a, 'f> TypeCtx for InferCtxIn<'a, 'f> {
         &mut self,
         shape: crate::world::Shape,
         name: Name,
-        reads: &mut Reads<'_, '_, W>,
+        reads: &mut Reads<'_, W>,
         out: &mut alloc::vec::Vec<crate::world::AssocItem>
     ) -> Result<(), Stop> {
-        out.try_extend_from_slice(self.facts.inherent(shape, name, reads)?).map_err(crate::error::table_alloc)?;
+        crate::error::extend(&mut *out, self.facts.inherent(shape, name, reads)?).map_err(crate::error::table_alloc)?;
         Ok(())
     }
 }
@@ -3515,8 +3495,7 @@ mod tests {
         use crate::ids::ExprId;
         use blaze_ty::union_ty::UnionError;
 
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut infer = InferCtx::new_in(alloc);
+        let mut infer = InferCtx::new_in();
         let ok = infer.mk(TyView::Bool)?;
         let t = infer.mk(TyView::Param(0))?;
         let u = infer.mk(TyView::Param(1))?;
@@ -3524,7 +3503,7 @@ mod tests {
         let src = infer.mk(TyView::Union(generic))?;
         // A singleton source isolates destination validation from source overlap checks.
         let sites = [(ExprId(0), ok, t), (ExprId(1), ok, src)];
-        let adjustments = infer.union_try_adjustments(generic, &sites, alloc)?;
+        let adjustments = infer.union_try_adjustments(generic, &sites)?;
         assert!(matches!(
             adjustments.as_slice(),
             [Err(UnionError::ParamOverlap { .. }), Err(UnionError::ParamOverlap { .. })]
@@ -3537,7 +3516,7 @@ mod tests {
         let src = infer.mk(TyView::Union(pair))?;
         let sites = [(ExprId(0), ok, src)];
         for (members, expected) in [(pair, None), (wider, Some(crate::AdjustKind::UnionWiden))] {
-            let adjustments = infer.union_try_adjustments(members, &sites, alloc)?;
+            let adjustments = infer.union_try_adjustments(members, &sites)?;
             assert_eq!(adjustments.as_slice(), &[Ok(expected)]);
         }
         Ok(())
@@ -3545,7 +3524,7 @@ mod tests {
 
     #[test]
     fn view_lists_retain_object_bounds_and_function_headers() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = InferCtx::new_in();
         let param = cx.terms.cx.tys.re_early_param(0);
         let bound = cx.terms.cx.tys.re_bound(0, 0);
         let placeholder = cx.terms.cx.tys.re_placeholder(blaze_ty::Universe(1), 0);
@@ -3594,7 +3573,7 @@ mod tests {
 
     #[test]
     fn overflow_stays_active_across_probe_rollback() -> Result<(), Stop> {
-        let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = InferCtx::new_in();
         let ty = cx.mk(TyView::Bool)?;
         let ob = Obligation { goal: Goal::WellFormed(ty), cause: crate::ty::Cause::Body };
         cx.register(ob)?;
@@ -3615,7 +3594,7 @@ mod tests {
         // diagnostic when the body resumes. Neither overflow is pending.
         let mut world = crate::fixture::Fx::new();
         world.finish();
-        let mut reads = Reads::new_in(&world, cx.alloc);
+        let mut reads = Reads::new_in(&world);
         cx.set_state(2, State::Overflow);
         cx.obs_floor = 2;
         cx.invalidate_fulfill();
@@ -3638,7 +3617,7 @@ mod tests {
 
     #[test]
     fn list_scratch_preserves_const_arguments_after_a_sort_error() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = InferCtx::new_in();
         let constant = cx.mk(TyView::ConstParam(1))?;
         let bad = Ty(cx.mk_list(&[])?.0);
         let mut args = [constant; 9];
@@ -3657,7 +3636,7 @@ mod tests {
 
     #[test]
     fn list_queries_follow_bindings_and_keep_const_arguments() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = InferCtx::new_in();
         let var = cx.fresh(VarKind::Ty)?;
         let args = cx.mk_list(&[var])?;
         assert!(cx.list_has_infer(args));
@@ -3679,7 +3658,7 @@ mod tests {
 
     #[test]
     fn hints_cannot_export_probe_region_handles() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = InferCtx::new_in();
         let mark = cx.var_mark();
         let probe = cx.snapshot();
         let region = cx.terms.cx.next_region_var();
@@ -3701,7 +3680,7 @@ mod tests {
 
     #[test]
     fn region_inference_alone_does_not_require_list_resolution() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = InferCtx::new_in();
         let region = cx.terms.cx.next_region_var();
         let reference = cx.terms.cx.tys.reference(region, blaze_ty::Ty::BOOL, blaze_ty::Mutability::Not);
         assert!(cx.terms.cx.tys.props().has_infer(reference));
@@ -3715,7 +3694,7 @@ mod tests {
 
     #[test]
     fn property_query_records_a_list_passed_as_a_type() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = InferCtx::new_in();
         let bad = Ty(cx.mk_list(&[])?.0);
         assert_eq!(cx.prop_state(bad, blaze_ty::Prop::IS_COPY), blaze_ty::PropState::Unknown);
         assert_eq!(cx.take_malformed(), Some(crate::error::Malformed::Unreadable {
@@ -3726,7 +3705,7 @@ mod tests {
 
     #[test]
     fn list_flag_rejection_still_records_a_bad_handle() -> Result<(), CheckError> {
-        let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
+        let mut cx = InferCtx::new_in();
         let bad = TyList(cx.mk(TyView::Bool)?.0);
         let error = crate::error::Malformed::Unreadable { node: bad.0, what: crate::error::Unreadable::NotAList };
         assert!(!cx.list_has_infer(bad));
@@ -3753,8 +3732,8 @@ mod tests {
         world.imp("project", 0, input, Some((project, &[])), &[("Out", output)], std::vec![middle_bound]);
         world.finish();
 
-        let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
-        let mut reads = Reads::new_in(&world, cx.alloc);
+        let mut cx = InferCtx::new_in();
+        let mut reads = Reads::new_in(&world);
         let ty = cx.mk(TyView::Uint(UintTy::U8))?;
         let args = cx.mk_list(&[ty])?;
         let name = Name::of("Out");

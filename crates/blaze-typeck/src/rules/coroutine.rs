@@ -26,7 +26,6 @@
 //! A failed auto-trait obligation on that superset can be decided only on the saved locals
 //! and captures, including the pending `IntoFuture` at the suspend point.
 
-use blaze_own::cap::VecCompat;
 use alloc::vec::Vec;
 use core::ops::Range;
 
@@ -68,7 +67,7 @@ impl crate::columns::Checked<'_> {
     }
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `async { body }`: `f.t` is the future, `f.u` its output, `f.a` the body's return site,
     /// `f.b` the divergence before it.
     pub(crate) fn expr_async_block(&mut self, mut f: Frame, e: ExprId, body: ExprId, capture: Capture) -> Result<Flow, Stop> {
@@ -176,12 +175,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if self.futures.is_empty() {
             return Ok(());
         }
-        let mut seen_expr = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
-        let mut bound = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
-        let mut exprs = crate::scratch_vec::<ExprId>(self.alloc);
-        let mut pats = crate::scratch_vec::<PatId>(self.alloc);
-        let mut locals = crate::scratch_vec::<(PatId, Ty)>(self.alloc);
-        let mut held = crate::scratch_vec::<Ty>(self.alloc);
+        let mut seen_expr = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+        let mut bound = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
+        let mut exprs = alloc::vec::Vec::<ExprId>::new();
+        let mut pats = alloc::vec::Vec::<PatId>::new();
+        let mut locals = alloc::vec::Vec::<(PatId, Ty)>::new();
+        let mut held = alloc::vec::Vec::<Ty>::new();
         let bound_steps = self.body.exprs.len().saturating_add(self.body.pats.len())
             .saturating_add(self.body.stmts.len()).saturating_add(1);
         for fi in 0..self.futures.len() {
@@ -390,7 +389,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         inherited: &[(PatId, CaptureKind)],
         exprs: &mut Vec<ExprId>,
         pats: &mut Vec<PatId>,
-        whole: &mut super::closure::PatEpochSet<'a>,
+        whole: &mut super::closure::PatEpochSet,
     ) -> Result<Option<bool>, Stop> {
         exprs.clear();
         pats.clear();
@@ -532,7 +531,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         rows: &Range<usize>,
         value: ExprId,
         mut borrow: Option<Mutbl>,
-        whole: &mut super::closure::PatEpochSet<'a>,
+        whole: &mut super::closure::PatEpochSet,
     ) -> Result<(), Stop> {
         let mut place = value;
         if capture == Capture::Move {
@@ -702,11 +701,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             Expr::Become { value } => exprs.push(value),
             Expr::Call { callee, args } => {
                 exprs.push(callee);
-                ({  exprs.try_extend_from_slice(b.expr_list(args)?) }).map_err(table_alloc)?;
+                ({  crate::error::extend(&mut *exprs, b.expr_list(args)?) }).map_err(table_alloc)?;
             }
             Expr::MethodCall { receiver, args, .. } => {
                 exprs.push(receiver);
-                ({  exprs.try_extend_from_slice(b.expr_list(args)?) }).map_err(table_alloc)?;
+                ({  crate::error::extend(&mut *exprs, b.expr_list(args)?) }).map_err(table_alloc)?;
             }
             Expr::Field { base, .. } | Expr::TupleField { base, .. } => exprs.push(base),
             Expr::Unary { operand, .. }
@@ -717,8 +716,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 exprs.push(lhs);
                 exprs.push(rhs);
             }
-            Expr::Tuple { elems } | Expr::Array { elems } => {  exprs.try_extend_from_slice(b.expr_list(elems)?) }.map_err(table_alloc)?,
-            Expr::FormatArgs { args, .. } => {  exprs.try_extend_from_slice(b.expr_list(args)?) }.map_err(table_alloc)?,
+            Expr::Tuple { elems } | Expr::Array { elems } => {  crate::error::extend(&mut *exprs, b.expr_list(elems)?) }.map_err(table_alloc)?,
+            Expr::FormatArgs { args, .. } => {  crate::error::extend(&mut *exprs, b.expr_list(args)?) }.map_err(table_alloc)?,
             Expr::Asm { operands, .. } => {
                 for o in b.asm_operand_list(operands)? {
                     exprs.push(o.expr);
@@ -739,7 +738,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 exprs.push(index);
             }
             Expr::Closure { params, body, .. } => {
-                ({  pats.try_extend_from_slice(b.pat_list(params)?) }).map_err(table_alloc)?;
+                ({  crate::error::extend(&mut *pats, b.pat_list(params)?) }).map_err(table_alloc)?;
                 exprs.push(body);
             }
             Expr::AsyncBlock { body, .. } => exprs.push(body),
@@ -754,7 +753,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             Pat::Missing | Pat::Wild | Pat::Bind { sub: None, .. } | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Regex { .. } => {}
             Pat::Bind { sub: Some(s), .. } | Pat::Ref { inner: s, .. } => pats.push(s),
             Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Or { alts: elems } | Pat::Slice { elems, .. } => {
-                ({  pats.try_extend_from_slice(b.pat_list(elems)?) }).map_err(table_alloc)?;
+                ({  crate::error::extend(&mut *pats, b.pat_list(elems)?) }).map_err(table_alloc)?;
             }
             Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                 for fp in b.field_pat_list(fields)? {

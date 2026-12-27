@@ -24,8 +24,7 @@ use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use blaze_own::Alloc;
-use blaze_sim::{Broken, Config, Tape, check, controls};
+use blaze_sim::{Broken, Config, Tape, check};
 
 use super::prim_case;
 use crate::checked_record::{COLS, CheckedRecordError, decode, encode};
@@ -131,24 +130,16 @@ impl core::fmt::Display for RecordBroken {
     }
 }
 
-blaze_sim::plants! {
-    /// The export bugs (a) must catch.
-    enum ExportPlant breaks RecordBroken {
-        /// The export as the record makes it: the type's own nodes, children first.
-        None,
-        /// The source arena's whole table is copied in id order before the type.
-        LeakIds => RecordBroken::ArenaIds { .. },
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExportPlant {
+    None,
+    LeakIds,
 }
 
-blaze_sim::plants! {
-    /// The reader bugs (b) must catch.
-    enum ReadPlant breaks RecordBroken {
-        /// `decode` as it is.
-        None,
-        /// A reader that trusts the header's row counts, run before `decode`.
-        TrustsHeader => RecordBroken::Panicked { .. },
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReadPlant {
+    None,
+    TrustsHeader,
 }
 
 fn harness(doing: &str, e: impl core::fmt::Debug) -> Broken<RecordBroken> {
@@ -177,9 +168,8 @@ fn record_with(
     root: PTy,
     plant: ExportPlant,
 ) -> Result<alloc::vec::Vec<u8>, Broken<RecordBroken>> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let bytes = encode(c, alloc).map_err(|e| harness("the template's record", e))?;
-    let mut d = decode(&bytes, alloc).map_err(|e| harness("the template's record decoded", e))?;
+    let bytes = encode(c).map_err(|e| harness("the template's record", e))?;
+    let mut d = decode(&bytes).map_err(|e| harness("the template's record decoded", e))?;
     if plant == ExportPlant::LeakIds {
         for i in 0..src.view().len() {
             let i = u32::try_from(i).map_err(|e| harness("a source id", e))?;
@@ -188,17 +178,16 @@ fn record_with(
     }
     let t = d.types.copy_from(src.view(), root, None).map_err(|e| harness("exporting the type", e))?;
     d.expr_ty[0] = t;
-    encode(&d, alloc).map_err(|e| harness("the record with the type", e))
+    encode(&d).map_err(|e| harness("the record with the type", e))
 }
 
 /// (a)'s case: one type, two arenas, two exports; then the re-encode.
 fn arenas_case(tape: &Tape, plant: ExportPlant) -> Result<(), Broken<RecordBroken>> {
-    let alloc = blaze_own::testing::heap().alloc();
     let c = template()?;
     let m = draw(tape, 3);
     let mut records = Vec::with_capacity(2);
     for side in 0..2 {
-        let mut src = PortableTys::new_in(alloc);
+        let mut src = PortableTys::new_in();
         for _ in 0..tape.index(4, "unrelated types first") {
             let junk = draw(tape, 2);
             build(&mut src, &junk, false).map_err(|e| harness("an unrelated type", e))?;
@@ -211,8 +200,8 @@ fn arenas_case(tape: &Tape, plant: ExportPlant) -> Result<(), Broken<RecordBroke
     if records[0][..] != records[1][..] {
         return Err(Broken::Oracle(RecordBroken::ArenaIds { ty, lens: (records[0].len(), records[1].len()) }));
     }
-    let d = decode(&records[0], alloc).map_err(|e| harness("the record decoded", e))?;
-    let again = encode(&d, alloc).map_err(|e| harness("the decoded record encoded", e))?;
+    let d = decode(&records[0]).map_err(|e| harness("the record decoded", e))?;
+    let again = encode(&d).map_err(|e| harness("the decoded record encoded", e))?;
     if again[..] != records[0][..] {
         return Err(Broken::Oracle(RecordBroken::ReEncode { ty }));
     }
@@ -232,7 +221,10 @@ fn one_type_from_two_arenas_is_one_record() {
 /// `RecordBroken::ArenaIds`.
 #[test]
 fn control_an_export_that_leaks_arena_ids_is_caught() {
-    controls(Config::cases(300), |tape, plant: ExportPlant| arenas_case(tape, plant));
+    crate::tests::control(
+        Config::cases(300), ExportPlant::None, ExportPlant::LeakIds,
+        "from two arenas gave two records", arenas_case,
+    );
 }
 
 /// The planted reader: the header's row counts, believed, give the record's last byte.
@@ -249,9 +241,8 @@ fn trusting_read(bytes: &[u8]) {
 
 /// (b)'s case: a record of a generated type with one bit flipped.
 fn flip_case(tape: &Tape, plant: ReadPlant) -> Result<(), Broken<RecordBroken>> {
-    let alloc = blaze_own::testing::heap().alloc();
     let c = template()?;
-    let mut src = PortableTys::new_in(alloc);
+    let mut src = PortableTys::new_in();
     let root = build(&mut src, &draw(tape, 3), false).map_err(|e| harness("the type", e))?;
     let mut flipped = record_with(&c, &src, root, ExportPlant::None)?[..].to_vec();
     let bit = tape.index(flipped.len() * 8, "bit");
@@ -261,9 +252,9 @@ fn flip_case(tape: &Tape, plant: ReadPlant) -> Result<(), Broken<RecordBroken>> 
             trusting_read(&flipped);
         }
         // Refused by name (any `CheckedRecordError`) is a pass.
-        let Ok(d) = decode(&flipped, alloc) else { return Ok(()) };
-        let again = encode(&d, alloc).map_err(|error| RecordBroken::ReEncodeRefused { bit, error })?;
-        match decode(&again, alloc) {
+        let Ok(d) = decode(&flipped) else { return Ok(()) };
+        let again = encode(&d).map_err(|error| RecordBroken::ReEncodeRefused { bit, error })?;
+        match decode(&again) {
             Ok(back) if back.same_result(&d) => Ok(()),
             Ok(_) | Err(_) => Err(RecordBroken::Unstable { bit }),
         }
@@ -287,5 +278,8 @@ fn a_flipped_bit_is_refused_or_decodes() {
 /// unchecked counts) is caught as `RecordBroken::Panicked`.
 #[test]
 fn control_a_reader_that_trusts_the_header_is_caught() {
-    controls(Config::cases(500), |tape, plant: ReadPlant| flip_case(tape, plant));
+    crate::tests::control(
+        Config::cases(500), ReadPlant::None, ReadPlant::TrustsHeader,
+        "flipped panicked", flip_case,
+    );
 }

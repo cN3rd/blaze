@@ -10,10 +10,8 @@
 //! - depth: 100,000 nested parentheses and 100,000 nested binary operators check without
 //!   growing the native stack.
 
-use blaze_own::Alloc;
 use alloc::vec::Vec;
-use blaze_sim::{Broke, Config, Tape};
-use blaze_own::testing::TestHeap;
+use blaze_sim::{Broke, Config, Ended, Origin, Tape, Verdict};
 use std::format;
 use alloc::string::String;
 
@@ -52,15 +50,33 @@ pub(crate) fn present<T>(value: Option<T>) -> T {
     value
 }
 
+#[track_caller]
+pub(crate) fn control<P: Copy, O: blaze_sim::Outcome>(
+    config: Config,
+    clean: P,
+    plant: P,
+    expected: &str,
+    run: impl Fn(&Tape, P) -> O,
+) {
+    blaze_sim::check(config.clone(), |tape| run(tape, clean));
+    let verdict = blaze_sim::search(config, |tape| match run(tape, plant).ended() {
+        Ended::Failed(failure) if failure.origin != Origin::Oracle => Err(Broke::Harness(failure.text)),
+        Ended::Failed(failure) if failure.text.contains(expected) => Err(Broke::Oracle(failure.text)),
+        _ => Ok(()),
+    });
+    assert!(matches!(&verdict, Verdict::Failed(case) if case.failure.origin == Origin::Oracle),
+        "expected oracle failure containing {expected:?}, got {verdict:?}");
+}
+
 /// A body under construction: owned columns a `BodyView` borrows.
 struct BodyBuf {
-    exprs: Vec<Expr, TestHeap>,
-    expr_ranges: Vec<Range, TestHeap>,
-    pats: Vec<Pat, TestHeap>,
-    pat_ranges: Vec<Range, TestHeap>,
-    stmts: Vec<Stmt, TestHeap>,
-    stmt_lists: Vec<StmtId, TestHeap>,
-    params: Vec<PatId, TestHeap>,
+    exprs: Vec<Expr>,
+    expr_ranges: Vec<Range>,
+    pats: Vec<Pat>,
+    pat_ranges: Vec<Range>,
+    stmts: Vec<Stmt>,
+    stmt_lists: Vec<StmtId>,
+    params: Vec<PatId>,
     edition: Edition,
 }
 
@@ -157,8 +173,8 @@ impl BodyBuf {
 
 /// A generated case: the structs, the owner's parameters, and the body.
 struct Case {
-    structs: Vec<ToyStruct, TestHeap>,
-    params: Vec<FieldTy, TestHeap>,
+    structs: Vec<ToyStruct>,
+    params: Vec<FieldTy>,
     body: BodyBuf,
     root: ExprId,
 }
@@ -189,7 +205,7 @@ fn draw_case(tape: &Tape) -> Case {
     let n_params = u32::try_from(tape.range(1..3, "params")).expect("bounded draw");
     let mut params = Vec::new();
     // Each binding and, for a struct-typed one, its struct.
-    let mut locals: Vec<(PatId, Option<u32>), TestHeap> = Vec::new();
+    let mut locals: Vec<(PatId, Option<u32>)> = Vec::new();
     for k in 0..n_params {
         let s = u32::try_from(tape.below(u64::from(n_structs), "param struct")).expect("bounded draw");
         params.push(FieldTy::Struct(s));
@@ -197,7 +213,7 @@ fn draw_case(tape: &Tape) -> Case {
         body.params.push(p);
         locals.push((p, Some(s)));
     }
-    let mut stmt_ids: Vec<StmtId, TestHeap> = Vec::new();
+    let mut stmt_ids: Vec<StmtId> = Vec::new();
     let mut last = None;
     let lets = tape.below(8, "lets");
     for k in 0..lets {
@@ -274,14 +290,14 @@ fn world(case: &Case) -> ToyWorld {
     }
 }
 
-fn run(case: &Case, w: &ToyWorld, hints: &Needs<'_>, plant: Plant) -> Result<Outcome<'static>, CheckError> {
-    let mut ty = InferCtx::new_in(blaze_own::testing::heap().alloc());
+fn run(case: &Case, w: &ToyWorld, hints: &Needs, plant: Plant) -> Result<Outcome<'static>, CheckError> {
+    let mut ty = InferCtx::new_in();
     let body = case.body.view(w.owner, case.root);
-    check_with(&body, w, &mut ty, hints, plant, blaze_own::testing::heap().alloc())
+    check_with(&body, w, &mut ty, hints, plant)
 }
 
 fn done(case: &Case, w: &ToyWorld, plant: Plant) -> Result<Checked<'static>, Broke> {
-    match run(case, w, &Needs::new_in(blaze_own::testing::heap().alloc()), plant) {
+    match run(case, w, &Needs::new_in(), plant) {
         Ok(Outcome::Done(c)) => Ok(c),
         Ok(Outcome::Need(n)) => Err(Broke::Harness(format!("a full world was missing {:?}", n.questions))),
         Err(e) => Err(Broke::Oracle(format!("the check failed: {e}"))),
@@ -329,11 +345,10 @@ fn an_answer_not_read_changes_nothing() {
     blaze_sim::check(Config::cases(300), |tape: &Tape| read_list_property(tape, Plant::None));
 }
 
-fn walked_result(case: &Case, world: &ToyWorld, plant: Plant) -> Result<(alloc::vec::Vec<crate::ty::TyView>, ReadList<'static>), Broke> {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut ty = InferCtx::new_in(alloc);
-    let reads = Reads::new_in(world, alloc);
-    let mut machine = Machine::new_in(case.body.view(world.owner, case.root), reads, &mut ty, plant, alloc)
+fn walked_result(case: &Case, world: &ToyWorld, plant: Plant) -> Result<(alloc::vec::Vec<crate::ty::TyView>, ReadList), Broke> {
+    let mut ty = InferCtx::new_in();
+    let reads = Reads::new_in(world);
+    let mut machine = Machine::new_in(case.body.view(world.owner, case.root), reads, &mut ty, plant)
         .map_err(|e| Broke::Harness(format!("start walk: {e:?}")))?;
     crate::walk(&mut machine, None).map_err(|e| Broke::Harness(format!("walk: {e:?}")))?;
     let mut types = alloc::vec::Vec::with_capacity(machine.expr_ty.len());
@@ -341,7 +356,7 @@ fn walked_result(case: &Case, world: &ToyWorld, plant: Plant) -> Result<(alloc::
         let resolved = machine.ty.shallow_resolve(expr_ty);
         types.push(machine.ty.view(resolved));
     }
-    let (reads, needs) = machine.reads.finish(alloc);
+    let (reads, needs) = machine.reads.finish();
     if !needs.missing.is_empty() {
         return Err(Broke::Harness(format!("walk missed {:?}", needs.missing)));
     }
@@ -367,14 +382,14 @@ fn walked_read_list_property(tape: &Tape, plant: Plant) -> Result<(), Broke> {
 
 #[test]
 fn the_oracle_catches_an_unrecorded_read() {
-    blaze_sim::control(Config::cases(300), Plant::None, Plant::PeekFields, "read list missed", walked_read_list_property);
+    crate::tests::control(Config::cases(300), Plant::None, Plant::PeekFields, "read list missed", walked_read_list_property);
 }
 
 /// `run` with a planted bug of the hole tests.
-fn run_holes(case: &Case, w: &ToyWorld, hints: &Needs<'_>, plant: HolePlant) -> Result<Outcome<'static>, CheckError> {
-    let mut ty = InferCtx::new_in(blaze_own::testing::heap().alloc());
+fn run_holes(case: &Case, w: &ToyWorld, hints: &Needs, plant: HolePlant) -> Result<Outcome<'static>, CheckError> {
+    let mut ty = InferCtx::new_in();
     let body = case.body.view(w.owner, case.root);
-    crate::check_hole_plant(&body, w, &mut ty, hints, plant, blaze_own::testing::heap().alloc())
+    crate::check_hole_plant(&body, w, &mut ty, hints, plant)
 }
 
 #[test]
@@ -387,13 +402,13 @@ fn a_need_then_reentry_equals_one_run() {
 /// hints (an earlier round's questions) into the read list.
 #[test]
 fn the_rounds_oracle_catches_an_earlier_read_kept() {
-    blaze_sim::control(Config::cases(300), HolePlant::None, HolePlant::KeepEarlierReads, "re-entry differs", reentry_property);
+    crate::tests::control(Config::cases(300), HolePlant::None, HolePlant::KeepEarlierReads, "re-entry differs", reentry_property);
 }
 
 /// A run that met a hole makes no result. Its control makes a result from the stand-ins.
 #[test]
 fn the_rounds_oracle_catches_an_answer_through_a_hole() {
-    blaze_sim::control(Config::cases(300), HolePlant::None, HolePlant::AnswerThroughHoles, "re-entry differs", reentry_property);
+    crate::tests::control(Config::cases(300), HolePlant::None, HolePlant::AnswerThroughHoles, "re-entry differs", reentry_property);
 }
 
 fn reentry_property(tape: &Tape, plant: HolePlant) -> Result<(), Broke> {
@@ -406,7 +421,7 @@ fn reentry_property(tape: &Tape, plant: HolePlant) -> Result<(), Broke> {
                 w.missing.push(q);
             }
         }
-        let mut hints = Needs::new_in(blaze_own::testing::heap().alloc());
+        let mut hints = Needs::new_in();
         // Each stop fetches at least the question it missed.
         for _ in 0..=full.reads.questions().len() + 1 {
             match run_holes(&case, &w, &hints, plant) {
@@ -466,8 +481,8 @@ fn restarts_property(tape: &Tape, hints_mode: Hints) -> Result<(), Broke> {
     let w0 = world(&case);
     let clock = Ticks(core::cell::Cell::new(0));
     let view = case.body.view(w0.owner, case.root);
-    let mut ty = InferCtx::new_in(blaze_own::testing::heap().alloc());
-    let (o, log) = match crate::check_logged(&view, &w0, &mut ty, &Needs::new_in(blaze_own::testing::heap().alloc()), &clock, blaze_own::testing::heap().alloc()) {
+    let mut ty = InferCtx::new_in();
+    let (o, log) = match crate::check_logged(&view, &w0, &mut ty, &Needs::new_in(), &clock) {
         Ok(v) => v,
         Err(e) => return Err(Broke::Oracle(format!("the logged check failed: {e}"))),
     };
@@ -478,12 +493,12 @@ fn restarts_property(tape: &Tape, hints_mode: Hints) -> Result<(), Broke> {
     if log.asks.iter().any(|a| a.missing) {
         return Err(Broke::Oracle(String::from("a full world's log has a missing ask")));
     }
-    let predicted = crate::asks::restarts(&log, crate::asks::Order::Pull, blaze_own::testing::heap().alloc());
+    let predicted = crate::asks::restarts(&log, crate::asks::Order::Pull);
     let mut w = world(&case);
     for &q in full.reads.questions() {
         w.missing.push(q);
     }
-    let mut hints = Needs::new_in(blaze_own::testing::heap().alloc());
+    let mut hints = Needs::new_in();
     // Room for the control's lost rounds (at most the prediction, itself at most this).
     let bound = 2 * (ordinal(full.reads.questions().len()) + 2);
     for entries in 1..=bound {
@@ -529,7 +544,7 @@ fn the_ask_log_predicts_reentry() {
 /// The control: a first fetch that did not land costs one more entry than the log predicts.
 #[test]
 fn the_ask_log_control_catches_a_lost_fetch() {
-    blaze_sim::control(
+    crate::tests::control(
         Config::cases(300),
         Hints::Kept,
         Hints::LoseFirstFetch,
@@ -554,9 +569,9 @@ fn a_rolled_back_snapshot_leaves_nothing_behind() {
     let case = Case { structs: Vec::new(), params: Vec::new(), body, root };
     let w = world(&case);
     let view = case.body.view(w.owner, case.root);
-    let mut ty = InferCtx::new_in(blaze_own::testing::heap().alloc());
-    let reads = Reads::new_in(&w, blaze_own::testing::heap().alloc());
-    let mut m = match Machine::new_in(view, reads, &mut ty, Plant::None, blaze_own::testing::heap().alloc()) {
+    let mut ty = InferCtx::new_in();
+    let reads = Reads::new_in(&w);
+    let mut m = match Machine::new_in(view, reads, &mut ty, Plant::None) {
         Ok(m) => m,
         Err(e) => panic!("the machine could not be made: {e}"),
     };
@@ -565,7 +580,7 @@ fn a_rolled_back_snapshot_leaves_nothing_behind() {
         Err(e) => panic!("{e:?}"),
     };
     // Every undoable write a rule makes, then the variable's binding.
-    let write = |m: &mut Machine<'_, '_, '_, '_, ToyWorld, InferCtx<'static>>| -> Result<Option<()>, Stop> {
+    let write = |m: &mut Machine<'_, '_, '_, ToyWorld, InferCtx<'static>>| -> Result<Option<()>, Stop> {
         m.diag(DiagCode::Mismatch, At::Body, crate::diag::About::found(var));
         let n = m.fresh_int()?;
         let unit = m.common.unit;
@@ -574,7 +589,7 @@ fn a_rolled_back_snapshot_leaves_nothing_behind() {
         Ok(Some(()))
     };
     let before = (m.diags.len(), m.errors, m.numeric.len(), m.ty.pending_len());
-    let left = |m: &mut Machine<'_, '_, '_, '_, ToyWorld, InferCtx<'static>>| {
+    let left = |m: &mut Machine<'_, '_, '_, ToyWorld, InferCtx<'static>>| {
         // `var` is bound to `n`, itself an unbound integer variable, so "bound" is "resolves
         // to something else", not "resolves to a non-variable".
         let bound = m.ty.shallow_resolve(var) != var;
@@ -617,9 +632,9 @@ fn a_diagnostic_with_no_place_is_an_internal_error() {
     let w = world(&case);
     let view = case.body.view(w.owner, case.root);
     let outcome = |code: DiagCode| {
-        let mut ty = InferCtx::new_in(blaze_own::testing::heap().alloc());
-        let reads = Reads::new_in(&w, blaze_own::testing::heap().alloc());
-        let mut m = match Machine::new_in(view, reads, &mut ty, Plant::None, blaze_own::testing::heap().alloc()) {
+        let mut ty = InferCtx::new_in();
+        let reads = Reads::new_in(&w);
+        let mut m = match Machine::new_in(view, reads, &mut ty, Plant::None) {
             Ok(m) => m,
             Err(e) => panic!("the machine could not be made: {e}"),
         };
@@ -648,7 +663,7 @@ fn deep(depth: u32, wrap: impl Fn(&mut BodyBuf, ExprId) -> ExprId) -> Result<(),
     let structs = Vec::new();
     let case = Case { structs, params: Vec::new(), body, root: e };
     let w = world(&case);
-    match run(&case, &w, &Needs::new_in(blaze_own::testing::heap().alloc()), Plant::None) {
+    match run(&case, &w, &Needs::new_in(), Plant::None) {
         Ok(Outcome::Done(c)) if c.diags.is_empty() => Ok(()),
         Ok(Outcome::Done(c)) => Err(format!("unexpected diagnostics: {:?}", c.diags)),
         Ok(Outcome::Need(n)) => Err(format!("needed {:?}", n.questions)),
@@ -677,7 +692,7 @@ fn five_fields() -> Case {
     let mut structs = Vec::new();
     let mut params = Vec::new();
     let mut body = BodyBuf::new(Edition::E2021);
-    let mut stmt_ids: Vec<StmtId, TestHeap> = Vec::new();
+    let mut stmt_ids: Vec<StmtId> = Vec::new();
     for k in 0..5u32 {
         let mut fields = Vec::new();
         fields.push((field_name(0), FieldTy::I32));
@@ -711,7 +726,7 @@ fn five_withheld(case: &Case) -> ToyWorld {
 
 /// Runs `case` over `w` until it is done, fetching each round's missing records; the rounds.
 fn rounds_to_done(case: &Case, w: &mut ToyWorld, plant: Plant) -> Result<(Checked<'static>, u32), String> {
-    let mut hints = Needs::new_in(blaze_own::testing::heap().alloc());
+    let mut hints = Needs::new_in();
     for round in 1..=8u32 {
         match run(case, w, &hints, plant) {
             Ok(Outcome::Done(c)) => return Ok((c, round)),
@@ -733,12 +748,12 @@ fn rounds_to_done(case: &Case, w: &mut ToyWorld, plant: Plant) -> Result<(Checke
 fn five_missing_records_come_back_in_one_round() {
     let case = five_fields();
     let w = five_withheld(&case);
-    let n = match run(&case, &w, &Needs::new_in(blaze_own::testing::heap().alloc()), Plant::None) {
+    let n = match run(&case, &w, &Needs::new_in(), Plant::None) {
         Ok(Outcome::Need(n)) => n,
         Ok(Outcome::Done(c)) => panic!("a check over a world missing five records made a result: {c:?}"),
         Err(e) => panic!("the first round failed: {e}"),
     };
-    let named: Vec<Question, TestHeap> = {
+    let named: Vec<Question> = {
         let mut v = Vec::new();
         v.extend(n.questions.iter().copied().filter(|q| w.missing.contains(q)));
         v
@@ -761,7 +776,7 @@ fn five_missing_records_come_back_in_one_round() {
 fn a_hole_never_makes_a_diagnostic() {
     let case = five_fields();
     let w = five_withheld(&case);
-    let first = |plant| run_holes(&case, &w, &Needs::new_in(blaze_own::testing::heap().alloc()), plant);
+    let first = |plant| run_holes(&case, &w, &Needs::new_in(), plant);
     match first(HolePlant::None) {
         Ok(Outcome::Need(n)) => assert_eq!(n.missing.len(), 5),
         Ok(Outcome::Done(c)) => panic!("a holed run made a result: {c:?}"),
@@ -782,7 +797,7 @@ fn a_hole_never_makes_a_diagnostic() {
 fn an_unreadable_handle_fails_its_body_not_the_process() {
     use crate::error::{Malformed, Unreadable};
     use crate::ty::{Ty, TyView, TypeCtx};
-    let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = InferCtx::new_in();
     let empty = cx.mk_list(&[]).expect("the empty list");
     let unit = cx.mk(TyView::Tuple(empty)).expect("the unit type");
     assert_ne!(cx.view(unit), TyView::Error);
@@ -798,8 +813,7 @@ fn record_schema_and_infer_non_unification() {
     use crate::ids::{IntTy, Name, RecordSchema, UintTy};
     use crate::ty::{TyView, TypeCtx, VarKind};
 
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut cx = InferCtx::new_in(alloc);
+    let mut cx = InferCtx::new_in();
 
     let schema_ab = RecordSchema::of_sorted_names(&[Name::of("a"), Name::of("b")]);
     let schema_xy = RecordSchema::of_sorted_names(&[Name::of("x"), Name::of("y")]);
@@ -858,7 +872,6 @@ impl<'a> SigWorld<'a> {
         types: crate::portable::PortableTys<'a>,
         inputs: &[crate::portable::PTy],
         output: crate::portable::PTy,
-        alloc: Alloc<'a>,
     ) -> SigWorld<'a> {
         let mut ins = alloc::vec::Vec::with_capacity(inputs.len());
         ins.extend_from_slice(inputs);
@@ -869,11 +882,10 @@ impl<'a> SigWorld<'a> {
 pub(crate) fn nominal_world<'a>(
     owner: ItemKey,
     alias: crate::comptime_types::ComptimeAlias<'a>,
-    alloc: Alloc<'a>,
 ) -> impl crate::world::World + 'a {
-    let mut types = crate::portable::PortableTys::new_in(alloc);
+    let mut types = crate::portable::PortableTys::new_in();
     let output = types.intern(crate::portable::PNode::Bool).unwrap();
-    let mut world = SigWorld::new(owner, types, &[], output, alloc);
+    let mut world = SigWorld::new(owner, types, &[], output);
     world.nominal = Some(alias);
     world
 }
@@ -965,10 +977,10 @@ impl crate::world::World for SigWorld<'_> {
     }
 }
 
-fn run_sig_check<'a>(body: &BodyView<'_>, world: &SigWorld<'_>, alloc: Alloc<'a>) -> Checked<'a> {
-    let mut cx = InferCtx::new_in(alloc);
-    let hints = Needs::new_in(alloc);
-    match crate::check(body, world, &mut cx, &hints, alloc).expect("check ok") {
+fn run_sig_check<'a>(body: &BodyView<'_>, world: &SigWorld<'_>) -> Checked<'a> {
+    let mut cx = InferCtx::new_in();
+    let hints = Needs::new_in();
+    match crate::check(body, world, &mut cx, &hints).expect("check ok") {
         Outcome::Done(c) => c,
         Outcome::Need(n) => panic!("unexpected need: {:?}", n.questions),
     }
@@ -1044,42 +1056,41 @@ fn union_injection_coercion_and_rejection() {
     use crate::ids::{IntTy, UintTy};
     use crate::portable::{PNode, PortableTys};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let owner = ItemKey(1001);
-    let mut tys = PortableTys::new_in(alloc);
+    let mut tys = PortableTys::new_in();
     let i32_t = tys.intern(PNode::Int(IntTy::I32)).expect("i32");
     let u8_t = tys.intern(PNode::Uint(UintTy::U8)).expect("u8");
     let union_l = tys.intern_list(&[i32_t, u8_t]).expect("list");
     let union_t = tys.intern(PNode::Union(union_l)).expect("union");
 
     // 1. `42i32` coerces to `i32 | u8` via `UnionInject { variant: 0 }`.
-    let world = SigWorld::new(owner, tys, &[], union_t, alloc);
+    let world = SigWorld::new(owner, tys, &[], union_t);
     let exprs = [Expr::Lit(Lit::Int(Some(IntSuffix::Int(IntTy::I32))))];
     let expr_ranges = [Range { start: 0, end: 5 }];
     let mut bv = empty_body(owner, PTys::EMPTY, ExprId(0));
     bv.exprs = &exprs;
     bv.expr_ranges = &expr_ranges;
-    let checked = run_sig_check(&bv, &world, alloc);
+    let checked = run_sig_check(&bv, &world);
     assert!(checked.diags.is_empty(), "diags: {:?}", checked.diags);
     assert_eq!(checked.adjusts.column::<0>(), &[ExprId(0)]);
     assert_eq!(checked.adjusts.column::<1>(), &[AdjustKind::UnionInject { variant: 0 }]);
 
     // Checked record round-trip preserves `AdjustKind::UnionInject`.
-    let bytes = crate::checked_record::encode(&checked, alloc).expect("encode");
-    let decoded = crate::checked_record::decode(&bytes, alloc).expect("decode");
+    let bytes = crate::checked_record::encode(&checked).expect("encode");
+    let decoded = crate::checked_record::decode(&bytes).expect("decode");
     assert!(checked.same_result(&decoded));
 
     // 2. `7u8` coerces to `i32 | u8` via `UnionInject { variant: 1 }`.
     let exprs2 = [Expr::Lit(Lit::Int(Some(IntSuffix::Uint(UintTy::U8))))];
     bv.exprs = &exprs2;
-    let checked2 = run_sig_check(&bv, &world, alloc);
+    let checked2 = run_sig_check(&bv, &world);
     assert!(checked2.diags.is_empty(), "diags: {:?}", checked2.diags);
     assert_eq!(checked2.adjusts.column::<1>(), &[AdjustKind::UnionInject { variant: 1 }]);
 
     // 3. `true` (bool) does NOT coerce to `i32 | u8` -> Mismatch diagnostic.
     let exprs3 = [Expr::Lit(Lit::Bool(true))];
     bv.exprs = &exprs3;
-    let checked3 = run_sig_check(&bv, &world, alloc);
+    let checked3 = run_sig_check(&bv, &world);
     assert_eq!(checked3.diags.len(), 1);
     assert_eq!(checked3.diags[0].code, DiagCode::Mismatch);
 }
@@ -1091,9 +1102,8 @@ fn union_widening_coercion_and_rejection() {
     use crate::ids::{IntTy, UintTy};
     use crate::portable::{PNode, PortableTys};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let owner = ItemKey(1002);
-    let mut tys = PortableTys::new_in(alloc);
+    let mut tys = PortableTys::new_in();
     let i32_t = tys.intern(PNode::Int(IntTy::I32)).expect("i32");
     let u8_t = tys.intern(PNode::Uint(UintTy::U8)).expect("u8");
     let bool_t = tys.intern(PNode::Bool).expect("bool");
@@ -1106,7 +1116,7 @@ fn union_widening_coercion_and_rejection() {
     let ad = tys.intern(PNode::Union(ad_l)).expect("A | D");
 
     // 1. `fn f(x: i32 | u8) -> i32 | u8 | bool { x }` -> `UnionWiden`.
-    let world = SigWorld::new(owner, tys.fork_in(alloc).expect("fork"), &[ab], abc, alloc);
+    let world = SigWorld::new(owner, tys.fork_in().expect("fork"), &[ab], abc);
     let pats = [Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("x"), sub: None, ty: None }];
     let pat_ranges = [Range { start: 0, end: 1 }];
     let params = [PatId(0)];
@@ -1118,19 +1128,19 @@ fn union_widening_coercion_and_rejection() {
     bv.pat_ranges = &pat_ranges;
     bv.exprs = &exprs;
     bv.expr_ranges = &expr_ranges;
-    let checked = run_sig_check(&bv, &world, alloc);
+    let checked = run_sig_check(&bv, &world);
     assert!(checked.diags.is_empty(), "diags: {:?}", checked.diags);
     assert_eq!(checked.adjusts.column::<0>(), &[ExprId(0)]);
     assert_eq!(checked.adjusts.column::<1>(), &[AdjustKind::UnionWiden]);
 
     // Round-trip `AdjustKind::UnionWiden` through `checked_record`.
-    let bytes = crate::checked_record::encode(&checked, alloc).expect("encode");
-    let decoded = crate::checked_record::decode(&bytes, alloc).expect("decode");
+    let bytes = crate::checked_record::encode(&checked).expect("encode");
+    let decoded = crate::checked_record::decode(&bytes).expect("decode");
     assert!(checked.same_result(&decoded));
 
     // 2. `fn g(x: i32 | char) -> i32 | u8 | bool { x }` -> Mismatch (char not in target).
-    let world_bad = SigWorld::new(owner, tys, &[ad], abc, alloc);
-    let checked_bad = run_sig_check(&bv, &world_bad, alloc);
+    let world_bad = SigWorld::new(owner, tys, &[ad], abc);
+    let checked_bad = run_sig_check(&bv, &world_bad);
     assert_eq!(checked_bad.diags.len(), 1);
     assert_eq!(checked_bad.diags[0].code, DiagCode::Mismatch);
 }
@@ -1142,11 +1152,10 @@ fn typed_union_pattern_and_residual_narrowing() {
     use crate::ids::{IntTy, Mutbl, UintTy};
     use crate::portable::{PNode, PortableTys};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let owner = ItemKey(1003);
 
     // Part A: `fn f(u: i32 | u8 | bool) -> u8 | bool { match u { a: i32 => 0u8, rest => rest } }`
-    let mut tys = PortableTys::new_in(alloc);
+    let mut tys = PortableTys::new_in();
     let i32_t = tys.intern(PNode::Int(IntTy::I32)).expect("i32");
     let u8_t = tys.intern(PNode::Uint(UintTy::U8)).expect("u8");
     let bool_t = tys.intern(PNode::Bool).expect("bool");
@@ -1155,10 +1164,10 @@ fn typed_union_pattern_and_residual_narrowing() {
     let u2_l = tys.intern_list(&[u8_t, bool_t]).expect("u2");
     let u2 = tys.intern(PNode::Union(u2_l)).expect("u8 | bool");
 
-    let mut body_tys = PortableTys::new_in(alloc);
+    let mut body_tys = PortableTys::new_in();
     let body_i32 = body_tys.intern(PNode::Int(IntTy::I32)).expect("body i32");
 
-    let world = SigWorld::new(owner, tys.fork_in(alloc).expect("fork"), &[u3], u2, alloc);
+    let world = SigWorld::new(owner, tys.fork_in().expect("fork"), &[u3], u2);
     let pats = [
         Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("u"), sub: None, ty: None },
         Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("a"), sub: None, ty: Some(body_i32) },
@@ -1190,7 +1199,7 @@ fn typed_union_pattern_and_residual_narrowing() {
     bv.expr_ranges = &expr_ranges;
     bv.arms = &arms;
 
-    let checked = run_sig_check(&bv, &world, alloc);
+    let checked = run_sig_check(&bv, &world);
     assert!(checked.diags.is_empty(), "diags: {:?}", checked.diags);
     assert_eq!(checked.union_pat_of(PatId(1)), Some(UnionPat::Variant(0)));
     assert_eq!(checked.union_pat_of(PatId(2)), Some(UnionPat::Residual));
@@ -1205,8 +1214,8 @@ fn typed_union_pattern_and_residual_narrowing() {
     assert_eq!(view.node(rest_members[1]), Ok(PNode::Bool));
 
     // Round-trip `union_pats` through `checked_record`.
-    let bytes = crate::checked_record::encode(&checked, alloc).expect("encode");
-    let decoded = crate::checked_record::decode(&bytes, alloc).expect("decode");
+    let bytes = crate::checked_record::encode(&checked).expect("encode");
+    let decoded = crate::checked_record::decode(&bytes).expect("decode");
     assert!(checked.same_result(&decoded));
 
     // Part B: single-member residual narrowing through `&`:
@@ -1214,7 +1223,7 @@ fn typed_union_pattern_and_residual_narrowing() {
     let u_ib_l = tys.intern_list(&[i32_t, bool_t]).expect("ib");
     let u_ib = tys.intern(PNode::Union(u_ib_l)).expect("i32 | bool");
     let ref_u_ib = tys.intern(PNode::Ref(Mutbl::Not, u_ib)).expect("&(i32 | bool)");
-    let world_b = SigWorld::new(owner, tys, &[ref_u_ib], bool_t, alloc);
+    let world_b = SigWorld::new(owner, tys, &[ref_u_ib], bool_t);
     let exprs_b = [
         Expr::Local(PatId(0)),
         Expr::Lit(Lit::Bool(false)),
@@ -1240,7 +1249,7 @@ fn typed_union_pattern_and_residual_narrowing() {
     bv_b.exprs = &exprs_b;
     bv_b.expr_ranges = &expr_ranges_b;
     bv_b.arms = &arms_b;
-    let checked_b = run_sig_check(&bv_b, &world_b, alloc);
+    let checked_b = run_sig_check(&bv_b, &world_b);
     assert!(checked_b.diags.is_empty(), "diags: {:?}", checked_b.diags);
     assert_eq!(checked_b.union_pat_of(PatId(1)), Some(UnionPat::Variant(0)));
     assert_eq!(checked_b.union_pat_of(PatId(2)), Some(UnionPat::Variant(1)));
@@ -1261,9 +1270,8 @@ fn structural_records_literal_field_update_and_destructure() {
     use crate::ids::{IntTy, Mutbl, RecordSchema, UintTy};
     use crate::portable::{PNode, PortableTys};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let owner = ItemKey(1004);
-    let mut tys = PortableTys::new_in(alloc);
+    let mut tys = PortableTys::new_in();
     let i32_t = tys.intern(PNode::Int(IntTy::I32)).expect("i32");
     let u8_t = tys.intern(PNode::Uint(UintTy::U8)).expect("u8");
     let sorted_names = [Name::of("a"), Name::of("b")];
@@ -1280,9 +1288,9 @@ fn structural_records_literal_field_update_and_destructure() {
     //   let { a, .. } = r;
     //   { a: a, ..r }
     // }
-    let mut body_tys = PortableTys::new_in(alloc);
+    let mut body_tys = PortableTys::new_in();
     body_tys.register_record_schema(schema, &sorted_names).expect("register body schema");
-    let world = SigWorld::new(owner, tys, &[], rec_t, alloc);
+    let world = SigWorld::new(owner, tys, &[], rec_t);
 
     let pats = [
         // 0: r
@@ -1362,7 +1370,7 @@ fn structural_records_literal_field_update_and_destructure() {
     bv.stmt_lists = &stmt_lists;
     bv.record_expr_schemas = &record_expr_schemas;
 
-    let checked = run_sig_check(&bv, &world, alloc);
+    let checked = run_sig_check(&bv, &world);
     assert!(checked.diags.is_empty(), "diags: {:?}", checked.diags);
 
     let view = checked.types.view();
@@ -1381,8 +1389,8 @@ fn structural_records_literal_field_update_and_destructure() {
     assert_eq!(view.node(fru_tys[0]), Ok(PNode::Uint(UintTy::U8)));
 
     // Checked record round-trip preserves `record_schemas` + `record_names`!
-    let bytes = crate::checked_record::encode(&checked, alloc).expect("encode");
-    let decoded = crate::checked_record::decode(&bytes, alloc).expect("decode");
+    let bytes = crate::checked_record::encode(&checked).expect("encode");
+    let decoded = crate::checked_record::decode(&bytes).expect("decode");
     assert!(checked.same_result(&decoded));
     assert_eq!(decoded.types.view().record_names(schema), Some(&sorted_names[..]));
 }
@@ -1394,19 +1402,18 @@ fn union_match_exhaustiveness_and_redundant_arms() {
     use crate::ids::{IntTy, UintTy};
     use crate::portable::{PNode, PortableTys};
 
-    let alloc = blaze_own::testing::heap().alloc();
     let owner = ItemKey(1005);
-    let mut tys = PortableTys::new_in(alloc);
+    let mut tys = PortableTys::new_in();
     let i32_t = tys.intern(PNode::Int(IntTy::I32)).expect("i32");
     let u8_t = tys.intern(PNode::Uint(UintTy::U8)).expect("u8");
     let ab_l = tys.intern_list(&[i32_t, u8_t]).expect("ab");
     let ab = tys.intern(PNode::Union(ab_l)).expect("i32 | u8");
 
-    let mut body_tys = PortableTys::new_in(alloc);
+    let mut body_tys = PortableTys::new_in();
     let b_i32 = body_tys.intern(PNode::Int(IntTy::I32)).expect("b i32");
     let b_u8 = body_tys.intern(PNode::Uint(UintTy::U8)).expect("b u8");
 
-    let world = SigWorld::new(owner, tys, &[ab], i32_t, alloc);
+    let world = SigWorld::new(owner, tys, &[ab], i32_t);
     let params = [PatId(0)];
     let p_x = Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("x"), sub: None, ty: None };
     let p_a = Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("a"), sub: None, ty: Some(b_i32) };
@@ -1432,7 +1439,7 @@ fn union_match_exhaustiveness_and_redundant_arms() {
     bv.exprs = &exprs1;
     bv.expr_ranges = &expr_r1;
     bv.arms = &arms1;
-    let c1 = run_sig_check(&bv, &world, alloc);
+    let c1 = run_sig_check(&bv, &world);
     assert_eq!(c1.diags.len(), 1, "diags: {:?}", c1.diags);
     assert_eq!(c1.diags[0].code, DiagCode::NonExhaustiveMatch);
     assert_eq!(c1.diags[0].expected.and_then(|t| c1.types.view().node(t).ok()), Some(PNode::Uint(UintTy::U8)));
@@ -1459,7 +1466,7 @@ fn union_match_exhaustiveness_and_redundant_arms() {
     bv2.exprs = &exprs2;
     bv2.expr_ranges = &expr_r2;
     bv2.arms = &arms2;
-    let c2 = run_sig_check(&bv2, &world, alloc);
+    let c2 = run_sig_check(&bv2, &world);
     assert_eq!(c2.diags.len(), 1, "diags: {:?}", c2.diags);
     assert_eq!(c2.diags[0].code, DiagCode::NonExhaustiveMatch);
     assert_eq!(c2.diags[0].expected.and_then(|t| c2.types.view().node(t).ok()), Some(PNode::Int(IntTy::I32)));
@@ -1478,13 +1485,13 @@ fn union_match_exhaustiveness_and_redundant_arms() {
     bv3.exprs = &exprs3;
     bv3.expr_ranges = &expr_r3;
     bv3.arms = &arms3;
-    let c3 = run_sig_check(&bv3, &world, alloc);
+    let c3 = run_sig_check(&bv3, &world);
     assert!(c3.diags.is_empty(), "diags: {:?}", c3.diags);
 
     // 4. Exhaustive with catch-all: `match x { a: i32 => 1, rest => 2 }` -> 0 diags.
     let pats4 = [p_x, p_a, p_rest];
     bv3.pats = &pats4;
-    let c4 = run_sig_check(&bv3, &world, alloc);
+    let c4 = run_sig_check(&bv3, &world);
     assert!(c4.diags.is_empty(), "diags: {:?}", c4.diags);
 
     // 5. Redundant arm: `match x { a: i32 => 1, a2: i32 => 2, b: u8 => 3 }` -> RedundantPattern.
@@ -1508,7 +1515,7 @@ fn union_match_exhaustiveness_and_redundant_arms() {
     bv5.exprs = &exprs5;
     bv5.expr_ranges = &expr_r2;
     bv5.arms = &arms5;
-    let c5 = run_sig_check(&bv5, &world, alloc);
+    let c5 = run_sig_check(&bv5, &world);
     assert_eq!(c5.diags.len(), 1, "diags: {:?}", c5.diags);
     assert_eq!(c5.diags[0].code, DiagCode::RedundantPattern);
     assert_eq!(c5.diags[0].found.and_then(|t| c5.types.view().node(t).ok()), Some(PNode::Int(IntTy::I32)));
@@ -1521,23 +1528,22 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
     use crate::ids::UintTy;
     use crate::portable::{PNode, PortableTys};
 
-    let alloc = blaze_own::testing::heap().alloc();
 
     // 1. Sub-pattern gap on top-level union: `match x { b: bool @ true => 1, a: i32 => 2 }`
     //    on `bool | i32` must report `NonExhaustiveMatch` naming `bool` (false is uncovered!).
     {
         let owner = ItemKey(1005);
-        let mut tys = PortableTys::new_in(alloc);
+        let mut tys = PortableTys::new_in();
         let bool_t = tys.intern(PNode::Bool).expect("bool");
         let i32_t = tys.intern(PNode::Int(IntTy::I32)).expect("i32");
         let u_l = tys.intern_list(&[bool_t, i32_t]).expect("u list");
         let u_ty = tys.intern(PNode::Union(u_l)).expect("bool | i32");
 
-        let mut body_tys = PortableTys::new_in(alloc);
+        let mut body_tys = PortableTys::new_in();
         let b_bool = body_tys.intern(PNode::Bool).expect("b bool");
         let b_i32 = body_tys.intern(PNode::Int(IntTy::I32)).expect("b i32");
 
-        let world = SigWorld::new(owner, tys, &[u_ty], i32_t, alloc);
+        let world = SigWorld::new(owner, tys, &[u_ty], i32_t);
         let params = [PatId(0)];
         let p_x = Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("x"), sub: None, ty: None };
         let p_true = Pat::Lit(Lit::Bool(true));
@@ -1579,7 +1585,7 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
         bv.exprs = &exprs_miss;
         bv.expr_ranges = &expr_r_miss;
         bv.arms = &arms_miss;
-        let c_miss = run_sig_check(&bv, &world, alloc);
+        let c_miss = run_sig_check(&bv, &world);
         assert_eq!(c_miss.diags.len(), 1, "expected 1 diag, got {:?}", c_miss.diags);
         assert_eq!(c_miss.diags[0].code, DiagCode::NonExhaustiveMatch);
         assert_eq!(c_miss.diags[0].expected.and_then(|t| c_miss.types.view().node(t).ok()), Some(PNode::Bool));
@@ -1605,7 +1611,7 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
         bv_ok.exprs = &exprs_ok;
         bv_ok.expr_ranges = &expr_r_ok;
         bv_ok.arms = &arms_ok;
-        let c_ok = run_sig_check(&bv_ok, &world, alloc);
+        let c_ok = run_sig_check(&bv_ok, &world);
         assert!(c_ok.diags.is_empty(), "expected exhaustive match, got {:?}", c_ok.diags);
     }
 
@@ -1613,7 +1619,7 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
     //    Missing `(b: u8, false)` must be rejected by `match_exhaust.rs`; covering all 4 cells passes.
     {
         let owner = ItemKey(1006);
-        let mut tys = PortableTys::new_in(alloc);
+        let mut tys = PortableTys::new_in();
         let i32_t = tys.intern(PNode::Int(IntTy::I32)).expect("i32");
         let u8_t = tys.intern(PNode::Uint(UintTy::U8)).expect("u8");
         let bool_t = tys.intern(PNode::Bool).expect("bool");
@@ -1622,11 +1628,11 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
         let pair_l = tys.intern_list(&[ab_ty, bool_t]).expect("pair");
         let pair_ty = tys.intern(PNode::Tuple(pair_l)).expect("(i32 | u8, bool)");
 
-        let mut body_tys = PortableTys::new_in(alloc);
+        let mut body_tys = PortableTys::new_in();
         let b_i32 = body_tys.intern(PNode::Int(IntTy::I32)).expect("b i32");
         let b_u8 = body_tys.intern(PNode::Uint(UintTy::U8)).expect("b u8");
 
-        let world = SigWorld::new(owner, tys, &[pair_ty], i32_t, alloc);
+        let world = SigWorld::new(owner, tys, &[pair_ty], i32_t);
         let params = [PatId(0)];
         let p_pair = Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("pair"), sub: None, ty: None };
         let p_a = Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("a"), sub: None, ty: Some(b_i32) };
@@ -1677,7 +1683,7 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
         bv.exprs = &exprs_miss;
         bv.expr_ranges = &expr_r_miss;
         bv.arms = &arms_miss;
-        let c_miss = run_sig_check(&bv, &world, alloc);
+        let c_miss = run_sig_check(&bv, &world);
         assert_eq!(c_miss.diags.len(), 1, "expected nested union NonExhaustiveMatch, got {:?}", c_miss.diags);
         assert_eq!(c_miss.diags[0].code, DiagCode::NonExhaustiveMatch);
 
@@ -1703,7 +1709,7 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
         bv_ok.exprs = &exprs_ok;
         bv_ok.expr_ranges = &expr_r_ok;
         bv_ok.arms = &arms_ok;
-        let c_ok = run_sig_check(&bv_ok, &world, alloc);
+        let c_ok = run_sig_check(&bv_ok, &world);
         assert!(c_ok.diags.is_empty(), "expected exhaustive nested union match, got {:?}", c_ok.diags);
     }
 }
@@ -1722,7 +1728,6 @@ fn inferred_enum_variants_resolve_bidirectionally_and_diagnose_errors() {
     use crate::portable::PNode;
     use crate::world::{CtorKind, Def};
 
-        let alloc = blaze_own::testing::heap().alloc();
         let mut fx = Fx::new();
         let u32_ = fx.u32();
         let bool_ = fx.ty(PNode::Bool);
@@ -1856,8 +1861,8 @@ fn inferred_enum_variants_resolve_bidirectionally_and_diagnose_errors() {
         );
         let body_ok = b.block(&[s1, s2, s3, s4, s5, s6, s7], Some(root_ok));
         let view_ok = b.view(owner_ok, body_ok);
-        let mut ctx_ok = crate::InferCtx::new_in(alloc);
-        let checked_ok = match crate::check(&view_ok, &fx, &mut ctx_ok, &crate::Needs::new_in(alloc), alloc).expect("check ok") {
+        let mut ctx_ok = crate::InferCtx::new_in();
+        let checked_ok = match crate::check(&view_ok, &fx, &mut ctx_ok, &crate::Needs::new_in()).expect("check ok") {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
         };
@@ -1883,8 +1888,8 @@ fn inferred_enum_variants_resolve_bidirectionally_and_diagnose_errors() {
         let s_u = b_u.let_(p_u, None, e_u);
         let root_u = b_u.block(&[s_u], None);
         let view_u = b_u.view(owner_unconstrained, root_u);
-        let mut ctx_u = crate::InferCtx::new_in(alloc);
-        let checked_u = match crate::check(&view_u, &fx, &mut ctx_u, &crate::Needs::new_in(alloc), alloc).expect("check unconstrained") {
+        let mut ctx_u = crate::InferCtx::new_in();
+        let checked_u = match crate::check(&view_u, &fx, &mut ctx_u, &crate::Needs::new_in()).expect("check unconstrained") {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
         };
@@ -1898,8 +1903,8 @@ fn inferred_enum_variants_resolve_bidirectionally_and_diagnose_errors() {
         let mut b_n = Bb::new();
         let e_n = b_n.inferred_variant("Precompiled");
         let view_n = b_n.view(owner_not_enum, e_n);
-        let mut ctx_n = crate::InferCtx::new_in(alloc);
-        let checked_n = match crate::check(&view_n, &fx, &mut ctx_n, &crate::Needs::new_in(alloc), alloc).expect("check not enum") {
+        let mut ctx_n = crate::InferCtx::new_in();
+        let checked_n = match crate::check(&view_n, &fx, &mut ctx_n, &crate::Needs::new_in()).expect("check not enum") {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
         };
@@ -1913,8 +1918,8 @@ fn inferred_enum_variants_resolve_bidirectionally_and_diagnose_errors() {
         let mut b_k = Bb::new();
         let e_k = b_k.inferred_variant("Bogus");
         let view_k = b_k.view(owner_unknown, e_k);
-        let mut ctx_k = crate::InferCtx::new_in(alloc);
-        let checked_k = match crate::check(&view_k, &fx, &mut ctx_k, &crate::Needs::new_in(alloc), alloc).expect("check unknown variant") {
+        let mut ctx_k = crate::InferCtx::new_in();
+        let checked_k = match crate::check(&view_k, &fx, &mut ctx_k, &crate::Needs::new_in()).expect("check unknown variant") {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
         };
@@ -1934,7 +1939,6 @@ fn bitfield_value_access_allowed_and_unaligned_ref_refused() {
     use crate::portable::PNode;
     use crate::world::TypeAttrs;
 
-    let alloc = blaze_own::testing::heap().alloc();
     let u4 = UintTy::bits(4).expect("u4");
     let u6 = UintTy::bits(6).expect("u6");
     let u2 = UintTy::bits(2).expect("u2");
@@ -1963,8 +1967,8 @@ fn bitfield_value_access_allowed_and_unaligned_ref_refused() {
     let e_ver = b_ok.e(Expr::Field { base: e_h2, name: Name::of("version") });
     let root_ok = b_ok.block(&[s_assign], Some(e_ver));
     let view_ok = b_ok.view(fn_ok, root_ok);
-    let mut ctx_ok = crate::InferCtx::new_in(alloc);
-    let checked_ok = match crate::check(&view_ok, &fx, &mut ctx_ok, &crate::Needs::new_in(alloc), alloc).expect("check ok") {
+    let mut ctx_ok = crate::InferCtx::new_in();
+    let checked_ok = match crate::check(&view_ok, &fx, &mut ctx_ok, &crate::Needs::new_in()).expect("check ok") {
         crate::Outcome::Done(c) => c,
         crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
     };
@@ -1977,8 +1981,8 @@ fn bitfield_value_access_allowed_and_unaligned_ref_refused() {
     let e_dscp = b_bad.e(Expr::Field { base: e_h3, name: Name::of("dscp") });
     let e_ref = b_bad.borrow(Mutbl::Not, e_dscp);
     let view_bad = b_bad.view(fn_bad, e_ref);
-    let mut ctx_bad = crate::InferCtx::new_in(alloc);
-    let checked_bad = match crate::check(&view_bad, &fx, &mut ctx_bad, &crate::Needs::new_in(alloc), alloc).expect("check bad") {
+    let mut ctx_bad = crate::InferCtx::new_in();
+    let checked_bad = match crate::check(&view_bad, &fx, &mut ctx_bad, &crate::Needs::new_in()).expect("check bad") {
         crate::Outcome::Done(c) => c,
         crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
     };
@@ -2001,8 +2005,6 @@ fn regex_match_exhaustiveness_shadowing_and_witnesses() {
     use crate::ids::{Mutbl, UintTy};
     use crate::portable::PNode;
 
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
 
     let mut fx = Fx::new();
     let t_str = fx.ty(PNode::Str);
@@ -2030,8 +2032,8 @@ fn regex_match_exhaustiveness_shadowing_and_witnesses() {
         bv.expr_ranges = expr_ranges;
         bv.arms = arms;
         bv.asm_text = asm_text;
-        let mut ctx = crate::InferCtx::new_in(alloc);
-        match crate::check(&bv, &fx, &mut ctx, &crate::Needs::new_in(alloc), alloc).expect("check") {
+        let mut ctx = crate::InferCtx::new_in();
+        match crate::check(&bv, &fx, &mut ctx, &crate::Needs::new_in()).expect("check") {
             crate::Outcome::Done(c) => c,
             crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
         }
@@ -2138,8 +2140,6 @@ fn large_body_expr_buckets_and_linear_closure_analysis() -> Result<(), crate::Ch
     use crate::ids::{LangItem, Mutbl};
     use crate::portable::PNode;
 
-    let heap = blaze_own::testing::heap();
-    let alloc = heap.alloc();
 
     let mut fx = Fx::new();
     let copy = fx.tr("Copy", 1, [].into(), &[]);
@@ -2229,7 +2229,7 @@ fn large_body_expr_buckets_and_linear_closure_analysis() -> Result<(), crate::Ch
     bv.stmt_lists = &stmt_list;
 
     // 1. Verify `ExprBuckets` Enum-SoA batch partitioning directly.
-    let buckets = ExprBuckets::build(&bv, alloc)?;
+    let buckets = ExprBuckets::build(&bv)?;
     assert!(!buckets.has(ExprArchetype::Do), "O(1) empty archetype check for Do");
     assert!(!buckets.has(ExprArchetype::Index), "O(1) empty archetype check for Index");
     assert_eq!(buckets.of(ExprArchetype::Closure).len(), N_CLOSURES);
@@ -2241,8 +2241,8 @@ fn large_body_expr_buckets_and_linear_closure_analysis() -> Result<(), crate::Ch
     }
 
     // 2. End-to-end `blaze_typeck::check` completes cleanly with exact types and closure ordinals.
-    let mut ctx = crate::InferCtx::new_in(alloc);
-    let checked = match crate::check(&bv, &fx, &mut ctx, &crate::Needs::new_in(alloc), alloc)? {
+    let mut ctx = crate::InferCtx::new_in();
+    let checked = match crate::check(&bv, &fx, &mut ctx, &crate::Needs::new_in())? {
         crate::Outcome::Done(c) => c,
         crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
     };

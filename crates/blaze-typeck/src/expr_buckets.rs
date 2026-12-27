@@ -9,9 +9,6 @@
 // #![blaze::sans_io]
 // #![deny(blaze::std_use)]
 
-use blaze_own::cap::VecCompat;
-use blaze_own::blaze_int::idx;
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use crate::error::{CheckError, table_alloc};
 
@@ -177,7 +174,7 @@ pub(crate) struct ExprBuckets {
 impl ExprBuckets {
     /// Partitions `body.exprs` into contiguous ascending-`ExprId` archetype slices in two linear
     /// passes (`O(exprs)` total, 1 slab allocation for `entries`).
-    pub(crate) fn build<'a>(body: &BodyView<'_>, alloc: Alloc<'a>) -> Result<crate::zir::Guarded<'a, Self>, CheckError> {
+    pub(crate) fn build(body: &BodyView<'_>) -> Result<Self, CheckError> {
         // Machine construction checks the expression count before building columns.
         // Enumerate in the same ID domain as the CSR offsets.
         let exprs = body.exprs.iter().zip(0..u32::MAX);
@@ -195,17 +192,17 @@ impl ExprBuckets {
             *end = acc;
         }
 
-        let n = (acc as usize);
-        let mut entries = crate::scratch_vec(alloc);
-        ({ entries.try_resize(n, ExprId(0)) }).map_err(table_alloc)?;
-        let lit_count = counts.get(ExprArchetype::Lit.index()).copied().map(idx).unwrap_or(0);
-        let mut lit_payloads = crate::scratch_vec(alloc);
-        ({ lit_payloads.try_reserve_exact(lit_count) }).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        let n = acc as usize;
+        let mut entries = alloc::vec::Vec::new();
+        ({ crate::error::resize(&mut entries, n, ExprId(0)) }).map_err(table_alloc)?;
+        let lit_count = counts.get(ExprArchetype::Lit.index()).copied().map(|i| i as usize).unwrap_or(0);
+        let mut lit_payloads = alloc::vec::Vec::new();
+        ({ lit_payloads.try_reserve_exact(lit_count) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         let mut cursors = offsets;
         for (expr, i) in exprs {
             let tag = ExprArchetype::of(expr).index();
             if let Some(cursor) = cursors.get_mut(tag) {
-                if let Some(dst) = entries.get_mut(((*cursor) as usize)) {
+                if let Some(dst) = entries.get_mut((*cursor) as usize) {
                     *dst = ExprId(i);
                     *cursor += 1;
                     if let Expr::Lit(lit) = *expr {
@@ -214,11 +211,11 @@ impl ExprBuckets {
                 }
             }
         }
-        Ok(crate::zir::Guarded::new(Self {
+        Ok(Self {
             offsets,
             entries: entries,
             lit_payloads: lit_payloads,
-        }, alloc))
+        })
     }
 
     /// Ascending-`ExprId` slice of every expression belonging to `kind`.

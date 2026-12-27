@@ -16,12 +16,8 @@
 //!   [`BoundsCheckElided`] witnesses and [`AssumeBoundsHint`] payloads for LIR `Op::Assume`
 //!   lowering whenever statically in bounds.
 
-use blaze_own::cap::VecCompat;
-use core::alloc::Allocator;
 use core::fmt;
 
-use blaze_own::Alloc;
-use blaze_own::blaze_int::Cast;
 use blaze_ty::pat_ty::{
     AssocRefinement, AssumeBoundsHint, IdxIntTy, IndexBoundError, IndexBoundProof,
     IndexRefinementArg, IntInterval, IntPatTy, LenRefinedIdx, SoaColumnLayout, SymLen,
@@ -225,9 +221,9 @@ impl SoaLenEnv {
     pub(crate) fn fresh_sym_len(&mut self) -> Result<SymLen, CheckError> {
         let id = crate::table_index(self.parents.len())?;
         // Reserve the entire row before changing any column length.
-        self.parents.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-        self.min_lens.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
-        self.exact_lens.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        self.parents.try_reserve(1).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        self.min_lens.try_reserve(1).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        self.exact_lens.try_reserve(1).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         self.parents.push(id);
         self.min_lens.push(0);
         self.exact_lens.push(None);
@@ -240,7 +236,7 @@ impl SoaLenEnv {
         let mut cur = sym.0;
         let mut steps = 0usize;
         while steps < len {
-            let idx = (cur as usize);
+            let idx = cur as usize;
             let Some(&parent) = self.parents.get(idx) else {
                 return SymLen(cur);
             };
@@ -263,8 +259,8 @@ impl SoaLenEnv {
         // Always attach the larger root under the smaller root for deterministic representatives
         // and strictly acyclic parent chains.
         let (root, child) = if ra.0 < rb.0 { (ra, rb) } else { (rb, ra) };
-        let root_idx = (root.0 as usize);
-        let child_idx = (child.0 as usize);
+        let root_idx = root.0 as usize;
+        let child_idx = child.0 as usize;
         if let Some(slot) = self.parents.get_mut(child_idx) {
             *slot = root.0;
         }
@@ -295,7 +291,7 @@ impl SoaLenEnv {
 
     /// Registers an independent container (`Vec`, slice, array) with a fresh [`SymLen`].
     pub(crate) fn register_container(&mut self, container: ContainerRef) -> Result<SymLen, CheckError> {
-        self.containers.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        self.containers.try_reserve(1).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         let sym = self.fresh_sym_len()?;
         self.bind_container_sym(container, sym)?;
         Ok(sym)
@@ -305,7 +301,7 @@ impl SoaLenEnv {
     /// (`col_a.len == col_b.len == soa.len`).
     pub(crate) fn register_soa(&mut self, soa: PatId, column_names: &[Name]) -> Result<SymLen, CheckError> {
         let slots = column_names.len().checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
-        self.containers.try_reserve(slots).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        self.containers.try_reserve(slots).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         let sym = self.fresh_sym_len()?;
         self.bind_container_sym(ContainerRef::Local(soa), sym)?;
         for &field in column_names {
@@ -316,9 +312,9 @@ impl SoaLenEnv {
 
     /// Registers a `Soa<T>` binding from a [`SoaColumnLayout`], binding `soa` and every column in
     /// `layout` to a single shared [`SymLen`].
-    pub(crate) fn register_soa_layout(&mut self, soa: PatId, layout: &SoaColumnLayout<'_, '_>) -> Result<SymLen, CheckError> {
+    pub(crate) fn register_soa_layout(&mut self, soa: PatId, layout: &SoaColumnLayout<'_>) -> Result<SymLen, CheckError> {
         let slots = layout.columns().len().checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
-        self.containers.try_reserve(slots).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        self.containers.try_reserve(slots).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         let sym = self.fresh_sym_len()?;
         self.bind_container_sym(ContainerRef::Local(soa), sym)?;
         for col in layout.columns() {
@@ -330,10 +326,10 @@ impl SoaLenEnv {
     /// Registers a `Soa<T>` binding backed by a comptime-reflected [`SoaLayoutPlan`], binding
     /// `soa` and every named field in `field_names` (matching `plan.places()`) to one shared
     /// [`SymLen`].
-    pub(crate) fn register_soa_plan<A: Allocator>(
+    pub(crate) fn register_soa_plan(
         &mut self,
         soa: PatId,
-        plan: &SoaLayoutPlan<A>,
+        plan: &SoaLayoutPlan,
         field_names: &[Name]
     ) -> Result<SymLen, CheckError> {
         let count = plan.field_count().min(field_names.len());
@@ -358,7 +354,7 @@ impl SoaLenEnv {
     /// Returns the canonical [`SymLen`] of `container`, or `None` if untracked.
     pub(crate) fn len_of(&self, container: ContainerRef) -> Option<SymLen> {
         let raw = self.containers.iter().find(|(c, _)| *c == container).map(|(_, s)| *s)?;
-        self.parents.get((raw.0 as usize))?;
+        self.parents.get(raw.0 as usize)?;
         Some(self.canonical_len(raw))
     }
 
@@ -469,7 +465,7 @@ impl SoaLenEnv {
 
     fn record_guard(
         &mut self, local: PatId, base: IdxIntTy, len: SymLen, origin: RefinementOrigin
-    ) -> Result<LenRefinedIdx, blaze_own::AllocFailure> {
+    ) -> Result<LenRefinedIdx, crate::AllocationCause> {
         let refined = LenRefinedIdx::new(base, len);
         self.narrowings.push(NarrowEntry { local, binding: Some((refined, origin)) });
         Ok(refined)
@@ -546,7 +542,7 @@ impl SoaLenEnv {
     /// canonical [`SymLen`] class (e.g. after proving `v.len() >= k`).
     pub(crate) fn set_min_len(&mut self, container: ContainerRef, min_len: u128) -> Option<SymLen> {
         let sym = self.len_of(container)?;
-        let idx = (sym.0 as usize);
+        let idx = sym.0 as usize;
         if let Some(slot) = self.min_lens.get_mut(idx) {
             if min_len > *slot {
                 *slot = min_len;
@@ -559,7 +555,7 @@ impl SoaLenEnv {
     /// (e.g. fixed-length array `[T; N]`), also raising `known_min_len` monotonically.
     pub(crate) fn set_exact_len(&mut self, container: ContainerRef, exact_len: u128) -> Option<SymLen> {
         let sym = self.len_of(container)?;
-        let idx = (sym.0 as usize);
+        let idx = sym.0 as usize;
         if let Some(slot) = self.exact_lens.get_mut(idx) {
             *slot = Some(exact_len);
         }
@@ -574,14 +570,14 @@ impl SoaLenEnv {
     /// Returns the statically known inclusive minimum length of `container` (`0` when unknown).
     pub(crate) fn min_len_of(&self, container: ContainerRef) -> u128 {
         self.len_of(container)
-            .and_then(|sym| self.min_lens.get((sym.0 as usize)).copied())
+            .and_then(|sym| self.min_lens.get(sym.0 as usize).copied())
             .unwrap_or(0)
     }
 
     /// Returns the statically known exact length of `container`, if any.
     pub(crate) fn exact_len_of(&self, container: ContainerRef) -> Option<u128> {
         self.len_of(container)
-            .and_then(|sym| self.exact_lens.get((sym.0 as usize)).copied().flatten())
+            .and_then(|sym| self.exact_lens.get(sym.0 as usize).copied().flatten())
     }
 
     /// All [`BoundsCheckElided`] proof witnesses emitted so far for LIR lowering.
@@ -612,7 +608,7 @@ impl SoaLenEnv {
         target: ContainerRef,
         proof: &IndexBoundProof,
         origin: RefinementOrigin
-    ) -> Result<BoundsCheckElided, blaze_own::AllocFailure> {
+    ) -> Result<BoundsCheckElided, crate::AllocationCause> {
         let hint = proof.assume_bounds_hint();
         let base = IdxIntTy::from_ty(hint.index_ty).unwrap_or(IdxIntTy::USIZE);
         let proven_len = self.canonical_len(hint.sym_len);
@@ -689,13 +685,15 @@ pub(crate) fn check_soa_column_index(
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum IndexProofError {
     Bounds(IndexBoundError),
-    Allocation(blaze_own::AllocFailure),
+    Allocation(crate::AllocationCause),
 }
 
-blaze_own::enum_from!(IndexProofError {
-    Bounds(IndexBoundError),
-    Allocation(blaze_own::AllocFailure),
-});
+impl From<IndexBoundError> for IndexProofError {
+    fn from(value: IndexBoundError) -> Self { Self::Bounds(value) }
+}
+impl From<crate::AllocationCause> for IndexProofError {
+    fn from(value: crate::AllocationCause) -> Self { Self::Allocation(value) }
+}
 
 /// Discharges an indexing expression against a Flux POPL '25 [`TraitIndexRefinement`] contract
 /// (`Slice`, fixed `Array`, `Vec`, or `Soa`) from either a [`LenRefinedIdx`] or an [`IntPatTy`],
@@ -707,7 +705,7 @@ pub(crate) fn check_trait_index_bounds(
     target: ContainerRef,
     index_local: PatId,
     contract: &TraitIndexRefinement,
-    idx: IndexRefinementArg<'_, '_>
+    idx: IndexRefinementArg<'_>
 ) -> Result<BoundsCheckElided, IndexProofError> {
     let proof = contract.discharge(idx)?;
     Ok(env.record_index_proof(expr, index_local, target, &proof, RefinementOrigin::TraitAssocRefinement)?)
@@ -724,9 +722,9 @@ pub(crate) fn check_soa_column_trait_bounds(
     field: Name,
     index_local: PatId,
     contract: &TraitIndexRefinement,
-    layout: &SoaColumnLayout<'_, '_>,
+    layout: &SoaColumnLayout<'_>,
     column_name: &str,
-    idx: IndexRefinementArg<'_, '_>
+    idx: IndexRefinementArg<'_>
 ) -> Result<BoundsCheckElided, IndexProofError> {
     let proof = match idx {
         IndexRefinementArg::LenRefined(ref refined) => {
@@ -812,8 +810,8 @@ impl core::error::Error for SoaSplitBorrowError {}
 pub(crate) struct SoaSplitBorrowCheck;
 
 impl SoaSplitBorrowCheck {
-    fn verify_pair_disjoint<A: Allocator>(
-        plan: &SoaLayoutPlan<A>,
+    fn verify_pair_disjoint(
+        plan: &SoaLayoutPlan,
         a: SoaColumnAccess,
         b: SoaColumnAccess,
     ) -> Result<(), SoaSplitBorrowError> {
@@ -844,9 +842,9 @@ impl SoaSplitBorrowCheck {
 
     /// Proves that simultaneous accesses `a` and `b` on `soa` are both statically in bounds
     /// (recording their LIR `Op::Assume` witnesses atomically) AND physically disjoint in `plan`.
-    pub(crate) fn check_pair<A: Allocator>(
+    pub(crate) fn check_pair(
         env: &mut SoaLenEnv,
-        plan: &SoaLayoutPlan<A>,
+        plan: &SoaLayoutPlan,
         soa: PatId,
         a: SoaColumnAccess,
         b: SoaColumnAccess
@@ -867,7 +865,7 @@ impl SoaSplitBorrowCheck {
         )
         .map_err(SoaSplitBorrowError::Bounds)?;
 
-        env.witnesses.try_extend_from_slice(&[col_a, col_b])
+        crate::error::extend(&mut env.witnesses, &[col_a, col_b])
             .map_err(|cause| SoaSplitBorrowError::Allocation(cause.into()))?;
         Ok(InBoundsProof {
             col_a,
@@ -881,12 +879,11 @@ impl SoaSplitBorrowCheck {
 
     /// Verifies an arbitrary set of simultaneous column accesses on `soa` are pairwise disjoint
     /// in `plan` and all statically in bounds, emitting all LIR witnesses atomically.
-    pub(crate) fn check_many<A: Allocator>(
+    pub(crate) fn check_many(
         env: &mut SoaLenEnv,
-        plan: &SoaLayoutPlan<A>,
+        plan: &SoaLayoutPlan,
         soa: PatId,
         accesses: &[SoaColumnAccess],
-        alloc: Alloc<'_>,
     ) -> Result<alloc::vec::Vec<BoundsCheckElided>, SoaSplitBorrowError> {
         for (i, &acc_a) in accesses.iter().enumerate() {
             if plan.place_of(acc_a.field_id).is_none() {
@@ -896,7 +893,7 @@ impl SoaSplitBorrowCheck {
                 Self::verify_pair_disjoint(plan, acc_a, acc_b)?;
             }
         }
-        let mut staged = crate::scratch_vec::<BoundsCheckElided>(alloc);
+        let mut staged = alloc::vec::Vec::<BoundsCheckElided>::new();
         for &acc in accesses {
             let w = verify_soa_column_index(
                 env,
@@ -907,7 +904,7 @@ impl SoaSplitBorrowCheck {
             .map_err(SoaSplitBorrowError::Bounds)?;
             staged.push(w);
         }
-        env.witnesses.try_extend_from_slice(&staged)
+        crate::error::extend(&mut env.witnesses, &staged)
             .map_err(|cause| SoaSplitBorrowError::Allocation(cause.into()))?;
         Ok(staged)
     }
@@ -1014,11 +1011,10 @@ fn is_length_mutating_method(name: Name) -> bool {
 
 // A refused allocation must stop checking. Treating it as an unsupported layout
 // would let a split borrow bypass the physical column overlap check.
-fn soa_plan<'a>(
+fn soa_plan(
     fields: &[SoaFieldDesc],
-    alloc: Alloc<'a>,
-) -> Result<Option<SoaLayoutPlan<Alloc<'a>>>, CheckError> {
-    match SoaLayoutPlan::compute_in(fields, alloc) {
+) -> Result<Option<SoaLayoutPlan>, CheckError> {
+    match SoaLayoutPlan::compute_in(fields) {
         Ok(plan) => Ok(Some(plan)),
         Err(SoaLayoutError::AllocFailed) => Err(CheckError::Limit(Limit::SoaLayoutAllocation)),
         Err(SoaLayoutError::DuplicateFieldId { .. }
@@ -1150,7 +1146,7 @@ pub(crate) fn is_lossless_index_cast(src: IdxIntTy, dst: IdxIntTy) -> bool {
     max_nonneg_src_bits(src) <= min_nonneg_dst_bits(dst)
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Interns a [`LenRefinedIdx`] (`base is 0..bound`) into this type context as
     /// `TyView::Pat(base, [ConstValue { ty: u32, bits: bound }])`, matching
     /// [`LenRefinedIdx::intern_into`].
@@ -1185,7 +1181,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
     /// Decodes a canonical integer range pattern type (`IntPatTy`) interned as
     /// `TyView::Pat(base, [lo_0, hi_0, lo_1, hi_1, ...])` with even length `>= 2`.
-    pub(crate) fn decode_int_pat_ty(&mut self, ty: Ty) -> Result<Option<IntPatTy<'a>>, CheckError> {
+    pub(crate) fn decode_int_pat_ty(&mut self, ty: Ty) -> Result<Option<IntPatTy>, CheckError> {
         let ty = self.ty.shallow_resolve(ty);
         let TyView::Pat(_, list) = self.view(ty) else {
             return Ok(None);
@@ -1197,9 +1193,9 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let Some(base_int) = self.idx_int_ty_of(ty) else { return Ok(None) };
         let bit_width = base_int.bit_width();
         let signed = base_int.is_signed();
-        let pair_count = ((n / 2) as usize);
-        let mut ranges = crate::scratch_vec::<IntInterval>(self.alloc);
-        ({  ranges.try_reserve(pair_count.min(super::MAX_INITIAL_CAPACITY)) }).map_err(blaze_own::AllocFailure::from)
+        let pair_count = (n / 2) as usize;
+        let mut ranges = alloc::vec::Vec::<IntInterval>::new();
+        ({  ranges.try_reserve(pair_count.min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from)
             .map_err(table_alloc)?;
         let mut i = 0u32;
         while i < n {
@@ -1218,7 +1214,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             i += 2;
         }
         // Non-integer patterns cannot discharge this bounds check.
-        let Ok(pat) = IntPatTy::from_ranges(base_int.to_ty(), bit_width, signed, ranges.as_slice(), self.alloc) else {
+        let Ok(pat) = IntPatTy::from_ranges(base_int.to_ty(), bit_width, signed, ranges.as_slice()) else {
             return Ok(None);
         };
         Ok(Some(pat))
@@ -1335,8 +1331,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             Agg { start: usize, end: usize, next: usize, child_depth: u32, offset: u32, max_align: u32, any_drop: bool },
         }
 
-        let mut stack = crate::scratch_vec::<Frame>(self.alloc);
-        let mut pending = crate::scratch_vec::<Ty>(self.alloc);
+        let mut stack = alloc::vec::Vec::<Frame>::new();
+        let mut pending = alloc::vec::Vec::<Ty>::new();
         // Depth alone does not bound repeated expansion of a shared aggregate.
         let mut remaining = usize::from(u16::MAX) + 1;
         let mut cur = (root_ty, 0u32);
@@ -1515,7 +1511,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         &mut self,
         k: ItemKey,
         args: TyList,
-    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, alloc::vec::Vec<(Name, Ty)>)>, Stop> {
+    ) -> Result<Option<(SoaLayoutPlan, alloc::vec::Vec<(Name, Ty)>)>, Stop> {
         let Some(adt) = self.reads.adt(k)? else {
             return Ok(None);
         };
@@ -1529,8 +1525,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         if fields.is_empty() || fields.len() > usize::from(u16::MAX) + 1 {
             return Ok(None);
         }
-        let mut descs = crate::scratch_vec::<SoaFieldDesc>(self.alloc);
-        let mut info = crate::scratch_vec::<(Name, Ty)>(self.alloc);
+        let mut descs = alloc::vec::Vec::<SoaFieldDesc>::new();
+        let mut info = alloc::vec::Vec::<(Name, Ty)>::new();
         for (idx, &field) in fields.iter().enumerate() {
             let Ok(field_id) = u16::try_from(idx) else {
                 return Ok(None);
@@ -1542,7 +1538,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             descs.push(SoaFieldDesc::new(field_id, size, align, is_bool, needs_drop));
             info.push((field.name, fty));
         }
-        let Some(plan) = soa_plan(descs.as_slice(), self.alloc)? else {
+        let Some(plan) = soa_plan(descs.as_slice())? else {
             return Ok(None);
         };
         Ok(Some((plan, info)))
@@ -1555,13 +1551,13 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         &mut self,
         schema: RecordSchema,
         field_tys: TyList,
-    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, alloc::vec::Vec<(Name, Ty)>)>, Stop> {
+    ) -> Result<Option<(SoaLayoutPlan, alloc::vec::Vec<(Name, Ty)>)>, Stop> {
         let n = self.ty.list_len(field_tys);
         if n == 0 || n > u32::from(u16::MAX) + 1 {
             return Ok(None);
         }
-        let n_usize = (n as usize);
-        let mut names_copy = crate::scratch_vec::<Name>(self.alloc);
+        let n_usize = n as usize;
+        let mut names_copy = alloc::vec::Vec::<Name>::new();
         {
             let Some(names) = self.record_names(schema) else {
                 return Ok(None);
@@ -1573,8 +1569,8 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 names_copy.push(nm);
             }
         }
-        let mut descs = crate::scratch_vec::<SoaFieldDesc>(self.alloc);
-        let mut info = crate::scratch_vec::<(Name, Ty)>(self.alloc);
+        let mut descs = alloc::vec::Vec::<SoaFieldDesc>::new();
+        let mut info = alloc::vec::Vec::<(Name, Ty)>::new();
         for (idx, &name) in names_copy.as_slice().iter().enumerate() {
             let Ok(field_id) = u16::try_from(idx) else {
                 return Ok(None);
@@ -1589,7 +1585,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             descs.push(SoaFieldDesc::new(field_id, size, align, is_bool, needs_drop));
             info.push((name, fty));
         }
-        let Some(plan) = soa_plan(descs.as_slice(), self.alloc)? else {
+        let Some(plan) = soa_plan(descs.as_slice())? else {
             return Ok(None);
         };
         Ok(Some((plan, info)))
@@ -1600,7 +1596,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn soa_layout_for_row(
         &mut self,
         row: SoaRowKind,
-    ) -> Result<Option<(SoaLayoutPlan<Alloc<'a>>, alloc::vec::Vec<(Name, Ty)>)>, Stop> {
+    ) -> Result<Option<(SoaLayoutPlan, alloc::vec::Vec<(Name, Ty)>)>, Stop> {
         match row {
             SoaRowKind::Adt(k, args) => self.soa_layout_for_adt(k, args),
             SoaRowKind::Record(schema, fields) => self.soa_layout_for_record(schema, fields),
@@ -1798,11 +1794,11 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         if self.soa_len_env.len_of(ContainerRef::Local(soa_pat)).is_none() {
             if let Some((plan, fields)) = self.soa_layout_for_row(row)? {
-                let mut names = crate::scratch_vec::<Name>(self.alloc);
+                let mut names = alloc::vec::Vec::<Name>::new();
                 for &(n, _) in fields.as_slice() {
                     names.push(n);
                 }
-                ({  self.soa_len_env.value_mut().register_soa_plan(soa_pat, &plan, names.as_slice()) })?;
+                ({  self.soa_len_env.register_soa_plan(soa_pat, &plan, names.as_slice()) })?;
             }
         }
         Ok(())
@@ -1827,7 +1823,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let Some((plan, _)) = self.soa_layout_for_row(row)? else {
             return Ok(true);
         };
-        let mut active = crate::scratch_vec::<SoaColumnAccess>(self.alloc);
+        let mut active = alloc::vec::Vec::<SoaColumnAccess>::new();
         for &(sp, owner, existing) in self.soa_let_borrows.as_slice() {
             if sp == soa_pat && (skip_owner.is_none() || owner != skip_owner) {
                 active.push(existing);
@@ -1876,7 +1872,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             if let Some((soa_pat, field_name, field_id, is_mut, _, src_call)) =
                 self.soa_column_of_expr(init_e)?
             {
-                let _ = {  self.soa_len_env.value_mut().bind_column_slice(
+                let _ = {  self.soa_len_env.bind_column_slice(
                     pat,
                     ContainerRef::SoaField { soa: soa_pat, field: field_name },
                 ) }?;
@@ -1926,7 +1922,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             // 3. `let alias = tracked_container;`
             if let Some(src_pat) = self.local_of_expr(init_e)? {
                 if self.soa_len_env.len_of(ContainerRef::Local(src_pat)).is_some() {
-                    let _ = {  self.soa_len_env.value_mut().bind_column_slice(pat, ContainerRef::Local(src_pat)) }?;
+                    let _ = {  self.soa_len_env.bind_column_slice(pat, ContainerRef::Local(src_pat)) }?;
                     if let Some(&(_, row)) = self.soa_locals.iter().rev().find(|&&(p, _)| p == src_pat) {
                         self.soa_locals.push((pat, row));
                     }
@@ -1946,15 +1942,15 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         // 5. Explicit `LenRefinedIdx` (`u32 is 0..soa.len` / `usize is 0..soa.len`).
         if let Some(refined) = self.decode_len_refined_idx(ty) {
-            ({  self.soa_len_env.value_mut().bind_refined_idx(pat, refined) })?;
+            ({  self.soa_len_env.bind_refined_idx(pat, refined) })?;
             return Ok(());
         }
 
         // 6. Independent slice / array / `Vec`-like container.
         if self.is_trackable_container_ty(ty)? {
-            ({  self.soa_len_env.value_mut().register_container(ContainerRef::Local(pat)) })?;
+            ({  self.soa_len_env.register_container(ContainerRef::Local(pat)) })?;
             if let Some(exact_len) = self.array_exact_len_of_ty(ty) {
-                self.soa_len_env.value_mut().set_exact_len(ContainerRef::Local(pat), exact_len);
+                self.soa_len_env.set_exact_len(ContainerRef::Local(pat), exact_len);
             }
         }
         Ok(())
@@ -2077,7 +2073,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         }
         if let Some(root_pat) = self.local_of_expr(receiver)? {
             if self.soa_len_env.len_of(ContainerRef::Local(root_pat)).is_some() {
-                ({  self.soa_len_env.value_mut().invalidate_container(ContainerRef::Local(root_pat)) })?;
+                ({  self.soa_len_env.invalidate_container(ContainerRef::Local(root_pat)) })?;
             }
         }
         Ok(())
@@ -2158,7 +2154,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     /// Narrows index locals in `soa_len_env` from an `if cond` condition (`if idx < c.len()` or
     /// `if 0 <= idx && idx < c.len()`), iteratively with bounded depth (`rules/control.rs` `expr_if`).
     pub(crate) fn narrow_if_cond_for_soa(&mut self, root_cond: ExprId) -> Result<(), Stop> {
-        let mut stack = crate::scratch_vec::<(ExprId, u32)>(self.alloc);
+        let mut stack = alloc::vec::Vec::<(ExprId, u32)>::new();
         stack.push((root_cond, 0));
         while let Some((mut cond, depth)) = stack.pop() {
             if depth >= 8 {
@@ -2175,7 +2171,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 let idx_ty = self.local_ty.get(idx_pat.ix()).copied().unwrap_or(self.common.err);
                 if let (Some(base), Some(len)) = (self.idx_int_ty_of(idx_ty), self.soa_len_env.len_of(cont)) {
                     if !base.is_signed() {
-                        ({  self.soa_len_env.value_mut().record_guard(idx_pat, base, len, RefinementOrigin::UnsignedLtLenGuard) }).map_err(table_alloc)?;
+                        ({  self.soa_len_env.record_guard(idx_pat, base, len, RefinementOrigin::UnsignedLtLenGuard) }).map_err(table_alloc)?;
                     }
                 }
                 continue;
@@ -2189,14 +2185,14 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     if local == index {
                         let ty = self.local_ty.get(index.ix()).copied().unwrap_or(self.common.err);
                         if let (Some(base), Some(len)) = (self.idx_int_ty_of(ty), self.soa_len_env.len_of(container)) {
-                            ({  self.soa_len_env.value_mut().record_guard(index, base, len, RefinementOrigin::RangeFromZero) }).map_err(table_alloc)?;
+                            ({  self.soa_len_env.record_guard(index, base, len, RefinementOrigin::RangeFromZero) }).map_err(table_alloc)?;
                         }
                         paired = true;
                         break;
                     }
                 }
                 if !paired {
-                    ({  stack.try_extend_from_slice(&[(rhs, depth + 1), (lhs, depth + 1)]) })
+                    ({  crate::error::extend(&mut stack, &[(rhs, depth + 1), (lhs, depth + 1)]) })
                         .map_err(crate::error::table_alloc)?;
                 }
             }
@@ -2218,10 +2214,10 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         let base = self.idx_int_ty_of(pat_ty).unwrap_or(IdxIntTy::USIZE);
         // Even an untracked loop gets a scope, so its exit cannot pop an outer loop.
         let scope = self.soa_len_env.push_scope();
-        self.soa_loop_scopes.try_reserve(1).map_err(blaze_own::AllocFailure::from).map_err(table_alloc)?;
+        self.soa_loop_scopes.try_reserve(1).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
         if let Some(len) = self.soa_len_env.len_of(ContainerRef::Local(fi.col_root)) {
             ({ 
-                self.soa_len_env.value_mut().record_guard(fi.pat, base, len, RefinementOrigin::ForIndices)
+                self.soa_len_env.record_guard(fi.pat, base, len, RefinementOrigin::ForIndices)
             }).map_err(table_alloc)?;
         }
         self.soa_loop_scopes.push(scope);
@@ -2232,7 +2228,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
     pub(crate) fn exit_for_indices_loop(&mut self, loop_expr: ExprId) {
         if self.body.for_indices_of(loop_expr).is_some() {
             if let Some(scope) = self.soa_loop_scopes.pop() {
-                self.soa_len_env.value_mut().pop_scope(scope);
+                self.soa_len_env.pop_scope(scope);
             }
         }
     }
@@ -2243,7 +2239,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             return Ok(());
         }
         if let Some(pat) = self.local_of_expr(lhs)? {
-            ({  self.soa_len_env.value_mut().invalidate_idx(pat) })?;
+            ({  self.soa_len_env.invalidate_idx(pat) })?;
         }
         Ok(())
     }
@@ -2258,7 +2254,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
         target_opt: Option<ContainerRef>,
         soa_col: Option<(PatId, Name, u16, bool)>,
         idx_local: Option<PatId>,
-        arg: IndexRefinementArg<'_, '_>,
+        arg: IndexRefinementArg<'_>,
         origin: RefinementOrigin,
     ) -> Result<bool, Stop> {
         let arg = match arg {
@@ -2268,7 +2264,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             IndexRefinementArg::IntPat(int_pat) => IndexRefinementArg::IntPat(int_pat),
         };
         let trait_key = self.lang(LangItem::Index)?.unwrap_or(ItemKey(0));
-        let mut tys = blaze_ty::Tys::with_capacity_in(64, self.alloc);
+        let mut tys = blaze_ty::Tys::with_capacity_in(64);
         let trait_def = tys.def(crate::infer::item_key(trait_key.0));
 
         // 1. `Soa<C>` / `#[blaze::soa]` column indexing.
@@ -2277,7 +2273,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             let Some(sym_len) = self.soa_len_env.len_of(col_ref) else {
                 return Ok(false);
             };
-            let mut col_specs = crate::scratch_vec::<(&'static str, blaze_ty::Ty)>(self.alloc);
+            let mut col_specs = alloc::vec::Vec::<(&'static str, blaze_ty::Ty)>::new();
             let layout = if let Some(&(_, row)) = self.soa_locals.iter().rev().find(|&&(p, _)| p == soa_pat) {
                 self.soa_layout_for_row(row)?
             } else {
@@ -2305,7 +2301,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 blaze_ty::Ty::UNIT,
                 sym_len,
                 col_specs.as_slice(),
-                self.alloc,
             ) else {
                 return Ok(false);
             };
@@ -2331,7 +2326,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                 }
             };
             if let Ok(proof) = proof_res {
-                let _witness = {  self.soa_len_env.value_mut().record_index_proof(
+                let _witness = {  self.soa_len_env.record_index_proof(
                     e,
                     idx_local.unwrap_or(PatId(0)),
                     target_opt.unwrap_or(col_ref),
@@ -2408,7 +2403,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             TraitIndexRefinement::index(assoc, out_bty)
         };
         if let Ok(proof) = contract.discharge(arg) {
-            let _witness = {  self.soa_len_env.value_mut().record_index_proof(
+            let _witness = {  self.soa_len_env.record_index_proof(
                 e,
                 idx_local.unwrap_or(PatId(0)),
                 target_opt.unwrap_or(ContainerRef::Local(PatId(0))),
@@ -2524,7 +2519,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::testing::heap;
     use blaze_ty::{IntTy, Ty, UintTy};
     use blaze_ty::pat_ty::{IdxIntTy, LenRefinedIdx, SoaColumnLayout, SymLen};
 
@@ -2532,9 +2526,9 @@ mod tests {
         AssocRefinement, BinOp, BoundsCheckRejected, CheckError, ContainerRef, DiagCode, Expr,
         ExprId, IndexBoundError, IndexProofError, IndexRefinementArg, IntInterval, IntPatTy,
         ItemKey, LangItem, Limit, Machine, Mutbl, Name, PatId, PathDepIdx, RefinementOrigin,
-        SoaColumnAccess, SoaFieldDesc, SoaLenEnv, SoaSplitBorrowCheck, SoaSplitBorrowError,
+        SoaColumnAccess, SoaLenEnv, SoaSplitBorrowCheck, SoaSplitBorrowError,
         TraitIndexRefinement, TyView, check_soa_column_index, check_soa_column_trait_bounds,
-        check_trait_index_bounds, is_lossless_index_cast, soa_plan,
+        check_trait_index_bounds, is_lossless_index_cast,
     };
     use crate::tests::success;
 
@@ -2545,17 +2539,15 @@ mod tests {
         use crate::machine::Plant;
         use crate::world::Reads;
 
-        let h = heap();
-        let alloc = h.alloc();
         let mut body = Bb::new();
         let root = body.bool();
         let mut world = Fx::new();
         let param = world.param(0);
         let row = world.strukt("Row", 1, &[("field", param)]);
         world.finish();
-        let mut cx = InferCtx::new_in(alloc);
-        let reads = Reads::new_in(&world, alloc);
-        let mut m = success(Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None, alloc));
+        let mut cx = InferCtx::new_in();
+        let reads = Reads::new_in(&world);
+        let mut m = success(Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None));
 
         let byte = m.common.u8_;
         let one = success(m.len_value(1));
@@ -2592,10 +2584,8 @@ mod tests {
 
     #[test]
     fn for_range_over_soa_elides_bounds_checks_across_all_sibling_columns() -> Result<(), CheckError> {
-        let h = heap();
-        let a = h.alloc();
-        let mut owner = crate::zir::Guarded::new(SoaLenEnv::new(), a);
-        let env = owner.value_mut();
+        let mut owner = SoaLenEnv::new();
+        let env = &mut owner;
         { 
 
             let soa = PatId(1);
@@ -2617,7 +2607,6 @@ mod tests {
                     ("idom", Ty::uint(UintTy::U32)),
                     ("rpo_num", Ty::uint(UintTy::U32)),
                 ],
-                a,
             ) {
                 Ok(l) => l,
                 Err(err) => panic!("layout must be valid: {err}"),
@@ -2682,10 +2671,8 @@ mod tests {
 
     #[test]
     fn if_idx_lt_col_a_len_elides_bounds_check_on_col_b_and_equated_parallel_vecs() -> Result<(), CheckError> {
-        let h = heap();
-        let a = h.alloc();
-        let mut owner = crate::zir::Guarded::new(SoaLenEnv::new(), a);
-        let env = owner.value_mut();
+        let mut owner = SoaLenEnv::new();
+        let env = &mut owner;
         { 
 
             let soa = PatId(10);
@@ -2747,10 +2734,8 @@ mod tests {
 
     #[test]
     fn rejects_unguarded_wrong_container_signed_and_post_mutation_indices() -> Result<(), CheckError> {
-        let h = heap();
-        let a = h.alloc();
-        let mut owner = crate::zir::Guarded::new(SoaLenEnv::new(), a);
-        let env = owner.value_mut();
+        let mut owner = SoaLenEnv::new();
+        let env = &mut owner;
         { 
 
             let soa = PatId(30);
@@ -2896,11 +2881,9 @@ mod tests {
     fn closure_free_for_indices_elides_bounds_checks_and_detects_bitpack_conflicts() -> Result<(), CheckError> {
         use blaze_ty::soa_ty::{SoaFieldDesc, SoaLayoutPlan};
 
-        let h = heap();
-        let a = h.alloc();
-        let mut owner = crate::zir::Guarded::new(SoaLenEnv::new(), a);
-        let env = owner.value_mut();
-        { let alloc = a;
+        let mut owner = SoaLenEnv::new();
+        let env = &mut owner;
+        {
 
             // Node Soa<T>: 2 direct u32 columns + 9 auto-bitpacked bool flags (split across 2 byte cols!).
             let fields = [
@@ -2916,7 +2899,7 @@ mod tests {
                 SoaFieldDesc::bool_field(9),              // flag_7 (word_col 2, bit 7)
                 SoaFieldDesc::bool_field(10),             // flag_8 (word_col 3, bit 0)
             ];
-            let Ok(plan) = SoaLayoutPlan::compute_in(&fields, a) else {
+            let Ok(plan) = SoaLayoutPlan::compute_in(&fields) else {
                 panic!("SoaLayoutPlan must succeed");
             };
             assert_eq!(plan.bitpack_word_count(), 2);
@@ -3019,7 +3002,6 @@ mod tests {
                 &plan,
                 nodes,
                 &[acc_a, acc_b, acc_flag0_mut, acc_flag8_mut],
-                alloc,
             );
             let Ok(many) = result else {
                 panic!("4-way disjoint split borrow with Idx<nodes> must succeed");
@@ -3193,10 +3175,8 @@ mod tests {
         let s_lp = b.semi(lp);
         let root = b.block(&[s_lp], None);
 
-        let h = blaze_own::testing::heap();
-        let alloc = h.alloc();
-        let mut cx = InferCtx::new_in(alloc);
-        let checked = match check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+        let mut cx = InferCtx::new_in();
+        let checked = match check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
             Err(e) => panic!("check failed: {e:?}"),
@@ -3209,8 +3189,8 @@ mod tests {
         assert_eq!(checked.bounds_elided.len(), 3);
 
         // Round-trip `Checked::bounds_elided` through `checked_record` (`bzchkd09`)!
-        let bytes = success(encode(&checked, alloc));
-        let decoded = success(decode(&bytes, alloc));
+        let bytes = success(encode(&checked));
+        let decoded = success(decode(&bytes));
         assert_eq!(decoded.bounds_elided, checked.bounds_elided);
         assert!(decoded.is_bounds_elided(idx_a));
         assert!(decoded.is_bounds_elided(idx_b));
@@ -3232,8 +3212,6 @@ mod tests {
         let owner_shared = fx.func("same_word_shared_ok", 0, &[ref_mut_soa], unit, Default::default());
         fx.finish();
 
-        let h = blaze_own::testing::heap();
-        let alloc = h.alloc();
 
         // 1. REJECTED: `let a = nodes.b0_mut(); let b = nodes.b7_mut();` (both in byte word_col 0!)
         {
@@ -3248,8 +3226,8 @@ mod tests {
             let p7 = b.bind("p7");
             let s1 = b.let_(p7, None, b7);
             let root = b.block(&[s0, s1], None);
-            let mut cx = InferCtx::new_in(alloc);
-            let checked = match check(&b.view(owner_conflict, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+            let mut cx = InferCtx::new_in();
+            let checked = match check(&b.view(owner_conflict, root), &fx, &mut cx, &Needs::new_in()) {
                 Ok(Outcome::Done(c)) => c,
                 Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
                 Err(e) => panic!("check failed: {e:?}"),
@@ -3274,8 +3252,8 @@ mod tests {
             let p8 = b.bind("p8");
             let s1 = b.let_(p8, None, b8);
             let root = b.block(&[s0, s1], None);
-            let mut cx = InferCtx::new_in(alloc);
-            let checked = match check(&b.view(owner_distinct, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+            let mut cx = InferCtx::new_in();
+            let checked = match check(&b.view(owner_distinct, root), &fx, &mut cx, &Needs::new_in()) {
                 Ok(Outcome::Done(c)) => c,
                 Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
                 Err(e) => panic!("check failed: {e:?}"),
@@ -3300,8 +3278,8 @@ mod tests {
             let p7 = b.bind("p7");
             let s1 = b.let_(p7, None, b7);
             let root = b.block(&[s0, s1], None);
-            let mut cx = InferCtx::new_in(alloc);
-            let checked = match check(&b.view(owner_shared, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+            let mut cx = InferCtx::new_in();
+            let checked = match check(&b.view(owner_shared, root), &fx, &mut cx, &Needs::new_in()) {
                 Ok(Outcome::Done(c)) => c,
                 Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
                 Err(e) => panic!("check failed: {e:?}"),
@@ -3403,10 +3381,8 @@ mod tests {
         let s_if = b.semi(if_expr);
         let root = b.block(&[s_lp, s_if], None);
 
-        let h = blaze_own::testing::heap();
-        let alloc = h.alloc();
-        let mut cx = InferCtx::new_in(alloc);
-        let checked = match check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+        let mut cx = InferCtx::new_in();
+        let checked = match check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
             Err(e) => panic!("check failed: {e:?}"),
@@ -3483,10 +3459,8 @@ mod tests {
         let s_unguarded = b.semi(idx_unguarded);
         let root = b.block(&[s_pat, s_if_range, s_unguarded], None);
 
-        let h = blaze_own::testing::heap();
-        let alloc = h.alloc();
-        let mut cx = InferCtx::new_in(alloc);
-        let checked = match check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+        let mut cx = InferCtx::new_in();
+        let checked = match check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
             Err(e) => panic!("check failed: {e:?}"),
@@ -3635,10 +3609,8 @@ mod tests {
 
         let root_ok = b.block(&[s_xs, s_ys, s_if_p, s_rx, s_ract, s_if_r], None);
 
-        let h = blaze_own::testing::heap();
-        let alloc = h.alloc();
-        let mut cx = InferCtx::new_in(alloc);
-        let checked_ok = match check(&b.view(ok_fn, root_ok), &world, &mut cx, &Needs::new_in(alloc), alloc) {
+        let mut cx = InferCtx::new_in();
+        let checked_ok = match check(&b.view(ok_fn, root_ok), &world, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
             Err(e) => panic!("check ok failed: {e:?}"),
@@ -3662,8 +3634,8 @@ mod tests {
         let s_vis = b2.let_(vis_pat, None, vis_call);
         let root_bad = b2.block(&[s_alive, s_vis], None);
 
-        let mut cx2 = InferCtx::new_in(alloc);
-        let checked_bad = match check(&b2.view(bad_fn, root_bad), &world, &mut cx2, &Needs::new_in(alloc), alloc) {
+        let mut cx2 = InferCtx::new_in();
+        let checked_bad = match check(&b2.view(bad_fn, root_bad), &world, &mut cx2, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
             Err(e) => panic!("check bad failed: {e:?}"),
@@ -3677,12 +3649,10 @@ mod tests {
 
     #[test]
     fn flux_trait_index_refinement_discharges_slice_vec_array_and_soa_and_rejects_oob() -> Result<(), CheckError> {
-        let h = heap();
-        let a = h.alloc();
-        let mut owner = crate::zir::Guarded::new(SoaLenEnv::new(), a);
-        let env = owner.value_mut();
+        let mut owner = SoaLenEnv::new();
+        let env = &mut owner;
         { 
-            let mut tys = blaze_ty::Tys::with_capacity_in(64, a);
+            let mut tys = blaze_ty::Tys::with_capacity_in(64);
 
             let index_def = tys.def(crate::infer::item_key(100));
             let index_mut_def = tys.def(crate::infer::item_key(101));
@@ -3733,9 +3703,9 @@ mod tests {
                 u32_bty,
             );
             let pat_0_15 =
-                success(IntPatTy::from_ranges(usize_bty, 64, false, &[IntInterval { lo: 0, hi: 15 }], a));
+                success(IntPatTy::from_ranges(usize_bty, 64, false, &[IntInterval { lo: 0, hi: 15 }]));
             let pat_0_16 =
-                success(IntPatTy::from_ranges(usize_bty, 64, false, &[IntInterval { lo: 0, hi: 16 }], a));
+                success(IntPatTy::from_ranges(usize_bty, 64, false, &[IntInterval { lo: 0, hi: 16 }]));
             let Ok(arr_w) = check_trait_index_bounds(
                 env,
                 ExprId(301),
@@ -3763,11 +3733,11 @@ mod tests {
                 u32_bty,
             );
             let pat_0_7 =
-                success(IntPatTy::from_ranges(usize_bty, 64, false, &[IntInterval { lo: 0, hi: 7 }], a));
+                success(IntPatTy::from_ranges(usize_bty, 64, false, &[IntInterval { lo: 0, hi: 7 }]));
             let pat_0_8 =
-                success(IntPatTy::from_ranges(usize_bty, 64, false, &[IntInterval { lo: 0, hi: 8 }], a));
+                success(IntPatTy::from_ranges(usize_bty, 64, false, &[IntInterval { lo: 0, hi: 8 }]));
             let pat_neg =
-                success(IntPatTy::from_ranges(i32_bty, 32, true, &[IntInterval { lo: -1, hi: 3 }], a));
+                success(IntPatTy::from_ranges(i32_bty, 32, true, &[IntInterval { lo: -1, hi: 3 }]));
             let Ok(vec_w) = check_trait_index_bounds(
                 env,
                 ExprId(303),
@@ -3801,7 +3771,7 @@ mod tests {
 
             // 4. `Soa<C>` columns via `check_soa_column_trait_bounds` (`discharge_soa_column` + `discharge_soa_column_int_pat`).
             let soa_layout =
-                success(SoaColumnLayout::new(soa_row_bty, soa_len, &[("pos", u32_bty), ("vel", u64_bty)], a));
+                success(SoaColumnLayout::new(soa_row_bty, soa_len, &[("pos", u32_bty), ("vel", u64_bty)]));
             let soa_contract = TraitIndexRefinement::index_mut(
                 AssocRefinement::soa(index_mut_def, &soa_layout)
                     .with_min_len(env.min_len_of(ContainerRef::Local(soa_pat))),
@@ -3809,7 +3779,7 @@ mod tests {
             );
             let soa_sym_idx = soa_layout.index_ty(IdxIntTy::U32);
             let pat_0_3 =
-                success(IntPatTy::from_ranges(u32_bty, 32, false, &[IntInterval { lo: 0, hi: 3 }], a));
+                success(IntPatTy::from_ranges(u32_bty, 32, false, &[IntInterval { lo: 0, hi: 3 }]));
             let Ok(pos_w) = check_soa_column_trait_bounds(
                 env,
                 ExprId(306),
@@ -4047,10 +4017,8 @@ mod tests {
         ];
         let root = b.block(&stmts, None);
 
-        let h = blaze_own::testing::heap();
-        let alloc = h.alloc();
-        let mut cx = InferCtx::new_in(alloc);
-        let checked = match check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+        let mut cx = InferCtx::new_in();
+        let checked = match check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
             Err(e) => panic!("check failed: {e:?}"),
@@ -4096,10 +4064,8 @@ mod tests {
 
     #[test]
     fn pop_scope_preserves_nested_invalidations_and_drops_branch_narrowings() -> Result<(), CheckError> {
-        let h = heap();
-        let a = h.alloc();
-        let mut owner = crate::zir::Guarded::new(SoaLenEnv::new(), a);
-        let env = owner.value_mut();
+        let mut owner = SoaLenEnv::new();
+        let env = &mut owner;
         { 
             let cont = ContainerRef::Local(PatId(1));
             env.register_container(cont)?;
@@ -4213,10 +4179,8 @@ mod tests {
         let root_stmts = [b.semi(wide_loop), b.semi(outer_if)];
         let root = b.block(&root_stmts, None);
 
-        let h = blaze_own::testing::heap();
-        let alloc = h.alloc();
-        let mut cx = InferCtx::new_in(alloc);
-        let checked = match check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(alloc), alloc) {
+        let mut cx = InferCtx::new_in();
+        let checked = match check(&b.view(owner, root), &fx, &mut cx, &Needs::new_in()) {
             Ok(Outcome::Done(c)) => c,
             Ok(Outcome::Need(n)) => panic!("unexpected Need: {:?}", n.questions),
             Err(e) => panic!("check failed: {e:?}"),

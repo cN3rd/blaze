@@ -74,10 +74,10 @@ fn solver_calls(b_is_ref: bool, body: impl Fn(&mut Bb, PatId, PatId) -> ExprId) 
     let (pa, pb) = (bb.param("a"), bb.param("b"));
     let tail = body(&mut bb, pa, pb);
     let root = bb.block(&[], Some(tail));
-    let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
+    let mut cx = InferCtx::new_in();
     let mut tally = Tally::default();
     let clock = Ticks(core::cell::Cell::new(0));
-    let out = check_counted(&bb.view(owner, root), &fx, &mut cx, &Needs::new_in(blaze_own::testing::heap().alloc()), &mut tally, &clock, blaze_own::testing::heap().alloc());
+    let out = check_counted(&bb.view(owner, root), &fx, &mut cx, &Needs::new_in(), &mut tally, &clock);
     let c = match out {
         Ok(Outcome::Done(c)) => c,
         Ok(Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),

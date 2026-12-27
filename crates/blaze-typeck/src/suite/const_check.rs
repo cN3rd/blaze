@@ -11,16 +11,14 @@
 //! - purity and async restrictions in explicit-effect editions, with legacy controls.
 
 use super::check_body;
-use crate::body::{Capture, Expr, IntSuffix};
-use crate::diag::{Because, ConstCallOp, DiagCode, Node};
+use crate::body::{Expr, IntSuffix};
+use crate::diag::{Because, ConstCallOp, DiagCode};
 use crate::fixture::{Bb, Fx};
-use crate::ids::{FnPtrHeader, ItemKey, LangItem, List, Mutbl, Name, UintTy};
+use crate::ids::{FnPtrHeader, ItemKey, LangItem, Name, UintTy};
 use crate::infer::InferPlant;
 use crate::machine::Plant;
 use crate::portable::PNode;
 use crate::world::{CtorKind, Def, Question};
-use blaze_air::const_eval_seam::ConstUsingCaps;
-use blaze_ty::effect_ty::{EffectRow, EffectSet, EffectVar};
 
 struct Env {
     fx: Fx,

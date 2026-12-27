@@ -488,9 +488,8 @@ fn dyn_in_a_field_or_a_bodiless_signature_is_e0038() {
         (DiagCode::DynIncompatible, 0, 0, Some(Name::of("N")), Some((tr, DynRule::AssocConst))),
     ];
     for item in [s, take] {
-        let alloc = blaze_own::testing::heap().alloc();
-        let mut out = crate::scratch_vec(alloc);
-        item_dyn_findings(&fx, item, &mut out, alloc).expect("the fixture answers");
+        let mut out = alloc::vec::Vec::new();
+        item_dyn_findings(&fx, item, &mut out).expect("the fixture answers");
         let got: Vec<_> = out
             .iter()
             .map(|d| {

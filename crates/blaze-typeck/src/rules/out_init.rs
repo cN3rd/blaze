@@ -19,12 +19,9 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_own::cap::VecCompat;
-use blaze_own::blaze_int::idx;
 use core::fmt;
 
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
+use crate::AllocationCause;
 use alloc::vec::Vec;
 use blaze_ty::out_ref_ty::{
     FieldInitMask, InitPathVerdict, InitState, MAX_TRACKED_FIELDS, OutRefError, OutRefTy,
@@ -224,7 +221,7 @@ pub(crate) struct ParamCountLimit {
 /// Typed diagnostic emitted when [`check_out_ref_flow`] rejects a body.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum OutInitDiagnostic {
-    Allocation(AllocFailure),
+    Allocation(AllocationCause),
     /// Definite-initialization violation at `expr` for `param`.
     Violation {
         expr: ExprId,
@@ -246,11 +243,15 @@ pub(crate) enum OutInitDiagnostic {
     ParamLimit(ParamCountLimit),
 }
 
-blaze_own::enum_from!(OutInitDiagnostic {
-    DepthLimit(FlowDepthLimit),
-    StepLimit(FlowStepLimit),
-    ParamLimit(ParamCountLimit),
-});
+impl From<FlowDepthLimit> for OutInitDiagnostic {
+    fn from(value: FlowDepthLimit) -> Self { Self::DepthLimit(value) }
+}
+impl From<FlowStepLimit> for OutInitDiagnostic {
+    fn from(value: FlowStepLimit) -> Self { Self::StepLimit(value) }
+}
+impl From<ParamCountLimit> for OutInitDiagnostic {
+    fn from(value: ParamCountLimit) -> Self { Self::ParamLimit(value) }
+}
 
 impl fmt::Display for OutInitDiagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -363,7 +364,7 @@ fn validate_block(
     blocks: &[OutFlowBlock<'_>],
     block: OutBlockId,
 ) -> Result<usize, OutInitDiagnostic> {
-    let idx = (block.0 as usize);
+    let idx = block.0 as usize;
     if idx < blocks.len() {
         Ok(idx)
     } else {
@@ -432,9 +433,8 @@ fn record_unwind_plans(
 /// escapes, nested `if`/`else` joins, early returns, and unwind edges without recursion,
 /// returning [`InitProof`] on success or a typed [`OutInitDiagnostic`] naming the offending
 /// expression and parameter. Release successful proofs with `drop_with(alloc)`.
-pub(crate) fn check_out_ref_flow<'a>(
+pub(crate) fn check_out_ref_flow(
     body: &OutFlowBody<'_>,
-    alloc: Alloc<'a>,
 ) -> Result<InitProof, OutInitDiagnostic> {
     let param_count = body.params.len();
     let checked_params = match u32::try_from(param_count) {
@@ -450,17 +450,17 @@ pub(crate) fn check_out_ref_flow<'a>(
     }
     let _ = validate_block(body.blocks, body.entry)?;
 
-    let mut states = crate::scratch_vec::<InitState>(alloc);
-    let mut fields = crate::scratch_vec::<FieldShape>(alloc);
+    let mut states = alloc::vec::Vec::<InitState>::new();
+    let mut fields = alloc::vec::Vec::<FieldShape>::new();
     for p in body.params {
         states.push(p.ty.entry_state());
         fields.push(FieldShape::default());
     }
-    let mut saved_states = crate::scratch_vec::<InitState>(alloc);
-    let mut break_states = crate::scratch_vec::<InitState>(alloc);
-    let mut scope_stack = crate::scratch_vec::<ScopeFrame>(alloc);
-    let mut unwind_plans = crate::scratch_vec::<UnwindSitePlan>(alloc);
-    let mut frames = crate::scratch_vec::<FlowFrame>(alloc);
+    let mut saved_states = alloc::vec::Vec::<InitState>::new();
+    let mut break_states = alloc::vec::Vec::<InitState>::new();
+    let mut scope_stack = alloc::vec::Vec::<ScopeFrame>::new();
+    let mut unwind_plans = alloc::vec::Vec::<UnwindSitePlan>::new();
+    let mut frames = alloc::vec::Vec::<FlowFrame>::new();
     frames.push(FlowFrame::RunBlock { block: body.entry, pc: 0 });
 
     let mut live = true;
@@ -686,7 +686,7 @@ pub(crate) fn check_out_ref_flow<'a>(
                         let _ = validate_block(body.blocks, then_block)?;
                         let _ = validate_block(body.blocks, else_block)?;
                         let entry_states_start = saved_states.len();
-                        ({ saved_states.try_extend_from_slice(states.as_slice()) }).map_err(OutInitDiagnostic::Allocation)?;
+                        ({ crate::error::extend(&mut saved_states, states.as_slice()) }).map_err(OutInitDiagnostic::Allocation)?;
                         branch_depth += 1;
                         schedule(FlowFrame::RunBlock { block, pc: pc + 1 });
                         schedule(FlowFrame::AfterThen {
@@ -702,7 +702,7 @@ pub(crate) fn check_out_ref_flow<'a>(
                         }
                         let _ = validate_block(body.blocks, loop_blk)?;
                         let entry_states_start = saved_states.len();
-                        ({ saved_states.try_extend_from_slice(states.as_slice()) }).map_err(OutInitDiagnostic::Allocation)?;
+                        ({ crate::error::extend(&mut saved_states, states.as_slice()) }).map_err(OutInitDiagnostic::Allocation)?;
                         let break_pool_mark = break_states.len();
                         scope_stack.push(ScopeFrame {
                             entry_states_start,
@@ -736,7 +736,7 @@ pub(crate) fn check_out_ref_flow<'a>(
                     OutFlowOp::Break { expr, depth } => {
                         let target_idx = scope_stack
                             .len()
-                            .checked_sub(1usize.saturating_add((depth as usize)));
+                            .checked_sub(1usize.saturating_add(depth as usize));
                         if let Some(sf) = target_idx.and_then(|idx| scope_stack.get_mut(idx)) {
                             if let Some(bs) = sf.break_states_start {
                                 for ix in 0..param_count {
@@ -759,7 +759,7 @@ pub(crate) fn check_out_ref_flow<'a>(
                                 }
                             } else {
                                 let start = break_states.len();
-                                ({ break_states.try_extend_from_slice(states.as_slice()) }).map_err(OutInitDiagnostic::Allocation)?;
+                                ({ crate::error::extend(&mut break_states, states.as_slice()) }).map_err(OutInitDiagnostic::Allocation)?;
                                 sf.break_states_start = Some(start);
                             }
                         } else {
@@ -770,7 +770,7 @@ pub(crate) fn check_out_ref_flow<'a>(
                     OutFlowOp::Continue { expr, depth } => {
                         let target_idx = scope_stack
                             .len()
-                            .checked_sub(1usize.saturating_add((depth as usize)));
+                            .checked_sub(1usize.saturating_add(depth as usize));
                         if let Some(sf) = target_idx.and_then(|idx| scope_stack.get(idx)).filter(|sf| sf.is_loop) {
                             for ix in 0..param_count {
                                 let (Some(&entry_s), Some(&cur_s), Some(param_info)) = (
@@ -951,7 +951,7 @@ pub(crate) fn check_out_ref_flow<'a>(
         normal_exits_verified = normal_exits_verified.saturating_add(1);
     }
 
-    let mut placements = crate::scratch_vec::<(OutParamId, PlacementProof)>(alloc);
+    let mut placements = alloc::vec::Vec::<(OutParamId, PlacementProof)>::new();
     for (ix, param) in body.params.iter().enumerate() {
         let shape = fields.get(ix).ok_or(OutInitDiagnostic::UnknownParam {
             expr: body.exit_expr,
@@ -1018,13 +1018,13 @@ fn strip_parens(body: &crate::body::BodyView<'_>, mut expr: ExprId) -> ExprId {
     expr
 }
 
-fn lookup_out_param(map: &hashbrown::HashMap<PatId, OutParamId, foldhash::fast::FixedState, Alloc<'_>>, pat: PatId) -> Option<OutParamId> {
+fn lookup_out_param(map: &hashbrown::HashMap<PatId, OutParamId, foldhash::fast::FixedState>, pat: PatId) -> Option<OutParamId> {
     map.get(&pat).copied()
 }
 
 fn direct_out_param(
     body: &crate::body::BodyView<'_>,
-    map: &hashbrown::HashMap<PatId, OutParamId, foldhash::fast::FixedState, Alloc<'_>>,
+    map: &hashbrown::HashMap<PatId, OutParamId, foldhash::fast::FixedState>,
     expr: ExprId,
 ) -> Option<OutParamId> {
     let e = strip_parens(body, expr);
@@ -1036,7 +1036,7 @@ fn direct_out_param(
 
 fn deref_out_param(
     body: &crate::body::BodyView<'_>,
-    map: &hashbrown::HashMap<PatId, OutParamId, foldhash::fast::FixedState, Alloc<'_>>,
+    map: &hashbrown::HashMap<PatId, OutParamId, foldhash::fast::FixedState>,
     expr: ExprId,
 ) -> Option<OutParamId> {
     let e = strip_parens(body, expr);
@@ -1050,8 +1050,8 @@ fn deref_out_param(
 /// struct/tuple/record `&out` parameter, returning `(param, field_idx, total_field_count)`.
 fn field_of_out_param(
     body: &crate::body::BodyView<'_>,
-    resolved_fields: &hashbrown::HashMap<ExprId, u32, foldhash::fast::FixedState, Alloc<'_>>,
-    map: &hashbrown::HashMap<PatId, OutParamId, foldhash::fast::FixedState, Alloc<'_>>,
+    resolved_fields: &hashbrown::HashMap<ExprId, u32, foldhash::fast::FixedState>,
+    map: &hashbrown::HashMap<PatId, OutParamId, foldhash::fast::FixedState>,
     field_counts: &[Option<u8>],
     expr: ExprId,
 ) -> Option<(OutParamId, u8, u8)> {
@@ -1085,14 +1085,13 @@ enum LowerTask {
 /// `EscapesUninit`.
 fn collect_out_params_in_subtree(
     body: &crate::body::BodyView<'_>,
-    pat_map: &hashbrown::HashMap<PatId, OutParamId, foldhash::fast::FixedState, Alloc<'_>>,
+    pat_map: &hashbrown::HashMap<PatId, OutParamId, foldhash::fast::FixedState>,
     root: ExprId,
     out: &mut Vec<OutParamId>,
-    alloc: Alloc<'_>,
 ) -> Result<(), CheckError> {
-    let mut stack = crate::scratch_vec::<ExprId>(alloc);
+    let mut stack = alloc::vec::Vec::<ExprId>::new();
     stack.push(root);
-    let mut captured: hashbrown::HashSet<OutParamId, foldhash::fast::FixedState, Alloc<'_>> = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+    let mut captured: hashbrown::HashSet<OutParamId, foldhash::fast::FixedState> = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
     let mut steps = 0usize;
     while let Some(e) = stack.pop() {
         steps += 1;
@@ -1111,13 +1110,13 @@ fn collect_out_params_in_subtree(
     Ok(())
 }
 
-impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
+impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Verifies definite initialization of every `&out T` and `&out [T]` parameter of this body
     /// by lowering its checked AST into an [`OutFlowBody`] and running [`check_out_ref_flow`].
     pub(crate) fn check_out_refs(&mut self) -> Result<(), Stop> {
-        let mut params = crate::scratch_vec::<OutParam>(self.alloc);
-        let mut pat_map = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
-        let mut param_field_counts = crate::scratch_vec::<Option<u8>>(self.alloc);
+        let mut params = alloc::vec::Vec::<OutParam>::new();
+        let mut pat_map = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut param_field_counts = alloc::vec::Vec::<Option<u8>>::new();
 
         for &pat in self.body.params {
             let raw_ty = self.checked_local_ty(pat)?;
@@ -1174,30 +1173,29 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 
         // Preserve the first resolution for each field expression without rescanning
         // every field of the body for each access or forwarded argument.
-        let mut resolved_fields = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut resolved_fields = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
         for &(expr, _, index) in self.fields.iter() {
             resolved_fields.entry(expr).or_insert(index);
         }
 
-        let alloc = self.alloc;
         let mut block_ops = Vec::<Vec<OutFlowOp>>::new();
         crate::push_linear(&mut block_ops, Vec::new())?;
         let entry = OutBlockId(0);
 
         // Pre-scan break targets via the body's `ExprArchetype::Break` bucket (zero full-body scan).
-        let mut break_targets = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut break_targets = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
         for &e in self.expr_buckets.of(crate::expr_buckets::ExprArchetype::Break) {
             if let Expr::Break { target, .. } = self.body.expr(e)? {
                 break_targets.insert(target);
             }
         }
-        let mut active_scopes = crate::scratch_vec::<(ExprId, Option<usize>)>(self.alloc);
-        let mut levels = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), self.alloc);
+        let mut active_scopes = alloc::vec::Vec::<(ExprId, Option<usize>)>::new();
+        let mut levels = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
 
-        let mut tasks = crate::scratch_vec::<LowerTask>(self.alloc);
+        let mut tasks = alloc::vec::Vec::<LowerTask>::new();
         tasks.push(LowerTask::Expr { block: entry, expr: self.body.root });
 
-        let mut evaluate = crate::scratch_vec::<ExprId>(self.alloc);
+        let mut evaluate = alloc::vec::Vec::<ExprId>::new();
         let mut steps = 0usize;
         while let Some(task) = tasks.pop() {
             steps += 1;
@@ -1224,7 +1222,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                     }
                 }
                 LowerTask::Op { block, op } => {
-                    let ops = block_ops.get_mut((block.0 as usize)).ok_or(CheckError::Malformed(
+                    let ops = block_ops.get_mut(block.0 as usize).ok_or(CheckError::Malformed(
                         Malformed::List { column: "out blocks", start: block.0, len: 1 },
                     ))?;
                     ops.push(op);
@@ -1551,7 +1549,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                             if let Expr::MethodCall { name, .. } = node {
                                 if let Some(param) = direct_out_param(&self.body, &pat_map, head) {
                                     let is_slice_len = name == Name::of("len") && arg_ids.is_empty()
-                                        && matches!(params.get(idx(param.0)).map(|p| p.ty), Some(OutRefTy::Slice(_)));
+                                        && matches!(params.get(param.0 as usize).map(|p| p.ty), Some(OutRefTy::Slice(_)));
                                     if !is_slice_len {
                                         schedule(LowerTask::Op { block, op: OutFlowOp::Read { expr, param } });
                                     }
@@ -1635,13 +1633,12 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
                         // Deferred effects cannot establish initialization at the registration site.
                         Expr::Closure { body: inner_body, .. } | Expr::AsyncBlock { body: inner_body, .. }
                         | Expr::Defer(inner_body) => {
-                            let mut captured = crate::scratch_vec::<OutParamId>(self.alloc);
+                            let mut captured = alloc::vec::Vec::<OutParamId>::new();
                             collect_out_params_in_subtree(
                                 &self.body,
                                 &pat_map,
                                 inner_body,
                                 &mut captured,
-                                self.alloc,
                             )?;
                             for &param in captured.iter().rev() {
                                 schedule(LowerTask::Op {
@@ -1720,7 +1717,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             }
         }
 
-        let mut blocks_slice = crate::scratch_vec::<OutFlowBlock<'_>>(self.alloc);
+        let mut blocks_slice = alloc::vec::Vec::<OutFlowBlock<'_>>::new();
         for ops in block_ops.iter() {
             blocks_slice.push(OutFlowBlock { ops: ops.as_slice() });
         }
@@ -1730,7 +1727,7 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
             entry,
             exit_expr: self.body.root,
         };
-        let diag = match check_out_ref_flow(&flow_body, self.alloc) {
+        let diag = match check_out_ref_flow(&flow_body) {
             Ok(proof) => {
                 drop(proof);
                 return Ok(());
@@ -1777,7 +1774,6 @@ impl<'a, W: World, C: TypeCtx> Machine<'_, '_, '_, 'a, W, C> {
 #[cfg(test)]
 mod tests {
     use crate::tests::{present, success};
-    use blaze_own::testing::heap;
     use blaze_ty::{Ty, UintTy};
     use blaze_ty::out_ref_ty::{OutRefError, OutRefTy, UnwindDropPlan};
 
@@ -1787,12 +1783,10 @@ mod tests {
     };
     use crate::ids::{ExprId, Name};
 
-    fn check_out_ref_flow<'a>(
+    fn check_out_ref_flow(
         body: &OutFlowBody<'_>,
-        alloc: blaze_own::Alloc<'a>,
     ) -> Result<super::InitProof, OutInitDiagnostic> {
-        use blaze_own::DropWith;
-        let proof = super::check_out_ref_flow(body, alloc)?;
+        let proof = super::check_out_ref_flow(body)?;
         Ok(proof)
     }
 
@@ -1803,33 +1797,31 @@ mod tests {
         use crate::ids::ItemKey;
         use crate::{CheckError, Limit};
 
-        let alloc = heap().alloc();
         let mut b = Bb::new();
         let dst = b.param("dst");
-        let mut map = hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), alloc);
+        let mut map = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
         map.insert(dst, OutParamId(0));
-        let mut captured = crate::scratch_vec(alloc);
+        let mut captured = alloc::vec::Vec::new();
         let mut e = b.local(dst);
         for _ in 0..65 {
             e = b.e(Expr::Paren(e));
         }
         let view = b.view(ItemKey(42), e);
         assert_eq!(super::direct_out_param(&view, &map, e), Some(OutParamId(0)));
-        success(super::collect_out_params_in_subtree(&view, &map, e, &mut captured, alloc));
+        success(super::collect_out_params_in_subtree(&view, &map, e, &mut captured));
         assert_eq!(captured.as_slice(), &[OutParamId(0)]);
         captured.clear();
         let cycle = ExprId(0);
         let exprs = [Expr::Paren(cycle)];
         let cyclic = crate::BodyView { exprs: &exprs, root: cycle, ..view };
         assert_eq!(
-            super::collect_out_params_in_subtree(&cyclic, &map, cycle, &mut captured, alloc),
+            super::collect_out_params_in_subtree(&cyclic, &map, cycle, &mut captured),
             Err(CheckError::Limit(Limit::Steps))
         );
     }
 
     #[test]
     fn straight_line_single_init_read_and_escape_succeeds() {
-        let h = heap();
         let p0 = OutParamId(0);
         let params = [OutParam {
             id: p0,
@@ -1849,7 +1841,7 @@ mod tests {
             exit_expr: ExprId(4),
         };
 
-        let res = check_out_ref_flow(&body, h.alloc());
+        let res = check_out_ref_flow(&body);
         let Ok(proof) = res else {
             panic!("expected definite-init proof, got {:?}", res.err());
         };
@@ -1860,7 +1852,6 @@ mod tests {
 
     #[test]
     fn branch_both_init_succeeds_and_one_branch_uninit_is_rejected() {
-        let h = heap();
         let p0 = OutParamId(0);
         let name = Name::of("dst");
         let params = [OutParam { id: p0, name, ty: OutRefTy::Single(Ty::BOOL) }];
@@ -1884,7 +1875,7 @@ mod tests {
             entry: OutBlockId(0),
             exit_expr: ExprId(13),
         };
-        let ok = check_out_ref_flow(&body_ok, h.alloc());
+        let ok = check_out_ref_flow(&body_ok);
         assert!(ok.is_ok());
 
         // Only `then` initializes `dst`; `else` falls through uninitialized -> refused at join.
@@ -1900,7 +1891,7 @@ mod tests {
             exit_expr: ExprId(13),
         };
         assert_eq!(
-            check_out_ref_flow(&body_bad, h.alloc()).err(),
+            check_out_ref_flow(&body_bad).err(),
             Some(OutInitDiagnostic::Violation {
                 expr: ExprId(10),
                 param: p0,
@@ -1912,7 +1903,6 @@ mod tests {
 
     #[test]
     fn initialized_slice_rejects_fields_and_moves_at_the_operation_before_unwind() {
-        let h = heap();
         let param = OutParamId(3);
         let name = Name::of("buf");
         let params = [OutParam { id: param, name, ty: OutRefTy::Slice(Ty::uint(UintTy::U32)) }];
@@ -1941,7 +1931,7 @@ mod tests {
                 exit_expr: ExprId(5),
             };
             assert_eq!(
-                check_out_ref_flow(&body, h.alloc()).err(),
+                check_out_ref_flow(&body).err(),
                 Some(OutInitDiagnostic::Violation { expr, param, name, error }),
             );
         }
@@ -1949,7 +1939,6 @@ mod tests {
 
     #[test]
     fn normalized_init_preserves_field_bounds_for_reads_and_unwind() {
-        let h = heap();
         let param = OutParamId(0);
         let name = Name::of("pair");
         let params = [OutParam { id: param, name, ty: OutRefTy::Single(Ty::uint(UintTy::U32)) }];
@@ -1973,7 +1962,7 @@ mod tests {
                 exit_expr: ExprId(5),
             };
             assert_eq!(
-                check_out_ref_flow(&body, h.alloc()).err(),
+                check_out_ref_flow(&body).err(),
                 Some(OutInitDiagnostic::Violation {
                     expr, param, name, error: OutRefError::ReadBeforeInit,
                 }),
@@ -1983,7 +1972,6 @@ mod tests {
 
     #[test]
     fn slice_fill_and_single_moves_keep_their_own_cleanup_plans() {
-        let h = heap();
         let buf = OutParamId(0);
         let pair = OutParamId(1);
         let elem_ty = Ty::uint(UintTy::U32);
@@ -2008,7 +1996,7 @@ mod tests {
             entry: OutBlockId(0),
             exit_expr: ExprId(10),
         };
-        let proof = success(check_out_ref_flow(&body, h.alloc()));
+        let proof = success(check_out_ref_flow(&body));
         let mask = success(present(super::FieldInitMask::empty(2)).set_field(1));
         assert_eq!(
             proof.unwind_plans(),
@@ -2029,8 +2017,7 @@ mod tests {
     fn unwind_rejects_mismatched_states_before_normalization() {
         use super::{FieldInitMask, InitState};
 
-        let h = heap();
-        let mut plans = crate::scratch_vec(h.alloc());
+        let mut plans = alloc::vec::Vec::new();
         let elem = Ty::uint(UintTy::U32);
         let param = OutParamId(0);
         let name = Name::of("dst");
@@ -2053,7 +2040,6 @@ mod tests {
 
     #[test]
     fn early_return_requires_init_while_diverging_unwind_records_drop_plan() {
-        let h = heap();
         let p_slot = OutParamId(0);
         let p_slice = OutParamId(1);
         let elem = Ty::uint(UintTy::U32);
@@ -2089,7 +2075,7 @@ mod tests {
             exit_expr: ExprId(7),
         };
 
-        let res = check_out_ref_flow(&body, h.alloc());
+        let res = check_out_ref_flow(&body);
         let Ok(proof) = res else {
             panic!("expected proof with unwind plan, got {:?}", res.err());
         };
@@ -2125,7 +2111,7 @@ mod tests {
             exit_expr: ExprId(7),
         };
         assert_eq!(
-            check_out_ref_flow(&bad_body, h.alloc()).err(),
+            check_out_ref_flow(&bad_body).err(),
             Some(OutInitDiagnostic::Violation {
                 expr: ExprId(40),
                 param: p_slice,
@@ -2137,7 +2123,6 @@ mod tests {
 
     #[test]
     fn rejects_read_before_init_double_init_and_uninit_escape() {
-        let h = heap();
         let p0 = OutParamId(0);
         let name = Name::of("x");
         let params = [OutParam { id: p0, name, ty: OutRefTy::Single(Ty::CHAR) }];
@@ -2152,8 +2137,7 @@ mod tests {
                     blocks: &read_blocks,
                     entry: OutBlockId(0),
                     exit_expr: ExprId(2),
-                },
-                h.alloc()
+                }
             )
             .err(),
             Some(OutInitDiagnostic::Violation {
@@ -2177,8 +2161,7 @@ mod tests {
                     blocks: &double_blocks,
                     entry: OutBlockId(0),
                     exit_expr: ExprId(12),
-                },
-                h.alloc()
+                }
             )
             .err(),
             Some(OutInitDiagnostic::Violation {
@@ -2199,8 +2182,7 @@ mod tests {
                     blocks: &escape_blocks,
                     entry: OutBlockId(0),
                     exit_expr: ExprId(21),
-                },
-                h.alloc()
+                }
             )
             .err(),
             Some(OutInitDiagnostic::Violation {
@@ -2214,7 +2196,6 @@ mod tests {
 
     #[test]
     fn unwind_edge_continuing_path_records_plan_and_still_proves_exit() {
-        let h = heap();
         let p0 = OutParamId(0);
         let elem = Ty::uint(UintTy::U8);
         let params = [OutParam { id: p0, name: Name::of("bytes"), ty: OutRefTy::Slice(elem) }];
@@ -2234,7 +2215,7 @@ mod tests {
             exit_expr: ExprId(6),
         };
 
-        let res = check_out_ref_flow(&body, h.alloc());
+        let res = check_out_ref_flow(&body);
         let Ok(proof) = res else {
             panic!("expected proof, got {:?}", res.err());
         };
@@ -2295,9 +2276,8 @@ mod tests {
                 b.block(&[stmt], Some(cond))
             };
 
-            let h = heap();
-            let mut cx = InferCtx::new_in(h.alloc());
-            let ck = match check(&b.view(f, root), &fx, &mut cx, &Needs::new_in(h.alloc()), h.alloc()) {
+            let mut cx = InferCtx::new_in();
+            let ck = match check(&b.view(f, root), &fx, &mut cx, &Needs::new_in()) {
                 Ok(Outcome::Done(ck)) => ck,
                 Ok(Outcome::Need(n)) => panic!("unexpected world miss: {:?}", n.questions),
                 Err(e) => panic!("unexpected check error: {e:?}"),
@@ -2322,8 +2302,8 @@ mod tests {
         use crate::{Outcome, check};
 
         let check_body = |fx: &Fx, bv: &crate::body::BodyView<'_>| -> alloc::vec::Vec<DiagCode> {
-            let mut cx = InferCtx::new_in(heap().alloc());
-            match check(bv, fx, &mut cx, &Needs::new_in(heap().alloc()), heap().alloc()) {
+            let mut cx = InferCtx::new_in();
+            match check(bv, fx, &mut cx, &Needs::new_in()) {
                 Ok(Outcome::Done(ck)) => ck.diags.iter().map(|d| d.code).collect(),
                 Ok(Outcome::Need(n)) => panic!("unexpected world miss: {:?}", n.questions),
                 Err(e) => panic!("unexpected check error: {e:?}"),
@@ -2484,7 +2464,6 @@ mod tests {
     fn piecewise_field_init_flow_double_init_missing_field_and_partial_unwind() {
         use blaze_ty::out_ref_ty::{FieldInitMask, PlacementKind};
 
-        let h = heap();
         let p0 = OutParamId(0);
         let elem = Ty::uint(UintTy::U64);
         let name = Name::of("pair");
@@ -2510,7 +2489,6 @@ mod tests {
                 entry: OutBlockId(0),
                 exit_expr: ExprId(7),
             },
-            h.alloc(),
         ));
         let placement = present(proof.placement_for(p0));
         assert_eq!(placement.kind(), PlacementKind::PiecewiseFields { field_count: 3 });
@@ -2540,8 +2518,7 @@ mod tests {
                     blocks: &blocks_missing,
                     entry: OutBlockId(0),
                     exit_expr: ExprId(12),
-                },
-                h.alloc()
+                }
             )
             .err(),
             Some(OutInitDiagnostic::Violation {
@@ -2566,8 +2543,7 @@ mod tests {
                     blocks: &blocks_double,
                     entry: OutBlockId(0),
                     exit_expr: ExprId(23),
-                },
-                h.alloc()
+                }
             )
             .err(),
             Some(OutInitDiagnostic::Violation {
@@ -2592,8 +2568,7 @@ mod tests {
                     blocks: &blocks_bad_read,
                     entry: OutBlockId(0),
                     exit_expr: ExprId(33),
-                },
-                h.alloc()
+                }
             )
             .err(),
             Some(OutInitDiagnostic::Violation {
@@ -2617,8 +2592,8 @@ mod tests {
         use crate::{Outcome, check};
 
         let check_body = |fx: &Fx, bv: &crate::body::BodyView<'_>| -> alloc::vec::Vec<DiagCode> {
-            let mut cx = InferCtx::new_in(heap().alloc());
-            match check(bv, fx, &mut cx, &Needs::new_in(heap().alloc()), heap().alloc()) {
+            let mut cx = InferCtx::new_in();
+            match check(bv, fx, &mut cx, &Needs::new_in()) {
                 Ok(Outcome::Done(ck)) => ck.diags.iter().map(|d| d.code).collect(),
                 Ok(Outcome::Need(n)) => panic!("unexpected world miss: {:?}", n.questions),
                 Err(e) => panic!("unexpected check error: {e:?}"),

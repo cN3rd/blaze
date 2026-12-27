@@ -1329,6 +1329,7 @@ dependencies = [
 name = "blaze-typeck"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blaze-air",
  "blaze-comptime-sys",
  "blaze-expand",
@@ -1345,11 +1346,13 @@ dependencies = [
  "blaze-typeck",
  "blaze-zir",
  "edition",
+ "fnv",
  "foldhash",
  "hashbrown",
  "indexmap",
  "regex-automata",
  "regex-syntax",
+ "spin",
 ]
 
 [[package]]

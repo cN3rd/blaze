@@ -44,8 +44,8 @@ fn a_clean_body_never_records_an_unknown_type() {
     let call = b.call(callee_e, &[]);
     let s0 = b.semi(call);
     let root = b.block(&[s0], None);
-    let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
-    let got = check_with(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(blaze_own::testing::heap().alloc()), Plant::None, blaze_own::testing::heap().alloc());
+    let mut cx = InferCtx::new_in();
+    let got = check_with(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(), Plant::None);
     match got {
         Err(CheckError::UnknownInCleanBody { at }) => assert_eq!(at, Recorded::ExprTy(call)),
         Ok(Outcome::Done(c)) => panic!("a clean record with an unknown type passed: {} diagnostics", c.diags.len()),
@@ -72,8 +72,8 @@ fn an_expression_no_list_holds_is_refused_by_name() {
     let mut b = Bb::new();
     let orphan = b.int(None);
     let root = b.block(&[], None);
-    let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
-    match check_with(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(blaze_own::testing::heap().alloc()), Plant::None, blaze_own::testing::heap().alloc()) {
+    let mut cx = InferCtx::new_in();
+    match check_with(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(), Plant::None) {
         Err(CheckError::Malformed(Malformed::Unreached(x))) => assert_eq!(x, orphan),
         other => panic!("an unplaced literal must be refused as unreached: {:?}", other.map(|_| ())),
     }
@@ -169,8 +169,8 @@ fn an_impl_header_with_self_first_is_refused_by_name() {
     let unit = b.tuple(&[]);
     let call = b.call(ok, &[unit]);
     let root = b.block(&[s0], Some(call));
-    let mut cx = InferCtx::new_in(blaze_own::testing::heap().alloc());
-    match check_with(&b.view(s.main, root), &fx, &mut cx, &Needs::new_in(blaze_own::testing::heap().alloc()), Plant::None, blaze_own::testing::heap().alloc()) {
+    let mut cx = InferCtx::new_in();
+    match check_with(&b.view(s.main, root), &fx, &mut cx, &Needs::new_in(), Plant::None) {
         Err(CheckError::ImplTraitArity { impl_, trait_, expected, got }) => {
             assert_eq!((impl_, trait_, expected, got), (bad, from, 1, 2));
         }
@@ -650,14 +650,13 @@ fn check_result_question(
     let mut c = check_body(&fx, &b, owner, root, Plant::None, InferPlant::None);
     if c.diags.is_empty() && let Some((kind, target)) = c.try_adjustment_of(site) {
         use crate::tests::{present, success};
-        let alloc = blaze_own::testing::heap().alloc();
         let body = crate::BodyView { ghost_lets: &[ghost], ..b.view(owner, root) };
-        let projected = { crate::project_exec(&body, &c, alloc) };
+        let projected = { crate::project_exec(&body, &c) };
         let exec = present(success(projected));
         let runtime = present(exec.expr(site));
         assert_ne!(runtime, site);
-        let bytes = success(crate::checked_record::encode(exec.checked(), alloc));
-        let decoded = success(crate::checked_record::decode(&bytes, alloc));
+        let bytes = success(crate::checked_record::encode(exec.checked()));
+        let decoded = success(crate::checked_record::decode(&bytes));
         let (actual, dst) = present(decoded.try_adjustment_of(runtime));
         assert_eq!(actual, kind);
         assert_eq!(super::show(&fx, decoded.types.view(), dst), super::show(&fx, c.types.view(), target));
@@ -1052,7 +1051,7 @@ fn selected_impl(
     };
     let args = crate::tests::success(c.types.view().list(list)).to_vec();
     crate::tests::success(crate::instance::select_impl(
-        fx, tr, &args, &mut c.types, blaze_own::testing::heap().alloc(),
+        fx, tr, &args, &mut c.types,
     )).map(|(imp, _)| imp)
 }
 
@@ -1737,9 +1736,8 @@ fn union_match_narrows_large_arrays_and_propagates_the_column_limit() {
             b.match_(input, &arms)
         };
         if prefix > 16 {
-            let alloc = blaze_own::testing::heap().alloc();
-            let mut cx = InferCtx::new_in(alloc);
-            let result = check_with(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(alloc), Plant::None, alloc);
+            let mut cx = InferCtx::new_in();
+            let result = check_with(&b.view(owner, root), &fx, &mut cx, &Needs::new_in(), Plant::None);
             assert!(matches!(result, Err(CheckError::Limit(Limit::Steps))));
         } else {
             let c = check_body(&fx, &b, owner, root, Plant::None, InferPlant::None);

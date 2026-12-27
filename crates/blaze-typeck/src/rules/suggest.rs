@@ -22,9 +22,6 @@
 //! listing a scope's value names), paths of more than one segment, type names, methods, fields.
 //! No recursion: every walk is an explicit stack.
 
-use blaze_own::cap::VecCompat;
-use blaze_own::blaze_int::{idx, len32};
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 
 use crate::body::{BinOp, BodyView, Expr, Pat, Stmt};
@@ -68,21 +65,21 @@ pub struct Hole {
 
 /// The side table: every hole of the body and their candidates.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Suggests<'a> {
+pub struct Suggests {
     pub holes: Vec<Hole>,
     pub cands: Vec<Cand>,
     /// The steps [`collect`] took: 0 for a body with no hole.
     pub steps: u32,
 }
 
-impl<'a> Suggests<'a> {
-    pub fn new_in(alloc: Alloc<'a>) -> Suggests<'a> {
+impl Suggests {
+    pub fn new_in() -> Suggests {
         Suggests { holes: Vec::new(), cands: Vec::new(), steps: 0 }
     }
 
     /// `hole`'s candidates.
     pub fn cands_of(&self, hole: &Hole) -> &[Cand] {
-        let start = (hole.first as usize);
+        let start = hole.first as usize;
         self.cands.get(start..).and_then(|tail| tail.get(..(hole.len as usize))).unwrap_or(&[])
     }
 }
@@ -161,7 +158,7 @@ struct Rank {
 /// uses ranks first (a name with a leading `_` is unused on purpose and never counts); (3)
 /// spelling: edit distance with transposition, at most `max(len, 3) / 3` for a candidate that (2)
 /// does not rank; (4) nearness of declaration. Two best equal on every count: [`Pick::Tied`].
-pub fn pick(s: &Suggests<'_>, hole: &Hole, text: &dyn NameText, rules: Rules, alloc: Alloc<'_>) -> Result<Pick, PickError> {
+pub fn pick(s: &Suggests, hole: &Hole, text: &dyn NameText, rules: Rules) -> Result<Pick, PickError> {
     let written = text.bytes(hole.at).ok_or(PickError::NotInText(hole.at))?;
     let limit = written.len().max(3) / 3;
     // A partial ranking is unsafe for automatic fixes. Decline the entire pick if the
@@ -169,16 +166,16 @@ pub fn pick(s: &Suggests<'_>, hole: &Hole, text: &dyn NameText, rules: Rules, al
     let mut cells = 1usize << 22;
     let mut best: Option<(Rank, Cand)> = None;
     let mut second: Option<(Rank, Cand)> = None;
-    let mut row = crate::scratch_vec::<u32>(alloc);
+    let mut row = alloc::vec::Vec::<u32>::new();
     for &c in s.cands_of(hole) {
         let pattern = text.bytes(c.name).ok_or(PickError::NotInText(c.name))?;
         // A binding pattern's range covers `ref`, `mut` and an `@ sub`: the name is its first
         // identifier that is not one of those keywords.
         let bad_range = PickError::NotInText(c.name);
         let (from, name) = binding_name(pattern).ok_or(bad_range)?;
-        let Ok(from) = len32(from) else { return Err(bad_range) };
+        let Ok(from) = u32::try_from(from) else { return Err(bad_range) };
         let start = c.name.start.checked_add(from).ok_or(bad_range)?;
-        let Ok(len) = len32(name.len()) else { return Err(bad_range) };
+        let Ok(len) = u32::try_from(name.len()) else { return Err(bad_range) };
         let end = start.checked_add(len).ok_or(bad_range)?;
         let c = Cand { name: Range { start, end }, ..c };
         let on_purpose = name.strip_prefix(b"r#").unwrap_or(name).first() == Some(&b'_');
@@ -246,15 +243,15 @@ fn distance(a: &[u8], b: &[u8], row: &mut alloc::vec::Vec<u32>, cells: &mut usiz
     *cells = cells.checked_sub(cost).ok_or(Limit::Steps)?;
     let size = 3usize.checked_mul(w).ok_or(Limit::Steps)?;
     row.clear();
-    row.try_resize(size, 0).map_err(Limit::Allocation)?;
+    crate::error::resize(&mut *row, size, 0).map_err(Limit::Allocation)?;
     for (j, cell) in row.iter_mut().take(w).enumerate() {
-        *cell = len32(j).map_err(Limit::Narrowed)?;
+        *cell = u32::try_from(j).map_err(Limit::Narrowed)?;
     }
     for (i, &x) in a.iter().enumerate() {
         let cur = ((i + 1) % 3) * w;
         let prev = (i % 3) * w;
         let before = ((i + 2) % 3) * w;
-        *row.get_mut(cur).ok_or(Limit::Table)? = len32(i + 1).map_err(Limit::Narrowed)?;
+        *row.get_mut(cur).ok_or(Limit::Table)? = u32::try_from(i + 1).map_err(Limit::Narrowed)?;
         for (j, &y) in b.iter().enumerate() {
             let cost = u32::from(x != y);
             let mut d = (*row.get(prev + j + 1).ok_or(Limit::Table)? + 1)
@@ -270,7 +267,7 @@ fn distance(a: &[u8], b: &[u8], row: &mut alloc::vec::Vec<u32>, cells: &mut usiz
 }
 
 /// What `collect` reads of the finished check.
-pub(crate) struct Facts<'r, 'a> {
+pub(crate) struct Facts<'r> {
     pub body: &'r BodyView<'r>,
     pub types: PTys<'r>,
     pub expr_ty: &'r [PTy],
@@ -278,13 +275,12 @@ pub(crate) struct Facts<'r, 'a> {
     pub diags: &'r [Diag],
     /// Each noted hole and the type its context expected (exported; `None`: no expectation).
     pub holes: &'r [(ExprId, Option<PTy>)],
-    pub alloc: Alloc<'a>,
 }
 
 const NONE: u32 = u32::MAX;
 
 /// The names bound so far in a hole's walk (a `Name`'s hash).
-type Seen<'x> = hashbrown::HashSet<u64, foldhash::fast::FixedState, Alloc<'x>>;
+type Seen = hashbrown::HashSet<u64, foldhash::fast::FixedState>;
 
 /// Whether `t` says nothing to filter by (an error, a hole, a variable left).
 fn unknown(types: PTys<'_>, t: PTy) -> Result<bool, CheckError> {
@@ -294,7 +290,7 @@ fn unknown(types: PTys<'_>, t: PTy) -> Result<bool, CheckError> {
 /// The operator rule: the other operand's scalar type, for an operand of a builtin arithmetic,
 /// bitwise or comparison operator (the Reference, "Arithmetic and Logical Binary Operators": both
 /// sides of a builtin operator on scalars are one type).
-fn operand_type(f: &Facts<'_, '_>, parent: &[u32], e: ExprId) -> Result<Option<PTy>, CheckError> {
+fn operand_type(f: &Facts<'_>, parent: &[u32], e: ExprId) -> Result<Option<PTy>, CheckError> {
     let Some(&p) = parent.get(e.ix()) else { return Ok(None) };
     if p == NONE {
         return Ok(None);
@@ -317,13 +313,13 @@ fn fits(types: PTys<'_>, t: PTy, expected: Option<PTy>) -> Result<bool, CheckErr
 }
 
 /// The side table for a finished check: nothing at all when no hole was noted.
-pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError> {
-    let mut out = Suggests::new_in(f.alloc);
+pub(crate) fn collect(f: &Facts<'_>) -> Result<Suggests, CheckError> {
+    let mut out = Suggests::new_in();
     // Only holes whose E0425 survived (a probe rolled back may have noted one).
     if f.holes.is_empty() {
         return Ok(out);
     }
-    let mut live = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), f.alloc);
+    let mut live = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
     for d in f.diags {
         if d.code == DiagCode::UnresolvedPath {
             live.insert(d.at);
@@ -339,11 +335,11 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
     let step_limit = CheckError::Limit(Limit::Steps);
     // These dense columns require exactly one slot per input row. No reservation
     // is based on an expression or pattern id from the body.
-    let mut parent = crate::scratch_vec::<u32>(f.alloc);
-    ({  parent.try_resize(n, NONE) }).map_err(table_alloc)?;
-    let mut used = crate::scratch_vec::<bool>(f.alloc);
-    ({  used.try_resize(f.body.pats.len(), false) }).map_err(table_alloc)?;
-    let mut kids = crate::scratch_vec::<ExprId>(f.alloc);
+    let mut parent = Vec::<u32>::new();
+    ({  crate::error::resize(&mut parent, n, NONE) }).map_err(table_alloc)?;
+    let mut used = Vec::<bool>::new();
+    ({  crate::error::resize(&mut used, f.body.pats.len(), false) }).map_err(table_alloc)?;
+    let mut kids = Vec::<ExprId>::new();
     for (i, &e) in f.body.exprs.iter().enumerate() {
         steps = steps.checked_add(1).ok_or(step_limit)?;
         if let Expr::Local(p) = e {
@@ -357,10 +353,10 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
         }
     }
     // Names already bound nearer the hole: membership only, never iterated.
-    let mut seen: Seen<'_> = Seen::with_hasher_in(foldhash::fast::FixedState::default(), f.alloc);
-    let mut pats = crate::scratch_vec::<PatId>(f.alloc);
-    let mut lets = crate::scratch_vec::<ExprId>(f.alloc);
-    let mut visited = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), f.alloc);
+    let mut seen: Seen = Seen::with_hasher(foldhash::fast::FixedState::default());
+    let mut pats = Vec::<PatId>::new();
+    let mut lets = Vec::<ExprId>::new();
+    let mut visited = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::default());
     for &(hole, expected) in f.holes {
         let at = f.body.expr_range(hole);
         // Once per place: a hole noted twice (a re-walk) is one.
@@ -420,7 +416,7 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
                     }
                 }
                 Expr::Closure { params, body, .. } if body == child => {
-                    ({  pats.try_extend_from_slice(f.body.pat_list(params)?) }).map_err(table_alloc)?;
+                    ({  crate::error::extend(&mut pats, f.body.pat_list(params)?) }).map_err(table_alloc)?;
                 }
                 Expr::If { cond, then, .. } if then == child => lets.push(cond),
                 Expr::Binary { op: BinOp::And, lhs, rhs } if rhs == child => lets.push(lhs),
@@ -441,7 +437,7 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
                 steps = steps.checked_add(1).ok_or(step_limit)?;
                 match f.body.expr(c)? {
                     Expr::Let { pat, .. } => pats.push(pat),
-                    Expr::Binary { op: BinOp::And, lhs, rhs } => {  lets.try_extend_from_slice(&[rhs, lhs]) }.map_err(table_alloc)?,
+                    Expr::Binary { op: BinOp::And, lhs, rhs } => {  crate::error::extend(&mut lets, &[rhs, lhs]) }.map_err(table_alloc)?,
                     Expr::Paren(x) => lets.push(x),
                     Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Block { .. }
                     | Expr::If { .. } | Expr::Match { .. } | Expr::Loop { .. } | Expr::Break { .. }
@@ -466,7 +462,7 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
         }
         if !locals_end {
             pats.clear();
-            ({  pats.try_extend_from_slice(f.body.params) }).map_err(table_alloc)?;
+            ({  crate::error::extend(&mut pats, f.body.params) }).map_err(table_alloc)?;
             add_bindings(f, &pats, depth, expected, &used, &mut seen, &mut out, &mut steps)?;
         }
         let len = crate::table_index(out.cands.len())?.checked_sub(first).ok_or(table_limit)?;
@@ -479,17 +475,17 @@ pub(crate) fn collect<'a>(f: &Facts<'_, 'a>) -> Result<Suggests<'a>, CheckError>
 /// The bindings of `roots` (in order; within a pattern, as written) not shadowed by a name
 /// already seen, as candidates at `depth` when their type fits.
 #[expect(clippy::too_many_arguments, reason = "one call site per scope kind; the walk's state")]
-fn add_bindings<'a>(
-    f: &Facts<'_, 'a>,
+fn add_bindings(
+    f: &Facts<'_>,
     roots: &[PatId],
     depth: u32,
     expected: Option<PTy>,
     used: &[bool],
-    seen: &mut Seen<'_>,
-    out: &mut Suggests<'a>,
+    seen: &mut Seen,
+    out: &mut Suggests,
     steps: &mut u32,
 ) -> Result<(), CheckError> {
-    let mut stack = crate::scratch_vec::<PatId>(f.alloc);
+    let mut stack = Vec::<PatId>::new();
     let mut remaining = f.body.pats.len();
     let step_limit = CheckError::Limit(Limit::Steps);
     for &root in roots {
