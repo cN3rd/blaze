@@ -21,8 +21,7 @@ blaze-ids = { path = "../blaze-ids", default-features = false }
 blake3.workspace = true
 # Lock file reader (`Lock`, `LockId`, `LockSource`, `Checksum`) for `plan`.
 blaze-manifest = { workspace = true, default-features = false }
-# Explicit allocator handles and owning containers (`Alloc`, `Bump`, `Vec`, `String`, `FixedString`).
-# Text formatting without `core::fmt` (`Show`, `Put`, `Writes`).
+arrayvec.workspace = true
 # Unicode NFD decomposition for case- and normalization-insensitive path collision checks.
 unicode-normalization.workspace = true
 # RFC 8878 Zstandard + Rust dictionary for per-file payload compression in `BLZFPK07` packs.

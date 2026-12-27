@@ -14,11 +14,9 @@
 
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
 use core::fmt;
 
 use blaze_ids::ContentId;
-use blaze_own::AllocFailure;
 use alloc::vec::Vec;
 
 /// The layout word of a read-list: `bzrecl`, then the layout's number in two digits. A change
@@ -30,7 +28,6 @@ const HEAD: usize = 8 + 32 + 4 + 4;
 /// Why a read-list could not be appended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteError {
-    Allocation(AllocFailure),
     NoteTooLong,
     NameTooLong,
     TooManyReads,
@@ -57,7 +54,7 @@ pub fn write_list_with<R: AsRef<[u8]>>(
 ) -> Result<(), WriteError> {
     let start = out.len();
     let result = (|| {
-        out.try_extend_from_slice(&[0; HEAD]).map_err(WriteError::Allocation)?;
+        out.extend_from_slice(&[0; HEAD]);
         let mut note_len = Ok(0_u32);
         let encoded = note(&mut |chunk| {
             note_len = note_len.and_then(|written| {
@@ -65,7 +62,7 @@ pub fn write_list_with<R: AsRef<[u8]>>(
                     return Err(WriteError::NoteTooLong);
                 };
                 let next = written.checked_add(len).ok_or(WriteError::NoteTooLong)?;
-                out.try_extend_from_slice(chunk).map_err(WriteError::Allocation)?;
+                out.extend_from_slice(chunk);
                 Ok(next)
             });
             note_len.map(|_| ())
@@ -79,8 +76,8 @@ pub fn write_list_with<R: AsRef<[u8]>>(
             let Ok(len) = u32::try_from(read.len()) else {
                 return Err(WriteError::NameTooLong);
             };
-            out.try_extend_from_slice(&len.to_le_bytes()).map_err(WriteError::Allocation)?;
-            out.try_extend_from_slice(read).map_err(WriteError::Allocation)?;
+            out.extend_from_slice(&len.to_le_bytes());
+            out.extend_from_slice(read);
         }
         // Only appends are possible after reserving the complete header.
         for (dst, byte) in out.iter_mut().skip(start).zip(header(base, note_len, count)) {

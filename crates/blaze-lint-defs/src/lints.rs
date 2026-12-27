@@ -577,7 +577,7 @@ pub(super) const BLAZE: &[Lint] = &[
     // Anonymous tuple return types with unnamed state (`(Option<T>, bool)`, `(A, B, C)`), checked by blaze-lint's `anon-tuple-return` rule.
     l("blaze::anon_tuple_return", Allow, "detects a function returning an anonymous tuple carrying unnamed state (e.g. `(Option<T>, bool)`, `(T, bool)`, or 3+ elements) where a named struct should name each field")
         .externally_loaded(),
-    l("blaze::parallel_vecs", Allow, "detects 3+ adjacent vector locals or struct fields that could share one length, capacity and backing block in `blaze_own::cap::Soa<Cols>`")
+    l("blaze::parallel_vecs", Allow, "detects 3+ adjacent vector locals or struct fields that could share one length, capacity and backing block in a Vec of structs")
         .externally_loaded(),
     // Opt-in checked complexity cost contracts (`#[blaze::cost(...)]`), checked by blaze-typeck's `cost-contract` rule.
     l("blaze::cost_contract", Deny, "detects a violation of an opt-in `#[blaze::cost(...)]` time, space, or synchronization contract (loop depth, callee complexity, direct recursion, lock in loop, or malformed cost attribute)")
@@ -626,13 +626,13 @@ pub(super) const BLAZE: &[Lint] = &[
         .externally_loaded(),
     l("blaze::raw_key_bytes", Warn, "detects a key digest fed by hand in a function that names a digest type: `.update(..)`/`.part(..)` of `to_le_bytes`, `to_ne_bytes` or `as_bytes`, or a `u32::MAX`/`u64::MAX`/`usize::MAX` sentinel, where `blaze_ids::key::KeyWriter` writes typed, tagged parts")
         .externally_loaded(),
-    l("blaze::fmt_idiom", Warn, "detects hand-rolled hex lookup tables, JSON control-character escapes, and byte-size/duration unit formatters; use `const_hex::display` or `blaze_text` instead")
+    l("blaze::fmt_idiom", Warn, "detects hand-rolled hex lookup tables, JSON control-character escapes, and byte-size/duration unit formatters; use `const_hex::display` or `core::fmt::Write` instead")
         .externally_loaded(),
     l("blaze::string_dispatch", Warn, "detects a `match` with 5 or more string-literal arms outside parser functions and `#![blaze::spelling_table]` files, where an enum using `bstd::reflect::{EnumMeta, FromKebabStr, FromSnakeStr}` or `bstd::vocab!` belongs")
         .externally_loaded(),
-    l("blaze::parallel_same_key_maps", Warn, "detects 3 or more map or set fields or parameters in non-test code with the same normalized key type that could share one `hashbrown::HashMap<K, u32, foldhash::fast::FixedState>` index into `blaze_own::cap::Soa<Cols>` (with `bstd::bitflags` for boolean sets)")
+    l("blaze::parallel_same_key_maps", Warn, "detects 3 or more map or set fields or parameters in non-test code with the same normalized key type that could share one `hashbrown::HashMap<K, u32, foldhash::fast::FixedState>` index into a Vec of structs (with `bitflags` for boolean sets)")
         .externally_loaded(),
-    l("blaze::parallel_buckets", Warn, "detects a non-test struct holding 3 or more vector fields with the same normalized element type that could use `blaze_own::cap::Buckets<T, K>` or, for equal lengths, `blaze_own::cap::Soa<Cols>`")
+    l("blaze::parallel_buckets", Warn, "detects a non-test struct holding 3 or more vector fields with the same normalized element type that could use a Vec of structs")
         .externally_loaded(),
     l("blaze::no_expect_too_many_args", Warn, "detects `#[expect(clippy::too_many_arguments)]` / `#[allow(clippy::too_many_arguments)]` / `#[expect(too_many_arguments)]` in non-test code, where parameters should be grouped into a typed context, `#[blaze::args]` options struct, or SoA struct")
         .externally_loaded(),

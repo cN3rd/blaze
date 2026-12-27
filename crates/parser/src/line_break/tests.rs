@@ -224,16 +224,16 @@ fn crlf_lexes_as_its_lf_form() {
 
 #[test]
 fn the_oracle_catches_a_continuation_that_takes_only_lf() {
-    blaze_sim::control(Config::cases(2000), Rule::Clean, Rule::ContinuationLfOnly, "lexes otherwise", |tape, rule| {
-        same(tape, rule)
-    });
+    let verdict = blaze_sim::search(Config::cases(2000), |tape| same(tape, Rule::ContinuationLfOnly));
+    let blaze_sim::Verdict::Failed(failed) = verdict else { panic!("the plant was not caught: {verdict:?}") };
+    assert!(failed.failure.text.contains("lexes otherwise"));
 }
 
 #[test]
 fn the_oracle_catches_a_block_doc_comment_that_keeps_its_crs() {
-    blaze_sim::control(Config::cases(2000), Rule::Clean, Rule::BlockDocRaw, "lexes otherwise", |tape, rule| {
-        same(tape, rule)
-    });
+    let verdict = blaze_sim::search(Config::cases(2000), |tape| same(tape, Rule::BlockDocRaw));
+    let blaze_sim::Verdict::Failed(failed) = verdict else { panic!("the plant was not caught: {verdict:?}") };
+    assert!(failed.failure.text.contains("lexes otherwise"));
 }
 
 /// rustc_lexer, which never meets a CR in rustc (rustc normalises first), calls the CR of a

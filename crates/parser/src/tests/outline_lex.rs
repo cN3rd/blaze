@@ -70,13 +70,17 @@ fn outline_steps(lexed: &LexedStr<'_>, edition: Edition) -> (u64, usize) {
     let input = lexed.to_input(edition);
     let output = Reparser::top_level_item().parse_outline(input.tokens());
     // FNV-1a over what is written to it.
-    let mut hash = blaze_fnv::Fnv1a64::new();
+    let mut text = String::new();
     let mut steps = 0usize;
     lexed.intersperse_trivia_outline(&output, &mut |step: OutlineStrStep<'_>| {
         steps += 1;
-        assert_eq!(write!(hash, "{step:?};"), Ok(()), "a hash takes every byte");
+        write!(text, "{step:?};").expect("a string takes every byte");
     });
-    (hash.get(), steps)
+    // The FNV-1a byte stream is part of this regression's pinned value.
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    (hash, steps)
 }
 
 fn lazy_bodies(lexed: &LexedStr<'_>) -> usize {

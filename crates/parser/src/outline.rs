@@ -124,7 +124,7 @@ pub fn lazy_block_len<'t>(input: impl Into<Tokens<'t>>, start: usize) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use blaze_int::splitmix::SplitMixExt;
+    use rand_xoshiro::rand_core::{Rng, SeedableRng};
     use rand_xoshiro::SplitMix64;
 
     use super::lazy_block_len;
@@ -223,7 +223,7 @@ mod tests {
     /// `builtin #` and tokens of no interest, from every start.
     #[test]
     fn skipping_unwatched_tokens_keeps_every_answer() {
-        let mut rng = SplitMix64::new(17);
+        let mut rng = SplitMix64::seed_from_u64(17);
         let kinds = [
             SyntaxKind::L_CURLY,
             SyntaxKind::R_CURLY,
@@ -241,9 +241,9 @@ mod tests {
         ];
         for _ in 0..4000 {
             let mut input = Input::with_capacity(40);
-            for _ in 0..rng.index(40) {
-                match kinds[rng.index(kinds.len())] {
-                    IDENT if rng.index(4) == 0 =>
+            for _ in 0..(rng.next_u64() as usize % (40)) {
+                match kinds[(rng.next_u64() as usize % (kinds.len()))] {
+                    IDENT if (rng.next_u64() as usize % (4)) == 0 =>
                         input.push_ident(SyntaxKind::BUILTIN_KW, Edition::CURRENT),
                     IDENT => input.push_ident(IDENT, Edition::CURRENT),
                     kind => input.push(kind, Edition::CURRENT),

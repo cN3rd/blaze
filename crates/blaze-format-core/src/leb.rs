@@ -19,7 +19,6 @@
 // #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
-use blaze_own::blaze_int::idx;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -132,7 +131,13 @@ const fn encode(value: u64, len: usize, signed: bool) -> [u8; MAX_LEN] {
     let [a, b, c, d, e, f, g, h] = (spread(value) | continues(len)).to_le_bytes();
     let [.., high] = value.to_le_bytes();
     let ninth = (high & 0x7f) | if len == MAX_LEN { 0x80 } else { 0 };
-    let tenth = if high < 0x80 { 0 } else if signed { 0x7f } else { 1 };
+    let tenth = if high < 0x80 {
+        0
+    } else if signed {
+        0x7f
+    } else {
+        1
+    };
     [a, b, c, d, e, f, g, h, ninth, tenth]
 }
 

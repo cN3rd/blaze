@@ -1,4 +1,4 @@
-use blaze_int::splitmix::SplitMixExt;
+use rand_xoshiro::rand_core::{Rng, SeedableRng};
 use alloc::{
     borrow::ToOwned,
     collections::BTreeSet,
@@ -1098,12 +1098,12 @@ fn bit_index_cannot_forge_an_unregistered_lint_id() {
 
 #[test]
 fn lint_sets_are_as_sets() {
-    let mut rng = rand_xoshiro::SplitMix64::new(0x6c69_6e74_7365_74);
+    let mut rng = rand_xoshiro::SplitMix64::seed_from_u64(0x6c69_6e74_7365_74);
     let mut set = LintSet::EMPTY;
     let mut reference = BTreeSet::new();
     for _ in 0..10_000 {
-        let Some(id) = LintId::from_bit(rng.index(index::LINT_COUNT)) else { panic!("missing registered bit") };
-        match rng.below(3) {
+        let Some(id) = LintId::from_bit(rng.next_u64() as usize % index::LINT_COUNT) else { panic!("missing registered bit") };
+        match rng.next_u64() % 3 {
             0 => {
                 assert_eq!(set.remove(id), reference.remove(&id));
             }

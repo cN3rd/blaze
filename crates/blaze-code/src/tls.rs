@@ -15,7 +15,6 @@
 //! - A thread's TABLE: `len`, `rounds`, `desc`, `root_at`, then `len` pointers from
 //!   [`TABLE_SLOTS`], null until touched.
 
-use blaze_own::blaze_int::Cast;
 
 /// The descriptor's fields: byte offsets, and its size.
 pub const DESC_KEY: i32 = 0;
@@ -105,7 +104,7 @@ pub fn var_row(size: u64, align: u64, init: u64, init_len: u64) -> [u8; ROW_BYTE
     let mut row = [0u8; ROW_BYTES];
     let fields = [(ROW_SIZE, size), (ROW_ALIGN, align), (ROW_INIT, init), (ROW_INIT_LEN, init_len)];
     for (at, value) in fields {
-        let at = Cast::<i32, usize>::narrow_or_stop(at);
+        let at = usize::try_from(at).expect("TLS field offset fits usize");
         row[at..at + 8].copy_from_slice(&value.to_le_bytes());
     }
     row
@@ -121,7 +120,7 @@ pub fn descriptor(key: u64, root: u64, count: u64, cap: u64, vars: u64) -> [u8; 
     let mut desc = [0u8; DESC_BYTES];
     let fields = [(DESC_KEY, key), (DESC_ROOT, root), (DESC_COUNT, count), (DESC_CAP, cap), (DESC_VARS, vars)];
     for (at, value) in fields {
-        let at = Cast::<i32, usize>::narrow_or_stop(at);
+        let at = usize::try_from(at).expect("TLS field offset fits usize");
         desc[at..at + 8].copy_from_slice(&value.to_le_bytes());
     }
     desc

@@ -2,9 +2,8 @@
 
 #![forbid(unsafe_code)]
 
-use core::{alloc::Allocator, fmt, hash::Hash};
+use core::{fmt, hash::Hash};
 
-use blaze_own::AllocFailure;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::hash_map;
@@ -15,24 +14,21 @@ use crate::Portable;
 /// that can only be keyed by a [`Portable`] key, so it never holds an id of a dead arena. An
 /// item is its [`crate::ItemKey`] here, never its interned id.
 ///
-/// It is the workspace's single-owner map (`hashbrown::HashMap` on `FixedState`, AGENTS.md rule 12) in the
-/// allocator `A`, which the maker names (rule 11): the process's `Heap`, handed down from `main`, for a
-/// table that lives as long as the process's database, a request's or a session's allocator for a shorter one. Shared
-/// between threads, it sits behind a `parking_lot::Mutex` as any single-owner map does.
-pub struct Carried<K: Portable, V, A: Allocator + Clone> {
-    map: Map<K, V, FixedState, A>,
+/// It is a single-owner map (`hashbrown::HashMap` on `FixedState`).
+/// Shared between threads, it sits behind a `parking_lot::Mutex`.
+pub struct Carried<K: Portable, V> {
+    map: Map<K, V, FixedState>,
 }
 
-impl<K: Portable + Eq + Hash, V, A: Allocator + Clone> Carried<K, V, A> {
-    /// An empty table in `alloc`. It allocates nothing until its first insert.
-    pub fn new_in(alloc: A) -> Carried<K, V, A> {
-        Carried { map: Map::with_hasher_in(FixedState::default(), alloc) }
+impl<K: Portable + Eq + Hash, V> Carried<K, V> {
+    /// An empty table. It allocates nothing until its first insert.
+    pub fn new() -> Self {
+        Self { map: Map::with_hasher(FixedState::default()) }
     }
 
-    /// An empty table with room for `capacity` entries, or the allocation failure.
-    pub fn try_with_capacity_in(capacity: usize, alloc: A) -> Result<Self, AllocFailure> {
-        let map = Map::with_capacity_and_hasher_in(capacity, FixedState::default(), alloc);
-        Ok(Self { map })
+    /// An empty table with room for `capacity` entries.
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self { map: Map::with_capacity_and_hasher(capacity, FixedState::default()) }
     }
 
     /// Puts `value` under `key`, giving back the value it held before, if any.
@@ -67,7 +63,7 @@ impl<K: Portable + Eq + Hash, V, A: Allocator + Clone> Carried<K, V, A> {
 
     /// The entries, in no order a caller may rely on: an output or a key made from them sorts
     /// them by key first (docs/plan/design/bottom.md section 3).
-        pub fn iter(&self) -> hash_map::Iter<'_, K, V> {
+    pub fn iter(&self) -> hash_map::Iter<'_, K, V> {
         self.map.iter()
     }
 
@@ -82,7 +78,7 @@ impl<K: Portable + Eq + Hash, V, A: Allocator + Clone> Carried<K, V, A> {
     }
 }
 
-impl<'a, K: Portable, V, A: Allocator + Clone> IntoIterator for &'a Carried<K, V, A> {
+impl<'a, K: Portable, V> IntoIterator for &'a Carried<K, V> {
     type Item = (&'a K, &'a V);
     type IntoIter = hash_map::Iter<'a, K, V>;
 
@@ -91,7 +87,7 @@ impl<'a, K: Portable, V, A: Allocator + Clone> IntoIterator for &'a Carried<K, V
     }
 }
 
-impl<K: Portable + fmt::Debug, V: fmt::Debug, A: Allocator + Clone> fmt::Debug for Carried<K, V, A> {
+impl<K: Portable + fmt::Debug, V: fmt::Debug> fmt::Debug for Carried<K, V> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Bucket order depends on insertion history and keys need not implement Ord.
         f.debug_struct("Carried").field("len", &self.map.len()).finish_non_exhaustive()

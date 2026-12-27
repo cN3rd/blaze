@@ -10,8 +10,6 @@
 
 #![forbid(unsafe_code)]
 // #![deny(blaze::std_use)]
-#![feature(allocator_ext)]
-#![feature(btreemap_alloc)]
 
 extern crate alloc;
 extern crate std;

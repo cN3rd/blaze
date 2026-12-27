@@ -8,19 +8,12 @@
 //! so the simulation is the seeded generator that one uses (`rand_xoshiro`) over a store in
 //! memory.
 
-use blaze_int::splitmix::SplitMixExt;
 use core::cell::{Cell, RefCell};
 use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
 
 use blaze_ids::ContentId;
-use blaze_own::Alloc;
-use blaze_own::cap;
 use rand_xoshiro::SplitMix64;
-
-/// The test's root allocator capability (D102).
-fn heap() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
+use rand_xoshiro::rand_core::{Rng, SeedableRng};
 
 use crate::{
     AnswerKey, Bounds, Counts, Digest, Error, Filing, Found, Kept, Kind, LAYOUT, ListError,
@@ -196,12 +189,12 @@ fn file(
         Bug::None | Bug::AnswerKeyedWithoutARead => {}
     }
     let base = base_key(base);
-    let mut list = buffer();
+    let mut list = Vec::new();
     { 
         write_list(&mut list, &base, b"", reads.iter().map(|&(read, _)| name(read)))
             .map_err(|error| (step, Failure::Other, format!("{error:?}")))?;
     }
-    let placed = Filing::new_in(base, bounds, heap()).place(store, &list).map_err(other(step))?;
+    let placed = Filing::new(base, bounds).place(store, &list).map_err(other(step))?;
     if placed == Placed::Full {
         return Ok(placed);
     }
@@ -230,15 +223,25 @@ struct Stats {
 }
 
 fn change(rng: &mut SplitMix64, world: &mut World) {
-    if rng.one_in(4) {
+    if sample_below(rng, 4) == 0 {
         return;
     }
-    let at = rng.index(READS);
-    world[at] = match rng.below(u64::try_from(READS).expect("six reads fit u64") + 2) {
+    let at = sample_below(rng, READS as u64) as usize;
+    world[at] = match sample_below(rng, READS as u64 + 2) {
         // Absent as often as two of the values: negatives turn positive and back.
         0 | 1 => None,
         value => Some(u8::try_from(value - 2).expect("at most six values")),
     };
+}
+
+fn sample_below(rng: &mut SplitMix64, n: u64) -> u64 {
+    // Keep the simulator's seeded choices, including rejection draws, unchanged.
+    let mut draw = rng.next_u64();
+    let threshold = n.wrapping_neg() % n;
+    while draw < threshold {
+        draw = rng.next_u64();
+    }
+    draw % n
 }
 
 /// One seeded run. `always_file`: no lookup, every result is filed, as two daemons that both
@@ -249,13 +252,13 @@ fn drive(
     bug: Bug,
     always_file: bool,
 ) -> Result<(Stats, Memory), Failed> {
-    let mut rng = SplitMix64::new(seed);
+    let mut rng = SplitMix64::seed_from_u64(seed);
     let store = Memory::default();
     let mut world: World = [None; READS];
     let mut stats = Stats::default();
     for step in 0..STEPS {
         change(&mut rng, &mut world);
-        let base = u8::try_from(rng.below(BASES)).expect("at most three bases");
+        let base = u8::try_from(sample_below(&mut rng, BASES)).expect("at most three bases");
         let want = run(base, &world);
         if !always_file {
             let found = lookup(&store, bounds, &base_key(base), |name| digest_now(&world, name));
@@ -395,14 +398,8 @@ fn a_full_chain_is_counted_and_stays_correct() {
     assert!(said_full >= full, "a filing hit the bound after a lookup that did not say so");
 }
 
-type Buffer = cap::Vec<u8>;
-
-fn buffer() -> Buffer {
-    cap::Vec::new()
-}
-
-fn list_of(base: &ContentId, read: u8) -> Buffer {
-    let mut list = buffer();
+fn list_of(base: &ContentId, read: u8) -> Vec<u8> {
+    let mut list = Vec::new();
     {  write_list(&mut list, base, b"", [name(read)]).unwrap(); }
     list
 }
@@ -413,7 +410,7 @@ fn filing_rejects_invalid_lists_before_any_write() {
     let store = Memory::default();
     let other = list_of(&base_key(1), 0);
     let list = list_of(&base, 0);
-    let mut filing = Filing::new_in(base, ROOMY, heap());
+    let mut filing = Filing::new(base, ROOMY);
     let at = Slot { generation: 0, n: 0 };
     assert_eq!(filing.place(&store, &other), Err(Error::List { at, why: ListError::OtherBase }));
     assert_eq!(
@@ -439,7 +436,7 @@ fn generation_probes_cannot_skip_a_corrupt_slot() {
     assert_eq!(lookup(&store, bounds, &base, |_| None), Err(error));
     assert_eq!(store.tally.take(), Counts { lookups: 1, hits: 0, lists: 2, reads: 1 });
     let list = list_of(&base, 1);
-    assert_eq!(Filing::new_in(base, bounds, heap()).place(&store, &list), Err(error));
+    assert_eq!(Filing::new(base, bounds).place(&store, &list), Err(error));
     assert_eq!(store.tally.take(), Counts::default());
 }
 
@@ -453,7 +450,7 @@ fn a_list_past_the_first_generation_is_stored_and_found() {
     let value = Some(7);
     for read in 0..9_u8 {
         let list = list_of(&base, read);
-        let placed = Filing::new_in(base, bounds, heap()).place(&store, &list).unwrap();
+        let placed = Filing::new(base, bounds).place(&store, &list).unwrap();
         let want = match read {
             0..4 => Placed::Written(Slot { generation: 0, n: u32::from(read) }),
             4..8 => Placed::Written(Slot { generation: 1, n: u32::from(read) - 4 }),
@@ -473,7 +470,7 @@ fn a_list_past_the_first_generation_is_stored_and_found() {
             miss @ Found::Miss { .. } => panic!("list {read} was filed and not found: {miss:?}"),
         }
         // Placed again, it is kept where it is.
-        let again = Filing::new_in(base, bounds, heap()).place(&store, &list).unwrap();
+        let again = Filing::new(base, bounds).place(&store, &list).unwrap();
         assert!(matches!(again, Placed::Kept(_)), "list {read}: {again:?}");
     }
     let nothing = lookup(&store, bounds, &base, |_| Some(Digest::Nothing)).unwrap();
@@ -500,9 +497,9 @@ fn a_walk_shows_the_lists_a_lookup_searches_and_ends_where_its_visitor_says() {
     let base = base_key(1);
     let store = Memory::default();
     // Three generations of lists: 0 and 1 full, 2 open with one list.
-    let lists: Vec<Buffer> = (0..5_u8).map(|read| list_of(&base, read)).collect();
+    let lists: Vec<Vec<u8>> = (0..5_u8).map(|read| list_of(&base, read)).collect();
     for list in &lists {
-        let placed = Filing::new_in(base, bounds, heap()).place(&store, list).unwrap();
+        let placed = Filing::new(base, bounds).place(&store, list).unwrap();
         assert!(matches!(placed, Placed::Written(_)), "{placed:?}");
     }
     let slot = |generation, n| Slot { generation, n };
@@ -593,13 +590,13 @@ fn a_tally_counts_lookups_hits_lists_and_reads_valued() {
 
     // Two lists of three reads each, and an answer under the second.
     let list = |reads: [u8; 3]| {
-        let mut list = buffer();
+        let mut list = Vec::new();
         {  write_list(&mut list, &base, b"", reads.map(name)).unwrap(); }
         list
     };
     let (one, two) = (list([0, 1, 2]), list([3, 4, 5]));
     let slot = |n| Slot { generation: 0, n };
-    let mut filing = Filing::new_in(base, ROOMY, heap());
+    let mut filing = Filing::new(base, ROOMY);
     assert_eq!(filing.place(&store, &one), Ok(Placed::Written(slot(0))));
     assert_eq!(filing.place(&store, &two), Ok(Placed::Written(slot(1))));
     let mut key = AnswerKey::new(&two);
@@ -621,7 +618,7 @@ fn a_tally_counts_lookups_hits_lists_and_reads_valued() {
     let both = Memory::default();
     lookup(&both, ROOMY, &base, now).unwrap();
     for bytes in [&one, &two] {
-        assert!(matches!(Filing::new_in(base, ROOMY, heap()).place(&both, bytes), Ok(Placed::Written(_))));
+        assert!(matches!(Filing::new(base, ROOMY).place(&both, bytes), Ok(Placed::Written(_))));
     }
     assert_eq!(keep_answer(&both, key, b"answer"), Ok(Kept::Written));
     lookup(&both, ROOMY, &base, now).unwrap();
@@ -659,7 +656,7 @@ fn one_filing_places_two_lists_in_two_slots() {
     let (one, two) = (list_of(&base, 1), list_of(&base, 2));
     let keys = |forgetful: bool| {
         let store = Buffered::default();
-        let mut filing = Filing::new_in(base, ROOMY, heap());
+        let mut filing = Filing::new(base, ROOMY);
         if forgetful {
             filing = filing.planted_forgetful();
         }
@@ -686,9 +683,9 @@ fn one_filing_places_two_lists_in_two_slots() {
 fn a_read_list_round_trips_and_refuses_what_is_not_one() {
     let base = base_key(2);
     let names: [&[u8]; 3] = [b"", b"a name", &[0xff; 70]];
-    let mut bytes = buffer();
-    let mut in_place = buffer();
-    let mut none = buffer();
+    let mut bytes = Vec::new();
+    let mut in_place = Vec::new();
+    let mut none = Vec::new();
     { 
         bytes.extend_from_slice(&[9, 9]);
         write_list(&mut bytes, &base, b"note", names).unwrap();

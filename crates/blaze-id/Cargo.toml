@@ -24,7 +24,6 @@ blaze-ids = { path = "../blaze-ids", default-features = false }
 
 [dev-dependencies]
 blaze-sim.workspace = true
-# `testing::TestHeap`, the tests' and doc tests' allocator (D102) in place of `Global`.
 
 [lints]
 workspace = true

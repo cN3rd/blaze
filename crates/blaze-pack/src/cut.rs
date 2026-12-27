@@ -4,7 +4,6 @@
 
 use core::fmt;
 
-use blaze_text::{Put, Show, Writes as _};
 
 /// A path prefix kept inline for diagnostics without heap allocation.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -30,19 +29,6 @@ impl Cut {
 
     pub fn as_str_lossy_chunks(&self) -> core::str::Utf8Chunks<'_> {
         self.bytes().utf8_chunks()
-    }
-}
-
-impl Show for Cut {
-    fn show<P: Put + ?Sized>(&self, out: &mut P) {
-        out.byte(b'`');
-        for chunk in self.bytes().utf8_chunks() {
-            out.str(chunk.valid());
-            if !chunk.invalid().is_empty() {
-                out.str("\u{fffd}");
-            }
-        }
-        out.byte(b'`');
     }
 }
 

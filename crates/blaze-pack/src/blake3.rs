@@ -4,7 +4,7 @@
 
 use core::fmt;
 
-use blaze_own::FixedString;
+use arrayvec::ArrayString;
 
 /// Plain BLAKE3 of some bytes, as `b3sum` prints it: what the store files an object by.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -22,11 +22,10 @@ impl Blake3 {
     }
 
     /// The 64 hex digits, lower case, inline.
-    pub fn hex(&self) -> FixedString<64> {
+    pub fn hex(&self) -> ArrayString<64> {
         let mut digits = [0; 64];
-        let mut out = FixedString::new();
-        // Exactly two digits per byte. FixedString retains any refusal in text().
-        blaze_text::Put::put_str(&mut out, const_hex::encode_to_str(&self.0, &mut digits).expect("32 bytes take 64 hex digits"));
+        let mut out = ArrayString::new();
+        out.push_str(const_hex::encode_to_str(&self.0, &mut digits).expect("32 bytes take 64 hex digits"));
         out
     }
 }

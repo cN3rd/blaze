@@ -18,7 +18,6 @@ blaze-ids.workspace = true
 
 [dev-dependencies]
 rand_xoshiro.workspace = true
-# `blaze_own::testing::heap()`: the tests' root allocator capability (D102).
 
 [lints]
 workspace = true

@@ -131,14 +131,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         note: "use `bstd::base32` for strict RFC 4648 and Crockford Base32 encoding/decoding with zero unsafe",
     },
     BatteryReplacement {
-        external_crate: "bytemuck",
-        bstd_path: "bstd::pod",
-        leaf_crate: "blaze_own",
-        category: BatteryCategory::Data,
-        std_drop_in: true,
-        note: "use `bstd::pod` (`Pod`, `Zeroable`, `CheckedBitPattern`, `from_bytes`, `cast_slice`) for checked zero-copy byte casts",
-    },
-    BatteryReplacement {
         external_crate: "chacha20poly1305",
         bstd_path: "bstd::crypto",
         leaf_crate: "bstd",
@@ -395,14 +387,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         note: "use `bstd::ws` for sans-IO RFC 6455 WebSocket handshake (`accept_key`) and bounded framing",
     },
     BatteryReplacement {
-        external_crate: "twox_hash",
-        bstd_path: "bstd::digest",
-        leaf_crate: "blaze_own",
-        category: BatteryCategory::Data,
-        std_drop_in: true,
-        note: "use `bstd::digest::{Xxh32, xxh32, Xxh64, xxh64}` for `#![no_std]` XXH32 and XXH64 hashing",
-    },
-    BatteryReplacement {
         external_crate: "uuid",
         bstd_path: "bstd::uuid",
         leaf_crate: "bstd",
@@ -417,14 +401,6 @@ pub const BATTERY_REPLACEMENTS: &[BatteryReplacement] = &[
         category: BatteryCategory::Crypto,
         std_drop_in: true,
         note: "use `bstd::crypto` X25519 key agreement (`blaze_pqc::x25519`) with zero third-party crypto deps",
-    },
-    BatteryReplacement {
-        external_crate: "xxhash_rust",
-        bstd_path: "bstd::digest",
-        leaf_crate: "blaze_own",
-        category: BatteryCategory::Data,
-        std_drop_in: true,
-        note: "use `bstd::digest::{Xxh32, xxh32, Xxh64, xxh64}` for audited `#![no_std]` XXH32/XXH64 hashing",
     },
     BatteryReplacement {
         external_crate: "zip",

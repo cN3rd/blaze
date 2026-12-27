@@ -3,7 +3,6 @@
 // #![blaze::sans_io]
 
 use blaze_ids::{ContentId, Hasher};
-use blaze_own::Int;
 
 /// The key of a slot of a base's chain: the base, the generation, the slot.
 const LIST_DOMAIN: &str = "blaze v2 record list 1";
@@ -44,7 +43,7 @@ pub struct AnswerKey {
 impl AnswerKey {
     pub fn new(list: &[u8]) -> AnswerKey {
         let mut hasher = Hasher::new(ANSWER_DOMAIN);
-        hasher.update(&list.len().widen_to::<u64>().to_le_bytes()).update(list);
+        hasher.update(&(list.len() as u64).to_le_bytes()).update(list);
         AnswerKey { hasher, values: 0 }
     }
 

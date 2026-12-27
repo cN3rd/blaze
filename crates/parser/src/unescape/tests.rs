@@ -215,5 +215,7 @@ fn every_written_form_reads_back_with_its_range() {
 
 #[test]
 fn the_oracle_catches_a_reader_with_one_byte_ranges() {
-    blaze_sim::control(Config::cases(500), Reader::Clean, Reader::OneByteRanges, "not as written", case);
+    let verdict = blaze_sim::search(Config::cases(500), |tape| case(tape, Reader::OneByteRanges));
+    let blaze_sim::Verdict::Failed(failed) = verdict else { panic!("the plant was not caught: {verdict:?}") };
+    assert!(failed.failure.text.contains("not as written"));
 }

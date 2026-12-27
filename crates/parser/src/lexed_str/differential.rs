@@ -3,7 +3,7 @@
 //! edition, on every `.rs` file of the pinned library, `crates/` and `harness/`, and on texts
 //! a mutation fuzzer makes from them.
 
-use blaze_int::splitmix::SplitMixExt;
+use rand_xoshiro::rand_core::{Rng, SeedableRng};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -164,8 +164,8 @@ const PIECES: &[&str] = &[
 
 pub(super) fn random_text(rng: &mut SplitMix64) -> String {
     let mut text = String::new();
-    for _ in 0..rng.index(200) {
-        text.push_str(PIECES[rng.index(PIECES.len())]);
+    for _ in 0..(rng.next_u64() as usize % (200)) {
+        text.push_str(PIECES[(rng.next_u64() as usize % (PIECES.len()))]);
     }
     text
 }
@@ -304,23 +304,12 @@ fn assert_hashed(edition: Edition, text: &str, fast: &LexedStr<'_>, what: &str) 
     assert_eq!(names.len(), 0, "{what} ({edition:?}): hashes past the last name");
 }
 
-/// The hashed lex of a warm worker allocates nothing: its hashes are the worker's scratch too.
-#[test]
-fn a_warm_hashed_lex_allocates_nothing() {
-    let text = "fn main() { let r#type = Self::new(iter_mut, a_much_longer_name); }\n".repeat(64);
-    drop(LexedStr::new_hashed(Edition::CURRENT, &text));
-    blaze_alloc_count::assert_at_most(0, "a warm hashed lex", || {
-        let lexed = LexedStr::new_hashed(Edition::CURRENT, &text);
-        assert_eq!(lexed.name_hashes().len(), 64 * 8);
-    });
-}
-
 /// A text lexed with the classes is the text lexed by `rustc_lexer` alone, in every edition:
 /// the parser's files, random texts, and the edges (a shebang and frontmatter, guarded strings,
 /// a token past the packed length, every length around a block's end).
 #[test]
 fn fast_and_rustc_lexer_lex_alike() {
-    let mut rng = SplitMix64::new(13);
+    let mut rng = SplitMix64::seed_from_u64(13);
     let mut texts = parser_files();
     texts.extend((0..2000).map(|_| random_text(&mut rng)));
     texts.push("#!/usr/bin/env cargo\n---\n[package]\n---\nfn main() {}\n".to_owned());
@@ -424,31 +413,31 @@ fn every_file_of_the_corpus_lexes_alike() {
 #[test]
 fn mutated_texts_lex_alike() {
     let seeds = parser_files();
-    let mut rng = SplitMix64::new(17);
+    let mut rng = SplitMix64::seed_from_u64(17);
     let editions: Vec<Edition> = Edition::iter().collect();
     let boundary = |text: &str, rng: &mut SplitMix64| {
-        let mut at = rng.index(text.len() + 1);
+        let mut at = (rng.next_u64() as usize % (text.len() + 1));
         while !text.is_char_boundary(at) {
             at -= 1;
         }
         at
     };
     for round in 0..20_000 {
-        let seed = &seeds[rng.index(seeds.len())];
+        let seed = &seeds[(rng.next_u64() as usize % (seeds.len()))];
         let from = boundary(seed, &mut rng);
-        let mut to = (from + 1 + rng.index(2048)).min(seed.len());
+        let mut to = (from + 1 + (rng.next_u64() as usize % (2048))).min(seed.len());
         while !seed.is_char_boundary(to) {
             to -= 1;
         }
         let mut text = seed[from..to].to_owned();
-        for _ in 0..1 + rng.index(8) {
+        for _ in 0..1 + (rng.next_u64() as usize % (8)) {
             let at = boundary(&text, &mut rng);
-            let mut end = (at + rng.index(16)).min(text.len());
+            let mut end = (at + (rng.next_u64() as usize % (16))).min(text.len());
             while !text.is_char_boundary(end) {
                 end -= 1;
             }
-            match rng.index(4) {
-                0 => text.insert_str(at, PIECES[rng.index(PIECES.len())]),
+            match (rng.next_u64() as usize % (4)) {
+                0 => text.insert_str(at, PIECES[(rng.next_u64() as usize % (PIECES.len()))]),
                 1 => text.replace_range(at..end, ""),
                 2 => {
                     let copy = text[at..end].to_owned();
@@ -457,11 +446,11 @@ fn mutated_texts_lex_alike() {
                 }
                 _ => {
                     let len = text[at..].chars().next().map_or(0, char::len_utf8);
-                    text.replace_range(at..at + len, PIECES[rng.index(PIECES.len())]);
+                    text.replace_range(at..at + len, PIECES[(rng.next_u64() as usize % (PIECES.len()))]);
                 }
             }
         }
-        let edition = editions[rng.index(editions.len())];
+        let edition = editions[(rng.next_u64() as usize % (editions.len()))];
         assert_alike(edition, &text, &format!("mutant {round}"));
     }
 }

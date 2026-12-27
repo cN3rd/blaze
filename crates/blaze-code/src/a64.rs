@@ -6,8 +6,6 @@
 //! Arm Architecture Reference Manual (ADRP, LDR (immediate, unsigned offset), ADD (immediate),
 //! BL, BLR, NOP).
 
-use blaze_own::blaze_int::Cast;
-
 use crate::image::ImageError;
 use crate::record::Symbol;
 
@@ -33,13 +31,13 @@ pub fn up(n: u64, to: u64) -> u64 {
 
 /// The little-endian word at `at`; the caller checked `at + 4 <= code.len()`.
 pub fn read32(code: &[u8], at: u64) -> u32 {
-    let a = Cast::<u64, usize>::narrow_or_stop(at);
+    let a = usize::try_from(at).expect("code offset fits usize");
     u32::from_le_bytes([code[a], code[a + 1], code[a + 2], code[a + 3]])
 }
 
 /// Writes `value` little-endian at `at`; the caller checked `at + 4 <= code.len()`.
 pub fn write32(code: &mut [u8], at: u64, value: u32) {
-    let a = Cast::<u64, usize>::narrow_or_stop(at);
+    let a = usize::try_from(at).expect("code offset fits usize");
     code[a..a + 4].copy_from_slice(&value.to_le_bytes());
 }
 

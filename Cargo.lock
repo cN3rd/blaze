@@ -134,6 +134,7 @@ dependencies = [
 name = "blaze-ask"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blaze-core",
  "blaze-ids",
  "blaze-sim",
@@ -461,6 +462,7 @@ dependencies = [
 name = "blaze-core"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "base64 0.22.1",
  "blaze-ids",
  "blaze-machine",
@@ -477,6 +479,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "rand_xoshiro",
  "rustix",
+ "slotmap",
  "url",
  "windows-sys 0.61.2",
 ]
@@ -908,6 +911,7 @@ dependencies = [
 name = "blaze-lint-defs"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blaze-ids",
  "edition",
  "phf",
@@ -979,6 +983,7 @@ dependencies = [
 name = "blaze-pack"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blake3",
  "blaze-ids",
  "blaze-manifest",
@@ -2339,6 +2344,7 @@ dependencies = [
  "blaze-ids",
  "blaze-sim",
  "edition",
+ "expect-test",
  "parser",
  "rand_xoshiro",
  "rustc_lexer",
@@ -2772,6 +2778,15 @@ name = "siphasher"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cec46f711611ccc34f2e73b2c8a1ae785dc993c84467a374c7f9f70cc30acfb5"
+
+[[package]]
+name = "slotmap"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bdd58c3c93c3d278ca835519292445cb4b0d4dc59ccfdf7ceadaab3f8aeb4038"
+dependencies = [
+ "version_check",
+]
 
 [[package]]
 name = "smallvec"

@@ -7,23 +7,21 @@
 //! is seen to be caught; the unchecked reads run only once the reference has accepted the
 //! buffer, so a planted run never reads past what it may (the tests stay Miri-clean).
 
-use blaze_own::cap::VecCompat;
-use std::borrow::ToOwned;
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::borrow::ToOwned;
+use std::format;
 
-use blaze_own::Alloc;
-use alloc::vec::Vec as CapVec;
 use blaze_sim::{Broke, Config, Tape};
 use core::mem::{align_of, size_of};
 
-use crate::declared::{ByteEnum, Declared, Fields, FromByte, Layout, Reflected, Verdict, assert_declared};
+use crate::declared::{
+    ByteEnum, Declared, Fields, FromByte, Layout, Reflected, Verdict, assert_declared,
+};
 use crate::planted::{self, Plant};
-use crate::test_writer::TestHeap;
 use crate::{
-    ColumnError, FormatError, HEADER_LEN, Offset, Part, Record, Rel, SchemaHash, Slice,
-    Text, Unfit, Verified, WordTable, Writer, WriterOpts, bytes_of_slice, must_ok, must_some, open,
+    ColumnError, FormatError, HEADER_LEN, Offset, Part, Record, Rel, SchemaHash, Slice, Text,
+    Unfit, Verified, WordTable, Writer, WriterOpts, bytes_of_slice, must_ok, must_some, open,
     schema, schema_of,
 };
 
@@ -69,10 +67,8 @@ impl Leaf {
 }
 
 const _: () = assert!(
-    size_of::<Leaf>() == size_of::<u32>()
-        + size_of::<bool>()
-        + size_of::<Kind>()
-        + size_of::<[u8; 2]>(),
+    size_of::<Leaf>()
+        == size_of::<u32>() + size_of::<bool>() + size_of::<Kind>() + size_of::<[u8; 2]>(),
     "Leaf has padding: order its fields by alignment",
 );
 
@@ -116,7 +112,8 @@ struct Node {
 
 impl Node {
     const WORDS: usize = Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("words");
-    const LEAVES: usize = Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("leaves");
+    const LEAVES: usize =
+        Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("leaves");
     const NAME: usize = Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("name");
     const LEAF: usize = Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("leaf");
     const SHORT: usize = Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("short");
@@ -127,15 +124,16 @@ impl Node {
 }
 
 const _: () = assert!(
-    size_of::<Node>() == size_of::<Slice<u32>>()
-        + size_of::<Slice<Leaf>>()
-        + size_of::<Text>()
-        + size_of::<Rel<Leaf>>()
-        + size_of::<Slice<Leaf, i16>>()
-        + size_of::<Rel<Leaf, i16>>()
-        + size_of::<Slice<u32, i8>>()
-        + size_of::<Text<i8>>()
-        + size_of::<[u8; 2]>(),
+    size_of::<Node>()
+        == size_of::<Slice<u32>>()
+            + size_of::<Slice<Leaf>>()
+            + size_of::<Text>()
+            + size_of::<Rel<Leaf>>()
+            + size_of::<Slice<Leaf, i16>>()
+            + size_of::<Rel<Leaf, i16>>()
+            + size_of::<Slice<u32, i8>>()
+            + size_of::<Text<i8>>()
+            + size_of::<[u8; 2]>(),
     "Node has padding: order its fields by alignment",
 );
 
@@ -173,10 +171,19 @@ impl Declared for Node {
     ]);
     type Layout = Fields<(
         Slice<u32>,
-        (Slice<Leaf>, (Text, (Rel<Leaf>, (
-            Slice<Leaf, i16>,
-            (Rel<Leaf, i16>, (Slice<u32, i8>, (Text<i8>, ([u8; 2], ())))),
-        )))),
+        (
+            Slice<Leaf>,
+            (
+                Text,
+                (
+                    Rel<Leaf>,
+                    (
+                        Slice<Leaf, i16>,
+                        (Rel<Leaf, i16>, (Slice<u32, i8>, (Text<i8>, ([u8; 2], ())))),
+                    ),
+                ),
+            ),
+        ),
     )>;
 }
 
@@ -197,9 +204,7 @@ impl Root {
 }
 
 const _: () = assert!(
-    size_of::<Root>() == size_of::<Slice<Rel<Node>>>()
-        + size_of::<Rel<Node>>()
-        + size_of::<Text>(),
+    size_of::<Root>() == size_of::<Slice<Rel<Node>>>() + size_of::<Rel<Node>>() + size_of::<Text>(),
     "Root has padding: order its fields by alignment",
 );
 
@@ -287,11 +292,11 @@ struct Aims {
     words: Vec<(u64, usize)>,
 }
 
-type Out = Writer<TestHeap>;
+type Out = Writer<crate::Own>;
 
 /// A writer of `schema` on the test's heap.
 fn out_of(schema: SchemaHash) -> Out {
-    Writer::new(WriterOpts { schema, alloc: TestHeap, capacity: None })
+    Writer::new(WriterOpts { schema, alloc: crate::Own, capacity: None })
 }
 
 fn leaf_of(model: &LeafModel) -> Leaf {
@@ -562,10 +567,10 @@ fn cached_text_still_requires_both_utf8_boundaries() {
         let at = out.next::<Slice<Text>>();
         out.push(&Slice::<Text>::between(at, texts, 2));
         let buffer = Aligned::of(out.finish(at).as_slice());
-        let expected = payload.get(begin..end).ok_or(FormatError::Invalid {
-            at: target,
-            what: "text that is not UTF-8",
-        }).err();
+        let expected = payload
+            .get(begin..end)
+            .ok_or(FormatError::Invalid { at: target, what: "text that is not UTF-8" })
+            .err();
         let _scope = must_ok(crate::check_ctx::enter(buffer.bytes(), at), "outer walk");
         for _ in 0..2 {
             assert_eq!(open::<Slice<Text>>(buffer.bytes()).err(), expected);
@@ -629,13 +634,13 @@ impl Declared for ArrayNode {
 
 /// Compare the whole walk on success and release partial output on refusal.
 fn check_columns<R: Record>(
-    bytes: &[u8], buffer: &[u8], expected: &[WordTable],
+    bytes: &[u8],
+    buffer: &[u8],
+    expected: &[WordTable],
 ) -> Result<(), ColumnError> {
     {
-        let mut rows = CapVec::<WordTable>::new();
-        R::columns(bytes, buffer, &mut |table: WordTable| {
-            Ok(rows.push(table))
-        })?;
+        let mut rows = Vec::<WordTable>::new();
+        R::columns(bytes, buffer, &mut |table: WordTable| Ok(rows.push(table)))?;
         assert_eq!(rows.as_slice(), expected);
     }
     Ok(())
@@ -680,7 +685,8 @@ fn sibling_fields_share_one_column_budget() {
     assert!(matches!(
         check_columns::<DagNode>(bytes, buffer.bytes(), &[]),
         Err(ColumnError::Format(FormatError::Invalid {
-            what: "record reference graph exceeds column budget", ..
+            what: "record reference graph exceeds column budget",
+            ..
         }))
     ));
 }
@@ -694,7 +700,8 @@ fn shared_dag_targets_are_checked_once_per_open() {
     assert!(matches!(
         check_columns::<DagNode>(bytes, buffer.bytes(), &[]),
         Err(ColumnError::Format(FormatError::Invalid {
-            what: "record reference graph exceeds column budget", ..
+            what: "record reference graph exceeds column budget",
+            ..
         }))
     ));
     let at = leaf + crate::wire_size(DagNode::OK);
@@ -718,7 +725,8 @@ fn column_walk_preserves_aliases() {
     let buffer = Aligned::of(out.finish(root).as_slice());
     let pair = must_ok(open::<Pair>(buffer.bytes()), "two aliases of the same words");
     let bytes = bytes_of_slice(core::slice::from_ref(Verified::get(pair)));
-    let expected = WordTable { at: must_ok(usize::try_from(words), "test buffer offset"), rows: 2, stride: 1 };
+    let expected =
+        WordTable { at: must_ok(usize::try_from(words), "test buffer offset"), rows: 2, stride: 1 };
     assert_eq!(check_columns::<Pair>(bytes, buffer.bytes(), &[expected, expected]), Ok(()));
 }
 
@@ -727,29 +735,47 @@ fn column_walk_preserves_aliases() {
 fn leaf_unchecked(leaf: &Verified<Leaf>) -> LeafModel {
     LeafModel {
         value: Verified::get(leaf).value,
-        flag: *Verified::get(Verified::<Leaf>::field::<_, { Leaf::FLAG }>(leaf, |r: &Leaf| &r.flag)),
-        kind: *Verified::get(Verified::<Leaf>::field::<_, { Leaf::KIND }>(leaf, |r: &Leaf| &r.kind)),
+        flag: *Verified::get(Verified::<Leaf>::field::<_, { Leaf::FLAG }>(leaf, |r: &Leaf| {
+            &r.flag
+        })),
+        kind: *Verified::get(Verified::<Leaf>::field::<_, { Leaf::KIND }>(leaf, |r: &Leaf| {
+            &r.kind
+        })),
     }
 }
 
 fn node_unchecked(node: &Verified<Node>) -> NodeModel {
     NodeModel {
         words: Verified::<Node>::field::<_, { Node::WORDS }>(node, |r: &Node| &r.words)
-            .items().as_slice().to_vec(),
+            .items()
+            .as_slice()
+            .to_vec(),
         leaves: Verified::<Node>::field::<_, { Node::LEAVES }>(node, |r: &Node| &r.leaves)
-            .items().iter().map(leaf_unchecked).collect(),
+            .items()
+            .iter()
+            .map(leaf_unchecked)
+            .collect(),
         name: Verified::<Node>::field::<_, { Node::NAME }>(node, |r: &Node| &r.name)
-            .as_str().to_owned(),
+            .as_str()
+            .to_owned(),
         leaf: Verified::<Node>::field::<_, { Node::LEAF }>(node, |r: &Node| &r.leaf)
-            .target().map(leaf_unchecked),
+            .target()
+            .map(leaf_unchecked),
         short: Verified::<Node>::field::<_, { Node::SHORT }>(node, |r: &Node| &r.short)
-            .items().iter().map(leaf_unchecked).collect(),
+            .items()
+            .iter()
+            .map(leaf_unchecked)
+            .collect(),
         near: Verified::<Node>::field::<_, { Node::NEAR }>(node, |r: &Node| &r.near)
-            .target().map(leaf_unchecked),
+            .target()
+            .map(leaf_unchecked),
         tiny: Verified::<Node>::field::<_, { Node::TINY }>(node, |r: &Node| &r.tiny)
-            .items().as_slice().to_vec(),
+            .items()
+            .as_slice()
+            .to_vec(),
         small: Verified::<Node>::field::<_, { Node::SMALL }>(node, |r: &Node| &r.small)
-            .as_str().to_owned(),
+            .as_str()
+            .to_owned(),
     }
 }
 
@@ -758,9 +784,11 @@ fn root_unchecked(root: &Verified<Root>) -> RootModel {
     RootModel {
         nodes: nodes.iter().map(|rel| rel.target().map(node_unchecked)).collect(),
         first: Verified::<Root>::field::<_, { Root::FIRST }>(root, |r: &Root| &r.first)
-            .target().map(node_unchecked),
+            .target()
+            .map(node_unchecked),
         title: Verified::<Root>::field::<_, { Root::TITLE }>(root, |r: &Root| &r.title)
-            .as_str().to_owned(),
+            .as_str()
+            .to_owned(),
     }
 }
 
@@ -799,9 +827,9 @@ fn root_checked(root: &Root, buffer: &[u8]) -> Result<RootModel, FormatError> {
 
 /// The format's rules, byte by byte, from scratch: the fuzz's oracle.
 mod reference {
-    use std::format;
     use alloc::string::String;
     use alloc::vec::Vec;
+    use std::format;
 
     use super::{Kind, LeafModel, NodeModel, RootModel};
     use crate::HEADER_LEN;
@@ -814,7 +842,8 @@ mod reference {
 
     impl Reader<'_> {
         fn int(&self, at: usize, width: usize) -> Read<u64> {
-            let bytes = self.buffer.get(at..at + width).ok_or(format!("{at}+{width}: past the end"))?;
+            let bytes =
+                self.buffer.get(at..at + width).ok_or(format!("{at}+{width}: past the end"))?;
             Ok(bytes.iter().rev().fold(0, |word, byte| word << 8 | u64::from(*byte)))
         }
 
@@ -826,9 +855,18 @@ mod reference {
 
         /// The `count` items of `size` and `align` a reference at `field` with offset `offset`
         /// reaches: where the first is.
-        fn target(&self, field: usize, offset: i64, count: usize, size: usize, align: usize) -> Read<usize> {
-            let offset = isize::try_from(offset).map_err(|_| format!("offset {offset} out of range"))?;
-            let target = field.checked_add_signed(offset)
+        fn target(
+            &self,
+            field: usize,
+            offset: i64,
+            count: usize,
+            size: usize,
+            align: usize,
+        ) -> Read<usize> {
+            let offset =
+                isize::try_from(offset).map_err(|_| format!("offset {offset} out of range"))?;
+            let target = field
+                .checked_add_signed(offset)
                 .ok_or_else(|| format!("a reference at {field} offset by {offset} overflows"))?;
             if target < HEADER_LEN {
                 return Err(format!("a reference at {field} to {target}, in the header"));
@@ -846,14 +884,26 @@ mod reference {
             Ok(target)
         }
 
-        fn rel(&self, field: usize, width: usize, size: usize, align: usize) -> Read<Option<usize>> {
+        fn rel(
+            &self,
+            field: usize,
+            width: usize,
+            size: usize,
+            align: usize,
+        ) -> Read<Option<usize>> {
             match self.signed(field, width)? {
                 0 => Ok(None),
                 offset => self.target(field, offset, 1, size, align).map(Some),
             }
         }
 
-        fn slice(&self, field: usize, width: usize, size: usize, align: usize) -> Read<(usize, usize)> {
+        fn slice(
+            &self,
+            field: usize,
+            width: usize,
+            size: usize,
+            align: usize,
+        ) -> Read<(usize, usize)> {
             let offset = self.signed(field, width)?;
             let count = usize::try_from(self.int(field + width, width)?)
                 .map_err(|_| format!("count at {field} out of range"))?;
@@ -923,13 +973,19 @@ mod reference {
 
         /// The root the header names: nodes 0, first 8, title 12.
         pub(super) fn root(&self) -> Read<RootModel> {
-            let at = usize::try_from(self.int(48, 8)?).map_err(|_| String::from("root offset out of range"))?;
-            if at < HEADER_LEN || at.checked_add(20).map_or(true, |end| end > self.buffer.len()) || at % 4 != 0 {
+            let at = usize::try_from(self.int(48, 8)?)
+                .map_err(|_| String::from("root offset out of range"))?;
+            if at < HEADER_LEN
+                || at.checked_add(20).map_or(true, |end| end > self.buffer.len())
+                || at % 4 != 0
+            {
                 return Err(format!("a root at {at}"));
             }
             let (nodes, count) = self.slice(at, 4, 4, 4)?;
             Ok(RootModel {
-                nodes: (0..count).map(|index| self.node_rel(nodes + 4 * index)).collect::<Read<_>>()?,
+                nodes: (0..count)
+                    .map(|index| self.node_rel(nodes + 4 * index))
+                    .collect::<Read<_>>()?,
                 first: self.node_rel(at + 8)?,
                 title: self.text(at + 12, 4)?,
             })
@@ -952,7 +1008,8 @@ fn every_read_through_the_proof_is_the_checked_read() {
         let buffer = buffer.bytes();
         let root = open::<Root>(buffer).map_err(|error| Broke::Oracle(format!("{error}")))?;
         let unchecked = root_unchecked(root);
-        let checked = root_checked(root, buffer).map_err(|error| Broke::Oracle(format!("{error}")))?;
+        let checked =
+            root_checked(root, buffer).map_err(|error| Broke::Oracle(format!("{error}")))?;
         match (unchecked == checked, checked == model) {
             (true, true) => Ok(()),
             (false, _) => Err(Broke::Oracle(format!(
@@ -1018,28 +1075,39 @@ fn open_refuses_every_buffer_an_unchecked_read_would_misread() {
 
 #[test]
 fn the_oracle_catches_a_reference_past_its_field() {
-    let run = |tape: &Tape, plant: Plant| planted::with(plant, || fuzz(tape)).map(drop);
-    blaze_sim::control(Config::cases(1000), Plant::Clean, Plant::Forward, "refuses", run);
+    assert_plant_caught(Plant::Forward);
 }
 
 #[test]
 fn the_oracle_catches_text_that_is_not_utf8() {
+    assert_plant_caught(Plant::NotUtf8);
+}
+
+fn assert_plant_caught(plant: Plant) {
     let run = |tape: &Tape, plant: Plant| planted::with(plant, || fuzz(tape)).map(drop);
-    blaze_sim::control(Config::cases(1000), Plant::Clean, Plant::NotUtf8, "refuses", run);
+    let config = Config::cases(1000);
+    blaze_sim::check(config.clone(), |tape| run(tape, Plant::Clean));
+    match blaze_sim::search(config, |tape| run(tape, plant)) {
+        blaze_sim::Verdict::Failed(failure)
+            if failure.failure.origin == blaze_sim::Origin::Oracle
+                && failure.failure.text.contains("refuses") => {}
+        verdict => panic!("{plant:?} was not caught by the refusal oracle: {verdict:?}"),
+    }
 }
 
 /// Whether a reference `distance` bytes back fits `O`, by `between`, against the range of `O`.
 fn fits_back<O: Offset>(distance: u64) -> Result<(), Broke> {
     let field_at = 1 << 40;
     let target_at = field_at - distance;
-    let delta = -i64::try_from(distance).map_err(|_| Broke::Oracle(format!("distance {distance} out of range")))?;
+    let delta = -i64::try_from(distance)
+        .map_err(|_| Broke::Oracle(format!("distance {distance} out of range")))?;
     let fits = O::of_distance(delta).is_some();
     let rel = Rel::<u32, O>::between_as(field_at, target_at);
     let slice = Slice::<u32, O>::between_as(field_at, target_at, 1);
     let far = Unfit::Far { field_at, target_at, offset: O::NAME };
     match (fits, rel, slice) {
-        (true, Ok(rel), Ok(slice)) if rel.offset.distance() == delta
-            && slice.offset == rel.offset =>
+        (true, Ok(rel), Ok(slice))
+            if rel.offset.distance() == delta && slice.offset == rel.offset =>
         {
             Ok(())
         }
@@ -1078,7 +1146,10 @@ fn a_narrow_reference_is_refused_past_its_width() {
     );
     assert_eq!(Slice::<u8, i16>::between_as(1000, 900, 65_535).map(|it| it.len), Ok(65_535));
     assert!(Slice::<u8, i16>::between_as(1000, 900, 65_536).is_err());
-    assert_eq!(Rel::<u8, i8>::between_as(100, 100), Err(Unfit::Forward { field_at: 100, target_at: 100 }));
+    assert_eq!(
+        Rel::<u8, i8>::between_as(100, 100),
+        Err(Unfit::Forward { field_at: 100, target_at: 100 })
+    );
     assert_eq!(Slice::<u8, i8>::between_as(100, 100, 0).map(|it| it.offset), Ok(0));
     assert!(Slice::<u8, i8>::between_as(100, 101, 0).is_err());
 }
@@ -1106,7 +1177,8 @@ fn a_narrow_reference_at_its_edge_opens_and_reads() {
     }
 
     impl Edge {
-        const WORD: usize = Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("word");
+        const WORD: usize =
+            Reflected::<Self>::checked_offset::<{ Reflected::<Self>::COUNT }>("word");
     }
 
     const _: () = assert!(
@@ -1137,17 +1209,17 @@ fn a_narrow_reference_at_its_edge_opens_and_reads() {
     let root = must_ok(open::<Edge>(buffer.bytes()), "a buffer just written");
     let reference = Verified::<Edge>::field::<_, { Edge::WORD }>(root, |r: &Edge| &r.word);
     assert_eq!(reference.target().map(|it| *Verified::get(it)), Some(0xfeed));
-    assert_eq!(Rel::<u32, i8>::between_as(at + 1, word), Err(Unfit::Far { field_at: at + 1, target_at: word, offset: "i8" }));
+    assert_eq!(
+        Rel::<u32, i8>::between_as(at + 1, word),
+        Err(Unfit::Far { field_at: at + 1, target_at: word, offset: "i8" })
+    );
 }
 
 #[test]
 fn a_narrow_reference_has_a_schema_of_its_own() {
     let wide = schema_of(&[Part::Str("Rel"), Part::Schema(u32::SCHEMA)]);
     assert_eq!(Rel::<u32>::SCHEMA, wide, "the default width keeps the hash it had");
-    assert_eq!(
-        Slice::<u32>::SCHEMA,
-        schema_of(&[Part::Str("Slice"), Part::Schema(u32::SCHEMA)])
-    );
+    assert_eq!(Slice::<u32>::SCHEMA, schema_of(&[Part::Str("Slice"), Part::Schema(u32::SCHEMA)]));
     let all = [
         Rel::<u32, i8>::SCHEMA,
         Rel::<u32, i16>::SCHEMA,

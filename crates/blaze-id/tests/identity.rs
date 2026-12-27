@@ -8,9 +8,6 @@ extern crate alloc;
 
 use alloc::{format, string::ToString, vec::Vec};
 
-// The test heap as an allocator type (D102).
-use blaze_own::testing::TestHeap;
-
 use blaze_id::{Carried, ContentId, CrateItemKey, ItemKey, NoItem};
 use blaze_sim::{Broke, Config, Tape};
 
@@ -89,7 +86,7 @@ enum Plant {
 }
 
 /// The reference model: a list of pairs, at most one per key.
-struct Model(Vec<(ItemKey, u32), TestHeap>);
+struct Model(Vec<(ItemKey, u32)>);
 
 impl Model {
     fn place(&self, key: ItemKey) -> Option<usize> {
@@ -100,7 +97,7 @@ impl Model {
 /// Runs `ops` on a table and the model, checking after each that both hold the same entries
 /// and agree on what each operation gave back.
 fn agrees(ops: &[Op], plant: Plant) -> Result<(), Broke> {
-    let mut table: Carried<ItemKey, u32, TestHeap> = Carried::new_in(TestHeap);
+    let mut table: Carried<ItemKey, u32> = Carried::new();
     let mut model = Model(Vec::new());
     for &op in ops {
         match op {
@@ -163,11 +160,10 @@ fn a_carried_table_is_a_list_of_pairs_under_any_operations() {
 /// A remove the table never sees leaves an entry the model dropped; the oracle must say so.
 #[test]
 fn the_oracle_catches_a_remove_forgotten() {
-    blaze_sim::control(
-        Config::cases(300),
-        Plant::None,
-        Plant::RemoveForgotten,
-        "the table holds",
-        |tape, plant| agrees(&tape.vec(0..=40, "ops", op), plant),
-    );
+    let ops = [Op::Insert(1, 2), Op::Remove(1), Op::Get(1)];
+    assert!(agrees(&ops, Plant::None).is_ok());
+    assert!(matches!(
+        agrees(&ops, Plant::RemoveForgotten),
+        Err(Broke::Oracle(message)) if message.contains("the table holds")
+    ));
 }

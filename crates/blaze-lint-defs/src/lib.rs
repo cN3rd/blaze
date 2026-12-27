@@ -42,7 +42,7 @@ mod set;
 use core::fmt;
 use core::ops::Range;
 
-use blaze_own::FixedVec;
+use arrayvec::ArrayVec;
 use spin::Once;
 
 use edition::Edition;
@@ -617,17 +617,17 @@ const fn members_named(groups: &[(&str, &[&str])]) -> usize {
 /// Every group's lints end to end, in the order of [`groups`] and then the internal group's,
 /// with each group's name, range and alias: made once, the one setup this crate does at run time.
 struct Members {
-    lints: FixedVec<&'static Lint, MEMBER_ROOM>,
+    lints: ArrayVec<&'static Lint, MEMBER_ROOM>,
     /// Each of [`groups`], at the indices the perfect hash of names gives them
     /// (`index::OTHER_KEYS`): its name, its range of `lints` and what it is an alias of.
-    heads: FixedVec<(&'static str, Range<usize>, Option<&'static str>), GROUP_COUNT>,
+    heads: ArrayVec<(&'static str, Range<usize>, Option<&'static str>), GROUP_COUNT>,
     /// The internal group's range of `lints`.
     internal: Range<usize>,
 }
 
 /// The groups, made from [`members`]'s ranges.
 struct Groups {
-    all: FixedVec<Group, GROUP_COUNT>,
+    all: ArrayVec<Group, GROUP_COUNT>,
     internal: Group,
 }
 
@@ -640,12 +640,10 @@ fn built_groups() -> &'static Groups {
     static GROUPS: Once<Groups> = Once::new();
     GROUPS.call_once(|| {
         let members = members();
-        let mut all = FixedVec::new();
+        let mut all = ArrayVec::new();
         for (name, range, alias_of) in members.heads.iter() {
             let group = Group::new(*name, &members.lints[range.clone()], *alias_of);
-            if all.push(group).is_err() {
-                panic!("more groups than GROUP_COUNT");
-            }
+            all.try_push(group).expect("more groups than GROUP_COUNT");
         }
         let internal = Group::new(INTERNAL_GROUP, &members.lints[members.internal.clone()], None);
         Groups { all, internal }
@@ -654,27 +652,23 @@ fn built_groups() -> &'static Groups {
 
 /// `lint` added to the end of `lints`; [`MEMBER_ROOM`] counts every one, so a full table is a
 /// bug of that count.
-fn put(lints: &mut FixedVec<&'static Lint, MEMBER_ROOM>, lint: &'static Lint) {
-    if lints.push(lint).is_err() {
-        panic!("the groups' lints are more than MEMBER_ROOM");
-    }
+fn put(lints: &mut ArrayVec<&'static Lint, MEMBER_ROOM>, lint: &'static Lint) {
+    lints.try_push(lint).expect("the groups' lints are more than MEMBER_ROOM");
 }
 
 fn put_head(
-    heads: &mut FixedVec<(&'static str, Range<usize>, Option<&'static str>), GROUP_COUNT>,
+    heads: &mut ArrayVec<(&'static str, Range<usize>, Option<&'static str>), GROUP_COUNT>,
     head: (&'static str, Range<usize>, Option<&'static str>),
 ) {
-    if heads.push(head).is_err() {
-        panic!("more groups than GROUP_COUNT");
-    }
+    heads.try_push(head).expect("more groups than GROUP_COUNT");
 }
 
 /// The groups' lints and ranges, at the indices the perfect hash of names gives them
 /// (`index::OTHER_KEYS`).
 fn build_members() -> Members {
     let builtin = lints();
-    let mut lints = FixedVec::new();
-    let mut heads = FixedVec::new();
+    let mut lints = ArrayVec::new();
+    let mut heads = ArrayVec::new();
     for (name, kind) in index::fcw_groups() {
         let start = lints.len();
         for lint in builtin.iter().filter(|it| index::fcw_group(it) == Some(kind)) {

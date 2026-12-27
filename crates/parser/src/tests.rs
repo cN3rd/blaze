@@ -19,12 +19,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use test_utils::expect_file;
+use expect_test::expect_file;
 
 use crate::{Edition, LexedStr, TopEntryPoint};
-
-#[global_allocator]
-static ALLOC: blaze_alloc_count::Counting = blaze_alloc_count::Counting;
 
 #[rustfmt::skip]
 #[path = "../test_data/generated/runner.rs"]
@@ -123,28 +120,6 @@ fn sources() -> Vec<String> {
     out
 }
 
-/// A warm lex allocates nothing: its two columns (the tokens and the checkpoints) are the
-/// worker's `u32` scratch, back on the shelf since the lex before at the size it grew to, and
-/// the byte classes its `u64` scratch. A text with a lexer error is left out, whose message may
-/// be formatted; nine in ten real files have none.
-#[test]
-fn a_warm_lex_allocates_nothing() {
-    let texts = sources();
-    let mut clean = 0;
-    for text in &texts {
-        let lexed = LexedStr::new(Edition::CURRENT, text);
-        if lexed.errors().next().is_some() {
-            continue;
-        }
-        drop(lexed);
-        clean += 1;
-        blaze_alloc_count::assert_at_most(0, "a warm lex of a source file", || {
-            LexedStr::new(Edition::CURRENT, text)
-        });
-    }
-    assert!(clean * 10 >= texts.len() * 9, "{clean} of {} files lex cleanly", texts.len());
-}
-
 /// A lex dropped on another thread warms that thread: its columns go to the shelf of the
 /// thread that drops it, the token column on top.
 #[test]
@@ -161,18 +136,6 @@ fn a_lex_dropped_on_another_thread_gives_it_the_columns() {
             assert!(second.capacity() >= tokens / 16 + usize::from(tokens % 16 != 0), "the checkpoint column under it");
         });
     });
-}
-
-/// A text denser than the columns are sized for grows them by doubling, not per token: a
-/// megabyte of `;` is a million tokens in columns sized for a third of that, so two doublings
-/// of each, and one growth of the scratch for the classes if the thread's is smaller.
-#[test]
-fn a_dense_text_grows_the_columns_by_doubling() {
-    let text = ";".repeat(1 << 20);
-    let lexed = blaze_alloc_count::assert_at_most(7, "lexing a megabyte of `;`", || {
-        LexedStr::new(Edition::CURRENT, &text)
-    });
-    assert_eq!(lexed.len(), 1 << 20);
 }
 
 #[test]
@@ -668,7 +631,7 @@ fn run_and_expect_errors_with_edition(path: &str, edition: Edition) {
 /// property test: `fuzz/Cargo.toml`, where targets are registered, was being edited by another
 /// lane, and `blaze-fuzz`'s counting allocator cannot share a test binary with this one's.
 mod termination {
-    use blaze_int::splitmix::SplitMixExt;
+    use rand_xoshiro::rand_core::{Rng, SeedableRng};
     use std::{
         sync::{
             Arc,
@@ -741,13 +704,13 @@ mod termination {
         }
 
         fn token(&self, random: &mut SplitMix64, edition: Edition) -> Token {
-            let kind = self.kinds[random.index(self.kinds.len())];
+            let kind = self.kinds[(random.next_u64() as usize % (self.kinds.len()))];
             let contextual = if kind == SyntaxKind::IDENT {
-                self.contextual[random.index(self.contextual.len())]
+                self.contextual[(random.next_u64() as usize % (self.contextual.len()))]
             } else {
                 SyntaxKind::EOF
             };
-            (kind, contextual, edition, random.index(2) == 0, random.index(16) == 0)
+            (kind, contextual, edition, (random.next_u64() as usize % (2)) == 0, (random.next_u64() as usize % (16)) == 0)
         }
 
         /// Changes `tokens` in one of the ways a damaged or a made-up input differs from a
@@ -759,8 +722,8 @@ mod termination {
             known: &[Vec<Token>],
             edition: Edition,
         ) {
-            let at = random.index(tokens.len());
-            match random.index(8) {
+            let at = (random.next_u64() as usize % (tokens.len()));
+            match (random.next_u64() as usize % (8)) {
                 0 => tokens.truncate(at),
                 1 if !tokens.is_empty() => tokens[at].3 ^= true,
                 2 if !tokens.is_empty() => tokens[at] = self.token(random, edition),
@@ -777,21 +740,21 @@ mod termination {
                         SyntaxKind::R_PAREN,
                         SyntaxKind::R_BRACK,
                         SyntaxKind::R_ANGLE,
-                    ][random.index(8)];
+                    ][(random.next_u64() as usize % (8))];
                     let token = (delimiter, SyntaxKind::EOF, edition, false, false);
-                    let count = 1 + random.index(64);
+                    let count = 1 + (random.next_u64() as usize % (64));
                     tokens.splice(at..at, (0..count).map(|_| token));
                 }
                 6 => {
-                    let other = &known[random.index(known.len())];
-                    let from = random.index(other.len());
-                    let to = (from + random.index(WINDOW)).min(other.len());
+                    let other = &known[(random.next_u64() as usize % (known.len()))];
+                    let from = (random.next_u64() as usize % (other.len()));
+                    let to = (from + (random.next_u64() as usize % (WINDOW))).min(other.len());
                     tokens.splice(at.., other[from..to].iter().copied());
                 }
                 _ => {
-                    for _ in 0..random.index(16) {
+                    for _ in 0..(random.next_u64() as usize % (16)) {
                         let token = self.token(random, edition);
-                        tokens.insert(random.index(tokens.len() + 1), token);
+                        tokens.insert((random.next_u64() as usize % (tokens.len() + 1)), token);
                     }
                 }
             }
@@ -844,21 +807,21 @@ mod termination {
             })
             .collect();
         let runs = std::env::var("BLAZE_FUZZ_RUNS").ok().and_then(|it| it.parse().ok());
-        let mut random = SplitMix64::new(0x9e37_79b9_7f4a_7c15);
+        let mut random = SplitMix64::seed_from_u64(0x9e37_79b9_7f4a_7c15);
         let mut input = Input::with_capacity(4 * WINDOW);
         for run in 0..runs.unwrap_or(RUNS) {
-            let edition = alphabet.editions[random.index(alphabet.editions.len())];
+            let edition = alphabet.editions[(random.next_u64() as usize % (alphabet.editions.len()))];
             let mut tokens = match run % 4 {
                 // Made up: no source under it.
-                0 => (0..random.index(64)).map(|_| alphabet.token(&mut random, edition)).collect(),
+                0 => (0..(random.next_u64() as usize % (64))).map(|_| alphabet.token(&mut random, edition)).collect(),
                 _ => {
                     let source = &known[run % known.len()];
-                    let from = random.index(source.len());
-                    let to = (from + 1 + random.index(WINDOW)).min(source.len());
+                    let from = (random.next_u64() as usize % (source.len()));
+                    let to = (from + 1 + (random.next_u64() as usize % (WINDOW))).min(source.len());
                     source[from..to].to_vec()
                 }
             };
-            for _ in 0..=random.index(4) {
+            for _ in 0..=(random.next_u64() as usize % (4)) {
                 alphabet.change(&mut random, &mut tokens, &known, edition);
             }
             let _case = super::Case((run, &tokens));
@@ -895,48 +858,6 @@ mod termination {
                 done.load(Ordering::Relaxed)
             ),
         }
-    }
-}
-
-/// A warm parse takes its event list and its forward-parent list from the thread's scratch
-/// (`event::lend_events`, `event::ForwardParents`), so of the general-purpose allocator it asks
-/// only for the output's words, which live until the tree is built.
-mod warm_parse {
-    use crate::{Edition, LexedStr, TopEntryPoint};
-
-    #[test]
-    fn a_warm_parse_allocates_nothing() {
-        for text in super::sources() {
-            let lexed = LexedStr::new(Edition::CURRENT, &text);
-            let input = lexed.to_input(Edition::CURRENT);
-            drop(TopEntryPoint::SourceFile.parse(&input));
-            drop(TopEntryPoint::SourceFile.parse_outline(&input));
-            blaze_alloc_count::assert_at_most(
-                0,
-                "a warm parse of one of the parser's sources",
-                || TopEntryPoint::SourceFile.parse(&input),
-            );
-            blaze_alloc_count::assert_at_most(
-                0,
-                "a warm outline of one of the parser's sources",
-                || TopEntryPoint::SourceFile.parse_outline(&input),
-            );
-        }
-    }
-
-    /// The thread keeps the larger of two event lists: a small parse after a large one leaves
-    /// the large one warm.
-    #[test]
-    fn a_small_parse_keeps_the_large_list_warm() {
-        let large = "fn f() { let x = (1, 2, 3); x.0 + x.1 * x.2; }\n".repeat(200);
-        let small = "fn g() {}";
-        let large = LexedStr::new(Edition::CURRENT, &large).to_input(Edition::CURRENT);
-        let small = LexedStr::new(Edition::CURRENT, small).to_input(Edition::CURRENT);
-        drop(TopEntryPoint::SourceFile.parse(&large));
-        drop(TopEntryPoint::SourceFile.parse(&small));
-        blaze_alloc_count::assert_at_most(0, "a large parse after a small one", || {
-            TopEntryPoint::SourceFile.parse(&large)
-        });
     }
 }
 

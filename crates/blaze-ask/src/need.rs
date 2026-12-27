@@ -62,8 +62,16 @@ pub enum EngineKind {
 }
 
 impl Fact {
-    pub const ALL: [Fact; FACTS] =
-        [Fact::Head, Fact::Members, Fact::ImplsOf, Fact::Inherent, Fact::Lang, Fact::Outline, Fact::HiddenType, Fact::ConstValue];
+    pub const ALL: [Fact; FACTS] = [
+        Fact::Head,
+        Fact::Members,
+        Fact::ImplsOf,
+        Fact::Inherent,
+        Fact::Lang,
+        Fact::Outline,
+        Fact::HiddenType,
+        Fact::ConstValue,
+    ];
 
     /// The fact whose `as u8` is `byte`.
     pub const fn from_u8(byte: u8) -> Option<Fact> {
@@ -129,7 +137,12 @@ impl Fact {
     pub const fn record(self) -> Record {
         match self {
             Fact::HiddenType | Fact::ConstValue => Record::Body,
-            Fact::Head | Fact::Members | Fact::ImplsOf | Fact::Inherent | Fact::Lang | Fact::Outline => Record::Item,
+            Fact::Head
+            | Fact::Members
+            | Fact::ImplsOf
+            | Fact::Inherent
+            | Fact::Lang
+            | Fact::Outline => Record::Item,
         }
     }
 

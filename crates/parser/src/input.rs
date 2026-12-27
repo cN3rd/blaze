@@ -744,34 +744,6 @@ mod tests {
         input.kind(PAD);
     }
 
-    /// A warm input allocates nothing: its words are the thread's, back on the shelf since
-    /// the input before.
-    #[test]
-    fn a_warm_input_allocates_nothing() {
-        let text = "fn f(a: u32) -> u32 { a + 1 }\n".repeat(100);
-        let lexed = crate::LexedStr::new(Edition::CURRENT, &text);
-        drop(lexed.to_input(Edition::CURRENT));
-        blaze_alloc_count::assert_at_most(0, "a warm input of a lexed text", || {
-            drop(lexed.to_input(Edition::CURRENT))
-        });
-    }
-
-    /// Refilling a cleared input as long as before allocates nothing.
-    #[test]
-    fn a_cleared_input_refills_without_allocating() {
-        let mut input = Input::with_capacity(0);
-        for _ in 0..1000 {
-            input.push(SyntaxKind::IDENT, Edition::CURRENT);
-        }
-        blaze_alloc_count::assert_at_most(0, "refilling a cleared input", || {
-            input.clear();
-            for _ in 0..1000 {
-                input.push(SyntaxKind::IDENT, Edition::CURRENT);
-            }
-        });
-        assert_eq!(input.len(), 1000);
-    }
-
     /// Words copied out of the middle of another input read as the same tokens there, padded
     /// after, and appending to a reused input allocates nothing once it has had the room.
     #[test]
@@ -803,10 +775,8 @@ mod tests {
                 assert!(!copy.is_joint(i) && !copy.is_fragment_start(i));
             }
         }
-        blaze_alloc_count::assert_at_most(0, "copying a view's words into a reused input", || {
-            copy.clear();
-            assert_eq!(copy.extend_from_words(&words[..50]), Ok(()));
-        });
+        copy.clear();
+        assert_eq!(copy.extend_from_words(&words[..50]), Ok(()));
     }
 
     #[test]

@@ -9,9 +9,8 @@
 //! never viewed until the compiler has checked its declaration against the type itself.
 // #![blaze::sans_io]
 
+use alloc::{collections::TryReserveError, vec::Vec as CapVec};
 use core::mem::{MaybeUninit, size_of, size_of_val};
-use blaze_own::AllocFailure;
-use alloc::vec::Vec as CapVec;
 
 use crate::declared::{ByteEnum, FromByte, Layout};
 use crate::writer::Block;
@@ -47,7 +46,9 @@ pub(super) struct AlignedProof<'a, T> {
 }
 
 pub(super) fn fits<'a, T>(
-    bytes: &'a [u8], len: usize, buffer: &[u8],
+    bytes: &'a [u8],
+    len: usize,
+    buffer: &[u8],
 ) -> Result<AlignedProof<'a, T>, FormatError> {
     match prefix::<T>(bytes, len) {
         Some(layout) if layout.bytes.len() == bytes.len() => Ok(layout),
@@ -81,7 +82,8 @@ pub(crate) fn bytes_of<T: Record>(values: &[T]) -> &[u8] {
 /// (with all they reach: what [`crate::open`] runs), else [`Record::check_shallow`] (which
 /// a [`Record::SHALLOW_PLAIN`] `T` needs none of).
 pub(super) fn view<'a, T: Record, const DEEP: bool>(
-    layout: &AlignedProof<'a, T>, buffer: &[u8],
+    layout: &AlignedProof<'a, T>,
+    buffer: &[u8],
 ) -> Result<&'a T, FormatError> {
     const { T::VERIFIED };
     let bytes = layout.bytes;
@@ -103,7 +105,8 @@ pub(super) fn view<'a, T: Record, const DEEP: bool>(
 /// (or at once for a [`Record::PLAIN`] `T`, or one [`Record::SHALLOW_PLAIN`] when not `DEEP`,
 /// which any bytes are).
 pub(super) fn view_slice<'a, T: Record, const DEEP: bool>(
-    layout: &AlignedProof<'a, T>, buffer: &[u8],
+    layout: &AlignedProof<'a, T>,
+    buffer: &[u8],
 ) -> Result<&'a [T], FormatError> {
     check_slice::<T, DEEP>(layout, buffer)?;
     let (bytes, len) = (layout.bytes, layout.len);
@@ -114,7 +117,8 @@ pub(super) fn view_slice<'a, T: Record, const DEEP: bool>(
 
 /// Arrays and slices validate the same sequence of element ranges.
 pub(super) fn check_slice<T: Record, const DEEP: bool>(
-    layout: &AlignedProof<'_, T>, buffer: &[u8],
+    layout: &AlignedProof<'_, T>,
+    buffer: &[u8],
 ) -> Result<(), FormatError> {
     const { T::VERIFIED };
     if layout.len == 0 || T::PLAIN || (!DEEP && T::SHALLOW_PLAIN) {
@@ -176,20 +180,22 @@ fn block_count(len: usize) -> usize {
     len / crate::ALIGN + usize::from(len % crate::ALIGN != 0)
 }
 
-fn try_block_storage(len: usize) -> Result<CapVec<MaybeUninit<Block>>, AllocFailure>
-{
-    blaze_own::cap::try_from_elem(MaybeUninit::uninit(), block_count(len))
+fn try_block_storage(len: usize) -> Result<CapVec<MaybeUninit<Block>>, TryReserveError> {
+    let mut slots = CapVec::new();
+    slots.try_reserve_exact(block_count(len))?;
+    slots.resize(block_count(len), MaybeUninit::uninit());
+    Ok(slots)
 }
 
-pub(crate) fn try_copy_into_blocks(bytes: &[u8]) -> Result<CapVec<Block>, AllocFailure>
-{
+pub(crate) fn try_copy_into_blocks(bytes: &[u8]) -> Result<CapVec<Block>, TryReserveError> {
     let slots = try_block_storage(bytes.len())?;
     // SAFETY: try_block_storage rounded the source length up to whole blocks.
     Ok(unsafe { initialize_blocks(bytes, slots) })
 }
 
 pub(crate) fn copy_into_blocks(bytes: &[u8]) -> CapVec<Block> {
-    let slots = CapVec::from_iter(core::iter::repeat_n(MaybeUninit::uninit(), block_count(bytes.len())));
+    let slots =
+        CapVec::from_iter(core::iter::repeat_n(MaybeUninit::uninit(), block_count(bytes.len())));
     // SAFETY: slots holds exactly the rounded source length in blocks.
     unsafe { initialize_blocks(bytes, slots) }
 }
@@ -200,10 +206,7 @@ pub(crate) fn copy_into_blocks(bytes: &[u8]) -> CapVec<Block> {
 ///
 /// # Safety
 /// `slots.len()` must be `block_count(bytes.len())`.
-unsafe fn initialize_blocks(
-    bytes: &[u8],
-     mut slots: CapVec<MaybeUninit<Block>>,
-) -> CapVec<Block> {
+unsafe fn initialize_blocks(bytes: &[u8], mut slots: CapVec<MaybeUninit<Block>>) -> CapVec<Block> {
     if !slots.is_empty() {
         let total = size_of_val(slots.as_slice());
         let tail = total - bytes.len();
@@ -220,22 +223,27 @@ unsafe fn initialize_blocks(
     // SAFETY: all bytes of every block were copied or zeroed. Block has no padding, and
     // MaybeUninit<Block> has Block's layout, so the same global allocation holds Blocks.
     let mut slots = core::mem::ManuallyDrop::new(slots);
-    unsafe { CapVec::from_raw_parts(slots.as_mut_ptr().cast::<Block>(), slots.len(), slots.capacity()) }
+    unsafe {
+        CapVec::from_raw_parts(slots.as_mut_ptr().cast::<Block>(), slots.len(), slots.capacity())
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use blaze_own::cap::VecCompat;
-use super::{bytes_of, in_place, try_block_storage};
+    use super::{bytes_of, in_place, try_block_storage};
     use crate::{FormatError, Record, Rel, Slice, must_ok};
-    use blaze_own::AllocFailure;
 
-    fn view<'a, T: Record, const DEEP: bool>(bytes: &'a [u8], buffer: &[u8]) -> Result<&'a T, FormatError> {
+    fn view<'a, T: Record, const DEEP: bool>(
+        bytes: &'a [u8],
+        buffer: &[u8],
+    ) -> Result<&'a T, FormatError> {
         super::view::<T, DEEP>(&super::fits(bytes, 1, buffer)?, buffer)
     }
 
     fn view_slice<'a, T: Record, const DEEP: bool>(
-        bytes: &'a [u8], count: usize, buffer: &[u8],
+        bytes: &'a [u8],
+        count: usize,
+        buffer: &[u8],
     ) -> Result<&'a [T], FormatError> {
         super::view_slice::<T, DEEP>(&super::fits(bytes, count, buffer)?, buffer)
     }
@@ -334,26 +342,17 @@ use super::{bytes_of, in_place, try_block_storage};
     #[test]
     fn rounded_block_layout_overflow_precedes_allocation() {
         // Exercise the length calculation without fabricating an invalid slice.
-        let inline = blaze_own::Inline::<1>::new();
         for len in [usize::MAX >> 1, usize::MAX] {
-            let result = {  try_block_storage(len) };
-            match result {
-                Err(AllocFailure::CapacityOverflow { .. }) => {}
-                Err(other) => panic!("expected layout overflow, got {other:?}"),
-                Ok(slots) => {
-                    {  drop(slots) };
-                    panic!("oversized layout accepted");
-                }
-            }
+            assert!(try_block_storage(len).is_err(), "oversized layout accepted");
         }
     }
 
     #[test]
     fn blocks_give_their_first_bytes() {
         let bytes: [u8; 256] = core::array::from_fn(|n| must_ok(u8::try_from(n), "byte index"));
-        let alloc = blaze_own::testing::heap().alloc();
+
         for len in [0, 1, 15, 16, 17, 255] {
-            let aligned = must_ok(crate::AlignedIn::try_copy_from(&bytes[..len], alloc), "aligned copy");
+            let aligned = must_ok(crate::AlignedIn::try_copy_from(&bytes[..len]), "aligned copy");
             assert_eq!(&*aligned, &bytes[..len]);
             assert!(aligned.as_ptr().addr() % crate::ALIGN == 0 || len == 0);
         }

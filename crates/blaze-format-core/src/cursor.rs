@@ -17,8 +17,7 @@
 // #![blaze::sans_io]
 #![forbid(unsafe_code)]
 
-use blaze_own::Alloc;
-use blaze_own::AllocFailure;
+use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
 use core::{fmt, mem::size_of};
 
@@ -449,42 +448,42 @@ impl<'a> Reader<'a> {
 }
 
 /// Why a cursor write failed. The buffer is unchanged on error.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PutError {
     Length { len: usize },
     EmbeddedNul { at: usize },
     Padding { len: usize, multiple: usize },
-    Allocation(AllocFailure),
+    Allocation(TryReserveError),
     Patch { at: usize, width: usize },
 }
 
 /// Appends little-endian fields: what a [`Reader`] reads, written.
 pub trait Put {
-    fn put_u8(&mut self, value: u8, alloc: Alloc<'_>);
-    fn put_u16(&mut self, value: u16, alloc: Alloc<'_>);
-    fn put_u32(&mut self, value: u32, alloc: Alloc<'_>);
-    fn put_u64(&mut self, value: u64, alloc: Alloc<'_>);
-    fn put_u128(&mut self, value: u128, alloc: Alloc<'_>);
-    fn put_i8(&mut self, value: i8, alloc: Alloc<'_>);
-    fn put_i16(&mut self, value: i16, alloc: Alloc<'_>);
-    fn put_i32(&mut self, value: i32, alloc: Alloc<'_>);
-    fn put_i64(&mut self, value: i64, alloc: Alloc<'_>);
+    fn put_u8(&mut self, value: u8);
+    fn put_u16(&mut self, value: u16);
+    fn put_u32(&mut self, value: u32);
+    fn put_u64(&mut self, value: u64);
+    fn put_u128(&mut self, value: u128);
+    fn put_i8(&mut self, value: i8);
+    fn put_i16(&mut self, value: i16);
+    fn put_i32(&mut self, value: i32);
+    fn put_i64(&mut self, value: i64);
     /// An unsigned LEB128 ([`leb::write_u64_in`]).
-    fn put_uleb(&mut self, value: u64, alloc: Alloc<'_>);
+    fn put_uleb(&mut self, value: u64);
     /// A signed LEB128 ([`leb::write_i64_in`]).
-    fn put_sleb(&mut self, value: i64, alloc: Alloc<'_>);
+    fn put_sleb(&mut self, value: i64);
     /// `bytes` as they are, no length.
-    fn put_bytes(&mut self, bytes: &[u8], alloc: Alloc<'_>);
+    fn put_bytes(&mut self, bytes: &[u8]);
     /// A `u32` length, then `bytes`. Leaves the output unchanged on error.
-    fn put_bytes_u32(&mut self, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), PutError>;
+    fn put_bytes_u32(&mut self, bytes: &[u8]) -> Result<(), PutError>;
     /// A `u64` length, then `bytes`.
-    fn put_bytes_u64(&mut self, bytes: &[u8], alloc: Alloc<'_>);
+    fn put_bytes_u64(&mut self, bytes: &[u8]);
     /// An unsigned LEB128 length, then `bytes`.
-    fn put_bytes_uleb(&mut self, bytes: &[u8], alloc: Alloc<'_>);
+    fn put_bytes_uleb(&mut self, bytes: &[u8]);
     /// `bytes`, then a NUL. Leaves the output unchanged on error.
-    fn put_cstr(&mut self, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), PutError>;
+    fn put_cstr(&mut self, bytes: &[u8]) -> Result<(), PutError>;
     /// Zeros up to the next multiple of `multiple` bytes (not 0) of what is written.
-    fn pad_to(&mut self, multiple: usize, alloc: Alloc<'_>) -> Result<(), PutError>;
+    fn pad_to(&mut self, multiple: usize) -> Result<(), PutError>;
     /// Writes `value` over the 4 bytes at `at`, written before: a length or an offset known
     /// only once what follows it is. Leaves the output unchanged past the end.
     fn patch_u32(&mut self, at: usize, value: u32) -> Result<(), PutError>;
@@ -492,92 +491,93 @@ pub trait Put {
     fn patch_u64(&mut self, at: usize, value: u64) -> Result<(), PutError>;
 }
 
-/// Growth uses the same capability as the caller uses for teardown.
+/// Writes into a global vector.
 impl Put for Vec<u8> {
     #[inline]
-    fn put_u8(&mut self, value: u8, alloc: Alloc<'_>) {
+    fn put_u8(&mut self, value: u8) {
         self.push(value);
     }
 
     #[inline]
-    fn put_u16(&mut self, value: u16, alloc: Alloc<'_>) {
+    fn put_u16(&mut self, value: u16) {
         self.extend_from_slice(&value.to_le_bytes());
     }
 
     #[inline]
-    fn put_u32(&mut self, value: u32, alloc: Alloc<'_>) {
+    fn put_u32(&mut self, value: u32) {
         self.extend_from_slice(&value.to_le_bytes());
     }
 
     #[inline]
-    fn put_u64(&mut self, value: u64, alloc: Alloc<'_>) {
+    fn put_u64(&mut self, value: u64) {
         self.extend_from_slice(&value.to_le_bytes());
     }
 
     #[inline]
-    fn put_u128(&mut self, value: u128, alloc: Alloc<'_>) {
+    fn put_u128(&mut self, value: u128) {
         self.extend_from_slice(&value.to_le_bytes());
     }
 
     #[inline]
-    fn put_i8(&mut self, value: i8, alloc: Alloc<'_>) {
+    fn put_i8(&mut self, value: i8) {
         self.extend_from_slice(&value.to_ne_bytes());
     }
 
     #[inline]
-    fn put_i16(&mut self, value: i16, alloc: Alloc<'_>) {
+    fn put_i16(&mut self, value: i16) {
         self.extend_from_slice(&value.to_le_bytes());
     }
 
     #[inline]
-    fn put_i32(&mut self, value: i32, alloc: Alloc<'_>) {
+    fn put_i32(&mut self, value: i32) {
         self.extend_from_slice(&value.to_le_bytes());
     }
 
     #[inline]
-    fn put_i64(&mut self, value: i64, alloc: Alloc<'_>) {
+    fn put_i64(&mut self, value: i64) {
         self.extend_from_slice(&value.to_le_bytes());
     }
 
     #[inline]
-    fn put_uleb(&mut self, value: u64, alloc: Alloc<'_>) {
+    fn put_uleb(&mut self, value: u64) {
         leb::write_u64_in(self, value);
     }
 
     #[inline]
-    fn put_sleb(&mut self, value: i64, alloc: Alloc<'_>) {
+    fn put_sleb(&mut self, value: i64) {
         leb::write_i64_in(self, value);
     }
 
     #[inline]
-    fn put_bytes(&mut self, bytes: &[u8], alloc: Alloc<'_>) {
+    fn put_bytes(&mut self, bytes: &[u8]) {
         self.extend_from_slice(bytes);
     }
 
     #[inline]
-    fn put_bytes_u32(&mut self, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), PutError> {
+    fn put_bytes_u32(&mut self, bytes: &[u8]) -> Result<(), PutError> {
         let Ok(len) = u32::try_from(bytes.len()) else {
             return Err(PutError::Length { len: bytes.len() });
         };
-        let need = bytes.len().checked_add(size_of::<u32>())
+        let need = bytes
+            .len()
+            .checked_add(size_of::<u32>())
             .ok_or(PutError::Length { len: bytes.len() })?;
-        self.try_reserve(need).map_err(blaze_own::AllocFailure::from).map_err(PutError::Allocation)?;
-        self.put_u32(len, alloc);
-        self.put_bytes(bytes, alloc);
+        self.try_reserve(need).map_err(PutError::Allocation)?;
+        self.put_u32(len);
+        self.put_bytes(bytes);
         Ok(())
     }
 
     #[inline]
-    fn put_bytes_u64(&mut self, bytes: &[u8], alloc: Alloc<'_>) {
-        // Infallible Put retains the allocator's failure policy, but fails before
-        // publishing a prefix. The payload is at most isize::MAX bytes.
+    fn put_bytes_u64(&mut self, bytes: &[u8]) {
+        // Reserve before publishing a prefix. The payload is at most isize::MAX bytes.
         self.reserve(bytes.len().saturating_add(size_of::<u64>()));
-        self.put_u64(crate::derive_record::usize_to_u64(bytes.len()), alloc);
+        self.put_u64(crate::derive_record::usize_to_u64(bytes.len()));
         self.extend_from_slice(bytes);
     }
 
     #[inline]
-    fn put_bytes_uleb(&mut self, bytes: &[u8], alloc: Alloc<'_>) {
+    fn put_bytes_uleb(&mut self, bytes: &[u8]) {
         let len = crate::derive_record::usize_to_u64(bytes.len());
         self.reserve(bytes.len().saturating_add(leb::len_u64(len)));
         leb::write_u64_in(self, len);
@@ -585,23 +585,23 @@ impl Put for Vec<u8> {
     }
 
     #[inline]
-    fn put_cstr(&mut self, bytes: &[u8], alloc: Alloc<'_>) -> Result<(), PutError> {
+    fn put_cstr(&mut self, bytes: &[u8]) -> Result<(), PutError> {
         if let Some(at) = bytes.iter().position(|&byte| byte == 0) {
             return Err(PutError::EmbeddedNul { at });
         }
         let need = bytes.len().checked_add(1).ok_or(PutError::Length { len: bytes.len() })?;
-        self.try_reserve(need).map_err(blaze_own::AllocFailure::from).map_err(PutError::Allocation)?;
-        self.put_bytes(bytes, alloc);
-        self.put_u8(0, alloc);
+        self.try_reserve(need).map_err(PutError::Allocation)?;
+        self.put_bytes(bytes);
+        self.put_u8(0);
         Ok(())
     }
 
     #[inline]
-    fn pad_to(&mut self, multiple: usize, alloc: Alloc<'_>) -> Result<(), PutError> {
+    fn pad_to(&mut self, multiple: usize) -> Result<(), PutError> {
         let len = self.len();
         let error = PutError::Padding { len, multiple };
         let end = crate::writer::padded_len(len, multiple).ok_or(error)?;
-        self.try_reserve(end - len).map_err(blaze_own::AllocFailure::from).map_err(PutError::Allocation)?;
+        self.try_reserve(end - len).map_err(PutError::Allocation)?;
         self.resize(end, 0);
         Ok(())
     }
@@ -646,18 +646,13 @@ fn failed_reads_restore_the_offset_and_remaining_bytes() {
 
 #[cfg(test)]
 #[test]
-fn capability_writes_round_trip_and_failed_padding_keeps_the_bytes() {
-    use blaze_own::Erased;
-    use blaze_own::Inline;
-
-    let inline = Inline::<64>::new();
-    let erased = Erased::new(&inline);
-    { let alloc = erased.handle();
+fn writes_round_trip_and_failed_padding_keeps_the_bytes() {
+    {
         let mut bytes = Vec::<u8>::new();
-        bytes.put_uleb(u64::MAX, alloc);
-        bytes.put_sleb(i64::MIN, alloc);
-        assert_eq!(bytes.put_bytes_u32(b"abc", alloc), Ok(()));
-        assert_eq!(bytes.pad_to(128, alloc), Ok(()));
+        bytes.put_uleb(u64::MAX);
+        bytes.put_sleb(i64::MIN);
+        assert_eq!(bytes.put_bytes_u32(b"abc"), Ok(()));
+        assert_eq!(bytes.pad_to(128), Ok(()));
         let mut reader = Reader::new(bytes.as_slice());
         assert_eq!(reader.uleb(), Ok(u64::MAX));
         assert_eq!(reader.sleb(), Ok(i64::MIN));

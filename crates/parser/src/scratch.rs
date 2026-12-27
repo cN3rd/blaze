@@ -1,4 +1,4 @@
-//! Thread-local parser buffers for builds without the memory runtime.
+//! Thread-local parser buffers.
 
 use core::{
     cell::RefCell,

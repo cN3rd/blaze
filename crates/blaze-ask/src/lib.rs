@@ -26,7 +26,7 @@
 //! need without translation; a small crate over blaze-core keeps it below all three and out of
 //! blaze-drive's fetch and manifest dependencies.
 //!
-//! Sans-IO: no clock, no thread; the allocator is the caller's (rule 75).
+//! Sans-IO: no clock, no thread; storage uses the global allocator.
 
 #![no_std]
 #![feature(default_field_values)]

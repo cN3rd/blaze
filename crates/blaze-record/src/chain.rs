@@ -3,13 +3,10 @@
 
 // #![blaze::sans_io]
 
-use core::alloc::Allocator;
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_ids::ContentId;
-use blaze_own::AllocFailure;
-use blaze_own::Erased;
 use alloc::vec::Vec;
 
 use crate::{
@@ -198,7 +195,7 @@ impl fmt::Display for Doing {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error<E> {
     /// The filing could not reserve a slot in its placement table.
-    Placement { at: Slot, why: AllocFailure },
+    Placement { at: Slot },
     /// The store could not read, or would not keep, the value under `key`.
     Store { doing: Doing, key: ContentId, error: E },
     /// The slot `at` of the base's chain holds what is no read-list of that base.
@@ -210,8 +207,8 @@ pub enum Error<E> {
 impl<E: fmt::Display> fmt::Display for Error<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Placement { at, why } => {
-                write!(f, "remembering generation {} slot {}: {why}", at.generation, at.n)
+            Error::Placement { at } => {
+                write!(f, "cannot reserve space to remember generation {} slot {}", at.generation, at.n)
             }
             Error::Store { doing, key, error } => write!(f, "{doing} under {key:x}: {error}"),
             Error::List { at, why } => {
@@ -470,29 +467,22 @@ pub enum Placed {
 /// not published yet: so what this filing placed is remembered here and looked at before the
 /// store. A flush that places the lists of one base in an order that is of their bytes alone
 /// gives each the same slot whichever thread offered it.
-pub struct Filing<'a, A: Allocator> {
+pub struct Filing<'a> {
     base: ContentId,
     bounds: Bounds,
-    alloc: Erased<A>,
     placed: Vec<(Slot, &'a [u8])>,
     forgetful: bool,
 }
 
-impl<A: Allocator> Drop for Filing<'_, A> {
-    fn drop(&mut self) {
-        {  self.placed.clear(); self.placed.shrink_to_fit(); }
-    }
-}
-
-impl<'a, A: Allocator> Filing<'a, A> {
-    pub fn new_in(base: ContentId, bounds: Bounds, alloc: A) -> Filing<'a, A> {
-        Filing { base, bounds, alloc: Erased::new(alloc), placed: Vec::new(), forgetful: false }
+impl<'a> Filing<'a> {
+    pub fn new(base: ContentId, bounds: Bounds) -> Filing<'a> {
+        Filing { base, bounds, placed: Vec::new(), forgetful: false }
     }
 
     /// The planted bug of a flush's control: nothing placed is remembered, so the second list
     /// of a base is placed against the store alone. For tests.
     #[doc(hidden)]
-    pub fn planted_forgetful(mut self) -> Filing<'a, A> {
+    pub fn planted_forgetful(mut self) -> Filing<'a> {
         self.forgetful = true;
         self
     }
@@ -588,9 +578,7 @@ impl<'a, A: Allocator> Filing<'a, A> {
             ListRef::open(list, &self.base).map_err(|why| Error::List { at, why })?;
             // A successful put cannot be undone. Reserve its placement before publishing.
             if !self.forgetful {
-                { 
-                    self.placed.try_reserve(1).map_err(|why| Error::Placement { at, why: why.into() })?;
-                }
+                self.placed.try_reserve(1).map_err(|_| Error::Placement { at })?;
             }
             match store.put(Kind::List, key, list) {
                 Ok(()) => {

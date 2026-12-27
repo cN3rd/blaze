@@ -18,9 +18,6 @@ pub mod line_break;
 mod outline;
 mod output;
 mod parser;
-#[cfg(feature = "mem")]
-pub(crate) use blaze_mem::scratch;
-#[cfg(not(feature = "mem"))]
 pub(crate) mod scratch;
 mod shortcuts;
 mod sink;

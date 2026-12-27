@@ -13,11 +13,11 @@ rust-version.workspace = true
 doctest = false
 
 [dependencies]
+arrayvec.workspace = true
 phf.workspace = true
 spin.workspace = true
 # local deps
 blaze-ids.workspace = true
-# `FixedVec`: the groups' one table of lints, made once (lib.rs `members`).
 edition.workspace = true
 
 [dev-dependencies]

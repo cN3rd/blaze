@@ -1,7 +1,7 @@
 //! blaze v2's data format (docs/plan/design/bottom.md section 13): **the bytes in memory are the
 //! bytes on disk**. This crate is the part that defines and reads records, the checked
 //! little-endian [`cursor`] and the [`leb`] codec. Their writers and [`derive_record`] encoders
-//! append to `alloc::vec::Vec<u8>`. Use the same allocator for growth and teardown.
+//! append to `alloc::vec::Vec<u8>`.
 //!
 //! A long-lived structure (a query's result, a pack of the store, the daemon's image) is a
 //! tree of [`Record`]s in one byte buffer: no pointer, no `Arc`, aligned, little-endian, and
@@ -10,8 +10,8 @@
 //!
 //! A buffer starts with a [`Header`] naming its [`SchemaHash`]: a reader of another schema
 //! refuses it by name ([`FormatError::Schema`]) and the daemon rebuilds what it held from the
-//! store's results. A [`Persist`] type is one a query can return: written once into a buffer
-//! in an allocator its caller names, read in place as its `Persist::Ref`.
+//! store's results. A [`Persist`] type is one a query can return: written once into a buffer,
+//! read in place as its `Persist::Ref`.
 //!
 //! A reference always points at bytes written before the record that holds it: a [`Writer`]
 //! writes children first and the root last. [`Record::check`] refuses any other reference, so
@@ -21,16 +21,12 @@
 //! Spans are never in a record that is hashed: they sit in a side table (blaze-format's
 //! `Spans`), and a record names one by [`SpanRef`].
 //!
-//! # `core` only
+//! # `no_std` with `alloc`
 //!
-//! With no feature on, this crate is `#![no_std]` with no `extern crate alloc`, nothing here
-//! names `Global`, and the expansion of [`record!`] names `::core` and this crate only, with no
-//! `unsafe` (the [`declared`] module says why that is sound): a `#![no_std]` crate that forbids
-//! `unsafe_code` declares, writes ([`Writer`]`<`[`Own`]`<A>>`, made by [`Writer::new`] with the
-//! allocator named, into `alloc::vec::Vec<u8, A>`), persists ([`Persist`], [`to_bytes`]) and
-//! reads records. The `alloc` feature adds `alloc`'s `Vec<u8, A>` as a writer's buffer, still in
-//! a named allocator, for the crates not yet moved off it, and the deprecated item on the
-//! global heap that callers not yet ported use (`Aligned`).
+//! This crate uses `alloc::vec::Vec<u8>` for writers and aligned copies, but no `std`.
+//! The expansion of [`record!`] names `::core` and this crate only, with no `unsafe`
+//! (the [`declared`] module says why that is sound).
+//! The `alloc` feature retains the `Global` writer and [`Aligned`] for existing callers.
 //!
 //! The core is sans-IO: it reaches no clock, environment or IO. `#![blaze::sans_io]` is on each
 //! module, not the root, for the reason the root's comment gives; `declared.rs` and
@@ -42,9 +38,9 @@
 //! |---|---|
 //! | `type_info` | reading a declared record's struct by reflection ([`declared`]) |
 //! | `const_cmp`, `const_trait_impl` | comparing two `TypeId`s in a constant |
-//! | `allocator_api` | the optional `Global` and allocator-parameterized `alloc::vec::Vec` writer |
+//! | `allocator_api` | the optional `Global` writer |
 #![no_std]
-#![cfg_attr(feature = "alloc", feature(allocator_ext))]
+#![cfg_attr(feature = "alloc", feature(allocator_api))]
 #![feature(type_info, const_cmp, const_trait_impl)]
 #![feature(thread_local, cfg_target_thread_local)]
 // `register_tool` for `#[blaze::args]` (writer.rs) and each module's `#![blaze::sans_io]`.
@@ -57,8 +53,7 @@
 // defines no exported macro (as blaze-sim does).
 // #![deny(blaze::sans_io_core)]
 
-// Only `alloc`'s `Vec<u8, A>` as a writer's buffer and the deprecated global-heap `Aligned`.
-#[cfg(feature = "alloc")]
+// Writers and aligned copies use `alloc::vec::Vec`.
 extern crate alloc;
 // Tests use std's collections and printing; the crate itself never sees `std`.
 #[cfg(test)]
@@ -93,11 +88,9 @@ mod raw;
 pub mod rows;
 mod schema;
 mod verified;
-mod writer;
-#[cfg(test)]
-mod test_writer;
 #[cfg(test)]
 mod verified_tests;
+mod writer;
 #[cfg(test)]
 mod writer_tests;
 
@@ -110,15 +103,14 @@ use core::{
 };
 
 use blaze_ids::{ContentId, Fingerprint};
-use blaze_own::AllocFailure;
 
 pub use crate::offset::{Offset, Unfit};
 pub use crate::placed::Placed;
-pub use crate::verified::{Items, Text, Verified};
 pub use crate::schema::{
     FIELD_ID_DOMAIN, FN_SIG_DOMAIN, Part, SCHEMA_DOMAIN, schema, schema_hash_of, schema_of,
     schema_tag_of,
 };
+pub use crate::verified::{Items, Text, Verified};
 pub use crate::writer::{
     AlignedIn, Own, Persist, WRITER_CAPACITY, WriteBuffer, Writer, WriterIn, WriterOpts,
     read_verified, to_bytes,
@@ -186,7 +178,9 @@ pub unsafe trait Record: Copy + 'static {
     /// accepted. What blaze-format's `tiers::BufferColumns` packs, codec by column.
     /// Repeated references emit repeated tables. Discard partial output on error.
     fn columns<O: WordTables + ?Sized>(
-        _bytes: &[u8], _buffer: &[u8], _out: &mut O,
+        _bytes: &[u8],
+        _buffer: &[u8],
+        _out: &mut O,
     ) -> Result<(), ColumnError> {
         Ok(())
     }
@@ -210,16 +204,18 @@ const _: () = assert!(core::mem::size_of::<WordTable>() == 24);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ColumnError {
     Format(FormatError),
-    Alloc(AllocFailure),
 }
 
-blaze_own::enum_from!(ColumnError { Format(FormatError), Alloc(AllocFailure) });
+impl From<FormatError> for ColumnError {
+    fn from(error: FormatError) -> Self {
+        Self::Format(error)
+    }
+}
 
 impl fmt::Display for ColumnError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Format(error) => fmt::Display::fmt(error, f),
-            Self::Alloc(error) => fmt::Display::fmt(error, f),
         }
     }
 }
@@ -307,7 +303,6 @@ fn field_bytes<'a, F: Record>(
     }
     Ok(bytes)
 }
-
 
 // SAFETY: integer without padding, valid for every bit pattern.
 unsafe impl Record for u8 {
@@ -418,7 +413,9 @@ unsafe impl<T: Record, const N: usize> Record for [T; N] {
         raw::check_slice::<T, false>(&raw::fits(bytes, N, buffer)?, buffer)
     }
     fn columns<O: WordTables + ?Sized>(
-        bytes: &[u8], buffer: &[u8], out: &mut O,
+        bytes: &[u8],
+        buffer: &[u8],
+        out: &mut O,
     ) -> Result<(), ColumnError> {
         if !Self::COLUMNS || size_of::<T>() == 0 {
             return Ok(());
@@ -474,7 +471,10 @@ struct Destination<'a, T> {
 /// the buffer's start: after the header, before the field, aligned for `T`. What [`open`]'s
 /// walk checks of every reference it reaches, so a [`Verified`] reads them with no check.
 fn target<T>(
-    field_at: u64, offset: i64, count: u64, buffer: &[u8],
+    field_at: u64,
+    offset: i64,
+    count: u64,
+    buffer: &[u8],
 ) -> Result<Destination<'_, T>, FormatError> {
     let bad = FormatError::OutOfBounds { at: field_at };
     let Some(target) = field_at.checked_add_signed(offset) else {
@@ -487,12 +487,13 @@ fn target<T>(
         false => field_at,
         true => wire_size(buffer.len()),
     };
-    let (Ok(start), Ok(bound), Ok(count)) = (
-        usize::try_from(target), usize::try_from(bound), usize::try_from(count),
-    ) else {
+    let (Ok(start), Ok(bound), Ok(count)) =
+        (usize::try_from(target), usize::try_from(bound), usize::try_from(count))
+    else {
         return Err(bad);
     };
-    let Some(layout) = buffer.get(start..bound).and_then(|tail| raw::prefix::<T>(tail, count)) else {
+    let Some(layout) = buffer.get(start..bound).and_then(|tail| raw::prefix::<T>(tail, count))
+    else {
         return Err(bad);
     };
     Ok(Destination { at: field_at, start, layout })
@@ -580,8 +581,11 @@ impl<T> Slice<T> {
     /// [`Slice::between_as`] for the default `i32` offset: an unrepresentable edge
     /// gets a nonempty forward reference that verification rejects.
     pub fn between(field_at: u64, target_at: u64, len: usize) -> Slice<T> {
-        Slice::between_as(field_at, target_at, len)
-            .unwrap_or(Slice { offset: 1, len: 1, of: PhantomData })
+        Slice::between_as(field_at, target_at, len).unwrap_or(Slice {
+            offset: 1,
+            len: 1,
+            of: PhantomData,
+        })
     }
 }
 
@@ -665,7 +669,9 @@ unsafe impl<T: Record, O: Offset> Record for Rel<T, O> {
     }
     const COLUMNS: bool = !T::PLAIN;
     fn columns<W: WordTables + ?Sized>(
-        bytes: &[u8], buffer: &[u8], out: &mut W,
+        bytes: &[u8],
+        buffer: &[u8],
+        out: &mut W,
     ) -> Result<(), ColumnError> {
         let rel = raw::in_place::<Self>(bytes, buffer)?;
         let Some(dest) = rel.destination(buffer)? else { return Ok(()) };
@@ -703,19 +709,26 @@ unsafe impl<T: Record, O: Offset> Record for Slice<T, O> {
     // refers back to the type.
     const COLUMNS: bool = row_words::<T>() > 0 || !T::PLAIN;
     fn columns<W: WordTables + ?Sized>(
-        bytes: &[u8], buffer: &[u8], out: &mut W,
+        bytes: &[u8],
+        buffer: &[u8],
+        out: &mut W,
     ) -> Result<(), ColumnError> {
         let slice = raw::in_place::<Self>(bytes, buffer)?;
         let Some(dest) = slice.destination(buffer)? else { return Ok(()) };
         if row_words::<T>() > 0 {
-            out.push_table(WordTable { at: dest.start, rows: dest.layout.count(), stride: row_words::<T>() })?;
+            out.push_table(WordTable {
+                at: dest.start,
+                rows: dest.layout.count(),
+                stride: row_words::<T>(),
+            })?;
         }
         if !T::COLUMNS || size_of::<T>() == 0 {
             return Ok(());
         }
         let scope = check_ctx::enter(buffer, dest.at)?;
         scope.charge(dest.at, dest.layout.count())?;
-        dest.layout.bytes()
+        dest.layout
+            .bytes()
             .chunks_exact(size_of::<T>())
             .try_for_each(|item| T::columns(item, buffer, out))
     }
@@ -890,14 +903,14 @@ impl crate::declared::Declared for SpanRef {
         Part::Str("SpanRef"),
         Part::U64(1),
         Part::Str("anchor"),
-        Part::U64(wire_size(Reflected::<SpanRef>::checked_offset::<{
-            Reflected::<SpanRef>::COUNT
-        }>("anchor"))),
+        Part::U64(wire_size(
+            Reflected::<SpanRef>::checked_offset::<{ Reflected::<SpanRef>::COUNT }>("anchor"),
+        )),
         Part::Schema(<ContentId as Record>::SCHEMA),
         Part::Str("index"),
-        Part::U64(wire_size(Reflected::<SpanRef>::checked_offset::<{
-            Reflected::<SpanRef>::COUNT
-        }>("index"))),
+        Part::U64(wire_size(
+            Reflected::<SpanRef>::checked_offset::<{ Reflected::<SpanRef>::COUNT }>("index"),
+        )),
         Part::Schema(<u32 as Record>::SCHEMA),
     ]);
     type Layout = crate::declared::Fields<(ContentId, (u32, ()))>;
@@ -923,14 +936,14 @@ impl crate::declared::Declared for RelSpan {
         Part::Str("RelSpan"),
         Part::U64(1),
         Part::Str("start"),
-        Part::U64(wire_size(Reflected::<RelSpan>::checked_offset::<{
-            Reflected::<RelSpan>::COUNT
-        }>("start"))),
+        Part::U64(wire_size(
+            Reflected::<RelSpan>::checked_offset::<{ Reflected::<RelSpan>::COUNT }>("start"),
+        )),
         Part::Schema(<u32 as Record>::SCHEMA),
         Part::Str("len"),
-        Part::U64(wire_size(Reflected::<RelSpan>::checked_offset::<{
-            Reflected::<RelSpan>::COUNT
-        }>("len"))),
+        Part::U64(wire_size(
+            Reflected::<RelSpan>::checked_offset::<{ Reflected::<RelSpan>::COUNT }>("len"),
+        )),
         Part::Schema(<u32 as Record>::SCHEMA),
     ]);
     type Layout = crate::declared::Fields<(u32, (u32, ()))>;
@@ -1037,11 +1050,7 @@ mod check_ctx {
     const _: () = assert!(core::mem::size_of::<MemoKey>() == 32);
 
     impl MemoKey {
-        const EMPTY: Self = Self {
-            target: 0,
-            count: 0,
-            ty: TypeId::of::<()>(),
-        };
+        const EMPTY: Self = Self { target: 0, count: 0, ty: TypeId::of::<()>() };
 
         fn index(self, kind: NonZeroU8) -> usize {
             let hash = self.target ^ self.count.rotate_left(7) ^ usize::from(kind.get());
@@ -1107,8 +1116,11 @@ mod check_ctx {
                 after += 1;
             }
             if first == after && self.utf8_count == UTF8_RANGES {
-                let Some((smallest, &(a, b))) = active.iter().enumerate()
-                    .min_by_key(|&(_, &(a, b))| b - a) else { return };
+                let Some((smallest, &(a, b))) =
+                    active.iter().enumerate().min_by_key(|&(_, &(a, b))| b - a)
+                else {
+                    return;
+                };
                 if end - start <= b - a {
                     return;
                 }
@@ -1130,7 +1142,8 @@ mod check_ctx {
     struct Release<'a>(&'a AtomicBool);
 
     fn acquire(flag: &AtomicBool) -> Release<'_> {
-        while flag.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        while flag.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err()
+        {
             spin_loop();
         }
         Release(flag)
@@ -1185,7 +1198,9 @@ mod check_ctx {
     // An inline container owns the walk at the root. Nested containers share
     // the same visits without adding an indirection to the validation depth.
     pub(super) fn inline_columns<'a>(
-        bytes: &[u8], buffer: &'a [u8], count: usize,
+        bytes: &[u8],
+        buffer: &'a [u8],
+        count: usize,
     ) -> Result<ScopeGuard<'a>, FormatError> {
         let at = crate::raw::offset_in(bytes, buffer);
         let scope = enter_scope(buffer, at, true)?;
@@ -1283,10 +1298,11 @@ mod check_ctx {
         pub(super) fn charge(&self, at: u64, count: usize) -> Result<(), FormatError> {
             let Some(slot) = self.slot else { return Ok(()) };
             slot.with(|inner| {
-                inner.visits_left = inner.visits_left.checked_sub(count).ok_or(FormatError::Invalid {
-                    at,
-                    what: "record reference graph exceeds column budget",
-                })?;
+                inner.visits_left =
+                    inner.visits_left.checked_sub(count).ok_or(FormatError::Invalid {
+                        at,
+                        what: "record reference graph exceeds column budget",
+                    })?;
                 Ok(())
             })
         }
@@ -1303,13 +1319,16 @@ mod check_ctx {
             let key = MemoKey { target, count, ty: TypeId::of::<T>() };
             let index = key.index(kind);
             let hit = slot.with(|inner| -> Result<bool, FormatError> {
-                if inner.kinds.get(index) == Some(&Some(kind)) && inner.memo.get(index) == Some(&key) {
+                if inner.kinds.get(index) == Some(&Some(kind))
+                    && inner.memo.get(index) == Some(&key)
+                {
                     return Ok(true);
                 }
                 // A wide inline array can cost a full scan even behind a single Rel.
                 // Charge at least one visit per item and one per eight bytes.
                 let units = core::mem::size_of::<T>().div_ceil(8).max(1);
-                inner.visits_left = count.checked_mul(units)
+                inner.visits_left = count
+                    .checked_mul(units)
                     .and_then(|cost| inner.visits_left.checked_sub(cost))
                     .ok_or(FormatError::Invalid {
                         at,
@@ -1360,13 +1379,16 @@ mod check_ctx {
     }
 
     pub(super) fn check_utf8_range(
-        dest: super::Destination<'_, u8>, buffer: &[u8],
+        dest: super::Destination<'_, u8>,
+        buffer: &[u8],
     ) -> Result<(), FormatError> {
         let start = dest.start;
         let guard = enter(buffer, crate::wire_size(start))?;
-        let end = start.checked_add(dest.layout.bytes().len())
+        let end = start
+            .checked_add(dest.layout.bytes().len())
             .ok_or(FormatError::OutOfBounds { at: dest.at })?;
-        let invalid = || FormatError::Invalid { at: crate::wire_size(start), what: "text that is not UTF-8" };
+        let invalid =
+            || FormatError::Invalid { at: crate::wire_size(start), what: "text that is not UTF-8" };
         let Some(slot) = guard.slot else {
             return super::utf8(dest.layout.bytes(), buffer).map(|_| ());
         };

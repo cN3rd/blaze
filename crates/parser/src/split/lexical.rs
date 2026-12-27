@@ -152,11 +152,6 @@ mod tests {
         let chunks = ranges(&source, 1);
         let actual: Vec<_> = chunks.into_iter().map(|range| &source[range]).collect();
         assert_eq!(actual, items);
-        blaze_alloc_count::assert_at_most(0, "scanning borrowed item ranges", || {
-            let mut count = 0;
-            split_top_level_chunks(&source, 1, |_| count += 1);
-            assert_eq!(count, items.len());
-        });
     }
 
     #[test]

@@ -5,11 +5,7 @@
 //! the pinned library's `find_eh_action` (library/std/src/sys/personality/dwarf/eh.rs,
 //! nightly-2026-10-27), quoted in eh.rs. A planted bug, a pad one instruction late, is caught.
 
-use alloc::vec::Vec as CapVec;
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::FixedVec;
-use blaze_own::LinearGuard;
+use alloc::vec::Vec;
 
 use crate::eh::{self, EhError, Placed};
 use crate::record::Pad;
@@ -36,7 +32,7 @@ fn must_some<T>(value: Option<T>, what: &str) -> T {
 }
 
 /// Encodes raw 16-byte LE pad rows (the exact section layout of `bzcode10` `ROWS`).
-fn encode_raw_pads(pads: &[Pad], out: &mut CapVec<u8>) {
+fn encode_raw_pads(pads: &[Pad], out: &mut Vec<u8>) {
     out.clear();
     out.reserve(pads.len() * 16);
     for p in pads {
@@ -54,11 +50,11 @@ fn row(start: u32, landing: u32, action: Action) -> Row {
 /// Prints `unwind rows: frame and 3 rows back as written; 3 broken words and 8 broken rows refused`.
 #[test]
 fn rows_round_trip_and_every_break_is_refused() {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let frame = Frame { x_pairs: 0b10001, d_pairs: 0b0010 };
     let rows = [row(24, 60, Action::Cleanup), row(40, 0, Action::Continue), row(48, 64, Action::Catch)];
     let pads = rows.map(Row::pad);
-    let mut raw_bytes = CapVec::new();
+    let mut raw_bytes = Vec::new();
     encode_raw_pads(&pads, &mut raw_bytes);
     let read = must_ok(unwind::from_raw_rows(Some(frame), &raw_bytes, 24 * 4, false), "decode raw unwind rows");
     assert_eq!(read.frame(), Some(frame));
@@ -128,7 +124,7 @@ impl Bytes<'_> {
 struct Unwound {
     cfa: (u64, i64),
     // FP/LR, five integer pairs and four floating-point pairs cover both ABIs.
-    saved: FixedVec<(u64, i64), 20>,
+    saved: Vec<(u64, i64)>,
     pc_begin: u64,
     pc_range: u64,
     personality: Option<u64>,
@@ -194,7 +190,7 @@ fn unwind_at(b: &[u8], pc: u64) -> Unwound {
     let terminator = must_ok(b[fde_end..fde_end + 4].try_into(), "four bytes for the terminator");
     assert_eq!(u32::from_le_bytes(terminator), 0, "the run ends");
     let mut cfa = (0u64, 0i64);
-    let mut saved = FixedVec::<(u64, i64), 20>::new();
+    let mut saved = Vec::<(u64, i64)>::new();
     let mut loc = pc_begin;
     'run: for (start, end) in [cie_program, fde_program] {
         let mut p = Bytes { b, at: start };
@@ -210,13 +206,13 @@ fn unwind_at(b: &[u8], pc: u64) -> Unwound {
                 (0x80, _) => {
                     let off = p.uleb().cast_signed() * data_align;
                     saved.retain(|s| s.0 != u64::from(op & 0x3f));
-                    must_ok(saved.push((u64::from(op & 0x3f), off)), "saved register count");
+                    saved.push((u64::from(op & 0x3f), off));
                 }
                 (_, eh::CFA_OFFSET_EXTENDED) => {
                     let reg = p.uleb();
                     let off = p.uleb().cast_signed() * data_align;
                     saved.retain(|s| s.0 != reg);
-                    must_ok(saved.push((reg, off)), "saved register count");
+                    saved.push((reg, off));
                 }
                 (_, eh::CFA_DEF_CFA) => cfa = (p.uleb(), p.uleb().cast_signed()),
                 (_, eh::CFA_DEF_CFA_REGISTER) => cfa.0 = p.uleb(),
@@ -304,9 +300,9 @@ fn expected(row: Row) -> Found {
 /// call (its return address the instruction after it) finds its action; a call at `unlisted`
 /// finds `Terminate`. Gives the first mismatch.
 fn check(insts: u32, frame: Frame, rows: &[Row], planted: &[Row], unlisted: &[u32]) -> Result<Unwound, (u32, Found, Found)> {
-    let alloc = blaze_own::testing::heap().alloc();
+
     let read = must_ok(unwind::of_rows(Some(frame), planted, insts * 4), "validate planted unwind rows");
-    let mut out = CapVec::new();
+    let mut out = Vec::new();
     let placed = Placed { entry_at: ENTRY_AT, code_at: CODE_AT, personality: Some(PERSONALITY) };
     let made = must_ok(eh::entry(&read, placed, &mut out), "encode unwind entry");
     let b = out;
@@ -335,10 +331,10 @@ fn check(insts: u32, frame: Frame, rows: &[Row], planted: &[Row], unlisted: &[u3
 /// Prints `eh: 3 functions' CIE, FDE and LSDA read back as the personality reads them`.
 #[test]
 fn three_functions_read_back() {
-    let alloc = blaze_own::testing::heap().alloc();
+
     // One: a frame and no pads: `zR`, no personality, no LSDA.
     let read = must_ok(unwind::of_rows(Some(Frame::PLAIN), &[], 8 * 4), "validate plain frame");
-    let mut out = CapVec::new();
+    let mut out = Vec::new();
     let placed = Placed { entry_at: ENTRY_AT, code_at: CODE_AT, personality: None };
     let made = must_ok(eh::entry(&read, placed, &mut out), "encode plain frame entry");
     assert_eq!(made.lsda, None);
@@ -371,13 +367,13 @@ fn three_functions_read_back() {
 
 #[test]
 fn x86_64_eh_entry_encodes_sysv_amd64_cfa_and_lsda() {
-    let alloc = blaze_own::testing::heap().alloc();
+
     // Saved rbx (bit 0) + r12 (bit 1): prologue is push rbp (1) + mov rbp,rsp (3) + push rbx (1) + push r12 (2) = 7 bytes.
     let frame = Frame { x_pairs: 0b00011, d_pairs: 0 };
     assert_eq!(frame.x64_prologue(), 7);
     let rows = [Row { start: 7, len: 5, landing: 19, action: Action::Cleanup }];
     let u = must_ok(unwind::of_rows_x86_64(Some(frame), &rows, 32), "validate x86-64 unwind rows");
-    let mut out = CapVec::new();
+    let mut out = Vec::new();
     let placed = Placed { entry_at: ENTRY_AT, code_at: CODE_AT, personality: Some(PERSONALITY) };
     let made = must_ok(eh::entry(&u, placed, &mut out), "encode x86-64 entry");
     let entry_state = unwind_at(&out, CODE_AT);
@@ -406,8 +402,8 @@ fn a_pad_one_instruction_late_is_caught() {
 
 #[test]
 fn placed_ranges_must_fit_through_the_end_of_the_entry() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = CapVec::new();
+
+    let mut out = Vec::new();
     let plain = must_ok(unwind::of_rows(Some(Frame::PLAIN), &[], 32), "validate plain frame");
     let placed = Placed { entry_at: ENTRY_AT, code_at: u64::MAX - 31, personality: None };
     assert_eq!(eh::entry(&plain, placed, &mut out), Err(EhError::TooLarge { what: "code end" }));
@@ -434,15 +430,15 @@ fn placed_ranges_must_fit_through_the_end_of_the_entry() {
 #[test]
 #[should_panic(expected = "invalid AArch64 frame bits")]
 fn a64_program_rejects_unknown_saves() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = CapVec::new();
+
+    let mut out = Vec::new();
     eh::frame_program(Frame { x_pairs: 32, d_pairs: 0 }, &mut out);
 }
 
 #[test]
 #[should_panic(expected = "System V AMD64 has no saved D pairs")]
 fn x64_program_rejects_arm_saves() {
-    let alloc = blaze_own::testing::heap().alloc();
-    let mut out = CapVec::new();
+
+    let mut out = Vec::new();
     eh::x64_frame_program(Frame { x_pairs: 0, d_pairs: 1 }, &mut out);
 }

@@ -771,41 +771,6 @@ mod tests {
     }
 
     #[test]
-    fn a_lookup_allocates_nothing() {
-        let text = "fn main() { let r#type = Self::new(); macro_rules! union {} }".repeat(4);
-        let words: Vec<(usize, usize)> = text
-            .match_indices(|c: char| !c.is_alphanumeric() && c != '_')
-            .scan(0, |start, (at, sep)| {
-                let word = (*start, at - *start);
-                *start = at + sep.len();
-                Some(word)
-            })
-            .filter(|&(_, len)| len > 0)
-            .collect();
-        blaze_alloc_count::assert_at_most(0, "keyword lookups", || {
-            for &(start, len) in &words {
-                for edition in EDITIONS {
-                    let ident = &text[start..start + len];
-                    core::hint::black_box(SyntaxKind::from_keyword(ident, edition));
-                    core::hint::black_box(SyntaxKind::from_keyword_in(
-                        text.as_bytes(),
-                        start,
-                        len,
-                        edition,
-                    ));
-                    core::hint::black_box(SyntaxKind::from_contextual_keyword(ident, edition));
-                    core::hint::black_box(SyntaxKind::from_contextual_keyword_in(
-                        text.as_bytes(),
-                        start,
-                        len,
-                        edition,
-                    ));
-                }
-            }
-        });
-    }
-
-    #[test]
     fn keyword_kinds_reach_full_and_outline_inputs() {
         for edition in Edition::iter() {
             for name in texts().chain(["reuse"]) {

@@ -3,7 +3,6 @@
 //! [`SCHEMA_DOMAIN`], which the tests check against the `blake3` crate.
 // #![blaze::sans_io]
 
-use blaze_own::blaze_int::Cast;
 use blaze_ids::ContentId;
 
 use crate::SchemaHash;
@@ -162,8 +161,22 @@ const fn compress(
     let [i0, i1, i2, i3, ..] = IV;
     let [a, b, c, d, e, f, g0, h] = counter.to_le_bytes();
     let mut state = [
-        v0, v1, v2, v3, v4, v5, v6, v7, i0, i1, i2, i3,
-        u32::from_le_bytes([a, b, c, d]), u32::from_le_bytes([e, f, g0, h]), len, flags,
+        v0,
+        v1,
+        v2,
+        v3,
+        v4,
+        v5,
+        v6,
+        v7,
+        i0,
+        i1,
+        i2,
+        i3,
+        u32::from_le_bytes([a, b, c, d]),
+        u32::from_le_bytes([e, f, g0, h]),
+        len,
+        flags,
     ];
     let [s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15] = &mut state;
     let mut message = *block;
@@ -182,8 +195,7 @@ const fn compress(
         round += 1;
     }
     // Only the first eight output words are used by this 32-byte digest.
-    [*s0 ^ *s8, *s1 ^ *s9, *s2 ^ *s10, *s3 ^ *s11,
-     *s4 ^ *s12, *s5 ^ *s13, *s6 ^ *s14, *s7 ^ *s15]
+    [*s0 ^ *s8, *s1 ^ *s9, *s2 ^ *s10, *s3 ^ *s11, *s4 ^ *s12, *s5 ^ *s13, *s6 ^ *s14, *s7 ^ *s15]
 }
 
 /// A compression not yet run: the last one of a chunk or a parent, which is the root's when
@@ -318,7 +330,8 @@ mod tests {
             0, 1, 2, 3, 63, 64, 65, 127, 128, 129, 1023, 1024, 1025, 2047, 2048, 2049, 3072, 3073,
             4096, 4097, 5000, 8192, 8193, 16_385, 31_744, 65_537,
         ];
-        let bytes: [u8; 65_537] = core::array::from_fn(|i| must_ok(u8::try_from(i % 251), "below 251"));
+        let bytes: [u8; 65_537] =
+            core::array::from_fn(|i| must_ok(u8::try_from(i % 251), "below 251"));
         for len in lens {
             let input = &bytes[..len];
             assert_eq!(
@@ -329,8 +342,7 @@ mod tests {
         }
         let long = "a context longer than one block of sixty-four bytes, so the key takes two";
         let input = &bytes[..3000];
-        let expected =
-            *blake3::Hasher::new_derive_key(long).update(input).finalize().as_bytes();
+        let expected = *blake3::Hasher::new_derive_key(long).update(input).finalize().as_bytes();
         assert_eq!(derive_key(long, Input::Bytes(input)), expected);
     }
 

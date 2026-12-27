@@ -25,8 +25,7 @@ pub mod unwind;
 pub use record::{CodeId, InstanceKey, Read};
 
 /// Output for datum and unwind encoders. Unwind entries patch lengths and
-/// addresses in place. Pass a capability vector as `&mut (&mut bytes, alloc)`,
-/// using the same allocator that owns its backing block for growth and teardown.
+/// addresses in place.
 pub trait ByteSink {
     fn bytes_mut(&mut self) -> &mut [u8];
     fn clear(&mut self);
@@ -37,21 +36,7 @@ pub trait ByteSink {
     }
 }
 
-impl ByteSink for (&mut alloc::vec::Vec<u8>, blaze_own::Alloc<'_>) {
-    fn bytes_mut(&mut self) -> &mut [u8] {
-        self.0.as_mut_slice()
-    }
-
-    fn clear(&mut self) {
-        self.0.clear();
-    }
-
-    fn extend_from_slice(&mut self, bytes: &[u8]) {
-        {  self.0.extend_from_slice(bytes) }
-    }
-}
-
-impl<A: core::alloc::Allocator> ByteSink for alloc::vec::Vec<u8, A> {
+impl ByteSink for alloc::vec::Vec<u8> {
     fn bytes_mut(&mut self) -> &mut [u8] {
         self.as_mut_slice()
     }

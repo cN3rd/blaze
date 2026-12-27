@@ -38,8 +38,6 @@
 
 use core::fmt;
 
-use blaze_own::blaze_int::Cast;
-
 use crate::ByteSink;
 
 use crate::unwind::{Action, Frame, INST, Unwind, reg};

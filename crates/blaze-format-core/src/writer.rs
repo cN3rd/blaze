@@ -1,26 +1,15 @@
-//! Writing a buffer: [`Writer`], over a buffer in an allocator the caller names, made by
-//! [`Writer::new`] from [`WriterOpts`]; [`Persist`], the one trait a kept value writes and reads
-//! itself by; and [`AlignedIn`], owned bytes at the format's alignment, in the caller's allocator.
+//! Writing a buffer: [`Writer`], made by [`Writer::new`] from [`WriterOpts`]; [`Persist`], the
+//! trait a kept value writes and reads itself by; and [`AlignedIn`], owned aligned bytes.
 //!
-//! Callers returning `alloc::vec::Vec<u8, A>` use [`Own`]`<A>` as their [`WriterIn`].
-//! [`AlignedIn`] uses a capability vector and owns the allocator for teardown. With the `alloc` feature an
-//! allocator `A` itself also names `alloc`'s `Vec<u8, A>`, for the crates whose record buffers
-//! are still `alloc`'s (blaze-surface's `RecordBytes`, blaze-run's events, blaze-expand's and
-//! blaze-keyed's payload writers): the allocator is named there too, never defaulted. One writer,
-//! one set of methods; the buffer type is a parameter of it, with no default (D170 C1).
+//! [`Own`] names the global `Vec<u8>` buffer. The `alloc` feature also accepts `Global`.
 //!
-//! Nothing here allocates but the writer's own buffer, in the allocator its opts name, and
-//! [`AlignedIn::copy_from`], in the allocator it is handed. The read side ([`Persist::read`],
+//! Nothing here allocates but the writer's own buffer and [`AlignedIn::copy_from`].
+//! The read side ([`Persist::read`],
 //! [`read_verified`]) allocates nothing: a value is read in place, borrowing its buffer.
-//!
-//! The item under `alloc` that names `Global` ([`Aligned`]) exists only for callers not yet
-//! ported; it is deprecated in its doc and names [`AlignedIn`] as what replaces it.
 // #![blaze::sans_io]
 
-use blaze_own::cap::VecCompat;
-use core::alloc::Allocator;
-use core::mem::{align_of, size_of};
 use alloc::vec::Vec;
+use core::mem::{align_of, size_of};
 
 // The `alloc` feature's two names, each once: the feature goes whole when its callers are ported
 // (tools/switches.txt).
@@ -29,9 +18,7 @@ use alloc::alloc::Global;
 
 use crate::{ALIGN, HEADER_LEN, LEN_AT, MAGIC, ROOT_AT, Record, SchemaHash, raw};
 
-/// Where a [`Writer`]'s buffer is allocated, which names the buffer: [`Own`]`<A>` for
-/// `alloc::vec::Vec<u8, A>`, or (with the `alloc` feature) an allocator `A` for `alloc`'s
-/// `Vec<u8, A>`.
+/// Selects the buffer type for a [`Writer`]. [`Own`] and (with `alloc`) `Global` use `Vec<u8>`.
 pub trait WriterIn: Sized {
     type Buffer: WriteBuffer;
     /// An empty buffer in this place. The initial capacity is a hint.
@@ -52,18 +39,18 @@ pub trait WriteBuffer: Sized {
     fn as_mut_slice(&mut self) -> &mut [u8];
 }
 
-/// A writer's buffer in blaze's own collection, `alloc::vec::Vec<u8, A>`, allocated in `A`.
+/// A writer backed by `alloc::vec::Vec<u8>`.
 #[derive(Clone, Copy, Debug)]
-pub struct Own<A>(pub A);
+pub struct Own;
 
-impl<A: Allocator> WriterIn for Own<A> {
-    type Buffer = alloc::vec::Vec<u8, A>;
-    fn buffer(self, capacity: usize) -> alloc::vec::Vec<u8, A> {
-        alloc::vec::Vec::with_capacity_in(capacity.min(MAX_INITIAL_CAPACITY), self.0)
+impl WriterIn for Own {
+    type Buffer = Vec<u8>;
+    fn buffer(self, capacity: usize) -> Vec<u8> {
+        Vec::with_capacity(capacity.min(MAX_INITIAL_CAPACITY))
     }
 }
 
-impl<A: Allocator> WriteBuffer for alloc::vec::Vec<u8, A> {
+impl WriteBuffer for Vec<u8> {
     fn len(&self) -> usize {
         alloc::vec::Vec::len(self)
     }
@@ -86,8 +73,7 @@ impl<A: Allocator> WriteBuffer for alloc::vec::Vec<u8, A> {
 
 /// Appends records to one buffer, aligned, and gives each a place for the [`Rel`]s of others.
 /// Padding between records is zeros, so equal values written in the same order are equal bytes,
-/// whatever allocator the buffer is in. The buffer is in `P` ([`WriterIn`]), which every writer
-/// names: there is no default.
+/// whatever buffer implementation is selected by `P` ([`WriterIn`]).
 ///
 /// [`Rel`]: crate::Rel
 pub struct Writer<P: WriterIn> {
@@ -96,16 +82,14 @@ pub struct Writer<P: WriterIn> {
 
 #[cfg(feature = "alloc")]
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(size_of::<Writer<Own<Global>>>() == 24);
+const _: () = assert!(size_of::<Writer<Own>>() == 24);
 
-/// An allocator `A` itself names a buffer `Vec<u8, A>` in it, the same buffer [`Own`]`<A>`
-/// names (both are std's `Vec<u8, A>`): which one a writer was made with is its type, not its
-/// buffer's.
+/// The legacy `Global` writer selects the same `Vec<u8>` buffer as [`Own`].
 #[cfg(feature = "alloc")]
-impl<A: Allocator> WriterIn for A {
-    type Buffer = alloc::vec::Vec<u8, A>;
-    fn buffer(self, capacity: usize) -> alloc::vec::Vec<u8, A> {
-        alloc::vec::Vec::with_capacity_in(capacity.min(MAX_INITIAL_CAPACITY), self)
+impl WriterIn for Global {
+    type Buffer = Vec<u8>;
+    fn buffer(self, capacity: usize) -> Vec<u8> {
+        Vec::with_capacity(capacity.min(MAX_INITIAL_CAPACITY))
     }
 }
 
@@ -117,7 +101,7 @@ pub const WRITER_CAPACITY: usize = 4096;
 const MAX_INITIAL_CAPACITY: usize = 1024 * 1024;
 
 /// What a [`Writer`] is made from ([`Writer::new`], rule 83 options-struct): every field is
-/// written at every use, `Writer::new(WriterOpts { schema, alloc: Own(frame), capacity: None })`.
+/// written at every use, `Writer::new(WriterOpts { schema, alloc: Own, capacity: None })`.
 ///
 /// A call's named arguments: write it as a literal in the call that takes it (rule 83).
 // #[blaze::args]
@@ -127,7 +111,7 @@ pub struct WriterOpts<P> {
     /// type's). It is the schema part of the record's key (D162): the store files a buffer under
     /// `Key::of(schema, producer, inputs)` with this same value.
     pub schema: SchemaHash,
-    /// Where the buffer is allocated ([`WriterIn`]): `Own(alloc)` for `alloc::vec::Vec<u8, A>`.
+    /// Which buffer to use ([`WriterIn`]): `Own` for `alloc::vec::Vec<u8>`.
     pub alloc: P,
     /// Initial capacity hint, clamped between the header size and 1 MiB. Defaults to
     /// [`WRITER_CAPACITY`]. It changes no byte written.
@@ -165,15 +149,14 @@ impl<P: WriterIn> Writer<P> {
     /// The writer `opts` describe: its buffer in `opts.alloc`, its header naming `opts.schema`.
     /// [`Writer::finish`] hands back a `P::Buffer`.
     pub fn new(opts: WriterOpts<P>) -> Writer<P> {
-        let capacity = opts.capacity.unwrap_or(WRITER_CAPACITY).clamp(HEADER_LEN, MAX_INITIAL_CAPACITY);
+        let capacity =
+            opts.capacity.unwrap_or(WRITER_CAPACITY).clamp(HEADER_LEN, MAX_INITIAL_CAPACITY);
         Writer::with_buffer(opts.schema, opts.alloc.buffer(capacity))
     }
 
     /// A writer over `bytes`, a buffer [`Writer::finish`] handed back, cleared and keeping its
     /// capacity: a caller that writes many values hands each finished buffer back, and once it
-    /// has grown a write allocates nothing. The buffer's type names the writer's `P`, and its
-    /// allocator is the one it was made in. A conversion of that buffer, not a second way to make
-    /// a writer from nothing.
+    /// has grown a write allocates nothing.
     pub fn with_buffer<B>(schema: SchemaHash, mut bytes: B) -> Writer<P>
     where
         B: WriteBuffer,
@@ -271,8 +254,8 @@ impl<P: WriterIn> Writer<P> {
 }
 
 /// A value a query returns, or the store keeps: written once, read in place. The one generic
-/// persistence trait: a value writes itself into a writer the caller made, in the caller's
-/// allocator, and reads itself from bytes it borrows, allocating nothing.
+/// persistence trait: a value writes itself into a writer the caller made and reads itself
+/// from bytes it borrows, allocating nothing.
 pub trait Persist: Send + Sync + 'static {
     /// The schema of the value's buffer: what its writer's [`WriterOpts::schema`] is, and the
     /// schema part of its key (D162).
@@ -280,7 +263,7 @@ pub trait Persist: Send + Sync + 'static {
     /// The value as read from a buffer, borrowing it.
     type Ref<'a>: Copy;
     /// Writes the value into `out`, a writer of [`Persist::SCHEMA`] whose buffer is wherever
-    /// its maker put it, returning where its root is. The same bytes whatever `P` is.
+    /// its maker selected, returning where its root is. The same bytes whatever `P` is.
     fn write<P: WriterIn>(&self, out: &mut Writer<P>) -> u64;
     /// The value in `buffer`, checked as [`crate::open_as`] checks, read in place. Bytes this
     /// process did not write are read through [`read_verified`], so a `read` may rely on the
@@ -298,8 +281,7 @@ pub fn read_verified<P: Persist>(
     P::read(buffer)
 }
 
-/// `value` as a buffer of its own, in `alloc` ([`WriterIn`]: `Own(alloc)` for a
-/// `alloc::vec::Vec<u8, A>`).
+/// `value` as a buffer of its own, using the writer buffer selected by `alloc`.
 pub fn to_bytes<T: Persist, P: WriterIn>(value: &T, alloc: P) -> P::Buffer {
     let mut out = Writer::new(WriterOpts { schema: T::SCHEMA, alloc, capacity: None });
     let root = value.write(&mut out);
@@ -312,51 +294,40 @@ pub(crate) struct Block([u8; ALIGN]);
 
 const _: () = assert!(size_of::<Block>() == ALIGN && align_of::<Block>() == ALIGN);
 
-/// Owned bytes at an address aligned to [`ALIGN`], in the allocator `A` the caller names: what a
-/// buffer is read from when it is not mmapped (a `Vec<u8>` is aligned to 1). Copying into one is
-/// the one allocation a reader of unaligned bytes makes; mapped or aligned bytes are read where
-/// they are. Once the last [`Aligned`] is ported this is renamed `Aligned`.
-pub struct AlignedIn<A: Allocator> {
+/// Owned bytes at an address aligned to [`ALIGN`], for reading non-mmapped byte buffers.
+pub struct AlignedIn {
     blocks: Vec<Block>,
     // The last block may contain padding beyond the logical byte length.
     len: usize,
-    alloc: A,
 }
 
 #[cfg(feature = "alloc")]
 #[cfg(all(target_pointer_width = "64", not(mblaze)))]
-const _: () = assert!(size_of::<AlignedIn<Global>>() == 32);
+const _: () = assert!(size_of::<AlignedIn>() == 32);
 
-impl<A: Allocator> AlignedIn<A> {
-    /// `bytes`, copied into blocks of [`ALIGN`] bytes in `alloc`, the last one's tail zeros.
-    /// Returns the block layout overflow or allocator refusal without publishing a partial copy.
-    pub fn try_copy_from(bytes: &[u8], alloc: A) -> Result<Self, blaze_own::AllocFailure> {
-        let blocks = {  raw::try_copy_into_blocks(bytes)? };
-        Ok(AlignedIn { blocks, alloc, len: bytes.len() })
+impl AlignedIn {
+    /// `bytes`, copied into blocks of [`ALIGN`] bytes, the last one's tail zeros.
+    /// Returns a reservation failure without publishing a partial copy.
+    pub fn try_copy_from(bytes: &[u8]) -> Result<Self, alloc::collections::TryReserveError> {
+        let blocks = raw::try_copy_into_blocks(bytes)?;
+        Ok(AlignedIn { blocks, len: bytes.len() })
     }
 
-    /// Copies through the allocator's infallible collection API. Use [`Self::try_copy_from`]
+    /// Copies through the infallible collection API. Use [`Self::try_copy_from`]
     /// when allocation failure needs to be returned to the caller.
-    pub fn copy_from(bytes: &[u8], alloc: A) -> AlignedIn<A> {
-        let blocks = {  raw::copy_into_blocks(bytes) };
-        AlignedIn { blocks, alloc, len: bytes.len() }
+    pub fn copy_from(bytes: &[u8]) -> AlignedIn {
+        let blocks = raw::copy_into_blocks(bytes);
+        AlignedIn { blocks, len: bytes.len() }
     }
 }
 
-impl<A: Allocator + Clone> Clone for AlignedIn<A> {
+impl Clone for AlignedIn {
     fn clone(&self) -> Self {
-        Self::copy_from(self, self.alloc.clone())
+        Self::copy_from(self)
     }
 }
 
-impl<A: Allocator> Drop for AlignedIn<A> {
-    fn drop(&mut self) {
-        // Erased forwards to the same owned allocator used at construction.
-        {  self.blocks.clear(); self.blocks.shrink_to_fit() }
-    }
-}
-
-impl<A: Allocator> core::ops::Deref for AlignedIn<A> {
+impl core::ops::Deref for AlignedIn {
     type Target = [u8];
 
     fn deref(&self) -> &[u8] {
@@ -364,25 +335,22 @@ impl<A: Allocator> core::ops::Deref for AlignedIn<A> {
     }
 }
 
-impl<A: Allocator> core::fmt::Debug for AlignedIn<A> {
+impl core::fmt::Debug for AlignedIn {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("AlignedIn").field("len", &self.len).finish()
     }
 }
 
-/// DEPRECATED: [`AlignedIn`] on the global heap, for the callers that held one before the
-/// allocator was named (D170 C1): left in blaze-expand (src/failed.rs and its tests) and
-/// blaze-surface (src/testing.rs and its tests), each moved to [`AlignedIn::copy_from`] with its
-/// own allocator by its crate's conversion (tools/switches.txt). No new caller may use it.
+/// Existing global-heap aligned buffer; use [`AlignedIn`] for new code.
 #[cfg(feature = "alloc")]
 #[derive(Clone)]
-pub struct Aligned(AlignedIn<Global>);
+pub struct Aligned(AlignedIn);
 
 #[cfg(feature = "alloc")]
 impl Aligned {
-    /// DEPRECATED: [`AlignedIn::copy_from`] with the caller's allocator replaces it.
+    /// Copy bytes into an aligned buffer.
     pub fn copy_from(bytes: &[u8]) -> Aligned {
-        Aligned(AlignedIn::copy_from(bytes, Global))
+        Aligned(AlignedIn::copy_from(bytes))
     }
 }
 

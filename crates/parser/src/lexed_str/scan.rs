@@ -873,7 +873,7 @@ pub(crate) mod plant {
 
 #[cfg(test)]
 mod tests {
-    use blaze_int::splitmix::SplitMixExt;
+    use rand_xoshiro::rand_core::{Rng, SeedableRng};
     use rand_xoshiro::SplitMix64;
 
     use super::super::{
@@ -889,7 +889,7 @@ mod tests {
     /// sources, its test files and random texts.
     #[test]
     fn special_lexes_as_rustc_lexer() {
-        let mut rng = SplitMix64::new(11);
+        let mut rng = SplitMix64::seed_from_u64(11);
         let mut texts = differential::parser_files();
         texts.extend((0..3000).map(|_| differential::random_text(&mut rng)));
         for text in &texts {

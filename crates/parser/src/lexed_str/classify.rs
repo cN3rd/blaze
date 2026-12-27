@@ -904,7 +904,7 @@ mod arm {
 
 #[cfg(test)]
 mod tests {
-    use blaze_int::splitmix::SplitMixExt;
+    use rand_xoshiro::rand_core::{Rng, SeedableRng};
     use rand_xoshiro::SplitMix64;
 
     use super::{
@@ -913,11 +913,11 @@ mod tests {
     };
 
     fn texts() -> Vec<Vec<u8>> {
-        let mut rng = SplitMix64::new(7);
+        let mut rng = SplitMix64::seed_from_u64(7);
         let mut texts: Vec<Vec<u8>> = (0..300)
             .map(|len| {
                 (0..len).map(|_| {
-                    let Ok(byte) = u8::try_from(rng.index(256)) else {
+                    let Ok(byte) = u8::try_from((rng.next_u64() as usize % (256))) else {
                         panic!("index outside 0..256");
                     };
                     byte

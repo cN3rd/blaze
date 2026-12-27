@@ -11,25 +11,13 @@
 //! then takes [`GateSet::settle`]'s [`Settled`] proof, which entering the body takes (rule 74). A
 //! fact met after entry is classed by [`GateSet::after_entry`].
 
-use blaze_own::cap::VecCompat;
-use core::alloc::Allocator;
-
 use alloc::vec::Vec;
 
 use crate::need::Need;
 
 /// A body's gate set: sorted, each need once.
-pub struct GateSet<A: Allocator> {
+pub struct GateSet {
     needs: Vec<Need>,
-    alloc: A,
-}
-
-impl<A: Allocator> Drop for GateSet<A> {
-    fn drop(&mut self) {
-        { 
-            self.needs.clear(); self.needs.shrink_to_fit();
-        }
-    }
 }
 
 /// The proof a body's gate holds: every need of its set was published (made or failed: a
@@ -56,15 +44,10 @@ pub enum After {
     Gap,
 }
 
-impl<A: Allocator> GateSet<A> {
+impl GateSet {
     /// The set of `needs`, sorted and each once.
-    pub fn of(needs: impl IntoIterator<Item = Need>, alloc: A) -> GateSet<A> {
-        let mut set = GateSet { needs: Vec::new(), alloc };
-        { 
-            for n in needs {
-                set.needs.push(n);
-            }
-        }
+    pub fn of(needs: impl IntoIterator<Item = Need>) -> GateSet {
+        let mut set = GateSet { needs: needs.into_iter().collect() };
         set.needs.sort_unstable();
         set.needs.dedup();
         set
@@ -79,7 +62,10 @@ impl<A: Allocator> GateSet<A> {
     }
 
     /// The proof, when `published` says each need of the set was published.
-    pub fn settle(&self, mut published: impl FnMut(&Need) -> bool) -> Result<Settled<'_>, Unsettled> {
+    pub fn settle(
+        &self,
+        mut published: impl FnMut(&Need) -> bool,
+    ) -> Result<Settled<'_>, Unsettled> {
         for n in self.needs.iter() {
             if !published(n) {
                 return Err(Unsettled { need: *n });
