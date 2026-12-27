@@ -127,7 +127,7 @@ impl<'v> Cuts<'v> {
 
 /// The panic strategy of a unit of `kind` on `side`, in a program whose profile says `program`
 /// (the module's doc states the rules and their sources).
-pub fn unit_panic<'v>(program: ProfilePanic, side: Side, kind: &UnitKind<'_>, cuts: &Cuts<'v>) -> Result<ProfilePanic, UnitPanicError<'v>> {
+pub fn unit_panic<'v>(program: ProfilePanic, side: Side, kind: &UnitKind, cuts: &Cuts<'v>) -> Result<ProfilePanic, UnitPanicError<'v>> {
     let macro_cut = || cuts.macro_side.ok_or(UnitPanicError::NoCut { triple: blaze_scope::units::MACRO_TARGET });
     match (side, kind) {
         (Side::Macro | Side::Target, UnitKind::BuildScript) => Ok(cuts.script_run),

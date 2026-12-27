@@ -7,20 +7,17 @@
 //! units.rs `unit_crates`, list.rs `world`), and `check_side` took every proc macro for a
 //! macro-side owner. The rule now: such a crate has no check scope (`ScopeError::MacrosOnly`,
 //! `has_check_scope`), and every other crate's scope can be made, its crates all of its side
-//! or seen for their macros only. A child of list_tests.rs, over its fixture's helpers (its
-//! allocator `a()` among them).
+//! or seen for their macros only. A child of list_tests.rs, over its fixture's helpers.
 
-use blaze_own::cap::VecCompat;
 use core::fmt::Write as _;
 use alloc::boxed::Box as StdBox;
 
-use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_fetch::PackView;
 use blaze_manifest::lock::{Lock, LockId};
 use alloc::vec::Vec;
 use blaze_unit_graph::UnitKind;
 
-use super::{NoFiles, TRIPLE, a, b, shelf, unit};
+use super::{NoFiles, TRIPLE, shelf, unit, world_storage};
 use crate::check_scope::{ScopeError, Seen, check_scope_in, has_check_scope};
 use crate::crate_list::{CrateGraph, CrateList, encode};
 use crate::{Packages, Place, Side, World, WorldError, open_list, world};
@@ -70,7 +67,7 @@ checksum = "0000000000000000000000000000000000000000000000000000000000000000"
 
 /// The members in the checkout at their own directories; every other package the one pack.
 struct Placed {
-    lock: &'static Lock<'static>,
+    lock: &'static Lock,
     members: &'static [&'static str],
     pack: &'static [u8],
 }
@@ -93,22 +90,22 @@ impl Packages<'static> for Placed {
 /// `derive` a member when `member`, over the fixture's shelf cut for the macro side or not.
 fn derive_world(member: bool, macro_side: bool) -> World<'static> {
     let text = if member { MEMBER_LOCK } else { LOCK };
-    let Ok(lock) = Lock::read(text.as_bytes(), a()) else { panic!("the lock reads") };
-    let lock: &'static Lock<'static> = StdBox::leak(StdBox::new(lock));
+    let Ok(lock) = Lock::read(text.as_bytes()) else { panic!("the lock reads") };
+    let lock: &'static Lock = StdBox::leak(StdBox::new(lock));
     let graph = crate::tests::fixture_graph([
         unit(lock, "toks", UnitKind::Lib, false, &[]),
         unit(lock, "toks", UnitKind::Lib, true, &[]),
         unit(lock, "derive", UnitKind::ProcMacro, true, &[("toks", 1)]),
         unit(lock, "app", UnitKind::Lib, false, &[("toks", 0), ("derive", 2)]),
     ]);
-    let made = crate::fixture::registry_pack(&[("src/lib.rs", "pub struct TokenStream;\npub struct Expr;\n")], a());
+    let made = crate::fixture::registry_pack(&[("src/lib.rs", "pub struct TokenStream;\npub struct Expr;\n")]);
     let pack: &'static [u8] = StdBox::leak(made.into_boxed_slice());
     let members: &'static [&'static str] = if member { &["app", "derive"] } else { &["app"] };
     let mut places = Placed { lock, members, pack };
     let (id, mut shelf) = shelf(macro_side);
-    let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()).unwrap_or_else(|e| panic!("{e}"));
+    let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, world_storage()).unwrap_or_else(|e| panic!("{e}"));
     let listed = StdBox::leak(StdBox::new(listed));
-    world(graph, lock, listed, &mut places, &NoFiles, b()).unwrap_or_else(|e| panic!("{e}"))
+    world(graph, lock, listed, &mut places, &NoFiles, world_storage()).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The crate named `name` on `side`, if the world holds one.
@@ -121,7 +118,7 @@ fn named(w: &World<'static>, name: &str, side: Side) -> Option<usize> {
 /// macro seen for its macros; a crate without one is refused by name with the reason
 /// [`has_check_scope`] gave. Check the unscoped names in order and count the scoped owners.
 fn every_scope(w: &World<'static>, what: &str, without: &[&str]) -> usize {
-    let bytes = encode(w, &|_| None, a()).unwrap_or_else(|e| panic!("{what}: {e}"));
+    let bytes = encode(w, &|_| None).unwrap_or_else(|e| panic!("{what}: {e}"));
     let list = CrateList::open(&bytes).unwrap_or_else(|e| panic!("{what}: {e}"));
     let mut scoped = 0;
     let mut expected = without.iter().copied();
@@ -130,12 +127,12 @@ fn every_scope(w: &World<'static>, what: &str, without: &[&str]) -> usize {
         let Some(row) = list.find(w.crates[owner].input.key) else { panic!("every crate has its row") };
         assert_eq!(has_check_scope(w, owner), has_check_scope(&list, row), "{what}: `{name}`: the world and its list say one thing");
         if !has_check_scope(w, owner) {
-            let refused = check_scope_in(w, owner, false, a()).err().unwrap_or_else(|| panic!("{what}: `{name}` has no scope, yet one was made"));
+            let refused = check_scope_in(w, owner, false).err().unwrap_or_else(|| panic!("{what}: `{name}` has no scope, yet one was made"));
             assert!(matches!(refused, ScopeError::MacrosOnly { krate } | ScopeError::Refused { krate } if krate == name), "{what}: `{name}` is refused by its own name: {refused}");
             assert_eq!(expected.next(), Some(name), "{what}: unexpected unscoped crate");
             continue;
         }
-        let scope = check_scope_in(w, owner, false, a()).unwrap_or_else(|e| panic!("{what}: the scope of `{name}`: {e}"));
+        let scope = check_scope_in(w, owner, false).unwrap_or_else(|e| panic!("{what}: the scope of `{name}`: {e}"));
         let side = scope.side();
         assert_eq!(scope.readers()[0], (owner, Seen::Owner), "{what}: `{name}` is first in its scope");
         for &(at, how) in scope.readers() {
@@ -146,13 +143,12 @@ fn every_scope(w: &World<'static>, what: &str, without: &[&str]) -> usize {
                 Seen::MacrosOnly => assert!(seen.proc_macro, "{what}: `{name}` sees `{}` for its macros, which is no proc macro", seen.input.name),
             }
         }
-        let by_list = check_scope_in(&list, row, false, a()).unwrap_or_else(|e| panic!("{what}: the scope of `{name}` over the list: {e}"));
-        let alloc = a();
+        let by_list = check_scope_in(&list, row, false).unwrap_or_else(|e| panic!("{what}: the scope of `{name}` over the list: {e}"));
         {
-            let mut world_keys = crate::Scoped::new(Vec::with_capacity(scope.readers().len()), alloc);
+            let mut world_keys = Vec::with_capacity(scope.readers().len());
             world_keys.extend(scope.readers().iter().map(|(at, how)| (w.crates[*at].input.key.0.0, *how)));
             world_keys.as_mut_slice().sort_unstable_by_key(|(k, _)| *k);
-            let mut list_keys = crate::Scoped::new(Vec::with_capacity(by_list.readers().len()), alloc);
+            let mut list_keys = Vec::with_capacity(by_list.readers().len());
             list_keys.extend(by_list.readers().iter().map(|(r, how)| (list.key(*r).0.0, *how)));
             list_keys.as_mut_slice().sort_unstable_by_key(|(k, _)| *k);
             assert_eq!(world_keys.as_slice(), list_keys.as_slice(), "{what}: `{name}` sees other crates over the list");
@@ -186,11 +182,11 @@ fn a_registry_proc_macro_has_no_scope_and_every_other_crate_has_one() {
         assert!(w.crates[derive].proc_macro, "derive is a proc macro");
         assert_eq!(w.crates[derive].input.deps, &[("proc_macro", pm)][..], "the list keeps a dependency's proc macro with the target's `proc_macro` alone (list.rs `world`)");
         assert!(!has_check_scope(&w, derive), "a dependency's proc macro has no check scope");
-        assert_eq!(check_scope_in(&w, derive, false, a()).err(), Some(ScopeError::MacrosOnly { krate: "derive" }));
+        assert_eq!(check_scope_in(&w, derive, false).err(), Some(ScopeError::MacrosOnly { krate: "derive" }));
         let without = ["derive"];
         let scoped = every_scope(&w, "registry derive", &without);
         assert_eq!(scoped, w.crates.len() - 1);
-        let app_scope = check_scope_in(&w, app, false, a()).unwrap_or_else(|e| panic!("{e}"));
+        let app_scope = check_scope_in(&w, app, false).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(app_scope.side(), Side::Target);
         assert!(app_scope.readers().contains(&(derive, Seen::MacrosOnly)), "app names derive for its macros: {:?}", app_scope.readers());
         std::println!("macro scope (a), macro side cut {macro_side}: {scoped} scopes, none for {:?}", &without[..]);
@@ -220,14 +216,14 @@ fn a_member_proc_macro_and_every_other_crate_have_their_scope() {
     let Some(side_toks) = named(&w, "toks", Side::Macro) else { panic!("the macro side's toks") };
     assert_ne!(target_toks, side_toks, "two rows");
     assert_ne!(w.crates[target_toks].input.key.0.0, w.crates[side_toks].input.key.0.0, "two keys");
-    let derive_scope = check_scope_in(&w, derive, false, a()).unwrap_or_else(|e| panic!("{e}"));
+    let derive_scope = check_scope_in(&w, derive, false).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(derive_scope.side(), Side::Macro);
     let Some(side_pm) = w.crates[derive].input.deps.iter().find(|(n, _)| *n == "proc_macro").map(|(_, d)| *d) else {
         panic!("derive names `proc_macro`")
     };
     assert_eq!(w.crates[side_pm].side, Side::Macro, "derive's `proc_macro` is the macro side's");
     assert!(derive_scope.crates().any(|at| at == side_toks) && !derive_scope.crates().any(|at| at == target_toks), "derive takes the macro side's toks alone: {:?}", derive_scope.readers());
-    let app_scope = check_scope_in(&w, app, false, a()).unwrap_or_else(|e| panic!("{e}"));
+    let app_scope = check_scope_in(&w, app, false).unwrap_or_else(|e| panic!("{e}"));
     assert!(app_scope.crates().any(|at| at == target_toks) && !app_scope.crates().any(|at| at == side_toks), "app takes the target's toks alone: {:?}", app_scope.readers());
     assert!(app_scope.readers().contains(&(derive, Seen::MacrosOnly)), "app names derive for its macros");
     std::println!("macro scope (b): {scoped} scopes; toks rows {target_toks}, {side_toks}");
@@ -238,7 +234,7 @@ fn a_member_proc_macro_and_every_other_crate_have_their_scope() {
     let derive = crate::index(derive);
     assert!(w.refusal(derive).is_some(), "derive is refused for want of the macro side");
     assert!(!has_check_scope(&w, derive));
-    assert_eq!(check_scope_in(&w, derive, false, a()).err(), Some(ScopeError::Refused { krate: "derive" }));
+    assert_eq!(check_scope_in(&w, derive, false).err(), Some(ScopeError::Refused { krate: "derive" }));
     let without = ["derive"];
     let scoped = every_scope(&w, "member derive, no cut", &without);
     std::println!("macro scope (b), no cut: {scoped} scopes, none for {:?}", &without[..]);
@@ -253,19 +249,19 @@ fn a_member_proc_macro_given_the_target_proc_macro_is_refused() {
     let mut w = derive_world(true, true);
     let Some(derive) = w.crate_of_unit[2] else { panic!("derive is a crate") };
     let derive = crate::index(derive);
-    assert!(check_scope_in(&w, derive, false, a()).is_ok(), "CONTROL: derive's scope as made");
+    assert!(check_scope_in(&w, derive, false).is_ok(), "CONTROL: derive's scope as made");
     let Some(target_pm) = named(&w, "proc_macro", Side::Target) else { panic!("the target toolchain's proc_macro") };
     let old = w.crates[derive].input.deps;
-    let deps = b().alloc_slice_copy(old);
+    let mut deps = old.to_vec();
     for (name, dep) in deps.iter_mut() {
         if *name == "proc_macro" {
             *dep = target_pm;
         }
     }
-    w.crates[derive].input.deps = deps;
-    let Err(refused) = check_scope_in(&w, derive, false, a()) else { panic!("an edge to the other side's proc_macro is refused") };
+    w.crates[derive].input.deps = world_storage().deps.push_get(deps);
+    let Err(refused) = check_scope_in(&w, derive, false) else { panic!("an edge to the other side's proc_macro is refused") };
     assert_eq!(refused, ScopeError::OtherSide { owner: "derive", from: "derive", krate: "proc_macro", side: Side::Macro });
-    let mut words = GuardedString::new_in(a());
+    let mut words = alloc::string::String::new();
     if let Err(err) = write!(words, "{refused}") { panic!("words: {err:?}") }
     assert!(words.contains("`derive` -> `proc_macro`") && words.contains("Macro side"), "{}", words.as_str());
     std::println!("macro scope (d): {}", words.as_str());
@@ -282,12 +278,12 @@ fn a_registry_proc_macro_asked_as_macro_side_is_the_real_refusal() {
     let mut w = derive_world(false, false);
     let Some(derive) = w.crate_of_unit[2] else { panic!("derive is a crate") };
     let derive = crate::index(derive);
-    assert_eq!(check_scope_in(&w, derive, false, a()).err(), Some(ScopeError::MacrosOnly { krate: "derive" }), "CONTROL: as made, no scope, by name");
+    assert_eq!(check_scope_in(&w, derive, false).err(), Some(ScopeError::MacrosOnly { krate: "derive" }), "CONTROL: as made, no scope, by name");
     w.crates[derive].side = Side::Macro;
     assert!(has_check_scope(&w, derive), "a macro-side proc macro has a scope to make");
-    let Err(refused) = check_scope_in(&w, derive, false, a()) else { panic!("the target's proc_macro is of the other side") };
+    let Err(refused) = check_scope_in(&w, derive, false) else { panic!("the target's proc_macro is of the other side") };
     assert_eq!(refused, ScopeError::OtherSide { owner: "derive", from: "derive", krate: "proc_macro", side: Side::Macro });
-    let mut words = GuardedString::new_in(a());
+    let mut words = alloc::string::String::new();
     if let Err(err) = write!(words, "{refused}") { panic!("words: {err:?}") }
     assert!(words.contains("the bodies of `derive` are checked on the Macro side, and the edge `derive` -> `proc_macro` reaches `proc_macro` of the other side"), "{}", words.as_str());
     std::println!("macro scope (cause): {}", words.as_str());
@@ -300,17 +296,17 @@ fn shelf_keys_frame_corrections_and_empty_phases() {
     use blaze_id::ContentId;
 
     let mut w = derive_world(true, true);
-    let key = |world: &World<'static>, phases: &[Phase<'_>]| {
-        match features_key(world, phases, TRIPLE, ContentId([0; 32]), a()) {
+    let key = |world: &World<'static>, phases: &[Phase]| {
+        match features_key(world, phases, TRIPLE, ContentId([0; 32])) {
             Ok(key) => key,
             Err(err) => panic!("shelf key: {err:?}"),
         }
     };
     let empty = key(&w, &[]);
-    w.texts.corrected = &[(1, "corrected", "core")];
+    w.texts.corrected = alloc::vec![(1, "corrected", "core")];
     let corrected = key(&w, &[]);
     assert_ne!(empty, corrected);
-    assert_ne!(corrected, key(&w, &[Phase { needs: Needs::Core, crates: GuardedVec::new_in(a()) }]));
-    w.texts.corrected = &[(1, "corrected", "core"), (1, "core", "corrected")];
+    assert_ne!(corrected, key(&w, &[Phase { needs: Needs::Core, crates: Vec::new() }]));
+    w.texts.corrected = alloc::vec![(1, "corrected", "core"), (1, "core", "corrected")];
     assert_ne!(corrected, key(&w, &[]));
 }

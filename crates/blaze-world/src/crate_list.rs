@@ -42,10 +42,7 @@
 //! `m > 0` (`n` entries of 4 bytes, module ordinal or [`NONE`]), `u` runs of [`RUN`] bytes,
 //! `q` producers and `p` macros of [`SUBJECT`] bytes, then the string heap.
 
-use blaze_own::cap::VecCompat;
-use blaze_build_script::guarded::GuardedVec;
 use blaze_id::{ContentId, CrateItemKey};
-use blaze_own::Alloc;
 use alloc::vec::Vec;
 use blaze_scope::crate_env::{BinNames, EnvFacts, SeenRoot};
 use blaze_scope::resolve::SourceTexts;
@@ -339,8 +336,8 @@ fn u32_of(n: usize, what: &'static str) -> Result<u32, ListError> {
 /// The list of a world with no graph beside it: `script_of(at)` is the name of crate `at`'s
 /// `Script` part (its kind byte and 32-byte subject) when it has a build script whose run is a
 /// task; nothing public, no module, run or macro ([`encode_with`] for a world's maker).
-pub fn encode<'a>(world: &World<'_>, script_of: &dyn Fn(usize) -> Option<[u8; 33]>, alloc: Alloc<'a>) -> Result<GuardedVec<'a, u8>, ListError> {
-    encode_with(world, &ScriptsOnly(script_of), alloc)
+pub fn encode(world: &World<'_>, script_of: &dyn Fn(usize) -> Option<[u8; 33]>) -> Result<Vec<u8>, ListError> {
+    encode_with(world, &ScriptsOnly(script_of))
 }
 
 /// Whether crate `at` of `world` has `test` among its cfg, with no value ([`TEST`]).
@@ -351,13 +348,13 @@ pub fn cfg_test(world: &World<'_>, at: usize) -> bool {
 /// The list of `world`, its rows in the world's order, and the planners' facts `facts` (module
 /// docs). Every table is written in an order of the world's or of a subject's, never of a map
 /// or of this machine (rule 25): two makers of one world write equal bytes.
-pub fn encode_with<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>) -> Result<GuardedVec<'a, u8>, ListError> {
-    encode_tables(world, facts, alloc)
+pub fn encode_with(world: &World<'_>, facts: &dyn ListFacts) -> Result<Vec<u8>, ListError> {
+    encode_tables(world, facts)
 }
 
 // The tables share one teardown capability, including across callbacks into ListFacts.
-struct Tables<'a, 's> {
-    alloc: Alloc<'a>,
+struct Tables<'s> {
+
     order: Vec<usize>,
     heap: Vec<u8>,
     rows: Vec<u8>,
@@ -373,32 +370,14 @@ struct Tables<'a, 's> {
     macros: Vec<u8>,
 }
 
-impl Drop for Tables<'_, '_> {
-    fn drop(&mut self) {
-        let alloc = self.alloc;
-        let _macros = crate::Scoped::take(&mut self.macros, alloc);
-        let _producers = crate::Scoped::take(&mut self.producers, alloc);
-        let _runs = crate::Scoped::take(&mut self.runs, alloc);
-        let _module_index = crate::Scoped::take(&mut self.module_index, alloc);
-        let _modules = crate::Scoped::take(&mut self.modules, alloc);
-        let _found = crate::Scoped::take(&mut self.found, alloc);
-        let _by_key = crate::Scoped::take(&mut self.by_key, alloc);
-        let _corrected = crate::Scoped::take(&mut self.corrected, alloc);
-        let _trees = crate::Scoped::take(&mut self.trees, alloc);
-        let _deps = crate::Scoped::take(&mut self.deps, alloc);
-        let _rows = crate::Scoped::take(&mut self.rows, alloc);
-        let _heap = crate::Scoped::take(&mut self.heap, alloc);
-        let _order = crate::Scoped::take(&mut self.order, alloc);
-    }
-}
 
-fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>) -> Result<GuardedVec<'a, u8>, ListError> {
+fn encode_tables(world: &World<'_>, facts: &dyn ListFacts) -> Result<Vec<u8>, ListError> {
     let crates = &world.crates;
     let n = crates.len();
     u32_of(n, "row count")?;
     // Row `r` is the world's crate `r`; the by-key table lists the rows sorted by key.
     let mut tables = Tables {
-        alloc, order: Vec::with_capacity(n), heap: Vec::new(), rows: Vec::new(), deps: Vec::new(),
+        order: Vec::with_capacity(n), heap: Vec::new(), rows: Vec::new(), deps: Vec::new(),
         trees: Vec::new(), corrected: Vec::new(), by_key: Vec::new(), found: Vec::new(),
         modules: Vec::new(), module_index: Vec::new(), runs: Vec::new(), producers: Vec::new(), macros: Vec::new(),
     };
@@ -602,7 +581,7 @@ fn encode_tables<'a>(world: &World<'_>, facts: &dyn ListFacts, alloc: Alloc<'a>)
     ];
     let total = sizes.into_iter().try_fold(HEADER_LEN, usize::checked_add)
         .filter(|&n| isize::try_from(n).is_ok()).ok_or(ListError::TooLarge { what: "record size" })?;
-    let mut out = GuardedVec::with_capacity(total, alloc);
+    let mut out = crate::initial_vec(total);
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&[0, 0]);
@@ -1386,14 +1365,13 @@ mod record_tests {
     #[test]
     fn invalid_world_references_are_neither_absent_nor_indexed() {
         let mut world = crate::list::tests::made(true);
-        let alloc = blaze_own::testing::heap().alloc();
         world.sysroot.core = None;
-        assert!(encode(&world, &|_| None, alloc).is_ok());
+        assert!(encode(&world, &|_| None).is_ok());
         world.sysroot.core = Some(blaze_scope::graph::CrateId(NONE));
-        assert!(matches!(encode(&world, &|_| None, alloc), Err(ListError::Form { .. })));
+        assert!(matches!(encode(&world, &|_| None), Err(ListError::Form { .. })));
         world.sysroot.core = None;
         world.crates[0].input.deps = &[("missing", usize::MAX)];
-        assert!(matches!(encode(&world, &|_| None, alloc), Err(ListError::Form { .. })));
+        assert!(matches!(encode(&world, &|_| None), Err(ListError::Form { .. })));
     }
 
     #[test]

@@ -11,30 +11,28 @@ use alloc::vec::Vec as StdVec;
 
 use blaze_fetch::Mode;
 use blaze_fetch::pack::{Builder, Kind, Limits};
-use blaze_own::Alloc;
 use blaze_toolchain::record::{self, CrateIn, Role, TargetIn, UnitIn};
 use blaze_toolchain::{ToolchainId, ToolchainView};
 
-pub(crate) fn manifest_bytes(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>], alloc: Alloc<'_>) -> StdVec<u8> {
-    let Ok(bytes) = record::write(crates, targets, alloc) else { return StdVec::new() };
-    crate::Scoped::new(bytes, alloc).as_slice().to_vec()
+pub(crate) fn manifest_bytes(crates: &[CrateIn<'_>], targets: &[TargetIn<'_>]) -> StdVec<u8> {
+    let Ok(bytes) = record::write(crates, targets) else { return StdVec::new() };
+    bytes.as_slice().to_vec()
 }
 
-/// A tree pack of `files` (path, text), built in `alloc` (a test's, from
-/// `blaze_own::testing::heap()`). Returns empty bytes if construction fails.
-pub fn pack(files: &[(&str, &str)], alloc: Alloc<'_>) -> StdVec<u8> {
-    pack_with_source(Kind::Tree, [7; 32], files, alloc)
+/// A tree pack of `files` (path, text). Returns empty bytes if construction fails.
+pub fn pack(files: &[(&str, &str)]) -> StdVec<u8> {
+    pack_with_source(Kind::Tree, [7; 32], files)
 }
 
 /// Registry fixtures use the zero SHA-256 written in the synthetic locks.
 #[cfg(test)]
-pub(crate) fn registry_pack(files: &[(&str, &str)], alloc: Alloc<'_>) -> StdVec<u8> {
-    pack_with_source(Kind::Crate, [0; 32], files, alloc)
+pub(crate) fn registry_pack(files: &[(&str, &str)]) -> StdVec<u8> {
+    pack_with_source(Kind::Crate, [0; 32], files)
 }
 
-fn pack_with_source(kind: Kind, source: [u8; 32], files: &[(&str, &str)], alloc: Alloc<'_>) -> StdVec<u8> {
+fn pack_with_source(kind: Kind, source: [u8; 32], files: &[(&str, &str)]) -> StdVec<u8> {
     let limits = Limits { most_files: 64, most_bytes: 1 << 20, most_path: 256 };
-    let Ok(mut builder) = Builder::new(kind, source, limits, 0, alloc) else { return StdVec::new() };
+    let Ok(mut builder) = Builder::new(kind, source, limits, 0) else { return StdVec::new() };
     for (path, text) in files {
         if builder.file(path, Mode::File, text.as_bytes()).is_err() {
             return StdVec::new();
@@ -115,9 +113,9 @@ pub fn shelf(
     triple: &'static str,
     std: &str,
     cfg: &'static [(&'static str, Option<&'static str>)],
-    alloc: Alloc<'_>,
+
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
-    shelf_of(&[(triple, cfg)], CORE, std, alloc)
+    shelf_of(&[(triple, cfg)], CORE, std)
 }
 
 /// [`shelf`] whose core is [`CORE_WITH_LANGS`]: the borrow check's lang items are declared, so
@@ -126,9 +124,9 @@ pub fn shelf_with_langs(
     triple: &'static str,
     std: &str,
     cfg: &'static [(&'static str, Option<&'static str>)],
-    alloc: Alloc<'_>,
+
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
-    shelf_of(&[(triple, cfg)], CORE_WITH_LANGS, std, alloc)
+    shelf_of(&[(triple, cfg)], CORE_WITH_LANGS, std)
 }
 
 /// Multi-target [`shelf_with_langs`] cut for every `(triple, cfg)` pair in `targets` (matching
@@ -136,9 +134,9 @@ pub fn shelf_with_langs(
 pub fn shelf_with_targets(
     targets: &[(&'static str, &'static [(&'static str, Option<&'static str>)])],
     std: &str,
-    alloc: Alloc<'_>,
+
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
-    shelf_of(targets, CORE_WITH_LANGS, std, alloc)
+    shelf_of(targets, CORE_WITH_LANGS, std)
 }
 
 /// The lang shelf with the core definitions an async fn and its callers use.
@@ -146,9 +144,9 @@ pub fn shelf_with_async_langs(
     triple: &'static str,
     std: &str,
     cfg: &'static [(&'static str, Option<&'static str>)],
-    alloc: Alloc<'_>,
+
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
-    shelf_of(&[(triple, cfg)], CORE_WITH_ASYNC_LANGS, std, alloc)
+    shelf_of(&[(triple, cfg)], CORE_WITH_ASYNC_LANGS, std)
 }
 
 /// [`shelf`] cut for `triple` and for `wasm32-wasip1` (`macro_cfg` its atoms), the macro side a
@@ -158,9 +156,9 @@ pub fn shelf_with_macro_side(
     std: &str,
     cfg: &'static [(&'static str, Option<&'static str>)],
     macro_cfg: &'static [(&'static str, Option<&'static str>)],
-    alloc: Alloc<'_>,
+
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
-    shelf_of(&[(triple, cfg), ("wasm32-wasip1", macro_cfg)], CORE, std, alloc)
+    shelf_of(&[(triple, cfg), ("wasm32-wasip1", macro_cfg)], CORE, std)
 }
 
 /// The fixture's shelf cut for each of `targets` (its triple and atoms), every target with the
@@ -171,7 +169,7 @@ fn shelf_of(
     targets: &[(&'static str, &'static [(&'static str, Option<&'static str>)])],
     core: &str,
     std: &str,
-    alloc: Alloc<'_>,
+
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
     use blaze_toolchain::ImplicitSysroot;
     let library = pack(
@@ -183,7 +181,6 @@ fn shelf_of(
             ("std/src/lib.rs", std),
             ("proc_macro/src/lib.rs", "#![no_std]\npub struct TokenStream;"),
         ],
-        alloc,
     );
     let Some(library_id) = blaze_toolchain::shelf::pack_digest(&library) else {
         return (ToolchainView::id_of_bytes(&[]), StdVec::new());
@@ -218,7 +215,7 @@ fn shelf_of(
     };
     let units = [lib(0, &[]), lib(1, &[("core", 0)]), lib(2, &[("alloc", 1), ("core", 0)]), lib(3, &[("core", 0), ("std", 2)])];
     let cut: StdVec<TargetIn<'_>> = targets.iter().map(|(triple, cfg)| TargetIn { triple, units: &units, cfg }).collect();
-    let manifest = manifest_bytes(&crates, &cut, alloc);
+    let manifest = manifest_bytes(&crates, &cut);
     let id = ToolchainView::id_of_bytes(&manifest);
     let mut files = StdVec::new();
     if manifest.is_empty() {

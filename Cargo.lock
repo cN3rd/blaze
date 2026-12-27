@@ -1379,6 +1379,7 @@ dependencies = [
 name = "blaze-world"
 version = "0.0.0"
 dependencies = [
+ "arrayvec",
  "blaze-build-script",
  "blaze-expand",
  "blaze-fetch",
@@ -1395,6 +1396,7 @@ dependencies = [
  "blaze-zir",
  "const-hex",
  "edition",
+ "elsa",
  "parking_lot 0.13.0",
 ]
 

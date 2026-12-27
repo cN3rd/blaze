@@ -16,11 +16,6 @@ use alloc::vec::Vec;
 #[cfg(feature = "procs-run")]
 use blaze_id::CrateItemKey;
 use blaze_manifest::lock::{Checksum, Lock, LockId, LockSource};
-use blaze_own::Alloc;
-use blaze_own::DropWith;
-use blaze_own::Erased;
-use blaze_own::cap;
-use blaze_own::cap::BitCol;
 #[cfg(feature = "procs-run")]
 use blaze_proc_macro::hook::{AddError, ProcMacros};
 use blaze_proc_macro::module::{ClosureError, CrateId, LockedPackages, ModuleError, Source};
@@ -94,15 +89,15 @@ impl MacroIdentity {
     /// different sources and dependency build-scripts) invalidates the proc-macro module key
     /// (rule 21). Refuses mismatched `wasm_graph` roots and unpinned reachable path dependencies
     /// with [`Unidentified::Closure`].
-    pub fn with_unit_features<D: AsRef<str>, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone>(
+    pub fn with_unit_features<D: AsRef<str>>(
         mut self,
-        lock: &Lock<'_>,
-        unit_graph: &blaze_unit_graph::UnitGraph<'_>,
+        lock: &Lock,
+        unit_graph: &blaze_unit_graph::UnitGraph,
         package: LockId,
         path_files: impl FnMut(LockId) -> Option<D>,
-        alloc: A,
+
     ) -> Result<Self, Unidentified> {
-        let folded = blaze_proc_macro::module::deps_with_unit_features(&self.deps, lock, unit_graph, package, &self.features, path_files, alloc)
+        let folded = blaze_proc_macro::module::deps_with_unit_features(&self.deps, lock, unit_graph, package, &self.features, path_files)
             .map_err(Unidentified::Closure)?;
         self.deps.clear();
         self.deps.push_str(folded.as_str());
@@ -219,15 +214,15 @@ fn git_folder<'a>(folders: &'a BTreeMap<String, String>, name: &str, version: &s
 /// package's files as the caller read them (blaze-cli: its `MacroFiles` leaf row, whose id the
 /// module lookup's key holds; [`register_macro_crates`]: the folder read here), or `None` for a
 /// path package it has no files of (then `PathWithoutFolder`, by name). Called at most once.
-pub fn identify<D: AsRef<str>, A: core::alloc::Allocator + Copy>(
-    lock: &Lock<'_>,
-    locked: &LockedPackages<'_, '_>,
+pub fn identify<D: AsRef<str>>(
+    lock: &Lock,
+    locked: &LockedPackages<'_>,
     git_folders: &BTreeMap<String, String>,
-    graph: &blaze_unit_graph::UnitGraph<'_>,
-    unit: &Unit<'_>,
+    graph: &blaze_unit_graph::UnitGraph,
+    unit: &Unit,
     compiler: &str,
     mut path_files: impl FnMut(LockId) -> Result<Option<D>, ProcsError>,
-    alloc: A,
+
 ) -> Result<Result<MacroIdentity, Unidentified>, ProcsError> {
     let (package, version) = (unit.name.as_str(), unit.version.as_str());
     let named = || (package.to_string(), version.to_string());
@@ -260,9 +255,7 @@ pub fn identify<D: AsRef<str>, A: core::alloc::Allocator + Copy>(
             }
         },
     };
-    let scratch = Erased::new(alloc);
-    let deps_found = { let alloc = scratch.handle(); unit_dep_packages(graph, unit, alloc) };
-    let Some(unit_deps) = deps_found else { return Ok(Err(unpinned())) };
+    let Some(unit_deps) = unit_dep_packages(graph, unit) else { return Ok(Err(unpinned())) };
     let has_path = match unit_deps.check_pins(lock, &missing) {
         Ok(has_path) => has_path || matches!(locked_package.source, LockSource::Path),
         Err(why) => return Ok(Err(why)),
@@ -282,7 +275,7 @@ pub fn identify<D: AsRef<str>, A: core::alloc::Allocator + Copy>(
         // dependencies into `[[package]].dependencies`; walk only the UnitGraph's compiled
         // normal/build dependency closure so uncompiled dev-deps do not poison the key or fail
         // with `ClosureError::Unpinned`.
-        match locked.closure_of_packages(unit.package, unit_deps.packages.iter().copied(), &mut path_files, alloc)? {
+        match locked.closure_of_packages(unit.package, unit_deps.packages.iter().copied(), &mut path_files)? {
             Ok(s) => s.as_str().into(),
             Err(error) => return Ok(Err(Unidentified::Closure(error))),
         }
@@ -304,12 +297,12 @@ pub fn identify<D: AsRef<str>, A: core::alloc::Allocator + Copy>(
 }
 
 /// The dependency identities stay live across fallible path-pin callbacks.
-struct UnitDependencies<'a> {
-    packages: crate::Scoped<'a, LockId>,
+struct UnitDependencies {
+    packages: Vec<LockId>,
 }
 
-impl UnitDependencies<'_> {
-    fn check_pins(&self, lock: &Lock<'_>, missing: impl Fn() -> Unidentified) -> Result<bool, Unidentified> {
+impl UnitDependencies {
+    fn check_pins(&self, lock: &Lock, missing: impl Fn() -> Unidentified) -> Result<bool, Unidentified> {
         let mut has_path = false;
         for dep in self.packages.iter() {
             let Some(p) = lock.packages.get(dep.index()) else { return Err(missing()) };
@@ -325,49 +318,37 @@ impl UnitDependencies<'_> {
 }
 
 /// Both dependency walks need the bitset alive while the worklist grows.
-struct Traversal<'a, T> {
-    seen: BitCol,
-    stack: cap::Vec<T>,
-    alloc: Alloc<'a>,
+struct Traversal<T> {
+    seen: Vec<bool>,
+    stack: Vec<T>,
 }
 
-impl<'a, T> Traversal<'a, T> {
-    fn new(units: usize, alloc: Alloc<'a>) -> Self {
-        Self { seen: BitCol::from_elem(false, units, alloc), stack: cap::Vec::new(), alloc }
+impl<T> Traversal<T> {
+    fn new(units: usize) -> Self {
+        Self { seen: std::vec![false; units], stack: Vec::new() }
     }
 }
 
-struct SeenGuard<'a>(BitCol, Alloc<'a>);
 
-impl Drop for SeenGuard<'_> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.0, BitCol::new()));
-    }
-}
 
-impl<T> Drop for Traversal<'_, T> {
-    fn drop(&mut self) {
-        let _seen = SeenGuard(core::mem::replace(&mut self.seen, BitCol::new()), self.alloc);
-        let _stack = crate::Scoped::take(&mut self.stack, self.alloc);
-    }
-}
 
 /// Every `LockId` transitively depended on by `unit` in `graph` (normal deps and build scripts).
-fn unit_dep_packages<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, unit: &Unit<'_>, alloc: Alloc<'a>) -> Option<UnitDependencies<'a>> {
-    let mut work = Traversal::new(graph.units.len(), alloc);
+fn unit_dep_packages(graph: &blaze_unit_graph::UnitGraph, unit: &Unit) -> Option<UnitDependencies> {
+    let mut work = Traversal::new(graph.units.len());
     let Traversal { seen: seen_units, stack, .. } = &mut work;
-    let mut enqueue = |unit: &Unit<'_>, stack: &mut cap::Vec<UnitId>| -> Option<()> {
+    let mut enqueue = |unit: &Unit, stack: &mut Vec<UnitId>| -> Option<()> {
         for id in unit.deps.iter().map(|dep| dep.unit).chain(unit.build_script) {
-            if seen_units.get(id.index())? {
+            let seen = seen_units.get_mut(id.index())?;
+            if *seen {
                 continue;
             }
-            seen_units.set(id.index(), true);
+            *seen = true;
             stack.push(id);
         }
         Some(())
     };
     enqueue(unit, stack)?;
-    let mut deps = UnitDependencies { packages: crate::Scoped::new(cap::Vec::new(), alloc) };
+    let mut deps = UnitDependencies { packages: Vec::new() };
     while let Some(uid) = stack.pop() {
         let u = graph.units.get(uid.index())?;
         deps.packages.push(u.package);
@@ -421,50 +402,40 @@ pub struct Registered {
 /// A macro needing dependency probes is reported as unpinned. Use
 /// [`register_macro_crates_with_probes`] with the CLI's probe digest for those macros.
 #[cfg(feature = "procs-run")]
-pub fn register_macro_crates<'u, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn register_macro_crates<'u>(
     procs: &mut ProcMacros<'_>,
     modules: &Path,
-    lock: &Lock<'_>,
-    graph: &blaze_unit_graph::UnitGraph<'_>,
-    crates: impl IntoIterator<Item = (usize, &'u Unit<'u>)>,
+    lock: &Lock,
+    graph: &blaze_unit_graph::UnitGraph,
+    crates: impl IntoIterator<Item = (usize, &'u Unit)>,
     compiler: &str,
     path_dir: impl Fn(LockId) -> Option<PathBuf>,
-    alloc: A,
+
 ) -> Result<Registered, ProcsError> {
-    register_macro_crates_with_probes(procs, modules, lock, graph, crates, compiler, path_dir, None, alloc)
+    register_macro_crates_with_probes(procs, modules, lock, graph, crates, compiler, path_dir, None)
 }
 
-/// A complete SHA-256 hex digest. The cache and the identity callback can
-/// share its value without cloning an allocator-backed string on every hit.
 #[cfg(feature = "procs-run")]
-#[derive(Clone, Copy)]
-struct PathPin(blaze_own::TextHead<64>);
-
-#[cfg(feature = "procs-run")]
-impl AsRef<str> for PathPin {
-    fn as_ref(&self) -> &str {
-        self.0.kept()
-    }
-}
+type PathPin = arrayvec::ArrayString<64>;
 
 /// Reuse the same file digest during identity and feature resolution.
 #[cfg(feature = "procs-run")]
-struct PathPins<'a> {
-    slots: crate::Scoped<'a, Option<PathPin>>,
+struct PathPins {
+    slots: Vec<Option<PathPin>>,
 }
 
 #[cfg(feature = "procs-run")]
-impl PathPins<'_> {
-    fn read<A: core::alloc::Allocator + Copy>(
+impl PathPins {
+    fn read(
         &mut self,
         id: LockId,
         path_dir: impl FnOnce(LockId) -> Option<PathBuf>,
-        alloc: A,
+
     ) -> Result<Option<PathPin>, ProcsError> {
         let Some(slot) = self.slots.as_mut_slice().get_mut(id.index()) else { return Ok(None) };
         if slot.is_none() {
             let Some(dir) = path_dir(id) else { return Ok(None) };
-            let digest = blaze_proc_macro::module::package_files_digest_in(&dir, alloc)
+            let digest = blaze_proc_macro::module::package_files_digest(&dir)
                 .map_err(|error| ProcsError::Files { at: dir.clone(), error })?;
             if digest.len() != 64 || !digest.as_bytes().iter().all(u8::is_ascii_hexdigit) {
                 return Err(ProcsError::Store {
@@ -472,7 +443,10 @@ impl PathPins<'_> {
                     error: io::Error::new(io::ErrorKind::InvalidData, "invalid package SHA-256 digest"),
                 });
             }
-            *slot = Some(PathPin(blaze_own::TextHead::of(digest.as_str())));
+            *slot = Some(PathPin::from(&digest).map_err(|error| ProcsError::Store {
+                at: dir,
+                error: io::Error::new(io::ErrorKind::InvalidData, error.to_string()),
+            })?);
         }
         Ok(*slot)
     }
@@ -481,42 +455,38 @@ impl PathPins<'_> {
 /// Like [`register_macro_crates`], with the command's checked dependency probe identity.
 /// Only macros reaching a build script depend on this digest.
 #[cfg(feature = "procs-run")]
-pub fn register_macro_crates_with_probes<'u, A: core::alloc::Allocator + Copy + core::alloc::AllocatorClone>(
+pub fn register_macro_crates_with_probes<'u>(
     procs: &mut ProcMacros<'_>,
     modules: &Path,
-    lock: &Lock<'_>,
-    graph: &blaze_unit_graph::UnitGraph<'_>,
-    crates: impl IntoIterator<Item = (usize, &'u Unit<'u>)>,
+    lock: &Lock,
+    graph: &blaze_unit_graph::UnitGraph,
+    crates: impl IntoIterator<Item = (usize, &'u Unit)>,
     compiler: &str,
     path_dir: impl Fn(LockId) -> Option<PathBuf>,
     probes_hex: Option<&str>,
-    alloc: A,
+
 ) -> Result<Registered, ProcsError> {
     let git_folders = git_folders(modules)?;
     let locked = LockedPackages::of(lock);
     let mut made = Registered { keys: Vec::new(), unregistered: Vec::new() };
-    let scratch = Erased::new(alloc);
-    let cap = scratch.handle();
-    let slots = { 
-        blaze_own::cap::try_from_elem(None::<PathPin>, lock.packages.len())
-    };
-    let slots = slots.map_err(|error| ProcsError::Store {
+    let mut slots = Vec::new();
+    slots.try_reserve_exact(lock.packages.len()).map_err(|error| ProcsError::Store {
         at: modules.to_path_buf(),
         error: io::Error::new(io::ErrorKind::OutOfMemory, error),
     })?;
-    // The caller's crate iterator and path lookup may unwind while this cache is live.
-    let mut pins = PathPins { slots: crate::Scoped::new(slots, cap) };
+    slots.resize(lock.packages.len(), None);
+    let mut pins = PathPins { slots };
     for (index, unit) in crates {
         // A path package's files as they are now, from the folder `path_dir` gives.
-        let path_files = |id: LockId| pins.read(id, &path_dir, alloc);
-        let identified = identify(lock, &locked, &git_folders, graph, unit, compiler, path_files, alloc)?;
+        let path_files = |id: LockId| pins.read(id, &path_dir);
+        let identified = identify(lock, &locked, &git_folders, graph, unit, compiler, path_files)?;
         // Use the same dependency feature fold as the CLI. Reuse the exact
         // file pins read during identification, even if the checkout changes.
         let identity = match identified.and_then(|identity| {
             let identity = identity.with_unit_features(lock, graph, unit.package, |id| {
                 pins.slots.as_slice().get(id.index())?.as_ref().map(PathPin::as_ref)
-            }, alloc)?;
-            let needs_probes = { let alloc = cap; needs_dep_probes(graph, unit, alloc) };
+            })?;
+            let needs_probes = needs_dep_probes(graph, unit);
             match needs_probes {
                 Some(false) => Ok(identity),
                 Some(true) => match probes_hex {
@@ -563,18 +533,19 @@ pub fn register_macro_crates_with_probes<'u, A: core::alloc::Allocator + Copy + 
 /// Match the CLI's `unit_has_dep_build_scripts(..., true, ...)`: include the
 /// macro itself and only follow library and proc-macro edges.
 #[cfg(feature = "procs-run")]
-fn needs_dep_probes<'a>(graph: &blaze_unit_graph::UnitGraph<'_>, root: &Unit<'_>, alloc: Alloc<'a>) -> Option<bool> {
+fn needs_dep_probes(graph: &blaze_unit_graph::UnitGraph, root: &Unit) -> Option<bool> {
     use blaze_unit_graph::UnitKind;
-    let mut work = Traversal::new(graph.units.len(), alloc);
+    let mut work = Traversal::new(graph.units.len());
     let Traversal { seen, stack, .. } = &mut work;
-    let mut enqueue = |current: &Unit<'_>, stack: &mut cap::Vec<usize>| -> Option<bool> {
+    let mut enqueue = |current: &Unit, stack: &mut Vec<usize>| -> Option<bool> {
         if current.build_script.is_some() {
             return Some(true);
         }
         for dep in current.deps.iter() {
             let index = dep.unit.index();
-            if !seen.get(index)? && matches!(graph.units.get(index)?.kind, UnitKind::Lib | UnitKind::ProcMacro) {
-                seen.set(index, true);
+            let seen = seen.get_mut(index)?;
+            if !*seen && matches!(graph.units.get(index)?.kind, UnitKind::Lib | UnitKind::ProcMacro) {
+                *seen = true;
                 stack.push(index);
             }
         }
@@ -633,7 +604,6 @@ mod tests {
 
     #[test]
     fn macro_identity_requires_host_and_complete_pinned_closure() {
-        let alloc = blaze_own::testing::heap().alloc();
         let lock = match Lock::read(br#"version = 4
 
 [[package]]
@@ -644,7 +614,7 @@ version = "0.1.0"
 name = "unverified"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-"#, alloc) {
+"#) {
             Ok(lock) => lock,
             Err(err) => panic!("lock: {err:?}"),
         };
@@ -658,7 +628,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
         let locked = LockedPackages::of(&lock);
         let folders = BTreeMap::new();
         let lookup = |index: usize| {
-            match identify(&lock, &locked, &folders, graph, &graph.units[index], "compiler", |_| Ok(Some("pin")), alloc) {
+            match identify(&lock, &locked, &folders, graph, &graph.units[index], "compiler", |_| Ok(Some("pin"))) {
                 Ok(result) => result,
                 Err(err) => panic!("lookup: {err:?}"),
             }
@@ -672,7 +642,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
         };
         let base = identity.deps.clone();
         let single = fixture_graph([unit(&lock, "pm", UnitKind::ProcMacro, true, edition, &[], None)]);
-        let folded = match identity.with_unit_features(&lock, single, single.units[0].package, |_| Some("pin"), alloc) {
+        let folded = match identity.with_unit_features(&lock, single, single.units[0].package, |_| Some("pin")) {
             Ok(folded) => folded,
             Err(err) => panic!("unique host root: {err:?}"),
         };
@@ -684,10 +654,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
                 unit(&lock, "unverified", UnitKind::Lib, true, edition, &[], Some(2)),
                 unit(&lock, "unverified", UnitKind::BuildScript, true, edition, &[], None),
             ]);
-            let scratch = blaze_own::Erased::new(alloc);
-            { let alloc = scratch.handle();
-                assert_eq!(super::needs_dep_probes(single, &single.units[0], alloc), Some(false));
-                assert_eq!(super::needs_dep_probes(scripted, &scripted.units[0], alloc), Some(true));
+            {
+                assert_eq!(super::needs_dep_probes(single, &single.units[0]), Some(false));
+                assert_eq!(super::needs_dep_probes(scripted, &scripted.units[0]), Some(true));
             }
         }
     }

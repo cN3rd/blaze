@@ -2,7 +2,6 @@
 //! including absence and failed reads. Directory listings also pin their first answer.
 
 use std::{
-    alloc::Global,
     boxed::Box as StdBox,
     collections::BTreeMap,
     io::{Error, ErrorKind},
@@ -13,13 +12,12 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use blaze_own::Bump;
-use blaze_own::SharedSegs;
-use blaze_own::found::{Found, Unread};
+use elsa::sync::FrozenVec;
+use blaze_scope::resolve::Unread;
 
-use crate::{ModuleFiles, Tree};
+use crate::{ModuleFiles, Tree, WorldStorage};
 
-type Slot = OnceLock<Found<StdBox<[u8]>, Failed>>;
+type Slot = OnceLock<Result<Option<StdBox<[u8]>>, Failed>>;
 type Listing = BTreeMap<StdString, EntryKind>;
 type Directory = Arc<OnceLock<std::io::Result<Listing>>>;
 
@@ -34,7 +32,7 @@ pub struct Checkout {
     root: PathBuf,
     /// Append-only. The lock protects the index, never a disk read.
     held: Mutex<BTreeMap<StdBox<str>, usize>>,
-    slots: SharedSegs<Slot, Global>,
+    slots: FrozenVec<StdBox<Slot>>,
     directories: Mutex<BTreeMap<StdString, Directory>>,
 }
 
@@ -48,7 +46,7 @@ impl Checkout {
         Checkout {
             root,
             held: Mutex::new(BTreeMap::new()),
-            slots: SharedSegs::new_in(Global),
+            slots: FrozenVec::new(),
             directories: Mutex::new(BTreeMap::new()),
         }
     }
@@ -58,7 +56,7 @@ impl Checkout {
         let mut count = 0;
         let mut total = 0;
         for slot in (0..self.slots.len()).filter_map(|at| self.slots.get(at)) {
-            if let Some(Found::Known(bytes)) = slot.get() {
+            if let Some(Ok(Some(bytes))) = slot.get() {
                 count += 1;
                 total += bytes.len();
             }
@@ -66,25 +64,14 @@ impl Checkout {
         (count, total)
     }
 
-    // Only indices move when the map rebalances. SharedSegs owns the slots for
-    // the checkout's lifetime, independently of the guard and later appends.
+    // The ordered index serves directory listings; the retained slots let a
+    // file read run without holding the index lock.
     fn slot(&self, path: &str) -> Result<&Slot, Unread<'_>> {
         let mut held = self.held.lock();
         let at = match held.get(path) {
             Some(&at) => at,
             None => {
-                // The index lock serializes all appenders. Publish before indexing.
-                let mut writer = self.slots.appender().ok_or(Unread {
-                    path: "checkout index",
-                    why: &"concurrent slot appender under the index lock",
-                })?;
-                let at = writer.try_push(OnceLock::new()).map_err(|error| {
-                    let why = match error.why {
-                        blaze_own::AllocFailure::CapacityOverflow { .. } => &"file slot capacity overflow",
-                        blaze_own::AllocFailure::Refused { .. } => &"file slot allocation refused",
-                    };
-                    Unread { path: "checkout index", why }
-                })?;
+                let at = self.slots.push_get_index(StdBox::new(OnceLock::new()));
                 held.insert(StdBox::from(path), at);
                 at
             }
@@ -117,7 +104,7 @@ impl Checkout {
             let Some(name) = path.strip_prefix(prefix) else { break };
             let slot = self.slots.get(at).ok_or_else(|| Error::other("unpublished file slot"))?;
             match slot.get() {
-                Some(Found::Known(_)) => {
+                Some(Ok(Some(_))) => {
                     // Only the child's frozen listing decides which descendants exist.
                     if let Some((child, _)) = name.split_once('/') {
                         entries.entry(StdString::from(child)).or_insert(EntryKind::Directory);
@@ -125,12 +112,12 @@ impl Checkout {
                         entries.insert(StdString::from(name), EntryKind::File);
                     }
                 }
-                Some(Found::Absent) => {
+                Some(Ok(None)) => {
                     if matches!(entries.get(name), Some(EntryKind::File)) {
                         entries.remove(name);
                     }
                 }
-                Some(Found::Unknown(_)) | None => {}
+                Some(Err(_)) | None => {}
             }
         }
         Ok(entries)
@@ -148,25 +135,24 @@ fn checkout_path(path: &str) -> bool {
 }
 
 impl Tree for Checkout {
-    fn dir_modules<'w>(&'w self, root: &str, bump: Bump<'w>) -> Result<Option<&'w [&'w str]>, Unread<'w>> {
+    fn dir_modules<'w>(&'w self, root: &str, storage: &'w WorldStorage<'w>) -> Result<Option<&'w [&'w str]>, Unread<'w>> {
         if !checkout_path(root) {
-            return Err(Unread { path: bump.alloc_str(root), why: &"invalid checkout root" });
+            return Err(Unread { path: storage.text(root), why: &"invalid checkout root" });
         }
         let (parent, entry) = root.split_at(root.rfind('/').map_or(0, |i| i + 1));
-        let mut files = ModuleFiles::new(bump);
+        let mut files = ModuleFiles::new(storage);
         let mut pending = std::vec![StdString::new()];
         while let Some(relative) = pending.pop() {
             let dir = std::format!("{parent}{relative}");
             // Release the index before waiting for another reader or doing IO.
             let slot = self.directories.lock().entry(dir.clone()).or_default().clone();
             let entries = slot.get_or_init(|| self.list(&dir)).as_ref().map_err(|error| {
-                let message: &'w str = bump.alloc_str(&std::format!("{}: {error}", self.root.join(&dir).display()));
-                Unread { path: bump.alloc_str(root), why: bump.alloc_val(message) }
+                storage.unread(root, std::format!("{}: {error}", self.root.join(&dir).display()))
             })?;
             for (name, kind) in entries {
                 match kind {
                     EntryKind::Directory => pending.push(std::format!("{relative}{name}/")),
-                    EntryKind::File => files.add(entry, &std::format!("{relative}{name}"))?,
+                    EntryKind::File => files.add(entry, &std::format!("{relative}{name}")),
                     EntryKind::Other => {}
                 }
             }
@@ -176,28 +162,28 @@ impl Tree for Checkout {
         Ok(Some(files.finish()))
     }
 
-    fn source(&self, path: &str) -> Found<&[u8], Unread<'_>> {
+    fn source(&self, path: &str) -> Result<Option<&[u8]>, Unread<'_>> {
         if !checkout_path(path) {
-            return Found::Absent;
+            return Ok(None);
         }
         let slot = match self.slot(path) {
             Ok(slot) => slot,
-            Err(why) => return Found::Unknown(why),
+            Err(why) => return Err(why),
         };
         let answer = slot.get_or_init(|| {
             let full = self.root.join(path);
             match std::fs::read(&full) {
-                Ok(bytes) => Found::Known(bytes.into_boxed_slice()),
-                Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory) => Found::Absent,
+                Ok(bytes) => Ok(Some(bytes.into_boxed_slice())),
+                Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory) => Ok(None),
                 #[cfg(windows)]
-                Err(error) if error.kind() == ErrorKind::PermissionDenied && full.is_dir() => Found::Absent,
-                Err(error) => Found::Unknown(Failed { path: StdBox::from(path), error }),
+                Err(error) if error.kind() == ErrorKind::PermissionDenied && full.is_dir() => Ok(None),
+                Err(error) => Err(Failed { path: StdBox::from(path), error }),
             }
         });
         match answer {
-            Found::Known(bytes) => Found::Known(bytes.as_ref()),
-            Found::Absent => Found::Absent,
-            Found::Unknown(failed) => Found::Unknown(Unread { path: &failed.path, why: &failed.error }),
+            Ok(Some(bytes)) => Ok(Some(bytes.as_ref())),
+            Ok(None) => Ok(None),
+            Err(failed) => Err(Unread { path: &failed.path, why: &failed.error }),
         }
     }
 }
@@ -206,7 +192,7 @@ impl Tree for Checkout {
 mod tests {
     use super::Checkout;
     use crate::Tree;
-    use blaze_own::found::{Found, Unread};
+    use blaze_scope::resolve::Unread;
 
     #[test]
     fn checkout_inventory_is_relative_to_the_entry_directory() -> std::io::Result<()> {
@@ -217,16 +203,16 @@ mod tests {
             std::fs::write(root.join(file), b"")?;
         }
         let checkout = Checkout::new(root.clone());
-        let bump = blaze_own::testing::bump();
-        assert!(matches!(checkout.source("pkg/src/child.rs"), Found::Known(_)));
-        assert!(matches!(checkout.source("pkg/src/new.rs"), Found::Absent));
+        let bump = &crate::WorldStorage::new();
+        assert!(matches!(checkout.source("pkg/src/child.rs"), Ok(Some(_))));
+        assert!(matches!(checkout.source("pkg/src/new.rs"), Ok(None)));
         std::fs::remove_file(root.join("pkg/src/child.rs"))?;
         std::fs::write(root.join("pkg/src/new.rs"), b"")?;
         let paths = crate::must_some(crate::must_ok(checkout.dir_modules("pkg/src/root.rs", bump)));
         assert_eq!(paths, &["src/child.rs", "src/src/leaf.rs"]);
         std::fs::remove_file(root.join("pkg/src/src/leaf.rs"))?;
         std::fs::write(root.join("pkg/src/late.rs"), b"")?;
-        assert!(matches!(checkout.source("pkg/src/late.rs"), Found::Known(_)));
+        assert!(matches!(checkout.source("pkg/src/late.rs"), Ok(Some(_))));
         assert_eq!(crate::must_ok(checkout.dir_modules("pkg/src/root.rs", bump)), Some(paths));
         let alternate = crate::must_some(crate::must_ok(checkout.dir_modules("pkg/src/child.rs", bump)));
         assert_eq!(alternate, &["src/root.rs", "src/src/leaf.rs"]);
@@ -249,16 +235,16 @@ mod tests {
         }
         let checkout = Checkout::new(root.clone());
         let Some(path) = file.to_str() else { panic!("temp path") };
-        assert!(matches!(checkout.source(path), Found::Absent));
-        let Found::Known(first) = checkout.source("lib.rs") else { panic!("expected initial file") };
+        assert!(matches!(checkout.source(path), Ok(None)));
+        let Ok(Some(first)) = checkout.source("lib.rs") else { panic!("expected initial file") };
         if let Err(err) = std::fs::write(&file, b"changed") {
             panic!("{}: {err:?}", "replace file");
         }
         // Keep the borrowed bytes alive across both map splits and slot growth.
         for i in 0..64 {
-            assert!(matches!(checkout.source(&std::format!("missing-{i}")), Found::Absent));
+            assert!(matches!(checkout.source(&std::format!("missing-{i}")), Ok(None)));
         }
-        let Found::Known(pinned) = checkout.source("lib.rs") else { panic!("expected pinned file") };
+        let Ok(Some(pinned)) = checkout.source("lib.rs") else { panic!("expected pinned file") };
         assert_eq!(pinned, first);
         assert_eq!(first, b"first");
         assert_eq!(checkout.read_so_far(), (1, 5));
@@ -281,10 +267,10 @@ mod tests {
         // error's kind is the kernel's fact.
         let long: alloc::string::String = "x".repeat(4096);
         let checkout = Checkout::new(root.clone());
-        assert!(matches!(checkout.source(&long), Found::Unknown(Unread { .. })), "a refused read is unknown");
-        assert!(matches!(checkout.source("missing.rs"), Found::Absent));
-        assert!(matches!(checkout.source("dir"), Found::Absent));
-        assert!(matches!(checkout.source("../escape"), Found::Absent));
+        assert!(matches!(checkout.source(&long), Err(Unread { .. })), "a refused read is unknown");
+        assert!(matches!(checkout.source("missing.rs"), Ok(None)));
+        assert!(matches!(checkout.source("dir"), Ok(None)));
+        assert!(matches!(checkout.source("../escape"), Ok(None)));
         if let Err(err) = std::fs::remove_dir_all(&root) {
             panic!("{}: {err:?}", "the temp folder removed");
         }

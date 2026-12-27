@@ -33,7 +33,7 @@ pub enum PackageAt<'a> {
     /// A fetched package: its fetch record, and the package's folder inside it (`""` for a
     /// registry crate, whose record is its package; a git package's folder in its commit).
     /// The folder may be written with or without a trailing `/`.
-    Pack { view: PackView<'static>, dir: &'a str, alloc: blaze_own::SharedAlloc<'static> },
+    Pack { view: PackView<'static>, dir: &'a str },
     /// A toolchain crate (core, alloc, std, proc_macro): it calls no proc macro of a package,
     /// so it is shown no files.
     Toolchain,
@@ -54,7 +54,7 @@ pub enum PackageAt<'a> {
 pub fn sandbox_files(at: PackageAt<'_>) -> Result<Files, SandboxFilesError> {
     match at {
         PackageAt::Disk(dir) => Ok(Files::Folder(dir.to_path_buf())),
-        PackageAt::Pack { view, dir, alloc } => {
+        PackageAt::Pack { view, dir } => {
             let dir = if dir == "/" { dir } else { dir.strip_suffix('/').unwrap_or(dir) };
             let root = ScriptRoot::git(dir).map_err(|error| SandboxFilesError::RepoDir { dir: error.dir.to_string() })?;
             // A git package sees its repository (D230): the record whole, by path from its root.
@@ -73,7 +73,7 @@ pub fn sandbox_files(at: PackageAt<'_>) -> Result<Files, SandboxFilesError> {
                         None => return Err(SandboxFilesError::SubmoduleCommit { path: entry.path.to_string() }),
                     }
                 } else {
-                    match entry.read_in(alloc) {
+                    match entry.read_in() {
                         Ok(FileBytes::Borrowed(s)) => ListedBytes::Static(s),
                         Ok(FileBytes::Owned(v)) => ListedBytes::Owned(v),
                         Err(why) => return Err(SandboxFilesError::Unread { path: entry.path.to_string(), why }),
@@ -152,7 +152,7 @@ mod tests {
         }).sum();
         let mut digest = [0u8; 32];
         digest[..20].copy_from_slice(&[0x95; 20]);
-        let mut builder = match Builder::new(Kind::Git, digest, limits, total, blaze_own::testing::heap().alloc()) {
+        let mut builder = match Builder::new(Kind::Git, digest, limits, total) {
             Ok(builder) => builder,
             Err(err) => panic!("a builder: {err:?}"),
         };
@@ -246,25 +246,24 @@ mod tests {
             ("crates/rpc/rpc-eth-api/Cargo.toml", DEP_MANIFEST),
             ("crates/rpc/rpc-eth-api/src/core.rs", "pub trait EthApi {}"),
             ("crates/rpc/rpc-eth-api/src/lib.rs", "mod core;"),
-        ], blaze_own::testing::heap().alloc());
+        ]);
         let git: &'static [u8] = alloc::boxed::Box::leak(git.into_boxed_slice());
         let git = match PackView::open_verified(git) {
             Ok(view) => view,
             Err(err) => panic!("a pack: {err:?}"),
         };
-        let registry = pack(&[("Cargo.toml", DEP_MANIFEST), ("src/lib.rs", "")], blaze_own::testing::heap().alloc());
+        let registry = pack(&[("Cargo.toml", DEP_MANIFEST), ("src/lib.rs", "")]);
         let registry: &'static [u8] = alloc::boxed::Box::leak(registry.into_boxed_slice());
         let registry = match PackView::open_verified(registry) {
             Ok(view) => view,
             Err(err) => panic!("a pack: {err:?}"),
         };
 
-        let alloc = blaze_own::testing::heap().shared();
         let cases: Vec<(&str, PackageAt<'_>, Want<'_>)> = vec![
             ("member", PackageAt::Disk(&member), Want::Folder(&member)),
-            ("a package of a tree record", PackageAt::Pack { view: git, dir: "crates/rpc/rpc-eth-api", alloc }, Want::Manifest(DEP_MANIFEST)),
-            ("a package of a tree record, folder with `/`", PackageAt::Pack { view: git, dir: "crates/rpc/rpc-eth-api/", alloc }, Want::Manifest(DEP_MANIFEST)),
-            ("registry dependency", PackageAt::Pack { view: registry, dir: "", alloc }, Want::Manifest(DEP_MANIFEST)),
+            ("a package of a tree record", PackageAt::Pack { view: git, dir: "crates/rpc/rpc-eth-api" }, Want::Manifest(DEP_MANIFEST)),
+            ("a package of a tree record, folder with `/`", PackageAt::Pack { view: git, dir: "crates/rpc/rpc-eth-api/" }, Want::Manifest(DEP_MANIFEST)),
+            ("registry dependency", PackageAt::Pack { view: registry, dir: "" }, Want::Manifest(DEP_MANIFEST)),
         ];
         for (what, at, want) in &cases {
             let listing = match sandbox_files(*at) {
@@ -299,9 +298,9 @@ mod tests {
             Err(err) => panic!("a git record: {err:?}"),
         };
         for dir in ["/", "/crates", "crates//", "crates/../rpc"] {
-            assert!(matches!(sandbox_files(PackageAt::Pack { view: repo, dir, alloc }), Err(super::SandboxFilesError::RepoDir { .. })));
+            assert!(matches!(sandbox_files(PackageAt::Pack { view: repo, dir }), Err(super::SandboxFilesError::RepoDir { .. })));
         }
-        let served = match sandbox_files(PackageAt::Pack { view: repo, dir: "crates/rpc/rpc-eth-api/", alloc }) {
+        let served = match sandbox_files(PackageAt::Pack { view: repo, dir: "crates/rpc/rpc-eth-api/" }) {
             Ok(files) => files,
             Err(err) => panic!("a git listing: {err:?}"),
         };

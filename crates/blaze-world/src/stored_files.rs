@@ -60,7 +60,7 @@ impl StoredBytes for StoredFiles {
 
 #[cfg(test)]
 mod tests {
-    use blaze_build_script::guarded::GuardedVec;
+    use alloc::vec::Vec;
     use blaze_build_script::outputs::{FileLimits, FileMode, OutFileRef, Outputs, StoredBytes, StoredRef, StoredWhy};
     use blaze_unit_graph::UnitId;
 
@@ -72,7 +72,6 @@ mod tests {
     /// `NotThere`, each a typed error naming the digest, never an empty file.
     #[test]
     fn exported_records_read_their_stored_files_from_the_folder() {
-        let alloc = blaze_own::testing::heap().alloc();
         let dir = std::env::current_dir().expect("test working directory")
             .join(".work")
             .join(std::format!("blaze-world-stored-{}", std::process::id()));
@@ -90,18 +89,18 @@ mod tests {
         if let Err(err) = std::fs::write(dir.join("files").join(const_hex::encode_to_str(&digest, &mut hex).expect("exact hex output buffer")), bytes) {
             panic!("the stored file: {err:?}");
         }
-        let mut outputs = Outputs::new_in("/target/debug/build/x-0/out", alloc);
-        if let Err(err) = outputs.add_stored("bindings.rs", len, FileMode::Plain, digest, FileLimits::DEFAULT, alloc) {
+        let mut outputs = Outputs::new_in("/target/debug/build/x-0/out");
+        if let Err(err) = outputs.add_stored("bindings.rs", len, FileMode::Plain, digest, FileLimits::DEFAULT) {
             panic!("a stored file: {err:?}");
         }
-        if let Err(err) = outputs.add_stored("gone.rs", 3, FileMode::Plain, [7; 32], FileLimits::DEFAULT, alloc) {
+        if let Err(err) = outputs.add_stored("gone.rs", 3, FileMode::Plain, [7; 32], FileLimits::DEFAULT) {
             panic!("a stored file: {err:?}");
         }
-        let mut record = GuardedVec::new_in(alloc);
+        let mut record = Vec::new();
         outputs.encode_into(&mut record);
 
         let read = |folder: Option<std::path::PathBuf>| {
-            let records = match ScriptRecords::new([(UnitId(3), record.as_slice())], alloc) {
+            let records = match ScriptRecords::new([(UnitId(3), record.as_slice())]) {
                 Ok(records) => records,
                 Err(err) => panic!("a record: {err:?}"),
             };

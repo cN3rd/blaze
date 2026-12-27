@@ -18,7 +18,7 @@ const CUTS: Cuts<'static> = Cuts { macro_side: Some(ProfilePanic::Abort), script
 
 #[test]
 fn an_abort_profile_aborts_the_target_side() {
-    let bin = blaze_own::String::from_str_in("main", blaze_own::testing::heap().alloc());
+    let bin = alloc::string::String::from("main");
     for kind in [UnitKind::Lib, UnitKind::Bin(bin)] {
         assert_eq!(unit_panic(ProfilePanic::Abort, Side::Target, &kind, &CUTS), Ok(ProfilePanic::Abort), "workspace target-side crates take the profile's abort");
     }

@@ -31,11 +31,8 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-#![cfg_attr(feature = "std", feature(allocator_ext))]
-#![feature(btreemap_alloc)]
 extern crate alloc;
 
-use blaze_own::cap::VecCompat;
 #[cfg(any(test, feature = "std"))]
 extern crate std;
 
@@ -60,19 +57,18 @@ mod toolchain;
 #[cfg(test)]
 mod tests;
 
+use alloc::{boxed::Box, string::String, vec::Vec};
 use core::fmt;
+use elsa::sync::FrozenVec;
 
-use blaze_build_script::guarded::{GuardedString, GuardedVec};
 use blaze_fetch::PackView;
+use blaze_fetch::pack::FileBytes;
 use blaze_id::{ContentId, CrateItemKey};
 use blaze_manifest::lock::{Lock, LockId};
-use blaze_own::found::{Found, Unread};
-use blaze_own::Alloc;
-use blaze_own::Bump;
-use alloc::vec::Vec;
+use blaze_scope::resolve::Unread;
 use blaze_scope::crate_env::{CrateEnv, MemberDirError, RepoDirError};
 use blaze_scope::graph::Sysroot;
-use blaze_scope::resolve::{CrateInput, Names, NamesError, SourceTexts, resolve_crates};
+use blaze_scope::resolve::{CrateInput, Names, NamesError, ScopeStorage, SourceTexts, resolve_crates};
 use blaze_scope::task::Par;
 use blaze_scope::units::{RefusedCrate, UnitsError};
 use blaze_unit_graph::{SourceError, StoreSources, UnitId};
@@ -86,38 +82,56 @@ pub use script::{ScriptRecords, ScriptRecordsError, joined, script_subject};
 pub use stored_files::StoredFiles;
 pub use toolchain::{Needs, Toolchain, ToolchainCrate};
 
-/// Scratch storage paired with the allocator that owns its buffer.
-pub(crate) struct Scoped<'a, T>(Vec<T>, Alloc<'a>);
+type CfgAtom<'w> = (&'w str, Option<&'w str>);
+type Dependency<'w> = (&'w str, usize);
+type ReadCause = dyn fmt::Display + Send + Sync;
 
-impl<'a, T> Scoped<'a, T> {
-    fn new( values: Vec<T>, alloc: Alloc<'a>) -> Self {
-        Self(values, alloc)
+/// Owns data produced while assembling and reading a world. The world can
+/// lend these entries to the resolver while other readers append new entries.
+#[derive(Default)]
+pub struct WorldStorage<'w> {
+    strings: FrozenVec<String>,
+    bytes: FrozenVec<Vec<u8>>,
+    paths: FrozenVec<Vec<&'w str>>,
+    cfg: FrozenVec<Vec<CfgAtom<'w>>>,
+    deps: FrozenVec<Vec<Dependency<'w>>>,
+    errors: FrozenVec<Box<ReadCause>>,
+}
+
+impl<'w> WorldStorage<'w> {
+    pub fn new() -> Self {
+        Self::default()
     }
 
-    // Arm every sibling before the first deallocation. Locals drop in reverse order.
-    fn take( values: &mut Vec<T>, alloc: Alloc<'a>) -> Self {
-        Self::new(core::mem::replace(values, Vec::new()), alloc)
+    fn text(&self, text: impl Into<String>) -> &str {
+        self.strings.push_get(text.into())
+    }
+
+    fn pack_bytes(&self, pack: PackView<'w>, path: &str) -> Result<Option<&[u8]>, blaze_fetch::PackRefused> {
+        Ok(pack.read(path)?.map(|file| match file.bytes {
+            FileBytes::Borrowed(bytes) => bytes,
+            FileBytes::Owned(bytes) => self.bytes.push_get(bytes),
+        }))
+    }
+
+    fn unread(&self, path: &str, why: impl fmt::Display + Send + Sync + 'static) -> Unread<'_> {
+        Unread { path: self.text(path), why: self.errors.push_get(Box::new(why)) }
     }
 }
 
-impl<T> core::ops::Deref for Scoped<'_, T> {
-    type Target = Vec<T>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
+fn initial_vec<T>(capacity: usize) -> Vec<T> {
+    // Initial reservations are bounded even when the final count is known.
+    Vec::with_capacity(capacity.min(65_536 / core::mem::size_of::<T>().max(1)))
 }
 
-impl<T> core::ops::DerefMut for Scoped<'_, T> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
-    }
+fn initial_text(capacity: usize) -> String {
+    String::with_capacity(capacity.min(65_536))
 }
 
-impl<T> Drop for Scoped<'_, T> {
-    fn drop(&mut self) {
-        {  self.0.clear(); self.0.shrink_to_fit(); }
-    }
+#[cfg(test)]
+fn world_storage() -> &'static WorldStorage<'static> {
+    static STORAGE: std::sync::LazyLock<WorldStorage<'static>> = std::sync::LazyLock::new(WorldStorage::new);
+    &STORAGE
 }
 
 #[cfg(test)]
@@ -177,26 +191,26 @@ fn manifest_view<'b, 'w>(
 pub trait Tree {
     /// Optional checkout inventory for a tree-relative root. Return paths in
     /// [`SourceTexts::dir_modules`] form, held by the tree or the world arena.
-    fn dir_modules<'w>(&'w self, _root: &str, _bump: Bump<'w>) -> Result<Option<&'w [&'w str]>, Unread<'w>> {
+    fn dir_modules<'w>(&'w self, _root: &str, _storage: &'w WorldStorage<'w>) -> Result<Option<&'w [&'w str]>, Unread<'w>> {
         Ok(None)
     }
 
     /// A TABLE's bytes of the file at `path`, or `None` when the table has none: the form for a
     /// tree that cannot fail to read (a test's table, an empty tree), reached through
-    /// [`Tree::source`]'s default as [`Found::of_table`]. A tree that reads a disk or a store
-    /// gives [`Tree::source`] itself, with its failures as [`Found::Unknown`], as
+    /// [`Tree::source`]'s default. A tree that reads a disk or a store
+    /// gives [`Tree::source`] itself, with its failures as [`Unread`], as
     /// [`SourceTexts::source`] does one level up.
     fn file(&self, path: &str) -> Option<&[u8]> {
         let _ = path;
         None
     }
 
-    /// The bytes of the file at `path`: [`Found::Known`], [`Found::Absent`] when the tree has
-    /// none, or [`Found::Unknown`] when it could not be read (a permission, the driver): the
+    /// The bytes of the file at `path`: `Ok(Some(bytes))`, `Ok(None)` when the tree has
+    /// none, or [`Unread`] when it could not be read (a permission, the driver): the
     /// asker fails naming the file, never reads it as absent. By default the table's
     /// [`Tree::file`].
-    fn source(&self, path: &str) -> Found<&[u8], Unread<'_>> {
-        Found::of_table(self.file(path))
+    fn source(&self, path: &str) -> Result<Option<&[u8]>, Unread<'_>> {
+        Ok(self.file(path))
     }
 }
 
@@ -240,20 +254,20 @@ pub trait Packages<'w> {
 /// The fetch store and the checkout's path packages: a registry or git package from its record
 /// (`StoreSources::files`), a path package from the directory the caller's layout found it in.
 pub struct Fetched<'s, 'l, 'w, R: Records<'w>> {
-    pub store: &'s mut StoreSources<'l, 'w, 'w, R>,
+    pub store: &'s mut StoreSources<'l, 'w, R>,
     /// Each path package in the checkout, by lock id.
     pub paths: &'s [CheckoutPath<'w>],
-    pub lock: &'l Lock<'w>,
-    pub alloc: Bump<'w>,
+    pub lock: &'l Lock,
+    pub storage: &'w WorldStorage<'w>,
 }
 
-fn checkout_place<'w>(paths: &[CheckoutPath<'w>], package: LockId, name: &str, bump: Bump<'w>) -> Result<Place<'w>, WorldError<'w>> {
+fn checkout_place<'w>(paths: &[CheckoutPath<'w>], package: LockId, name: &str, storage: &'w WorldStorage<'w>) -> Result<Place<'w>, WorldError<'w>> {
     let mut entries = paths.iter().filter(|entry| entry.id == package);
     let Some(first) = entries.next() else {
-        return Err(WorldError::PathNotPlaced { package: bump.alloc_str(name) });
+        return Err(WorldError::PathNotPlaced { package: storage.text(name) });
     };
     if entries.any(|entry| entry != first) {
-        return Err(WorldError::PathNotPlaced { package: bump.alloc_str(name) });
+        return Err(WorldError::PathNotPlaced { package: storage.text(name) });
     }
     Ok(match first.kind {
         PathKind::Member => Place::Checkout { dir: first.dir },
@@ -265,10 +279,10 @@ impl<'w, R: Records<'w>> Packages<'w> for Fetched<'_, '_, 'w, R> {
     fn place(&mut self, package: LockId) -> Result<Place<'w>, WorldError<'w>> {
         let p = self.lock.packages.get(package.index()).ok_or(WorldError::SourceRecord { package: "invalid lock package index" })?;
         if matches!(p.source, blaze_manifest::lock::LockSource::Path) {
-            return checkout_place(self.paths, package, &p.name, self.alloc);
+            return checkout_place(self.paths, package, &p.name, self.storage);
         }
         let (view, dir) = self.store.files(package).map_err(WorldError::Source)?;
-        Ok(Place::Pack { view, dir: self.alloc.alloc_str(&dir) })
+        Ok(Place::Pack { view, dir: self.storage.text(dir) })
     }
 }
 
@@ -315,20 +329,20 @@ pub struct Crate<'w> {
 
 /// Every crate's input, and where their files are.
 pub struct World<'w> {
-    pub crates: GuardedVec<'w, Crate<'w>>,
+    pub crates: Vec<Crate<'w>>,
     pub texts: Texts<'w>,
     pub sysroot: Sysroot,
     /// The toolchain's crates are the first this many.
     pub toolchain_crates: u32,
     /// Per unit of the graph, the crate it is, `None` when it is not one of the names set.
-    pub crate_of_unit: GuardedVec<'w, Option<u32>>,
+    pub crate_of_unit: Vec<Option<u32>>,
     /// The source corrections (D58) read, one per package, in placement order.
-    pub corrections: GuardedVec<'w, Corrected<'w>>,
+    pub corrections: Vec<Corrected<'w>>,
     /// The crates that cannot be made, each at its index in [`Self::crates`] with its typed
     /// refusal (the list's: a member proc macro with no `wasm32-wasip1` cut is
     /// [`UnitsError::NoMacroToolchain`]). Sorted by index, each once. Whoever asks for such a
     /// crate's names is given this, naming it (rule 20); it is never dropped.
-    pub refused: GuardedVec<'w, RefusedCrate<'w>>,
+    pub refused: Vec<RefusedCrate<'w>>,
 }
 
 impl<'w> World<'w> {
@@ -341,24 +355,24 @@ impl<'w> World<'w> {
     }
 
     /// The inputs `resolve_crates` takes, in crate order.
-    pub fn inputs(&self, alloc: Alloc<'w>) -> GuardedVec<'w, CrateInput<'w>> {
-        let mut out = GuardedVec::with_capacity_in(self.crates.len(), alloc);
-        out.extend_from_iter(self.crates.iter().map(|c| c.input));
+    pub fn inputs(&self) -> Vec<CrateInput<'w>> {
+        let mut out = crate::initial_vec(self.crates.len());
+        out.extend(self.crates.iter().map(|c| c.input));
         out
     }
 
     /// Every crate's names, resolved together.
-    pub fn resolve<P: Par>(&self, inputs: &[CrateInput<'w>], par: &P, alloc: Bump<'w>) -> Result<Names<'w>, NamesError<'w>> {
-        resolve_crates(inputs, self.sysroot, &self.texts, par, alloc)
+    pub fn resolve<P: Par>(&self, inputs: &[CrateInput<'w>], par: &P, storage: &'w ScopeStorage<'w>) -> Result<Names<'w>, NamesError<'w>> {
+        resolve_crates(inputs, self.sysroot, &self.texts, par, storage)
     }
 
     /// Every input as bytes, in crate order: what two builders of one graph write equal.
     /// Variable lengths and indices in the crate and refusal rows use a u32 prefix.
     /// A prefix of u32::MAX is followed by the full eight-byte value.
-    pub fn write(&self, out: &mut GuardedVec<'_, u8>) {
+    pub fn write(&self, out: &mut Vec<u8>) {
         // Preserve compact fields below u32::MAX. Escape larger values, including
         // the marker itself, so different inputs cannot alias by truncation.
-        let number = |out: &mut GuardedVec<'_, u8>, n: usize| {
+        let number = |out: &mut Vec<u8>, n: usize| {
             match u32::try_from(n) {
                 Ok(small) if small != u32::MAX => out.extend_from_slice(&small.to_le_bytes()),
                 Ok(_) | Err(_) => {
@@ -367,7 +381,7 @@ impl<'w> World<'w> {
                 }
             }
         };
-        let text = |out: &mut GuardedVec<'_, u8>, s: &str| {
+        let text = |out: &mut Vec<u8>, s: &str| {
             number(out, s.len());
             out.extend_from_slice(s.as_bytes());
         };
@@ -459,61 +473,35 @@ pub enum PackOrigin {
 /// The texts `resolve_crates` reads: tree 0 the checkout, then each pack.
 pub struct Texts<'w> {
     checkout: &'w dyn Tree,
-    packs: &'w [PackView<'w>],
+    packs: Vec<PackView<'w>>,
     /// Each pack's origin, in [`Self::packs`]'s order: tree `k` (1 and up) is `origins[k - 1]`.
-    origins: &'w mut [PackOrigin],
+    origins: Vec<PackOrigin>,
     /// Files read corrected (D58): `(tree, path in it, corrected text)`, read in place of the
     /// pack's bytes.
-    corrected: &'w [(u32, &'w str, &'w str)],
+    corrected: Vec<(u32, &'w str, &'w str)>,
     /// Each crate's environment, by crate index ([`SourceTexts::crate_env`]): what its `env!`
     /// reads, `CARGO_MANIFEST_DIR` the root it sees (D96).
     envs: Vec<CrateEnv<'w>>,
-    /// World arena for decompressing compressed `BLZFPK04` pack files on read.
-    bump: Bump<'w>,
+    storage: &'w WorldStorage<'w>,
 }
 
-impl Drop for Texts<'_> {
-    fn drop(&mut self) {
-        {  self.envs.clear(); self.envs.shrink_to_fit(); }
-    }
-}
 
 impl<'w> Texts<'w> {
-    // Some consumers keep World for the lifetime of the process. Freeze the copyable
-    // tables here so the builder's guards always run, even for those callers.
-    fn freeze(
-        checkout: &'w dyn Tree,
-        packs: &[PackView<'w>],
-        origins: &[PackOrigin],
-        corrected: &[(u32, &'w str, &'w str)],
-        envs: &mut Vec<CrateEnv<'w>>,
-        bump: Bump<'w>,
-    ) -> Self {
-        Self {
-            checkout,
-            packs: bump.alloc_slice_copy(packs),
-            origins: bump.alloc_slice_copy(origins),
-            corrected: bump.alloc_slice_copy(corrected),
-            envs: core::mem::replace(envs, Vec::new()),
-            bump,
-        }
-    }
-
     /// The trees after the checkout: the toolchain's packs, then the fetched packages'.
     pub fn packs(&self) -> &[PackView<'w>] {
-        self.packs
+        &self.packs
     }
 
     /// Where each pack of [`Self::packs`] is kept, in the same order.
     pub fn origins(&self) -> &[PackOrigin] {
-        self.origins
+        &self.origins
     }
 
     /// The files read corrected (D58), each `(tree, path in it, corrected text)`: what a reader
     /// of the packs without the checkout (a pool worker's, blaze-cli body_types.rs) reads in
     /// place of the pack's bytes, as [`SourceTexts::read`] here does.
     pub fn corrected(&self) -> &[(u32, &'w str, &'w str)] {
-        self.corrected
+        &self.corrected
     }
 }
 
@@ -521,27 +509,20 @@ impl<'w> Texts<'w> {
     /// The bytes at `path` (`/<tree>/<path in it>`), read corrected (D58) where a correction
     /// was made: `Absent` for a path in no tree or a file no tree holds; `Unknown` when the
     /// checkout's read failed for another reason than absence, or a pack refused the read (a
-    /// submodule's path, a compressed file that does not inflate). Each cause is held in the
-    /// world's arena (`self.bump`, `'w`), as the seam's lifetime asks.
-    fn bytes(&self, path: &str) -> Found<&'w [u8], Unread<'w>> {
+    /// submodule's path, a compressed file that does not inflate).
+    fn bytes(&self, path: &str) -> Result<Option<&'w [u8]>, Unread<'w>> {
         let Some((tree, inner)) = tree_path(path) else {
-            return Found::Absent;
+            return Ok(None);
         };
         if let Some((_, _, text)) = self.corrected.iter().find(|(t, p, _)| index(*t) == tree && *p == inner) {
-            return Found::Known(text.as_bytes());
+            return Ok(Some(text.as_bytes()));
         }
         match tree {
             0 => self.checkout.source(inner),
             n => {
-                let Some(pack) = self.packs.get(n - 1) else { return Found::Absent };
-                match pack.read_slice(inner, self.bump) {
-                    Ok(Some(bytes)) => Found::Known(bytes),
-                    Ok(None) => Found::Absent,
-                    Err(refused) => {
-                        let why: &'w PackReadRefused = self.bump.alloc_val(PackReadRefused(refused));
-                        Found::Unknown(Unread { path: self.bump.alloc_str(path), why })
-                    }
-                }
+                let Some(pack) = self.packs.get(n - 1) else { return Ok(None) };
+                self.storage.pack_bytes(*pack, inner)
+                    .map_err(|why| self.storage.unread(path, PackReadRefused(why)))
             }
         }
     }
@@ -556,32 +537,27 @@ fn tree_path(path: &str) -> Option<(usize, &str)> {
 /// Both checkout and pack discovery receive paths relative to the root's parent.
 /// Discovery removes one layout prefix, so even a literal nested src/ survives.
 struct ModuleFiles<'w> {
-    bump: Bump<'w>,
-    files: Scoped<'w, &'w str>,
+    storage: &'w WorldStorage<'w>,
+    files: Vec<&'w str>,
 }
 
 impl<'w> ModuleFiles<'w> {
-    fn new(bump: Bump<'w>) -> Self {
-        Self { bump, files: Scoped::new(Vec::new(), bump.alloc()) }
+    fn new(storage: &'w WorldStorage<'w>) -> Self {
+        Self { storage, files: Vec::new() }
     }
 
-    fn add(&mut self, entry: &str, path: &str) -> Result<(), Unread<'w>> {
+    fn add(&mut self, entry: &str, path: &str) {
         if path != entry && path.ends_with(".rs") {
-            { let alloc = self.bump.alloc();
-                let name: &'w str = self.bump.alloc_str(&join("src", path, alloc));
-                self.files.push(name);
-            }
+            self.files.push(self.storage.text(join("src", path)));
         }
-        Ok(())
     }
 
     fn finish(self) -> &'w [&'w str] {
-        self.bump.alloc_slice_copy(self.files.as_slice())
+        self.storage.paths.push_get(self.files)
     }
 }
 
-/// A pack's refusal of a read, as the seam's `Display` (`blaze_fetch::PackRefused` is a `Show`,
-/// and this crate does not name blaze-text: its `Debug` names the variant and its fields).
+/// A pack's refusal of a read, as the seam's `Display`.
 struct PackReadRefused(blaze_fetch::PackRefused);
 
 impl fmt::Display for PackReadRefused {
@@ -601,20 +577,17 @@ impl fmt::Display for NotUtf8 {
 
 impl<'w> SourceTexts<'w> for Texts<'w> {
     fn dir_modules(&self, _krate: usize, root: &str) -> Result<Option<&'w [&'w str]>, Unread<'w>> {
-        let invalid = || Unread { path: self.bump.alloc_str(root), why: &"invalid world crate root" };
+        let invalid = || Unread { path: self.storage.text(root), why: &"invalid world crate root" };
         let (tree, inner) = tree_path(root).ok_or_else(invalid)?;
         if inner.split('/').any(|part| matches!(part, "" | "." | "..")) {
             return Err(invalid());
         }
         let Some(at) = tree.checked_sub(1) else {
-            return self.checkout.dir_modules(inner, self.bump);
+            return self.checkout.dir_modules(inner, self.storage);
         };
         let pack = self.packs.get(at).ok_or_else(invalid)?;
         let (prefix, entry) = inner.split_at(inner.rfind('/').map_or(0, |i| i + 1));
-        let row = |index| pack.try_entry(index).map_err(|cause| Unread {
-            path: self.bump.alloc_str(root),
-            why: self.bump.alloc_val(PackReadRefused(cause)),
-        });
+        let row = |index| pack.try_entry(index).map_err(|cause| self.storage.unread(root, PackReadRefused(cause)));
         // A git pack may contain many packages. Seek to this directory's first
         // row, then walk only its contiguous range of verified metadata.
         let (mut low, mut high) = (0, pack.len());
@@ -626,12 +599,12 @@ impl<'w> SourceTexts<'w> for Texts<'w> {
                 high = mid;
             }
         }
-        let mut files = ModuleFiles::new(self.bump);
+        let mut files = ModuleFiles::new(self.storage);
         for at in low..pack.len() {
             let file = row(at)?;
             let Some(path) = file.path.strip_prefix(prefix) else { break };
             match file.mode {
-                blaze_fetch::Mode::File | blaze_fetch::Mode::Exec => files.add(entry, path)?,
+                blaze_fetch::Mode::File | blaze_fetch::Mode::Exec => files.add(entry, path),
                 blaze_fetch::Mode::Link | blaze_fetch::Mode::Submodule => {}
             }
         }
@@ -647,28 +620,25 @@ impl<'w> SourceTexts<'w> for Texts<'w> {
     /// method once those callers are ported.
     fn read(&self, krate: usize, path: &str) -> Option<&'w str> {
         match self.source(krate, path) {
-            Found::Known(text) => Some(text),
-            Found::Absent | Found::Unknown(_) => None,
+            Ok(Some(text)) => Some(text),
+            Ok(None) | Err(_) => None,
         }
     }
 
-    fn source(&self, _krate: usize, path: &str) -> Found<&'w str, Unread<'w>> {
+    fn source(&self, _krate: usize, path: &str) -> Result<Option<&'w str>, Unread<'w>> {
         match self.bytes(path) {
-            Found::Known(bytes) => match core::str::from_utf8(bytes) {
-                Ok(text) => Found::Known(text),
-                Err(error) => {
-                    let why: &'w NotUtf8 = self.bump.alloc_val(NotUtf8(error));
-                    Found::Unknown(Unread { path: self.bump.alloc_str(path), why })
-                }
+            Ok(Some(bytes)) => match core::str::from_utf8(bytes) {
+                Ok(text) => Ok(Some(text)),
+                Err(error) => Err(self.storage.unread(path, NotUtf8(error))),
             },
-            Found::Absent => Found::Absent,
-            Found::Unknown(why) => Found::Unknown(why),
+            Ok(None) => Ok(None),
+            Err(why) => Err(why),
         }
     }
 
     /// Data (`include_bytes!`, `include_str!`) is bytes: a file that is not UTF-8 is read as it
     /// is, never absent (the table default read it through [`SourceTexts::read`]'s UTF-8 check).
-    fn source_data(&self, _krate: usize, _from: &str, path: &str) -> Found<&'w [u8], Unread<'w>> {
+    fn source_data(&self, _krate: usize, _from: &str, path: &str) -> Result<Option<&'w [u8]>, Unread<'w>> {
         self.bytes(path)
     }
 
@@ -681,7 +651,7 @@ impl<'w> SourceTexts<'w> for Texts<'w> {
 #[derive(Debug)]
 pub enum WorldError<'w> {
     /// A fetched package's sources: not in the store, refused, or without its manifest.
-    Source(SourceError<'w>),
+    Source(SourceError),
     /// A path package without one consistent checkout placement.
     PathNotPlaced { package: &'w str },
     /// The crate list (blaze-scope's units list) cannot be made: a kept unit depends on one not
@@ -764,8 +734,8 @@ impl fmt::Display for WorldError<'_> {
 }
 
 /// `a` then `b`, joined by one `/` (none when either is empty).
-fn join<'w>(a: &str, b: &str, alloc: Alloc<'w>) -> GuardedString<'w> {
-    let mut out = GuardedString::with_capacity(a.len() + b.len() + 1, alloc);
+fn join(a: &str, b: &str) -> String {
+    let mut out = crate::initial_text(a.len() + b.len() + 1);
     out.push_str(a);
     if !a.is_empty() && !b.is_empty() && !a.ends_with('/') {
         out.push_str("/");
@@ -779,18 +749,17 @@ fn join<'w>(a: &str, b: &str, alloc: Alloc<'w>) -> GuardedString<'w> {
 /// noted for the output. A row that does not apply cleanly is the package's error.
 #[expect(clippy::too_many_arguments, reason = "one call site, the placement loop's state")]
 fn correct_pack<'w>(
-    row: &blaze_fetch::correct::Row<Alloc<'w>>,
+    row: &blaze_fetch::correct::Row,
     view: PackView<'w>,
     tree: u32,
     dir: &'w str,
-    unit: &'w blaze_unit_graph::Unit<'w>,
+    unit: &'w blaze_unit_graph::Unit,
     corrected: &mut Vec<(u32, &'w str, &'w str)>,
-    used: &mut GuardedVec<'w, Corrected<'w>>,
-    bump: Bump<'w>,
+    used: &mut Vec<Corrected<'w>>,
+    storage: &'w WorldStorage<'w>,
 ) -> Result<(), WorldError<'w>> {
-    let alloc = bump.alloc();
-    let path_of = |file: &str| -> GuardedString<'w> {
-        let mut path = GuardedString::with_capacity_in(dir.len() + file.len() + 1, alloc);
+    let path_of = |file: &str| -> alloc::string::String {
+        let mut path = crate::initial_text(dir.len() + file.len() + 1);
         if !dir.is_empty() {
             path.push_str(dir);
             path.push_str("/");
@@ -804,22 +773,22 @@ fn correct_pack<'w>(
     let files = row
         .correct_crate(&unit.version, |file| {
             let path = path_of(file);
-            match view.read_slice(&path, bump) {
+            match storage.pack_bytes(view, &path) {
                 Ok(bytes) => bytes,
                 Err(error) => {
                     failure = Some((path, PackReadRefused(error)));
                     None
                 }
             }
-        }, blaze_lex::Cpu::BASELINE, alloc)
+        })
         .map_err(|why| {
-            let mut words = GuardedString::new_in(alloc);
+            let mut words = alloc::string::String::new();
             let formatted = match failure {
                 Some((path, error)) => fmt::write(&mut words, format_args!("{}: {error}", path.as_str())),
                 None => fmt::write(&mut words, format_args!("{why}")),
             };
             let why: &str = match formatted {
-                Ok(()) => bump.alloc_str(&words),
+                Ok(()) => storage.text(words),
                 Err(_) => "failed to format the source correction error",
             };
             WorldError::Correction { package: &unit.name, version: &unit.version, why }
@@ -831,14 +800,14 @@ fn correct_pack<'w>(
             version: &unit.version,
             why: "source correction predicate count overflow",
         })?;
-        corrected.push((tree, bump.alloc_str(&path_of(file)), bump.alloc_str(fixed.text.as_str())));
+        corrected.push((tree, storage.text(path_of(file)), storage.text(fixed.text.as_str())));
     }
     used.push(Corrected {
         package: &unit.name,
         version: &unit.version,
         files: files.len(),
         predicates,
-        decision: bump.alloc_str(&row.decision),
+        decision: storage.text(row.decision.as_str()),
     });
     Ok(())
 }
@@ -859,7 +828,7 @@ impl fmt::Display for Corrected<'_> {
     }
 }
 
-fn push_u32(out: &mut GuardedString<'_>, mut n: u32) {
+fn push_u32(out: &mut alloc::string::String, mut n: u32) {
     let mut digits = [0u8; 10];
     for digit in digits.iter_mut().rev() {
         let [ones, ..] = (n % 10).to_le_bytes();

@@ -7,13 +7,9 @@
 //! A crate's cfg is the target's atoms as the toolchain record states them, the profile's
 //! (`debug_assertions`), and a `feature` atom per feature on.
 
-use blaze_own::cap::VecCompat;
-use blaze_build_script::guarded::GuardedString;
 use blaze_id::{ContentId, CrateItemKey};
 use alloc::vec::Vec;
-use blaze_own::Alloc;
-use blaze_own::Bump;
-use blaze_own::DropWith;
+use crate::WorldStorage;
 use blaze_scope::units::{toolchain_edition, toolchain_unit_hasher};
 use blaze_surface::Edition;
 use blaze_toolchain::record::RecordRefused;
@@ -139,32 +135,24 @@ fn hash_cfg(cfg: &mut Vec<(&str, Option<&str>)>, mut part: impl FnMut(&[u8])) {
 
 /// The toolchain crates a graph needs, their packs read and verified once.
 pub struct Toolchain<'w, B> {
-    crates: &'w [ToolchainCrate<'w>],
-    // A static Listed can outlive its opener, and shelf bytes need not be Copy.
+    crates: Vec<ToolchainCrate<'w>>,
     packs: Vec<B>,
-    pack_alloc: Alloc<'w>,
 }
 
-impl<B> Drop for Toolchain<'_, B> {
-    fn drop(&mut self) {
-        drop(core::mem::replace(&mut self.packs, Vec::new()));
-    }
-}
 
 #[derive(Clone, Copy)]
 enum Visit { New, Active, Keyed }
 
-// Manifest rows borrow the shelf record. Only bump-backed data can escape
-// through the finished toolchain. One grant releases all temporary columns.
+// Manifest rows borrow the shelf record while the final crate rows are built.
 struct OpenRows<'b, 'w> {
-    alloc: Alloc<'w>,
+
     all: Vec<blaze_toolchain::UnitRow<'b>>,
     keep_unit: Vec<bool>,
     todo: Vec<u32>,
     at: Vec<usize>,
     crates: Vec<ToolchainCrate<'w>>,
     cfg_target: Vec<(&'w str, Option<&'w str>)>,
-    raw_deps: Vec<&'w mut [(&'w str, usize)]>,
+    raw_deps: Vec<Vec<(&'w str, usize)>>,
     features: Vec<&'w str>,
     cfg: Vec<(&'w str, Option<&'w str>)>,
     deps: Vec<(&'w str, usize)>,
@@ -173,24 +161,6 @@ struct OpenRows<'b, 'w> {
     bytes: Vec<u8>,
 }
 
-impl Drop for OpenRows<'_, '_> {
-    fn drop(&mut self) {
-        let alloc = self.alloc;
-        let _all = crate::Scoped::take(&mut self.all, alloc);
-        let _keep_unit = crate::Scoped::take(&mut self.keep_unit, alloc);
-        let _todo = crate::Scoped::take(&mut self.todo, alloc);
-        let _at = crate::Scoped::take(&mut self.at, alloc);
-        let _crates = crate::Scoped::take(&mut self.crates, alloc);
-        let _cfg_target = crate::Scoped::take(&mut self.cfg_target, alloc);
-        let _raw_deps = crate::Scoped::take(&mut self.raw_deps, alloc);
-        let _features = crate::Scoped::take(&mut self.features, alloc);
-        let _cfg = crate::Scoped::take(&mut self.cfg, alloc);
-        let _deps = crate::Scoped::take(&mut self.deps, alloc);
-        let _state = crate::Scoped::take(&mut self.state, alloc);
-        let _path = crate::Scoped::take(&mut self.path, alloc);
-        let _bytes = crate::Scoped::take(&mut self.bytes, alloc);
-    }
-}
 
 /// Optional `std` features and dependencies exclusively enabling DWARF/Mach-O/ELF backtrace
 /// symbolization (`library/std/Cargo.toml` `backtrace = [...]`). Host proc-macro `.dylib`s and
@@ -203,9 +173,8 @@ const STD_BACKTRACE_DEPS: &[&str] = &["addr2line", "object", "miniz_oxide"];
 impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
     /// Opens toolchain `id`'s manifest on `shelf` and reads the pack of every unit `needs`
     /// reaches for `triple`.
-    pub fn open<S: Shelf<Bytes = B>>(shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, alloc: Bump<'w>) -> Result<Toolchain<'w, B>, WorldError<'w>> {
-        let bump = alloc;
-        { let alloc = bump.alloc(); Self::open_inner(shelf, id, triple, needs, true, true, bump, alloc) }
+    pub fn open<S: Shelf<Bytes = B>>(shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, storage: &'w WorldStorage<'w>) -> Result<Toolchain<'w, B>, WorldError<'w>> {
+        Self::open_inner(shelf, id, triple, needs, true, true, storage)
     }
 
     /// Opens toolchain `id`'s manifest on `shelf` with `std`'s optional `backtrace` DWARF
@@ -214,22 +183,19 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
     /// executables that emit zero DWARF info; `core`/`alloc`/etc. keep the exact same
     /// [`CrateItemKey`]s as [`Toolchain::open`] while `std` (and crates depending on it) receive
     /// distinct content-addressed keys (Rule 21).
-    pub fn open_without_std_backtrace<S: Shelf<Bytes = B>>(shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, alloc: Bump<'w>) -> Result<Toolchain<'w, B>, WorldError<'w>> {
-        let bump = alloc;
-        { let alloc = bump.alloc(); Self::open_inner(shelf, id, triple, needs, true, false, bump, alloc) }
+    pub fn open_without_std_backtrace<S: Shelf<Bytes = B>>(shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, storage: &'w WorldStorage<'w>) -> Result<Toolchain<'w, B>, WorldError<'w>> {
+        Self::open_inner(shelf, id, triple, needs, true, false, storage)
     }
 
     /// Opens toolchain `id`'s manifest on `shelf` and computes every kept toolchain crate's
     /// metadata and key identically to [`Toolchain::open`], without reading or hashing any
     /// toolchain pack from the shelf. Packs are opened on demand through `SyncLazyTrees`.
-    pub fn open_manifest_only<S: Shelf<Bytes = B>>(shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, alloc: Bump<'w>) -> Result<Toolchain<'w, B>, WorldError<'w>> {
-        let bump = alloc;
-        { let alloc = bump.alloc(); Self::open_inner(shelf, id, triple, needs, false, true, bump, alloc) }
+    pub fn open_manifest_only<S: Shelf<Bytes = B>>(shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, storage: &'w WorldStorage<'w>) -> Result<Toolchain<'w, B>, WorldError<'w>> {
+        Self::open_inner(shelf, id, triple, needs, false, true, storage)
     }
 
     fn open_inner<S: Shelf<Bytes = B>>(
-        shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, load_packs: bool, std_backtrace: bool, bump: Bump<'w>,
-        alloc: Alloc<'w>,
+        shelf: &mut S, id: ToolchainId, triple: &'w str, needs: Needs, load_packs: bool, std_backtrace: bool, storage: &'w WorldStorage<'w>,
     ) -> Result<Toolchain<'w, B>, WorldError<'w>> {
         let manifest = blaze_toolchain::shelf::open_manifest(shelf, id).map_err(WorldError::Toolchain)?;
         let location = shelf.at();
@@ -237,7 +203,7 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
         let view = crate::manifest_view(manifest.as_ref(), id, &*shelf)?;
         let sys = blaze_toolchain::sysroot(&view, triple, false).ok_or(WorldError::NoTarget { triple })?;
         let mut rows = OpenRows {
-            alloc,
+
             all: Vec::new(),
             keep_unit: Vec::new(),
             todo: Vec::new(),
@@ -290,13 +256,13 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
         }
         at.reserve_exact(all.len());
         at.resize(all.len(), usize::MAX);
-        let mut tc = Toolchain { crates: &[], packs: Vec::new(), pack_alloc: alloc };
+        let mut tc = Toolchain { crates: Vec::new(), packs: Vec::new() };
         for (name, value) in view.cfg(triple).ok_or(WorldError::NoTarget { triple })? {
-            cfg_target.push((&*bump.alloc_str(name), value.map(|v| &*bump.alloc_str(v))));
+            cfg_target.push((&*storage.text(name), value.map(|v| &*storage.text(v))));
         }
         // First the rows, then their dependencies by index among the kept.
         // Reuse the buffers across rows. Only the populated slices live in the toolchain.
-        let mut base = GuardedString::with_capacity(16, alloc);
+        let mut base = crate::initial_text(16);
         let cfg_capacity = cfg_target.len().checked_add(PROFILE.len() + 1).ok_or_else(too_large)?;
         cfg.reserve_exact(cfg_capacity);
         for (u, ((row, &keep), slot)) in all.iter().zip(keep_unit.iter()).zip(at.as_mut_slice().iter_mut()).enumerate() {
@@ -305,9 +271,9 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
                 continue;
             }
             let krate = view.krate(row.krate);
-            let name = bump.alloc_str(krate.lib);
+            let name = storage.text(krate.lib);
             let (edition, implicit) = toolchain_edition(krate.edition, row.kind)
-                .map_err(|_| WorldError::ToolchainEdition { krate: name, written: bump.alloc_str(krate.edition) })?;
+                .map_err(|_| WorldError::ToolchainEdition { krate: name, written: storage.text(krate.edition) })?;
             let pack_idx = if load_packs {
                 let pack = blaze_toolchain::shelf::open_pack(shelf, id, &krate).map_err(WorldError::Toolchain)?;
                 let idx = tc.packs.len();
@@ -329,16 +295,16 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
             let pack_root = if dir.is_empty() || matches!(row.root.strip_prefix(dir), Some(rest) if rest.starts_with('/')) {
                 row.root
             } else {
-                relative = join(dir, row.root, alloc);
+                relative = join(dir, row.root);
                 relative.as_str()
             };
-            let root = join(&base, pack_root, alloc);
+            let root = join(&base, pack_root);
             let strip_bt = !std_backtrace && krate.role == Role::Std;
             features.clear();
             features.extend(
                 row.features()
                     .filter(|f| !strip_bt || !STD_BACKTRACE_FEATURES.contains(f))
-                    .map(|f| &*bump.alloc_str(f)),
+                    .map(|f| &*storage.text(f)),
             );
             features.as_mut_slice().sort_unstable();
             features.dedup();
@@ -371,24 +337,24 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
                 deps.extend(
                     row.deps()
                         .filter(|(n, _)| !strip_bt || !STD_BACKTRACE_DEPS.contains(n))
-                        .map(|(n, d)| (&*bump.alloc_str(n), crate::index(d))),
+                        .map(|(n, d)| (&*storage.text(n), crate::index(d))),
                 );
             }
-            raw_deps.push(bump.alloc_slice_copy(deps.as_slice()));
+            raw_deps.push(core::mem::take(deps));
             *slot = index;
             crates.push(ToolchainCrate {
                 name,
-                version: bump.alloc_str(krate.version),
+                version: storage.text(krate.version),
                 unit: u32::try_from(u).map_err(|_| too_large())?,
                 key: CrateItemKey(key.finish()),
                 edition,
                 implicit,
                 sysroot: row.sysroot,
-                root: bump.alloc_str(&root),
-                shown_from: bump.alloc_str(&base),
-                features: bump.alloc_slice_copy(features.as_slice()),
+                root: storage.text(root),
+                shown_from: storage.text(base.as_str()),
+                features: storage.paths.push_get(core::mem::take(features)),
                 deps: &[],
-                cfg: bump.alloc_slice_copy(cfg.as_slice()),
+                cfg: storage.cfg.push_get(core::mem::take(cfg)),
                 proc_macro,
                 role: krate.role,
                 pack: pack_idx,
@@ -447,11 +413,10 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
                 *state.get_mut(c).ok_or_else(missing_row)? = Visit::Keyed;
             }
         }
-        for (c, slot) in crates.as_mut_slice().iter_mut().zip(raw_deps.as_mut_slice().iter_mut()) {
-            let deps = core::mem::take(slot);
-            c.deps = deps;
+        for (c, deps) in crates.iter_mut().zip(core::mem::take(raw_deps)) {
+            c.deps = storage.deps.push_get(deps);
         }
-        tc.crates = bump.alloc_slice_copy(crates.as_slice());
+        tc.crates = core::mem::take(crates);
         if tc.core().is_none() {
             return Err(WorldError::NoToolchainCrate { role: "core" });
         }
@@ -467,7 +432,7 @@ impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
 
 impl<'w, B: AsRef<[u8]>> Toolchain<'w, B> {
     pub fn crates(&self) -> &[ToolchainCrate<'w>] {
-        self.crates
+        &self.crates
     }
 
     /// The verified pack bytes, or the empty slice (never a valid pack) for an
@@ -548,10 +513,9 @@ mod tests {
             ("target_os", Some("windows")),
             ("windows", None),
         ];
-        let heap = blaze_own::testing::heap();
-        let (id, files) = crate::fixture::shelf("x86_64-pc-windows-msvc", crate::fixture::STD, WIN_CFG, heap.alloc());
+        let (id, files) = crate::fixture::shelf("x86_64-pc-windows-msvc", crate::fixture::STD, WIN_CFG);
         let mut shelf = MemShelf(&files);
-        let bump = blaze_own::testing::bump();
+        let bump = &crate::WorldStorage::new();
         let tc = match super::Toolchain::open(
             &mut shelf,
             id,
@@ -593,9 +557,7 @@ mod tests {
     type Files = alloc::vec::Vec<(alloc::string::String, alloc::vec::Vec<u8>)>;
 
     fn make_shelf(ecs_edition: &'static str, permuted: bool) -> (ToolchainId, Files) {
-        let heap = blaze_own::testing::heap();
-        let alloc = heap.alloc();
-        let pack = crate::fixture::pack(&[("src/lib.rs", "#![no_core]\n")], alloc);
+        let pack = crate::fixture::pack(&[("src/lib.rs", "#![no_core]\n")]);
         let Some(pack_digest) = blaze_toolchain::shelf::pack_digest(&pack) else { panic!("pack footer") };
         let pack_hex = alloc::string::String::from(blaze_toolchain::Hex::of(&pack_digest).as_str());
         let krate = |name: &'static str, edition: &'static str, role: blaze_toolchain::Role| blaze_toolchain::record::CrateIn {
@@ -647,7 +609,7 @@ mod tests {
         }
         let cfg = [("target_os", Some("linux")), ("unix", None)];
         let target = blaze_toolchain::record::TargetIn { triple: TRIPLE, units: &units, cfg: &cfg };
-        let manifest = crate::fixture::manifest_bytes(&crates, &[target], alloc);
+        let manifest = crate::fixture::manifest_bytes(&crates, &[target]);
         let id = blaze_toolchain::ToolchainView::id_of_bytes(&manifest);
         let mut files = alloc::vec::Vec::new();
         files.push((alloc::string::String::from(blaze_toolchain::Hex::of(&id.0).as_str()), manifest));
@@ -659,14 +621,15 @@ mod tests {
     fn requested_test_library_must_exist() {
         let (id, files) = make_shelf("2024", false);
         let needs = Needs { test: true, ..ALL };
-        let opened = Toolchain::open(&mut MemShelf(&files), id, TRIPLE, needs, blaze_own::testing::bump());
+        let storage = crate::WorldStorage::new();
+        let opened = Toolchain::open(&mut MemShelf(&files), id, TRIPLE, needs, &storage);
         assert!(matches!(opened, Err(crate::WorldError::NoToolchainCrate { role: "test" })));
     }
 
     #[test]
     fn manifest_only_matches_full_without_access_to_packs() {
         let (id, files) = make_shelf("2024", false);
-        let bump = blaze_own::testing::bump();
+        let bump = &crate::WorldStorage::new();
         let full = match Toolchain::open(&mut MemShelf(&files), id, TRIPLE, ALL, bump) {
             Ok(tc) => tc,
             Err(err) => panic!("{}: {err:?}", "full"),
@@ -690,7 +653,7 @@ mod tests {
     #[test]
     fn unrelated_needs_shift_roots_without_moving_keys() {
         let (id, files) = make_shelf("2024", false);
-        let bump = blaze_own::testing::bump();
+        let bump = &crate::WorldStorage::new();
         let needs = Needs { proc_macro: false, ..ALL };
         let small = match Toolchain::open(&mut MemShelf(&files), id, TRIPLE, needs, bump) {
             Ok(tc) => tc,
@@ -715,9 +678,8 @@ mod tests {
         let (id, files) = crate::fixture::shelf_with_targets(
             &[(TRIPLE, CFG), (OTHER, CFG)],
             crate::fixture::STD,
-            blaze_own::testing::heap().alloc(),
         );
-        let bump = blaze_own::testing::bump();
+        let bump = &crate::WorldStorage::new();
         let arm = match Toolchain::open(&mut MemShelf(&files), id, TRIPLE, ALL, bump) {
             Ok(tc) => tc,
             Err(err) => panic!("{}: {err:?}", "arm"),
@@ -736,7 +698,7 @@ mod tests {
     fn feature_and_dependency_order_do_not_move_keys() {
         let (id, files) = make_shelf("2024", false);
         let (other_id, other) = make_shelf("2024", true);
-        let bump = blaze_own::testing::bump();
+        let bump = &crate::WorldStorage::new();
         let first = match Toolchain::open(&mut MemShelf(&files), id, TRIPLE, ALL, bump) {
             Ok(tc) => tc,
             Err(err) => panic!("{}: {err:?}", "first"),
@@ -758,8 +720,7 @@ mod tests {
         // The manifest writer refuses unordered target atoms. Exercise the
         // combined target, script and profile set at the production hash step.
         let digest = |atoms: &[(&str, Option<&str>)]| {
-            let alloc = blaze_own::testing::bump().alloc();
-            let mut cfg = crate::Scoped::new({ <[_]>::to_vec(atoms) }, alloc);
+            let mut cfg = { <[_]>::to_vec(atoms) };
             let mut key = blaze_ids::Hasher::new("test toolchain cfg");
             hash_cfg(&mut cfg, |bytes| {
                 key.part(bytes);
@@ -778,7 +739,7 @@ mod tests {
     #[test]
     fn only_std_and_its_dependents_move_without_backtrace() {
         let (id, files) = make_shelf("2024", false);
-        let bump = blaze_own::testing::bump();
+        let bump = &crate::WorldStorage::new();
         let full = match Toolchain::open(&mut MemShelf(&files), id, TRIPLE, ALL, bump) {
             Ok(tc) => tc,
             Err(err) => panic!("{}: {err:?}", "full"),
@@ -795,7 +756,7 @@ mod tests {
 
     #[test]
     fn toolchain_open_accepts_rust_edition_and_rejects_unknown_edition() {
-        let bump = blaze_own::testing::bump();
+        let bump = &crate::WorldStorage::new();
         let (ok_id, ok_files) = make_shelf("2024", false);
         let mut ok_shelf = MemShelf(&ok_files);
         let tc = match super::Toolchain::open(

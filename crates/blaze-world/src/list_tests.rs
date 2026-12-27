@@ -13,11 +13,11 @@
 use alloc::boxed::Box as StdBox;
 use alloc::collections::BTreeMap as StdMap;
 use alloc::string::String as StdString;
+use crate::world_storage;
 use alloc::vec::Vec as StdVec;
 
 use blaze_fetch::PackView;
 use blaze_manifest::lock::{Lock, LockId};
-use blaze_own::Alloc;
 use blaze_scope::units::UnitsError;
 use blaze_toolchain::{Shelf, ToolchainId};
 use blaze_unit_graph::{CfgAtom, Unit, UnitGraph, UnitId, UnitKind};
@@ -36,13 +36,7 @@ const TARGET_CFG: &[(&str, Option<&str>)] = &[("target_os", Some("macos")), ("un
 const MACRO_CFG: &[(&str, Option<&str>)] = &[("target_arch", Some("wasm32")), ("target_family", Some("wasm")), ("target_os", Some("wasi"))];
 const RUST21: PackageEdition = PackageEdition { syntax: Syntax::Edition2021 };
 
-fn a() -> Alloc<'static> {
-    blaze_own::testing::heap().alloc()
-}
 
-fn b() -> blaze_own::Bump<'static> {
-    blaze_own::testing::bump()
-}
 
 /// A shelf in memory, by hex name.
 struct Memory(StdMap<StdString, StdVec<u8>>);
@@ -68,9 +62,9 @@ impl Shelf for Memory {
 /// The fixture's toolchain cut for the target and, when `macro_side`, for `wasm32-wasip1`.
 fn shelf(macro_side: bool) -> (ToolchainId, Memory) {
     let (id, files) = if macro_side {
-        crate::fixture::shelf_with_macro_side(TRIPLE, crate::fixture::STD, TARGET_CFG, MACRO_CFG, a())
+        crate::fixture::shelf_with_macro_side(TRIPLE, crate::fixture::STD, TARGET_CFG, MACRO_CFG)
     } else {
-        crate::fixture::shelf(TRIPLE, crate::fixture::STD, TARGET_CFG, a())
+        crate::fixture::shelf(TRIPLE, crate::fixture::STD, TARGET_CFG)
     };
     (id, Memory(files.into_iter().collect()))
 }
@@ -96,21 +90,21 @@ version = "0.1.0"
 dependencies = ["dep"]
 "#;
 
-fn lock() -> &'static Lock<'static> {
-    let lock = match Lock::read(LOCK.as_bytes(), a()) {
+fn lock() -> &'static Lock {
+    let lock = match Lock::read(LOCK.as_bytes()) {
         Ok(value) => value,
         Err(err) => panic!("the lock reads: {err:?}"),
     };
     StdBox::leak(StdBox::new(lock))
 }
 
-fn unit(lock: &Lock<'static>, name: &str, kind: UnitKind<'static>, for_host: bool, deps: &[(&str, u32)]) -> Unit<'static> {
+fn unit(lock: &Lock, name: &str, kind: UnitKind, for_host: bool, deps: &[(&str, u32)]) -> Unit {
     crate::tests::unit(lock, name, kind, for_host, RUST21, deps, None)
 }
 
 /// 0 `dep` for the target, 1 `dep` for the host, 2 `pm` (proc macro, on the host's `dep`),
 /// 3 `app` (on the target's `dep` and on `pm`).
-fn graph(lock: &Lock<'static>) -> &'static UnitGraph<'static> {
+fn graph(lock: &Lock) -> &'static UnitGraph {
     fixture_graph([
         unit(lock, "dep", UnitKind::Lib, false, &[]),
         unit(lock, "dep", UnitKind::Lib, true, &[]),
@@ -121,7 +115,7 @@ fn graph(lock: &Lock<'static>) -> &'static UnitGraph<'static> {
 
 /// [`graph`]'s units in the reverse order (unit `i` is [`graph`]'s `3 - i`): one graph, its
 /// units numbered otherwise.
-fn graph_reversed(lock: &Lock<'static>) -> &'static UnitGraph<'static> {
+fn graph_reversed(lock: &Lock) -> &'static UnitGraph {
     fixture_graph([
         unit(lock, "app", UnitKind::Lib, false, &[("dep", 3), ("pm", 1)]),
         unit(lock, "pm", UnitKind::ProcMacro, true, &[("dep", 2)]),
@@ -132,7 +126,7 @@ fn graph_reversed(lock: &Lock<'static>) -> &'static UnitGraph<'static> {
 
 /// `app` and `pm` in the checkout at their own directories; `dep` a fetched pack.
 struct Places {
-    lock: &'static Lock<'static>,
+    lock: &'static Lock,
     dep: &'static [u8],
 }
 
@@ -167,12 +161,12 @@ impl Tree for NoFiles {
 pub(crate) fn made(macro_side: bool) -> World<'static> {
     let lock = lock();
     let graph = graph(lock);
-    let dep = crate::fixture::registry_pack(&[("src/lib.rs", "pub struct Expr;\n")], a());
+    let dep = crate::fixture::registry_pack(&[("src/lib.rs", "pub struct Expr;\n")]);
     let mut places = Places { lock, dep: StdBox::leak(dep.into_boxed_slice()) };
     let (id, mut shelf) = shelf(macro_side);
-    let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()).unwrap_or_else(|e| panic!("{e}"));
+    let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, world_storage()).unwrap_or_else(|e| panic!("{e}"));
     let listed = StdBox::leak(StdBox::new(listed));
-    world(graph, lock, listed, &mut places, &NoFiles, b()).unwrap_or_else(|e| panic!("{e}"))
+    world(graph, lock, listed, &mut places, &NoFiles, world_storage()).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// With the `wasm32-wasip1` cut: `pm`'s extern `dep` is a crate of the macro side, with that
@@ -234,15 +228,15 @@ fn an_owner_sees_one_side() {
     let Some(app) = w.crate_of_unit[3] else { panic!("app is a crate") };
     let app = crate::index(app);
     let cores_of = |owner: usize| -> StdVec<usize> {
-        let scope = check_scope(&w, owner, false, a()).unwrap_or_else(|e| panic!("{e}"));
+        let scope = check_scope(&w, owner, false).unwrap_or_else(|e| panic!("{e}"));
         let readers = scope.readers();
         scope.lang_places().map(|p| readers[p].0).filter(|at| w.crates[*at].input.name == "core").collect()
     };
-    let app_scope = check_scope(&w, app, false, a()).unwrap_or_else(|e| panic!("{e}"));
+    let app_scope = check_scope(&w, app, false).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(app_scope.readers()[0], (app, Seen::Owner), "the owner is first");
     assert!(app_scope.readers().contains(&(pm, Seen::MacrosOnly)), "app names pm for its macros only: {:?}", app_scope.readers());
     assert!(app_scope.crates().all(|at| at == pm || w.crates[at].side == Side::Target), "app sees no macro-side crate: {:?}", app_scope.readers());
-    let pm_scope = check_scope(&w, pm, false, a()).unwrap_or_else(|e| panic!("{e}"));
+    let pm_scope = check_scope(&w, pm, false).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(pm_scope.side(), Side::Macro, "a proc macro's bodies are checked on the macro side");
     assert!(pm_scope.crates().skip(1).all(|at| w.crates[at].side == Side::Macro), "pm sees the macro side alone: {:?}", pm_scope.readers());
     let (app_cores, pm_cores) = (cores_of(app), cores_of(pm));
@@ -311,21 +305,21 @@ checksum = "0000000000000000000000000000000000000000000000000000000000000000"
 /// `app` (on the target's `helper` and on `pm`, its build script unit 7), 7 `app`'s build
 /// script (on the host's `bdep`), 8 `bdep` for the host, 9 `pm`'s build script.
 fn sides_world() -> World<'static> {
-    let lock = match Lock::read(SIDES.as_bytes(), a()) {
+    let lock = match Lock::read(SIDES.as_bytes()) {
         Ok(value) => value,
         Err(err) => panic!("the lock reads: {err:?}"),
     };
-    let lock: &'static Lock<'static> = StdBox::leak(StdBox::new(lock));
+    let lock: &'static Lock = StdBox::leak(StdBox::new(lock));
     let mut reg = unit(lock, "reg", UnitKind::Lib, false, &[]);
     reg.features.push(t("f"));
-    reg.cfg.push(CfgAtom::pair("feature", "f", a()));
+    reg.cfg.push(CfgAtom::pair("feature", "f"));
     let mut pm = unit(lock, "pm", UnitKind::ProcMacro, true, &[("helper", 3), ("reg", 1)]);
     pm.build_script = Some(UnitId(9));
     let mut harness = unit(lock, "pm", UnitKind::Test { bin: None }, true, &[("helper", 3), ("reg", 1)]);
     // The CLI selects pm's features for their shared run, even when the harness differs.
     harness.features.push(t("harness-only"));
-    harness.cfg.push(CfgAtom::pair("feature", "harness-only", a()));
-    harness.cfg.push(CfgAtom::flag("test", a()));
+    harness.cfg.push(CfgAtom::pair("feature", "harness-only"));
+    harness.cfg.push(CfgAtom::flag("test"));
     harness.build_script = Some(UnitId(9));
     let mut app = unit(lock, "app", UnitKind::Lib, false, &[("helper", 2), ("pm", 4)]);
     app.build_script = Some(UnitId(7));
@@ -343,12 +337,12 @@ fn sides_world() -> World<'static> {
         unit(lock, "bdep", UnitKind::Lib, true, &[]),
         pm_script,
     ]);
-    let reg = crate::fixture::registry_pack(&[("src/lib.rs", "pub struct Expr;\n")], a());
+    let reg = crate::fixture::registry_pack(&[("src/lib.rs", "pub struct Expr;\n")]);
     let mut places = Places { lock, dep: StdBox::leak(reg.into_boxed_slice()) };
     let (id, mut shelf) = shelf(true);
-    let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()).unwrap_or_else(|e| panic!("{e}"));
+    let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, world_storage()).unwrap_or_else(|e| panic!("{e}"));
     let listed = StdBox::leak(StdBox::new(listed));
-    world(graph, lock, listed, &mut places, &NoFiles, b()).unwrap_or_else(|e| panic!("{e}"))
+    world(graph, lock, listed, &mut places, &NoFiles, world_storage()).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The crate `helper` of `side` in `w`.
@@ -384,7 +378,7 @@ fn every_owner_is_checked_on_the_side_it_is_built_for() {
         if matches!(w.crates[owner].origin, crate::Origin::Toolchain(_)) {
             continue;
         }
-        let scope = check_scope(&w, owner, false, a()).unwrap_or_else(|e| panic!("owner `{}`: {e}", w.crates[owner].input.name));
+        let scope = check_scope(&w, owner, false).unwrap_or_else(|e| panic!("owner `{}`: {e}", w.crates[owner].input.name));
         let side = scope.side();
         for &(seen, how) in scope.readers() {
             // The owner's own row may say another side (the harness); a linked crate may not.
@@ -408,7 +402,7 @@ fn every_owner_is_checked_on_the_side_it_is_built_for() {
         assert!(!c.input.cfg.contains(&("target_os", Some("macos"))), "`{}` has the macro side's cfg, not the host unit's: {:?}", c.input.name, c.input.cfg);
         assert_eq!(c.input.cfg.contains(&("test", None)), test, "`test` is the harness's only: {:?}", c.input.cfg);
         assert!(c.input.cfg.contains(&("proc_macro", None)) != test, "`proc_macro` is the proc macro's: {:?}", c.input.cfg);
-        let subject = crate::script_subject("pm", "0.1.0", Side::Macro, &[], a());
+        let subject = crate::script_subject("pm", "0.1.0", Side::Macro, &[]);
         assert_eq!(c.input.features.contains(&"harness-only"), test);
         assert_eq!(c.script, crate::Script::Read { subject }, "`{}` reads pm's build script run on the macro side", c.input.name);
     }
@@ -426,7 +420,7 @@ fn every_owner_is_checked_on_the_side_it_is_built_for() {
     }
     assert_eq!(side_of(helper), Side::Target);
     assert_eq!(side_of(app), Side::Target);
-    let app_scope = check_scope(&w, app, false, a()).unwrap_or_else(|e| panic!("{e}"));
+    let app_scope = check_scope(&w, app, false).unwrap_or_else(|e| panic!("{e}"));
     assert!(app_scope.readers().contains(&(pm, Seen::MacrosOnly)), "app names pm for its macros only");
     assert!(app_scope.readers().contains(&(helper, Seen::Linked { toolchain: false })), "app links the target's helper");
     // `helper` is two crates under two keys, one a side.
@@ -455,12 +449,12 @@ fn an_edge_across_sides_is_refused_naming_it() {
     let mut w = sides_world();
     let Some(app) = w.crate_of_unit[6] else { panic!("app is a crate") };
     let app = crate::index(app);
-    assert!(check_scope(&w, app, false, a()).is_ok(), "CONTROL: app's scope as made");
+    assert!(check_scope(&w, app, false).is_ok(), "CONTROL: app's scope as made");
     let Some(side_helper) = (0..w.crates.len()).find(|c| w.crates[*c].input.name == "helper" && w.crates[*c].side == Side::Macro) else { panic!("the macro side's helper") };
     let mut deps: StdVec<(&'static str, usize)> = w.crates[app].input.deps.to_vec();
     deps.push(("side_helper", side_helper));
     w.crates[app].input.deps = StdBox::leak(deps.into_boxed_slice());
-    let Err(refused) = check_scope(&w, app, false, a()) else { panic!("a crossing edge is refused") };
+    let Err(refused) = check_scope(&w, app, false) else { panic!("a crossing edge is refused") };
     assert_eq!(refused, ScopeError::OtherSide { owner: "app", from: "app", krate: "helper", side: Side::Target });
     let words = std::format!("{refused}");
     assert!(words.contains("`app` -> `helper`"), "{words}");
@@ -478,7 +472,7 @@ fn the_tree_table_names_each_trees_pack() {
     use crate::PackOrigin;
     use crate::crate_list::{CrateGraph as _, CrateList, HEADER_LEN, ROW, TREE, differences, encode};
     let w = made(true);
-    let bytes = encode(&w, &|_| None, a()).unwrap_or_else(|e| panic!("{e}"));
+    let bytes = encode(&w, &|_| None).unwrap_or_else(|e| panic!("{e}"));
     let list = CrateList::open(&bytes).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(differences(&w, &list), 0, "the list differs from its world");
     assert_eq!(list.trees(), w.texts.packs().len(), "one tree per pack");
@@ -503,7 +497,7 @@ fn the_tree_table_names_each_trees_pack() {
     };
     let lock = lock();
     let Some(dep_package) = lock.named("dep").next() else { panic!("in the lock") };
-    let Ok(plan) = blaze_fetch::plan::plan(lock, a()) else { panic!("the lock plans") };
+    let Ok(plan) = blaze_fetch::plan::plan(lock) else { panic!("the lock plans") };
     let Some(unit) = plan.units.iter().find(|u| matches!(u, blaze_fetch::Unit::Crate { package, .. } if *package == dep_package)) else {
         panic!("dep is a unit");
     };
@@ -540,16 +534,16 @@ fn the_list_is_the_same_bytes_whatever_the_units_order() {
     let made_from = |reversed: bool, macro_side: bool| {
         let lock = lock();
         let graph = if reversed { graph_reversed(lock) } else { graph(lock) };
-        let dep = crate::fixture::registry_pack(&[("src/lib.rs", "pub struct Expr;\n")], a());
+        let dep = crate::fixture::registry_pack(&[("src/lib.rs", "pub struct Expr;\n")]);
         let mut places = Places { lock, dep: StdBox::leak(dep.into_boxed_slice()) };
         let (id, mut shelf) = shelf(macro_side);
-        let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()).unwrap_or_else(|e| panic!("{e}"));
+        let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, world_storage()).unwrap_or_else(|e| panic!("{e}"));
         let listed = StdBox::leak(StdBox::new(listed));
-        world(graph, lock, listed, &mut places, &NoFiles, b()).unwrap_or_else(|e| panic!("{e}"))
+        world(graph, lock, listed, &mut places, &NoFiles, world_storage()).unwrap_or_else(|e| panic!("{e}"))
     };
     let (forward, backward) = (made_from(false, true), made_from(true, true));
-    let one = encode(&forward, &|_| None, a()).unwrap_or_else(|e| panic!("{e}"));
-    let two = encode(&backward, &|_| None, a()).unwrap_or_else(|e| panic!("{e}"));
+    let one = encode(&forward, &|_| None).unwrap_or_else(|e| panic!("{e}"));
+    let two = encode(&backward, &|_| None).unwrap_or_else(|e| panic!("{e}"));
     let list = CrateList::open(&one).unwrap_or_else(|e| panic!("{e}"));
     for r in 0..list.len() {
         assert_eq!(list.key(r), forward.crates[r].input.key, "row {r} is the world's crate {r}");
@@ -560,7 +554,7 @@ fn the_list_is_the_same_bytes_whatever_the_units_order() {
         assert_eq!(forward.crates[at].input.key, backward.crates[at].input.key, "crate {at}: the same crate over both unit orders");
     }
     assert!(one.as_slice() == two.as_slice(), "the list's bytes differ over the units' order");
-    let other = encode(&made_from(false, false), &|_| None, a()).unwrap_or_else(|e| panic!("{e}"));
+    let other = encode(&made_from(false, false), &|_| None).unwrap_or_else(|e| panic!("{e}"));
     assert!(other.as_slice() != one.as_slice(), "CONTROL: another world's list must differ");
     std::println!("crate list order: {} crates, {} bytes, equal over both unit orders; control differs", list.len(), one.len());
 }
@@ -574,7 +568,7 @@ fn the_list_is_the_same_bytes_whatever_the_units_order() {
 fn a_flipped_test_flag_differs_from_its_world() {
     use crate::crate_list::{CrateList, FLAGS_AT, HEADER_LEN, TEST, cfg_test, differences, encode};
     let w = made(true);
-    let bytes = encode(&w, &|_| None, a()).unwrap_or_else(|e| panic!("{e}"));
+    let bytes = encode(&w, &|_| None).unwrap_or_else(|e| panic!("{e}"));
     let list = CrateList::open(&bytes).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(differences(&w, &list), 0, "the list differs from its world");
     for at in 0..w.crates.len() {
@@ -613,11 +607,11 @@ dependencies = [\"patched\"]
 name = \"patched\"
 version = \"0.1.0\"
 ";
-    let lock = match Lock::read(PATCH_LOCK.as_bytes(), a()) {
+    let lock = match Lock::read(PATCH_LOCK.as_bytes()) {
         Ok(value) => value,
         Err(err) => panic!("lock: {err:?}"),
     };
-    let lock: &'static Lock<'static> = StdBox::leak(StdBox::new(lock));
+    let lock: &'static Lock = StdBox::leak(StdBox::new(lock));
     let graph = fixture_graph([
         unit(lock, "patched", UnitKind::Lib, false, &[]),
         unit(lock, "app", UnitKind::Lib, false, &[("patched", 0)]),
@@ -641,16 +635,16 @@ version = \"0.1.0\"
     let Some(patched) = lock.named("patched").next() else { panic!("patched") };
     let mut places = PatchPlaces { app, patched };
     let (id, mut shelf) = shelf(false);
-    let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()).unwrap_or_else(|e| panic!("{e}"));
+    let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, world_storage()).unwrap_or_else(|e| panic!("{e}"));
     let listed = StdBox::leak(StdBox::new(listed));
-    let w = world(graph, lock, listed, &mut places, &NoFiles, b()).unwrap_or_else(|e| panic!("{e}"));
+    let w = world(graph, lock, listed, &mut places, &NoFiles, world_storage()).unwrap_or_else(|e| panic!("{e}"));
     let Some(app_at) = w.crates.iter().position(|c| c.input.name == "app") else { panic!("app crate") };
     let Some(patched_at) = w.crates.iter().position(|c| c.input.name == "patched") else { panic!("patched crate") };
     assert!(w.crates[app_at].member, "workspace member must have member == true");
     assert!(!w.crates[patched_at].member, "external checkout path package must have member == false");
     assert_eq!(w.crates[app_at].input.root, "/0/crates/app/src/lib.rs");
     assert_eq!(w.crates[patched_at].input.root, "/0/vendor/patched/src/lib.rs");
-    let bytes = encode(&w, &|_| None, a()).unwrap_or_else(|e| panic!("{e}"));
+    let bytes = encode(&w, &|_| None).unwrap_or_else(|e| panic!("{e}"));
     let list = CrateList::open(&bytes).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(differences(&w, &list), 0);
     assert!(list.member(app_at));
@@ -685,11 +679,11 @@ name = \"flecs\"
 version = \"1.0.0\"
 source = \"git+https://github.com/o/r?rev=abc#0123456789abcdef0123456789abcdef01234567\"
 ";
-    let lock = match Lock::read(GIT_LOCK.as_bytes(), a()) {
+    let lock = match Lock::read(GIT_LOCK.as_bytes()) {
         Ok(value) => value,
         Err(err) => panic!("lock: {err:?}"),
     };
-    let lock: &'static Lock<'static> = StdBox::leak(StdBox::new(lock));
+    let lock: &'static Lock = StdBox::leak(StdBox::new(lock));
     let mut commit = [0u8; 32];
     let hash = match const_hex::decode_to_array::<_, 20>(COMMIT.as_bytes()) {
         Ok(value) => value,
@@ -697,7 +691,7 @@ source = \"git+https://github.com/o/r?rev=abc#0123456789abcdef0123456789abcdef01
     };
     commit[..20].copy_from_slice(&hash);
     let limits = Limits { most_files: 64, most_bytes: 1 << 20, most_path: 256 };
-    let mut builder = match Builder::new(Kind::Git, commit, limits, 0, a()) {
+    let mut builder = match Builder::new(Kind::Git, commit, limits, 0) {
         Ok(value) => value,
         Err(err) => panic!("a builder: {err:?}"),
     };
@@ -731,18 +725,18 @@ source = \"git+https://github.com/o/r?rev=abc#0123456789abcdef0123456789abcdef01
         Err(err) => panic!("the git record: {err:?}"),
     };
     let mut places = GitPlaces { app, view };
-    assert!(matches!(super::source_key(&mut None, places.view, lock, app, "app", a()), Err(WorldError::SourceRecord { package: "app" })));
+    assert!(matches!(super::source_key(&mut None, places.view, lock, app, "app"), Err(WorldError::SourceRecord { package: "app" })));
     let (id, mut shelf) = shelf(false);
-    let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()).unwrap_or_else(|e| panic!("{e}"));
+    let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, world_storage()).unwrap_or_else(|e| panic!("{e}"));
     let listed = StdBox::leak(StdBox::new(listed));
-    let w = world(graph, lock, listed, &mut places, &NoFiles, b()).unwrap_or_else(|e| panic!("{e}"));
+    let w = world(graph, lock, listed, &mut places, &NoFiles, world_storage()).unwrap_or_else(|e| panic!("{e}"));
     let Some(at) = w.crates.iter().position(|c| c.input.name == "flecs") else { panic!("the git crate") };
     let Some(env) = blaze_scope::resolve::SourceTexts::crate_env(&w.texts, at) else { panic!("the git crate's environment") };
     assert_eq!(env.seen(), SeenRoot::Git { dir: "crates/flecs" });
     assert_eq!(env.get("CARGO_MANIFEST_DIR").ok().flatten(), Some("/repo/crates/flecs"), "the crate's root is its script's");
     assert!(!w.crates[at].member, "a git dependency is no member");
 
-    let encoded = match encode(&w, &|_| None, a()) {
+    let encoded = match encode(&w, &|_| None) {
         Ok(value) => value,
         Err(err) => panic!("git list: {err:?}"),
     };
@@ -764,16 +758,16 @@ source = \"git+https://github.com/o/r?rev=abc#0123456789abcdef0123456789abcdef01
     };
     assert_eq!(cleared_list.env_facts(at).seen, SeenRoot::Package);
     assert!(differences(&w, &cleared_list) > 0, "CONTROL: a git row read as `/package` must differ");
-    let light = match super::open_list_light(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()) {
+    let light = match super::open_list_light(&mut shelf, id, TRIPLE, graph, lock, &mut places, world_storage()) {
         Ok(value) => value,
         Err(err) => panic!("manifest: {err:?}"),
     };
     let light = StdBox::leak(StdBox::new(light));
-    if let Err(err) = super::world_from_list(graph, lock, light, &list, &mut places, &NoFiles, b()) {
+    if let Err(err) = super::world_from_list(graph, lock, light, &list, &mut places, &NoFiles, world_storage()) {
         panic!("matching git directory: {err:?}");
     }
     assert!(matches!(
-        super::world_from_list(graph, lock, light, &cleared_list, &mut places, &NoFiles, b()),
+        super::world_from_list(graph, lock, light, &cleared_list, &mut places, &NoFiles, world_storage()),
         Err(WorldError::SourceRecord { package: "flecs" })
     ));
     let mut both = bytes.to_vec();
@@ -785,8 +779,7 @@ source = \"git+https://github.com/o/r?rev=abc#0123456789abcdef0123456789abcdef01
 #[test]
 fn cfg_absence_never_aliases_a_string() {
     let encode = |value: Option<&str>| {
-        let alloc = a();
-        let mut bytes = crate::Scoped::new(alloc::vec::Vec::new(), alloc);
+        let mut bytes = alloc::vec::Vec::new();
         super::put_cfg(&mut bytes, &[("x", value)]);
         bytes.as_slice().to_vec()
     };
@@ -799,11 +792,11 @@ fn cfg_absence_never_aliases_a_string() {
 fn macro_pack_must_still_match_the_manifest_when_borrowed() {
     let lock = lock();
     let graph = graph(lock);
-    let dep = crate::fixture::registry_pack(&[("src/lib.rs", "pub struct Expr;\n")], a());
+    let dep = crate::fixture::registry_pack(&[("src/lib.rs", "pub struct Expr;\n")]);
     let mut places = Places { lock, dep: StdBox::leak(dep.into_boxed_slice()) };
     let (id, mut shelf) = shelf(true);
     for copy_footer in [false, true] {
-        let mut listed = match open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()) {
+        let mut listed = match open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, world_storage()) {
             Ok(value) => value,
             Err(err) => panic!("eager: {err:?}"),
         };
@@ -817,8 +810,8 @@ fn macro_pack_must_still_match_the_manifest_when_borrowed() {
         }
         row.bytes = Some(other);
         let listed = StdBox::leak(StdBox::new(listed));
-        assert!(matches!(world(graph, lock, listed, &mut places, &NoFiles, b()), Err(WorldError::Pack { .. })));
-        assert!(matches!(super::script_world(graph, listed, &NoFiles, b()), Err(WorldError::Pack { .. })));
+        assert!(matches!(world(graph, lock, listed, &mut places, &NoFiles, world_storage()), Err(WorldError::Pack { .. })));
+        assert!(matches!(super::script_world(graph, listed, &NoFiles, world_storage()), Err(WorldError::Pack { .. })));
     }
 }
 
@@ -829,20 +822,20 @@ fn replaced_toolchain_and_stale_shelf_digest_are_refused() {
     let graph = graph(lock);
     let mut places = Places { lock, dep: &[] };
     let (id, mut shelf) = shelf(true);
-    let mut listed = match open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()) {
+    let mut listed = match open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, world_storage()) {
         Ok(value) => value,
         Err(err) => panic!("eager: {err:?}"),
     };
-    let light = match super::open_list_light(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()) {
+    let light = match super::open_list_light(&mut shelf, id, TRIPLE, graph, lock, &mut places, world_storage()) {
         Ok(value) => value,
         Err(err) => panic!("manifest: {err:?}"),
     };
     listed.toolchain = light.toolchain;
     let listed = StdBox::leak(StdBox::new(listed));
-    assert!(matches!(world(graph, lock, listed, &mut places, &NoFiles, b()), Err(WorldError::ToolchainCrateNotOpened { .. })));
-    assert!(matches!(super::script_world(graph, listed, &NoFiles, b()), Err(WorldError::ToolchainCrateNotOpened { .. })));
+    assert!(matches!(world(graph, lock, listed, &mut places, &NoFiles, world_storage()), Err(WorldError::ToolchainCrateNotOpened { .. })));
+    assert!(matches!(super::script_world(graph, listed, &NoFiles, world_storage()), Err(WorldError::ToolchainCrateNotOpened { .. })));
 
-    let mut bytes = match encode(&made(true), &|_| None, a()) {
+    let mut bytes = match encode(&made(true), &|_| None) {
         Ok(value) => value,
         Err(err) => panic!("standing list: {err:?}"),
     }.to_vec();
@@ -850,7 +843,7 @@ fn replaced_toolchain_and_stale_shelf_digest_are_refused() {
         Ok(value) => value,
         Err(err) => panic!("list: {err:?}"),
     };
-    if let Err(err) = super::world_from_list(graph, lock, listed, &valid, &mut places, &NoFiles, b()) {
+    if let Err(err) = super::world_from_list(graph, lock, listed, &valid, &mut places, &NoFiles, world_storage()) {
         panic!("matching manifest: {err:?}");
     }
     let first_tree = HEADER_LEN + valid.len() * ROW + bytes_of_deps(&valid);
@@ -863,7 +856,7 @@ fn replaced_toolchain_and_stale_shelf_digest_are_refused() {
         Err(err) => panic!("well-formed list: {err:?}"),
     };
     assert!(matches!(
-        super::world_from_list(graph, lock, listed, &wrong_kind, &mut places, &NoFiles, b()),
+        super::world_from_list(graph, lock, listed, &wrong_kind, &mut places, &NoFiles, world_storage()),
         Err(WorldError::ToolchainCrateNotOpened { .. })
     ));
     bytes[first_tree + 4] ^= 1;
@@ -872,7 +865,7 @@ fn replaced_toolchain_and_stale_shelf_digest_are_refused() {
         Err(err) => panic!("well-formed list: {err:?}"),
     };
     assert!(matches!(
-        super::world_from_list(graph, lock, listed, &stale, &mut places, &NoFiles, b()),
+        super::world_from_list(graph, lock, listed, &stale, &mut places, &NoFiles, world_storage()),
         Err(WorldError::ToolchainCrateNotOpened { .. })
     ));
 }
@@ -886,12 +879,12 @@ fn lazy_world_rejects_tampered_fetched_and_macro_tree_origins() {
     let graph = graph(lock);
     let mut places = Places { lock, dep: &[] };
     let (id, mut shelf) = shelf(true);
-    let listed = match super::open_list_light(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()) {
+    let listed = match super::open_list_light(&mut shelf, id, TRIPLE, graph, lock, &mut places, world_storage()) {
         Ok(value) => value,
         Err(err) => panic!("manifest: {err:?}"),
     };
     let listed = StdBox::leak(StdBox::new(listed));
-    let bytes = match encode(&made(true), &|_| None, a()) {
+    let bytes = match encode(&made(true), &|_| None) {
         Ok(value) => value,
         Err(err) => panic!("standing list: {err:?}"),
     }.to_vec();
@@ -899,7 +892,7 @@ fn lazy_world_rejects_tampered_fetched_and_macro_tree_origins() {
         Ok(value) => value,
         Err(err) => panic!("list: {err:?}"),
     };
-    if let Err(err) = super::world_from_list(graph, lock, listed, &valid, &mut places, &NoFiles, b()) {
+    if let Err(err) = super::world_from_list(graph, lock, listed, &valid, &mut places, &NoFiles, world_storage()) {
         panic!("matching origins: {err:?}");
     }
 
@@ -913,7 +906,7 @@ fn lazy_world_rejects_tampered_fetched_and_macro_tree_origins() {
             Ok(value) => value,
             Err(err) => panic!("well-formed tree: {err:?}"),
         };
-        let result = super::world_from_list(graph, lock, listed, &stale, &mut places, &NoFiles, b());
+        let result = super::world_from_list(graph, lock, listed, &stale, &mut places, &NoFiles, world_storage());
         let Some(tree) = valid.tree(i + 1) else { panic!("tree") };
         match tree.origin {
             PackOrigin::Source { .. } => {
@@ -952,11 +945,11 @@ fn path_and_member_at_same_directory_are_distinct_crates() {
         let Some(app) = lock.named("app").next() else { panic!("app") };
         let mut places = Layout(member, app);
         let (id, mut shelf) = shelf(false);
-        let listed = match open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()) {
+        let listed = match open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, world_storage()) {
             Ok(value) => value,
             Err(err) => panic!("list: {err:?}"),
         };
-        let w = match world(graph, lock, StdBox::leak(StdBox::new(listed)), &mut places, &NoFiles, b()) {
+        let w = match world(graph, lock, StdBox::leak(StdBox::new(listed)), &mut places, &NoFiles, world_storage()) {
             Ok(value) => value,
             Err(err) => panic!("world: {err:?}"),
         };
@@ -974,7 +967,7 @@ fn path_and_member_at_same_directory_are_distinct_crates() {
 #[test]
 fn script_subject_has_one_lock_owner() {
     let mut subjects = alloc::collections::BTreeMap::new();
-    let subject = crate::script_subject("same", "1.0.0", Side::Target, &[], a());
+    let subject = crate::script_subject("same", "1.0.0", Side::Target, &[]);
     assert!(matches!(super::claim_script(&mut subjects, subject, LockId(4), "lib"), Ok(true)), "new owner");
     assert!(matches!(super::claim_script(&mut subjects, subject, LockId(4), "bin"), Ok(false)), "same owner");
     assert!(matches!(super::claim_script(&mut subjects, subject, LockId(8), "other"),
@@ -985,27 +978,27 @@ fn shared_script_worlds(owner_features: &[&str]) -> (World<'static>, super::Scri
     let lock = lock();
     // No dependency on the library. Only the shared script links its features to the harness.
     let mut harness = unit(lock, "app", UnitKind::Test { bin: None }, false, &[]);
-    harness.cfg.push(CfgAtom::flag("test", a()));
+    harness.cfg.push(CfgAtom::flag("test"));
     harness.build_script = Some(UnitId(2));
     let mut lib = unit(lock, "app", UnitKind::Lib, false, &[]);
     for &feature in owner_features {
         lib.features.push(t(feature));
-        lib.cfg.push(CfgAtom::pair("feature", feature, a()));
+        lib.cfg.push(CfgAtom::pair("feature", feature));
     }
     lib.build_script = Some(UnitId(2));
     let graph = fixture_graph([harness, lib, unit(lock, "app", UnitKind::BuildScript, true, &[])]);
     let mut places = Places { lock, dep: &[] };
     let (id, mut shelf) = shelf(false);
-    let listed = match open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, b()) {
+    let listed = match open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, world_storage()) {
         Ok(value) => value,
         Err(err) => panic!("list: {err:?}"),
     };
     let listed = StdBox::leak(StdBox::new(listed));
-    let w = match world(graph, lock, listed, &mut places, &NoFiles, b()) {
+    let w = match world(graph, lock, listed, &mut places, &NoFiles, world_storage()) {
         Ok(value) => value,
         Err(err) => panic!("world: {err:?}"),
     };
-    let scripts = match super::script_world(graph, listed, &NoFiles, b()) {
+    let scripts = match super::script_world(graph, listed, &NoFiles, world_storage()) {
         Ok(value) => value,
         Err(err) => panic!("script world: {err:?}"),
     };
@@ -1034,7 +1027,7 @@ fn shared_script_uses_the_owner_cfg_even_when_the_harness_cfg_is_shorter() {
     assert_eq!(scripts.script_cfgs.len(), 1);
     let (subject, side, cfg) = scripts.script_cfgs[0];
     assert_eq!(side, Side::Target);
-    assert_eq!(subject, crate::script_subject("app", "0.1.0", side, &features, a()));
+    assert_eq!(subject, crate::script_subject("app", "0.1.0", side, &features));
     for feature in features {
         assert!(cfg.contains(&("feature", Some(feature))));
     }
@@ -1062,8 +1055,8 @@ fn binary_world(bin: &str) -> Result<World<'static>, WorldError<'static>> {
     ]);
     let mut places = Places { lock, dep: &[] };
     let (id, mut shelf) = shelf(false);
-    let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, b())?;
-    world(graph, lock, StdBox::leak(StdBox::new(listed)), &mut places, &NoFiles, b())
+    let listed = open_list(&mut shelf, id, TRIPLE, graph, lock, &mut places, world_storage())?;
+    world(graph, lock, StdBox::leak(StdBox::new(listed)), &mut places, &NoFiles, world_storage())
 }
 
 #[test]
@@ -1123,7 +1116,7 @@ fn registry_source_must_match_both_kind_and_archive_digest() {
     let mut keys = None;
     for (kind, source, valid) in [(Kind::Crate, [1; 32], false), (Kind::Tree, [0; 32], false), (Kind::Crate, [0; 32], true)] {
         let limits = Limits { most_files: 64, most_bytes: 1 << 20, most_path: 256 };
-        let mut builder = match Builder::new(kind, source, limits, 0, a()) {
+        let mut builder = match Builder::new(kind, source, limits, 0) {
             Ok(value) => value,
             Err(err) => panic!("builder: {err:?}"),
         };
@@ -1139,7 +1132,7 @@ fn registry_source_must_match_both_kind_and_archive_digest() {
             Ok(value) => value,
             Err(err) => panic!("well-formed pack: {err:?}"),
         };
-        let key = super::source_key(&mut keys, view, lock, package, "dep", a());
+        let key = super::source_key(&mut keys, view, lock, package, "dep");
         if valid {
             assert!(key.is_ok());
         } else {
